@@ -3,6 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use super::super::graph_json::EdgeMetadata;
 use super::{Error, GraphArena, SourceRouteGuard, ViewId};
 use crate::{
     Point,
@@ -31,15 +32,21 @@ struct NodeMutation {
 
 pub(in crate::layout_graph::source_views) struct EdgeMutation {
     slot: usize,
-    edge: LayoutEdge,
+    values: EdgeGeometryValues,
     route: Option<Vec<Point>>,
     working_backing: Option<*const Point>,
+}
+
+#[derive(Clone)]
+pub(in crate::layout_graph::source_views) struct EdgeGeometryValues {
+    edge: LayoutEdge,
     label: Option<EdgeLabelState>,
     endpoint_labels: Option<EdgeEndpointLabels>,
     columns: Option<[Option<usize>; 2]>,
     arrowheads: Option<[String; 2]>,
     metadata: Option<EdgeRouteMetadata>,
     sequence_facts: Option<SequenceEdgeFacts>,
+    raw: Option<EdgeMetadata>,
 }
 
 impl RouteMutations {
@@ -187,15 +194,9 @@ impl EdgeMutation {
         });
         Self {
             slot,
-            edge: arena.ordered_graph.edges[slot].clone(),
+            values: EdgeGeometryValues::capture(arena, slot),
             route,
             working_backing: arena.edge_routes.get(&slot).map(|route| route.as_ptr()),
-            label: arena.edge_labels.get(&slot).copied(),
-            endpoint_labels: arena.edge_endpoint_labels.get(&slot).copied(),
-            columns: arena.edge_columns.get(&slot).copied(),
-            arrowheads: arena.edge_arrowheads.get(&slot).cloned(),
-            metadata: arena.edge_route_metadata.get(&slot).cloned(),
-            sequence_facts: arena.sequence_edge_facts.get(&slot).copied(),
         }
     }
 
@@ -214,15 +215,38 @@ impl EdgeMutation {
     }
 
     pub(in crate::layout_graph::source_views) fn restore(self, arena: &mut GraphArena) {
-        let slot = self.slot;
+        self.values.restore(arena, self.slot);
+        restore(&mut arena.edge_routes, self.slot, self.route);
+    }
+}
+
+impl EdgeGeometryValues {
+    pub(in crate::layout_graph::source_views) fn capture(arena: &GraphArena, slot: usize) -> Self {
+        Self {
+            edge: arena.ordered_graph.edges[slot].clone(),
+            label: arena.edge_labels.get(&slot).copied(),
+            endpoint_labels: arena.edge_endpoint_labels.get(&slot).copied(),
+            columns: arena.edge_columns.get(&slot).copied(),
+            arrowheads: arena.edge_arrowheads.get(&slot).cloned(),
+            metadata: arena.edge_route_metadata.get(&slot).cloned(),
+            sequence_facts: arena.sequence_edge_facts.get(&slot).copied(),
+            raw: arena.graph_json_metadata.capture_edge(slot),
+        }
+    }
+
+    pub(in crate::layout_graph::source_views) fn restore(
+        self,
+        arena: &mut GraphArena,
+        slot: usize,
+    ) {
         arena.ordered_graph.edges[slot] = self.edge;
-        restore(&mut arena.edge_routes, slot, self.route);
         restore(&mut arena.edge_labels, slot, self.label);
         restore(&mut arena.edge_endpoint_labels, slot, self.endpoint_labels);
         restore(&mut arena.edge_columns, slot, self.columns);
         restore(&mut arena.edge_arrowheads, slot, self.arrowheads);
         restore(&mut arena.edge_route_metadata, slot, self.metadata);
         restore(&mut arena.sequence_edge_facts, slot, self.sequence_facts);
+        arena.graph_json_metadata.restore_edge(slot, self.raw);
     }
 }
 

@@ -68,7 +68,11 @@ function instrument(hooks) {
   };
 }
 
-const testNames = [...Object.keys(transaction), ...Object.keys(prefilter)];
+const testNames = [
+  ...Object.keys(transaction),
+  ...Object.keys(prefilter),
+  'TestPilotSourcePlacementTransactionEdgeMetadata',
+];
 const go = await observeSourceTest(checkout, {
   observer: 'trace-source-transaction-semantics-test.go.txt',
   packageName: 'layoutgraph',
@@ -98,7 +102,7 @@ function observations(lines) {
 }
 const expected = observations(go);
 const actual = observations(rust);
-assert.equal(expected.size, 3007);
+assert.equal(expected.size, 3009);
 assert.equal(actual.size, expected.size);
 for (const [name, outcome] of expected) {
   assert.deepEqual(actual.get(name), outcome, name);

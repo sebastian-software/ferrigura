@@ -2,8 +2,16 @@
 package layoutgraph
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"math"
+	"strconv"
+	"testing"
+
+	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
 )
 
 func observeTransactionSemantics(name string, outcome any) {
@@ -16,4 +24,96 @@ func observeTransactionSemantics(name string, outcome any) {
 
 func observeTransactionHistory(seed int64, counts [3]int) {
 	observeTransactionSemantics(fmt.Sprintf("history %d", seed), counts)
+}
+
+// Run both the routed and geometry-only branches of the original transaction.
+func TestPilotSourcePlacementTransactionEdgeMetadata(t *testing.T) {
+	for _, capture := range []bool{true, false} {
+		g := NewGraph()
+		a, b := NewNode(1, 10, 10), NewNode(2, 10, 10)
+		a.TopLeft, b.TopLeft = geo.NewPoint(0, 0), geo.NewPoint(20, 0)
+		for _, n := range []*Node{a, b} {
+			n.SetShape("Table")
+			n.SetNumColumns(4)
+			g.AddNewNodeToContainer(nil, n)
+		}
+		edge := g.Connect(a, b)
+		d2ID, from, to := "customer-to-order", 1, 2
+		edge.ID, edge.D2ID = 101, &d2ID
+		edge.MinWidth, edge.MinHeight = 80, 30
+		edge.ReversedForLayout = true
+		edge.Label = &Label{Text: "owns", Position: label.OutsideTopCenter, Width: 41, Height: 13}
+		edge.Label.FixPosition()
+		edge.LabelPercentage = 0.625
+		edge.SourceArrowhead, edge.TargetArrowhead = TriangleArrowhead, NoArrowhead
+		edge.SourceArrowheadLabel = &Label{Text: "from id", Width: 43, Height: 11}
+		edge.TargetArrowheadLabel = &Label{Text: "to id", Width: 26, Height: 10}
+		edge.FromTableColumnIndex, edge.ToTableColumnIndex = &from, &to
+		edge.Style.StrokeWidth = &StyleScalar{Value: "3"}
+		edge.Style.Fill = &StyleScalar{Value: "#001122"}
+		edge.Points = []*geo.Point{geo.NewPoint(10, math.Copysign(0, -1)), geo.NewPoint(20, 5)}
+		original := &edge.Points[0]
+		originalPoint := edge.Points[0]
+		originalLabel, originalFromLabel := edge.Label, edge.SourceArrowheadLabel
+		originalToLabel := edge.TargetArrowheadLabel
+		txn := mustNewTransaction(t, g, TransactionOptions{AffectEdgeRoutes: capture})
+		rejected := errors.New("reject metadata trial")
+		txn.AddOp(func() error {
+			*edge.D2ID = "changed backing"
+			*edge.FromTableColumnIndex, *edge.ToTableColumnIndex = 9, 9
+			edge.Label.Text, edge.SourceArrowheadLabel.Text, edge.TargetArrowheadLabel.Text = "mutated", "mutated", "mutated"
+			d2ID, to := "temporary", 3
+			edge.ID, edge.D2ID = 102, &d2ID
+			edge.From, edge.To = edge.To, edge.From
+			edge.MinWidth, edge.MinHeight = 45, 120
+			edge.ReversedForLayout, edge.IsCurve = false, true
+			edge.Label = &Label{Text: "reassigned", Position: label.OutsideBottomRight, Width: 25, Height: 19}
+			edge.LabelPercentage = 0.125
+			edge.SourceArrowhead, edge.TargetArrowhead = NoArrowhead, TriangleArrowhead
+			edge.SourceArrowheadLabel = &Label{Text: "changed from", Width: 8, Height: 20}
+			edge.TargetArrowheadLabel = &Label{Text: "changed to", Width: 41, Height: 12}
+			edge.FromTableColumnIndex, edge.ToTableColumnIndex = nil, &to
+			edge.Style.StrokeWidth = &StyleScalar{Value: "8"}
+			edge.Style.Fill = &StyleScalar{Value: "#554433"}
+			edge.Points[0] = geo.NewPoint(80, 0)
+			edge.Points = append(edge.Points, geo.NewPoint(40, 45))
+			return rejected
+		})
+		if err := txn.Commit(context.Background()); !errors.Is(err, rejected) {
+			t.Fatalf("Commit returned %v, want %v", err, rejected)
+		}
+		name := "without edge capture"
+		if capture {
+			name = "edge capture"
+			if edge.ID != 101 || edge.Label != originalLabel || edge.SourceArrowheadLabel != originalFromLabel ||
+				edge.TargetArrowheadLabel != originalToLabel || edge.D2ID != &d2ID ||
+				edge.FromTableColumnIndex != &from || edge.ToTableColumnIndex != &to ||
+				&edge.Points[0] != original || edge.Points[0] != originalPoint {
+				t.Fatal("route and associated edge metadata must retain their original pointers")
+			}
+		} else if edge.ID != 102 || len(edge.Points) != 3 {
+			t.Fatal("opted-out geometry must retain edge mutations")
+		}
+		bits := make([][2]string, 0, len(edge.Points))
+		for _, p := range edge.Points {
+			bits = append(bits, [2]string{fmt.Sprintf("%016x", math.Float64bits(p.X)), fmt.Sprintf("%016x", math.Float64bits(p.Y))})
+		}
+		strokeWidth, err := strconv.Atoi(edge.Style.StrokeWidth.Value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		observed := []any{
+			edge.ID, *edge.D2ID, [2]EntityID{edge.From.ID, edge.To.ID},
+			[2]int{edge.MinWidth, edge.MinHeight}, edge.ReversedForLayout, edge.IsCurve,
+			[]any{edge.Label.Text, edge.Label.Position, edge.Label.Width, edge.Label.Height, edge.Label.PositionFixed(), edge.LabelPercentage},
+			[2]Arrowhead{edge.SourceArrowhead, edge.TargetArrowhead},
+			[2]string{edge.SourceArrowheadLabel.Text, edge.TargetArrowheadLabel.Text},
+			[2][2]float64{{edge.SourceArrowheadLabel.Width, edge.SourceArrowheadLabel.Height}, {edge.TargetArrowheadLabel.Width, edge.TargetArrowheadLabel.Height}},
+			[2]int{len(edge.SourceArrowheadLabel.Text), len(edge.TargetArrowheadLabel.Text)},
+			[2]*int{edge.FromTableColumnIndex, edge.ToTableColumnIndex},
+			strokeWidth,
+			bits, &edge.Points[0] == original,
+		}
+		observeTransactionSemantics(name, []any{observed, edge.Style.Fill.Value, txn.guard.Used()})
+	}
 }

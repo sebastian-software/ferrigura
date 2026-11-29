@@ -7,7 +7,10 @@ use std::sync::Mutex;
 use super::rollback::{copy_slice, stage};
 use super::{ClusterId, GraphArena, SnapshotError, TreeId, ViewId};
 use crate::layout_graph::leaf_clusters::Arrangement;
-use crate::layout_graph::source_views::{Direction, route_stage::EdgeMutation};
+use crate::layout_graph::source_views::{
+    Direction,
+    route_stage::{EdgeGeometryValues, EdgeMutation},
+};
 use crate::limits::WorkGuard;
 use crate::{Error, Point};
 
@@ -157,7 +160,12 @@ fn route_snapshot_slots(
 }
 
 pub(super) struct PositionedRouteValues {
-    rows: HashMap<usize, Option<SavedRoute>>,
+    rows: HashMap<usize, PositionedEdgeValues>,
+}
+
+struct PositionedEdgeValues {
+    metadata: EdgeGeometryValues,
+    route: Option<SavedRoute>,
 }
 
 struct SavedRoute {
@@ -170,7 +178,8 @@ impl PositionedRouteValues {
     pub(super) fn stage(&self, arena: &mut GraphArena) -> Vec<(usize, usize)> {
         let mut staged = Vec::new();
         for (&slot, saved) in &self.rows {
-            let Some((saved, live)) = saved.as_ref().zip(arena.edge_routes.get_mut(&slot)) else {
+            let Some((saved, live)) = saved.route.as_ref().zip(arena.edge_routes.get_mut(&slot))
+            else {
                 continue;
             };
             if live.as_ptr() as usize != saved.backing {
@@ -188,7 +197,10 @@ impl PositionedRouteValues {
 
     pub(super) fn commit(&self, arena: &mut GraphArena, staged: Vec<(usize, usize)>) {
         for (slot, working) in staged {
-            let saved = self.rows[&slot].as_ref().expect("staged placement route");
+            let saved = self.rows[&slot]
+                .route
+                .as_ref()
+                .expect("staged placement route");
             let mut retained = saved.retained.lock().expect("placement route backing");
             if let Some(live) = arena.edge_routes.get_mut(&slot)
                 && live.as_ptr() as usize == working
@@ -205,7 +217,8 @@ impl PositionedRouteValues {
 
     pub(super) fn restore(&self, arena: &mut GraphArena) {
         for (&slot, saved) in &self.rows {
-            let Some(saved) = saved else {
+            saved.metadata.clone().restore(arena, slot);
+            let Some(saved) = &saved.route else {
                 arena.edge_routes.remove(&slot);
                 continue;
             };
@@ -253,12 +266,13 @@ impl GeometryValues {
         let rows = edges
             .into_iter()
             .map(|slot| {
-                let saved = arena.edge_routes.get(&slot).map(|points| SavedRoute {
+                let route = arena.edge_routes.get(&slot).map(|points| SavedRoute {
                     values: copy_slice(points),
                     backing: points.as_ptr() as usize,
                     retained: Mutex::new(None),
                 });
-                (slot, saved)
+                let metadata = EdgeGeometryValues::capture(arena, slot);
+                (slot, PositionedEdgeValues { metadata, route })
             })
             .collect();
         let geometry = Self::capture(arena, view, nodes, work)?;

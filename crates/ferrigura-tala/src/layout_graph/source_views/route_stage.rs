@@ -45,7 +45,7 @@ mod trace_border;
 pub(crate) mod tree_lane;
 pub(crate) mod tunnels;
 pub(crate) mod weighted;
-pub(super) use mutation::EdgeMutation;
+pub(super) use mutation::{EdgeGeometryValues, EdgeMutation};
 pub use ovg::hierarchy::proof::{
     SourceRoutingHierarchyScenario, source_routing_hierarchy_checkpoints,
 };

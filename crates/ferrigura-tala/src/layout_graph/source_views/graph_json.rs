@@ -39,7 +39,7 @@ struct NodeMetadata {
 }
 
 #[derive(Clone, Default)]
-struct EdgeMetadata {
+pub(super) struct EdgeMetadata {
     explicit_empty_d2_id: bool,
     style: wire::Style,
     endpoint_positions: [i8; 2],
@@ -111,6 +111,18 @@ impl RecordMetadata {
 
     pub(super) fn copy_edge(&mut self, target: usize, source: &Self, slot: usize) {
         copy_metadata(&mut self.edges, target, &source.edges, slot);
+    }
+
+    pub(super) fn capture_edge(&self, slot: usize) -> Option<EdgeMetadata> {
+        self.edges.get(&slot).cloned()
+    }
+
+    pub(super) fn restore_edge(&mut self, slot: usize, record: Option<EdgeMetadata>) {
+        if let Some(record) = record {
+            self.edges.insert(slot, record);
+        } else {
+            self.edges.remove(&slot);
+        }
     }
 
     pub(super) fn copy_tree(&mut self, target: usize, source: &Self, slot: usize) {
