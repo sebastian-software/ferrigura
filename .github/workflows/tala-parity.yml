@@ -115,6 +115,8 @@ jobs:
         run: |
           node tools/tala-pilot/check-source-preprocess-trees.mjs \
             --d2 .tala-reference --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-place-trees.mjs .tala-reference
+          cargo test --locked -p ferrigura-tala layout_graph::source_trees::placement::tests::whole
       - name: Compare source hierarchy discovery and assignment with Go
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         env:
