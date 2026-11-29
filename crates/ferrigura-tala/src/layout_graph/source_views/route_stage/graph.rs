@@ -1,0 +1,269 @@
+// SPDX-License-Identifier: MPL-2.0
+// Source: D2 b463ea5, internal/routing/{graph_stage,route_stage_guard}.go.
+
+use std::collections::HashSet;
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+
+use super::{GraphArena, MAX_ROUTE_STAGE_WORK, SourceRouteGuard, ViewId};
+use crate::layout_graph::geometry::{go_max, go_min};
+use crate::layout_graph::source_views::{
+    NodeGraphOwnershipJournal, SplitError, SplitOptions, preflight::PreflightError,
+};
+use crate::limits::Cancellation;
+use crate::placement::route_fixed_bounding_box;
+use crate::{Error, Point};
+
+const OVERSHOOT: f64 = 100.0;
+
+pub(crate) mod proof;
+
+#[derive(Clone, Copy)]
+pub(crate) struct SourceGraphRoute {
+    pub(crate) force_reroute: bool,
+    pub(crate) previously_completed: bool,
+}
+
+impl GraphArena {
+    pub(crate) fn route_source_graph<Router>(
+        &mut self,
+        view: ViewId,
+        options: SourceGraphRoute,
+        cancellation: Cancellation<'_>,
+        create_router: impl FnOnce(&mut SourceRouteGuard<'_>) -> Result<Router, Error>,
+    ) -> Result<bool, Error>
+    where
+        Router: FnMut(&mut Self, ViewId, &[usize], &mut SourceRouteGuard<'_>) -> Result<(), Error>,
+    {
+        let mut guard = SourceRouteGuard::new(cancellation, MAX_ROUTE_STAGE_WORK)?;
+        self.validate_source_view(view, cancellation, "EdgeRouting")
+            .map_err(PreflightError::into_layout_error)?;
+        self.validate_source_route_geometry(view, &[], &mut guard)?;
+        let edges = &self.view(view).edges;
+        if edges.is_empty() {
+            guard.finish()?;
+            return Ok(options.previously_completed);
+        }
+        if options.previously_completed && !options.force_reroute {
+            let mut routed = 0;
+            for &edge in edges {
+                guard.step()?;
+                if let Some(points) = self
+                    .edge_routes
+                    .get(&edge)
+                    .filter(|points| !points.is_empty())
+                {
+                    if points.len() < 2 {
+                        return Err(Error::InvalidGraph);
+                    }
+                    routed += 1;
+                }
+            }
+            if routed == edges.len() {
+                guard.finish()?;
+                return Ok(true);
+            }
+            if routed != 0 {
+                return Err(Error::InvalidGraph);
+            }
+        }
+        self.source_route_transaction(view, &[], &mut guard, |arena, guard| {
+            let mut route = create_router(guard)?;
+            arena.route_source_components(view, guard, &mut route)?;
+            Ok(true)
+        })
+    }
+
+    fn route_source_components(
+        &mut self,
+        root: ViewId,
+        guard: &mut SourceRouteGuard<'_>,
+        route: &mut impl FnMut(
+            &mut Self,
+            ViewId,
+            &[usize],
+            &mut SourceRouteGuard<'_>,
+        ) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        let saved_views = self.views.len();
+        let (components, ownership) = self
+            .split_subgraphs_tracked(
+                root,
+                SplitOptions {
+                    include_containers: true,
+                    include_nears: true,
+                    traverse_trees: false,
+                },
+                guard,
+            )
+            .map_err(SplitError::into_layout_error)?;
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            guard.add(components.len() as u64)?;
+            for &component in &components {
+                guard.step()?;
+                if self.view(component).edges.is_empty() {
+                    continue;
+                }
+                guard.add(self.view(component).nodes.len() as u64)?;
+                let bounds = self.source_routing_bounds(component, guard)?;
+                let nearby =
+                    self.nearby_source_route_nodes(&components, component, bounds, guard)?;
+                let view = self.view(component);
+                guard.add((view.nodes.len() + view.edges.len()) as u64)?;
+                self.compute_cell_size(component);
+                route(self, component, &nearby, guard)?;
+                guard.step()?;
+            }
+            self.restore_source_route_nodes(root, &components, &ownership, guard)
+        }));
+        ownership.restore(self);
+        self.views.truncate(saved_views);
+        match result {
+            Ok(result) => result,
+            Err(payload) => resume_unwind(payload),
+        }
+    }
+
+    fn source_routing_bounds(
+        &self,
+        view: ViewId,
+        guard: &mut SourceRouteGuard<'_>,
+    ) -> Result<[Point; 2], Error> {
+        let view = self.view(view);
+        let (mut min, mut max) =
+            route_fixed_bounding_box(&view.nodes, |node| self.bounds_node(node), guard)
+                .map_err(|error| error.into_layout_error())?;
+        for &edge in &view.edges {
+            guard.step()?;
+            let len = self.edge_routes.get(&edge).map_or(0, Vec::len) as u64;
+            guard.add(len)?;
+            if len != 0 {
+                if self.ordered_graph.edges[edge].label.is_some()
+                    && self
+                        .edge_labels
+                        .get(&edge)
+                        .is_some_and(|state| state.anchor.is_some())
+                {
+                    for _ in 0..2 {
+                        guard.add(len)?;
+                    }
+                }
+                if let Some(endpoints) = self.edge_endpoint_labels.get(&edge) {
+                    for _ in endpoints.size.iter().flatten() {
+                        for _ in 0..3 {
+                            guard.add(len)?;
+                        }
+                    }
+                }
+            }
+            let [start, end] = self.source_route_bounds(edge)?;
+            if !start.x.is_infinite() {
+                min.x = go_min(min.x, start.x);
+                min.y = go_min(min.y, start.y);
+                max.x = go_max(max.x, end.x);
+                max.y = go_max(max.y, end.y);
+            }
+        }
+        guard.finish()?;
+        Ok([
+            Point {
+                x: min.x.round() - OVERSHOOT,
+                y: min.y.round() - OVERSHOOT,
+            },
+            Point {
+                x: max.x.round() + OVERSHOOT,
+                y: max.y.round() + OVERSHOOT,
+            },
+        ])
+    }
+
+    fn nearby_source_route_nodes(
+        &self,
+        components: &[ViewId],
+        current: ViewId,
+        [min, max]: [Point; 2],
+        guard: &mut SourceRouteGuard<'_>,
+    ) -> Result<Vec<usize>, Error> {
+        let mut nearby = Vec::new();
+        for &component in components {
+            guard.step()?;
+            if component == current {
+                continue;
+            }
+            for &node in &self.view(component).nodes {
+                guard.step()?;
+                let point = self.node_state[node].top_left.ok_or(Error::InvalidGraph)?;
+                let body = &self.ordered_graph.nodes[node];
+                let right = point.x + body.width;
+                let bottom = point.y + body.height;
+                if point.x > max.x || point.y > max.y || right < min.x || bottom < min.y {
+                    continue;
+                }
+                let mut overlaps = false;
+                for &other in &self.view(current).nodes {
+                    guard.step()?;
+                    let next = self.node_state[other].top_left.ok_or(Error::InvalidGraph)?;
+                    let other = &self.ordered_graph.nodes[other];
+                    if point.x < next.x + other.width
+                        && next.x < right
+                        && point.y < next.y + other.height
+                        && next.y < bottom
+                    {
+                        overlaps = true;
+                        break;
+                    }
+                }
+                if !overlaps {
+                    nearby.push(node);
+                }
+            }
+        }
+        Ok(nearby)
+    }
+
+    fn restore_source_route_nodes(
+        &mut self,
+        root: ViewId,
+        components: &[ViewId],
+        ownership: &NodeGraphOwnershipJournal,
+        guard: &mut SourceRouteGuard<'_>,
+    ) -> Result<(), Error> {
+        let mut seen = HashSet::new();
+        let mut pending = Vec::with_capacity(self.view(root).nodes.len());
+        let mut enqueue = |node, pending: &mut Vec<_>, guard: &mut SourceRouteGuard<'_>| {
+            guard.step()?;
+            if seen.insert(node) {
+                pending.push(node);
+            }
+            Ok::<_, Error>(())
+        };
+        for &component in components {
+            for &node in &self.view(component).nodes {
+                enqueue(node, &mut pending, guard)?;
+            }
+        }
+        let mut index = 0;
+        while let Some(&node) = pending.get(index) {
+            index += 1;
+            let state = &mut self.node_state[node];
+            state.graph = ownership.original_graph(node).unwrap_or(Some(root));
+            if state.is_container {
+                for &child in self.containers(root).get(&Some(node)).into_iter().flatten() {
+                    enqueue(child, &mut pending, guard)?;
+                }
+            }
+            if self.node_state[node].is_cluster_vessel
+                && let Some(cluster) = self.clusters(root).get(&node)
+            {
+                for &child in &self.cluster_records[cluster.0].nodes {
+                    enqueue(child, &mut pending, guard)?;
+                }
+            }
+            if let Some(sequence) = self.sequences(root).get(&node) {
+                for &child in &self.sequence_records[sequence.0].nodes {
+                    enqueue(child, &mut pending, guard)?;
+                }
+            }
+        }
+        Ok(())
+    }
+}

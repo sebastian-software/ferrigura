@@ -52,7 +52,8 @@ pub use crate::layout_graph::source_views::{
 };
 
 pub use crate::layout_graph::source_views::route_stage::{
-    SourceCrosshatchScenario, source_crosshatch_checkpoints,
+    SourceCrosshatchScenario, SourceGraphRoutingScenario, source_crosshatch_checkpoints,
+    source_graph_routing_checkpoints,
 };
 pub use crate::layout_graph::source_views::{SourceGapScenario, source_gap_checkpoints};
 

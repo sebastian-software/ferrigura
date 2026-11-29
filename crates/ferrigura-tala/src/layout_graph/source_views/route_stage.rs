@@ -9,6 +9,8 @@ use crate::limits::{Cancellation, MAX_POSITIONED_ROUTE_POINTS};
 
 mod crosshatch;
 pub use crosshatch::proof::{SourceCrosshatchScenario, source_crosshatch_checkpoints};
+mod graph;
+pub use graph::proof::{SourceGraphRoutingScenario, source_graph_routing_checkpoints};
 mod mutation;
 
 pub(crate) const MAX_ROUTE_STAGE_WORK: u64 = 50_000_000;
@@ -58,6 +60,10 @@ impl<'a> SourceRouteGuard<'a> {
 
     pub(crate) fn used(&self) -> u64 {
         self.used
+    }
+
+    pub(crate) fn limit(&self) -> u64 {
+        self.limit
     }
 }
 

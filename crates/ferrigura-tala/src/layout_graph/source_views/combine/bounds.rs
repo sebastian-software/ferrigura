@@ -94,7 +94,7 @@ impl GraphArena {
             && self.source_shape_kind(node).is_rectangular()
     }
 
-    pub(super) fn source_route_bounds(&self, edge: usize) -> Result<[Point; 2], Error> {
+    pub(crate) fn source_route_bounds(&self, edge: usize) -> Result<[Point; 2], Error> {
         let route = self.edge_routes.get(&edge).map_or(&[][..], Vec::as_slice);
         let mut min = Point {
             x: f64::INFINITY,

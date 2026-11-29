@@ -1,0 +1,143 @@
+// SPDX-License-Identifier: MPL-2.0
+package routing
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"math"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+type pilotRoutingContext struct{}
+
+type pilotRoutingComponent struct {
+	Nodes  []int64 `json:"nodes"`
+	Edges  []int64 `json:"edges"`
+	Nearby []int64 `json:"nearby"`
+	Cell   string  `json:"cell"`
+}
+
+func observePilotRoutingComponent(ctx context.Context, subgraph *layoutgraph.Graph, nearby []*layoutgraph.Node) {
+	observed, ok := ctx.Value(pilotRoutingContext{}).(*[]pilotRoutingComponent)
+	if !ok {
+		return
+	}
+	out := pilotRoutingComponent{
+		Nodes: []int64{}, Edges: []int64{}, Nearby: []int64{},
+		Cell: fmt.Sprintf("%016x", math.Float64bits(subgraph.CellSize)),
+	}
+	for _, node := range subgraph.Nodes {
+		out.Nodes = append(out.Nodes, node.ID)
+	}
+	for _, edge := range subgraph.Edges {
+		out.Edges = append(out.Edges, edge.ID)
+	}
+	for _, node := range nearby {
+		out.Nearby = append(out.Nearby, node.ID)
+	}
+	*observed = append(*observed, out)
+}
+
+func TestPilotSourceGraphRouting(t *testing.T) {
+	points := geo.Route{geo.NewPoint(20, 20), geo.NewPoint(20, 55), geo.NewPoint(420, 55), geo.NewPoint(420, 20)}
+	for _, test := range []struct {
+		name                 string
+		previous, force      bool
+		edges, initialRoutes int
+		secondComponents     bool
+		fixedFirst           bool
+	}{
+		{name: "empty edge set in a fresh request"},
+		{name: "empty edge set preserves previous completion", previous: true},
+		{name: "already completed routes remain authoritative", previous: true, edges: 1, initialRoutes: 1},
+		{name: "forced reroute crosses component discovery", previous: true, force: true, edges: 1, initialRoutes: 1},
+		{name: "partial route state is invalid after completion", previous: true, edges: 2, initialRoutes: 1},
+		{name: "first pass reroutes stale points", edges: 1, initialRoutes: 1},
+		{name: "fixed origins and disconnected components preserve node and obstruction order", edges: 2, secondComponents: true, fixedFirst: true},
+		{name: "empty completed payload can be routed", previous: true, edges: 2, secondComponents: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			graph := layoutgraph.NewGraph()
+			ids := []int64{71, 5, 93, 21, 17, 2, 44}
+			locations := []*geo.Point{
+				geo.NewPoint(0, 0), geo.NewPoint(400, 0), geo.NewPoint(200, 90), geo.NewPoint(800, 10),
+				geo.NewPoint(15, 15), geo.NewPoint(220, -20), geo.NewPoint(200, 550),
+			}
+			nodes := make([]*layoutgraph.Node, 0, len(ids))
+			inputNodes := make([]any, 0, len(ids))
+			for index, id := range ids {
+				width, height := float64(35+index), float64(40-index)
+				node := layoutgraph.NewNode(id, width, height)
+				node.TopLeft = locations[index].Copy()
+				var fixed any
+				if index == 0 && test.fixedFirst {
+					node.FixedTopLeft = locations[index].Copy()
+					fixed = *node.FixedTopLeft
+				}
+				graph.AddNewNodeToContainer(nil, node)
+				nodes = append(nodes, node)
+				inputNodes = append(inputNodes, map[string]any{
+					"id": id, "topLeft": *node.TopLeft, "width": width, "height": height, "fixed": fixed != nil,
+					"fixedPoint": fixed, "active": true, "ownsGraph": true, "isContainer": false,
+					"table": false, "forceHierarchy": false, "nears": []int{},
+				})
+			}
+			inputEdges := []any{}
+			for index := 0; index < test.edges; index++ {
+				from, to := 0, index+1
+				if index == 1 && test.secondComponents {
+					from, to = 5, 3
+				}
+				edge := graph.Connect(nodes[from], nodes[to])
+				edge.ID = int64(20 + index)
+				inputRoute := []geo.Point{}
+				if index < test.initialRoutes {
+					edge.Points = make([]*geo.Point, 0, len(points))
+					for _, point := range points {
+						edge.Points = append(edge.Points, point.Copy())
+						inputRoute = append(inputRoute, *point)
+					}
+				}
+				inputEdges = append(inputEdges, map[string]any{
+					"id": edge.ID, "from": edge.From.ID, "to": edge.To.ID, "arrows": [2]string{}, "route": inputRoute,
+				})
+			}
+			components := []pilotRoutingComponent{}
+			ctx := context.WithValue(context.Background(), pilotRoutingContext{}, &components)
+			complete, err := RouteGraph(ctx, graph, GraphRouteOptions{
+				ForceReroute: test.force, RoutesPreviouslyCompleted: test.previous,
+			})
+			var completed any
+			if err != nil {
+				if test.name != "partial route state is invalid after completion" {
+					t.Fatal(err)
+				}
+			} else {
+				completed = complete
+			}
+			owners := make([]bool, 0, len(nodes))
+			for _, node := range nodes {
+				owners = append(owners, node.Graph == graph)
+			}
+			input := map[string]any{
+				"graph": map[string]any{
+					"nodes": inputNodes, "edges": inputEdges, "containers": [][2]any{{nil, ids}},
+					"sequences": []any{}, "rootHierarchy": false, "extractOnly": false,
+				},
+				"forceReroute": test.force, "previouslyCompleted": test.previous,
+			}
+			data, err := json.Marshal(map[string]any{
+				"name": test.name, "input": input,
+				"expected": map[string]any{"complete": completed, "components": components, "owners": owners},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			fmt.Println("TALA_SOURCE_GRAPH_ROUTING " + string(data))
+		})
+	}
+}

@@ -16,8 +16,8 @@ pub(crate) mod routed_inventory;
 
 pub(crate) use repack::bounds::{
     BoundsNode, bounding_box_values, fixed_bounding_box_values, node_bounding_box_values,
-    painted_outside_icon_size, source_packing_body_bounds, source_packing_bounds,
-    unrounded_fixed_bounding_box_values,
+    painted_outside_icon_size, route_fixed_bounding_box, source_packing_body_bounds,
+    source_packing_bounds, unrounded_fixed_bounding_box_values,
 };
 pub(crate) use repack::{PackFrame, PackScope, repack_compound_scope};
 pub use repack::{repack_flat_components, repack_flat_routes};
