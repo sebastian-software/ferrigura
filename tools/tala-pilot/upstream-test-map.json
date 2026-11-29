@@ -75,6 +75,21 @@
   "candidate_test.go#TestOptionalSeedCandidatePreservesValidIncumbent": [
     "seed_selection::refinement::tests::optional_seed_candidate_preserves_valid_incumbent"
   ],
+  "handoffs_test.go#TestHandoffFallbacks": [
+    "source_engine::handoffs::tests::source_handoffs_falls_back_for_constrained_or_ambiguous_connections"
+  ],
+  "handoffs_test.go#TestHandoffPortNeedsInteriorOfRenderedSide": [
+    "source_engine::handoffs::tests::source_handoffs_ports_require_interior_rendered_pixels"
+  ],
+  "handoffs_test.go#TestHandoffPreservesSavedPanelTitles": [
+    "source_engine::handoffs::tests::source_handoffs_preserves_saved_panel_titles"
+  ],
+  "handoffs_test.go#TestHandoffRejectsUnmatchedPanelSizes": [
+    "source_engine::handoffs::tests::source_handoffs_rejects_unmatched_panel_sizes"
+  ],
+  "handoffs_test.go#TestHandoffsPlaceMatchedPortsAtCenter": [
+    "source_engine::handoffs::tests::source_handoffs_places_matched_ports_at_center"
+  ],
   "hierarchy_sibling_order_test.go#TestAppendingEquivalentHierarchyBranchesPreservesOrder": [
     "layout_graph::source_views::branch_slots::proof::tests::source_branch_slots_follow_the_authored_order_on_each_rank_axis"
   ],

@@ -50,6 +50,7 @@ mod compound_routes;
 pub use compound_routes::{CompoundRoutesScenario, source_compound_routes_checkpoints};
 mod completed_result;
 pub use combine::proof::{CombineSubgraphScenario, combine_subgraph_checkpoints};
+pub(crate) use completed_result::SourceSeedResult;
 pub use completed_result::proof::{
     SourceCompletedResultScenario, source_completed_result_checkpoints,
 };

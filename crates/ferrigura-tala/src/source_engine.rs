@@ -88,6 +88,8 @@ pub use container_padding::{
     ContainerPaddingScenario, FitGraphScenario, container_padding_checkpoints,
     fit_graph_checkpoints,
 };
+mod handoffs;
+pub use handoffs::{SourceHandoffScenario, source_handoff_checkpoint};
 mod loop_clearance;
 pub use loop_clearance::{LoopClearanceScenario, loop_clearance_checkpoint};
 mod ordinary_seed;
