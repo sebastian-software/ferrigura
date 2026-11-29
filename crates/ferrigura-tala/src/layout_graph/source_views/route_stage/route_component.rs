@@ -113,6 +113,95 @@ impl GraphArena {
     }
 }
 
+impl GraphArena {
+    /// Routes only selected positioned edges. The enclosing source standalone
+    /// stage owns the live mutation journal.
+    pub(super) fn route_source_additional_edges(
+        &mut self,
+        view: ViewId,
+        selected: &[usize],
+        selected_set: &HashSet<usize>,
+        limits: OvgBuildLimits,
+        cancellation: Cancellation<'_>,
+    ) -> Result<ComponentRouteSelection, Error> {
+        let mut stage = SourceRouteGuard::new(Cancellation::None, u64::MAX)?;
+        let mut ovg_work = SourceOvgBuild::new(cancellation, limits, &stage)?;
+        let mut ovg = self.build_source_ovg(view, &[], &mut ovg_work, &mut stage)?;
+        let (search, mut existing) = self.seed_source_selected_loops(
+            selected,
+            selected_set,
+            &ovg,
+            &mut ovg_work,
+            &mut stage,
+        )?;
+        self.add_source_authoritative_routes(
+            view,
+            selected_set,
+            &mut ovg,
+            &mut existing,
+            &mut ovg_work,
+            &mut stage,
+        )?;
+        let costs = RoutingCosts {
+            crossing: self.source_crossing_cost(view),
+            turn: self.source_turn_cost(view),
+            non_center_port: self.source_non_center_port_cost(view),
+        };
+        let flavors = self.source_route_flavors(view);
+        let grid = OnceCell::new();
+        let mut routers = Vec::with_capacity(flavors.len());
+        for &flavor in flavors {
+            let mut work = SearchWork::new(MAX_ROUTE_SEARCH_WORK, cancellation, None)?;
+            let (ordered, history) = prepare_router(
+                self, view, &ovg, flavor, &existing, &search, &grid, &mut work,
+            )?;
+            routers.push((flavor, ordered, history, work));
+        }
+        let router = ComponentRouter {
+            view,
+            ovg: &ovg,
+            costs,
+            consider_node_labels: true,
+        };
+        let mut responses = Vec::with_capacity(routers.len());
+        for (flavor, ordered, history, mut work) in routers {
+            let result = work
+                .bind()
+                .and_then(|()| router.generate_routes(self, ordered, history, &mut work));
+            let result = match work.finish().and(result) {
+                Ok((distance, routes)) => Ok(SourceRouteFlavorCandidate {
+                    distance,
+                    value: (routes, work),
+                }),
+                Err(error) => Err(flavor_error(error, &work)),
+            };
+            responses.push(SourceRouteFlavorResponse { flavor, result });
+        }
+        if cancellation.reason().is_some() {
+            return Err(Error::Cancelled);
+        }
+        let mut candidates = successful_source_route_flavor_responses(responses)
+            .map_err(SourceRouteFlavorError::into_layout_error)?;
+        let flavor = select_source_route_flavor(flavors, &mut candidates, |_| Ok(true))
+            .map_err(SourceRouteFlavorError::into_layout_error)?
+            .ok_or(Error::InvalidGraph)?;
+        let winner = candidates
+            .remove(&flavor)
+            .expect("selected successful flavor");
+        let (mut routes, mut work) = winner.value;
+        let updates = prepare_selected_routes(
+            self,
+            view,
+            &mut routes,
+            Some(selected_set),
+            &mut work,
+            false,
+        )?;
+        apply_route_updates(self, updates);
+        Ok(route_selection(Some((flavor, winner.distance)), routes))
+    }
+}
+
 struct ComponentRouting<'a> {
     view: ViewId,
     nearby: &'a [usize],
@@ -231,6 +320,7 @@ fn route_component(
         view,
         ovg: &ovg,
         costs,
+        consider_node_labels: false,
     };
     let mut responses = Vec::with_capacity(routers.len());
     for (flavor, ordered, history, mut work) in routers {
@@ -353,6 +443,7 @@ struct ComponentRouter<'a> {
     view: ViewId,
     ovg: &'a SourceOvg,
     costs: RoutingCosts,
+    consider_node_labels: bool,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -479,6 +570,11 @@ impl ComponentRouter<'_> {
         work.bind()?;
         work.bind()?;
         work.check()?;
+        let node_label_count = if self.consider_node_labels {
+            state.prepare_source_node_labels(arena, self.view, self.ovg, edge, work)?
+        } else {
+            0
+        };
         let record = &arena.ordered_graph.edges[edge];
         let owners = [record.from, record.to];
         let columns = arena.edge_columns.get(&edge).copied().unwrap_or_default();
@@ -514,7 +610,7 @@ impl ComponentRouter<'_> {
             ovg: self.ovg,
             costs: self.costs,
         };
-        match weighted.search(edge, columns, state, history, work) {
+        match weighted.search(edge, columns, node_label_count, state, history, work) {
             Ok(Some(path)) if path.vertices.len() > 1 => {
                 return Ok((
                     RoutedPath::from_ovg(self.ovg, edge, path.vertices)?,

@@ -6,6 +6,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::*;
+use crate::layout_graph::Label;
 use crate::layout_graph::source_trees::{TreePreprocessInput, source_fixture};
 use crate::layout_graph::source_views::route_stage::ovg::OvgBuildLimits;
 use crate::limits::Cancellation;
@@ -21,21 +22,52 @@ struct Fixture {
     #[serde(rename = "splitCorners")]
     split_corners: Option<Vec<usize>>,
     curves: Vec<usize>,
+    #[serde(default)]
+    captions: Vec<Caption>,
 }
 
-fn observe(case: Fixture) -> Value {
-    let mut arena = source_fixture(&case.graph).unwrap();
-    for edge in case.curves {
-        arena.ordered_graph.edges[edge].is_curve = true;
+#[derive(Deserialize)]
+struct Caption {
+    node: usize,
+    position: i8,
+    width: f64,
+    height: f64,
+}
+
+impl Fixture {
+    fn arena(&self) -> GraphArena {
+        let mut arena = source_fixture(&self.graph).unwrap();
+        for &edge in &self.curves {
+            arena.ordered_graph.edges[edge].is_curve = true;
+        }
+        for &node in self.split_corners.iter().flatten() {
+            arena.node_state[node].separate_loop_corners = true;
+        }
+        if self.table_columns != 0 {
+            arena.node_state[0].source_shape = Some(crate::ovg_seed::D2ShapeKind::Table);
+            arena.node_state[0].table_columns = self.table_columns;
+        }
+        arena.edge_columns.clone_from(&self.columns);
+        for &Caption {
+            node,
+            position,
+            width,
+            height,
+        } in &self.captions
+        {
+            arena.ordered_graph.nodes[node].label = Some(Label {
+                text: "caption".into(),
+                width,
+                height,
+            });
+            arena.set_decoration_positions(node, Some(position), None);
+        }
+        arena
     }
-    for node in case.split_corners.into_iter().flatten() {
-        arena.node_state[node].separate_loop_corners = true;
-    }
-    if case.table_columns != 0 {
-        arena.node_state[0].source_shape = Some(crate::ovg_seed::D2ShapeKind::Table);
-        arena.node_state[0].table_columns = case.table_columns;
-    }
-    arena.edge_columns = case.columns;
+}
+
+fn observe(case: &Fixture) -> Value {
+    let mut arena = case.arena();
     let selected: HashSet<_> = case.selected.iter().copied().collect();
     let view = arena.root();
     let mut stage = SourceRouteGuard::new(Cancellation::None, u64::MAX).unwrap();
@@ -97,6 +129,37 @@ fn observe(case: Fixture) -> Value {
     json!({"name":case.name,"addedVertices":added_vertices,"addedLinks":added_links,"existing":existing,"search":search,"work":work})
 }
 
+fn observe_routes(case: &Fixture) -> Value {
+    let mut arena = case.arena();
+    let view = arena.root();
+    let selected: HashSet<_> = case.selected.iter().copied().collect();
+    let result = arena
+        .route_source_additional_edges(
+            view,
+            &case.selected,
+            &selected,
+            OvgBuildLimits::default(),
+            Cancellation::None,
+        )
+        .unwrap_or_else(|error| panic!("{}: {error}", case.name));
+    let bits = |number: f64| format!("{:016x}", number.to_bits());
+    let edges = arena
+        .view(view)
+        .edges
+        .iter()
+        .map(|&edge| {
+            let record = &arena.ordered_graph.edges[edge];
+            let points = arena
+                .port_path(edge)
+                .iter()
+                .map(|point| [bits(point.x), bits(point.y)])
+                .collect::<Vec<_>>();
+            json!({"id":record.id,"curve":record.is_curve,"points":points})
+        })
+        .collect::<Vec<_>>();
+    json!({"name":case.name,"flavor":result.flavor.unwrap().as_go_str(),"distance":bits(result.distance.unwrap()),"edges":edges})
+}
+
 #[test]
 fn source_authoritative_routes_match_pinned_go() {
     let Some(path) = std::env::var_os("TALA_SOURCE_AUTHORITATIVE_CASES") else {
@@ -106,7 +169,11 @@ fn source_authoritative_routes_match_pinned_go() {
     for case in serde_json::from_slice::<Vec<Fixture>>(&input).unwrap() {
         println!(
             "TALA_SOURCE_AUTHORITATIVE_ROUTES_EXPECTED {}",
-            observe(case)
+            observe(&case)
+        );
+        println!(
+            "TALA_SOURCE_SELECTED_ADDITIONAL_EXPECTED {}",
+            observe_routes(&case)
         );
     }
 }
@@ -120,7 +187,7 @@ fn source_authoritative_route_preserves_saved_sibling_while_indexing_its_full_pa
     }
     // Stock Go routeAdditionalEdges with the pinned standalone sibling fixture.
     let case: Case = serde_json::from_str(include_str!("pinned-sibling.json")).unwrap();
-    assert_eq!(observe(case.input), case.expected);
+    assert_eq!(observe(&case.input), case.expected);
 }
 
 #[test]
@@ -131,5 +198,5 @@ fn source_selected_table_loops_reserve_existing_lanes_and_keep_caller_order() {
         expected: Value,
     }
     let case: Case = serde_json::from_str(include_str!("pinned-table-loops.json")).unwrap();
-    assert_eq!(observe(case.input), case.expected);
+    assert_eq!(observe(&case.input), case.expected);
 }

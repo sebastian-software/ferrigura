@@ -16,7 +16,9 @@ use crate::quality::Box;
 use crate::{NodeGeometry, Point};
 
 mod endpoints;
+mod node_labels;
 use endpoints::{RouteEndpoints, fixed_overlaps};
+use node_labels::NodeLabelBoxes;
 
 type RouteWork<'w, 'a, 's, 'c> = SourceRouteSearchWork<'w, 'a, 's, 'c>;
 
@@ -73,6 +75,7 @@ pub(crate) struct WeightedRouter<'a> {
 pub(crate) struct WeightedState {
     scratch: SearchScratch,
     fixed_overlaps: Option<HashSet<usize>>,
+    node_labels: Option<NodeLabelBoxes>,
 }
 
 impl WeightedRouter<'_> {
@@ -81,6 +84,7 @@ impl WeightedRouter<'_> {
         &self,
         edge: usize,
         columns: [Option<usize>; 2],
+        node_label_count: usize,
         state: &mut WeightedState,
         history: &mut impl WeightedHistory,
         work: &mut RouteWork<'_, '_, '_, '_>,
@@ -123,6 +127,8 @@ impl WeightedRouter<'_> {
             occupied: Vec::new(),
             overlapping: Vec::new(),
             occupied_shareable: true,
+            node_label_count,
+            node_labels: state.node_labels.as_mut(),
         };
         let mut result =
             state
@@ -183,6 +189,8 @@ struct EdgePolicy<'a, H> {
     occupied: Vec<usize>,
     overlapping: Vec<usize>,
     occupied_shareable: bool,
+    node_label_count: usize,
+    node_labels: Option<&'a mut NodeLabelBoxes>,
 }
 
 impl<H: WeightedHistory> WeightedPolicy<RouteWork<'_, '_, '_, '_>> for EdgePolicy<'_, H> {
@@ -290,6 +298,16 @@ impl<H: WeightedHistory> WeightedPolicy<RouteWork<'_, '_, '_, '_>> for EdgePolic
             self.history
                 .positioned_labels_penalty(self.router, transition.link, work)?;
         distance += label_penalty;
+        if self.node_label_count != 0 {
+            RouteScan::steps(work, self.node_label_count)?;
+            if let Some(labels) = &mut self.node_labels {
+                for &node in labels.hits(transition.link, [start, end]) {
+                    if node != owner && node != destination {
+                        distance += costs.turn;
+                    }
+                }
+            }
+        }
         for (side, is_port) in [source_role.is_some(), target_is_port]
             .into_iter()
             .enumerate()
