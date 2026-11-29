@@ -27,6 +27,8 @@ mod optimizer_median;
 mod refinement;
 mod sized_candidates;
 mod sized_cost;
+
+pub use crate::layout_graph::placement_frames::{FrameAbduction, FrameDescendant, RelativeBody};
 mod transition;
 pub(crate) use transition::SourceAdjacentGap;
 
@@ -92,13 +94,12 @@ pub use self::{
     },
     refinement::{RefinementSnapshot, refine_flat_component, refinement_snapshots},
     sized_candidates::{
-        FrameAbduction, FrameScoring, RelativeBody, SizedCandidates, SizedStep,
-        first_sized_candidates, first_sized_candidates_with_frames, first_sized_compaction,
-        first_sized_edge_costs, first_sized_frame_edge_costs, first_sized_move, first_sized_pass,
+        FrameScoring, SizedCandidates, SizedStep, first_sized_candidates,
+        first_sized_candidates_with_frames, first_sized_compaction, first_sized_edge_costs,
+        first_sized_frame_edge_costs, first_sized_move, first_sized_pass,
         first_sized_pass_with_proximity, optimize_sized_frames, optimize_sized_phase,
         optimize_sized_with_proximity, sized_phase_snapshots,
     },
-    sized_cost::FrameDescendant,
     transition::{transition_to_sized, transition_with_nears},
 };
 pub(crate) use refinement::Stage as RefinementStage;

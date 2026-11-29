@@ -31,6 +31,7 @@ mod compound_placement;
 mod edge_appearance;
 pub use edge_appearance::Appearance;
 pub(crate) mod geometry;
+pub(crate) mod placement_frames;
 pub(crate) mod route_jitter;
 pub(crate) mod route_port;
 pub(crate) mod scoring_hash;

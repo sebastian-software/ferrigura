@@ -378,7 +378,7 @@ fn framed_hub_research_preserves_source_costs_through_the_full_sized_phase() {
         herds: Vec<Option<HerdSide>>,
         frame_ids: Vec<i64>,
         descendants: Vec<crate::sizeless::FrameDescendant>,
-        abductions: Vec<frames::FrameAbduction>,
+        abductions: Vec<FrameAbduction>,
         expected: Vec<NodeGeometry>,
     }
 

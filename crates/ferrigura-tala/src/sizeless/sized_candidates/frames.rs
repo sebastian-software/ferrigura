@@ -1,50 +1,21 @@
 // SPDX-License-Identifier: MPL-2.0
 // Ported from D2 TALA b463ea5, internal/placement/{optimization_guard,sized_optimizer}.go.
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use crate::go_rand::GoRand;
-use crate::layout_graph::HerdSide;
+use crate::layout_graph::{
+    HerdSide,
+    placement_frames::{FrameAbduction, FrameDescendant, RelativeBody},
+};
 use crate::sizeless::HerdFence;
 use crate::{Error, Graph, NodeGeometry, Point};
 
-use super::super::{ClusterLink, FrameDescendant};
+use super::super::ClusterLink;
 use super::{
     MAX_OPTIMIZATION_WORK, PlacementOrder, SizedCandidates, SizedEdgeCosts, SizedOptimizer, Work,
     perturb_sized_coordinate, round_sized_coordinate,
 };
-
-/// A descendant body measured relative to its enclosing placement frame.
-#[derive(Clone, Copy, Deserialize)]
-pub struct RelativeBody {
-    pub id: i64,
-    pub position: Point,
-    pub width: f64,
-    pub height: f64,
-}
-
-impl RelativeBody {
-    // The full pipeline bounds the graph extent after placement. A fitted
-    // descendant can already exceed the measurement limit when layout repeats.
-    pub(crate) fn has_valid_geometry(self) -> bool {
-        self.position.x.is_finite()
-            && self.position.y.is_finite()
-            && self.width.is_finite()
-            && self.width >= 0.0
-            && self.height.is_finite()
-            && self.height >= 0.0
-    }
-}
-
-/// Authored endpoints temporarily rebound to frame indices for local placement.
-#[derive(Clone, Copy, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FrameAbduction {
-    pub from: usize,
-    pub to: usize,
-    pub original_from: Option<RelativeBody>,
-    pub original_to: Option<RelativeBody>,
-}
 
 /// Captures the initial sized search of a frame containing rebound connections.
 /// # Errors

@@ -3,22 +3,12 @@
 
 use std::collections::{HashMap, HashSet};
 
-use serde::Deserialize;
-
 use super::node_scorer::ScoringChecks;
 use super::{Bounds, IncidentEdge, measured_center};
-use crate::sizeless::{FrameAbduction, RelativeBody};
+use crate::layout_graph::placement_frames::{FrameAbduction, FrameDescendant, RelativeBody};
 use crate::{Error, NodeGeometry, Point};
 
 mod symmetry;
-
-#[derive(Deserialize)]
-pub struct FrameDescendant {
-    pub owner: usize,
-    pub parent: i64,
-    pub body: RelativeBody,
-    pub neighbors: Vec<i64>,
-}
 
 #[derive(Clone, Copy)]
 pub(super) struct Body {

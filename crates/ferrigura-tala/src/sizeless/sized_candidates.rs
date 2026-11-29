@@ -9,6 +9,8 @@ use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
 
+use crate::layout_graph::placement_frames::FrameAbduction;
+
 use super::sized_cost::{EdgeCost, ScoreBound};
 use super::transition::{
     Spacing, Transition, overlaps_at_with_source, prepare_transition, within_overlap_prefilter,
@@ -41,8 +43,8 @@ pub(crate) use compaction::{
     sized_phase_snapshots_with_clusters,
 };
 pub use frames::{
-    FrameAbduction, FrameScoring, RelativeBody, first_sized_candidates_with_frames,
-    first_sized_frame_edge_costs, optimize_sized_frames,
+    FrameScoring, first_sized_candidates_with_frames, first_sized_frame_edge_costs,
+    optimize_sized_frames,
 };
 
 #[cfg(test)]

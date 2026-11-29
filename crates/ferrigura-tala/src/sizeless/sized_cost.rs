@@ -11,7 +11,7 @@ use crate::geometry::source_mul_add;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use super::{FrameAbduction, HerdFence, Work, geometry_order_ranks, preferred_direction};
+use super::{HerdFence, Work, geometry_order_ranks, preferred_direction};
 use crate::layout_graph::HerdSide;
 use crate::{Error, Graph, NodeGeometry, Point};
 
@@ -24,8 +24,8 @@ pub(super) mod obstruction;
 mod symmetry;
 mod table_columns;
 
+use crate::layout_graph::placement_frames::{FrameAbduction, FrameDescendant};
 use crate::layout_graph::source_views::table_ports::LocalTablePorts;
-pub use frames::FrameDescendant;
 use frames::{FrameCosts, RemovedConnection};
 use label_counts::LabeledPairs;
 use node_scorer::{

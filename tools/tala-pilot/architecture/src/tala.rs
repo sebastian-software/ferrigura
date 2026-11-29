@@ -123,8 +123,8 @@ pub fn tala_package(module: &ModulePath) -> Option<Package> {
         [
             "layout_graph",
             "ancestry" | "arrangement" | "bounds" | "body_movement" | "edge_appearance"
-            | "projected_geometry" | "reachability" | "scope_order" | "sequence_geometry"
-            | "step_paint",
+            | "placement_frames" | "projected_geometry" | "reachability" | "scope_order"
+            | "sequence_geometry" | "step_paint",
             ..,
         ] => Some(LayoutGraph),
         ["layout_graph", "geometry", ..] => Some(Geometry),
