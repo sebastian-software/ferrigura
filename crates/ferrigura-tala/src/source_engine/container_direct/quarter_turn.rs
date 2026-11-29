@@ -28,12 +28,16 @@ pub(crate) struct InteriorScope {
     pub(crate) orientation: OrientationContext,
 }
 
-#[derive(Clone, Copy, Debug, serde::Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub(crate) enum TransitionAxis {
-    Horizontal,
-    Vertical,
+pub(crate) use crate::layout_graph::source_views::CompactionAxis as TransitionAxis;
+
+#[derive(Clone, Copy)]
+pub(crate) enum CompactionBoundary {
+    Before,
+    After,
 }
+
+type ObserveTransition<'a> =
+    dyn FnMut(&GraphArena, ViewId, TransitionAxis, CompactionBoundary) -> Result<(), Error> + 'a;
 
 #[derive(Clone, Copy, Default)]
 struct Flow {
@@ -59,7 +63,7 @@ pub(crate) fn orient_source_interior(
     mut trial: Option<&mut OrientationTrial>,
     cancellation: Cancellation<'_>,
     transactions: &mut WorkGuard<'_>,
-    mut compact: impl FnMut(&mut GraphArena, ViewId, TransitionAxis) -> Result<(), Error>,
+    mut observe: Option<&mut ObserveTransition<'_>>,
 ) -> Result<bool, Error> {
     if cancellation.reason().is_some() {
         return Err(Error::Cancelled);
@@ -79,7 +83,7 @@ pub(crate) fn orient_source_interior(
     )?;
     let result = transaction.commit(arena, cancellation, transactions, |arena, _| {
         turn.rotate(arena, &mut work)?;
-        turn.compact(arena, &mut compact)?;
+        turn.compact(arena, cancellation, &mut observe)?;
         turn.validate(arena, before, &mut work)
     })?;
     if result == PlacementCandidate::Accepted {
@@ -254,13 +258,20 @@ impl Turn {
     fn compact(
         &self,
         arena: &mut GraphArena,
-        compact: &mut impl FnMut(&mut GraphArena, ViewId, TransitionAxis) -> Result<(), Error>,
+        cancellation: Cancellation<'_>,
+        observe: &mut Option<&mut ObserveTransition<'_>>,
     ) -> Result<(), Error> {
         let cell = arena.view(self.view).cell_size;
         arena.view_mut(self.view).cell_size = 1.0;
         let result = catch_unwind(AssertUnwindSafe(|| {
             for axis in [TransitionAxis::Horizontal, TransitionAxis::Vertical] {
-                compact(arena, self.view, axis)?;
+                if let Some(observe) = observe {
+                    observe(arena, self.view, axis, CompactionBoundary::Before)?;
+                }
+                arena.compact_source_transition(self.view, axis, true, 1.0, cancellation)?;
+                if let Some(observe) = observe {
+                    observe(arena, self.view, axis, CompactionBoundary::After)?;
+                }
             }
             arena.sync_nested_geometry(self.view)
         }));

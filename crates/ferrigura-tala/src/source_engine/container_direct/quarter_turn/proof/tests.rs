@@ -7,7 +7,7 @@ use crate::source_engine::container_direct::directed_endpoints;
 struct Case {
     name: String,
     input: QuarterTurnScenario,
-    expected: serde_json::Value,
+    expected: Capture,
 }
 
 fn cases() -> Vec<Case> {
@@ -20,7 +20,7 @@ fn quarter_turn_application_and_rollback_match_go_at_compaction_boundaries() {
         let actual = quarter_turn_checkpoint(case.input).unwrap();
         assert_eq!(
             serde_json::to_value(actual).unwrap(),
-            case.expected,
+            serde_json::to_value(case.expected).unwrap(),
             "{}",
             case.name
         );
@@ -123,5 +123,8 @@ fn quarter_turn_exercises_a_real_compaction_expansion() {
             .any(|axis| axis.before != axis.after)
     );
     let result = quarter_turn_checkpoint(case.input).unwrap();
-    assert_eq!(serde_json::to_value(result).unwrap(), case.expected);
+    assert_eq!(
+        serde_json::to_value(result).unwrap(),
+        serde_json::to_value(case.expected).unwrap()
+    );
 }

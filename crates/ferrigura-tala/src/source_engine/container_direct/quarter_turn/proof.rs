@@ -5,7 +5,8 @@ use std::cell::Cell;
 use serde::{Deserialize, Serialize};
 
 use super::{
-    InteriorScope, OrientationContext, OrientationTrial, TransitionAxis, orient_source_interior,
+    CompactionBoundary, InteriorScope, OrientationContext, OrientationTrial, TransitionAxis,
+    orient_source_interior,
 };
 use crate::layout_graph::Direction;
 use crate::layout_graph::leaf_clusters::Arrangement;
@@ -51,7 +52,7 @@ struct TransitionInput {
     after: Vec<Option<Point>>,
 }
 
-#[derive(Serialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Capture {
     origins: Vec<Option<Point>>,
@@ -63,12 +64,18 @@ struct Capture {
     transitions: usize,
     work: i64,
     polls: usize,
-    failure: Option<&'static str>,
+    failure: Option<Failure>,
 }
 
-/// Checks the actual source quarter-turn and candidate transaction. The
-/// compaction callback checks its input against the recorded Go state and
-/// uses the observed axis output to exercise the continuation independently.
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum Failure {
+    Cancelled,
+    Limit,
+}
+
+/// Checks the source quarter-turn, both native compaction calls, and the
+/// candidate transaction against Go's observed axis boundaries.
 ///
 /// # Errors
 /// Returns an error if the recorded axis boundary does not match.
@@ -110,7 +117,7 @@ pub fn quarter_turn_checkpoint(input: QuarterTurnScenario) -> Result<impl Serial
         (polls.get() == input.cancel_at).then_some(CancelReason::Cancelled)
     };
     let cancellation = Cancellation::Poll(&cancel);
-    let mut transitions = input.transitions.into_iter();
+    let mut transitions = input.transitions.into_iter().peekable();
     let mut accepted = 0;
     let mut trial = input.trial;
     let mut work = 0;
@@ -130,29 +137,36 @@ pub fn quarter_turn_checkpoint(input: QuarterTurnScenario) -> Result<impl Serial
             trial.as_mut(),
             cancellation,
             &mut transactions,
-            |arena, view, axis| {
-                let observed = transitions.next().ok_or(Error::InvalidGraph)?;
-                if arena.view(view).cell_size != 1.0
-                    || observed.axis != axis
-                    || observed.before != origins(arena)
-                    || observed.after.len() != arena.node_state.len()
-                {
+            Some(&mut |arena, view, axis, boundary| {
+                if arena.view(view).cell_size != 1.0 {
                     return Err(Error::InvalidGraph);
                 }
-                for (state, after) in arena.node_state.iter_mut().zip(observed.after) {
-                    state.top_left = after;
+                match boundary {
+                    CompactionBoundary::Before => {
+                        if let Some(observed) = transitions.peek()
+                            && (observed.axis != axis || observed.before != origins(arena))
+                        {
+                            return Err(Error::InvalidGraph);
+                        }
+                    }
+                    CompactionBoundary::After => {
+                        let observed = transitions.next().ok_or(Error::InvalidGraph)?;
+                        if observed.axis != axis || observed.after != origins(arena) {
+                            return Err(Error::InvalidGraph);
+                        }
+                        accepted += 1;
+                    }
                 }
-                accepted += 1;
                 Ok(())
-            },
+            }),
         );
         work = transactions.used();
         result
     })();
     let (turned, failure) = match run {
         Ok(turned) => (turned, None),
-        Err(Error::Cancelled) => (false, Some("cancelled")),
-        Err(Error::WorkLimit) => (false, Some("limit")),
+        Err(Error::Cancelled) => (false, Some(Failure::Cancelled)),
+        Err(Error::WorkLimit) => (false, Some(Failure::Limit)),
         Err(error) => return Err(error),
     };
     if transitions.next().is_some() {

@@ -1,4 +1,4 @@
-// Observe both sides of transition compaction without substituting orientation.
+// Compare the native quarter turn and its real axis compaction with pinned Go.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFile, writeFile, mkdtemp, rm } from 'node:fs/promises';
@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const [checkout, rust] = process.argv.slice(2);
+const [checkout, rust, capture] = process.argv.slice(2);
 assert(checkout && rust, 'Pass the pinned D2 checkout and native probe.');
 const d2 = resolve(checkout);
 const tool = dirname(fileURLToPath(import.meta.url));
@@ -31,7 +31,7 @@ try {
   ], { cwd: d2, encoding: 'utf8', maxBuffer: 24 * 1024 * 1024, env: { ...process.env, GOFLAGS: '', GOWORK: 'off' } });
   const prefix = 'TALA_SOURCE_CONTAINER_QUARTER_TURN ';
   const cases = observed.split('\n').flatMap((line) => (line.startsWith(prefix) ? [JSON.parse(line.slice(prefix.length))] : []));
-  assert.equal(cases.length, 35);
+  assert.equal(cases.length, 41);
   const expanded = cases.find(({ name }) => name === 'upright-boxes-require-real-axis-expansion');
   assert(expanded.input.transitions.some(({ before, after }) => JSON.stringify(before) !== JSON.stringify(after)));
   for (const { name, input, expected } of cases) {
@@ -44,7 +44,10 @@ try {
       throw new Error(name, { cause: error });
     }
   }
-  console.log(`Matched ${cases.length} source quarter-turn placements around the intervening compaction boundaries.`);
+  if (capture) {
+    await writeFile(capture, `[\n${cases.map((entry) => JSON.stringify(entry)).join(',\n')}\n]\n`);
+  }
+  console.log(`Matched ${cases.length} source quarter-turns including native axis compaction.`);
 } finally {
   await rm(work, { recursive: true, force: true });
 }
