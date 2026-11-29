@@ -7,6 +7,8 @@ use crate::limits::Cancellation;
 use crate::{Error, Point};
 
 mod boundary;
+mod build;
+mod connection_sweep;
 mod edge_fill;
 pub(crate) mod hierarchy;
 mod intersections;
@@ -14,6 +16,7 @@ pub(crate) mod ports;
 pub(crate) mod post_sweep;
 #[cfg(test)]
 mod tests;
+mod tunnels;
 
 pub(crate) const MAX_OVG_WORK: u64 = 250_000_000;
 const MAX_INTERSECTION_CANDIDATES: u64 = 1_000_000;

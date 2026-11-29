@@ -388,21 +388,38 @@ impl SourceOvg {
         work: &mut SourceOvgBuild<'_>,
         stage: &mut SourceRouteGuard<'_>,
     ) -> Result<HashSet<usize>, Error> {
-        let active = &arena.view(view).nodes;
-        for entry in &self.fixed_overlaps {
-            work.step(stage)?;
-            if same_nodes(&entry.active, active, work, stage)? && entry.view == view {
-                return Ok(entry.overlaps.clone());
-            }
-        }
-        let overlaps = source_fixed_overlaps(arena, active, work, stage)?;
-        self.fixed_overlaps.push(FixedOverlapEntry {
+        fixed_overlaps_for(
+            &mut self.fixed_overlaps,
+            arena,
             view,
-            active: active.clone(),
-            overlaps: overlaps.clone(),
-        });
-        Ok(overlaps)
+            &arena.view(view).nodes,
+            work,
+            stage,
+        )
     }
+}
+
+pub(super) fn fixed_overlaps_for(
+    cache: &mut Vec<FixedOverlapEntry>,
+    arena: &GraphArena,
+    view: ViewId,
+    active: &[usize],
+    work: &mut SourceOvgBuild<'_>,
+    stage: &mut SourceRouteGuard<'_>,
+) -> Result<HashSet<usize>, Error> {
+    for entry in cache.iter() {
+        work.step(stage)?;
+        if same_nodes(&entry.active, active, work, stage)? && entry.view == view {
+            return Ok(entry.overlaps.clone());
+        }
+    }
+    let overlaps = source_fixed_overlaps(arena, active, work, stage)?;
+    cache.push(FixedOverlapEntry {
+        view,
+        active: active.to_vec(),
+        overlaps: overlaps.clone(),
+    });
+    Ok(overlaps)
 }
 
 fn same_nodes(
@@ -488,24 +505,20 @@ fn descends(
     work: &mut SourceOvgBuild<'_>,
     stage: &mut SourceRouteGuard<'_>,
 ) -> Result<bool, Error> {
-    let mut current = Some(descendant);
-    loop {
-        work.step(stage)?;
-        let Some(node) = current else {
-            return Ok(false);
-        };
-        if node == ancestor {
-            return Ok(true);
-        }
-        let state = &arena.node_state[node];
-        if let Some(parent) = arena.ordered_graph.nodes[node].parent {
-            current = Some(parent);
-        } else if let Some(cluster) = state.cluster {
-            current = arena.cluster_records[cluster.0].vessel;
-        } else if let Some(sequence) = state.sequence {
-            current = arena.sequence_records[sequence.0].vessel;
-        } else {
-            return Ok(false);
-        }
-    }
+    arena.is_source_route_descendant_with(descendant, ancestor, || work.step(stage))
+}
+
+pub(super) fn descends_counted(
+    arena: &GraphArena,
+    descendant: usize,
+    ancestor: usize,
+) -> (bool, u64) {
+    let mut steps = 0;
+    let descendant = arena
+        .is_source_route_descendant_with(descendant, ancestor, || {
+            steps += 1;
+            Ok(())
+        })
+        .expect("counting ancestry steps cannot fail");
+    (descendant, steps)
 }

@@ -220,7 +220,7 @@ impl SourceOvg {
         work.check()
     }
 
-    fn add_owner(vertex: &mut Vertex, node: usize, direction: u8) {
+    pub(super) fn add_owner(vertex: &mut Vertex, node: usize, direction: u8) {
         if let Some(owner) = vertex.owners.iter_mut().find(|owner| owner.node == node) {
             owner.sides |= direction;
         } else {

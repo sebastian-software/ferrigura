@@ -11,7 +11,7 @@ pub(super) mod proof;
 #[cfg(test)]
 mod tests;
 
-const TUNNEL_SPACING: f64 = 40.0;
+pub(super) const TUNNEL_SPACING: f64 = 40.0;
 
 /// The source range scan accepts the OVG build guard or the route-stage guard.
 pub(crate) trait TunnelWork {
