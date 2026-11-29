@@ -184,7 +184,7 @@ impl GraphArena {
         }
     }
 
-    pub(super) fn ancestry_parent(&self, node: usize) -> Option<usize> {
+    pub(crate) fn ancestry_parent(&self, node: usize) -> Option<usize> {
         let state = &self.node_state[node];
         self.ordered_graph.nodes[node].parent.or_else(|| {
             if let Some(cluster) = state.cluster {

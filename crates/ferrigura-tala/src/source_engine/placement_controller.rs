@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/placement/{node_placement,stages}.go.
 
-use super::container_direct::{OrientationContext, direct_component};
+use super::container_direct::{
+    OrientationContext, direct_component,
+    quarter_turn::{InteriorScope, orient_source_interior},
+};
 use super::placement_hierarchy::{PlacementStep, VisitError, visit_child_views};
 use super::placement_scope::{
     PreparedPlacementScope, install_sized_positions, join_sized_positions,
@@ -18,6 +21,7 @@ pub(super) fn place(
     cancellation: Cancellation<'_>,
     work: &mut WorkGuard<'_>,
 ) -> Result<(), Error> {
+    let mut orientation = None;
     visit_child_views(
         arena,
         source,
@@ -26,7 +30,7 @@ pub(super) fn place(
         |arena, scope, phase| {
             match phase {
                 PlacementStep::Begin => {
-                    let _orientation = OrientationContext::preflight(arena, source, cancellation)?;
+                    orientation = Some(OrientationContext::preflight(arena, source, cancellation)?);
                 }
                 PlacementStep::Single { node } => {
                     arena.node_state[node].top_left = Some(
@@ -44,25 +48,19 @@ pub(super) fn place(
                     place_orthogonally,
                 } => {
                     if place_orthogonally {
-                        // The current optimizer adapter handles direct bodies.
-                        // Compound endpoint, fixed body and cluster inputs are
-                        // added at the Local boundary before accepting them.
-                        if !abductions.is_empty()
-                            || arena.view(view).nodes.iter().any(|&node| {
-                                let state = &arena.node_state[node];
-                                state.is_container
-                                    || state.is_cluster_vessel
-                                    || arena.ordered_graph.nodes[node].fixed_top_left.is_some()
-                            })
-                        {
+                        if arena.view(view).nodes.iter().any(|&node| {
+                            arena.node_state[node].is_cluster_vessel
+                                || arena.ordered_graph.nodes[node].fixed_top_left.is_some()
+                        }) {
                             return Err(Error::UnsupportedGraph);
                         }
                         let prepared =
                             PreparedPlacementScope::from_view(arena, view, scope.root, None)?;
                         let initialized =
                             prepared.initialize_arena(arena, view, seed, cancellation)?;
-                        let prepared =
+                        let mut prepared =
                             PreparedPlacementScope::from_view(arena, view, scope.root, None)?;
+                        prepared.bind_frames(arena, view, abductions)?;
                         let positions = place_nodes_orthogonally(
                             prepared.orthogonal(),
                             initialized,
@@ -90,15 +88,34 @@ pub(super) fn place(
                     }
                 }
                 PlacementStep::Pack { components } => {
-                    if scope.root.is_some() {
-                        return Err(Error::UnsupportedGraph);
-                    }
-                    arena.combine_subgraphs(
+                    let combined = arena.combine_subgraphs(
                         scope.source,
                         components,
                         scope.ancestor_obstacles,
                         cancellation,
                     )?;
+                    orient_source_interior(
+                        arena,
+                        InteriorScope {
+                            view: combined,
+                            root: scope.root,
+                            has_ancestor_obstacles: !scope.ancestor_obstacles.is_empty(),
+                            orientation: orientation.ok_or(Error::InvalidGraph)?,
+                        },
+                        None,
+                        cancellation,
+                        work,
+                        // The source transition compactor owns admission for
+                        // cases that actually attempt a quarter-turn.
+                        |_, _, _| Err(Error::UnsupportedGraph),
+                    )?;
+                    if let Some(root) = scope.root {
+                        let padding = arena.container_padding(scope.source, Some(root), false);
+                        arena.fit_to_graph(root, combined, padding)?;
+                        if let Some(cluster) = arena.node_state[root].cluster {
+                            arena.resize_cluster_geometry(cluster)?;
+                        }
+                    }
                 }
             }
             Ok(())

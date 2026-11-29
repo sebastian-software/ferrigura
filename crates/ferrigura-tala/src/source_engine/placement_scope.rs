@@ -3,6 +3,7 @@
 
 use serde::Serialize;
 
+mod frames;
 mod initialize;
 pub use initialize::{InitialScopeScenario, initial_scope_checkpoints};
 
@@ -21,6 +22,8 @@ use crate::{Edge, Error, Graph, Node, NodeGeometry, Point};
 pub(crate) struct PreparedPlacementScope {
     graph: Graph,
     entity_ids: Vec<i64>,
+    by_slot: Vec<Option<usize>>,
+    frames: Option<frames::FrameGeometry>,
     entity_order: Vec<usize>,
     obstacle_order: Vec<usize>,
     nears: Vec<Vec<usize>>,
@@ -177,6 +180,8 @@ impl PreparedPlacementScope {
                 edges,
             },
             entity_ids,
+            by_slot,
+            frames: None,
             entity_order,
             obstacle_order,
             nears,
@@ -198,7 +203,10 @@ impl PreparedPlacementScope {
             herds: &self.herds,
             common_uncles: &self.common_uncles,
             clusters: &[],
-            frames: None,
+            frames: self
+                .frames
+                .as_ref()
+                .map(|frames| frames.scoring(&self.entity_ids)),
             scoped_container: self.scoped_container,
             separate_loop_corners: false,
         }
