@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::f64::consts::PI;
 
 use super::super::shape_fit::source_atan2;
-use super::{Error, GraphArena, SourceRouteWork, ViewId};
+use super::{Error, GraphArena, SourceRouteWork, ViewId, cost::estimate_route_cost};
 use crate::Point;
 use crate::layout_graph::{
     geometry::{go_max, segment_intersects_box},
@@ -39,6 +39,52 @@ impl GraphArena {
         label_paths: Option<&[&[Point]]>,
         work: &mut impl SourceRouteWork,
     ) -> Result<Option<SourceStraightLine>, Error> {
+        let mut costs = LineCosts::default();
+        let result = self.search_source_route_line(
+            view,
+            edge,
+            LinePeers {
+                slots: all_edges,
+                geometry: None,
+                label_paths,
+            },
+            &mut costs,
+            work,
+        );
+        if let Some((view, turn)) = costs.turn {
+            self.view_mut(view).routing_costs.turn = turn;
+        }
+        if let Some(value) = costs.non_center {
+            self.view_mut(view).routing_costs.non_center_port = value;
+        }
+        result
+    }
+
+    pub(super) fn source_worker_route_line(
+        &self,
+        view: ViewId,
+        edge: usize,
+        slots: &[usize],
+        paths: &[&[Point]],
+        quick: bool,
+        work: &mut impl SourceRouteWork,
+    ) -> Result<Option<SourceStraightLine>, Error> {
+        let peers = LinePeers {
+            slots,
+            geometry: quick.then(|| slots.iter().copied().zip(paths.iter().copied()).collect()),
+            label_paths: (!quick).then_some(paths),
+        };
+        self.search_source_route_line(view, edge, peers, &mut LineCosts::default(), work)
+    }
+
+    fn search_source_route_line(
+        &self,
+        view: ViewId,
+        edge: usize,
+        peers: LinePeers<'_>,
+        costs: &mut LineCosts,
+        work: &mut impl SourceRouteWork,
+    ) -> Result<Option<SourceStraightLine>, Error> {
         work.step()?;
         let record = &self.ordered_graph.edges[edge];
         let owners = [record.from, record.to];
@@ -57,8 +103,8 @@ impl GraphArena {
             self.line_ports(owners[1], to, orientations[1])?,
         ];
         let [mut from_occupants, mut to_occupants] = [
-            self.line_port_edges(owners[0], all_edges, work)?,
-            self.line_port_edges(owners[1], all_edges, work)?,
+            self.line_port_edges(owners[0], &peers, work)?,
+            self.line_port_edges(owners[1], &peers, work)?,
         ];
         for occupancy in [&mut from_occupants, &mut to_occupants] {
             for occupants in occupancy.values_mut() {
@@ -74,7 +120,7 @@ impl GraphArena {
         } else {
             Vec::new()
         };
-        let positioned_labels = self.line_peer_labels(edge, all_edges, label_paths, work)?;
+        let positioned_labels = self.line_peer_labels(edge, &peers, work)?;
         let mut selector = LineSelector {
             arena: self,
             view,
@@ -82,7 +128,8 @@ impl GraphArena {
             owners,
             bodies: [from, to],
             orientations,
-            all_edges,
+            peers,
+            costs,
             occupants: [from_occupants, to_occupants],
             cluster_members,
             label_nodes,
@@ -141,14 +188,14 @@ impl GraphArena {
     fn line_port_edges(
         &self,
         owner: usize,
-        edges: &[usize],
+        peers: &LinePeers<'_>,
         work: &mut impl SourceRouteWork,
     ) -> Result<PortEdges, Error> {
         let mut ports = PortEdges::new();
-        for &index in edges {
+        for &index in peers.slots {
             work.step()?;
             let edge = &self.ordered_graph.edges[index];
-            let path = self.port_path(index);
+            let path = peers.path(self, index);
             let port = if edge.from == owner {
                 path.first()
             } else if edge.to == owner {
@@ -200,14 +247,36 @@ struct LinePorts {
     centered: HashSet<(u64, u64)>,
 }
 
+struct LinePeers<'a> {
+    slots: &'a [usize],
+    geometry: Option<HashMap<usize, &'a [Point]>>,
+    label_paths: Option<&'a [&'a [Point]]>,
+}
+
+impl<'a> LinePeers<'a> {
+    fn path(&self, arena: &'a GraphArena, edge: usize) -> &'a [Point] {
+        self.geometry
+            .as_ref()
+            .and_then(|paths| paths.get(&edge).copied())
+            .unwrap_or_else(|| arena.port_path(edge))
+    }
+}
+
+#[derive(Default)]
+struct LineCosts {
+    turn: Option<(ViewId, f64)>,
+    non_center: Option<f64>,
+}
+
 struct LineSelector<'a> {
-    arena: &'a mut GraphArena,
+    arena: &'a GraphArena,
     view: ViewId,
     edge: usize,
     owners: [usize; 2],
     bodies: [Box; 2],
     orientations: [Orientation; 2],
-    all_edges: &'a [usize],
+    peers: LinePeers<'a>,
+    costs: &'a mut LineCosts,
     occupants: [PortEdges; 2],
     cluster_members: [HashSet<usize>; 2],
     label_nodes: Vec<usize>,
@@ -238,7 +307,7 @@ impl LineSelector<'_> {
                     continue;
                 }
                 let mut others = Vec::new();
-                for &other in self.all_edges {
+                for &other in self.peers.slots {
                     work.step()?;
                     if other != self.edge {
                         others.push(other);
@@ -247,9 +316,13 @@ impl LineSelector<'_> {
                 if !self.line_may_overlap(points, &others, work)? {
                     continue;
                 }
-                let route_cost = self
-                    .arena
-                    .source_estimate_route_cost(&points, None, &others, work)?;
+                let route_cost = estimate_route_cost(
+                    &points,
+                    None,
+                    &others,
+                    |edge| self.peers.path(self.arena, edge),
+                    work,
+                )?;
                 let mut cost = from_cost + to_cost + route_cost;
                 if from.x != to.x
                     && from.y != to.y
@@ -267,7 +340,9 @@ impl LineSelector<'_> {
                 }
                 for (centers, point) in [(&launch.centered, from), (&land.centered, to)] {
                     if !centers.contains(&point_key(point)) {
-                        cost += self.arena.source_non_center_port_cost(self.view);
+                        cost += *self.costs.non_center.get_or_insert_with(|| {
+                            self.arena.source_non_center_port_cost_value(self.view)
+                        });
                     }
                 }
                 for end in 0..2 {

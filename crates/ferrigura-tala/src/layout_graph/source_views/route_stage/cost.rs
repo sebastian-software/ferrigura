@@ -17,29 +17,44 @@ impl GraphArena {
         all_edges: &[usize],
         work: &mut impl SourceRouteWork,
     ) -> Result<f64, Error> {
-        let mut length = 0.0;
-        for pair in points.windows(2) {
-            work.step()?;
-            length += route_distance(pair[0], pair[1]);
-        }
-        let cost = length * cost_by_turns(points.len().saturating_sub(2));
-        let mut crossings = 0_i64;
-        for &other in all_edges {
-            work.step()?;
-            if current == Some(other) {
-                continue;
-            }
-            let path = self.port_path(other);
-            for first in points.windows(2) {
-                for second in path.windows(2) {
-                    work.step()?;
-                    crossings +=
-                        i64::from(non_shared_crossing_by(first, second, source_orientation));
-                }
-            }
-        }
-        Ok(source_add_product(cost, CROSSING_WEIGHT, crossings as f64))
+        estimate_route_cost(
+            points,
+            current,
+            all_edges,
+            |edge| self.port_path(edge),
+            work,
+        )
     }
+}
+
+pub(super) fn estimate_route_cost<'a>(
+    points: &[Point],
+    current: Option<usize>,
+    all_edges: &[usize],
+    path: impl Fn(usize) -> &'a [Point],
+    work: &mut impl SourceRouteWork,
+) -> Result<f64, Error> {
+    let mut length = 0.0;
+    for pair in points.windows(2) {
+        work.step()?;
+        length += route_distance(pair[0], pair[1]);
+    }
+    let cost = length * cost_by_turns(points.len().saturating_sub(2));
+    let mut crossings = 0_i64;
+    for &other in all_edges {
+        work.step()?;
+        if current == Some(other) {
+            continue;
+        }
+        let path = path(other);
+        for first in points.windows(2) {
+            for second in path.windows(2) {
+                work.step()?;
+                crossings += i64::from(non_shared_crossing_by(first, second, source_orientation));
+            }
+        }
+    }
+    Ok(source_add_product(cost, CROSSING_WEIGHT, crossings as f64))
 }
 
 pub(super) fn route_distance(first: Point, second: Point) -> f64 {

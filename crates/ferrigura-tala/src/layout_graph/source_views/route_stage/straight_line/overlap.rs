@@ -16,7 +16,7 @@ impl LineSelector<'_> {
         let mut overlapping = Vec::new();
         for &edge in other_edges {
             work.step()?;
-            for segment in self.arena.port_path(edge).windows(2) {
+            for segment in self.peers.path(self.arena, edge).windows(2) {
                 work.step()?;
                 let [other_start, other_end] = [segment[0], segment[1]];
                 let both_vertical = start.x == end.x && other_start.x == other_end.x;

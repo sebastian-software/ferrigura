@@ -541,7 +541,7 @@ fn prepare_router<'a>(
 impl ComponentRouter<'_> {
     fn generate_routes(
         &self,
-        arena: &mut GraphArena,
+        arena: &GraphArena,
         ordered: Vec<usize>,
         mut history: RoutingHistory<'_>,
         work: &mut SearchWork<'_, '_, '_, '_>,
@@ -568,7 +568,7 @@ impl ComponentRouter<'_> {
 
     fn generate_edge(
         &self,
-        arena: &mut GraphArena,
+        arena: &GraphArena,
         edge: usize,
         state: &mut WeightedState,
         history: &mut RoutingHistory<'_>,
@@ -628,7 +628,7 @@ impl ComponentRouter<'_> {
 
     fn quick_route(
         &self,
-        arena: &mut GraphArena,
+        arena: &GraphArena,
         edge: usize,
         history: &RoutingHistory<'_>,
         work: &mut SearchWork<'_, '_, '_, '_>,
@@ -662,7 +662,7 @@ impl ComponentRouter<'_> {
 
     fn route_line(
         &self,
-        arena: &mut GraphArena,
+        arena: &GraphArena,
         edge: usize,
         history: &RoutingHistory<'_>,
         work: &mut SearchWork<'_, '_, '_, '_>,
@@ -682,27 +682,9 @@ impl ComponentRouter<'_> {
             work.bind()?;
         }
         let paths: Vec<_> = paths.iter().map(Vec::as_slice).collect();
-        let mut saved = Vec::new();
-        if quick {
-            for (&peer, &path) in peers.iter().zip(&paths) {
-                saved.push((peer, arena.edge_routes.insert(peer, path.to_vec())));
-            }
-        }
-        let line = arena.source_route_line(
-            self.view,
-            edge,
-            &peers,
-            (!quick).then_some(paths.as_slice()),
-            work,
-        );
-        for (peer, original) in saved {
-            if let Some(original) = original {
-                arena.edge_routes.insert(peer, original);
-            } else {
-                arena.edge_routes.remove(&peer);
-            }
-        }
-        let Some(line) = line? else {
+        let Some(line) =
+            arena.source_worker_route_line(self.view, edge, &peers, &paths, quick, work)?
+        else {
             return Ok(None);
         };
         let graph_edge = &arena.ordered_graph.edges[edge];

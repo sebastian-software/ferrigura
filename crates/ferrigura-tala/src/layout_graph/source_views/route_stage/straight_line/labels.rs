@@ -5,24 +5,23 @@ use super::super::{
     cost::source_add_product,
     route_caption_cost::{SourceRouteCaption, source_caption_route_overlaps, source_caption_veto},
 };
-use super::{Error, GraphArena, LineSelector, Point, SourceRouteWork};
+use super::{Error, GraphArena, LinePeers, LineSelector, SourceRouteWork};
 
 impl GraphArena {
     pub(super) fn line_peer_labels(
         &self,
         edge: usize,
-        peers: &[usize],
-        label_paths: Option<&[&[Point]]>,
+        peers: &LinePeers<'_>,
         work: &mut impl SourceRouteWork,
     ) -> Result<Vec<SourceRouteCaption>, Error> {
         let mut labels = Vec::new();
-        for (index, &other) in peers.iter().enumerate() {
+        for (index, &other) in peers.slots.iter().enumerate() {
             work.step()?;
             if other == edge {
                 continue;
             }
-            let path = label_paths.map_or_else(
-                || Ok(self.port_path(other)),
+            let path = peers.label_paths.map_or_else(
+                || Ok(peers.path(self, other)),
                 |paths| paths.get(index).copied().ok_or(Error::InvalidGraph),
             )?;
             if path.is_empty() {
@@ -56,15 +55,15 @@ impl LineSelector<'_> {
         let owner = self.arena.node_state[self.owners[0]]
             .graph
             .ok_or(Error::InvalidGraph)?;
-        let cost = 4.0 * self.arena.source_turn_cost(owner) * f64::from(neighbors);
+        let &mut (_, turn) = self
+            .costs
+            .turn
+            .get_or_insert_with(|| (owner, self.arena.source_turn_cost_value(owner)));
+        let cost = 4.0 * turn * f64::from(neighbors);
         let routes = other_edges
             .iter()
-            .map(|&other| (other, self.arena.port_path(other)));
+            .map(|&other| (other, self.peers.path(self.arena, other)));
         let overlaps = source_caption_route_overlaps(label, routes, work)?;
-        Ok(source_add_product(
-            cost,
-            self.arena.source_turn_cost(owner),
-            f64::from(overlaps),
-        ))
+        Ok(source_add_product(cost, turn, f64::from(overlaps)))
     }
 }

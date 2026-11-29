@@ -149,7 +149,7 @@ fn quick_route_fixture(target: Point, blocker: bool, cancel: bool) -> (bool, Opt
     let stop = || turn_off.get().then_some(CancelReason::Cancelled);
     let mut work = SearchWork::new(MAX_ROUTE_SEARCH_WORK, Cancellation::Poll(&stop), None).unwrap();
     turn_off.set(cancel);
-    let result = router.quick_route(&mut arena, 0, &history, &mut work);
+    let result = router.quick_route(&arena, 0, &history, &mut work);
     let used = work.used();
     match result {
         Ok(route) => (route.is_some(), None, used),

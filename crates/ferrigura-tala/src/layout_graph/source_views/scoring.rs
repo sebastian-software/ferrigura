@@ -268,14 +268,19 @@ impl GraphArena {
     }
 
     pub(crate) fn source_turn_cost(&mut self, view: ViewId) -> f64 {
-        let mut cost = self.view(view).routing_costs.turn;
-        if cost == 0.0 {
-            cost = TURN_PENALTY_MULTIPLIER
-                * self.view(view).edges.len() as f64
-                * self.source_max_edge_length(view);
-            self.view_mut(view).routing_costs.turn = cost;
-        }
+        let cost = self.source_turn_cost_value(view);
+        self.view_mut(view).routing_costs.turn = cost;
         cost
+    }
+
+    pub(super) fn source_turn_cost_value(&self, view: ViewId) -> f64 {
+        let graph = self.view(view);
+        let cached = graph.routing_costs.turn;
+        if cached == 0.0 {
+            TURN_PENALTY_MULTIPLIER * graph.edges.len() as f64 * self.source_max_edge_length(view)
+        } else {
+            cached
+        }
     }
 
     pub(crate) fn source_crossing_cost(&mut self, view: ViewId) -> f64 {
@@ -330,6 +335,12 @@ impl GraphArena {
     }
 
     pub(crate) fn source_non_center_port_cost(&mut self, view: ViewId) -> f64 {
+        let cost = self.source_non_center_port_cost_value(view);
+        self.view_mut(view).routing_costs.non_center_port = cost;
+        cost
+    }
+
+    pub(super) fn source_non_center_port_cost_value(&self, view: ViewId) -> f64 {
         let graph = self.view(view);
         let mut cost = graph.routing_costs.non_center_port;
         if cost != 0.0 || graph.edges.is_empty() {
@@ -347,7 +358,6 @@ impl GraphArena {
         if minimum != f64::INFINITY {
             cost = go_max(cost, minimum / 3.0);
         }
-        self.view_mut(view).routing_costs.non_center_port = cost;
         cost
     }
 
