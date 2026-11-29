@@ -335,6 +335,7 @@ fn refine_selection(
         selected_arena.clear_source_pinned_frame_neighbor(selected_arena.root(), &authored);
         selected_arena.clear_source_isolated_frame_decoration(selected_arena.root(), &authored);
         selected_arena.clear_source_crowded_captions(selected_arena.root(), &authored);
+        selected_arena.clear_source_step_connector_decorations(selected_arena.root(), &authored);
         if supports_route_refinements {
             let authored = super::tree_captions::TreeCaptionSource::measured(arena);
             super::tree_captions::refine_competing_captions(
