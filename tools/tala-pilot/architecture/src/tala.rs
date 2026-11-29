@@ -26,6 +26,7 @@ pub enum Package {
     Engine,
     Adapter,
     Geometry,
+    Invariant,
     Utility,
 }
 
@@ -79,6 +80,7 @@ pub fn tala_package(module: &ModulePath) -> Option<Package> {
             | "placement_controller"
             | "placement_hierarchy"
             | "placement_scope"
+            | "placement_validation"
             | "prescale"
             | "swap",
             ..,
@@ -108,6 +110,7 @@ pub fn tala_package(module: &ModulePath) -> Option<Package> {
             ..,
         ] => Some(Adapter),
         ["graph_bounds", ..] => Some(GraphBounds),
+        ["invariant", ..] => Some(Invariant),
         ["go_rand" | "go_sort" | "limits", ..] => Some(Utility),
         ["layout_graph"] => Some(LayoutGraph),
         ["layout_graph", "source_views"] => Some(LayoutGraph),
