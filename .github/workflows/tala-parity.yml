@@ -127,6 +127,10 @@ jobs:
             .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
           node tools/tala-pilot/check-source-crosshatch.mjs \
             --d2 .tala-reference --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
+          for stage in simplify tunnel; do
+            node tools/tala-pilot/check-source-crosshatch.mjs --stage "$stage" \
+              --d2 .tala-reference --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
+          done
           node tools/tala-pilot/check-source-dejitter.mjs \
             --d2 .tala-reference --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
           node tools/tala-pilot/check-source-graph-routing.mjs \
@@ -152,6 +156,8 @@ jobs:
             node "tools/tala-pilot/check-source-packing-$proof.mjs" .tala-reference "$probe" >/dev/null
           done
           node tools/tala-pilot/check-source-routed-packing.mjs .tala-reference "$probe" >/dev/null
+          diff -u tools/tala-pilot/fixtures/source-binpack-ordering.txt \
+            <(node tools/tala-pilot/check-source-binpack-ordering.mjs .tala-reference)
       - name: Compare source snapshot work limits and cancellation with Go
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         env:

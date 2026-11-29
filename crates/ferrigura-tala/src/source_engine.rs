@@ -276,6 +276,10 @@ impl pipeline::Workspace for SourceStartup {
                 self.arena
                     .crosshatch_source_routes(root, Cancellation::None)?;
             }
+            pipeline::Stage::SimplifyEdgeRoutes => {
+                self.arena
+                    .simplify_source_routes(root, Cancellation::None)?;
+            }
             pipeline::Stage::Normalize => self.arena.source_normalize(root)?,
             _ => return Err(Error::UnsupportedGraph),
         }
