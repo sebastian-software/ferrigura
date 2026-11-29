@@ -104,3 +104,26 @@ fn reset_retains_fixed_label_position_and_percentage() {
     reset(&mut arena, root);
     assert_eq!(arena.edge_labels[&0], expected);
 }
+
+#[test]
+fn stage_guard_propagates_cancellation_to_label_placement() {
+    use std::cell::Cell;
+
+    use crate::Error;
+    use crate::limits::{CancelReason, Cancellation};
+    use crate::source_engine::{pipeline::Workspace, transaction_work};
+
+    let cancelled = Cell::new(false);
+    let poll = || cancelled.get().then_some(CancelReason::Cancelled);
+    let mut transactions = transaction_work(Cancellation::Poll(&poll)).unwrap();
+    let mut workspace = SourceStartup::new(test_arena(), 1);
+    let routes = workspace.arena.edge_routes.clone();
+    let labels = workspace.arena.edge_labels.clone();
+    cancelled.set(true);
+    assert_eq!(
+        workspace.run_stage(Stage::PlaceLabels, &mut transactions),
+        Err(Error::Cancelled)
+    );
+    assert_eq!(workspace.arena.edge_routes, routes);
+    assert_eq!(workspace.arena.edge_labels, labels);
+}

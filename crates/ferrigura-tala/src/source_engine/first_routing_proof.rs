@@ -2,11 +2,12 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{SourceStartup, pipeline::Stage};
+use super::{SourceStartup, pipeline::Stage, stages_through};
 use crate::layout_graph::{
     LayoutGraph,
     source_views::{GraphArena, ViewId, route_stage::route_component::ComponentRouteSelection},
 };
+use crate::limits::Cancellation;
 use crate::route_output::{Anchor, LAYOUT_STROKE_WIDTH, RoutedLabel};
 use crate::{Error, Graph, Point};
 
@@ -125,18 +126,16 @@ impl RoutingSelection {
 /// Returns an error if translation or the native pipeline fails before Rescale,
 /// or if first routing reports an error other than an unsupported graph.
 pub fn first_routing_checkpoint(input: FirstRoutingScenario) -> Result<impl Serialize, Error> {
-    let mut placed = SourceStartup::new(
-        GraphArena::from_layout_graph(LayoutGraph::translate(&input.graph)?),
+    let initial = GraphArena::from_layout_graph(LayoutGraph::translate(&input.graph)?);
+    let placed = SourceStartup::run_seed(
+        &initial,
         input.seed,
-    );
-    placed.run_through(Stage::Rescale)?;
+        Some(stages_through(Stage::Rescale)?),
+        Cancellation::None,
+        false,
+    )?;
     let before = geometry(&placed.arena, false);
 
-    let mut routed = SourceStartup::new(
-        GraphArena::from_layout_graph(LayoutGraph::translate(&input.graph)?),
-        input.seed,
-    );
-    routed.routing_selections = Some(Vec::new());
     let boundary = match input.through {
         None => Stage::EdgeRouting,
         Some(RoutingProofStage::StraightEdgesFallback) => Stage::StraightEdgesFallback,
@@ -155,16 +154,26 @@ pub fn first_routing_checkpoint(input: FirstRoutingScenario) -> Result<impl Seri
             | Stage::ShortcutEdgeRoutes
             | Stage::Normalize
     );
-    let (status, after) = match routed.run_through(boundary) {
-        Ok(()) => ("routed", Some(geometry(&routed.arena, include_labels))),
-        Err(Error::UnsupportedGraph) => ("pendingNativeRouting", None),
+    let (status, after, selections) = match SourceStartup::run_seed(
+        &initial,
+        input.seed,
+        Some(stages_through(boundary)?),
+        Cancellation::None,
+        true,
+    ) {
+        Ok(routed) => (
+            "routed",
+            Some(geometry(&routed.arena, include_labels)),
+            routed.routing_selections.unwrap_or_default(),
+        ),
+        Err(Error::UnsupportedGraph) => ("pendingNativeRouting", None, Vec::new()),
         Err(other) => return Err(other),
     };
     Ok(FirstRoutingReceipt {
         status,
         before,
         after,
-        selections: routed.routing_selections.unwrap_or_default(),
+        selections,
     })
 }
 

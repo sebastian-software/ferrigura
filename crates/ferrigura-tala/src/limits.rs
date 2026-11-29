@@ -235,6 +235,10 @@ impl<'a> WorkGuard<'a> {
         Ok(())
     }
 
+    pub(crate) const fn cancellation(&self) -> Cancellation<'a> {
+        self.cancellation
+    }
+
     /// Checks cancellation without changing the work count.
     ///
     /// # Errors

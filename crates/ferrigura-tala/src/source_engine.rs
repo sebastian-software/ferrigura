@@ -13,9 +13,11 @@ use crate::layout_graph::{
     source_hierarchy::{Discovery, preprocess_hierarchies},
     source_sequences::add_sequences,
     source_trees::preprocess_trees,
-    source_views::{AddHubsError, CompactionAxis, GapDirection, GapReduction, GraphArena, ViewId},
+    source_views::{
+        AddHubsError, CloneError, CompactionAxis, GapDirection, GapReduction, GraphArena, ViewId,
+    },
 };
-use crate::limits::{Cancellation, WorkGuard};
+use crate::limits::{Cancellation, WorkError, WorkGuard};
 use crate::ovg_seed::D2ShapeKind;
 use crate::placement::bounding_box_values;
 use crate::{Error, Graph, Point};
@@ -151,25 +153,74 @@ impl SourceStartup {
     }
 
     fn run_through(&mut self, final_stage: pipeline::Stage) -> Result<(), Error> {
-        let mut transactions = WorkGuard::new(
-            Cancellation::None,
-            "AutolayoutTransactions",
-            pipeline::MAX_TRANSACTION_WORK,
-        )
-        .map_err(crate::limits::WorkError::into_layout_error)?;
-        let stages = pipeline::stage_plan(None);
-        let final_stage = stages
-            .iter()
-            .position(|&stage| stage == final_stage)
-            .ok_or(Error::InvalidGraph)?;
-        pipeline::run_stages(self, Some(&stages[..=final_stage]), &mut transactions, None).map_err(
-            |failure| match failure {
-                pipeline::Failure::Transaction(error)
-                | pipeline::Failure::Cancelled { error, .. } => error.into_layout_error(),
-                pipeline::Failure::Stage(error) => error,
-                pipeline::Failure::Dimensions { .. } => Error::WorkLimit,
-            },
-        )
+        let stages = stages_through(final_stage)?;
+        let mut transactions = transaction_work(Cancellation::None)?;
+        pipeline::run_stages(self, Some(stages), &mut transactions, None).map_err(stage_error)
+    }
+
+    fn run_seed(
+        input: &GraphArena,
+        seed: i64,
+        stages: Option<&[pipeline::Stage]>,
+        cancellation: Cancellation<'_>,
+        observe_routing: bool,
+    ) -> Result<Self, Error> {
+        let mut transactions = transaction_work(cancellation)?;
+        let mut skip_directed_split_joins = false;
+        loop {
+            let arena = input
+                .clone_source_view(input.root(), Some(cancellation))
+                .map_err(CloneError::into_layout_error)?;
+            let mut workspace = Self::new(arena, seed);
+            if workspace
+                .arena
+                .view(workspace.arena.root())
+                .nodes
+                .is_empty()
+            {
+                return Ok(workspace);
+            }
+            workspace.hierarchy.skip_directed_split_joins = skip_directed_split_joins;
+            workspace.routing_selections = observe_routing.then(Vec::new);
+            match pipeline::run_stages(&mut workspace, stages, &mut transactions, None) {
+                Ok(()) => return Ok(workspace),
+                Err(pipeline::Failure::Dimensions {
+                    retry_split_join: true,
+                    ..
+                }) if !skip_directed_split_joins => {
+                    skip_directed_split_joins = true;
+                }
+                Err(failure) => return Err(stage_error(failure)),
+            }
+        }
+    }
+}
+
+fn stages_through(last: pipeline::Stage) -> Result<&'static [pipeline::Stage], Error> {
+    let stages = pipeline::stage_plan(None);
+    let last = stages
+        .iter()
+        .position(|&stage| stage == last)
+        .ok_or(Error::InvalidGraph)?;
+    Ok(&stages[..=last])
+}
+
+fn transaction_work(cancellation: Cancellation<'_>) -> Result<WorkGuard<'_>, Error> {
+    WorkGuard::new(
+        cancellation,
+        "AutolayoutTransactions",
+        pipeline::MAX_TRANSACTION_WORK,
+    )
+    .map_err(WorkError::into_layout_error)
+}
+
+fn stage_error(failure: pipeline::Failure<Error>) -> Error {
+    match failure {
+        pipeline::Failure::Transaction(error) | pipeline::Failure::Cancelled { error, .. } => {
+            error.into_layout_error()
+        }
+        pipeline::Failure::Stage(error) => error,
+        pipeline::Failure::Dimensions { .. } => Error::WorkLimit,
     }
 }
 
@@ -197,21 +248,22 @@ impl pipeline::Workspace for SourceStartup {
         transactions: &mut WorkGuard<'_>,
     ) -> Result<(), Error> {
         let root = self.arena.root();
+        let cancellation = transactions.cancellation();
         match stage {
             pipeline::Stage::Prescale => apply_prescale(&mut self.arena, root),
             pipeline::Stage::PreprocessSequences => {
-                add_sequences(&mut self.arena, root, &mut self.random, Cancellation::None)?;
+                add_sequences(&mut self.arena, root, &mut self.random, cancellation)?;
             }
             pipeline::Stage::Preprocess => preprocess::apply_to_view(&mut self.arena, root),
             pipeline::Stage::PreprocessTrees => {
-                preprocess_trees(&mut self.arena, root, Cancellation::None)?;
+                preprocess_trees(&mut self.arena, root, cancellation)?;
             }
             pipeline::Stage::PreprocessHierarchies => preprocess_hierarchies(
                 &mut self.arena,
                 root,
                 &mut self.hierarchy,
                 &mut self.hierarchy_random,
-                Cancellation::None,
+                cancellation,
                 transactions,
             )?,
             pipeline::Stage::PreprocessClusters => add_clusters(
@@ -219,38 +271,36 @@ impl pipeline::Workspace for SourceStartup {
                 root,
                 self.seed,
                 &mut self.random,
-                Cancellation::None,
+                cancellation,
                 transactions,
             )?,
             pipeline::Stage::PreprocessHubs => self
                 .arena
-                .add_hubs(root, Cancellation::None)
+                .add_hubs(root, cancellation)
                 .map_err(AddHubsError::into_layout_error)?,
             pipeline::Stage::NodePlacement => placement_controller::place(
                 &mut self.arena,
                 root,
                 self.seed,
-                Cancellation::None,
+                cancellation,
                 transactions,
             )?,
             pipeline::Stage::SwapStuff => {
                 self.arena
-                    .source_swap_stuff(root, None, Cancellation::None, transactions)?;
+                    .source_swap_stuff(root, None, cancellation, transactions)?;
             }
             pipeline::Stage::Transpose => {
-                self.arena
-                    .transpose_all(root, Cancellation::None, transactions)?;
+                self.arena.transpose_all(root, cancellation, transactions)?;
             }
             pipeline::Stage::AlignAxes => {
                 if std::mem::take(&mut self.align_axes_needed) {
-                    self.arena
-                        .source_align(root, Cancellation::None, transactions)?;
+                    self.arena.source_align(root, cancellation, transactions)?;
                 }
             }
             pipeline::Stage::GapNormalization => {
                 self.align_axes_needed = self.arena.normalize_source_gaps_in_request(
                     root,
-                    Cancellation::None,
+                    cancellation,
                     transactions,
                 )?;
             }
@@ -258,7 +308,7 @@ impl pipeline::Workspace for SourceStartup {
                 self.arena.compute_cell_size(root);
                 self.align_axes_needed = self.arena.source_optimize_clusters(
                     root,
-                    Cancellation::None,
+                    cancellation,
                     transactions,
                     |arena, node, arrangement, cancellation, work| {
                         let axis = if arrangement == Some(Arrangement::Column) {
@@ -283,16 +333,16 @@ impl pipeline::Workspace for SourceStartup {
             }
             pipeline::Stage::BalanceSymmetry => {
                 self.arena
-                    .balance_source_symmetry(root, Cancellation::None, transactions)?
+                    .balance_source_symmetry(root, cancellation, transactions)?
             }
             pipeline::Stage::Equidistance => {
                 self.arena.compute_cell_size(root);
                 self.align_axes_needed =
                     self.arena
-                        .source_equidistance(root, Cancellation::None, transactions)?;
+                        .source_equidistance(root, cancellation, transactions)?;
             }
             pipeline::Stage::BinPack => {
-                self.arena.source_bin_pack(root, Cancellation::None)?;
+                self.arena.source_bin_pack(root, cancellation)?;
             }
             pipeline::Stage::CleanupStuff => self.arena.cleanup_source_groups(root)?,
             pipeline::Stage::Rescale => self.arena.source_rescale(root),
@@ -314,7 +364,7 @@ impl pipeline::Workspace for SourceStartup {
                         previously_completed: self.edge_routing_complete,
                         force_reroute: self.force_reroute,
                     },
-                    Cancellation::None,
+                    cancellation,
                     GraphRouteObservers {
                         subgraph_routed: Some(&mut observe),
                         routing_completed: None,
@@ -322,46 +372,42 @@ impl pipeline::Workspace for SourceStartup {
                 )?;
             }
             pipeline::Stage::Crosshatch => {
-                self.arena
-                    .crosshatch_source_routes(root, Cancellation::None)?;
+                self.arena.crosshatch_source_routes(root, cancellation)?;
             }
             pipeline::Stage::Dejitter => {
                 self.force_reroute = self.arena.dejitter_source_routes_with_guard(
                     root,
-                    Cancellation::None,
+                    cancellation,
                     transactions,
                 )?;
             }
             pipeline::Stage::SimplifyEdgeRoutes => {
-                self.arena
-                    .simplify_source_routes(root, Cancellation::None)?;
+                self.arena.simplify_source_routes(root, cancellation)?;
             }
             pipeline::Stage::SwapEdgePorts => {
-                self.arena
-                    .swap_source_edge_ports(root, Cancellation::None)?;
+                self.arena.swap_source_edge_ports(root, cancellation)?;
             }
             pipeline::Stage::StraightEdgesFallback => {
                 self.arena
-                    .straight_source_edges_fallback(root, Cancellation::None)?;
+                    .straight_source_edges_fallback(root, cancellation)?;
             }
             pipeline::Stage::BalanceEdgeSegments => {
                 self.arena
-                    .balance_source_edge_segments(root, Cancellation::None)?;
+                    .balance_source_edge_segments(root, cancellation)?;
             }
             pipeline::Stage::FixClusterEdgeBranching => {
                 self.arena
-                    .fix_source_cluster_edge_branching(root, Cancellation::None)?;
+                    .fix_source_cluster_edge_branching(root, cancellation)?;
             }
             pipeline::Stage::TraceEdgesToShapeBorder => {
                 self.arena
-                    .trace_source_edges_to_shape_border(root, Cancellation::None)?;
+                    .trace_source_edges_to_shape_border(root, cancellation)?;
             }
             pipeline::Stage::ReorderDuplicates => {
-                self.arena
-                    .reorder_source_duplicates(root, Cancellation::None)?;
+                self.arena.reorder_source_duplicates(root, cancellation)?;
             }
             pipeline::Stage::PlaceLabels => {
-                self.arena.source_place_labels(root, Cancellation::None)?;
+                self.arena.source_place_labels(root, cancellation)?;
             }
             pipeline::Stage::Normalize => self.arena.source_normalize(root)?,
             _ => return Err(Error::UnsupportedGraph),
