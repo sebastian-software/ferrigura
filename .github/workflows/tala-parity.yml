@@ -18,7 +18,8 @@ jobs:
           - architecture: arm64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 25
+    # The ARM runner needs additional time for the Go observations and correctness inventory.
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Check out pinned D2
@@ -166,6 +167,7 @@ jobs:
           node tools/tala-pilot/check-source-public-positioned.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-routing-snapshots.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-injected-route-index.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-standalone-table.mjs .tala-reference "$native_tests"
       - name: Compare source graph JSON, step grouping, and authored graph binding with Go
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         env:
