@@ -186,7 +186,8 @@ fn source_ovg_intersection_candidates_counted_matches_stepped() {
         let fixed = base
             .fixed_overlaps(&graph, root, &mut work, &mut stage)
             .unwrap();
-        let index = PortIndex::new(&base, &graph, active, &fixed, &mut work, &mut stage).unwrap();
+        let index =
+            PortIndex::new(&base, &graph, Some(active), &fixed, &mut work, &mut stage).unwrap();
         let near = source_proximity(&graph, active, &xs, &mut work, &mut stage).unwrap();
         let compare = |attempt, limits| {
             let execute = |workers, literal| {
@@ -362,7 +363,7 @@ fn source_ovg_edge_fill_points_counted_matches_stepped() {
         let index = PortIndex::new(
             &base,
             &graph,
-            &graph.view(root).nodes,
+            Some(&graph.view(root).nodes),
             &fixed,
             &mut work,
             &mut stage,

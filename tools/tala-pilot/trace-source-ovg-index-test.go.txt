@@ -3,6 +3,7 @@ package routing
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"testing"
@@ -178,4 +179,46 @@ func TestFerriguraObserveOVGIndexConstruction(t *testing.T) {
 		requireCanceledAt(t, build(cancelled), "EdgeRouting")
 		fmt.Printf("TALA_OVG_INDEX construction %s cancelled %d 0\n", name, cancelled.work)
 	}
+}
+
+func observeSourcePortOwnerOrder(t *testing.T, seed int64, index *ovgPortIndex, ports map[*layoutgraph.Node][]*OVGNode, guard, limited *ovgBuildGuard, limitErr error) {
+	t.Helper()
+	type ownerRecord struct {
+		ID       int64        `json:"id"`
+		Position [2]float64   `json:"position"`
+		Ports    [][2]float64 `json:"ports"`
+	}
+	owners := make([]ownerRecord, 0, len(index.owners))
+	for _, owner := range index.owners {
+		row := ownerRecord{ID: owner.ID, Position: [2]float64{owner.TopLeft.X, owner.TopLeft.Y}}
+		for _, port := range ports[owner] {
+			row.Ports = append(row.Ports, [2]float64{port.X, port.Y})
+		}
+		owners = append(owners, row)
+	}
+	empty := newOVGBuildGuardForTest(context.Background(), t)
+	if _, err := newOVGPortIndex(ports, layoutgraph.NewGraph(), nil, empty); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(map[string]any{
+		"seed": seed, "owners": owners, "used": guard.work, "emptyGraphUsed": empty.work,
+		"limit": limited.limits.work, "limitedUsed": limited.work, "limitError": limitErr.Error(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_SOURCE_PORT_OWNER_ORDER %s\n", raw)
+}
+
+func observeSourcePortMergeOrder(t *testing.T, seed int64, points []geo.Point, guard *ovgBuildGuard) {
+	t.Helper()
+	order := make([][2]float64, 0, len(points))
+	for _, p := range points {
+		order = append(order, [2]float64{p.X, p.Y})
+	}
+	raw, err := json.Marshal(map[string]any{"seed": seed, "points": order, "used": guard.work})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_SOURCE_PORT_MERGE_ORDER %s\n", raw)
 }

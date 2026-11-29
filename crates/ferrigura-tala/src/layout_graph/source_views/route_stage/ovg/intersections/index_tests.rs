@@ -93,8 +93,15 @@ fn source_ovg_sparse_port_index_eliminates_comparisons() {
         let mut stage = SourceRouteGuard::new(Cancellation::None, u64::MAX).unwrap();
         let mut work =
             SourceOvgBuild::without_stage(Cancellation::None, standalone_limits(20_000)).unwrap();
-        let index =
-            PortIndex::new(&ovg, &graph, nodes, &HashSet::new(), &mut work, &mut stage).unwrap();
+        let index = PortIndex::new(
+            &ovg,
+            &graph,
+            Some(nodes),
+            &HashSet::new(),
+            &mut work,
+            &mut stage,
+        )
+        .unwrap();
         let construction = work.usage()[3];
         let aligned = [index.columns.get(&x), index.rows.get(&y)];
         for query in 0..1000 {
@@ -123,7 +130,7 @@ fn source_ovg_index_construction_charges_limits_and_polls_cancellation() {
             if name == "proximity" {
                 source_proximity(&graph, nodes, &[20.0], work, stage).map(drop)
             } else {
-                PortIndex::new(&ovg, &graph, nodes, &HashSet::new(), work, stage).map(drop)
+                PortIndex::new(&ovg, &graph, Some(nodes), &HashSet::new(), work, stage).map(drop)
             }
         };
         assert_eq!(build(&mut work, &mut stage), Err(Error::WorkLimit));

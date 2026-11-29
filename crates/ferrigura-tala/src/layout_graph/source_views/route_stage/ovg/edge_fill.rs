@@ -29,7 +29,7 @@ impl SourceOvg {
         work.check()?;
         let active = &arena.view(view).nodes;
         let overlaps = self.fixed_overlaps(arena, view, work, stage)?;
-        let index = PortIndex::new(self, arena, active, &overlaps, work, stage)?;
+        let index = PortIndex::new(self, arena, Some(active), &overlaps, work, stage)?;
         self.add_edge_fill_points(arena, view, ranks, &index, work, stage)
     }
 

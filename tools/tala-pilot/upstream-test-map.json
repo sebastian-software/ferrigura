@@ -2513,6 +2513,12 @@
   "internal/routing/ovg_edge_test.go#TestIsVertical": [
     "ovg_seed::grid::tests::tests_vertical_ovg_edges_against_horizontal_and_diagonal_segments"
   ],
+  "internal/routing/port_order_test.go#TestMergePortsDoesNotDependOnMapOrder": [
+    "layout_graph::source_views::route_stage::ovg::intersections::port_order_tests::source_ovg_merge_ports_orders_live_vertices_across_fresh_maps"
+  ],
+  "internal/routing/port_order_test.go#TestPortIndexDoesNotDependOnMapOrder": [
+    "layout_graph::source_views::route_stage::ovg::intersections::port_order_tests::source_ovg_port_index_orders_owners_and_axis_work_across_fresh_maps"
+  ],
   "internal/routing/ovg_node_test.go#TestAdjacent": [
     "ovg_seed::upstream_tests::visibility_link_resolves_the_other_endpoint_from_either_node"
   ],

@@ -15,6 +15,8 @@ use crate::{Error, Point};
 #[cfg(test)]
 mod index_tests;
 mod parallel;
+#[cfg(test)]
+mod port_order_tests;
 
 const CLEARANCE: f64 = 20.0;
 
@@ -59,7 +61,7 @@ impl SourceOvg {
 
         let active = &arena.view(view).nodes;
         let fixed_overlaps = self.fixed_overlaps(arena, view, work, stage)?;
-        let index = PortIndex::new(self, arena, active, &fixed_overlaps, work, stage)?;
+        let index = PortIndex::new(self, arena, Some(active), &fixed_overlaps, work, stage)?;
         let proximity = source_proximity(arena, active, &xs, work, stage)?;
         let workers = parallel::worker_count(xs.len(), ys.len());
         self.add_intersection_candidates(arena, &xs, &ys, &index, &proximity, workers, work, stage)
@@ -181,7 +183,7 @@ impl PortIndex {
     pub(super) fn new(
         ovg: &SourceOvg,
         arena: &GraphArena,
-        active: &[usize],
+        blockers: Option<&[usize]>,
         fixed_overlaps: &HashSet<usize>,
         work: &mut SourceOvgBuild<'_>,
         stage: &mut SourceRouteGuard<'_>,
@@ -214,8 +216,11 @@ impl PortIndex {
         }
         Self::sort_axes(&mut rows, work, stage)?;
         Self::sort_axes(&mut columns, work, stage)?;
-        Self::find_blockers(&mut columns, 0, arena, active, fixed_overlaps, work, stage)?;
-        Self::find_blockers(&mut rows, 1, arena, active, fixed_overlaps, work, stage)?;
+        // With no obstacle source, Go skips even the per-axis work charge.
+        if let Some(active) = blockers {
+            Self::find_blockers(&mut columns, 0, arena, active, fixed_overlaps, work, stage)?;
+            Self::find_blockers(&mut rows, 1, arena, active, fixed_overlaps, work, stage)?;
+        }
         Ok(Self {
             columns,
             rows,
