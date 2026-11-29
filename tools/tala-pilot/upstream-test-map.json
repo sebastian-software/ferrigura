@@ -1253,6 +1253,9 @@
   "internal/layoutgraph/container_memo_test.go#TestCommitFastPathsMatchDoneLessContext": [
     "layout_graph::source_views::snapshot::placement_transaction::memo::tests::stable_signal_and_done_less_transactions_match"
   ],
+  "internal/layoutgraph/container_memo_test.go#TestReleasedCloneKeepsSourceOverlapSet": [
+    "layout_graph::source_views::snapshot::placement_transaction::release_tests::source_released_geometry_clone_keeps_the_source_overlap_set"
+  ],
   "internal/layoutgraph/container_memo_test.go#TestStableStructureCommitsMatchLegacy": [
     "layout_graph::source_views::snapshot::placement_transaction::memo::tests::stable_container_transactions_match_legacy_geometry_and_work"
   ],

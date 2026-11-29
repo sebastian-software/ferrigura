@@ -4,8 +4,9 @@
 use std::sync::Arc;
 
 use super::{
-    ExistingOverlaps, GeometryValues, GraphArena, PlacementTransaction,
-    PlacementTransactionOptions, PositionedRouteValues, ViewId, WorkGuard, finish, step,
+    ExistingOverlaps, GraphArena, PlacementFrame, PlacementTransaction,
+    PlacementTransactionOptions, PositionedRouteValues, ReusableState, ViewId, WorkGuard, finish,
+    step,
 };
 use crate::Error;
 use crate::layout_graph::source_views::{
@@ -15,10 +16,9 @@ use crate::layout_graph::source_views::{
 /// A pinned geometry rollback point and the original overlap exceptions.
 pub(crate) struct PlacementGeometryContext {
     view: ViewId,
-    order: Arc<Vec<usize>>,
-    geometry: Arc<GeometryValues>,
+    geometry: Arc<ReusableState<PlacementFrame>>,
     routes: Option<Arc<PositionedRouteValues>>,
-    existing: Arc<ExistingOverlaps>,
+    existing: Arc<ReusableState<ExistingOverlaps>>,
     options: PlacementTransactionOptions,
 }
 
@@ -26,7 +26,6 @@ impl PlacementTransaction {
     pub(crate) fn preserve_geometry_context(&self) -> PlacementGeometryContext {
         PlacementGeometryContext {
             view: self.view,
-            order: Arc::clone(&self.order),
             geometry: Arc::clone(&self.geometry),
             routes: self.routes.clone(),
             existing: Arc::clone(&self.existing),
@@ -47,8 +46,8 @@ impl PlacementGeometryContext {
         finish(work)?;
         Ok(PlacementTransaction {
             view: self.view,
-            order: Arc::clone(&self.order),
             geometry: Arc::clone(&self.geometry),
+            spare_geometry: None,
             routes: self.routes.clone(),
             existing: Arc::clone(&self.existing),
             options: self.options,
@@ -63,7 +62,10 @@ impl PlacementGeometryContext {
         if let Some(routes) = &self.routes {
             routes.restore(arena);
         }
-        arena.view_mut(self.view).nodes.clone_from(&self.order);
+        arena
+            .view_mut(self.view)
+            .nodes
+            .clone_from(&self.geometry.order);
     }
 }
 

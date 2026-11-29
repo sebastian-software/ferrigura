@@ -24,6 +24,9 @@ mod memo;
 mod operations;
 pub(crate) use operations::PlacementOperations;
 mod prefilter;
+mod storage;
+pub(crate) use storage::TransactionStorage;
+use storage::{PlacementFrame, ReusableState};
 #[cfg(test)]
 mod resource_tests;
 #[cfg(test)]
@@ -47,10 +50,10 @@ pub(crate) struct PlacementTransactionOptions {
 
 pub(crate) struct PlacementTransaction {
     view: ViewId,
-    order: Arc<Vec<usize>>,
-    geometry: Arc<GeometryValues>,
+    geometry: Arc<ReusableState<PlacementFrame>>,
+    spare_geometry: Option<ReusableState<PlacementFrame>>,
     routes: Option<Arc<PositionedRouteValues>>,
-    existing: Arc<ExistingOverlaps>,
+    existing: Arc<ReusableState<ExistingOverlaps>>,
     options: PlacementTransactionOptions,
     memo: Option<ContainerMemo>,
     exceptions: ExceptionIndex,
@@ -104,13 +107,16 @@ impl GraphArena {
         work: &mut WorkGuard<'_>,
     ) -> Result<PlacementTransaction, Error> {
         finish(work)?;
-        let (geometry, routes) = capture_placement(self, view, record_routes, work)?;
-        let existing = ExistingOverlaps::capture(self, view, work, MAX_OVERLAP_REFERENCES)?;
+        let storage = &self.view(view).placement_storage;
+        let mut geometry = storage.take::<PlacementFrame>();
+        let routes = capture_placement(self, view, record_routes, &mut geometry, work)?;
+        let mut existing = storage.take::<ExistingOverlaps>();
+        existing.refresh(self, view, work, MAX_OVERLAP_REFERENCES)?;
         finish(work)?;
         Ok(PlacementTransaction {
             view,
-            order: Arc::new(self.view(view).nodes.clone()),
             geometry: Arc::new(geometry),
+            spare_geometry: None,
             routes,
             existing: Arc::new(existing),
             options,
@@ -125,15 +131,23 @@ fn capture_placement(
     arena: &GraphArena,
     view: ViewId,
     record_routes: bool,
+    frame: &mut PlacementFrame,
     work: &mut WorkGuard<'_>,
-) -> Result<(GeometryValues, Option<Arc<PositionedRouteValues>>), Error> {
-    if record_routes {
-        GeometryValues::with_routes(arena, view, work)
-            .map(|(geometry, routes)| (geometry, Some(Arc::new(routes))))
-    } else {
-        GeometryValues::without_routes(arena, view, work).map(|geometry| (geometry, None))
-    }
-    .map_err(super::SnapshotError::into_layout_error)
+) -> Result<Option<Arc<PositionedRouteValues>>, Error> {
+    let mut capture = || -> Result<_, super::SnapshotError> {
+        let nodes = arena.snapshot_geometry_prefix(view, work)?;
+        let routes = if record_routes {
+            Some(Arc::new(GeometryValues::capture_route_values(
+                arena, view, &nodes, work,
+            )?))
+        } else {
+            None
+        };
+        frame.geometry.refresh(arena, view, nodes, work)?;
+        frame.order.clone_from(&arena.view(view).nodes);
+        Ok(routes)
+    };
+    capture().map_err(super::SnapshotError::into_layout_error)
 }
 
 impl PlacementTransaction {
@@ -144,14 +158,21 @@ impl PlacementTransaction {
         arena: &mut GraphArena,
         work: &mut WorkGuard<'_>,
     ) -> Result<(), Error> {
-        match capture_placement(arena, self.view, self.routes.is_some(), work) {
-            Ok((geometry, routes)) => {
+        let mut geometry = self.spare_geometry.take().unwrap_or_else(|| {
+            arena
+                .view(self.view)
+                .placement_storage
+                .take::<PlacementFrame>()
+        });
+        match capture_placement(arena, self.view, self.routes.is_some(), &mut geometry, work) {
+            Ok(routes) => {
                 self.routes = routes;
-                Arc::make_mut(&mut self.order).clone_from(&arena.view(self.view).nodes);
-                self.geometry = Arc::new(geometry);
+                let previous = std::mem::replace(&mut self.geometry, Arc::new(geometry));
+                self.spare_geometry = Arc::try_unwrap(previous).ok();
                 Ok(())
             }
             Err(error) => {
+                self.spare_geometry = Some(geometry);
                 self.rollback(arena);
                 Err(error)
             }
@@ -163,7 +184,10 @@ impl PlacementTransaction {
         if let Some(routes) = &self.routes {
             routes.restore(arena);
         }
-        arena.view_mut(self.view).nodes.clone_from(&self.order);
+        arena
+            .view_mut(self.view)
+            .nodes
+            .clone_from(&self.geometry.order);
     }
 }
 
@@ -193,12 +217,25 @@ impl ExistingOverlaps {
         Some(result)
     }
 
+    #[cfg(test)]
     fn capture(
         arena: &GraphArena,
         view: ViewId,
         work: &mut WorkGuard<'_>,
         reference_limit: usize,
     ) -> Result<Self, Error> {
+        let mut overlaps = Self::default();
+        overlaps.refresh(arena, view, work, reference_limit)?;
+        Ok(overlaps)
+    }
+
+    fn refresh(
+        &mut self,
+        arena: &GraphArena,
+        view: ViewId,
+        work: &mut WorkGuard<'_>,
+        reference_limit: usize,
+    ) -> Result<(), Error> {
         let padding = sweep_padding(arena, view, work)?;
         let mut placed = Vec::new();
         for (position, &node) in arena.view(view).nodes.iter().enumerate() {
@@ -222,7 +259,6 @@ impl ExistingOverlaps {
                 })
                 .then_with(|| i.cmp(&j))
         });
-        let mut result = Self::default();
         let mut retained = 0;
         let mut active = Vec::new();
         for (current, _, area) in placed {
@@ -240,7 +276,7 @@ impl ExistingOverlaps {
                     continue;
                 }
                 if boxes_overlap(area, bounds, 0.0) {
-                    result.add_pair(
+                    self.add_pair(
                         current,
                         other,
                         true,
@@ -250,7 +286,7 @@ impl ExistingOverlaps {
                     )?;
                 }
                 if arena.nodes_overlap(current, other)? || arena.nodes_overlap(other, current)? {
-                    result.add_pair(
+                    self.add_pair(
                         current,
                         other,
                         false,
@@ -264,7 +300,7 @@ impl ExistingOverlaps {
             active.push((current, area));
         }
         finish(work)?;
-        Ok(result)
+        Ok(())
     }
 
     fn add_pair(
@@ -301,8 +337,10 @@ impl ExistingOverlaps {
         *self.index.entry(node).or_insert_with(|| {
             let position = self.nodes.len();
             self.nodes.push(node);
-            self.near.push(Vec::new());
-            self.exact.push(Vec::new());
+            if position == self.near.len() {
+                self.near.push(Vec::new());
+                self.exact.push(Vec::new());
+            }
             position
         })
     }
@@ -434,3 +472,6 @@ fn step(work: &mut WorkGuard<'_>) -> Result<(), Error> {
 fn finish(work: &WorkGuard<'_>) -> Result<(), Error> {
     work.finish().map_err(WorkError::into_layout_error)
 }
+
+#[cfg(test)]
+mod release_tests;

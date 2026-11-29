@@ -22,6 +22,7 @@ pub(in crate::layout_graph::source_views) struct GeometryState {
     edges: Vec<EdgeMutation>,
 }
 
+#[derive(Default)]
 pub(super) struct GeometryValues {
     nodes: SnapshotSlots,
     clusters: Vec<ClusterGeometry>,
@@ -248,22 +249,13 @@ fn restore_route_values(live: &mut Vec<Point>, values: &[Point]) {
 }
 
 impl GeometryValues {
-    pub(super) fn without_routes(
+    pub(super) fn capture_route_values(
         arena: &GraphArena,
         view: ViewId,
+        nodes: &[usize],
         work: &mut WorkGuard<'_>,
-    ) -> Result<Self, SnapshotError> {
-        let nodes = arena.snapshot_geometry_prefix(view, work)?;
-        Self::capture(arena, view, nodes, work)
-    }
-
-    pub(super) fn with_routes(
-        arena: &GraphArena,
-        view: ViewId,
-        work: &mut WorkGuard<'_>,
-    ) -> Result<(Self, PositionedRouteValues), SnapshotError> {
-        let nodes = arena.snapshot_geometry_prefix(view, work)?;
-        let edges = route_snapshot_slots(arena, view, &nodes, work)?;
+    ) -> Result<PositionedRouteValues, SnapshotError> {
+        let edges = route_snapshot_slots(arena, view, nodes, work)?;
         let rows = edges
             .into_iter()
             .map(|slot| {
@@ -276,8 +268,14 @@ impl GeometryValues {
                 (slot, PositionedEdgeValues { metadata, route })
             })
             .collect();
-        let geometry = Self::capture(arena, view, nodes, work)?;
-        Ok((geometry, PositionedRouteValues { rows }))
+        Ok(PositionedRouteValues { rows })
+    }
+
+    pub(super) fn clear(&mut self) {
+        self.nodes.clear();
+        self.clusters.clear();
+        self.trees.clear();
+        self.has_fixed_top_left = false;
     }
 
     fn capture(
@@ -286,42 +284,49 @@ impl GeometryValues {
         nodes: Vec<usize>,
         work: &mut WorkGuard<'_>,
     ) -> Result<Self, SnapshotError> {
-        let has_fixed_top_left = nodes
+        let mut values = Self::default();
+        values.refresh(arena, view, nodes, work)?;
+        Ok(values)
+    }
+
+    pub(super) fn refresh(
+        &mut self,
+        arena: &GraphArena,
+        view: ViewId,
+        nodes: Vec<usize>,
+        work: &mut WorkGuard<'_>,
+    ) -> Result<(), SnapshotError> {
+        self.clear();
+        self.has_fixed_top_left = nodes
             .iter()
             .any(|&slot| arena.ordered_graph.nodes[slot].fixed_top_left.is_some());
-        let mut trees = Vec::new();
         if let Some(index) = arena.node_to_tree(view) {
-            trees.reserve(index.len());
+            self.trees.reserve(index.len());
             for &id in index.values() {
                 work.step()?;
                 let tree = arena
                     .tree_records
                     .get(id.0)
                     .ok_or(SnapshotError::InvalidReference("node-tree"))?;
-                trees.push((id, tree.orientation));
+                self.trees.push((id, tree.orientation));
             }
         }
         work.finish()?;
         work.finish()?;
 
-        let mut geometry = SnapshotSlots::with_capacity(nodes.len());
+        self.nodes.reserve(nodes.len());
         for node in nodes {
-            if !geometry.recorded_during_capture(arena, node) {
-                geometry.add(arena, node);
+            if !self.nodes.recorded_during_capture(arena, node) {
+                self.nodes.add(arena, node);
             }
         }
-        let clusters = arena
-            .clusters(view)
-            .values()
-            .map(|&id| ClusterGeometry::capture(arena, id))
-            .collect();
-
-        Ok(Self {
-            nodes: geometry,
-            clusters,
-            trees,
-            has_fixed_top_left,
-        })
+        self.clusters.extend(
+            arena
+                .clusters(view)
+                .values()
+                .map(|&id| ClusterGeometry::capture(arena, id)),
+        );
+        Ok(())
     }
 
     #[cfg(test)]

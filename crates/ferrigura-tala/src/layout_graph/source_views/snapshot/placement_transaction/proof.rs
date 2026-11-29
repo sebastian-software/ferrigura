@@ -150,6 +150,7 @@ pub fn placement_transaction_checkpoint(
                     );
                     debug_assert!(
                         transaction
+                            .geometry
                             .order
                             .iter()
                             .all(|&node| transaction.geometry.body(&arena, node).is_some())

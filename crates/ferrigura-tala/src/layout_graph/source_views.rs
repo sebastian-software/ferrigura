@@ -117,6 +117,7 @@ pub use positioned_preflight::proof::{
 mod preflight;
 pub use scoring::{SourceScoreSweepInput, source_score_sweep_checkpoint};
 mod snapshot;
+use snapshot::placement_transaction::TransactionStorage;
 pub(crate) use snapshot::placement_transaction::{
     CandidateRejection, PlacementCandidate, PlacementCostRollback, PlacementGeometryContext,
     PlacementOperationError, PlacementTransaction, PlacementTransactionOptions,
@@ -273,6 +274,7 @@ pub(crate) struct GraphView {
     pub(crate) is_root_hierarchy: bool,
     pub(crate) routing_costs: RoutingCosts,
     pub(crate) edge_length_cache: EdgeLengthCache,
+    placement_storage: TransactionStorage,
     entities: GraphEntities,
 }
 

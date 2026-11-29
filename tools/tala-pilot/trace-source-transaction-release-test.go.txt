@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: MPL-2.0
+package layoutgraph
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+)
+
+func observeReleasedClone(g *Graph, geometrySpare, overlapSpare int) {
+	geometry := make([][5]string, 0, len(g.Nodes))
+	for _, node := range g.Nodes {
+		entry := [5]string{fmt.Sprint(node.ID)}
+		for i, value := range [4]float64{node.TopLeft.X, node.TopLeft.Y, node.Width, node.Height} {
+			entry[i+1] = fmt.Sprintf("%016x", math.Float64bits(value))
+		}
+		geometry = append(geometry, entry)
+	}
+	emitSourceTransactionRelease("clone", geometrySpare, overlapSpare, geometry)
+}
+
+func emitSourceTransactionRelease(fields ...any) {
+	line, err := json.Marshal(fields)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Printf("TALA_SOURCE_TRANSACTION_RELEASE %s\n", line)
+}

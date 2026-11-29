@@ -33,7 +33,7 @@ impl PlacementTransaction {
         }
 
         let nodes = &arena.view(view).nodes;
-        let reuse_index = self.exceptions.ready && self.order.as_ref() == nodes;
+        let reuse_index = self.exceptions.ready && self.geometry.order.as_slice() == nodes;
         for &node in nodes {
             let Some(point) = movers.get(&node).copied() else {
                 continue;

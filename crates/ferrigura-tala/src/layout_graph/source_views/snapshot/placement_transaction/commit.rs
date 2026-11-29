@@ -280,7 +280,7 @@ impl PlacementTransaction {
         poll: &mut ContextPoll<'_>,
         work: &mut WorkGuard<'_>,
     ) -> Result<Option<Vec<bool>>, Error> {
-        if self.order.as_ref() != nodes {
+        if self.geometry.order.as_slice() != nodes {
             return Ok(None);
         }
         let mut dirty = Vec::with_capacity(nodes.len());

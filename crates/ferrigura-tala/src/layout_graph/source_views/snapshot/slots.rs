@@ -5,6 +5,7 @@ use std::{collections::HashMap, sync::OnceLock};
 
 use super::{GraphArena, geometry::BodyGeometry};
 
+#[derive(Default)]
 pub(super) struct SnapshotSlots {
     entries: Vec<(usize, BodyGeometry)>,
     index: OnceLock<HashMap<usize, usize>>,
@@ -16,6 +17,15 @@ impl SnapshotSlots {
             entries: Vec::with_capacity(capacity),
             index: OnceLock::new(),
         }
+    }
+
+    pub(super) fn clear(&mut self) {
+        self.entries.clear();
+        self.index.take();
+    }
+
+    pub(super) fn reserve(&mut self, capacity: usize) {
+        self.entries.reserve(capacity);
     }
 
     #[cfg(test)]
