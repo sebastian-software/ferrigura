@@ -3,19 +3,19 @@
 
 use std::sync::Mutex;
 
-pub(super) const MAX_POOLED_ROUTE_SEARCH_NODES: usize = 8192;
+pub(crate) const MAX_POOLED_ROUTE_SEARCH_NODES: usize = 8192;
 
 /// One idle buffer across native flavor workers. A checkout owns the value
 /// exclusively, and the mutex is held only while moving it into or out of
 /// the idle slot.
-pub(super) struct RouteScratchPool<T>(Mutex<Option<T>>);
+pub(crate) struct RouteScratchPool<T>(Mutex<Option<T>>);
 
 impl<T: Default> RouteScratchPool<T> {
-    pub(super) const fn new() -> Self {
+    pub(crate) const fn new() -> Self {
         Self(Mutex::new(None))
     }
 
-    pub(super) fn take(&self) -> T {
+    pub(crate) fn take(&self) -> T {
         self.0
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -23,7 +23,7 @@ impl<T: Default> RouteScratchPool<T> {
             .unwrap_or_default()
     }
 
-    pub(super) fn put(&self, value: T) {
+    pub(crate) fn put(&self, value: T) {
         let mut idle = self
             .0
             .lock()

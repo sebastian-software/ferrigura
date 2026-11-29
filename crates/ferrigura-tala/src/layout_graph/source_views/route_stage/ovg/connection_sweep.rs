@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/routing/{ovg,ovg_fastpath,ovg_lines,ovg_resource}.go.
 
-use std::collections::HashMap;
-
 use super::{
     OvgResource, SourceOvgBuild, SourceRouteGuard, checked_edge_capacity,
     fast_geometry::SegmentBox,
@@ -13,8 +11,10 @@ use super::{
 use crate::go_sort;
 use crate::layout_graph::geometry::Bounds;
 use crate::layout_graph::source_views::{GraphArena, ViewId};
-use crate::ovg_seed::point_key;
 use crate::{Error, Point};
+
+mod lines;
+use lines::LineScratchLease;
 
 #[cfg(test)]
 mod raw_line_tests;
@@ -23,11 +23,6 @@ pub(super) const TOP: u8 = 1;
 pub(super) const LEFT: u8 = 2;
 pub(super) const BOTTOM: u8 = 4;
 pub(super) const RIGHT: u8 = 8;
-
-struct Line {
-    position: f64,
-    nodes: Vec<usize>,
-}
 
 #[derive(Clone, Copy)]
 struct Rectangle {
@@ -56,21 +51,23 @@ impl SourceOvg {
         if unaccounted != 0 {
             work.reserve(OvgResource::Edges, unaccounted)?;
         }
-        let mut eligible = Vec::with_capacity(self.active.len());
+        let mut leased = LineScratchLease::take();
+        let scratch = leased.scratch();
+        scratch.eligible.reserve_exact(self.active.len());
         for &slot in &self.active {
             work.step(stage)?;
             if !self.states[slot].tunnel
                 && !restricted_sequence_port(arena, &self.vertices[slot].owners, work, stage)?
             {
-                eligible.push(slot);
+                scratch.eligible.push(slot);
             }
         }
-        let [horizontal, vertical] = [true, false].map(|axis| group_lines(self, &eligible, axis));
+        scratch.group(self);
         let capacity = checked_edge_capacity(
             self.edges.len() as u64,
-            eligible.len() as u64,
-            horizontal.len() as u64,
-            vertical.len() as u64,
+            scratch.eligible.len() as u64,
+            scratch.horizontal.len() as u64,
+            scratch.vertical.len() as u64,
             work.limits.edges,
             isize::MAX as u64,
         )
@@ -94,7 +91,10 @@ impl SourceOvg {
             })
             .collect::<Result<Vec<_>, Error>>()?;
         let mut candidates = Vec::new();
-        for (is_horizontal, lines) in [(true, horizontal), (false, vertical)] {
+        for (is_horizontal, lines) in [
+            (true, &mut scratch.horizontal),
+            (false, &mut scratch.vertical),
+        ] {
             work.step_many(stage, lines.len() as u64)?;
             work.reserve_sort(stage, lines.len())?;
             let mut sweep = Sweep {
@@ -103,9 +103,10 @@ impl SourceOvg {
                 candidates: &mut candidates,
                 is_horizontal,
             };
-            for mut line in lines {
+            for index in 0..lines.len() {
                 work.step(stage)?;
-                self.connect_on_line(&mut line, &mut sweep, work, stage)?;
+                let (position, nodes) = lines.line(index);
+                self.connect_on_line(position, nodes, &mut sweep, work, stage)?;
             }
         }
         Ok(())
@@ -113,7 +114,8 @@ impl SourceOvg {
 
     fn connect_on_line(
         &mut self,
-        line: &mut Line,
+        position: f64,
+        nodes: &mut [usize],
         sweep: &mut Sweep<'_>,
         work: &mut SourceOvgBuild<'_>,
         stage: &mut SourceRouteGuard<'_>,
@@ -124,7 +126,7 @@ impl SourceOvg {
         sweep.candidates.clear();
         for (index, rect) in sweep.rectangles.iter().enumerate() {
             let [start, end] = rect.bounds[cross];
-            if start <= line.position && line.position <= end {
+            if start <= position && position <= end {
                 sweep.candidates.push(index);
             }
         }
@@ -133,12 +135,12 @@ impl SourceOvg {
         go_sort::sort(sweep.candidates, |a, b| {
             sweep.rectangles[a].bounds[along][0] < sweep.rectangles[b].bounds[along][0]
         });
-        work.reserve_sort(stage, line.nodes.len())?;
-        go_sort::sort(&mut line.nodes, |a, b| {
+        work.reserve_sort(stage, nodes.len())?;
+        go_sort::sort(nodes, |a, b| {
             coordinate(self.vertices[a].point, along) < coordinate(self.vertices[b].point, along)
         });
         let mut start_search = 0;
-        for pair in line.nodes.windows(2) {
+        for pair in nodes.windows(2) {
             let [from, to] = [pair[0], pair[1]];
             let (misdirected, steps) =
                 self.misdirected_pair(sweep.arena, from, to, sweep.is_horizontal);
@@ -324,45 +326,6 @@ struct Sweep<'a> {
 
 fn coordinate(point: Point, axis: usize) -> f64 {
     if axis == 0 { point.x } else { point.y }
-}
-
-fn group_lines(ovg: &SourceOvg, eligible: &[usize], horizontal: bool) -> Vec<Line> {
-    let mut by_coordinate = HashMap::<u64, usize>::new();
-    let mut lines = Vec::<Line>::new();
-    for &slot in eligible {
-        let point = ovg.vertices[slot].point;
-        let keys = point_key(point);
-        let (position, key) = if horizontal {
-            (point.y, keys.1)
-        } else {
-            (point.x, keys.0)
-        };
-        if position.is_nan() {
-            // A Go float map retains a NaN key for each insertion, but no
-            // lookup by that key finds the nodes of its line.
-            lines.push(Line {
-                position,
-                nodes: Vec::new(),
-            });
-            continue;
-        }
-        let index = *by_coordinate.entry(key).or_insert_with(|| {
-            let index = lines.len();
-            lines.push(Line {
-                position,
-                nodes: Vec::new(),
-            });
-            index
-        });
-        lines[index].position = position;
-        lines[index].nodes.push(slot);
-    }
-    lines.sort_by(|a, b| {
-        a.position
-            .partial_cmp(&b.position)
-            .unwrap_or_else(|| b.position.is_nan().cmp(&a.position.is_nan()))
-    });
-    lines
 }
 
 fn restricted_sequence_port(

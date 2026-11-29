@@ -3051,6 +3051,10 @@
   "internal/routing/port_interior_balance_test.go#TestBalanceFixedPortsPreservesCurves": [
     "balance::fixed_ports::tests::fixed_port_balance_preserves_both_cubic_control_polygons"
   ],
+  "internal/routing/pool_bounds_test.go#TestPooledRouteScratchIsBounded": [
+    "layout_graph::source_views::route_stage::ovg::connection_sweep::lines::tests::source_ovg_line_pool_rejects_oversized_eligible_and_vertical_buffers",
+    "ovg_seed::search::tests::route_search_scratch_retains_only_bounded_native_buffers"
+  ],
   "internal/routing/post_route_atomicity_test.go#TestPostRouteStagesEnforceInjectedWorkLimits": [
     "layout_graph::source_views::route_stage::post_route_tests::source_post_route_kernels_charge_the_injected_work_limit"
   ],

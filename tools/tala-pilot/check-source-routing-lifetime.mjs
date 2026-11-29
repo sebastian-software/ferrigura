@@ -52,7 +52,8 @@ for (const original of ['TestRouteSearchScratchCleanAfterRelease', 'TestPooledRo
 }
 const expected = receipts(source, routePrefix);
 assert.equal(expected.length, 20);
-assert.deepEqual(receipts(source, boundPrefix), [
+const bounds = receipts(source, boundPrefix);
+assert.deepEqual(bounds, [
   '100 true', '8192 true', '8193 false', 'queue false', 'empty-line true', 'eligible false', 'vertical false',
 ]);
 const fixture = new URL(
@@ -68,5 +69,17 @@ if (nativeTests) {
   });
   assert.match(native, /test result: ok\. 1 passed;/);
   assert.deepEqual(receipts(native.split('\n'), routePrefix), expected);
+  const nativeBounds = [
+    'route_search_scratch_retains_only_bounded_native_buffers',
+    'source_ovg_line_pool_rejects_oversized_eligible_and_vertical_buffers',
+  ].flatMap((name) => {
+    const result = execFileSync(resolve(nativeTests), [name, '--nocapture'], {
+      encoding: 'utf8', timeout: 60_000,
+    });
+    assert.match(result, /test result: ok\. 1 passed;/);
+    return receipts(result.split('\n'), boundPrefix);
+  });
+  assert.deepEqual(nativeBounds, bounds);
 }
-console.log(`Observed ${expected.length} original weighted routers and seven source retention decisions.`);
+const action = nativeTests ? 'Matched Go and Rust' : 'Observed pinned Go';
+console.log(`${action} on ${expected.length} original weighted routers and seven retention decisions.`);

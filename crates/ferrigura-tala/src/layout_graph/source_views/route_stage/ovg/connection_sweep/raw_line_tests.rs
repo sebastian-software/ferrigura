@@ -41,33 +41,36 @@ fn bits(value: f64) -> u64 {
 fn raw_ovg_lines_match_source_maps_for_signed_zero_and_nan() {
     let mut random = GoRand::new(23);
     let mut digest = FNV_OFFSET;
+    let mut scratch = lines::LineScratch::default();
     for trial in 0..500 {
         let mut ovg = SourceOvg::new(Vec::new());
         for _ in 0..random.int31n(60) {
             ovg.insert_vertex(random_point(&mut random, 12, 7, 10.0));
         }
         hash(&mut digest, [ovg.active.len() as u64]);
-        for horizontal in [true, false] {
-            let groups = group_lines(&ovg, &ovg.active, horizontal);
+        scratch.eligible.clone_from(&ovg.active);
+        scratch.group(&ovg);
+        for (horizontal, groups) in [
+            (true, &mut scratch.horizontal),
+            (false, &mut scratch.vertical),
+        ] {
             hash(&mut digest, [groups.len() as u64]);
             let at = |slot| coordinate(ovg.point(slot), usize::from(horizontal));
-            for line in groups {
-                hash(&mut digest, [bits(line.position), line.nodes.len() as u64]);
-                hash(&mut digest, line.nodes.iter().map(|&slot| slot as u64));
-                if line.position.is_nan() {
-                    assert!(line.nodes.is_empty(), "trial {trial}");
+            for index in 0..groups.len() {
+                let (position, nodes) = groups.line(index);
+                hash(&mut digest, [bits(position), nodes.len() as u64]);
+                hash(&mut digest, nodes.iter().map(|&slot| slot as u64));
+                if position.is_nan() {
+                    assert!(nodes.is_empty(), "trial {trial}");
                 } else {
                     let reference: Vec<_> = ovg
                         .active
                         .iter()
                         .copied()
-                        .filter(|&slot| at(slot) == line.position)
+                        .filter(|&slot| at(slot) == position)
                         .collect();
-                    assert_eq!(line.nodes, reference, "trial {trial}");
-                    assert_eq!(
-                        line.position.to_bits(),
-                        at(*reference.last().unwrap()).to_bits()
-                    );
+                    assert_eq!(nodes, reference, "trial {trial}");
+                    assert_eq!(position.to_bits(), at(*reference.last().unwrap()).to_bits());
                 }
             }
         }

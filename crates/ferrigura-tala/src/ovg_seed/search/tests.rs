@@ -321,6 +321,7 @@ fn route_search_scratch_retains_only_bounded_native_buffers() {
         scratch.prepare(count, &mut work).unwrap();
         let retainable = count <= MAX_POOLED_ROUTE_SEARCH_NODES;
         assert_eq!(scratch.retainable(), retainable);
+        println!("TALA_SOURCE_ROUTING_BOUND {count} {}", scratch.retainable());
         scratch.release(&pool);
         assert_eq!(pool.take().arrivals.capacity() != 0, retainable);
     }
@@ -331,6 +332,7 @@ fn route_search_scratch_retains_only_bounded_native_buffers() {
         scratch.queue.push(id, false, id as f64, &mut work).unwrap();
     }
     assert!(!scratch.retainable());
+    println!("TALA_SOURCE_ROUTING_BOUND queue {}", scratch.retainable());
     scratch.release(&pool);
     assert_eq!(pool.take().queue.storage(), 0);
 }
