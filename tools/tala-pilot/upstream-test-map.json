@@ -1081,7 +1081,8 @@
     "sizeless::refinement::session::tests::checked::workers::graph_scoring_parts_are_identical_under_polled_and_signalled_contexts"
   ],
   "internal/placementcost/state_hash_test.go#TestPlacementEdgeLengthStateMatchesHashFNV": [
-    "sizeless::refinement::session::state::tests::graph_score_state_hash_matches_go_fnv_and_unpositioned_sentinel"
+    "sizeless::refinement::session::state::tests::graph_score_state_hash_matches_go_fnv_and_unpositioned_sentinel",
+    "layout_graph::source_views::scoring::tests::source_view_edge_length_state_matches_the_original_graph_hash_fixture"
   ],
   "internal/placementcost/symmetry_frames_test.go#TestSymmetryFrameMembershipRepresentationsAgree": [
     "sizeless::sized_cost::frames::symmetry::tests::wide_recursive_symmetry_keeps_values_across_membership_representations"

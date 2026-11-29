@@ -1,0 +1,24 @@
+// Check live source view crossings and the inputs to the pinned scorer cache.
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { observeSourceTest } from './source-go-observation.mjs';
+
+const arch = process.env.GOARCH ?? (process.arch === 'x64' ? 'amd64' : process.arch);
+assert(['amd64', 'arm64'].includes(arch));
+const oracle = new URL(
+  `../../crates/ferrigura-tala/src/layout_graph/source_views/scoring/testdata/${arch}.json`,
+  import.meta.url,
+);
+const observed = await observeSourceTest(process.argv[2], {
+  observer: 'trace-source-placement-scoring-test.go.txt',
+  packageName: 'placementcost',
+  testPattern: '^Test(PilotSourcePlacementScor(eState|ingGeometry)|PlacementEdgeLengthStateMatchesHashFNV|GraphEdgeCrossings.*)$',
+});
+const records = (name) => {
+  const prefix = `TALA_SOURCE_SCORE_${name} `;
+  return observed.filter((line) => line.startsWith(prefix)).map((line) => line.slice(prefix.length));
+};
+const state = records('STATE');
+const geometry = records('GEOMETRY').map((line) => JSON.parse(line));
+assert.deepEqual({ state, geometry }, JSON.parse(await readFile(oracle, 'utf8')));
+console.log(`Go matched ${state.length} source cache keys and ${geometry.length} graph crossing/cached cost trials.`);

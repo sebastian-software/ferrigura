@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/placementcost/state_hash_test.go.
 
-use super::StateHash;
+use crate::layout_graph::scoring_hash::StateHash;
 
 struct Node {
     id: i64,

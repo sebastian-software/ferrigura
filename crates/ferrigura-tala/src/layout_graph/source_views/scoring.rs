@@ -1,0 +1,175 @@
+// SPDX-License-Identifier: MPL-2.0
+// Source: D2 b463ea5, internal/placementcost/graph.go and internal/layoutgraph/graph.go.
+
+use super::{GraphArena, SourceEdgeAbduction, ViewId, cluster_optimization::source_mul_add};
+use crate::Point;
+use crate::layout_graph::geometry::{crossings::graph::graph_edge_crossings, go_max, interval_gap};
+use crate::layout_graph::scoring_hash::StateHash;
+use crate::limits::{Cancellation, WorkError};
+
+const TURN_PENALTY_MULTIPLIER: f64 = 0.125;
+const CROSSING_COST_WEIGHT: f64 = 0.110_592;
+
+#[derive(Clone, Copy, Default)]
+pub(crate) struct SourceEdgeLengthOptions<'a> {
+    pub(crate) abductions: Option<&'a [SourceEdgeAbduction]>,
+    pub(crate) include_node_sizes: bool,
+    pub(crate) enforce_minimum_gap: bool,
+    pub(crate) penalize_direction: bool,
+}
+
+impl SourceEdgeLengthOptions<'_> {
+    pub(crate) const POSITIONED: Self = Self {
+        abductions: None,
+        include_node_sizes: true,
+        enforce_minimum_gap: false,
+        penalize_direction: true,
+    };
+
+    fn flags(self) -> u8 {
+        u8::from(self.include_node_sizes)
+            | (u8::from(self.enforce_minimum_gap) << 1)
+            | (u8::from(self.penalize_direction) << 2)
+    }
+}
+
+impl GraphArena {
+    pub(crate) fn source_graph_edge_crossings(
+        &self,
+        view: ViewId,
+        cancellation: Cancellation<'_>,
+    ) -> Result<i64, WorkError> {
+        graph_edge_crossings(
+            self.view(view).edges.iter().map(|&slot| {
+                let edge = &self.ordered_graph.edges[slot];
+                Some([edge.from, edge.to])
+            }),
+            |node| {
+                let top_left = self.node_state[node].top_left?;
+                let body = &self.ordered_graph.nodes[node];
+                let center = Point {
+                    x: source_mul_add(body.width, 0.5, top_left.x),
+                    y: source_mul_add(body.height, 0.5, top_left.y),
+                };
+                let mut level = 1;
+                let mut owner = self.owning_container(node);
+                while let Some(container) = owner {
+                    level += 1;
+                    owner = self.owning_container(container);
+                }
+                Some((level, center))
+            },
+            cancellation,
+        )
+    }
+
+    pub(crate) fn source_edge_length_state(
+        &self,
+        view: ViewId,
+        options: SourceEdgeLengthOptions<'_>,
+    ) -> u64 {
+        let graph = self.view(view);
+        let costs = graph.routing_costs;
+        let mut state = StateHash::header(
+            options.flags(),
+            [
+                graph.cell_size,
+                costs.turn,
+                costs.non_center_port,
+                costs.crossing,
+            ],
+        );
+        let node_id = |node: usize| self.ordered_graph.nodes[node].id;
+        let edge_id = |edge: usize| self.ordered_graph.edges[edge].id;
+        for &slot in &graph.nodes {
+            let body = &self.ordered_graph.nodes[slot];
+            let geometry = self.node_state[slot].top_left.map(|top_left| {
+                [top_left.x, top_left.y, body.width, body.height].map(f64::to_bits)
+            });
+            let Some(updated) = state.node(
+                body.id,
+                geometry,
+                body.incident_edges.iter().copied().map(edge_id),
+            ) else {
+                return 0;
+            };
+            state = updated;
+        }
+        state.finish(options.abductions.unwrap_or_default().iter().map(|record| {
+            (
+                edge_id(record.edge),
+                [
+                    record.original_from,
+                    record.original_to,
+                    record.current_to,
+                    record.current_from,
+                ]
+                .map(|node| node.map(node_id)),
+            )
+        }))
+    }
+
+    pub(crate) fn source_turn_cost(&mut self, view: ViewId) -> f64 {
+        let mut cost = self.view(view).routing_costs.turn;
+        if cost == 0.0 {
+            cost = TURN_PENALTY_MULTIPLIER
+                * self.view(view).edges.len() as f64
+                * self.source_max_edge_length(view);
+            self.view_mut(view).routing_costs.turn = cost;
+        }
+        cost
+    }
+
+    pub(crate) fn source_crossing_cost(&mut self, view: ViewId) -> f64 {
+        let mut cost = self.view(view).routing_costs.crossing;
+        if cost == 0.0 {
+            cost = CROSSING_COST_WEIGHT
+                * self.view(view).edges.len() as f64
+                * self.source_max_edge_length(view);
+            self.view_mut(view).routing_costs.crossing = cost;
+        }
+        cost
+    }
+
+    fn source_max_edge_length(&self, view: ViewId) -> f64 {
+        let mut maximum = None;
+        for &slot in &self.view(view).nodes {
+            let Some(start) = self.node_state[slot].top_left else {
+                continue;
+            };
+            let body = &self.ordered_graph.nodes[slot];
+            for &edge_slot in &body.incident_edges {
+                let edge = &self.ordered_graph.edges[edge_slot];
+                let adjacent = if edge.from == slot {
+                    edge.to
+                } else {
+                    edge.from
+                };
+                let Some(end) = self.node_state[adjacent].top_left else {
+                    continue;
+                };
+                let neighbor = &self.ordered_graph.nodes[adjacent];
+                let dx = interval_gap(
+                    [start.x, start.x + body.width],
+                    [end.x, end.x + neighbor.width],
+                );
+                let dy = interval_gap(
+                    [start.y, start.y + body.height],
+                    [end.y, end.y + neighbor.height],
+                );
+                let distance = if dx == 0.0 {
+                    dy.abs()
+                } else if dy == 0.0 {
+                    dx.abs()
+                } else {
+                    source_mul_add(dy, dy, dx * dx).sqrt()
+                };
+                maximum = Some(go_max(maximum.unwrap_or(60.0), distance));
+            }
+        }
+        maximum.unwrap_or(0.0)
+    }
+}
+
+#[cfg(test)]
+mod tests;

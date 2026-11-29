@@ -8,6 +8,7 @@ use crate::{Error, NodeGeometry};
 
 mod cache;
 mod crossings;
+#[cfg(test)]
 mod state;
 mod terms;
 pub(super) mod workers;
@@ -15,9 +16,9 @@ pub(super) mod workers;
 #[cfg(test)]
 mod tests;
 
+use crate::layout_graph::scoring_hash::StateHash;
 pub(super) use cache::PlacementCostCache;
 use crossings::{CrossingSnapshot, IncrementalCrossings};
-use state::StateHash;
 use terms::{PositionedTerms, TermScore};
 
 type Geometry = [u64; 4];

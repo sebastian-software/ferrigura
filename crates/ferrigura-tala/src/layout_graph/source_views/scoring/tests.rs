@@ -1,0 +1,241 @@
+// SPDX-License-Identifier: MPL-2.0
+// Source: D2 b463ea5, internal/placementcost/{graph,state_hash_test}.go.
+
+use std::cell::Cell;
+
+use crate::limits::{CancelReason, WorkErrorKind};
+
+use super::super::tests::arena;
+use super::*;
+
+#[derive(serde::Deserialize)]
+struct Oracle {
+    state: Vec<String>,
+    geometry: Vec<(usize, i64, usize, String, String, String, String)>,
+}
+
+fn oracle() -> Oracle {
+    serde_json::from_str(if cfg!(target_arch = "aarch64") {
+        include_str!("testdata/arm64.json")
+    } else {
+        include_str!("testdata/amd64.json")
+    })
+    .unwrap()
+}
+
+#[test]
+fn source_view_edge_length_state_matches_the_original_graph_hash_fixture() {
+    let mut pairs = Vec::new();
+    for node in 1..=150 {
+        if node > 1 {
+            pairs.push([node - 1, node]);
+        }
+        if node > 17 && node % 4 == 2 {
+            pairs.push([node, node - 17]);
+        }
+    }
+    pairs.push([0, 1]);
+    let mut graph = arena(151, &pairs);
+    let root = graph.root();
+    for edge in &mut graph.ordered_graph.edges {
+        // Go Graph.Connect does not assign an EntityID.
+        edge.id = 0;
+    }
+    for (index, body) in graph.ordered_graph.nodes.iter_mut().enumerate() {
+        let [x, y, width, height] = if index == 0 {
+            body.id = 1000;
+            [-600.0, -500.0, 400.0, 300.0]
+        } else {
+            let i = i32::try_from(index - 1).unwrap();
+            body.id = i64::from(i + 1);
+            let (x, y) = if i % 25 == 3 {
+                (-580 + i % 5 * 40, -480 + i % 3 * 30)
+            } else {
+                (i % 15 * 60, i / 15 * 45 + i % 4 * 3)
+            };
+            [x, y, 20 + i % 7, 10 + i % 3].map(f64::from)
+        };
+        body.width = width;
+        body.height = height;
+        graph.node_state[index].top_left = Some(Point { x, y });
+    }
+    graph.compute_cell_size(root);
+    graph.node_state[3].top_left = Some(Point {
+        x: 0.0,
+        y: f64::INFINITY,
+    });
+    graph.ordered_graph.nodes[4].width = f64::from_bits(0x7ff8_0000_0000_0001);
+    graph.ordered_graph.nodes[5].id = -7;
+    let moves = [
+        SourceEdgeAbduction {
+            edge: 0,
+            original_from: Some(1),
+            original_to: None,
+            current_from: None,
+            current_to: Some(2),
+        },
+        SourceEdgeAbduction {
+            edge: 1,
+            original_from: Some(6),
+            original_to: Some(3),
+            current_from: Some(4),
+            current_to: Some(5),
+        },
+    ];
+    let mut state = Vec::new();
+    for costs in [
+        super::super::RoutingCosts::default(),
+        super::super::RoutingCosts {
+            turn: 1.5,
+            non_center_port: 0.25,
+            crossing: 7.0,
+        },
+    ] {
+        graph.view_mut(root).routing_costs = costs;
+        for flags in 0..8 {
+            for abductions in [None, Some(moves.as_slice())] {
+                let options = SourceEdgeLengthOptions {
+                    abductions,
+                    include_node_sizes: flags & 1 != 0,
+                    enforce_minimum_gap: flags & 2 != 0,
+                    penalize_direction: flags & 4 != 0,
+                };
+                state.push(format!(
+                    "{:016x}",
+                    graph.source_edge_length_state(root, options)
+                ));
+            }
+        }
+    }
+    graph.node_state[7].top_left = None;
+    graph.view_mut(root).routing_costs = super::super::RoutingCosts::default();
+    state.push(format!(
+        "{:016x}",
+        graph.source_edge_length_state(root, SourceEdgeLengthOptions::default())
+    ));
+    assert_eq!(state, oracle().state);
+}
+
+fn scoring_graph(case: usize) -> GraphArena {
+    let mut graph = arena(8, &[[0, 1], [2, 3], [4, 5], [6, 7], [1, 5], [0, 3], [5, 7]]);
+    let root = graph.root();
+    for (index, [x, y, width, height]) in [
+        [-38.125, -10.67, 29.33, 20.188],
+        [173.993, 95.984, 21.925, 58.1],
+        [-2.643, 135.42, 34.21, 17.843],
+        [154.95, -31.13, 47.364, 54.632],
+        [-26.93, 6.37, 10.7, 18.5],
+        [169.929, 187.27, 25.63, 18.613],
+        [16.734, 210.512, 10.171, 17.814],
+        [270.47, 84.168, 11.264, 45.615],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let node = &mut graph.ordered_graph.nodes[index];
+        node.width = width;
+        node.height = height;
+        node.parent = match index {
+            4 | 5 => Some(0),
+            6 | 7 => Some(2),
+            _ => None,
+        };
+        graph.node_state[index].is_container = index == 0 || index == 2;
+        graph.node_state[index].top_left = Some(Point { x, y });
+    }
+    graph.compute_cell_size(root);
+    match case {
+        0 => {}
+        1 => graph.node_state[3].top_left = None,
+        2 => graph.view_mut(root).edges.truncate(2),
+        3 => {
+            graph.view_mut(root).nodes.truncate(1);
+            graph.view_mut(root).edges.clear();
+        }
+        4 => graph = arena(0, &[]),
+        5 => {
+            graph.node_state[5].top_left = Some(Point {
+                x: 6789.321,
+                y: -4042.382,
+            })
+        }
+        6 => {
+            graph.ordered_graph.nodes[0].incident_edges = vec![6];
+            graph.view_mut(root).nodes.truncate(1);
+        }
+        _ => panic!("unknown fixture {case}"),
+    }
+    graph
+}
+
+#[test]
+fn source_view_crossings_and_cached_routing_costs_match_pinned_go() {
+    for (case, crossings, checkpoints, turn, cost, cached_turn, cached_cost) in oracle().geometry {
+        let mut graph = scoring_graph(case);
+        let root = graph.root();
+        let calls = Cell::new(0);
+        assert_eq!(
+            graph
+                .source_graph_edge_crossings(
+                    root,
+                    Cancellation::Poll(&|| {
+                        calls.set(calls.get() + 1);
+                        None
+                    })
+                )
+                .unwrap(),
+            crossings,
+            "fixture {case}"
+        );
+        assert_eq!(calls.get(), checkpoints, "fixture {case}");
+        for stop in 1..=checkpoints {
+            calls.set(0);
+            let err = graph
+                .source_graph_edge_crossings(
+                    root,
+                    Cancellation::Poll(&|| {
+                        calls.set(calls.get() + 1);
+                        (calls.get() >= stop).then_some(CancelReason::Cancelled)
+                    }),
+                )
+                .unwrap_err();
+            assert_eq!(err.kind, WorkErrorKind::Cancelled(CancelReason::Cancelled));
+            assert_eq!(calls.get(), stop);
+        }
+        assert_eq!(
+            graph
+                .source_graph_edge_crossings(root, Cancellation::None)
+                .unwrap(),
+            crossings
+        );
+        assert_eq!(
+            format!("{:016x}", graph.source_turn_cost(root).to_bits()),
+            turn,
+            "fixture {case}"
+        );
+        assert_eq!(
+            format!("{:016x}", graph.source_crossing_cost(root).to_bits()),
+            cost,
+            "fixture {case}"
+        );
+        if let Some(state) = graph.node_state.first_mut() {
+            state.top_left.as_mut().unwrap().x -= 12_450.0;
+        }
+        assert_eq!(
+            format!("{:016x}", graph.source_turn_cost(root).to_bits()),
+            cached_turn,
+            "fixture {case}"
+        );
+        assert_eq!(
+            format!("{:016x}", graph.source_crossing_cost(root).to_bits()),
+            cached_cost,
+            "fixture {case}"
+        );
+    }
+}
+
+#[test]
+fn positioned_options_match_the_source_swap_and_transpose_defaults() {
+    assert_eq!(SourceEdgeLengthOptions::POSITIONED.flags(), 5);
+    assert!(SourceEdgeLengthOptions::POSITIONED.abductions.is_none());
+}

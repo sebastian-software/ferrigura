@@ -1,0 +1,127 @@
+package placementcost
+
+import (
+	"context"
+	"fmt"
+	"math"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+type ferriguraSourceScorePoll struct {
+	context.Context
+	checks int
+	stop   int
+}
+
+func (poll *ferriguraSourceScorePoll) Err() error {
+	poll.checks++
+	if poll.stop > 0 && poll.checks >= poll.stop {
+		return context.Canceled
+	}
+	return nil
+}
+
+func TestPilotSourcePlacementScoreState(t *testing.T) {
+	g := newLargeEdgeLengthGraph()
+	g.Nodes[3].TopLeft = geo.NewPoint(-0.0, math.Inf(1))
+	g.Nodes[4].Width = math.NaN()
+	g.Nodes[5].ID = -7
+	moves := []*layoutgraph.EdgeAbduction{
+		{Edge: g.Edges[0], OriginallyFrom: g.Nodes[1], CurrentTo: g.Nodes[2]},
+		{Edge: g.Edges[1], OriginallyTo: g.Nodes[3], CurrentFrom: g.Nodes[4], CurrentTo: g.Nodes[5], OriginallyFrom: g.Nodes[6]},
+	}
+	for _, costs := range []layoutgraph.RoutingCostState{{}, {Turn: 1.5, NonCenterPort: 0.25, Crossing: 7}} {
+		for flags := 0; flags < 8; flags++ {
+			for _, abductions := range [][]*layoutgraph.EdgeAbduction{nil, moves} {
+				options := EdgeLengthOptions{EdgeAbductions: abductions, IncludeNodeSizes: flags&1 != 0, EnforceMinimumGap: flags&2 != 0, PenalizeDirection: flags&4 != 0}
+				fmt.Printf("TALA_SOURCE_SCORE_STATE %016x\n", placementEdgeLengthState(g, costs, options))
+			}
+		}
+	}
+	g.Nodes[7].TopLeft = nil
+	fmt.Printf("TALA_SOURCE_SCORE_STATE %016x\n", placementEdgeLengthState(g, layoutgraph.RoutingCostState{}, EdgeLengthOptions{}))
+}
+
+func ferriguraSourceScoringGraph(caseIndex int) *layoutgraph.Graph {
+	g := layoutgraph.NewGraph()
+	nodes := make([]*layoutgraph.Node, 8)
+	bodies := [][4]float64{
+		{-38.125, -10.67, 29.33, 20.188}, {173.993, 95.984, 21.925, 58.1},
+		{-2.643, 135.42, 34.21, 17.843}, {154.95, -31.13, 47.364, 54.632},
+		{-26.93, 6.37, 10.7, 18.5}, {169.929, 187.27, 25.63, 18.613},
+		{16.734, 210.512, 10.171, 17.814}, {270.47, 84.168, 11.264, 45.615},
+	}
+	for i, body := range bodies {
+		node := layoutgraph.NewNode(layoutgraph.EntityID(i+1), body[2], body[3])
+		node.TopLeft = geo.NewPoint(body[0], body[1])
+		nodes[i] = node
+		if i == 0 || i == 2 {
+			node.SetContainer(true)
+		}
+		var parent *layoutgraph.Node
+		if i == 4 || i == 5 {
+			parent = nodes[0]
+		}
+		if i == 6 || i == 7 {
+			parent = nodes[2]
+		}
+		g.AddNewNodeToContainer(parent, node)
+	}
+	edges := [][2]int{{0, 1}, {2, 3}, {4, 5}, {6, 7}, {1, 5}, {0, 3}, {5, 7}}
+	for _, pair := range edges {
+		g.Connect(nodes[pair[0]], nodes[pair[1]])
+	}
+	g.ComputeCellSize()
+	if caseIndex == 1 {
+		nodes[3].TopLeft = nil
+	}
+	// Graph.Edges is a view's active list. An edge still participates in a node's incidence and max length.
+	if caseIndex == 2 {
+		g.Edges = g.Edges[:2]
+	}
+	if caseIndex == 3 {
+		g.Nodes = g.Nodes[:1]
+		g.Edges = g.Edges[:0]
+	}
+	if caseIndex == 4 {
+		return layoutgraph.NewGraph()
+	}
+	if caseIndex == 5 {
+		nodes[5].TopLeft = geo.NewPoint(6789.321, -4042.382)
+	}
+	if caseIndex == 6 {
+		nodes[0].Edges = []*layoutgraph.Edge{g.Edges[6]}
+		g.Nodes = g.Nodes[:1]
+	}
+	return g
+}
+
+func TestPilotSourcePlacementScoringGeometry(t *testing.T) {
+	for i := 0; i < 7; i++ {
+		g := ferriguraSourceScoringGraph(i)
+		counter := &ferriguraSourceScorePoll{Context: context.Background()}
+		crossings, err := GraphEdgeCrossings(counter, g)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for stop := 1; stop <= counter.checks; stop++ {
+			poll := &ferriguraSourceScorePoll{Context: context.Background(), stop: stop}
+			if count, err := GraphEdgeCrossings(poll, g); count != 0 || err == nil || poll.checks != stop {
+				t.Fatalf("fixture %d checkpoint %d: count %d error %v checks %d", i, stop, count, err, poll.checks)
+			}
+		}
+		if got, err := GraphEdgeCrossings(context.Background(), g); err != nil || got != crossings {
+			t.Fatalf("fixture %d retry: crossings %d error %v", i, got, err)
+		}
+		turn, crossing := g.TurnCost(), g.CrossingCost()
+		if len(g.Nodes) > 0 && g.Nodes[0].TopLeft != nil {
+			g.Nodes[0].TopLeft.X -= 12450
+		}
+		fmt.Printf("TALA_SOURCE_SCORE_GEOMETRY [%d,%d,%d,%q,%q,%q,%q]\n", i, crossings, counter.checks,
+			fmt.Sprintf("%016x", math.Float64bits(turn)), fmt.Sprintf("%016x", math.Float64bits(crossing)),
+			fmt.Sprintf("%016x", math.Float64bits(g.TurnCost())), fmt.Sprintf("%016x", math.Float64bits(g.CrossingCost())))
+	}
+}

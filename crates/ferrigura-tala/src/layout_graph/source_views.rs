@@ -58,6 +58,8 @@ pub(crate) use snapshot::{NodeGraphOwnershipSnapshot, SnapshotError, SourcePosit
 mod ancestry;
 mod reachability;
 mod scope_order;
+mod scoring;
+pub(crate) use scoring::SourceEdgeLengthOptions;
 mod split;
 pub(crate) use split::{NodeGraphOwnershipJournal, SplitError, SplitOptions};
 
