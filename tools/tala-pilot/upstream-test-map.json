@@ -1646,6 +1646,9 @@
   "internal/placement/optimizer_score_table_test.go#TestScoreTableCacheAfterPlacementsAndConcurrentUse": [
     "layout_graph::source_views::optimizer_geometry::score_memo::table_cache::tests::source_score_table_cache_is_bounded_after_concurrent_original_placements"
   ],
+  "internal/placement/sized_optimizer_test.go#TestSizedSwapRestoresPositionsOnSymmetryCancellation": [
+    "layout_graph::source_views::optimizer_geometry::sized_swap::tests::source_sized_swap_restores_both_positions_during_symmetry_cancellation"
+  ],
   "internal/placement/axis_test.go#TestInvalidAxisAndDirectionRemainInvalidWhenReversed": {
     "rustCompileFail": ["source_axis_reversal"]
   },

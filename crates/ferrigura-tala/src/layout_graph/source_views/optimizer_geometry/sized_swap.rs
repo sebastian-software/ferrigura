@@ -17,6 +17,9 @@ use crate::layout_graph::source_views::{SourceEdgeAbduction, scoring::SourceEdge
 use crate::limits::WorkErrorKind;
 use crate::sizeless::precision_compare;
 
+#[cfg(test)]
+mod tests;
+
 #[derive(Clone, Copy)]
 pub(crate) struct SizedSwapRequest<'a> {
     pub(crate) view: ViewId,
@@ -117,6 +120,8 @@ impl SizedSwapScratch {
             let mut swapped = None;
             self.motion
                 .swap(arena, [node, peer], work, true, |arena, work| {
+                    #[cfg(test)]
+                    let _observation = tests::observe_swap(arena, node);
                     let first_point = arena.node_state[peer].top_left.ok_or(Error::InvalidGraph)?;
                     let second_point =
                         arena.node_state[node].top_left.ok_or(Error::InvalidGraph)?;

@@ -253,6 +253,7 @@ jobs:
           node tools/tala-pilot/check-source-layout-scratch.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-routing-lifetime.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-score-table.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-sized-swap-cancel.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-no-search-move.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-routed-container-radius.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-placement-invariants.mjs .tala-reference "$native_tests"

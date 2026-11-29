@@ -1,0 +1,7 @@
+package placement
+
+import "fmt"
+
+func observeFerriguraSwapCancellation(ctx *cancelAfterSwapChecks) {
+	fmt.Printf("FERRIGURA_SIZED_SWAP_CANCEL %d %d %d restored\n", ctx.tracePolls, ctx.traceSwapped, ctx.traceWork())
+}
