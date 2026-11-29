@@ -184,3 +184,61 @@ func TestPilotSourceOptimizeClusters(t *testing.T) {
 		fmt.Printf("TALA_SOURCE_OPTIMIZE_CLUSTERS %s\n", bytes)
 	}
 }
+
+func TestPilotSourceClusterAlignmentMoves(t *testing.T) {
+	for _, horizontal := range []bool{false, true} {
+		for profile := 0; profile < 5; profile++ {
+			for _, connected := range []bool{false, true} {
+				g, fixtures := newOptimizeClustersFixtures(1)
+				c := fixtures[0].cluster
+				if horizontal {
+					c.Arrangement = layoutgraph.Row
+				}
+				nodes := append([]*layoutgraph.Node{}, fixtures[0].nodes...)
+				geometry := [][4]float64{
+					{-85.351621533, 91.1, 49.238710123, 30.2983323128},
+					{200.228594051, -28.7, 72.8374253, 52.17873},
+					{120.0, 95.0, 39.0, 35.0},
+					{150.0, 170.0, 40.0, 35.0},
+					{121.5, 92.5, 80.995, 116.495},
+				}
+				if profile != 0 {
+					geometry[1][0] = 155.022731685
+					geometry[1][1] = 183.0775612385
+					geometry[0][0] = 135.0249023486
+				}
+				for i, geom := range geometry {
+					nodes[i].TopLeft = geo.NewPoint(geom[0], geom[1])
+					nodes[i].Width, nodes[i].Height = geom[2], geom[3]
+				}
+				if profile == 2 {
+					nodes[1].FixedTopLeft = nodes[1].TopLeft.Copy()
+				}
+				if profile == 3 {
+					nodes[1].Graph = layoutgraph.NewGraph()
+				}
+				if profile == 4 {
+					child := layoutgraph.NewNode(1001, 20.25, 10.5)
+					child.TopLeft = geo.NewPoint(nodes[0].TopLeft.X+2, nodes[0].TopLeft.Y+3)
+					nodes[0].SetContainer(true)
+					g.AddNewNodeToContainer(nodes[0], child)
+					nodes = append(nodes, child)
+				}
+				if connected {
+					alignConnectedNodes(c, horizontal)
+				} else {
+					alignVessel(c, horizontal)
+				}
+				rows := make([][2]string, 0, len(nodes))
+				for _, n := range nodes {
+					rows = append(rows, [2]string{fmt.Sprintf("%016x", math.Float64bits(n.TopLeft.X)), fmt.Sprintf("%016x", math.Float64bits(n.TopLeft.Y))})
+				}
+				expected, err := json.Marshal(rows)
+				if err != nil {
+					t.Fatal(err)
+				}
+				fmt.Printf("TALA_SOURCE_CLUSTER_ALIGN [%d,%t,%t,%s]\n", profile, horizontal, connected, expected)
+			}
+		}
+	}
+}

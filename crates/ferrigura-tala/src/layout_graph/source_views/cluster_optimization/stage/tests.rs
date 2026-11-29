@@ -399,3 +399,83 @@ fn source_optimize_clusters_empty_graph_observes_context_preflight() {
     assert_eq!(result, Err(Error::Cancelled));
     assert_eq!(guard.used(), 0);
 }
+
+#[test]
+fn source_cluster_alignment_moves_match_go_for_both_axes_and_owned_bodies() {
+    use super::super::super::NodeState;
+    type Row = (usize, bool, bool, Vec<[String; 2]>);
+    let rows: Vec<Row> = serde_json::from_str(include_str!("alignment.json")).unwrap();
+    assert_eq!(rows.len(), 20);
+    for (profile, horizontal, connected, expected) in rows {
+        let mut arena = prepare("success", 1, 0);
+        let root = arena.root();
+        let mut geometry = [
+            [-85.351_621_533, 91.1, 49.238_710_123, 30.298_332_312_8],
+            [200.228_594_051, -28.7, 72.837_425_3, 52.178_73],
+            [120.0, 95.0, 39.0, 35.0],
+            [150.0, 170.0, 40.0, 35.0],
+            [121.5, 92.5, 80.995, 116.495],
+        ];
+        if profile != 0 {
+            geometry[1][0] = 155.022_731_685;
+            geometry[1][1] = 183.077_561_238_5;
+            geometry[0][0] = 135.024_902_348_6;
+        }
+        for (slot, [x, y, width, height]) in geometry.into_iter().enumerate() {
+            arena.ordered_graph.nodes[slot].width = width;
+            arena.ordered_graph.nodes[slot].height = height;
+            arena.node_state[slot].top_left = Some(Point { x, y });
+        }
+        if horizontal {
+            arena.cluster_records[0].arrangement = Some(Arrangement::Row);
+        }
+        match profile {
+            2 => arena.ordered_graph.nodes[1].fixed_top_left = arena.node_state[1].top_left,
+            3 => {
+                let foreign = arena.new_view();
+                arena.node_state[1].graph = Some(foreign);
+            }
+            4 => {
+                let slot = arena.node_state.len();
+                let Point { x, y } = arena.node_state[0].top_left.unwrap();
+                let mut child = arena.ordered_graph.nodes[0].clone();
+                child.id = 1_001;
+                child.parent = Some(0);
+                child.incident_edges.clear();
+                child.width = 20.25;
+                child.height = 10.5;
+                arena.ordered_graph.nodes.push(child);
+                arena.node_state.push(NodeState {
+                    graph: Some(root),
+                    top_left: Some(Point {
+                        x: x + 2.0,
+                        y: y + 3.0,
+                    }),
+                    ..NodeState::default()
+                });
+                arena.node_state[0].is_container = true;
+                arena.view_mut(root).nodes.push(slot);
+                arena.containers_mut(root).insert(Some(0), vec![slot]);
+            }
+            _ => (),
+        }
+        let method = if connected {
+            Alignment::ConnectedNodes
+        } else {
+            Alignment::Vessel
+        };
+        arena.align_source_cluster(ClusterId(0), method).unwrap();
+        let observed: Vec<_> = arena
+            .node_state
+            .iter()
+            .map(|state| {
+                let Point { x, y } = state.top_left.unwrap();
+                [x, y].map(|point| format!("{:016x}", point.to_bits()))
+            })
+            .collect();
+        assert_eq!(
+            observed, expected,
+            "profile {profile} horizontal {horizontal} connected {connected}"
+        );
+    }
+}

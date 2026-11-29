@@ -273,9 +273,8 @@ impl GraphArena {
                     let body = self.node_box(node)?.ok_or(Error::InvalidGraph)?;
                     let (from, sizes) = projection(body);
                     let (vessel_from, vessel_sizes) = projection(vessel_body);
-                    let other = 1 - axis;
-                    if from[other] + sizes[other] < vessel_from[other]
-                        || vessel_from[other] + vessel_sizes[other] < from[other]
+                    if from[axis] + sizes[axis] < vessel_from[axis]
+                        || vessel_from[axis] + vessel_sizes[axis] < from[axis]
                     {
                         continue;
                     }
