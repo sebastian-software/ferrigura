@@ -25,6 +25,7 @@ mod direct;
 pub(crate) mod measured;
 mod optimizer_median;
 mod refinement;
+mod scorer_input;
 mod sized_candidates;
 mod sized_cost;
 

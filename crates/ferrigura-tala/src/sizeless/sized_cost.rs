@@ -11,9 +11,9 @@ use crate::geometry::source_mul_add;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use super::{HerdFence, Work, geometry_order_ranks, preferred_direction};
+use super::{HerdFence, Work};
 use crate::layout_graph::HerdSide;
-use crate::{Error, Graph, NodeGeometry, Point};
+use crate::{Error, NodeGeometry, Point};
 
 pub(crate) mod clusters;
 mod flow;
@@ -88,31 +88,32 @@ pub(super) struct EdgeCost {
     table_ports: LocalTablePorts,
 }
 
+pub(super) struct LocalScoringEdge {
+    pub(super) endpoints: [usize; 2],
+    pub(super) directed: bool,
+    pub(super) reversed: bool,
+    pub(super) labeled: bool,
+}
+
 impl EdgeCost {
-    pub(super) fn new(
-        graph: &Graph,
+    pub(super) fn from_prepared_graph(
+        edges: impl ExactSizeIterator<Item = Result<LocalScoringEdge, Error>>,
         nodes: &[NodeGeometry],
         cell_size: f64,
         obstacle_order: &[usize],
+        direction: Option<i32>,
+        table_ports: LocalTablePorts,
     ) -> Result<Self, Error> {
-        geometry_order_ranks(nodes.len(), obstacle_order)?;
-        let indices: HashMap<_, _> = nodes
-            .iter()
-            .enumerate()
-            .map(|(index, node)| (node.id.as_str(), index))
-            .collect();
         let mut adjacency = vec![Vec::new(); nodes.len()];
         let mut maximum_length = CONNECTED_NODE_GAP;
-        for (index, edge) in graph.edges.iter().enumerate() {
-            let from = *indices
-                .get(edge.source.as_str())
-                .ok_or(Error::InvalidGraph)?;
-            let to = *indices
-                .get(edge.target.as_str())
-                .ok_or(Error::InvalidGraph)?;
-            let directed = edge.source_arrow != edge.target_arrow;
-            let reversed = directed && edge.source_arrow;
-            let labeled = !edge.label.is_empty();
+        let edge_count = edges.len();
+        for (index, edge) in edges.enumerate() {
+            let LocalScoringEdge {
+                endpoints: [from, to],
+                directed,
+                reversed,
+                labeled,
+            } = edge?;
             adjacency[from].push(IncidentEdge {
                 index,
                 neighbor: to,
@@ -134,13 +135,13 @@ impl EdgeCost {
             maximum_length = maximum_length
                 .max(Bounds::from(&nodes[from]).distance_to(Bounds::from(&nodes[to])));
         }
-        let count = u32::try_from(graph.edges.len()).map_err(|_| Error::WorkLimit)?;
+        let count = u32::try_from(edge_count).map_err(|_| Error::WorkLimit)?;
         // The sized phase caches this using the boxes immediately after transition and halves it.
         let turn_cost = TURN_PENALTY_MULTIPLIER * f64::from(count) * maximum_length / 2.0;
         let mut scorer = Self {
             adjacency,
             source_terminal_captions: Vec::new(),
-            direction: preferred_direction(graph)?,
+            direction,
             directions: Vec::new(),
             cell_size,
             turn_cost,
@@ -158,7 +159,7 @@ impl EdgeCost {
             frame_abductions: 0,
             clusters: Vec::new(),
             scoped_container: false,
-            table_ports: LocalTablePorts::for_authored(graph, nodes.len(), &indices),
+            table_ports,
         };
         scorer.refresh_label_counts();
         Ok(scorer)
