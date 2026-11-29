@@ -149,3 +149,6 @@ fn ordered(segment: Segment, direction: Direction) -> (f64, f64, f64) {
     };
     (axis, a.min(b), a.max(b))
 }
+
+#[cfg(test)]
+mod tests;

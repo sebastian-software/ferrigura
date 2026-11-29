@@ -2600,11 +2600,19 @@
     "ovg_seed::flat_search::flavors::tests::sort_edges_top_down_left_right",
     "layout_graph::source_views::route_stage::route_flavors::proof::tests::source_sort_edges_top_down_left_right"
   ],
+  "internal/routing/ovg_edge_set_index_test.go#TestOVGEdgeSetIndexedCrossingAggregateWork": [
+    "layout_graph::source_views::route_stage::routing_history::segments::tests::source_indexed_crossing_stops_at_shared_stage_budget_during_skipped_prefix"
+  ],
+  "internal/routing/ovg_edge_set_index_test.go#TestOVGEdgeSetIndexedCrossingSyntheticCancellation": [
+    "layout_graph::source_views::route_stage::routing_history::segments::tests::source_indexed_crossing_polls_err_only_context_during_skipped_prefix"
+  ],
   "internal/routing/ovg_edge_set_index_test.go#TestOVGEdgeSetIndexedCrossingWork": [
-    "ovg_seed::flat_search::history::tests::sparse_crossings_charge_the_exact_logical_scan_in_both_directions"
+    "ovg_seed::flat_search::history::tests::sparse_crossings_charge_the_exact_logical_scan_in_both_directions",
+    "layout_graph::source_views::route_stage::routing_history::segments::tests::source_indexed_crossing_preserves_both_sparse_scan_directions"
   ],
   "internal/routing/ovg_edge_set_index_test.go#TestOVGEdgeSetIndexedCrossings": [
-    "ovg_seed::flat_search::history::tests::indexed_crossings_match_the_pinned_go_seeded_brute_force_comparison"
+    "ovg_seed::flat_search::history::tests::indexed_crossings_match_the_pinned_go_seeded_brute_force_comparison",
+    "layout_graph::source_views::route_stage::routing_history::segments::tests::source_indexed_crossings_match_original_seeded_scan"
   ],
   "internal/routing/ovg_edge_set_test.go#TestOverlappingEdges": [
     "ovg_seed::flat_search::history::tests::overlaps_include_touching_collinear_spans_and_exclude_crossings"

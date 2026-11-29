@@ -1,0 +1,23 @@
+// Observes the results after the original tests' production calls and checks.
+package routing
+
+import "fmt"
+
+func observeIndexedCrossingDigest(digest uint64) {
+	fmt.Printf("TALA_SOURCE_INDEXED_CROSSINGS %016x\n", digest)
+}
+
+func observeIndexedCrossingBudget(transpose bool, found bool, used uint64, err error) {
+	fmt.Printf("TALA_SOURCE_INDEXED_CROSSINGS_BUDGET transpose=%t found=%t used=%d error=%v\n",
+		transpose, found, used, err)
+}
+
+func observeIndexedCrossingAggregate(found bool, used, aggregate uint64, err error) {
+	fmt.Printf("TALA_SOURCE_INDEXED_CROSSINGS_AGGREGATE found=%t used=%d aggregate=%d error=%v\n",
+		found, used, aggregate, err)
+}
+
+func observeIndexedCrossingCancellation(found bool, used uint64, remaining int, err error) {
+	fmt.Printf("TALA_SOURCE_INDEXED_CROSSINGS_CANCEL found=%t used=%d remaining=%d error=%v\n",
+		found, used, remaining, err)
+}
