@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::ops::{Deref, DerefMut};
+use std::sync::{Arc, RwLock};
 
 use serde::{Serialize, Serializer};
 
@@ -14,13 +15,55 @@ use crate::Point;
 pub(crate) struct EdgeRoute {
     backing: Vec<Point>,
     len: usize,
+    source_points: Option<Arc<Vec<SharedRoutePoint>>>,
 }
+
+pub(crate) type SharedRoutePoint = Arc<RwLock<Point>>;
 
 impl EdgeRoute {
     #[cfg(test)]
     pub(crate) fn from_initialized_backing(backing: Vec<Point>, len: usize) -> Self {
         assert!(len <= backing.len());
-        Self { backing, len }
+        Self {
+            backing,
+            len,
+            source_points: None,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn from_shared_source_points(points: Vec<SharedRoutePoint>, len: usize) -> Self {
+        assert!(len <= points.len());
+        let mut backing = Vec::with_capacity(points.capacity());
+        backing.extend(points.iter().map(|point| {
+            *point
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+        }));
+        Self {
+            backing,
+            len,
+            source_points: Some(Arc::new(points)),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn source_points(&self) -> &[SharedRoutePoint] {
+        self.source_points.as_deref().map_or(&[][..], Vec::as_slice)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn edit_shared_source_point(&mut self, index: usize, value: Point) {
+        let points = self.source_points.as_ref().expect("shared raw route");
+        let edited = &points[index];
+        *edited
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = value;
+        for (slot, point) in points.iter().enumerate() {
+            if Arc::ptr_eq(point, edited) {
+                self.backing[slot] = value;
+            }
+        }
     }
 
     #[cfg(test)]
@@ -38,7 +81,14 @@ impl EdgeRoute {
 
     pub(super) fn remove_range(&mut self, range: std::ops::Range<usize>) {
         self.backing.copy_within(range.end..self.len, range.start);
-        self.len -= range.len();
+        let removed = range.len();
+        if let Some(points) = &mut self.source_points {
+            let points = Arc::make_mut(points);
+            for source in range.end..self.len {
+                points[source - removed] = Arc::clone(&points[source]);
+            }
+        }
+        self.len -= removed;
     }
 
     #[cfg(test)]
@@ -47,6 +97,17 @@ impl EdgeRoute {
         let (retained, appended) = points.split_at(overlap);
         self.backing[self.len..self.len + overlap].copy_from_slice(retained);
         self.backing.extend_from_slice(appended);
+        if let Some(handles) = &mut self.source_points {
+            let handles = Arc::make_mut(handles);
+            let new_point = |&point: &Point| Arc::new(RwLock::new(point));
+            for (slot, point) in handles[self.len..self.len + overlap]
+                .iter_mut()
+                .zip(retained)
+            {
+                *slot = new_point(point);
+            }
+            handles.extend(appended.iter().map(new_point));
+        }
         self.len += points.len();
     }
 
@@ -68,6 +129,7 @@ impl EdgeRoute {
 
     #[cfg(test)]
     pub(crate) fn resize(&mut self, len: usize, point: Point) {
+        assert!(self.source_points.is_none());
         if len > self.len {
             let retained = len.min(self.backing.len());
             self.backing[self.len..retained].fill(point);
@@ -82,6 +144,18 @@ impl EdgeRoute {
         self.backing.clear();
         self.backing.extend_from_slice(&source.backing);
         self.len = source.len;
+        self.source_points.clone_from(&source.source_points);
+        self.restore_source_points();
+    }
+
+    pub(super) fn restore_source_points(&self) {
+        if let Some(handles) = &self.source_points {
+            for (slot, value) in handles.iter().zip(&self.backing) {
+                *slot
+                    .write()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = *value;
+            }
+        }
     }
 
     pub(crate) fn into_points(mut self) -> Vec<Point> {
@@ -93,7 +167,11 @@ impl EdgeRoute {
 impl From<Vec<Point>> for EdgeRoute {
     fn from(backing: Vec<Point>) -> Self {
         let len = backing.len();
-        Self { backing, len }
+        Self {
+            backing,
+            len,
+            source_points: None,
+        }
     }
 }
 
@@ -104,6 +182,7 @@ impl Clone for EdgeRoute {
         Self {
             backing,
             len: self.len,
+            source_points: self.source_points.clone(),
         }
     }
 }

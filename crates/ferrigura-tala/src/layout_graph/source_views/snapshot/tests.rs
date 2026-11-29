@@ -169,6 +169,59 @@ fn source_topology_snapshot_preserves_capture_and_bulk_charge_polls() {
 }
 
 #[test]
+fn source_topology_snapshot_restores_shared_route_point_objects_and_initialized_tail() {
+    use std::sync::{Arc, RwLock};
+
+    use crate::layout_graph::source_views::edge_routes::EdgeRoute;
+
+    let mut arena = fixture(5);
+    let root = arena.root();
+    let first = Arc::new(RwLock::new(Point { x: 0.0, y: 0.0 }));
+    let tail = Arc::new(RwLock::new(Point { x: 99.0, y: 99.0 }));
+    let route = EdgeRoute::from_shared_source_points(
+        vec![first.clone(), tail.clone(), tail.clone(), tail.clone()],
+        1,
+    );
+    let original = (
+        route.as_ptr(),
+        route.capacity(),
+        route.initialized_backing().to_vec(),
+    );
+    arena.edge_routes.insert(0, route);
+
+    let result = arena.topology_transaction(root, &mut work(i64::MAX), |arena, _| {
+        let route = arena.edge_routes.get_mut(&0).unwrap();
+        route.edit_shared_source_point(0, Point { x: 123.0, y: 0.0 });
+        assert_eq!(first.read().unwrap().x, 123.0);
+        route.push(Point { x: 5.0, y: 5.0 });
+        assert!(!Arc::ptr_eq(&route.source_points()[1], &tail));
+        route.edit_shared_source_point(2, Point { x: 100.0, y: 101.0 });
+        assert_eq!(tail.read().unwrap().x, 100.0);
+        assert_eq!(
+            route.initialized_backing()[2],
+            route.initialized_backing()[3]
+        );
+        Err::<(), _>(SnapshotError::InvalidReference("trial"))
+    });
+    assert_eq!(result, Err(SnapshotError::InvalidReference("trial")));
+    let restored = &arena.edge_routes[&0];
+    assert_eq!(restored.len(), 1);
+    assert_eq!(
+        (restored.as_ptr(), restored.capacity()),
+        (original.0, original.1)
+    );
+    assert_eq!(restored.initialized_backing(), original.2);
+    assert!(Arc::ptr_eq(&restored.source_points()[0], &first));
+    assert!(
+        restored.source_points()[1..]
+            .iter()
+            .all(|point| Arc::ptr_eq(point, &tail))
+    );
+    assert_eq!(*first.read().unwrap(), original.2[0]);
+    assert_eq!(*tail.read().unwrap(), original.2[1]);
+}
+
+#[test]
 fn source_topology_snapshot_restores_values_and_shared_storage() {
     let mut arena = fixture(5);
     let root = arena.root();

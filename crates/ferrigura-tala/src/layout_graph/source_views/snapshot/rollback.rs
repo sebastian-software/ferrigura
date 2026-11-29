@@ -317,6 +317,9 @@ impl GraphState {
         self.common_uncle_siblings
             .restore(&mut tables.common_uncle_siblings);
 
+        for route in self.routes.iter().filter_map(|(_, route)| route.as_ref()) {
+            route.restore_source_points();
+        }
         restore_sparse(&mut arena.edge_routes, self.edges.len, self.routes);
         restore_sparse(&mut arena.edge_labels, self.edges.len, self.edge_labels);
         restore_sparse(

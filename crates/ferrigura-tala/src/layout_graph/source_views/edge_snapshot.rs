@@ -62,6 +62,9 @@ impl EdgeMutation {
 
     pub(super) fn restore(self, arena: &mut GraphArena) {
         self.values.restore(arena, self.slot);
+        if let Some(route) = &self.route {
+            route.restore_source_points();
+        }
         restore(&mut arena.edge_routes, self.slot, self.route);
     }
 }
