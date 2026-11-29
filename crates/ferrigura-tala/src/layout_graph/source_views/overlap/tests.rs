@@ -125,8 +125,8 @@ fn oriented_spacing_and_view_exemptions_match_the_positioned_go_scan() {
     {
         arena.node_state[node].top_left = xy.map(|[x, y]| Point { x, y });
     }
-    arena.node_state[0].margin = [31.0, 81.0, 43.0, 73.0];
-    arena.node_state[2].margin = [66.0, 39.0, 62.0, 69.0];
+    arena.node_state[0].margin = [73.0, 31.0, 81.0, 43.0];
+    arena.node_state[2].margin = [69.0, 66.0, 39.0, 62.0];
     arena.node_state[0].loop_offsets = Some([29.0, 53.0, 17.0, 11.0]);
     arena.node_state[2].loop_offsets = Some([28.0, 17.0, 0.0, 6.0]);
     for (edge, [width, height]) in arena.ordered_graph.edges.iter_mut().zip([

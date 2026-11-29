@@ -69,12 +69,12 @@ fn prepared_case(name: &str) -> GraphArena {
             .packing_decoration
             .label_position_fixed = true;
         arena.set_decoration_positions(4, Some(1), None);
-        arena.node_state[4].margin = [29.0, 0.0, 0.0, 0.0];
+        arena.node_state[4].margin = [0.0, 29.0, 0.0, 0.0];
         arena.ordered_graph.nodes[5]
             .packing_decoration
             .icon_position_fixed = true;
         arena.set_decoration_positions(5, None, Some(7));
-        arena.node_state[5].margin = [0.0, 74.0, 0.0, 0.0];
+        arena.node_state[5].margin = [0.0, 0.0, 74.0, 0.0];
         arena.node_state[1].loop_offsets = Some([0.0, 25.0, 20.0, 0.0]);
     }
     preprocess_trees(&mut arena, view, Cancellation::None).unwrap();

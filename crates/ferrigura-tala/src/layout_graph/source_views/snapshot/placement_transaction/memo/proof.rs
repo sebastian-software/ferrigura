@@ -53,8 +53,8 @@ pub fn stable_transaction_checkpoints(
 fn checkpoint(scenario: StableTransactionScenario) -> Result<Vec<Outcome>, Error> {
     let mut arena = source_fixture(&scenario.graph)?;
     let view = arena.root();
-    for (slot, margin) in scenario.margins {
-        arena.node_state[slot].margin = margin;
+    for (slot, [top, right, bottom, left]) in scenario.margins {
+        arena.node_state[slot].margin = [left, top, right, bottom];
     }
     for (slot, [width, height]) in scenario.edge_padding {
         let edge = &mut arena.ordered_graph.edges[slot];

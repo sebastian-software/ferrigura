@@ -86,12 +86,12 @@ pub fn placement_transaction_checkpoint(
             .ok_or(Error::InvalidGraph)?
             .loop_offsets = Some(offsets);
     }
-    for (node, margins) in input.margins {
+    for (node, [top, right, bottom, left]) in input.margins {
         arena
             .node_state
             .get_mut(node)
             .ok_or(Error::InvalidGraph)?
-            .margin = margins;
+            .margin = [left, top, right, bottom];
     }
     for (edge, [width, height]) in input.edge_padding {
         let body = arena

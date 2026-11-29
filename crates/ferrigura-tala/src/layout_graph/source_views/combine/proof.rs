@@ -279,7 +279,8 @@ impl CombineSubgraphScenario {
             let state = &mut arena.node_state[slot];
             state.top_left = node.position;
             state.nears.extend(node.nears.iter().copied());
-            state.margin = node.margin;
+            let [top, right, bottom, left] = node.margin;
+            state.margin = [left, top, right, bottom];
             state.loop_offsets = node.loop_offsets;
             state.source_shape = D2ShapeKind::from_type_name(&node.shape);
             state.source_shape_is_unset = node.shape.is_empty();

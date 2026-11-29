@@ -335,7 +335,7 @@ impl Facing {
 }
 
 fn margin(state: &NodeState, facing: Facing) -> [i64; 2] {
-    let get = |side: Side| go_int(state.margin[side as usize]);
+    let get = |side: Side| go_int(state.margin[side.offset_index()]);
     [
         facing.horizontal.map_or(0, get),
         facing.vertical.map_or(0, get),
