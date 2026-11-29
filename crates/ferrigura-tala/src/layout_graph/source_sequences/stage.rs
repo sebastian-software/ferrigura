@@ -111,6 +111,8 @@ fn add_sequences_guarded(
         }
     }
     arena.replace_sequences(view, HashMap::new());
+    #[cfg(test)]
+    tests::guard_tests::checkpoint(tests::guard_tests::Phase::Cleared);
 
     let containers = arena.container_rdfs_order(view, None, || tick(work))?;
     for container in containers
@@ -181,7 +183,11 @@ pub(crate) fn sequence_defining_edges(
         MAX_ENGINE_WORK_UNITS,
     )
     .map_err(WorkError::into_layout_error)?;
-    let containers = original.container_rdfs_order(view, None, || tick(&mut work))?;
+    let containers = original.container_rdfs_order(view, None, || {
+        #[cfg(test)]
+        tests::guard_tests::checkpoint(tests::guard_tests::Phase::Traversal);
+        tick(&mut work)
+    })?;
     let mut active = HashSet::with_capacity(original.view(view).nodes.len());
     for &node in &original.view(view).nodes {
         tick(&mut work)?;
@@ -471,6 +477,8 @@ fn install_groups(
         };
         let sequence = build_sequence(arena, view, container, id, steps);
         add_sequence(arena, view, sequence)?;
+        #[cfg(test)]
+        tests::guard_tests::checkpoint(tests::guard_tests::Phase::Installed);
     }
     Ok(())
 }

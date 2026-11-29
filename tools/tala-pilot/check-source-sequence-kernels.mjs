@@ -21,11 +21,18 @@ const temp = await mkdtemp(join(tmpdir(), 'tala-source-step-paths-'));
 try {
   const observer = join(temp, 'trace_test.go');
   await copyFile(new URL('trace-source-sequence-kernels-test.go.txt', import.meta.url), observer);
+  const guardObserver = join(temp, 'sequence_guards_test.go');
+  await copyFile(new URL('trace-source-sequence-guards-test.go.txt', import.meta.url), guardObserver);
   const packageName = 'd2layouts/d2talalayout/internal/grouping';
   const overlay = join(temp, 'overlay.json');
   await writeFile(
     overlay,
-    JSON.stringify({ Replace: { [join(root, packageName, 'pilot_step_paths_test.go')]: observer } })
+    JSON.stringify({
+      Replace: {
+        [join(root, packageName, 'pilot_step_paths_test.go')]: observer,
+        [join(root, packageName, 'pilot_sequence_guards_test.go')]: guardObserver,
+      },
+    })
   );
   const observed = execFileSync(
     'go',
@@ -35,7 +42,7 @@ try {
       '-count=1',
       `-overlay=${overlay}`,
       '-run',
-      '^TestPilotSource(SequenceKernels|AddSequences|AddSequencesSnapshotCancellation)$',
+      '^(TestPilotSource(SequenceKernels|AddSequences|AddSequencesSnapshotCancellation|SequenceGuards)|TestAddSequencesMidLoopCancellationRestoresRememberedTopology|TestAddSequencesLateCancellationRestoresExactSliceAliases|TestSequenceDefiningEdgesMidContainerTraversalCancellation)$',
       '-v',
       `./${packageName}`,
     ],
@@ -98,6 +105,14 @@ try {
   console.log(
     `${cancellations.length} AddSequences cancellation and RNG states matched pinned observations.`
   );
+  const guardPrefix = 'TALA_SOURCE_SEQUENCE_GUARDS ';
+  const guards = observed.split('\n').filter((line) => line.startsWith(guardPrefix));
+  assert.deepEqual(guards.map((line) => line.slice(guardPrefix.length)), [
+    'mid polls=176 next=5577006791947779410',
+    'late polls=11 next=8674665223082153551',
+    'defining polls=149',
+  ]);
+  console.log('Three observed sequence guard boundaries match the native rollback tests.');
 } finally {
   await rm(temp, { recursive: true, force: true });
 }

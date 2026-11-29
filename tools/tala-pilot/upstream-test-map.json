@@ -460,11 +460,17 @@
   "internal/grouping/join_atomicity_test.go#TestJoinDistancedClustersWorkBoundaryIsAtomicAndExact": [
     "layout_graph::source_views::join_islands::tests::source_join_matches_the_pinned_plain_geometry_policy_and_budget"
   ],
+  "internal/grouping/resource_test.go#TestAddSequencesMidLoopCancellationRestoresRememberedTopology": [
+    "layout_graph::source_sequences::stage::tests::guard_tests::add_sequences_mid_loop_cancellation_restores_remembered_topology"
+  ],
   "internal/grouping/sequences_correctness_test.go#TestAddSequencesDiscardsStaleRememberedMembership": [
     "layout_graph::source_sequences::stage::tests::remembered_tests::add_sequences_discards_all_stale_remembered_membership"
   ],
   "internal/grouping/sequences_correctness_test.go#TestAddSequencesDoesNotResurrectRemovedRememberedStep": [
     "layout_graph::source_sequences::stage::tests::remembered_tests::add_sequences_does_not_resurrect_removed_remembered_step"
+  ],
+  "internal/grouping/sequences_correctness_test.go#TestAddSequencesLateCancellationRestoresExactSliceAliases": [
+    "layout_graph::source_sequences::stage::tests::guard_tests::add_sequences_late_cancellation_restores_exact_slice_aliases"
   ],
   "internal/grouping/sequences_correctness_test.go#TestAddSequencesReservesOrdinaryNodeIDs": [
     "layout_graph::source_sequences::stage::tests::add_sequences_reserves_an_ordinary_id_without_drawing_again"
@@ -480,6 +486,9 @@
   ],
   "internal/grouping/sequences_correctness_test.go#TestIdentifySequencesDoesNotRediscoverRememberedSteps": [
     "layout_graph::source_sequences::discovery::tests::remembered_inactive_steps_are_not_rediscovered"
+  ],
+  "internal/grouping/sequences_correctness_test.go#TestSequenceDefiningEdgesMidContainerTraversalCancellation": [
+    "layout_graph::source_sequences::stage::tests::guard_tests::sequence_defining_edges_mid_container_traversal_cancellation"
   ],
   "internal/grouping/sequences_regression_test.go#TestBuildSequence": [
     "layout_graph::source_sequences::stage::tests::build_sequence_stays_unpositioned_until_steps_are_positioned"

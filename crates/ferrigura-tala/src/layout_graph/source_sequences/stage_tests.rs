@@ -255,3 +255,6 @@ fn add_sequences_cancellation_polls_and_random_draws_match_source() {
 
 #[path = "remembered_tests.rs"]
 mod remembered_tests;
+
+#[path = "guard_tests.rs"]
+pub(super) mod guard_tests;
