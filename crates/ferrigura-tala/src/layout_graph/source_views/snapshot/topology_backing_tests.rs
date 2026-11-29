@@ -2,12 +2,17 @@
 // Source: D2 b463ea5, internal/layoutgraph/atomicity_p1_test.go.
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
+
+use serde_json::json;
 
 use super::super::tests::arena;
-use super::super::{ClusterView, SequenceView, SourceEdgeAbduction, TopologySlice, TreeView};
+use super::super::{
+    ClusterView, SequenceView, SourceAbductionId, SourceEdgeAbduction, TopologySlice, TreeView,
+    edge_routes::EdgeRoute,
+};
 use super::*;
-use crate::limits::Cancellation;
+use crate::{Point, limits::Cancellation};
 
 fn backing<T>(head: T, tail: T) -> TopologySlice<T>
 where
@@ -139,6 +144,24 @@ fn topology_rollback_restores_initialized_group_tree_hub_and_uncle_backings() {
     let hubs_before = capture(&arena.hubs(root)[&0]);
     let common = Arc::clone(&arena.tables.common_uncle_siblings.get(common_table)[&0]);
     let common_before = capture(&common);
+    let route_first = Arc::new(RwLock::new(Point { x: 0.0, y: 0.0 }));
+    let route_tail = Arc::new(RwLock::new(Point { x: 99.0, y: 99.0 }));
+    let route = EdgeRoute::from_shared_source_points(
+        vec![
+            route_first.clone(),
+            route_tail.clone(),
+            route_tail.clone(),
+            route_tail.clone(),
+        ],
+        1,
+    );
+    let route_before = (
+        route.as_ptr(),
+        route.len(),
+        route.capacity(),
+        route.initialized_backing().to_vec(),
+    );
+    arena.edge_routes.insert(0, route);
 
     let mut work = WorkGuard::new(Cancellation::None, "Topology rollback", 10_000).unwrap();
     let rejected = SnapshotError::InvalidReference("rollback witness");
@@ -177,6 +200,12 @@ fn topology_rollback_restores_initialized_group_tree_hub_and_uncle_backings() {
             .get_mut(&0)
             .unwrap();
         Arc::make_mut(row).push(tail_node);
+        let route = arena.edge_routes.get_mut(&0).unwrap();
+        route.edit_shared_source_point(0, Point { x: 123.0, y: 0.0 });
+        assert_eq!(route_first.read().unwrap().x, 123.0);
+        route.push(Point { x: 5.0, y: 5.0 });
+        assert!(!Arc::ptr_eq(&route.source_points()[1], &route_tail));
+        assert!(Arc::ptr_eq(&route.source_points()[2], &route_tail));
         arena.cluster_records.push(ClusterView {
             owner: Some(root),
             vessel: Some(tail_node),
@@ -231,6 +260,29 @@ fn topology_rollback_restores_initialized_group_tree_hub_and_uncle_backings() {
     let restored = &arena.tables.common_uncle_siblings.get(common_table)[&0];
     assert!(Arc::ptr_eq(&common, restored));
     assert_eq!(capture(restored), common_before);
+    let route_restored = &arena.edge_routes[&0];
+    assert_eq!(
+        (
+            route_restored.as_ptr(),
+            route_restored.len(),
+            route_restored.capacity()
+        ),
+        (route_before.0, route_before.1, route_before.2)
+    );
+    assert_eq!(route_restored.initialized_backing(), route_before.3);
+    assert!(Arc::ptr_eq(
+        &route_restored.source_points()[0],
+        &route_first
+    ));
+    assert!(
+        route_restored.source_points()[1..]
+            .iter()
+            .all(|point| Arc::ptr_eq(point, &route_tail))
+    );
+    assert_eq!(*route_first.read().unwrap(), route_before.3[0]);
+    assert_eq!(*route_tail.read().unwrap(), route_before.3[1]);
+
+    emit_backing_receipts(&arena, root);
 }
 
 fn abduction_ids(
@@ -241,4 +293,74 @@ fn abduction_ids(
         .iter()
         .map(|record| record.identity)
         .collect()
+}
+
+fn emit_backing_receipts(arena: &GraphArena, root: ViewId) {
+    let node_id = |slot: usize| arena.ordered_graph.nodes[slot].id;
+    let emit_nodes = |name, row: &TopologySlice<usize>| {
+        let members: Vec<_> = row
+            .initialized_backing()
+            .iter()
+            .copied()
+            .map(node_id)
+            .collect();
+        emit_row(name, row, members);
+    };
+    let emit_trees = |name, row: &TopologySlice<TreeId>| {
+        let members: Vec<_> = row
+            .initialized_backing()
+            .iter()
+            .map(|tree| node_id(arena.tree_records[tree.0].node))
+            .collect();
+        emit_row(name, row, members);
+    };
+    let mut abductions = HashMap::<SourceAbductionId, usize>::new();
+    let mut emit_abductions = |name, row: &TopologySlice<SourceEdgeAbduction>| {
+        let records: Vec<_> = row
+            .initialized_backing()
+            .iter()
+            .map(|record| {
+                let next = abductions.len();
+                let identity = *abductions.entry(record.identity).or_insert(next);
+                let edge = &arena.ordered_graph.edges[record.edge];
+                json!([identity, node_id(edge.from), node_id(edge.to)])
+            })
+            .collect();
+        emit_row(name, row, records);
+    };
+    emit_nodes("cluster nodes", &arena.cluster_records[0].nodes);
+    emit_abductions("cluster abductions", &arena.cluster_records[0].abductions);
+    emit_nodes("sequence nodes", &arena.sequence_records[0].nodes);
+    emit_abductions("sequence abductions", &arena.sequence_records[0].abductions);
+    emit_trees("tree children", &arena.tree_records[0].children);
+    emit_trees("tree roots", &arena.trees(root)[&None]);
+    emit_nodes("hubs", &arena.hubs(root)[&0]);
+    let common = arena.view(root).entities.common_uncle_siblings.unwrap();
+    emit_nodes(
+        "common uncles",
+        &arena.tables.common_uncle_siblings.get(common)[&0],
+    );
+    let route = &arena.edge_routes[&0];
+    let mut points = HashMap::new();
+    let slots: Vec<_> = route
+        .source_points()
+        .iter()
+        .map(|point| {
+            let next = points.len();
+            let identity = *points.entry(Arc::as_ptr(point)).or_insert(next);
+            let point = point.read().unwrap();
+            json!([
+                identity,
+                format!("{:016x}", point.x.to_bits()),
+                format!("{:016x}", point.y.to_bits())
+            ])
+        })
+        .collect();
+    let packet = json!(["route points", route.len(), route.capacity(), slots]);
+    println!("TALA_SOURCE_TOPOLOGY_BACKING {packet}");
+}
+
+fn emit_row<T>(name: &str, row: &TopologySlice<T>, entries: impl serde::Serialize) {
+    let packet = json!([name, row.len(), row.capacity(), entries]);
+    println!("TALA_SOURCE_TOPOLOGY_BACKING {packet}");
 }

@@ -225,6 +225,7 @@ jobs:
           node tools/tala-pilot/check-source-descendant-walk.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-preflight-bounds.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-bin-pack-rollback.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-topology-backing.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-candidate-movement.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-position-snapshots.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-nearest-between.mjs .tala-reference "$native_tests"

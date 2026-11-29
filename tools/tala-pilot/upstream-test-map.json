@@ -1205,6 +1205,9 @@
   "internal/layoutgraph/budget_order_test.go#TestExistingOverlapRegressionStepsDoNotDependOnMapOrder": [
     "layout_graph::source_views::snapshot::placement_transaction::commit::overlap_regression_tests::source_existing_overlap_regression_uses_deterministic_commit_work"
   ],
+  "internal/layoutgraph/atomicity_p1_test.go#TestTopologyRollbackRestoresEveryExactSliceBacking": [
+    "layout_graph::source_views::snapshot::topology_backing_tests::topology_rollback_restores_initialized_group_tree_hub_and_uncle_backings"
+  ],
   "internal/layoutgraph/atomicity_p1_test.go#TestEnginePreflightBoundsCapacityDepthCyclesAndNilRecords": {
     "rust": ["layout_graph::source_views::preflight::bounds_tests::source_preflight_bounds_runtime_capacity_and_ownership"],
     "rustCompileFail": ["source_container_child_presence"]

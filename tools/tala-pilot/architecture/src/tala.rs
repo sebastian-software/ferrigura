@@ -174,6 +174,7 @@ fn source_view_package(branch: &str) -> Option<Package> {
         | "reachability"
         | "record_metadata"
         | "scope_order"
+        | "topology_slice"
         | "split" => Some(LayoutGraph),
         "align"
         | "balance_symmetry"
