@@ -31,6 +31,7 @@ pub(super) struct GeometryValues {
 }
 
 #[derive(Clone, Copy)]
+#[cfg_attr(test, derive(Debug))]
 pub(super) struct BodyGeometry {
     pub(super) origin: Option<Point>,
     position_identity: u64,
@@ -332,6 +333,11 @@ impl GeometryValues {
     #[cfg(test)]
     pub(super) fn stored_nodes(&self) -> usize {
         self.nodes.len()
+    }
+
+    #[cfg(test)]
+    pub(super) fn stored_node_geometry(&self) -> &[(usize, BodyGeometry)] {
+        self.nodes.entries()
     }
 
     pub(super) fn body(&self, arena: &GraphArena, slot: usize) -> Option<BodyGeometry> {

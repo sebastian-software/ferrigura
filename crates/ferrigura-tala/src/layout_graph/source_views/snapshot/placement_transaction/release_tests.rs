@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/layoutgraph/{container_memo,existing_overlaps}_test.go.
 
+use super::containers::random_container_graph;
 use super::*;
 use crate::Point;
 use crate::go_rand::GoRand;
@@ -176,9 +177,147 @@ fn node_geometry(arena: &GraphArena, order: &[usize]) -> Vec<[String; 5]> {
             let state = &arena.node_state[slot];
             let body = &arena.ordered_graph.nodes[slot];
             let point = state.top_left.unwrap();
-            let [x, y, width, height] = [point.x, point.y, body.width, body.height]
-                .map(|value| format!("{:016x}", value.to_bits()));
-            [body.id.to_string(), x, y, width, height]
+            geometry_record(body.id, point, body.width, body.height)
         })
         .collect()
+}
+
+fn geometry_record(id: i64, point: Point, width: f64, height: f64) -> [String; 5] {
+    let [x, y, width, height] =
+        [point.x, point.y, width, height].map(|value| format!("{:016x}", value.to_bits()));
+    [id.to_string(), x, y, width, height]
+}
+
+#[derive(Debug, PartialEq)]
+struct Relations {
+    near: Vec<[i64; 2]>,
+    exact: Vec<[i64; 2]>,
+    near_keys: usize,
+    near_references: usize,
+}
+
+fn relations(graph: &GraphArena, overlaps: &ExistingOverlaps) -> Relations {
+    let ordered_pairs = |rows: &[Vec<usize>]| {
+        let mut pairs = Vec::new();
+        for (slot, row) in rows.iter().enumerate().take(overlaps.nodes.len()) {
+            let id = graph.ordered_graph.nodes[overlaps.nodes[slot]].id;
+            for &target in row {
+                let other = graph.ordered_graph.nodes[overlaps.nodes[target]].id;
+                if id < other {
+                    pairs.push([id, other]);
+                }
+            }
+        }
+        pairs.sort_unstable();
+        pairs
+    };
+    let near_rows = &overlaps.near[..overlaps.nodes.len()];
+    Relations {
+        near: ordered_pairs(near_rows),
+        exact: ordered_pairs(&overlaps.exact),
+        near_keys: near_rows.iter().filter(|row| !row.is_empty()).count(),
+        near_references: near_rows.iter().map(Vec::len).sum(),
+    }
+}
+
+#[test]
+fn source_released_transaction_reuses_snapshot_and_overlap_storage() {
+    let signal = || None;
+    let create_guard = || {
+        WorkGuard::new(
+            Cancellation::Signal(&signal),
+            "ReleaseTest",
+            MAX_ENGINE_WORK_UNITS,
+        )
+        .unwrap()
+    };
+    let options = PlacementTransactionOptions {
+        affect_containers: true,
+        ..Default::default()
+    };
+    for seed in 0..150 {
+        let mut rng = GoRand::new(seed);
+        let mut graph = random_container_graph(&mut rng);
+        let view = graph.root();
+        let mut order_backing = None;
+        for round in 0..4 {
+            let order = graph.view(view).nodes.clone();
+            for &node in &order {
+                if rng.int31n(3) == 0 {
+                    graph.node_state[node].top_left.as_mut().unwrap().x +=
+                        draw(&mut rng, 120) - 60.0;
+                }
+            }
+            let mut fresh = PlacementFrame::default();
+            let mut fresh_work = create_guard();
+            capture_placement(&graph, view, false, &mut fresh, &mut fresh_work).unwrap();
+            let fresh_overlaps =
+                ExistingOverlaps::capture(&graph, view, &mut fresh_work, MAX_OVERLAP_REFERENCES)
+                    .unwrap();
+
+            let mut reused_work = create_guard();
+            let transaction = graph
+                .begin_placement_transaction_with_guard(view, options, &mut reused_work)
+                .unwrap();
+            assert_eq!(reused_work.used(), fresh_work.used(), "{seed}/{round}");
+            assert_eq!(transaction.geometry.stored_nodes(), fresh.stored_nodes());
+            for &(slot, expected) in fresh.stored_node_geometry() {
+                assert_eq!(transaction.geometry.body(&graph, slot), Some(expected));
+            }
+            assert_eq!(transaction.geometry.order, fresh.order);
+            if let Some(backing) = order_backing {
+                assert_eq!(transaction.geometry.order.as_ptr(), backing);
+            }
+            order_backing = Some(transaction.geometry.order.as_ptr());
+            let actual = relations(&graph, &transaction.existing);
+            assert_eq!(actual, relations(&graph, &fresh_overlaps), "{seed}/{round}");
+
+            let active = node_geometry(&graph, &transaction.geometry.order);
+            let mut stored = transaction
+                .geometry
+                .stored_node_geometry()
+                .iter()
+                .map(|&(slot, body)| {
+                    geometry_record(
+                        graph.ordered_graph.nodes[slot].id,
+                        body.origin.unwrap(),
+                        body.width,
+                        body.height,
+                    )
+                })
+                .collect::<Vec<_>>();
+            stored.sort_unstable();
+            println!(
+                "TALA_SOURCE_TRANSACTION_RELEASE {}",
+                serde_json::json!([
+                    "transaction",
+                    seed,
+                    round,
+                    reused_work.used(),
+                    active,
+                    stored,
+                    actual.near,
+                    actual.exact,
+                    actual.near_keys,
+                    actual.near_references,
+                ])
+            );
+            transaction.rollback(&mut graph);
+            assert_eq!(node_geometry(&graph, &graph.view(view).nodes), active);
+            drop(transaction);
+            graph.view(view).placement_storage.inspect(|spare| {
+                assert_eq!(spare.geometry.len(), 1);
+                assert_eq!(spare.overlaps.len(), 1);
+                assert!(spare.overlaps[0].nodes.is_empty());
+                assert!(spare.overlaps[0].index.is_empty());
+                assert!(
+                    spare.overlaps[0]
+                        .near
+                        .iter()
+                        .chain(&spare.overlaps[0].exact)
+                        .all(Vec::is_empty)
+                );
+            });
+        }
+    }
 }

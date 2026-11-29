@@ -15,7 +15,7 @@ function replace(text, marker, replacement) {
 const source = await observeSourceTest(checkout, {
   observer: 'trace-source-transaction-release-test.go.txt',
   packageName: 'layoutgraph',
-  testPattern: '^TestReleasedCloneKeepsSourceOverlapSet$',
+  testPattern: '^Test(ReleasedCloneKeepsSourceOverlapSet|ReleasedTransactionStorageIsReusedExactly)$',
   sourceHooks: {
     'container_memo_test.go'(text) {
       const name = 'func TestReleasedCloneKeepsSourceOverlapSet(';
@@ -29,12 +29,24 @@ const source = await observeSourceTest(checkout, {
       body = replace(body, end, end + '\n\tobserveReleasedClone(g, geometrySpare, overlapSpare)');
       return text.slice(0, start) + body;
     },
+    'existing_overlaps_test.go'(text) {
+      const name = 'func TestReleasedTransactionStorageIsReusedExactly(';
+      const start = text.indexOf(name);
+      assert(start >= 0, name);
+      const rollback = 'txn.Rollback()';
+      const body = replace(text.slice(start), rollback,
+        'observeReleasedTransaction(seed, round, guard.Used(), state)\n\t\t\t' + rollback);
+      return text.slice(0, start) + body;
+    },
   },
 });
 
-const native = execFileSync(resolve(nativeTests), [
-  'source_released_geometry_clone_keeps_the_source_overlap_set', '--nocapture',
-], { encoding: 'utf8', timeout: 60_000 }).split('\n');
+const native = [
+  'source_released_geometry_clone_keeps_the_source_overlap_set',
+  'source_released_transaction_reuses_snapshot_and_overlap_storage',
+].flatMap((name) => execFileSync(resolve(nativeTests), [name, '--nocapture'], {
+  encoding: 'utf8', timeout: 60_000, maxBuffer: 16_000_000,
+}).split('\n'));
 
 function records(lines) {
   const prefix = 'TALA_SOURCE_TRANSACTION_RELEASE ';
@@ -43,6 +55,10 @@ function records(lines) {
 }
 
 const expected = records(source);
-assert.equal(expected.length, 1);
-assert.deepEqual(records(native), expected);
-console.log('Matched the released clone, retained source overlap set and recycled geometry against pinned Go.');
+assert.equal(expected.length, 601);
+const actual = records(native);
+assert.equal(actual.length, expected.length);
+for (const [i, record] of expected.entries()) {
+  assert.deepEqual(actual[i], record, `Transaction release record ${record.slice(0, 3).join('/')}`);
+}
+console.log('Matched the released clone and 600 recycled transactions against pinned Go, including geometry, overlap pairs and charged work.');

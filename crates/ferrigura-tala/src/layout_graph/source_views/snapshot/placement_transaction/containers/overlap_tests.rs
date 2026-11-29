@@ -19,7 +19,9 @@ fn draw(rng: &mut GoRand, bound: usize) -> f64 {
     f64::from(u32::try_from(rng.int31n(bound)).unwrap())
 }
 
-fn random_container_graph(rng: &mut GoRand) -> GraphArena {
+pub(in crate::layout_graph::source_views::snapshot::placement_transaction) fn random_container_graph(
+    rng: &mut GoRand,
+) -> GraphArena {
     let count = 4 + rng.int31n(40);
     let mut containers = Vec::new();
     let records = (0..count)

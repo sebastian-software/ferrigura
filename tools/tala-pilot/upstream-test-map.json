@@ -1286,6 +1286,9 @@
   "internal/layoutgraph/existing_overlaps_test.go#TestExistingOverlapRegressionCheckMatchesLegacyLoop": [
     "layout_graph::source_views::snapshot::placement_transaction::commit::overlap_regression_tests::source_existing_overlaps_batched_scan_matches_stepped_verdict_and_work"
   ],
+  "internal/layoutgraph/existing_overlaps_test.go#TestReleasedTransactionStorageIsReusedExactly": [
+    "layout_graph::source_views::snapshot::placement_transaction::release_tests::source_released_transaction_reuses_snapshot_and_overlap_storage"
+  ],
   "internal/layoutgraph/geometry_image_test.go#TestGeometryImageEqualMatchesMapFingerprint": [
     "layout_graph::source_views::snapshot::geometry::image_tests::source_geometry_image_matches_independent_map_fingerprint"
   ],

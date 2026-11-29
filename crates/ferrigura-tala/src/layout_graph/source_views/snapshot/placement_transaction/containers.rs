@@ -13,6 +13,8 @@ use crate::{Error, Point};
 
 #[cfg(test)]
 mod overlap_tests;
+#[cfg(test)]
+pub(super) use overlap_tests::random_container_graph;
 
 impl PlacementTransaction {
     pub(super) fn apply_container_checks(
