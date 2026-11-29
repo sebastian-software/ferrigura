@@ -50,6 +50,19 @@ impl fmt::Display for OptimizationError {
 
 impl std::error::Error for OptimizationError {}
 
+impl OptimizationError {
+    pub(crate) fn into_layout_error(self) -> crate::Error {
+        use crate::Error;
+        match self.kind {
+            OptimizationErrorKind::MissingContext => Error::InvalidGraph,
+            OptimizationErrorKind::ArithmeticOverflow | OptimizationErrorKind::Limit(_) => {
+                Error::WorkLimit
+            }
+            OptimizationErrorKind::Cancelled(_) => Error::Cancelled,
+        }
+    }
+}
+
 /// Unsigned work accounting for hierarchy and placement optimization.
 pub struct OptimizationWorkGuard<'a> {
     cancellation: Cancellation<'a>,

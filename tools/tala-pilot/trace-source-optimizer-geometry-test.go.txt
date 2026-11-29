@@ -1,0 +1,218 @@
+package placement
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+type pilotGeometryContext struct {
+	context.Context
+	cancelAt, polls int
+}
+
+func (c *pilotGeometryContext) Err() error {
+	c.polls++
+	if c.polls == c.cancelAt {
+		return context.Canceled
+	}
+	return nil
+}
+
+func TestPilotSourceOptimizerGeometry(t *testing.T) {
+	type query struct {
+		Operation    string     `json:"operation"`
+		Node         int        `json:"node"`
+		Point        [2]float64 `json:"point"`
+		IncludeSizes bool       `json:"includeSizes"`
+		Container    *int       `json:"container"`
+		Abductions   int        `json:"abductions"`
+	}
+	type configuration struct {
+		name     string
+		graph    *layoutgraph.Graph
+		queries  []query
+		limit    uint64
+		cancelAt int
+	}
+	run := func(c configuration) {
+		t.Helper()
+		g := c.graph
+		rawNodes, edges := []map[string]any{}, []map[string]any{}
+		containers, fixed := [][2]any{}, [][2]any{}
+		for i, n := range g.Nodes {
+			var parent any
+			if n.Container != nil {
+				parent = n.Container.ID
+			}
+			rawNodes = append(rawNodes, map[string]any{"id": n.ID, "parent": parent, "topLeft": [2]float64{n.TopLeft.X, n.TopLeft.Y},
+				"width": n.Width, "height": n.Height, "active": true, "ownsGraph": true, "fixed": n.FixedTopLeft != nil,
+				"table": false, "isContainer": n.IsContainer(), "forceHierarchy": false, "nears": []int{}})
+			if n.FixedTopLeft != nil {
+				fixed = append(fixed, [2]any{i, [2]float64{n.FixedTopLeft.X, n.FixedTopLeft.Y}})
+			}
+		}
+		for _, owner := range append([]*layoutgraph.Node{nil}, g.Nodes...) {
+			if childNodes, ok := g.Containers[owner]; ok {
+				var parent any
+				if owner != nil {
+					parent = owner.ID
+				}
+				children := []layoutgraph.EntityID{}
+				for _, child := range childNodes {
+					children = append(children, child.ID)
+				}
+				containers = append(containers, [2]any{parent, children})
+			}
+		}
+		for i, e := range g.Edges {
+			e.ID = layoutgraph.EntityID(100000 + i)
+			edges = append(edges, map[string]any{"id": e.ID, "from": e.From.ID, "to": e.To.ID, "arrows": [2]string{"", ""}})
+		}
+		ctx := &pilotGeometryContext{Context: context.Background(), cancelAt: c.cancelAt}
+		work, err := limits.NewOptimizationWorkGuard(ctx, "OptimizerGeometryProbe", c.limit)
+		values := []any{}
+		if err == nil {
+			for _, q := range c.queries {
+				node := g.Nodes[q.Node]
+				var value any
+				switch q.Operation {
+				case "canMove":
+					value, err = optimizerCanMove(node, geo.NewPoint(q.Point[0], q.Point[1]), q.IncludeSizes, work)
+				case "fixedOrigin":
+					var container *layoutgraph.Node
+					if q.Container != nil {
+						container = g.Nodes[*q.Container]
+					}
+					var origin *geo.Point
+					origin, err = optimizerFixedOrigin(g, container, work)
+					if origin != nil {
+						value = map[string]float64{"x": origin.X, "y": origin.Y}
+					}
+				case "charge":
+					err = chargeOptimizerScoring(node, make([]*layoutgraph.EdgeAbduction, q.Abductions), q.IncludeSizes, work)
+				case "move":
+					err = optimizerMoveNodeAbs(node, q.Point[0], q.Point[1], work)
+				default:
+					t.Fatalf("unexpected operation %q", q.Operation)
+				}
+				if err != nil {
+					break
+				}
+				values = append(values, value)
+			}
+		}
+		var failure any
+		if err != nil {
+			switch {
+			case strings.Contains(err.Error(), "canceled"):
+				failure = "cancelled"
+			case strings.Contains(err.Error(), "exceeds limit"):
+				failure = "limit"
+			default:
+				t.Fatal(err)
+			}
+		}
+		var used uint64
+		if work != nil {
+			used = work.Used()
+		}
+		positions := []map[string]float64{}
+		for _, n := range g.Nodes {
+			positions = append(positions, map[string]float64{"x": n.TopLeft.X, "y": n.TopLeft.Y})
+		}
+		packet, err := json.Marshal(map[string]any{"name": c.name, "input": map[string]any{
+			"graph": map[string]any{"nodes": rawNodes, "edges": edges, "containers": containers, "sequences": []int{}, "rootHierarchy": false, "extractOnly": false},
+			"fixed": fixed, "limit": c.limit, "cancelAt": c.cancelAt, "queries": c.queries},
+			"expected": map[string]any{"work": used, "polls": ctx.polls, "failure": failure, "positions": positions, "values": values}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Printf("TALA_SOURCE_OPTIMIZER_GEOMETRY %s\n", packet)
+	}
+	newGraph := func(positions ...[2]float64) *layoutgraph.Graph {
+		g := layoutgraph.NewGraph()
+		for i, p := range positions {
+			n := layoutgraph.NewNode(layoutgraph.EntityID(i+1), 10, 10)
+			n.TopLeft = geo.NewPoint(p[0], p[1])
+			g.AddNodeUnchecked(n)
+		}
+		return g
+	}
+	parentGraph := func(count int, chain bool) *layoutgraph.Graph {
+		g := layoutgraph.NewGraph()
+		var parent *layoutgraph.Node
+		for i := 0; i <= count; i++ {
+			n := layoutgraph.NewNode(layoutgraph.EntityID(i+1), 10, 10)
+			n.TopLeft = geo.NewPoint(float64(i*5), float64(i*5))
+			g.AddNewNodeToContainer(parent, n)
+			if chain || parent == nil {
+				parent = n
+			}
+		}
+		return g
+	}
+
+	full := limits.MaxOptimizationWorkUnits
+	canMove := func(node int, coordinate float64, sized bool) query {
+		return query{Operation: "canMove", Node: node, Point: [2]float64{coordinate, coordinate}, IncludeSizes: sized}
+	}
+	run(configuration{name: "authored-source-can-move", graph: newGraph([2]float64{5, 5}, [2]float64{-1000, -1000}),
+		queries: []query{canMove(1, 5, false), canMove(1, 0, false), canMove(1, 0, true), canMove(1, 20, true),
+			canMove(1, 35, true), canMove(0, 5, true), canMove(0, 5, false)}, limit: full})
+	for limit := uint64(0); limit <= 10; limit++ {
+		g := newGraph([2]float64{5, 5}, [2]float64{-1000, -1000}, [2]float64{100, 100}, [2]float64{1000, 1000})
+		run(configuration{name: fmt.Sprintf("source-overlap-charge-or-replay-%d", limit), graph: g,
+			queries: []query{canMove(1, 35, true)}, limit: limit})
+	}
+
+	move := query{Operation: "move", Node: 0, Point: [2]float64{100, 100}}
+	for limit := uint64(0); limit <= 5; limit++ {
+		run(configuration{name: fmt.Sprintf("motion-one-child-limit-%d", limit), graph: parentGraph(1, false),
+			queries: []query{move}, limit: limit})
+	}
+	for _, point := range [][2]float64{{100, 100}, {0, 0}} {
+		run(configuration{name: fmt.Sprintf("ordinary-leaf-move-%g", point[0]), graph: newGraph([2]float64{0, 0}),
+			queries: []query{{Operation: "move", Node: 0, Point: point}}, limit: full})
+	}
+	for _, limit := range []uint64{62, 63, 64, 79, 80} {
+		run(configuration{name: fmt.Sprintf("container-translation-work-%d", limit), graph: parentGraph(20, false),
+			queries: []query{move}, limit: limit})
+	}
+	for _, poll := range []int{1, 2, 3} {
+		run(configuration{name: fmt.Sprintf("container-translation-poll-%d", poll), graph: parentGraph(20, false),
+			queries: []query{move}, limit: full, cancelAt: poll})
+	}
+	for _, limit := range []uint64{63, 64, 78, 79, 80} {
+		run(configuration{name: fmt.Sprintf("nested-translation-work-%d", limit), graph: parentGraph(20, true),
+			queries: []query{move}, limit: limit})
+	}
+
+	for _, limit := range []uint64{5, 9, 10, 17, 18, 40, 120} {
+		g := newGraph([2]float64{0, 0}, [2]float64{100, 100}, [2]float64{200, 200}, [2]float64{300, 300})
+		g.Connect(g.Nodes[0], g.Nodes[1])
+		g.Connect(g.Nodes[0], g.Nodes[2])
+		run(configuration{name: fmt.Sprintf("source-scoring-work-%d", limit), graph: g, limit: limit,
+			queries: []query{{Operation: "charge", Node: 0}, {Operation: "charge", Node: 0, Abductions: 2, IncludeSizes: true}}})
+	}
+	for _, reverse := range []bool{false, true} {
+		for _, limit := range []uint64{1, 2, 3, 4, 9} {
+			g := parentGraph(3, false)
+			g.Nodes[2].FixedTopLeft = geo.NewPoint(4, -20)
+			g.Nodes[3].FixedTopLeft = geo.NewPoint(7, 6)
+			if reverse {
+				slices.Reverse(g.Nodes[1:])
+			}
+			slot := 0
+			run(configuration{name: fmt.Sprintf("owning-fixed-origin-%t-limit-%d", reverse, limit), graph: g, limit: limit,
+				queries: []query{{Operation: "fixedOrigin", Container: &slot}, {Operation: "fixedOrigin"}}})
+		}
+	}
+}

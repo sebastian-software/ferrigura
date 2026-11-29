@@ -1,0 +1,136 @@
+// SPDX-License-Identifier: MPL-2.0
+
+use std::cell::Cell;
+
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    Error, Point,
+    layout_graph::source_trees::{TreePreprocessInput, source_fixture},
+    limits::{CancelReason, Cancellation, OptimizationError, OptimizationWorkGuard},
+};
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OptimizerGeometryScenario {
+    graph: TreePreprocessInput,
+    limit: u64,
+    cancel_at: usize,
+    #[serde(default)]
+    fixed: Vec<(usize, Point)>,
+    queries: Vec<Query>,
+}
+
+#[derive(Deserialize)]
+#[serde(
+    tag = "operation",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+enum Query {
+    CanMove {
+        node: usize,
+        point: Point,
+        include_sizes: bool,
+    },
+    FixedOrigin {
+        container: Option<usize>,
+    },
+    Charge {
+        node: usize,
+        abductions: usize,
+        include_sizes: bool,
+    },
+    Move {
+        node: usize,
+        point: Point,
+    },
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+enum ResultValue {
+    Boolean(bool),
+    Origin(Point),
+    None,
+}
+
+#[derive(Serialize)]
+struct Capture {
+    positions: Vec<Option<Point>>,
+    values: Vec<ResultValue>,
+    work: u64,
+    polls: usize,
+    failure: Option<&'static str>,
+}
+
+/// Observes the source guards for fixed origins and placement candidate moves.
+///
+/// # Errors
+/// Returns a translation error if graph topology or query data is invalid.
+pub fn optimizer_geometry_checkpoint(
+    input: OptimizerGeometryScenario,
+) -> Result<impl Serialize, Error> {
+    let mut arena = source_fixture(&input.graph)?;
+    for (slot, point) in input.fixed {
+        arena.ordered_graph.nodes[slot].fixed_top_left = Some(point);
+    }
+    let view = arena.root();
+    let polls = Cell::new(0);
+    let reason = || {
+        polls.set(polls.get() + 1);
+        (polls.get() == input.cancel_at).then_some(CancelReason::Cancelled)
+    };
+    let cancellation = Cancellation::Poll(&reason);
+    let mut used = 0;
+    let mut values = Vec::new();
+    let result = (|| {
+        let mut work =
+            OptimizationWorkGuard::new(cancellation, "OptimizerGeometryProbe", input.limit)
+                .map_err(OptimizationError::into_layout_error)?;
+        for query in input.queries {
+            let answer = match query {
+                Query::CanMove {
+                    node,
+                    point,
+                    include_sizes,
+                } => arena
+                    .optimizer_can_move(node, point, include_sizes, &mut work)
+                    .map(ResultValue::Boolean),
+                Query::FixedOrigin { container } => arena
+                    .optimizer_fixed_origin(view, container, &mut work)
+                    .map(|point| point.map_or(ResultValue::None, ResultValue::Origin)),
+                Query::Charge {
+                    node,
+                    abductions,
+                    include_sizes,
+                } => arena
+                    .charge_optimizer_scoring(node, abductions, include_sizes, &mut work)
+                    .map(|()| ResultValue::None),
+                Query::Move { node, point } => arena
+                    .optimizer_move_node_abs(node, point, &mut work)
+                    .map(|()| ResultValue::None),
+            };
+            used = work.used();
+            values.push(answer?);
+        }
+        Ok(())
+    })();
+    Ok(Capture {
+        positions: arena
+            .node_state
+            .iter()
+            .map(|state| state.top_left)
+            .collect(),
+        values,
+        work: used,
+        polls: polls.get(),
+        failure: match result {
+            Ok(()) => None,
+            Err(Error::Cancelled) => Some("cancelled"),
+            Err(Error::WorkLimit) => Some("limit"),
+            Err(Error::InvalidGraph) => Some("invalid"),
+            Err(error) => return Err(error),
+        },
+    })
+}

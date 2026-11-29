@@ -194,6 +194,8 @@ jobs:
             .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
           node tools/tala-pilot/check-source-container-direct.mjs \
             .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-optimizer-geometry.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
           node tools/tala-pilot/check-source-transition-compaction.mjs \
             .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
           node tools/tala-pilot/check-source-container-orientation.mjs \

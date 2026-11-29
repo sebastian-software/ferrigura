@@ -43,9 +43,11 @@ pub(crate) use herds::{AssignHerdsError, HerdAssignment, HerdId, HerdOrientation
 mod nears;
 mod nested_geometry;
 mod node_motion;
+mod optimizer_geometry;
 mod overlap;
 mod swap_nodes;
 pub(crate) use nears::AssignNearsError;
+pub use optimizer_geometry::{OptimizerGeometryScenario, optimizer_geometry_checkpoint};
 mod placement_nears;
 pub(crate) use placement_nears::{DetachNearsError, PlacementNearJournal};
 mod preflight;
