@@ -137,6 +137,7 @@ impl AuthoredPositionedGraph {
         let detached = arena
             .bind_source_authored_edges(&self.objects, &self.edges, order, false, cancellation)
             .map_err(edge_error)?;
+        self.bind_source_paint(&mut arena, order, cancellation)?;
         let handles: Vec<_> = order
             .iter()
             .map(|handle| handle.expect("edge binding already validated"))

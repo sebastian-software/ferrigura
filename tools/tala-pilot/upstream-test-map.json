@@ -2972,6 +2972,12 @@
   "step_grouping_test.go#TestStepWedgePaintIncludesGradientsAndPatterns": [
     "source_engine::step_grouping::tests::step_wedge_paint_includes_gradients_and_patterns"
   ],
+  "step_grouping_test.go#TestSubpixelStepOutlineStillShowsTransition": [
+    "source_engine::authored_edges::positioned::paint::tests::subpixel_stroke_keeps_the_step_transition_fused"
+  ],
+  "step_grouping_test.go#TestThemePaperPreservesOtherwiseTransparentWedge": [
+    "source_engine::authored_edges::positioned::paint::tests::theme_paper_keeps_transparent_step_wedges_fused_in_both_scopes"
+  ],
   "step_grouping_test.go#TestUnpaintedStepKeepsItsConnectors": [
     "source_engine::step_grouping::tests::unpainted_step_keeps_its_connectors"
   ],

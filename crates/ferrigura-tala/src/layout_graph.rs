@@ -56,7 +56,8 @@ pub(crate) use ancestry::Ownership;
 pub(crate) use reachability::OwnerViews;
 pub(crate) use topology::{
     AuthoredEdge, AuthoredEdgeError, AuthoredObjectConstraints, AuthoredObjectError,
-    AuthoredObjectUpdate, AuthoredRouteUpdate, object_lookup_key,
+    AuthoredObjectUpdate, AuthoredPaintState, AuthoredRouteUpdate, object_lookup_key,
+    paint_alpha_bounds,
 };
 pub use topology::{AuthoredObjectState, AuthoredRouteDestination, AuthoredRouteState};
 #[doc(hidden)]

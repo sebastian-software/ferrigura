@@ -11,7 +11,7 @@ use crate::{
         AuthoredEdge, AuthoredEdgeError, AuthoredObjectConstraints, AuthoredObjectError,
         AuthoredRouteState, AuthoredRouteUpdate, LayoutGraph, MAX_EDGES,
         source_views::{
-            GraphArena,
+            AuthoredStepNode, GraphArena, StepTheme,
             route_stage::{MAX_ROUTE_STAGE_WORK, OvgBuildLimits},
         },
     },
@@ -22,7 +22,9 @@ use crate::{
 mod board;
 pub use board::{SourceBoardScenario, source_board_checkpoints};
 mod layout;
+mod paint;
 pub use layout::{AuthoredLayoutScenario, source_authored_layout_checkpoints};
+pub use paint::{SourceAuthoredPaintScenario, source_authored_paint_checkpoints};
 
 #[cfg(test)]
 mod sql_port_tests;
@@ -48,6 +50,7 @@ pub struct AuthoredPositionedGraph {
     is_partial_layout: bool,
     #[serde(default)]
     board: board::BoardSettings,
+    theme: Option<StepTheme>,
 }
 
 impl AuthoredPositionedGraph {
@@ -81,6 +84,46 @@ impl AuthoredPositionedGraph {
         Ok(arena)
     }
 
+    fn bind_source_paint(
+        &self,
+        arena: &mut GraphArena,
+        order: &[Option<usize>],
+        cancellation: Cancellation<'_>,
+    ) -> Result<(), Error> {
+        let view = arena.root();
+        let nodes: Vec<_> = arena
+            .view(view)
+            .nodes
+            .iter()
+            .map(|&slot| {
+                let node = &arena.ordered_graph.nodes[slot];
+                let text = &self.graph.nodes[node.input_index].label;
+                let step = arena.node_state[slot].is_sequence_step;
+                let object = self.objects[node.input_index].geometry.as_ref();
+                let authored = object.map_or_else(
+                    || AuthoredStepNode {
+                        step,
+                        order: i64::try_from(node.input_index).expect("object count is bounded")
+                            + 1,
+                        ..Default::default()
+                    },
+                    |object| object.step_metadata(node.input_index, text, step),
+                );
+                (slot, authored)
+            })
+            .collect();
+        let edges: Vec<_> = arena
+            .view(view)
+            .edges
+            .iter()
+            .map(|&slot| {
+                let handle = order[slot].expect("attached edge order was validated");
+                (slot, self.edges[handle].step_metadata())
+            })
+            .collect();
+        arena.apply_source_step_metadata(view, &nodes, &edges, self.source_theme(), cancellation)
+    }
+
     fn route(&mut self, requested: &[usize], cancellation: Cancellation<'_>) -> Result<(), Error> {
         let count = self
             .edge_order
@@ -112,6 +155,7 @@ impl AuthoredPositionedGraph {
         let detached = arena
             .bind_source_authored_edges(&self.objects, &self.edges, order, true, cancellation)
             .map_err(edge_error)?;
+        self.bind_source_paint(&mut arena, order, cancellation)?;
         if selected.is_empty() {
             return guard.finish().map_err(WorkError::into_layout_error);
         }

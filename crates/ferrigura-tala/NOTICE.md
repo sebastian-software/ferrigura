@@ -135,3 +135,7 @@ originate in the Cephes Math Library Release 2.8, copyright 1984, 1987, 1989,
 1992, 2000 Stephen L. Moshier, available for free use without support or guarantee.
 [Go source](https://go.googlesource.com/go/+/refs/tags/go1.27.4/src/math/) ·
 [Cephes source](https://www.netlib.org/cephes/).
+
+The authored CSS alpha parser follows the parsing grammar of
+mazznoer/csscolorparser 0.2.0, copyright (c) 2020 Nor Khasyatillah, under
+the MIT license in `LICENSE-CSSCOLORPARSER`.

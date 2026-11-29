@@ -15,8 +15,8 @@ use crate::{
     layout_graph::{
         Label, MAX_EDGES, allocate_ids, edge_key, fnv32,
         source_views::{
-            EdgeEndpointLabels, EdgeLabelState, EdgeRouteMetadata, GraphArena, SequenceEdgeFacts,
-            SourceEdgeStyle, source_anchor_position, source_edge_anchor,
+            AuthoredStepEdge, EdgeEndpointLabels, EdgeLabelState, EdgeRouteMetadata, GraphArena,
+            SequenceEdgeFacts, SourceEdgeStyle, source_anchor_position, source_edge_anchor,
         },
     },
     limits::{Cancellation, MAX_POSITIONED_ROUTE_POINTS},
@@ -452,6 +452,20 @@ impl AuthoredEdge {
         self.arrows
     }
 
+    pub(crate) fn step_metadata(&self) -> AuthoredStepEdge {
+        AuthoredStepEdge {
+            tooltip: self.has_tooltip,
+            link: self.has_link,
+            icon: self.has_icon,
+            classes: self.has_classes,
+            arrowhead_attributes: self.heads.each_ref().map(Option::is_some),
+            z_index: self.z_index,
+            styled: self.style.to_source_edge_style() != SourceEdgeStyle::default(),
+            opacity: self.style.step_opacity(),
+            stroke: self.style.stroke().cloned(),
+        }
+    }
+
     pub(crate) fn board_index(&self) -> i64 {
         self.index
     }
@@ -478,6 +492,10 @@ impl AuthoredEdge {
 
     pub(crate) fn board_leaf_supported(&self) -> bool {
         self.board_group_supported()
+            && self
+                .style
+                .step_stroke_width()
+                .is_none_or(|width| width.tween_offset == 0.0)
             && !super::geometry::paint_is_clear(self.style.stroke().map(String::as_str))
     }
 

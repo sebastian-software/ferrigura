@@ -13,7 +13,7 @@ const GRAPH: usize = 0;
 mod authored;
 pub(crate) use authored::{
     AuthoredEdge, AuthoredEdgeError, AuthoredObjectConstraints, AuthoredObjectError,
-    AuthoredObjectUpdate, AuthoredRouteUpdate,
+    AuthoredObjectUpdate, AuthoredPaintState, AuthoredRouteUpdate, paint_alpha_bounds,
 };
 pub use authored::{AuthoredObjectState, AuthoredRouteDestination, AuthoredRouteState};
 

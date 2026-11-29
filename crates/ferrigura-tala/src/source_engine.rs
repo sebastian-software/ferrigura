@@ -80,8 +80,9 @@ pub use crate::layout_graph::{AuthoredObjectState, AuthoredRouteDestination, Aut
 mod authored_edges;
 pub use authored_edges::positioned::{
     AuthoredLayoutScenario, AuthoredPositionedGraph, AuthoredPositionedScenario,
-    SourceBoardScenario, source_authored_layout_checkpoints,
-    source_authored_positioned_checkpoints, source_board_checkpoints,
+    SourceAuthoredPaintScenario, SourceBoardScenario, source_authored_layout_checkpoints,
+    source_authored_paint_checkpoints, source_authored_positioned_checkpoints,
+    source_board_checkpoints,
 };
 pub use authored_edges::{SourceAuthoredEdgeScenario, source_authored_edge_checkpoints};
 mod authored_objects;

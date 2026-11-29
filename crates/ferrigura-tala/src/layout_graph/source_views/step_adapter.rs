@@ -22,7 +22,7 @@ pub(crate) enum StepPaintAlpha {
 }
 
 impl StepPaintAlpha {
-    fn bounds(&self) -> [u8; 2] {
+    pub(crate) fn bounds(&self) -> [u8; 2] {
         match self {
             Self::OpaqueDefault => [255, 255],
             Self::Solid(alpha) => [*alpha, *alpha],
@@ -63,6 +63,7 @@ pub(crate) struct AuthoredStepNode {
     pub(crate) order: i64,
     pub(crate) z_index: i64,
     pub(crate) has_icon: bool,
+    pub(crate) has_authored_text: Option<bool>,
     pub(crate) opacity: Option<StepOpacity>,
     pub(crate) fill: StepPaintAlpha,
     pub(crate) stroke: StepPaintAlpha,
@@ -165,12 +166,15 @@ impl GraphArena {
             let body_unpainted = authored.unpainted(theme, self.node_state[*slot].is_container);
             unpainted[*slot] = body_unpainted;
             step[*slot] = authored.step;
-            let invisible = authored.invisible(
-                body_unpainted,
-                body.label
-                    .as_ref()
-                    .is_none_or(|label| label.text.is_empty()),
+            let label_blank = authored.has_authored_text.map_or_else(
+                || {
+                    body.label
+                        .as_ref()
+                        .is_none_or(|label| label.text.is_empty())
+                },
+                |has_text| !has_text,
             );
+            let invisible = authored.invisible(body_unpainted, label_blank);
             node_updates.push((*slot, invisible, authored.paint()));
         }
 

@@ -14,9 +14,11 @@ mod edges;
 pub(crate) use edges::{AuthoredEdge, AuthoredEdgeError, AuthoredRouteUpdate};
 pub use edges::{AuthoredRouteDestination, AuthoredRouteState};
 mod geometry;
+mod paint;
 use geometry::AuthoredObjectGeometry;
 pub use geometry::AuthoredObjectState;
-pub(crate) use geometry::AuthoredObjectUpdate;
+pub(crate) use geometry::{AuthoredObjectUpdate, AuthoredPaintState};
+pub(crate) use paint::paint_alpha_bounds;
 
 const MAX_COORDINATE: i32 = 1_000_000_000;
 

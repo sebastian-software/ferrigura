@@ -80,6 +80,14 @@ struct Board<'a> {
 }
 
 impl AuthoredPositionedGraph {
+    pub(super) fn source_theme(&self) -> crate::layout_graph::source_views::StepTheme {
+        self.theme
+            .unwrap_or(crate::layout_graph::source_views::StepTheme {
+                container_dots: self.board.container_dots,
+                all_paper: self.board.all_paper,
+            })
+    }
+
     /// Continue an authored, positioned board using identities from the previous
     /// board and the exporter’s integer coordinate limits.
     ///
@@ -131,6 +139,7 @@ impl<'a> Board<'a> {
 
     fn read_records(graph: &'a AuthoredPositionedGraph, require_routes: bool) -> Option<Self> {
         let root = &graph.board;
+        let theme = graph.source_theme();
         let edge_count = graph
             .edge_order
             .as_ref()
@@ -196,10 +205,10 @@ impl<'a> Board<'a> {
                 }
                 let container = !node.children.is_empty();
                 let shape = geometry.board_shape();
-                let pattern = if root.container_dots {
+                let pattern = if theme.container_dots {
                     container
                 } else {
-                    root.all_paper
+                    theme.all_paper
                 };
                 let group_supported = authored.direction.as_deref().is_none_or(str::is_empty)
                     && (!container

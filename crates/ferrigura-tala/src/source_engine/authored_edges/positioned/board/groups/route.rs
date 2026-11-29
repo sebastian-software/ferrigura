@@ -36,6 +36,9 @@ pub(super) fn plan(
     arena
         .bind_source_authored_edges(&source.objects, &source.edges, &order, true, cancellation)
         .ok()?;
+    source
+        .bind_source_paint(&mut arena, &order, cancellation)
+        .ok()?;
     let view = arena.root();
     // The authored host is immutable until commit. Restore the rigid-shifted
     // candidate input before taking the baseline and evaluating alternatives.

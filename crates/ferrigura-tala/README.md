@@ -41,4 +41,5 @@ TALA request. The Go reference and stage replay instructions are in the
 
 The source pin, attribution, and file map are in [NOTICE.md](./NOTICE.md).
 The TALA port uses [MPL-2.0](./LICENSE). Its Go-compatible random source
-uses [BSD-3-Clause](./LICENSE-GO).
+uses [BSD-3-Clause](./LICENSE-GO). The authored CSS alpha parser includes code under the
+[MIT license](./LICENSE-CSSCOLORPARSER).

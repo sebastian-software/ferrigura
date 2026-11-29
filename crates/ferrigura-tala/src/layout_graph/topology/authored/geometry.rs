@@ -3,13 +3,16 @@
 
 use serde::{Deserialize, Deserializer, de};
 
-use super::{AuthoredObjectError as E, MAX_COORDINATE};
+use super::{AuthoredObjectError as E, MAX_COORDINATE, paint};
 use crate::ovg_seed::flat_search::Appearance;
 use crate::{
     Point,
     layout_graph::{
         MAX_NODES,
-        source_views::{GraphArena, SourceEdgeStyle, SourceStyleScalar, StepOpacity},
+        source_views::{
+            AuthoredStepNode, GraphArena, SourceEdgeStyle, SourceStyleScalar, StepOpacity,
+            StepStrokeWidth, StepTheme,
+        },
     },
     ovg_seed::D2ShapeKind,
 };
@@ -60,6 +63,7 @@ pub(super) struct AuthoredStyle {
     fill: Option<String>,
     fill_pattern: Option<String>,
     stroke_width: Option<String>,
+    stroke_width_tween_offset: f64,
     stroke_dash: Option<String>,
     border_radius: Option<String>,
     shadow: Option<String>,
@@ -108,7 +112,46 @@ pub struct AuthoredObjectState {
     pub layout_font_size: bool,
 }
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct AuthoredPaintState {
+    pub(crate) fill_pattern: Option<String>,
+    pub(crate) stroke_width: Option<i64>,
+    pub(crate) stroke_width_offset: f64,
+}
+
 impl AuthoredObjectGeometry {
+    pub(crate) fn step_metadata(&self, order: usize, text: &str, step: bool) -> AuthoredStepNode {
+        AuthoredStepNode {
+            step,
+            order: i64::try_from(order).expect("object count is bounded") + 1,
+            z_index: self.z_index,
+            has_icon: self.has_icon,
+            has_authored_text: Some(!text.is_empty()),
+            opacity: self.style.step_opacity(),
+            fill: paint::alpha(self.style.fill.as_deref()),
+            stroke: paint::alpha(self.style.stroke.as_deref()),
+            stroke_width: self.style.step_stroke_width(),
+            fill_pattern: self.style.fill_pattern.clone(),
+        }
+    }
+
+    pub(crate) fn paint_state(&self, theme: StepTheme, container: bool) -> AuthoredPaintState {
+        let fill_pattern = self.style.fill_pattern.clone().or_else(|| {
+            if theme.container_dots {
+                container.then(|| "dots".to_owned())
+            } else {
+                theme.all_paper.then(|| "paper".to_owned())
+            }
+        });
+        let width = self.style.step_stroke_width();
+        AuthoredPaintState {
+            fill_pattern,
+            stroke_width: width.map(|width| width.integer),
+            stroke_width_offset: width.map_or(0.0, |width| width.tween_offset),
+        }
+    }
+
     pub(crate) fn board_box(&self) -> Option<[f64; 4]> {
         let [x, y] = self.top_left?;
         let [width, height] = self.size?;
@@ -270,20 +313,25 @@ impl AuthoredOpacity {
 }
 
 pub(super) fn paint_is_clear(value: Option<&str>) -> bool {
-    let Some(raw) = value else {
-        return false;
-    };
-    let value = raw.trim();
-    if value.eq_ignore_ascii_case("transparent") {
-        return true;
-    }
-    value.strip_prefix('#').is_some_and(|hex| {
-        hex.bytes().all(|byte| byte.is_ascii_hexdigit())
-            && (hex.len() == 4 && hex.ends_with('0') || hex.len() == 8 && hex.ends_with("00"))
-    })
+    paint::paint_alpha_bounds(value)[1] == 0
 }
 
 impl AuthoredStyle {
+    pub(super) fn step_opacity(&self) -> Option<StepOpacity> {
+        self.opacity.as_ref().map(|opacity| {
+            opacity
+                .parsed()
+                .map_or(StepOpacity::Invalid, StepOpacity::Parsed)
+        })
+    }
+
+    pub(super) fn step_stroke_width(&self) -> Option<StepStrokeWidth> {
+        Some(StepStrokeWidth {
+            integer: self.stroke_width.as_deref()?.parse().ok()?,
+            tween_offset: self.stroke_width_tween_offset,
+        })
+    }
+
     pub(super) fn board_hidden(&self) -> bool {
         self.opacity
             .as_ref()
@@ -298,10 +346,8 @@ impl AuthoredStyle {
             && paint_is_clear(self.fill.as_deref())
             && (paint_is_clear(self.stroke.as_deref())
                 || self
-                    .stroke_width
-                    .as_deref()
-                    .and_then(|width| width.parse::<i64>().ok())
-                    .is_some_and(|width| width <= 0))
+                    .step_stroke_width()
+                    .is_some_and(|width| width.integer as f64 + width.tween_offset <= 0.0))
     }
 
     pub(super) fn stroke(&self) -> Option<&String> {
