@@ -242,3 +242,32 @@ fn selected_layout_uses_the_graph_seed() {
     );
     assert_ne!(seeded, option_only);
 }
+
+#[test]
+fn example_layout_keeps_a_single_measured_node_at_the_origin() {
+    let mut graph = empty_graph();
+    graph.nodes.push(Node {
+        id: "a".into(),
+        parent_id: None,
+        direction: None,
+        is_group: false,
+        shape: "rect".into(),
+        width: 100.0,
+        height: 60.0,
+        label: String::new(),
+        label_width: 0.0,
+        label_height: 0.0,
+    });
+    let mut options = default_options();
+    options.seeds = Some(vec![1]);
+    let laid_out = layout_with_options(&graph, None, &options, || false).unwrap();
+    assert_eq!(laid_out.nodes.len(), 1);
+    let node = &laid_out.nodes[0];
+    assert_eq!(node.id, "a");
+    assert_eq!(format!("{:.0} {:.0}", node.x, node.y), "0 0");
+    assert_eq!(
+        [node.x, node.y, node.width, node.height],
+        [0.0, 0.0, 100.0, 60.0]
+    );
+    assert!(laid_out.edges.is_empty());
+}

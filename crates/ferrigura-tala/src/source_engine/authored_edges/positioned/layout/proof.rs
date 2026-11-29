@@ -27,6 +27,8 @@ mod leaf_captions;
 #[cfg(test)]
 mod loop_clearance;
 #[cfg(test)]
+mod narrow_step_export;
+#[cfg(test)]
 mod nested_sketch;
 #[cfg(test)]
 mod ordinary_routes;

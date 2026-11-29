@@ -249,6 +249,9 @@
   "disconnected_table_test.go#TestTreeJunctionStaysNearFixedNeighbor": [
     "source_engine::authored_edges::positioned::layout::proof::disconnected_tables::tree_junction_stays_nearest_to_its_fixed_neighbor_among_all_shapes"
   ],
+  "example_test.go#ExampleLayout": [
+    "options_tests::example_layout_keeps_a_single_measured_node_at_the_origin"
+  ],
   "fixed_hierarchy_test.go#TestLayoutKeepsForcedHierarchyWithUnrelatedFixedNode": [
     "source_engine::ordinary_seed::fixed_layout_proof::tests::layout_keeps_forced_hierarchy_with_unrelated_fixed_node"
   ],
@@ -3308,6 +3311,9 @@
   ],
   "step_connectors_test.go#TestUncertainStepCaptionCenterline": [
     "layout_graph::source_views::root_polish::proof::source_uncertain_step_caption_centerline"
+  ],
+  "step_grouping_test.go#TestNarrowStepWithInteriorIconRenders": [
+    "source_engine::authored_edges::positioned::layout::proof::narrow_step_export::narrow_step_publishes_fused_boxes_and_a_nonnegative_inside_icon"
   ],
   "step_grouping_test.go#TestBlankStepTransitionLabelRenders": [
     "source_engine::step_grouping::tests::blank_step_transition_label_renders"
