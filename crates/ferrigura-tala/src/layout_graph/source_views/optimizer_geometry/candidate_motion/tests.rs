@@ -9,6 +9,8 @@ use crate::layout_graph::source_views::{
 };
 use crate::limits::{CancelReason, Cancellation, MAX_OPTIMIZATION_WORK_UNITS};
 
+mod snapshot_reuse;
+
 const MOVE: Point = Point { x: 100., y: 100. };
 
 fn source_graph(count: usize) -> GraphArena {

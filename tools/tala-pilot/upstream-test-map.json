@@ -2061,6 +2061,15 @@
   "internal/placement/sizeless_optimizer_test.go#TestSwapCandidates": [
     "sizeless::tests::finds_optimizable_swaps_in_go_order"
   ],
+  "internal/placement/snapshot_reuse_test.go#TestOptimizerPositionSnapshotSingleRootParity": [
+    "layout_graph::source_views::optimizer_geometry::candidate_motion::tests::snapshot_reuse::optimizer_single_root_snapshots_match_reference_at_every_original_boundary"
+  ],
+  "internal/placement/snapshot_reuse_test.go#TestOptimizerSpeculativeSwapRestoresCallbackFailure": [
+    "layout_graph::source_views::optimizer_geometry::candidate_motion::tests::snapshot_reuse::optimizer_speculative_swap_restores_original_state_after_callback_failure"
+  ],
+  "internal/placement/snapshot_reuse_test.go#TestOptimizerSpeculativeSwapSnapshotParity": [
+    "layout_graph::source_views::optimizer_geometry::candidate_motion::tests::snapshot_reuse::optimizer_speculative_swap_matches_original_double_snapshot"
+  ],
   "internal/placement/snapshot_reuse_test.go#TestOptimizerMutationScratchRecapturesAndReleases": [
     "layout_graph::source_views::optimizer_snapshot::proof::tests::optimizer_mutation_scratch_recaptures_and_releases"
   ],

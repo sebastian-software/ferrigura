@@ -1,0 +1,66 @@
+// SPDX-License-Identifier: MPL-2.0
+package placement
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
+)
+
+const snapshotReuseInitial = uint64(0xcbf29ce484222325)
+
+func snapshotReuseHash(digest *uint64, values ...uint64) {
+	for _, value := range values {
+		*digest = (*digest ^ value) * 0x100000001b3
+	}
+}
+
+func snapshotReuseCase(digest *uint64, cancelAt int, limit uint64, work *limits.OptimizationWorkGuard, ctx *candidateMoveCancellation, err error, positions []nodePositionSnapshot) {
+	var kind uint64
+	switch {
+	case err == nil:
+	case errors.Is(err, limits.ErrOptimizationResourceLimit):
+		kind = 1
+	case errors.Is(err, context.Canceled):
+		kind = 2
+	default:
+		panic(err)
+	}
+	snapshotReuseHash(digest, uint64(cancelAt), limit, work.Used(), uint64(ctx.remaining), kind, uint64(len(positions)))
+	for _, entry := range positions {
+		var identity uint64
+		if entry.topLeft.pointer != nil && entry.topLeft.pointer == entry.node.TopLeft {
+			identity = 1
+		}
+		snapshotReuseHash(digest, uint64(entry.node.ID),
+			math.Float64bits(entry.topLeft.value.X), math.Float64bits(entry.topLeft.value.Y), identity,
+		)
+	}
+}
+
+func reportSnapshotReuse(mode string, count, rows int, digest uint64) {
+	fmt.Printf("TALA_SOURCE_SNAPSHOT_REUSE %s %d rows=%d digest=%016x\n", mode, count, rows, digest)
+}
+
+func snapshotReuseGraphGeometry(graph *layoutgraph.Graph) uint64 {
+	digest := snapshotReuseInitial
+	for _, node := range graph.Nodes {
+		snapshotReuseHash(&digest, uint64(node.ID),
+			math.Float64bits(node.TopLeft.X), math.Float64bits(node.TopLeft.Y),
+		)
+	}
+	return digest
+}
+
+func reportSnapshotCallback(panicking bool, observed uint64, work *limits.OptimizationWorkGuard, graph *layoutgraph.Graph) {
+	mode := "error"
+	if panicking {
+		mode = "panic"
+	}
+	fmt.Printf("TALA_SOURCE_SNAPSHOT_REUSE callback %s work=%d during=%016x restored=%016x\n",
+		mode, work.Used(), observed, snapshotReuseGraphGeometry(graph))
+}

@@ -57,7 +57,7 @@ else assert.deepEqual(expected, (await readFile(fixture, 'utf8')).trimEnd().spli
 
 if (nativeTests) {
   const output = execFileSync(resolve(nativeTests), [
-    'optimizer_geometry::candidate_motion::tests::', '--nocapture', '--test-threads=1',
+    'optimizer_geometry::candidate_motion::tests::cached_candidate_movement_', '--nocapture', '--test-threads=1',
   ], {
     encoding: 'utf8',
     env: { ...process.env, TALA_CANDIDATE_MOVEMENT_TRACE: '1' },
