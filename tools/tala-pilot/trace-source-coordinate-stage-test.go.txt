@@ -1,0 +1,178 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package engine
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"math"
+	"slices"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+func coordinateStageInput(graph *layoutgraph.Graph, nodes []*layoutgraph.Node) map[string]any {
+	rawNodes := []map[string]any{}
+	rawEdges := []map[string]any{}
+	nodeSlots := make(map[*layoutgraph.Node]int, len(nodes))
+	for slot, node := range nodes {
+		nodeSlots[node] = slot
+		var parent any
+		if node.Container != nil {
+			parent = node.Container.ID
+		}
+		rawNodes = append(rawNodes, map[string]any{
+			"id": node.ID, "parent": parent, "fixed": node.FixedTopLeft != nil, "topLeft": node.TopLeft,
+			"width": node.Width, "height": node.Height, "table": false,
+			"isContainer": node.IsContainer(), "forceHierarchy": node.ForceHierarchy,
+			"nears": []int{}, "active": true, "ownsGraph": node.Graph == graph,
+		})
+	}
+	for _, edge := range graph.Edges {
+		rawEdges = append(rawEdges, map[string]any{
+			"id": edge.ID, "from": edge.From.ID, "to": edge.To.ID, "route": append(geo.Route{}, edge.Points...),
+			"arrows": [2]layoutgraph.Arrowhead{edge.SourceArrowhead, edge.TargetArrowhead},
+		})
+	}
+	active := []int{}
+	for _, node := range graph.Nodes {
+		active = append(active, nodeSlots[node])
+	}
+	return map[string]any{
+		"graph": map[string]any{
+			"nodes": rawNodes, "edges": rawEdges, "containers": [][2]any{},
+			"sequences": [][2]any{}, "rootHierarchy": graph.IsRootHierarchy, "extractOnly": false,
+		},
+		"cellSize": graph.CellSize, "activeNodes": active,
+	}
+}
+
+func coordinateStageState(graph *layoutgraph.Graph, nodes []*layoutgraph.Node) map[string]any {
+	bits := func(value float64) string { return fmt.Sprintf("%016x", math.Float64bits(value)) }
+	bodies := []any{}
+	routes := [][][2]string{}
+	nodeOrder, edgeOrder := []int{}, []int{}
+	for _, node := range nodes {
+		var body any
+		if node.TopLeft != nil {
+			body = [4]string{bits(node.TopLeft.X), bits(node.TopLeft.Y), bits(node.Width), bits(node.Height)}
+		}
+		bodies = append(bodies, body)
+	}
+	for _, node := range graph.Nodes {
+		nodeOrder = append(nodeOrder, slices.Index(nodes, node))
+	}
+	for i, edge := range graph.Edges {
+		route := [][2]string{}
+		for _, point := range edge.Points {
+			route = append(route, [2]string{bits(point.X), bits(point.Y)})
+		}
+		routes = append(routes, route)
+		edgeOrder = append(edgeOrder, i)
+	}
+	return map[string]any{
+		"bodies": bodies, "nodes": nodeOrder, "edges": edgeOrder,
+		"routes": routes, "cellSize": bits(graph.CellSize),
+	}
+}
+
+func coordinateNode(graph *layoutgraph.Graph, parent *layoutgraph.Node, id, width, height int) *layoutgraph.Node {
+	node := layoutgraph.NewNode(layoutgraph.EntityID(id), float64(width), float64(height))
+	graph.AddNewNodeToContainer(parent, node)
+	return node
+}
+
+func coordinateEdge(graph *layoutgraph.Graph, from, to *layoutgraph.Node) *layoutgraph.Edge {
+	edge := graph.Connect(from, to)
+	edge.ID = layoutgraph.EntityID(len(graph.Edges) + 100)
+	return edge
+}
+
+func coordinateRescale(t *testing.T, p *pipeline, nodes []*layoutgraph.Node, name string) {
+	input, err := json.Marshal(coordinateStageInput(p.graph, nodes))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The stage performs no additional context checks after pipeline entry.
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := p.rescaleStage(ctx); err != nil {
+		t.Fatalf("%s: %v", name, err)
+	}
+	capture, err := json.Marshal(map[string]any{
+		"name": name, "input": json.RawMessage(input), "expected": coordinateStageState(p.graph, nodes),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("TALA_SOURCE_COORDINATE %s\n", capture)
+}
+
+func TestPilotSourceCoordinateRescale(t *testing.T) {
+	for _, kind := range []string{"empty", "minimum", "triple", "ordered-ownership"} {
+		g := layoutgraph.NewGraph()
+		g.CellSize = 1
+		if kind == "empty" {
+			coordinateRescale(t, newPipeline(g, 7, false), g.Nodes, kind)
+			continue
+		}
+		node := coordinateNode(g, nil, 10, 5, 6)
+		node.TopLeft = geo.NewPoint(-0.875, 25.375)
+		nodes := []*layoutgraph.Node{node}
+		if kind == "triple" {
+			node.Width, node.Height = 30.75, 92.25
+		}
+		if kind == "ordered-ownership" {
+			node.FixedTopLeft = geo.NewPoint(-0.875, 25.375)
+			child := coordinateNode(g, node, 9, 100, 50)
+			child.TopLeft = geo.NewPoint(0.5625, 55.125)
+			child.Graph = nil
+			inactive := coordinateNode(g, node, 12, 20000, 1)
+			inactive.TopLeft = geo.NewPoint(-100.75, 49.75)
+			edge := coordinateEdge(g, node, child)
+			edge.Points = geo.Route{geo.NewPoint(100.25, -6.75), geo.NewPoint(150.25, 30.375)}
+			nodes = append(nodes, child, inactive)
+			g.Nodes = []*layoutgraph.Node{child, node, child}
+		}
+		coordinateRescale(t, newPipeline(g, 7, false), nodes, kind)
+	}
+
+	prefixEnd := slices.IndexFunc(defaultPipelineStages[:], func(stage pipelineStage) bool { return stage.name == "Rescale" })
+	if prefixEnd < 0 || defaultPipelineStages[prefixEnd-1].name != "CleanupStuff" {
+		t.Fatal("Rescale no longer follows CleanupStuff")
+	}
+	for _, kind := range []string{"islands", "cycle", "hierarchy", "fixed-nested"} {
+		for _, seed := range []int64{1, 2, 3} {
+			graph := layoutgraph.NewGraph()
+			var parent *layoutgraph.Node
+			if kind == "fixed-nested" {
+				parent = coordinateNode(graph, nil, 7, 250, 250)
+			}
+			a := coordinateNode(graph, parent, 17, 90, 40)
+			b := coordinateNode(graph, parent, 5, 100, 44)
+			c := coordinateNode(graph, parent, 23, 80, 55)
+			if kind != "islands" {
+				ab, bc := coordinateEdge(graph, a, b), coordinateEdge(graph, b, c)
+				if kind == "cycle" {
+					coordinateEdge(graph, c, a)
+				} else {
+					ab.TargetArrowhead = layoutgraph.TriangleArrowhead
+					bc.TargetArrowhead = layoutgraph.TriangleArrowhead
+				}
+			}
+			if kind == "fixed-nested" {
+				a.FixedTopLeft = geo.NewPoint(24.5, 34.5)
+			}
+			p := newPipeline(graph, seed, false)
+			p.stages = defaultPipelineStages[:prefixEnd]
+			name := fmt.Sprintf("%s/%d", kind, seed)
+			if err := p.runAllStages(withTestLogger(t.Context(), t)); err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			coordinateRescale(t, p, slices.Clone(graph.Nodes), name)
+		}
+	}
+}

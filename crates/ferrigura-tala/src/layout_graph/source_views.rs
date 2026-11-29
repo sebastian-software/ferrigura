@@ -31,6 +31,10 @@ pub use gap_normalization::proof::{SourceGapScenario, source_gap_checkpoints};
 pub(crate) use gap_normalization::{GapDirection, GapReduction};
 mod shape_fit;
 pub(crate) use decorations::{INSIDE_MIDDLE_CENTER, MAX_ICON_SIZE};
+mod coordinate_stages;
+pub use coordinate_stages::proof::{
+    SourceCoordinateStageScenario, source_coordinate_stage_checkpoints,
+};
 mod combine;
 pub use combine::proof::{CombineSubgraphScenario, combine_subgraph_checkpoints};
 mod common_uncles;

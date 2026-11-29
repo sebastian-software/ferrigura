@@ -28,6 +28,10 @@ pub use crate::layout_graph::source_views::{
 };
 
 pub use crate::layout_graph::source_views::{
+    SourceCoordinateStageScenario, source_coordinate_stage_checkpoints,
+};
+
+pub use crate::layout_graph::source_views::{
     BalanceSymmetryScenario, SourceFlowScenario, SourceSymmetryScenario,
     balance_symmetry_checkpoints, source_flow_checkpoints, source_symmetry_checkpoints,
 };
