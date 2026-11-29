@@ -24,6 +24,10 @@ enum StartupStage {
     Swapped,
     Transposed,
     Aligned,
+    GapNormalized,
+    ClustersOptimized,
+    Balanced,
+    Equidistant,
 }
 
 #[derive(Serialize)]
@@ -60,6 +64,10 @@ pub fn startup_checkpoint(input: StartupScenario) -> Result<impl Serialize, Erro
         StartupStage::Swapped => Stage::SwapStuff,
         StartupStage::Transposed => Stage::Transpose,
         StartupStage::Aligned => Stage::AlignAxes,
+        StartupStage::GapNormalized => Stage::GapNormalization,
+        StartupStage::ClustersOptimized => Stage::OptimizeClusters,
+        StartupStage::Balanced => Stage::BalanceSymmetry,
+        StartupStage::Equidistant => Stage::Equidistance,
     };
     let arena = source_fixture(&input.graph)?;
     let mut startup = SourceStartup::new(arena, input.seed);

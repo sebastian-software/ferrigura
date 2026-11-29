@@ -8,11 +8,12 @@ use crate::go_rand::GoRand;
 
 use crate::layout_graph::{
     LayoutGraph,
+    leaf_clusters::Arrangement,
     source_clusters::stage::add_clusters,
     source_hierarchy::{Discovery, preprocess_hierarchies},
     source_sequences::add_sequences,
     source_trees::preprocess_trees,
-    source_views::{AddHubsError, GraphArena, ViewId},
+    source_views::{AddHubsError, CompactionAxis, GapDirection, GapReduction, GraphArena, ViewId},
 };
 use crate::limits::{Cancellation, WorkGuard};
 use crate::ovg_seed::D2ShapeKind;
@@ -199,6 +200,47 @@ impl pipeline::Workspace for SourceStartup {
                     self.arena
                         .source_align(root, Cancellation::None, transactions)?;
                 }
+            }
+            pipeline::Stage::GapNormalization => {
+                self.align_axes_needed =
+                    self.arena.normalize_source_gaps(root, Cancellation::None)?;
+            }
+            pipeline::Stage::OptimizeClusters => {
+                self.arena.compute_cell_size(root);
+                self.align_axes_needed = self.arena.source_optimize_clusters(
+                    root,
+                    Cancellation::None,
+                    transactions,
+                    |arena, node, arrangement, cancellation, work| {
+                        let axis = if arrangement == Some(Arrangement::Column) {
+                            CompactionAxis::Horizontal
+                        } else {
+                            CompactionAxis::Vertical
+                        };
+                        arena
+                            .reduce_source_gap(
+                                node,
+                                GapReduction {
+                                    axis,
+                                    direction: GapDirection::Forward,
+                                    recover_symmetry: true,
+                                },
+                                cancellation,
+                                work,
+                            )
+                            .map(|_| ())
+                    },
+                )?;
+            }
+            pipeline::Stage::BalanceSymmetry => {
+                self.arena
+                    .balance_source_symmetry(root, Cancellation::None, transactions)?
+            }
+            pipeline::Stage::Equidistance => {
+                self.arena.compute_cell_size(root);
+                self.align_axes_needed =
+                    self.arena
+                        .source_equidistance(root, Cancellation::None, transactions)?;
             }
             _ => return Err(Error::UnsupportedGraph),
         }
