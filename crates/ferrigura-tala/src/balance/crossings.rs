@@ -125,6 +125,14 @@ fn axis_aligned(a: Point, b: Point) -> bool {
 }
 
 pub(crate) fn non_shared_crossing(first: &[Point], second: &[Point]) -> bool {
+    non_shared_crossing_by(first, second, orientation)
+}
+
+pub(crate) fn non_shared_crossing_by(
+    first: &[Point],
+    second: &[Point],
+    orientation: impl Fn(Point, Point, Point) -> f64,
+) -> bool {
     let (a, b, c, d) = (first[0], first[1], second[0], second[1]);
     !equal_signs(orientation(a, b, c), orientation(a, b, d))
         && !equal_signs(orientation(c, d, a), orientation(c, d, b))

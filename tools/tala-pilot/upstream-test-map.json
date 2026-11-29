@@ -1789,7 +1789,8 @@
     "ovg_seed::flat_search::line::tests::atomicity::route_line_cancels_at_the_pinned_entry_and_pair_preparation_polls"
   ],
   "internal/routing/routing_cancellation_test.go#TestRouteLineIgnoresNonOverlappingEdgesWhenCheckingSharedRoutes": [
-    "ovg_seed::flat_search::line::tests::route_line_ignores_non_overlapping_edges_when_checking_shared_routes"
+    "ovg_seed::flat_search::line::tests::route_line_ignores_non_overlapping_edges_when_checking_shared_routes",
+    "layout_graph::source_views::route_stage::straight_fallback::tests::source_route_line_ignores_non_overlapping_unrelated_edges"
   ],
   "internal/routing/routing_cancellation_test.go#TestRouteLineReturnsPorts": [
     "ovg_seed::flat_search::line::tests::route_line_returns_ports"
@@ -1864,19 +1865,24 @@
     "positioned_routes::tests::selected_routing_requires_complete_routes_for_every_unselected_edge"
   ],
   "internal/routing/straight_fallback_atomicity_test.go#TestStraightEdgesFallbackCommitsSuccessfulReplacement": [
-    "ovg_seed::flat_search::line::tests::straight_edges_fallback_commits_successful_replacement_and_publishes_atomically"
+    "ovg_seed::flat_search::line::tests::straight_edges_fallback_commits_successful_replacement_and_publishes_atomically",
+    "layout_graph::source_views::route_stage::straight_fallback::tests::source_straight_fallback_commits_route_and_initialized_routing_cost"
   ],
   "internal/routing/straight_fallback_atomicity_test.go#TestStraightEdgesFallbackFinalPollRestoresCostOnlyMutation": [
-    "ovg_seed::flat_search::line::tests::atomicity::straight_fallback_keeps_weights_and_routes_at_cost_and_final_polls"
+    "ovg_seed::flat_search::line::tests::atomicity::straight_fallback_keeps_weights_and_routes_at_cost_and_final_polls",
+    "layout_graph::source_views::route_stage::straight_fallback::tests::source_straight_fallback_final_cancellation_restores_cost_only_mutation"
   ],
   "internal/routing/straight_fallback_atomicity_test.go#TestStraightEdgesFallbackRestoresCostsWhenCanceledDuringEvaluation": [
-    "ovg_seed::flat_search::line::tests::atomicity::straight_fallback_keeps_weights_and_routes_at_cost_and_final_polls"
+    "ovg_seed::flat_search::line::tests::atomicity::straight_fallback_keeps_weights_and_routes_at_cost_and_final_polls",
+    "layout_graph::source_views::route_stage::straight_fallback::tests::source_straight_fallback_cancellation_during_cost_evaluation_restores_cache"
   ],
   "internal/routing/straight_fallback_atomicity_test.go#TestStraightEdgesFallbackRollsBackCancellationAfterReplacement": [
-    "ovg_seed::flat_search::line::tests::atomicity::straight_fallback_keeps_routes_when_cancelled_after_one_or_two_replacements"
+    "ovg_seed::flat_search::line::tests::atomicity::straight_fallback_keeps_routes_when_cancelled_after_one_or_two_replacements",
+    "layout_graph::source_views::route_stage::straight_fallback::tests::source_straight_fallback_cancellation_rolls_back_one_or_two_replacements"
   ],
   "internal/routing/straight_fallback_atomicity_test.go#TestStraightEdgesFallbackRollsBackPanicAfterReplacement": [
-    "ovg_seed::flat_search::line::tests::atomicity::straight_fallback_propagates_panics_without_publishing_replacements"
+    "ovg_seed::flat_search::line::tests::atomicity::straight_fallback_propagates_panics_without_publishing_replacements",
+    "layout_graph::source_views::route_stage::straight_fallback::tests::source_straight_fallback_restores_every_original_backing_and_resumes_panic"
   ],
   "internal/routing/swap_ports_test.go#TestInvalidSwapArrowhead": [
     "ovg_seed::flat_search::port_swap::tests::invalid_swap_arrowhead",

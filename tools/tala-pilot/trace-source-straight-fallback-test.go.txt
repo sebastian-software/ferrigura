@@ -1,0 +1,252 @@
+// SPDX-License-Identifier: MPL-2.0
+package routing
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+func TestPilotSourceStraightFallback(t *testing.T) {
+	point := func(x, y float64) geo.Point { return geo.Point{X: x, Y: y} }
+	node := func(id int64, x, y, w, h float64) sourceCrosshatchNode {
+		return sourceCrosshatchNode{ID: id, Position: geo.NewPoint(x, y), Size: [2]float64{w, h}}
+	}
+	edge := func(from, to int, points ...geo.Point) sourceCrosshatchEdge {
+		return sourceCrosshatchEdge{Endpoints: [2]int{from, to}, Points: append([]geo.Point{}, points...)}
+	}
+	ptr := func(slot int) *int { return &slot }
+	text := func(value string) *string { return &value }
+	fixture := func(nodes []sourceCrosshatchNode, edges ...sourceCrosshatchEdge) sourceCrosshatchScenario {
+		master := sourceCrosshatchView{Nodes: []int{}, Edges: []int{}}
+		for i := range nodes {
+			master.Nodes = append(master.Nodes, i)
+		}
+		caps := make([]int, 0, len(edges))
+		for i, edge := range edges {
+			master.Edges = append(master.Edges, i)
+			caps = append(caps, len(edge.Points)+3)
+		}
+		return sourceCrosshatchScenario{
+			Graph:    sourceCrosshatchGraph{Nodes: nodes, Edges: append([]sourceCrosshatchEdge{}, edges...), Master: master, Components: []struct{}{}, Obstacles: []struct{}{}},
+			Clusters: []sourceCrosshatchGroup{}, RouteCapacities: caps, Limit: maxRouteStageWorkUnits,
+			EdgePortMetadata: make([]sourcePortMetadata, len(edges)), InitialCosts: &[3]float64{},
+		}
+	}
+	write := func(name string, input sourceCrosshatchScenario) (map[string]any, *sourceCrosshatchContext) {
+		t.Helper()
+		expected, ctx := runPilotSourceRouteStage(input, func(ctx context.Context, graph *layoutgraph.Graph, _ uint64) error {
+			return StraightEdgesFallback(ctx, graph)
+		})
+		line, err := json.Marshal(map[string]any{"name": name, "input": input, "expected": expected})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Printf("TALA_SOURCE_STRAIGHTFALLBACK %s\n", line)
+		return expected, ctx
+	}
+	mutation := func(count int) sourceCrosshatchScenario {
+		var nodes []sourceCrosshatchNode
+		var edges []sourceCrosshatchEdge
+		for i := 0; i < count; i++ {
+			y := float64(i * 300)
+			nodes = append(nodes, node(int64(i*2+1), 0, y, 40, 40), node(int64(i*2+2), 200, y, 40, 40))
+			edges = append(edges, edge(i*2, i*2+1, point(40, y+20), point(40, y+100), point(200, y+100), point(200, y+20)))
+		}
+		return fixture(nodes, edges...)
+	}
+	accepted, _ := write("named-commits-successful-replacement", mutation(1))
+	if len(accepted["routes"].([][][2]string)[0]) != 2 || accepted["costs"].([3]string)[2] == "0000000000000000" || accepted["backingPreserved"].([]bool)[0] {
+		t.Fatalf("source named successful replacement ceased committing path and cost: %+v", accepted)
+	}
+	for _, run := range []struct {
+		name         string
+		count, watch int
+	}{
+		{"final", 1, 0}, {"before-later-edge", 2, 0}, {"after-two-replacements", 2, 1},
+	} {
+		f := mutation(run.count)
+		f.WatchEdge = run.watch
+		_, original := write("successful-"+run.name, f)
+		if original.firstMutation == 0 || original.firstCosts == 0 {
+			t.Fatal("source did not probe real change")
+		}
+		f.CancelAt = original.firstMutation
+		want, observed := write("named-cancellation-after-"+run.name, f)
+		if observed.firstMutation != f.CancelAt || want["status"] != "cancelled" {
+			t.Fatalf("source did not cancel after %s: %+v", run.name, want)
+		}
+		f.PanicAt, f.CancelAt = f.CancelAt, 0
+		want, observed = write("named-panic-after-"+run.name, f)
+		if observed.firstMutation != f.PanicAt || want["status"] != "panic" {
+			t.Fatalf("source did not panic after %s: %+v", run.name, want)
+		}
+	}
+	f := mutation(1)
+	_, baseline := write("named-cost-initialization-probe", f)
+	f.CancelAt = baseline.firstCosts
+	costs, seen := write("named-cancellation-during-cost-initialization", f)
+	if seen.firstCosts == 0 || seen.firstMutation != 0 || costs["status"] != "cancelled" {
+		t.Fatalf("source was expected to observe a cost-only change: %+v", costs)
+	}
+	f = mutation(1)
+	f.Graph.Edges[0].Points = []geo.Point{point(40, 20), point(200, 20)}
+	f.RouteCapacities[0] = 5
+	_, alreadyStraight := write("already-straight-retains-route-with-advanced-cost-cache", f)
+	upstreamThreshold := f
+	upstreamThreshold.CancelAt = 31
+	original, crossed := write("named-original-fixed-cancellation-poll", upstreamThreshold)
+	if crossed.firstCosts == 0 || crossed.firstMutation != 0 || original["status"] != "cancelled" {
+		t.Fatalf("source did not restore costs at the original fixed cancellation poll: %+v", original)
+	}
+	f.CancelAt = alreadyStraight.polls
+	got, seen := write("named-final-poll-restores-cost-only-mutation", f)
+	if seen.firstMutation != 0 || seen.firstCosts == 0 || got["status"] != "cancelled" {
+		t.Fatalf("source did not cancel on the cost-only final poll: %+v", got)
+	}
+
+	for _, stage := range []string{"pre-cancel", "ranked-origin", "ranked-target", "column", "grouped", "empty", "overlap", "jitter-at-five", "jitter-over-five", "route-empty", "loop", "blocker", "ancestor-blocker", "corner-tangency", "overlap-unrelated"} {
+		f := mutation(1)
+		switch stage {
+		case "pre-cancel":
+			f.CancelAt = 1
+		case "ranked-origin":
+			f.Hierarchy = []int{0}
+		case "ranked-target":
+			f.Hierarchy = []int{1}
+		case "column":
+			f.EdgePortMetadata[0].Columns[0] = ptr(2)
+		case "grouped":
+			f.Graph.Nodes = append(f.Graph.Nodes, node(-99, 400, 400, 40, 40))
+			f.Graph.Master.Nodes = append(f.Graph.Master.Nodes, 2)
+			f.Clusters = append(f.Clusters, sourceCrosshatchGroup{Vessel: 2, Members: []int{0}, Edges: []int{}})
+		case "empty":
+			f = fixture([]sourceCrosshatchNode{})
+		case "overlap":
+			f.Graph.Nodes[1].Position.X = 35
+		case "jitter-at-five":
+			f.Graph.Edges[0].Points = []geo.Point{point(40, 20), point(100, 20), point(100, 25), point(200, 25)}
+		case "jitter-over-five":
+			f.Graph.Edges[0].Points = []geo.Point{point(40, 20), point(100, 20), point(100, 25.25), point(200, 25.25)}
+		case "route-empty":
+			f.Graph.Edges[0].Points = []geo.Point{}
+		case "loop":
+			f.Graph.Edges[0].Endpoints = [2]int{0, 0}
+		case "blocker":
+			f.Graph.Nodes = append(f.Graph.Nodes, node(3, 80, -20, 80, 80))
+			f.Graph.Master.Nodes = append(f.Graph.Master.Nodes, 2)
+		case "ancestor-blocker":
+			f.Graph.Nodes = append(f.Graph.Nodes, node(3, 0, -20, 260, 80))
+			f.Graph.Master.Nodes = append(f.Graph.Master.Nodes, 2)
+			f.Graph.Nodes[0].Parent = ptr(2)
+			f.Graph.Nodes[1].Parent = ptr(2)
+		case "corner-tangency":
+			f.Graph.Nodes[1].Position.Y = 80
+			f.Graph.Nodes = append(f.Graph.Nodes, node(3, 105, 80, 15, 15))
+			f.Graph.Master.Nodes = append(f.Graph.Master.Nodes, 2)
+		case "overlap-unrelated":
+			f.Graph.Nodes = append(f.Graph.Nodes, node(3, -40, 300, 40, 40), node(4, 200, 250, 40, 40))
+			f.Graph.Master.Nodes = append(f.Graph.Master.Nodes, 2, 3)
+			f.Graph.Edges = append(f.Graph.Edges, edge(2, 3, point(10, 20), point(210, 20)))
+			f.Graph.Master.Edges = append(f.Graph.Master.Edges, 1)
+			f.RouteCapacities = append(f.RouteCapacities, 6)
+			f.EdgePortMetadata = append(f.EdgePortMetadata, sourcePortMetadata{})
+		}
+		write(stage, f)
+	}
+
+	for _, shape := range []string{"rectangle", "diamond", "oval", "hexagon", "cloud", "document", "parallelogram", "package", "person", "step", "sql_table", "cylinder"} {
+		for _, offset := range []geo.Point{point(0, 0), point(0, 80), point(0, 180), point(-200, 180)} {
+			f := mutation(1)
+			f.Graph.Nodes[0].Shape = shape
+			f.Graph.Nodes[0].Position.X = -0.25
+			f.Graph.Nodes[1].Position = geo.NewPoint(200+offset.X, offset.Y)
+			for i := range f.Graph.Edges[0].Points {
+				if i >= 2 {
+					f.Graph.Edges[0].Points[i].X += offset.X
+				}
+			}
+			f.Graph.Edges[0].Points[3].Y += offset.Y
+			write(fmt.Sprintf("shape-%s-offset-%v", shape, offset), f)
+			f.LineAt = ptr(0)
+			write(fmt.Sprintf("raw-line-shape-%s-offset-%v", shape, offset), f)
+		}
+	}
+
+	for _, mode := range []string{"shared-directed", "different-arrow", "different-style", "explicit-stroke-mismatch", "bidirectional", "undirected", "endpoint-caption", "equal-caption", "different-caption"} {
+		f := fixture([]sourceCrosshatchNode{node(1, 0, 0, 40, 40), node(2, 200, 0, 40, 40), node(3, 120, 200, 40, 40)},
+			edge(0, 1, point(40, 20), point(40, 100), point(200, 100), point(200, 20)),
+			edge(0, 2, point(40, 20), point(140, 20), point(140, 200)))
+		f.EdgePortMetadata[0].Arrowheads = [2]string{"none", "triangle"}
+		f.EdgePortMetadata[1].Arrowheads = [2]string{"none", "triangle"}
+		switch mode {
+		case "different-arrow":
+			f.EdgePortMetadata[1].Arrowheads[1] = "diamond"
+		case "different-style":
+			f.EdgePortMetadata[1].Appearance.Stroke = text("#000")
+		case "explicit-stroke-mismatch":
+			f.EdgePortMetadata[0].Appearance.StrokeWidth = text("02")
+			f.EdgePortMetadata[1].Appearance.StrokeWidth = text("2")
+		case "bidirectional":
+			f.EdgePortMetadata[0].Arrowheads[0] = "triangle"
+			f.EdgePortMetadata[1].Arrowheads[0] = "triangle"
+		case "undirected":
+			f.EdgePortMetadata[0].Arrowheads[1] = "none"
+			f.EdgePortMetadata[1].Arrowheads[1] = "none"
+		case "endpoint-caption", "equal-caption", "different-caption":
+			f.EdgePortMetadata[0].Captions[0] = text("caption")
+			f.EdgePortMetadata[0].Appearance.StrokeWidth = text("04")
+			if mode == "equal-caption" {
+				f.EdgePortMetadata[1].Captions[0] = text("caption")
+			}
+			if mode == "different-caption" {
+				f.EdgePortMetadata[1].Captions[0] = text("conflicting label")
+			}
+		}
+		write("port-share-"+mode, f)
+		f.LineAt = ptr(0)
+		write("raw-line-port-share-"+mode, f)
+		f.LineAt = nil
+		f.EstimateAt = ptr(0)
+		write("raw-route-cost-port-share-"+mode, f)
+	}
+
+	for _, guarded := range []bool{false, true} {
+		f := fixture([]sourceCrosshatchNode{
+			node(1, 0, 0, 100, 100), node(2, 300, 0, 100, 100), node(3, 200, 300, 100, 100),
+			node(4, 0, 500, 100, 100), node(5, 300, 500, 100, 100),
+		}, edge(0, 1), edge(0, 2, point(100, 50), point(250, 50), point(250, 300)),
+			edge(3, 4, point(100, 550), point(300, 550)))
+		f.EdgePortMetadata[0].Arrowheads[1], f.EdgePortMetadata[1].Arrowheads[1] = "triangle", "triangle"
+		f.LineAt, f.BoundedLine = ptr(0), guarded
+		write(fmt.Sprintf("named-ignores-unrelated-nonoverlap-bounded-%t", guarded), f)
+	}
+	for i := 0; i < 24; i++ {
+		f := mutation(2)
+		shift := float64(i-8) / 13.
+		f.Graph.Nodes[1].Position = geo.NewPoint(200+shift/4., 120+shift)
+		f.Graph.Edges[0].Points = []geo.Point{point(40, 20), point(90.123+shift, 62.95), point(81.92, 125.001+shift), point(200+shift/4., 140+shift)}
+		f.Graph.Edges[1].Points = []geo.Point{point(0, 140), point(450, 60.02)}
+		f.EstimateAt = ptr(0)
+		write(fmt.Sprintf("mixed-angle-raw-cost-%d", i), f)
+	}
+	for _, sameText := range []bool{false, true} {
+		f := mutation(2)
+		f.Graph.Edges[0].ReversedForLayout = true
+		f.EdgePortMetadata[0].Arrowheads = [2]string{"diamond", "none"}
+		f.EdgePortMetadata[0].Captions = [2]*string{text("αβ"), text("test")}
+		f.EdgePortMetadata[0].Appearance.StrokeWidth = text("08")
+		f.EdgePortMetadata[1].Captions[0] = text("other")
+		if sameText {
+			f.EdgePortMetadata[1].Captions[0] = text("αβ")
+		}
+		f.Graph.Edges[1].Points[0] = point(40, 20)
+		f.Graph.Edges[1].Points[1] = point(180, 20)
+		f.LineAt = ptr(0)
+		write(fmt.Sprintf("reversed-endpoint-captions-same-text-%t", sameText), f)
+	}
+}

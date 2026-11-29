@@ -14,7 +14,7 @@ use crate::{EdgeGeometry, Error, Graph, Layout, NodeGeometry, Point};
 
 mod crossings;
 mod fixed_ports;
-pub(crate) use crossings::{collinear_overlap, non_shared_crossing};
+pub(crate) use crossings::{collinear_overlap, non_shared_crossing, non_shared_crossing_by};
 pub(crate) use fixed_ports::balance_positioned_routes_with_clusters;
 pub use fixed_ports::{PositionedBalanceEdge, PositionedBalanceNode, balance_positioned_routes};
 

@@ -2,6 +2,7 @@
 // Source: D2 b463ea5, lib/shape (GetDimensionsToFit and LimitAR).
 
 mod go_math;
+pub(super) use go_math::atan2 as source_atan2;
 mod inner;
 mod inside;
 

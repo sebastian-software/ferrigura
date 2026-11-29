@@ -10,9 +10,9 @@ const { values } = parseArgs({ options: {
   d2: { type: 'string' }, rust: { type: 'string' }, oracle: { type: 'string' }, stage: { type: 'string', default: 'crosshatch' },
 } });
 assert(values.d2 && values.rust, 'Pass --d2 and --rust.');
-const testNames = { crosshatch: 'Crosshatch', simplify: 'Simplify', tunnel: 'Tunnel', swap: 'Swap' };
+const testNames = { crosshatch: 'Crosshatch', simplify: 'Simplify', tunnel: 'Tunnel', swap: 'Swap', 'straight-fallback': 'StraightFallback' };
 const name = testNames[values.stage];
-assert(name, 'Choose crosshatch, simplify, swap or tunnel.');
+assert(name, 'Choose crosshatch, simplify, straight-fallback, swap or tunnel.');
 
 const root = resolve(values.d2);
 const reference = await readFile(new URL('reference/build.sh', import.meta.url), 'utf8');
@@ -36,6 +36,15 @@ try {
     const stageTrace = join(temporary, `${values.stage}_test.go`);
     await copyFile(new URL(`trace-source-${values.stage}-test.go.txt`, import.meta.url), stageTrace);
     replace[join(root, routing, `pilot_${values.stage}_test.go`)] = stageTrace;
+  }
+  if (values.stage === 'straight-fallback') {
+    const coordinator = join(root, routing, 'coordinator.go');
+    const coordinatorTrace = join(temporary, 'coordinator.go');
+    const original = await readFile(coordinator, 'utf8');
+    const entry = '\t\tguard.pollAlways = true';
+    assert.equal(original.split(entry).length, 2);
+    await writeFile(coordinatorTrace, original.replace(entry, `${entry}\n\t\tobservePilotSourceRouteGuard(ctx, guard)`));
+    replace[coordinator] = coordinatorTrace;
   }
   await writeFile(overlay, JSON.stringify({ Replace: replace }));
   const go = spawnSync('go', ['test', '-mod=readonly', '-count=1', `-overlay=${overlay}`, '-run', `^TestPilotSource${name}$`, '-v', `./${routing}`],

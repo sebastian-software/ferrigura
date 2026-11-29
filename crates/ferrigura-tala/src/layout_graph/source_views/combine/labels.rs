@@ -72,7 +72,7 @@ fn place_label(
     }
 }
 
-pub(super) fn endpoint_label_top_left(
+pub(in crate::layout_graph::source_views) fn endpoint_label_top_left(
     route: &[Point],
     endpoint: usize,
     arrowheads: [&str; 2],

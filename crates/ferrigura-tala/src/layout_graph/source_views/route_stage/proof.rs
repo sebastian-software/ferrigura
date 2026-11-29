@@ -24,6 +24,14 @@ pub struct SourceRouteStageScenario {
     sequences: Vec<(Option<usize>, Vec<usize>)>,
     route_capacities: Vec<usize>,
     #[serde(default)]
+    initial_costs: Option<[f64; 3]>,
+    #[serde(default)]
+    line_at: Option<usize>,
+    #[serde(default)]
+    estimate_at: Option<usize>,
+    #[serde(default)]
+    bounded_line: bool,
+    #[serde(default)]
     hierarchy: Vec<usize>,
     #[serde(default)]
     edge_port_metadata: Vec<PortMetadata>,
@@ -72,6 +80,16 @@ struct Outcome {
     cell: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     changed: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    line: Option<Option<LineOutcome>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    estimate: Option<Option<String>>,
+}
+
+#[derive(Serialize)]
+struct LineOutcome {
+    points: [[String; 2]; 2],
+    cost: String,
 }
 
 /// Runs the source Crosshatch stage on independently positioned fixtures.
@@ -112,6 +130,20 @@ pub fn source_swap_checkpoints(
     )
 }
 
+/// Runs source StraightEdgesFallback on already positioned route fixtures.
+///
+/// # Errors
+/// Returns an error for malformed witness metadata.
+pub fn source_straight_fallback_checkpoints(
+    scenarios: Vec<SourceRouteStageScenario>,
+) -> Result<impl Serialize, Error> {
+    stage_checkpoints(
+        scenarios,
+        super::straight_fallback::STAGE,
+        |arena, view, guard| arena.straight_source_fallback_with_guard(view, guard),
+    )
+}
+
 type Stage = fn(&mut GraphArena, ViewId, &mut SourceRouteGuard<'_>) -> Result<(), Error>;
 
 fn stage_checkpoints(
@@ -140,7 +172,13 @@ impl SourceRouteStageScenario {
             return Err(Error::InvalidGraph);
         }
         arena.view_mut(view).cell_size = CELL;
-        arena.view_mut(view).routing_costs = COSTS;
+        arena.view_mut(view).routing_costs =
+            self.initial_costs
+                .map_or(COSTS, |[crossing, turn, non_center_port]| RoutingCosts {
+                    crossing,
+                    turn,
+                    non_center_port,
+                });
         let active = arena.view(view).nodes.clone();
         if let Some(roots) = arena.containers_mut(view).get_mut(&None) {
             roots.retain(|slot| active.contains(slot));
@@ -248,7 +286,37 @@ fn observe(
     };
     let cancellation = Cancellation::Poll(&poll);
     let mut guard = None;
+    let mut line = None;
+    let mut estimate = None;
     let result = catch_unwind(AssertUnwindSafe(|| {
+        if location == super::straight_fallback::STAGE {
+            guard = Some(if scenario.bounded_line {
+                SourceRouteGuard::new(cancellation, scenario.limit)?
+            } else {
+                SourceRouteGuard::unbounded(cancellation)?
+            });
+            let work = guard.as_mut().expect("route guard is available");
+            if let Some(edge) = scenario.line_at {
+                let edges = arena.view(view).edges.clone();
+                line = arena
+                    .source_route_line(view, edge, &edges, None, work)?
+                    .map(|line| LineOutcome {
+                        points: line.points.map(|point| [bits(point.x), bits(point.y)]),
+                        cost: bits(line.cost),
+                    });
+                return Ok(None);
+            }
+            if let Some(edge) = scenario.estimate_at {
+                estimate = Some(bits(arena.source_estimate_route_cost(
+                    arena.port_path(edge),
+                    Some(edge),
+                    &arena.view(view).edges,
+                    work,
+                )?));
+                return Ok(None);
+            }
+            return stage(&mut arena, view, work).map(|()| None);
+        }
         if let Some(node) = scenario.fan_at {
             guard = Some(SourceRouteGuard::new(cancellation, scenario.limit)?);
             let work = guard.as_mut().expect("route guard is available");
@@ -307,6 +375,8 @@ fn observe(
             .collect(),
         costs: [cost.crossing, cost.turn, cost.non_center_port].map(bits),
         cell: bits(arena.view(view).cell_size),
+        line: scenario.line_at.map(|_| line),
+        estimate: scenario.estimate_at.map(|_| estimate),
         changed: if scenario.swap_at.is_some() || scenario.fan_at.is_some() {
             Some(matches!(result, Ok(Ok(Some(true)))))
         } else {

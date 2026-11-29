@@ -329,7 +329,7 @@ impl GraphArena {
         Ok(total)
     }
 
-    fn source_non_center_port_cost(&mut self, view: ViewId) -> f64 {
+    pub(crate) fn source_non_center_port_cost(&mut self, view: ViewId) -> f64 {
         let graph = self.view(view);
         let mut cost = graph.routing_costs.non_center_port;
         if cost != 0.0 || graph.edges.is_empty() {

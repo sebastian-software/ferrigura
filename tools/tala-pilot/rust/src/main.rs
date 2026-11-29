@@ -338,6 +338,11 @@ fn main() -> Result<(), Box<dyn Error>> {
             let capture = ferrigura_tala::source_engine::source_tunnel_checkpoints(requests)?;
             serde_json::to_writer(output, &capture)?;
         }
+        Some("--source-straight-fallback") => {
+            let requests = serde_json::from_reader(input)?;
+            let capture = ferrigura_tala::source_engine::source_straight_fallback_checkpoints(requests)?;
+            serde_json::to_writer(output, &capture)?;
+        }
         Some("--source-swap") => {
             let requests = serde_json::from_reader(input)?;
             let capture = ferrigura_tala::source_engine::source_swap_checkpoints(requests)?;

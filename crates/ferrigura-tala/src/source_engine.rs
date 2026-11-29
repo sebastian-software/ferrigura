@@ -55,8 +55,8 @@ pub use crate::layout_graph::source_views::route_stage::{
     SourceGraphRoutingScenario, SourceOvgPortsScenario, SourceRouteStageScenario,
     SourceRoutingHierarchyScenario, SourceTunnelScenario, source_crosshatch_checkpoints,
     source_graph_routing_checkpoints, source_ovg_ports_checkpoints,
-    source_routing_hierarchy_checkpoints, source_simplify_checkpoints, source_swap_checkpoints,
-    source_tunnel_checkpoints,
+    source_routing_hierarchy_checkpoints, source_simplify_checkpoints,
+    source_straight_fallback_checkpoints, source_swap_checkpoints, source_tunnel_checkpoints,
 };
 pub use crate::layout_graph::source_views::{SourceDejitterScenario, source_dejitter_checkpoints};
 pub use crate::layout_graph::source_views::{SourceGapScenario, source_gap_checkpoints};

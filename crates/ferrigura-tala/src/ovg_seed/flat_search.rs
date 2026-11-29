@@ -46,6 +46,7 @@ pub(crate) use hierarchy_corridors::{
 mod labeled_lanes;
 pub use labeled_lanes::{can_refine_labeled_lanes, refine_labeled_lanes};
 mod line;
+pub(crate) use line::cost_by_turns;
 mod nudge_channels;
 pub(crate) use nudge_channels::nudge_edge_channels_with_obstacles;
 pub(crate) use nudge_channels::safety::{RouteObstacles, enters_box, enters_inset, same_direction};

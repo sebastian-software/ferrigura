@@ -127,7 +127,7 @@ jobs:
             .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
           node tools/tala-pilot/check-source-crosshatch.mjs \
             --d2 .tala-reference --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
-          for stage in simplify tunnel swap; do
+          for stage in simplify tunnel swap straight-fallback; do
             node tools/tala-pilot/check-source-crosshatch.mjs --stage "$stage" \
               --d2 .tala-reference --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
           done

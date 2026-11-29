@@ -23,8 +23,9 @@ type sourceCrosshatchNode struct {
 }
 
 type sourceCrosshatchEdge struct {
-	Endpoints [2]int      `json:"endpoints"`
-	Points    []geo.Point `json:"points"`
+	Endpoints         [2]int      `json:"endpoints"`
+	ReversedForLayout bool        `json:"reversedForLayout,omitempty"`
+	Points            []geo.Point `json:"points"`
 }
 
 type sourceCrosshatchView struct {
@@ -46,11 +47,20 @@ type sourceCrosshatchGroup struct {
 	Edges   []int `json:"edges"`
 }
 
+type sourceAppearance struct {
+	Opacity     *string `json:"opacity,omitempty"`
+	Stroke      *string `json:"stroke,omitempty"`
+	StrokeWidth *string `json:"strokeWidth,omitempty"`
+	StrokeDash  *string `json:"strokeDash,omitempty"`
+	Animated    *string `json:"animated,omitempty"`
+}
+
 type sourcePortMetadata struct {
-	Arrowheads [2]string  `json:"arrowheads"`
-	Columns    [2]*int    `json:"columns"`
-	Captions   [2]*string `json:"captions"`
-	Curved     bool       `json:"curved"`
+	Arrowheads [2]string        `json:"arrowheads"`
+	Columns    [2]*int          `json:"columns"`
+	Captions   [2]*string       `json:"captions"`
+	Curved     bool             `json:"curved"`
+	Appearance sourceAppearance `json:"appearance"`
 }
 
 type sourceCrosshatchScenario struct {
@@ -62,6 +72,11 @@ type sourceCrosshatchScenario struct {
 	EdgePortMetadata []sourcePortMetadata    `json:"edgePortMetadata,omitempty"`
 	SwapAt           *int                    `json:"swapAt,omitempty"`
 	FanAt            *int                    `json:"fanAt,omitempty"`
+	InitialCosts     *[3]float64             `json:"initialCosts,omitempty"`
+	WatchEdge        int                     `json:"-"`
+	LineAt           *int                    `json:"lineAt,omitempty"`
+	EstimateAt       *int                    `json:"estimateAt,omitempty"`
+	BoundedLine      bool                    `json:"boundedLine,omitempty"`
 	Limit            uint64                  `json:"limit"`
 	CancelAt         int                     `json:"cancelAt"`
 	PanicAt          int                     `json:"panicAt"`
@@ -75,6 +90,11 @@ type sourceCrosshatchContext struct {
 	original                                **geo.Point
 	originalPoints                          []geo.Point
 	changed                                 bool
+	graph                                   *layoutgraph.Graph
+	originalCosts                           layoutgraph.RoutingCostState
+	firstCosts                              int
+	line                                    map[string]any
+	estimate                                *string
 }
 
 func observePilotSourceRouteGuard(ctx context.Context, guard *routeWorkGuard) {
@@ -85,6 +105,9 @@ func observePilotSourceRouteGuard(ctx context.Context, guard *routeWorkGuard) {
 
 func (ctx *sourceCrosshatchContext) Err() error {
 	ctx.polls++
+	if ctx.graph != nil && ctx.firstCosts == 0 && ctx.graph.RoutingCosts() != ctx.originalCosts {
+		ctx.firstCosts = ctx.polls
+	}
 	if ctx.watch != nil && ctx.firstMutation == 0 {
 		if sourceCrosshatchBacking(ctx.watch) != ctx.original || len(ctx.watch.Points) != len(ctx.originalPoints) {
 			ctx.firstMutation = ctx.polls
@@ -120,7 +143,11 @@ func runPilotSourceCrosshatch(input sourceCrosshatchScenario) (map[string]any, *
 func runPilotSourceRouteStage(input sourceCrosshatchScenario, stage func(context.Context, *layoutgraph.Graph, uint64) error) (map[string]any, *sourceCrosshatchContext) {
 	graph := layoutgraph.NewGraph()
 	graph.CellSize = 42.5
-	graph.RestoreRoutingCosts(layoutgraph.RoutingCostState{Crossing: 3, Turn: 5, NonCenterPort: 7})
+	costs := [3]float64{3, 5, 7}
+	if input.InitialCosts != nil {
+		costs = *input.InitialCosts
+	}
+	graph.RestoreRoutingCosts(layoutgraph.RoutingCostState{Crossing: costs[0], Turn: costs[1], NonCenterPort: costs[2]})
 	nodes := make([]*layoutgraph.Node, 0, len(input.Graph.Nodes))
 	for _, record := range input.Graph.Nodes {
 		node := layoutgraph.NewNode(layoutgraph.EntityID(record.ID), record.Size[0], record.Size[1])
@@ -149,6 +176,7 @@ func runPilotSourceRouteStage(input sourceCrosshatchScenario, stage func(context
 	for i, record := range input.Graph.Edges {
 		edge := graph.Connect(nodes[record.Endpoints[0]], nodes[record.Endpoints[1]])
 		edge.ID = layoutgraph.EntityID(1000 + i)
+		edge.ReversedForLayout = record.ReversedForLayout
 		backing := make([]*geo.Point, input.RouteCapacities[i])
 		for index := range backing {
 			if index < len(record.Points) {
@@ -168,6 +196,17 @@ func runPilotSourceRouteStage(input sourceCrosshatchScenario, stage func(context
 		edge.TargetArrowhead = layoutgraph.Arrowhead(metadata.Arrowheads[1])
 		edge.FromTableColumnIndex, edge.ToTableColumnIndex = metadata.Columns[0], metadata.Columns[1]
 		edge.IsCurve = metadata.Curved
+		scalar := func(value *string) *layoutgraph.StyleScalar {
+			if value == nil {
+				return nil
+			}
+			return &layoutgraph.StyleScalar{Value: *value}
+		}
+		edge.Style.Opacity = scalar(metadata.Appearance.Opacity)
+		edge.Style.Stroke = scalar(metadata.Appearance.Stroke)
+		edge.Style.StrokeWidth = scalar(metadata.Appearance.StrokeWidth)
+		edge.Style.StrokeDash = scalar(metadata.Appearance.StrokeDash)
+		edge.Style.Animated = scalar(metadata.Appearance.Animated)
 		caption := func(text *string) *layoutgraph.Label {
 			if text == nil {
 				return nil
@@ -216,9 +255,9 @@ func runPilotSourceRouteStage(input sourceCrosshatchScenario, stage func(context
 		}
 	}
 
-	ctx := &sourceCrosshatchContext{Context: context.Background(), cancelAt: input.CancelAt, panicAt: input.PanicAt}
+	ctx := &sourceCrosshatchContext{Context: context.Background(), cancelAt: input.CancelAt, panicAt: input.PanicAt, graph: graph, originalCosts: graph.RoutingCosts()}
 	if len(edges) != 0 {
-		ctx.watch, ctx.original = edges[0], original[0]
+		ctx.watch, ctx.original = edges[input.WatchEdge], original[input.WatchEdge]
 		for _, point := range ctx.watch.Points {
 			ctx.originalPoints = append(ctx.originalPoints, *point)
 		}
@@ -233,7 +272,40 @@ func runPilotSourceRouteStage(input sourceCrosshatchScenario, stage func(context
 				status = "panic"
 			}
 		}()
+		bits := func(value float64) string { return fmt.Sprintf("%016x", math.Float64bits(value)) }
 		run := func() error {
+			if input.LineAt != nil || input.EstimateAt != nil {
+				var work *routeWorkGuard
+				var err error
+				if input.BoundedLine {
+					work, err = newRouteWorkGuard(ctx, "EdgeRouting", input.Limit)
+				} else {
+					work, err = unboundedRouteWork(ctx, "EdgeRouting")
+				}
+				if err != nil {
+					return err
+				}
+				ctx.guard = work
+				if input.EstimateAt != nil {
+					cost, err := estimateRouteCostGuarded(graph.Edges, edges[*input.EstimateAt], work)
+					if err != nil {
+						return err
+					}
+					value := bits(cost)
+					ctx.estimate = &value
+					return nil
+				}
+				from, to, cost, err := routeLineGuarded(graph, edges[*input.LineAt], graph.Edges, nil, work)
+				if layoutgraph.IsCandidateRejection(err) {
+					return nil
+				}
+				if err != nil {
+					return err
+				}
+				ports := [2][2]string{{bits(from.X), bits(from.Y)}, {bits(to.X), bits(to.Y)}}
+				ctx.line = map[string]any{"points": ports, "cost": bits(cost)}
+				return nil
+			}
 			if input.FanAt != nil {
 				guard, err := newRouteWorkGuard(ctx, "fan", input.Limit)
 				if err != nil {
@@ -289,6 +361,12 @@ func runPilotSourceRouteStage(input sourceCrosshatchScenario, stage func(context
 	result := map[string]any{
 		"status": status, "polls": ctx.polls, "used": used, "routes": routes, "capacities": capacities, "backingPreserved": backings,
 		"costs": [3]string{bits(raw.Crossing), bits(raw.Turn), bits(raw.NonCenterPort)}, "cell": bits(graph.CellSize),
+	}
+	if input.LineAt != nil {
+		result["line"] = ctx.line
+	}
+	if input.EstimateAt != nil {
+		result["estimate"] = ctx.estimate
 	}
 	if input.SwapAt != nil || input.FanAt != nil {
 		result["changed"] = status == "ok" && ctx.changed

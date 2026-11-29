@@ -84,7 +84,7 @@ impl GraphArena {
         self.order_source_fan_ports(node, PortSide::Right, &mut ports, work)
     }
 
-    fn port_path(&self, edge: usize) -> &[Point] {
+    pub(super) fn port_path(&self, edge: usize) -> &[Point] {
         self.edge_routes.get(&edge).map_or(&[], Vec::as_slice)
     }
 
@@ -100,7 +100,7 @@ impl GraphArena {
         [0, 1, 2].map(|index| endpoint.point(points, index))
     }
 
-    fn port_arrowhead(&self, endpoint: Endpoint) -> &str {
+    pub(super) fn port_arrowhead(&self, endpoint: Endpoint) -> &str {
         let direction = usize::from(endpoint.reverse);
         if let Some(heads) = self.edge_arrowheads.get(&endpoint.edge) {
             return &heads[direction];
@@ -113,7 +113,7 @@ impl GraphArena {
         }
     }
 
-    fn route_columns(&self, edge: usize) -> [Option<usize>; 2] {
+    pub(super) fn route_columns(&self, edge: usize) -> [Option<usize>; 2] {
         self.edge_columns.get(&edge).copied().unwrap_or_default()
     }
 

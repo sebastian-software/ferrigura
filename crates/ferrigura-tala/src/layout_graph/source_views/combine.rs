@@ -2,7 +2,7 @@
 // Source: D2 b463ea5, internal/packing/combine.go.
 
 mod bounds;
-mod labels;
+pub(super) mod labels;
 mod nears;
 pub(super) mod proof;
 mod snapshot;

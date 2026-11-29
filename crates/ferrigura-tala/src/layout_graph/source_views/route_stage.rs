@@ -7,6 +7,7 @@ use super::{GraphArena, ViewId};
 use crate::Error;
 use crate::limits::{Cancellation, MAX_POSITIONED_ROUTE_POINTS};
 
+mod cost;
 mod crosshatch;
 pub(crate) mod graph;
 pub use graph::proof::{SourceGraphRoutingScenario, source_graph_routing_checkpoints};
@@ -16,6 +17,8 @@ mod point_capacity;
 mod proof;
 mod simplify;
 mod sorting;
+mod straight_fallback;
+mod straight_line;
 mod swap_ports;
 pub(crate) mod tree_lane;
 pub(crate) mod tunnels;
@@ -27,7 +30,7 @@ pub use ovg::ports::proof::{SourceOvgPortsScenario, source_ovg_ports_checkpoints
 pub(crate) use point_capacity::{go_grow_route_points, go_single_push_route_capacity};
 pub use proof::{
     SourceRouteStageScenario, source_crosshatch_checkpoints, source_simplify_checkpoints,
-    source_swap_checkpoints,
+    source_straight_fallback_checkpoints, source_swap_checkpoints,
 };
 pub use tunnels::proof::{SourceTunnelScenario, source_tunnel_checkpoints};
 
@@ -39,6 +42,7 @@ pub(crate) struct SourceRouteGuard<'a> {
     cancellation: Cancellation<'a>,
     used: u64,
     limit: u64,
+    poll_always: bool,
 }
 
 impl<'a> SourceRouteGuard<'a> {
@@ -47,8 +51,16 @@ impl<'a> SourceRouteGuard<'a> {
             cancellation,
             used: 0,
             limit,
+            poll_always: false,
         };
         guard.finish()?;
+        Ok(guard)
+    }
+
+    /// Source stages without a separate allowance poll after every charge.
+    pub(crate) fn unbounded(cancellation: Cancellation<'a>) -> Result<Self, Error> {
+        let mut guard = Self::new(cancellation, u64::MAX)?;
+        guard.poll_always = true;
         Ok(guard)
     }
 
@@ -63,7 +75,8 @@ impl<'a> SourceRouteGuard<'a> {
             return Err(Error::WorkLimit);
         }
         self.used += units;
-        if units == 0 || previous / CONTEXT_STRIDE != self.used / CONTEXT_STRIDE {
+        if self.poll_always || units == 0 || previous / CONTEXT_STRIDE != self.used / CONTEXT_STRIDE
+        {
             self.finish()?;
         }
         Ok(())
@@ -82,6 +95,27 @@ impl<'a> SourceRouteGuard<'a> {
 
     pub(crate) fn limit(&self) -> u64 {
         self.limit
+    }
+}
+
+/// Source route algorithms accept either a local stage guard or the
+/// coordinator's search/aggregate guard.
+pub(crate) trait SourceRouteWork {
+    fn add(&mut self, units: u64) -> Result<(), Error>;
+    fn check(&self) -> Result<(), Error>;
+
+    fn step(&mut self) -> Result<(), Error> {
+        self.add(1)
+    }
+}
+
+impl SourceRouteWork for SourceRouteGuard<'_> {
+    fn add(&mut self, units: u64) -> Result<(), Error> {
+        Self::add(self, units)
+    }
+
+    fn check(&self) -> Result<(), Error> {
+        self.finish()
     }
 }
 

@@ -161,6 +161,25 @@ fn straddles(a: f64, b: f64) -> bool {
 
 /// The padded overlap predicate accepts a segment touching a corner.
 pub(crate) fn box_overlaps_line(area: Box, first: Point, second: Point, padding: f64) -> bool {
+    box_overlaps_line_by(area, first, second, padding, segments_intersect)
+}
+
+pub(crate) fn source_box_overlaps_line(
+    area: Box,
+    first: Point,
+    second: Point,
+    padding: f64,
+) -> bool {
+    box_overlaps_line_by(area, first, second, padding, source_segments_intersect)
+}
+
+fn box_overlaps_line_by(
+    area: Box,
+    first: Point,
+    second: Point,
+    padding: f64,
+    intersects: impl Fn(Point, Point, Point, Point) -> bool,
+) -> bool {
     let left = area.x - padding;
     let right = area.right() + padding;
     let top = area.y - padding;
@@ -179,7 +198,7 @@ pub(crate) fn box_overlaps_line(area: Box, first: Point, second: Point, padding:
         Point { x: left, y: bottom },
     ];
     corners.into_iter().enumerate().any(|(index, point)| {
-        segments_intersect(point, corners[(index + 1) % corners.len()], first, second)
+        intersects(point, corners[(index + 1) % corners.len()], first, second)
     })
 }
 

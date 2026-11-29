@@ -98,7 +98,7 @@ pub(super) fn source_oval_direction(y: f64, x: f64) -> [f64; 2] {
     ]
 }
 
-fn atan2(y: f64, x: f64) -> f64 {
+pub(in crate::layout_graph::source_views) fn atan2(y: f64, x: f64) -> f64 {
     if y.is_nan() || x.is_nan() {
         return f64::NAN;
     }
