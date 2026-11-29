@@ -34,6 +34,7 @@ pub(crate) use self::refinement::{
 };
 pub use self::sized_candidates::source;
 pub(crate) use self::sized_candidates::{ScopedCosts, optimize_scoped_bodies};
+pub(crate) use self::sized_cost::CommonUncle;
 pub(crate) use self::transition::clear_rotated_scope;
 
 #[derive(Clone, Copy)]
@@ -213,6 +214,7 @@ struct GridCost<'a> {
     adjacency: &'a [Vec<Neighbor>],
     nears: &'a [Vec<usize>],
     common_uncles: &'a [Vec<usize>],
+    source_common_uncles: &'a [Vec<CommonUncle>],
     measured: &'a [crate::Node],
     directions: GridDirections<'a>,
     penalize_direction: bool,
@@ -234,6 +236,7 @@ impl GridCost<'_> {
             links: &self.adjacency[node],
             nears: self.nears(node),
             common_uncles: self.common_uncles.get(node).map(Vec::as_slice),
+            source_common_uncles: self.source_common_uncles.get(node).map(Vec::as_slice),
             measured: self.measured,
             direction: self.directions.at(node),
             penalize_direction: self.penalize_direction,
@@ -246,6 +249,7 @@ struct GridNodeCost<'a> {
     links: &'a [Neighbor],
     nears: &'a [usize],
     common_uncles: Option<&'a [usize]>,
+    source_common_uncles: Option<&'a [CommonUncle]>,
     measured: &'a [crate::Node],
     direction: GridDirection,
     penalize_direction: bool,
@@ -281,24 +285,22 @@ impl GridNodeCost<'_> {
             .reduce(f64::min)
             .unwrap_or(0.0);
         let mut total = edges + gap;
-        if let Some(siblings) = self.common_uncles {
-            total += sized_cost::uncle_penalty(
-                siblings,
-                1.0,
-                |index| {
-                    let node = &self.measured[index];
-                    let (x, y) = at(index);
-                    let origin = crate::Point {
-                        x: f64::from(x),
-                        y: f64::from(y),
-                    };
-                    (
-                        sized_cost::Bounds::rectangle(origin, node.width, node.height),
-                        [node.width, node.height],
-                    )
-                },
-                work,
-            )?;
+        let geometry = |index| {
+            let node: &crate::Node = &self.measured[index];
+            let (x, y) = at(index);
+            let origin = crate::Point {
+                x: f64::from(x),
+                y: f64::from(y),
+            };
+            (
+                sized_cost::Bounds::rectangle(origin, node.width, node.height),
+                [node.width, node.height],
+            )
+        };
+        if let Some(siblings) = self.source_common_uncles {
+            total += sized_cost::source_uncle_penalty(siblings, 1.0, geometry, work)?;
+        } else if let Some(siblings) = self.common_uncles {
+            total += sized_cost::uncle_penalty(siblings, 1.0, geometry, work)?;
         }
         Ok(total)
     }
@@ -339,6 +341,7 @@ fn grid_cost<'a>(
         adjacency,
         nears,
         common_uncles,
+        source_common_uncles: &[],
         measured: &graph.nodes,
         directions: GridDirections {
             authored: preferred_direction(graph)?,

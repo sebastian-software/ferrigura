@@ -73,6 +73,7 @@ pub(super) struct EdgeCost {
     obstacle_order: Vec<usize>,
     nears: Vec<Vec<usize>>,
     common_uncles: Vec<Vec<usize>>,
+    source_common_uncles: Vec<Vec<CommonUncle>>,
     herds: Vec<Option<HerdSide>>,
     herd_fences: [f64; 4],
     fixed_herds: Vec<Option<HerdFence>>,
@@ -151,6 +152,7 @@ impl EdgeCost {
             obstacle_order: obstacle_order.to_vec(),
             nears: Vec::new(),
             common_uncles: Vec::new(),
+            source_common_uncles: Vec::new(),
             herds: Vec::new(),
             herd_fences: [0.0; 4],
             fixed_herds: Vec::new(),
@@ -201,6 +203,18 @@ impl EdgeCost {
 
     pub(super) fn common_uncles(&self, node: usize) -> &[usize] {
         self.common_uncles.get(node).map_or(&[], Vec::as_slice)
+    }
+
+    pub(super) fn set_source_common_uncles(&mut self, groups: Vec<Vec<CommonUncle>>) {
+        self.source_common_uncles = groups;
+    }
+
+    fn has_common_uncles(&self, node: usize) -> bool {
+        !self.common_uncles(node).is_empty()
+            || self
+                .source_common_uncles
+                .get(node)
+                .is_some_and(|group| !group.is_empty())
     }
 
     pub(super) fn incident_clusters(
@@ -800,7 +814,7 @@ impl EdgeCost {
                 total -= distance - self.cell_size;
             }
         }
-        if !self.common_uncles(node).is_empty() {
+        if self.has_common_uncles(node) {
             total += self.uncle_cost(node, nodes, self.cell_size, work)?;
         }
         checks.check()?;
@@ -813,15 +827,14 @@ impl EdgeCost {
         scale: f64,
         work: &mut Work,
     ) -> Result<f64, Error> {
-        uncle_penalty(
-            self.common_uncles(node),
-            scale,
-            |index| {
-                let body = &positions[index];
-                (Bounds::from(body), [body.width, body.height])
-            },
-            work,
-        )
+        let geometry = |index| {
+            let body: &NodeGeometry = &positions[index];
+            (Bounds::from(body), [body.width, body.height])
+        };
+        if let Some(group) = self.source_common_uncles.get(node) {
+            return source_uncle_penalty(group, scale, geometry, work);
+        }
+        uncle_penalty(self.common_uncles(node), scale, geometry, work)
     }
 }
 
@@ -844,28 +857,44 @@ pub(super) struct Bounds {
     bottom: f64,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum CommonUncle {
+    Local(usize),
+    Outside {
+        origin: Option<Point>,
+        size: [f64; 2],
+    },
+}
+
 // D2 internal/placementcost/axis.go uses the real body sizes even during
 // sizeless search. A pair scores zero only when its boxes are diagonal.
 pub(super) fn axis_score(
     adjacent: &[usize],
     geometry: impl Fn(usize) -> (Bounds, [f64; 2]),
 ) -> f64 {
-    match adjacent {
-        [] | [_] => return 1.0,
-        [first, second] => {
+    axis_score_at(adjacent.len(), |index| {
+        let (bounds, size) = geometry(adjacent[index]);
+        (Some(bounds), size)
+    })
+}
+
+fn axis_score_at(count: usize, geometry: impl Fn(usize) -> (Option<Bounds>, [f64; 2])) -> f64 {
+    let direction = |first: Option<Bounds>, second: Option<Bounds>| {
+        first
+            .zip(second)
+            .and_then(|(first, second)| first.direction_relative_to(second))
+    };
+    match count {
+        0 | 1 => return 1.0,
+        2 => {
             return f64::from(
-                !geometry(*first)
-                    .0
-                    .direction_relative_to(geometry(*second).0)
-                    .is_some_and(|angle| angle.abs() % 2 == 1),
+                !direction(geometry(0).0, geometry(1).0).is_some_and(|angle| angle.abs() % 2 == 1),
             );
         }
         _ => {}
     }
     for across in [1, 0] {
-        let largest = adjacent
-            .iter()
-            .copied()
+        let largest = (0..count)
             .reduce(|old, index| {
                 if geometry(index).1[across] > geometry(old).1[across] {
                     index
@@ -874,10 +903,12 @@ pub(super) fn axis_score(
                 }
             })
             .expect("at least three siblings");
-        let (anchor, sizes) = geometry(largest);
-        let others = || adjacent.iter().copied().filter(|&index| index != largest);
+        let (Some(anchor), sizes) = geometry(largest) else {
+            return 0.0;
+        };
+        let others = || (0..count).filter(|&index| index != largest);
         let aligned = |index| {
-            let direction = geometry(index).0.direction_relative_to(anchor);
+            let direction = direction(geometry(index).0, Some(anchor));
             if across == 1 {
                 matches!(direction, Some(-2 | 2))
             } else {
@@ -896,6 +927,7 @@ pub(super) fn axis_score(
         let mut score = 0.0;
         for index in others() {
             let (neighbor, sizes) = geometry(index);
+            let neighbor = neighbor.expect("aligned sibling has a position");
             let [minimum, maximum] = extent(neighbor);
             let mut contribution = 0.0;
             for fraction in [0.25, 0.5, 0.75] {
@@ -915,7 +947,7 @@ pub(super) fn axis_score(
                 contribution
             };
         }
-        let count = u32::try_from(adjacent.len() - 1).expect("validated sibling count");
+        let count = u32::try_from(count - 1).expect("validated sibling count");
         return (score / f64::from(count)).max(0.33);
     }
     0.0
@@ -927,12 +959,51 @@ pub(super) fn uncle_penalty(
     geometry: impl Fn(usize) -> (Bounds, [f64; 2]),
     work: &mut Work,
 ) -> Result<f64, Error> {
-    if siblings.len() < 2 {
+    score_uncle_penalty(
+        siblings.len(),
+        scale,
+        || axis_score(siblings, geometry),
+        work,
+    )
+}
+
+pub(super) fn source_uncle_penalty(
+    siblings: &[CommonUncle],
+    scale: f64,
+    geometry: impl Fn(usize) -> (Bounds, [f64; 2]),
+    work: &mut Work,
+) -> Result<f64, Error> {
+    score_uncle_penalty(
+        siblings.len(),
+        scale,
+        || {
+            axis_score_at(siblings.len(), |index| match siblings[index] {
+                CommonUncle::Local(index) => {
+                    let (bounds, size) = geometry(index);
+                    (Some(bounds), size)
+                }
+                CommonUncle::Outside { origin, size } => (
+                    origin.map(|point| Bounds::rectangle(point, size[0], size[1])),
+                    size,
+                ),
+            })
+        },
+        work,
+    )
+}
+
+fn score_uncle_penalty(
+    count: usize,
+    scale: f64,
+    score: impl FnOnce() -> f64,
+    work: &mut Work,
+) -> Result<f64, Error> {
+    if count < 2 {
         return Ok(0.0);
     }
-    work.add(siblings.len())?;
-    let count = u32::try_from(siblings.len() - 1).map_err(|_| Error::WorkLimit)?;
-    Ok(scale * (1.0 - axis_score(siblings, geometry)) * f64::from(count))
+    work.add(count)?;
+    let count = u32::try_from(count - 1).map_err(|_| Error::WorkLimit)?;
+    Ok(scale * (1.0 - score()) * f64::from(count))
 }
 
 impl From<&NodeGeometry> for Bounds {

@@ -15,8 +15,8 @@ use crate::{
     layout_graph::{HerdSide, leaf_clusters::Arrangement},
     limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkError, WorkGuard},
     sizeless::{
-        ClusterLink, GridIteration, PlacementOrder, grid_cost, order_ranks, ordered_nears,
-        run_initialized, transition::initial_transition,
+        ClusterLink, CommonUncle, GridIteration, PlacementOrder, grid_cost, order_ranks,
+        ordered_nears, run_initialized, transition::initial_transition,
     },
 };
 
@@ -27,7 +27,7 @@ pub(crate) struct OrthogonalScope<'a> {
     pub entity_ids: &'a [i64],
     pub nears: &'a [Vec<usize>],
     pub herds: &'a [Option<HerdSide>],
-    pub common_uncles: &'a [Vec<usize>],
+    pub common_uncles: &'a [Vec<CommonUncle>],
     pub clusters: &'a [Option<ClusterLink>],
     pub vessel_arrangements: &'a [Option<Arrangement>],
     pub frames: Option<FrameScoring<'a>>,
@@ -119,13 +119,8 @@ pub(crate) fn place_nodes_orthogonally(
     }));
 
     let adjacency = placement_adjacency(graph)?;
-    let cost = grid_cost(
-        graph,
-        &adjacency,
-        &nears,
-        scope.common_uncles,
-        scope.vessel_arrangements,
-    )?;
+    let mut cost = grid_cost(graph, &adjacency, &nears, &[], scope.vessel_arrangements)?;
+    cost.source_common_uncles = scope.common_uncles;
     let idle = graph.edges.is_empty() && nears.iter().all(Vec::is_empty);
     let phase = run_initialized(grid, rng, false, &ranks, cost, idle, |iteration| {
         let GridIteration::FirstPass(grid, positions) = iteration else {
@@ -158,7 +153,7 @@ pub(crate) fn place_nodes_orthogonally(
     optimizer.checked_offsets = (graph.nodes.len() > 10).then(Default::default);
     optimizer
         .scorer
-        .set_common_uncles(scope.common_uncles.to_vec());
+        .set_source_common_uncles(scope.common_uncles.to_vec());
     if !scope.herds.is_empty() || !nears.is_empty() {
         optimizer
             .scorer

@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/placementcost"
+	"github.com/d2lang/d2/lib/geo"
 )
 
 type commonUncleTraceKey struct{}
@@ -17,6 +19,37 @@ type commonUncleTraceKey struct{}
 type commonUncleInputScope struct {
 	Container *int64   `json:"container"`
 	Groups    [][2]any `json:"groups"`
+}
+
+func TestPilotSourceExternalUncleAxis(t *testing.T) {
+	graph := layoutgraph.NewGraph()
+	graph.CellSize = 40
+	first := graph.AddNode(layoutgraph.NewNode(1, 40, 40))
+	first.TopLeft = geo.NewPoint(-20, -20)
+	second := graph.AddNode(layoutgraph.NewNode(2, 40, 40))
+	second.TopLeft = geo.NewPoint(-20, 200)
+	unplaced := layoutgraph.NewNode(3, 100, 40)
+	diagonal := layoutgraph.NewNode(4, 100, 40)
+	diagonal.TopLeft = geo.NewPoint(200, 100)
+	aligned := layoutgraph.NewNode(5, 40, 40)
+	aligned.TopLeft = geo.NewPoint(-20, 100)
+	for _, fixture := range []struct {
+		members layoutgraph.Nodes
+		scores  [2]float64
+	}{
+		{layoutgraph.Nodes{first, unplaced}, [2]float64{0, 0}},
+		{layoutgraph.Nodes{first, diagonal}, [2]float64{1, 40}},
+		{layoutgraph.Nodes{first, second, unplaced}, [2]float64{2, 80}},
+		{layoutgraph.Nodes{first, second, aligned}, [2]float64{0, 0}},
+	} {
+		graph.CommonUncleSiblings = map[*layoutgraph.Node]layoutgraph.Nodes{first: fixture.members}
+		for index, sizes := range []bool{false, true} {
+			actual, err := placementcost.NodeEdgeLength(t.Context(), first, placementcost.EdgeLengthOptions{IncludeNodeSizes: sizes})
+			if err != nil || actual != fixture.scores[index] {
+				t.Fatalf("sized %t: score %g, expected %g, error %v", sizes, actual, fixture.scores[index], err)
+			}
+		}
+	}
 }
 
 func traceCommonUncleInput(ctx context.Context, root *layoutgraph.Node, graph *layoutgraph.Graph) {

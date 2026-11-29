@@ -8,7 +8,7 @@ mod frames;
 mod initialize;
 pub use initialize::{InitialScopeScenario, initial_scope_checkpoints};
 
-use super::placement_hierarchy::{Boundary, VisitError, visit_child_views};
+use super::placement_hierarchy::{PlacementStep, VisitError, visit_child_views};
 use crate::initialize::Grid;
 use crate::layout_graph::{
     Direction, HerdSide, LayoutGraph, Shape,
@@ -17,7 +17,7 @@ use crate::layout_graph::{
 };
 use crate::limits::{Cancellation, WorkError, WorkGuard};
 use crate::sizeless::{
-    ClusterLink, PlacementOrder,
+    ClusterLink, CommonUncle, PlacementOrder,
     source::{OrthogonalScope, SizedOperation},
 };
 use crate::{Edge, Error, Graph, Node, NodeGeometry, Point};
@@ -35,7 +35,7 @@ pub(crate) struct PreparedPlacementScope {
     obstacle_order: Vec<usize>,
     nears: Vec<Vec<usize>>,
     herds: Vec<Option<HerdSide>>,
-    common_uncles: Vec<Vec<usize>>,
+    common_uncles: Vec<Vec<CommonUncle>>,
     scoped_container: bool,
 }
 
@@ -163,10 +163,19 @@ impl PreparedPlacementScope {
                         .unwrap_or_default()
                         .iter()
                         .copied()
-                        .map(local)
+                        .map(|slot| match by_slot[slot] {
+                            Some(index) => CommonUncle::Local(index),
+                            None => {
+                                let node = &arena.ordered_graph.nodes[slot];
+                                CommonUncle::Outside {
+                                    origin: arena.node_state[slot].top_left,
+                                    size: [node.width, node.height],
+                                }
+                            }
+                        })
                         .collect()
                 })
-                .collect::<Result<Vec<_>, Error>>()?
+                .collect()
         } else {
             Vec::new()
         };
@@ -425,37 +434,34 @@ pub fn common_uncle_scope_checkpoints(input: &Graph) -> Result<impl Serialize, E
         &mut arena,
         root,
         Cancellation::None,
-        |arena, container, boundary| {
-            if let Boundary::BeforeAssignNears(view) = boundary {
-                let checkpoint = PreparedPlacementScope::from_view(arena, view, container, None)
-                    .map(|scope| {
-                        let orthogonal = scope.orthogonal();
-                        let ids = orthogonal.entity_ids;
-                        let mut groups: Vec<_> = orthogonal
-                            .common_uncles
-                            .iter()
-                            .enumerate()
-                            .filter(|(_, members)| !members.is_empty())
-                            .map(|(node, members)| {
-                                (
-                                    ids[node],
-                                    members.iter().map(|&member| ids[member]).collect(),
-                                )
-                            })
-                            .collect();
-                        groups.sort_unstable_by_key(|(node, _)| *node);
-                        CommonUncleScope {
-                            container: container.map(|slot| arena.ordered_graph.nodes[slot].id),
-                            groups,
-                        }
-                    });
-                scopes.push(checkpoint);
+        |_, _, _| {},
+        |arena, scope, step| {
+            if let PlacementStep::Local {
+                view,
+                place_orthogonally: true,
+                ..
+            } = step
+            {
+                let id = |slot: usize| arena.ordered_graph.nodes[slot].id;
+                let mut groups: Vec<_> = arena
+                    .view(view)
+                    .nodes
+                    .iter()
+                    .filter_map(|&node| {
+                        let members = arena.common_uncle_siblings(view, node)?;
+                        Some((id(node), members.iter().copied().map(id).collect()))
+                    })
+                    .collect();
+                groups.sort_unstable_by_key(|(node, _)| *node);
+                scopes.push(CommonUncleScope {
+                    container: scope.root.map(id),
+                    groups,
+                });
             }
+            Ok(())
         },
-        |_, _, _| Ok(()),
     )
     .map_err(VisitError::into_layout_error)?;
-    let mut scopes = scopes.into_iter().collect::<Result<Vec<_>, _>>()?;
     scopes.retain(|scope| !scope.groups.is_empty());
     scopes.sort_unstable_by_key(|scope| scope.container);
     Ok(scopes)

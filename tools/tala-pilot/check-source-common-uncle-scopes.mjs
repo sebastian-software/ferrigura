@@ -60,7 +60,7 @@ try {
   }));
   const result = execFileSync('go', [
     'test', '-overlay', overlay, '-mod=readonly', '-count=1', '-run',
-    '^TestPilotSourceCommonUncleScopes$', '-v', `./${pkg}`,
+    '^TestPilotSource(CommonUncleScopes|ExternalUncleAxis)$', '-v', `./${pkg}`,
   ], {
     cwd: source, env: { ...process.env, TALA_SOURCE_COMMON_UNCLES_PROBE: input },
     encoding: 'utf8', timeout: 60_000,
@@ -76,7 +76,8 @@ try {
     });
     assert.deepEqual(JSON.parse(actual), expected[index], `source fixture ${index}`);
   }
-  console.log(`Matched common-uncle inputs for ${expected.flat().length} live orthogonal scopes and an empty control.`);
+  assert(result.includes('--- PASS: TestPilotSourceExternalUncleAxis'));
+  console.log(`Matched common-uncle inputs for ${expected.flat().length} live orthogonal scopes, an empty control, and four external sibling score fixtures.`);
 } finally {
   rmSync(scratch, { recursive: true, force: true });
 }

@@ -281,7 +281,7 @@ impl Source<'_> {
         self.options.include_sizes
             && self.graph.cell_size >= 0.0
             && self.graph.cached_turn_cost() > 0.0
-            && self.graph.common_uncles(self.node).is_empty()
+            && !self.graph.has_common_uncles(self.node)
     }
 
     fn check_preparation(self, checks: ScoringChecks<'_>) -> Result<(), Error> {
@@ -350,7 +350,7 @@ impl Source<'_> {
         if !nears.is_empty() {
             total += distance;
         }
-        if !self.graph.common_uncles(self.node).is_empty() {
+        if self.graph.has_common_uncles(self.node) {
             total += self.graph.uncle_cost(self.node, positions, 1.0, work)?;
         }
         checks.check()?;

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Ported from pinned D2 TALA: internal/placementcost/flow_continuity_test.go.
 
-use super::{EdgeCost, IncidentEdge, Work};
+use super::{CommonUncle, EdgeCost, IncidentEdge, Work};
 use crate::initialize::{Cell, Neighbor, placement_adjacency};
 use crate::sizeless::GridCost;
 use crate::{Edge, Graph, Node, NodeGeometry, Point};
@@ -48,6 +48,7 @@ fn fixture(n: usize, incoming: &[bool]) -> EdgeCost {
         max_edge_length: 0.0,
         obstacle_order: (0..n).collect(),
         common_uncles: Vec::new(),
+        source_common_uncles: Vec::new(),
         nears: Vec::new(),
         herds: Vec::new(),
         herd_fences: [0.0; 4],
@@ -57,6 +58,42 @@ fn fixture(n: usize, incoming: &[bool]) -> EdgeCost {
         clusters: Vec::new(),
         scoped_container: false,
         table_ports: Default::default(),
+    }
+}
+
+#[test]
+fn source_common_uncle_scoring_preserves_external_and_unplaced_siblings() {
+    let mut scorer = fixture(2, &[]);
+    let positions = bodies(&[Point { x: 0.0, y: 220.0 }]);
+    let outside = |origin| CommonUncle::Outside {
+        origin,
+        size: [100.0, 40.0],
+    };
+    let diagonal = outside(Some(Point { x: 200.0, y: 100.0 }));
+    let aligned = CommonUncle::Outside {
+        origin: Some(Point { x: -20.0, y: 100.0 }),
+        size: [40.0, 40.0],
+    };
+    let unplaced = outside(None);
+    for (group, expected) in [
+        (vec![CommonUncle::Local(0), unplaced], [0.0, 0.0]),
+        (vec![CommonUncle::Local(0), diagonal], [1.0, 40.0]),
+        (
+            vec![CommonUncle::Local(0), CommonUncle::Local(1), unplaced],
+            [2.0, 80.0],
+        ),
+        (
+            vec![CommonUncle::Local(0), CommonUncle::Local(1), aligned],
+            [0.0, 0.0],
+        ),
+    ] {
+        scorer.set_source_common_uncles(vec![group]);
+        let actual = [1.0, 40.0].map(|scale| {
+            scorer
+                .uncle_cost(0, &positions, scale, &mut Work::new(u64::MAX))
+                .unwrap()
+        });
+        assert_eq!(actual, expected);
     }
 }
 
@@ -365,6 +402,7 @@ fn whole_node_score_includes_live_flow_only_in_sized_placement() {
             adjacency,
             nears: &[],
             common_uncles: &[],
+            source_common_uncles: &[],
             measured: &graphs[0].nodes,
             directions: crate::initialize::GridDirections {
                 authored: None,
