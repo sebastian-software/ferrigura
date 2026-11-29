@@ -12,8 +12,10 @@ use crate::layout_graph::source_views::{GraphArena, ViewId};
 use crate::limits::{CancelReason, Cancellation};
 use crate::{Error, Point};
 
+type MutationPredicate = fn(&GraphArena) -> bool;
+
 thread_local! {
-    static WATCH: Cell<Option<fn(&GraphArena) -> bool>> = const { Cell::new(None) };
+    static WATCH: Cell<Option<MutationPredicate>> = const { Cell::new(None) };
     static MUTATED: Cell<bool> = const { Cell::new(false) };
 }
 
@@ -24,7 +26,7 @@ pub(super) fn checkpoint(arena: &GraphArena) {
 }
 
 fn cancel_after(
-    predicate: fn(&GraphArena) -> bool,
+    predicate: MutationPredicate,
     operation: impl FnOnce(Cancellation<'_>) -> Result<(), Error>,
 ) -> usize {
     struct ResetWatch;
@@ -123,16 +125,12 @@ fn assign_node_hierarchy_late_cancellation_rolls_back_all_components() {
     let before = topology(&arena);
     let polls = cancel_after(
         |arena| {
-            let counts = arena
-                .node_state
-                .chunks_exact(3)
-                .map(|component| {
-                    component
-                        .iter()
-                        .filter(|node| node.hierarchy.is_some())
-                        .count()
-                })
-                .collect::<Vec<_>>();
+            let counts = [&arena.node_state[..3], &arena.node_state[3..]].map(|component| {
+                component
+                    .iter()
+                    .filter(|node| node.hierarchy.is_some())
+                    .count()
+            });
             counts == [0, 3] || counts == [3, 0]
         },
         |cancellation| assign(&mut arena, cancellation),

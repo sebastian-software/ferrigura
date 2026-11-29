@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/hierarchy/{crossing,sifting}_test.go.
 
+use super::super::Body;
 use super::*;
 
 fn graph(level_sizes: &[usize], edges: &[(usize, usize)]) -> PlacementGraph {

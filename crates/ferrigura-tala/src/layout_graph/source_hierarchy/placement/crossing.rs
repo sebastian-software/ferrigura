@@ -3,7 +3,7 @@
 
 use std::cmp::Reverse;
 
-use super::{Body, PlacementGraph, RankSlot};
+use super::{PlacementGraph, RankSlot};
 use crate::layout_graph::count_segment_crossings;
 use crate::layout_graph::source_views::GraphArena;
 use crate::limits::{Cancellation, WorkError};
@@ -132,17 +132,7 @@ impl PlacementGraph {
         }
         queue.sort_by_key(|&slot| {
             let item = &self.items[slot];
-            let degree = match item.body {
-                Body::Node(node) => arena.ordered_graph.nodes[node]
-                    .incident_edges
-                    .iter()
-                    .filter(|&&edge| {
-                        super::super::is_structural_edge(&arena.ordered_graph.edges[edge])
-                    })
-                    .count(),
-                Body::TableColumn | Body::Chain(_) => 2,
-            };
-            (Reverse(degree), item.level, item.rank)
+            (Reverse(item.degree(arena)), item.level, item.rank)
         });
         let mut scratch = CrossingScratch::default();
         let mut allow_equal_length = false;

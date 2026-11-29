@@ -650,6 +650,12 @@
   "internal/hierarchy/flow_rules_test.go#TestAutomaticSplitJoinWithDirection": [
     "layout_graph::source_hierarchy::tests::automatic_split_join_uses_only_its_local_direction"
   ],
+  "internal/hierarchy/flow_rules_test.go#TestAutomaticWorkflowBounds": [
+    "layout_graph::source_hierarchy::discovery::eligibility_tests::automatic_workflow_bounds_include_descendants_and_structural_edges"
+  ],
+  "internal/hierarchy/flow_rules_test.go#TestAutomaticWorkflowBoundsPreserveOrdinaryHierarchy": [
+    "layout_graph::source_hierarchy::discovery::eligibility_tests::automatic_workflow_bounds_preserve_ordinary_hierarchy"
+  ],
   "internal/hierarchy/flow_rules_test.go#TestBuildAutomaticWorkflowMinimumExtent": [
     "layout_graph::source_hierarchy::tests::build_workflow_respects_source_minimum_extent"
   ],
@@ -688,6 +694,15 @@
   ],
   "internal/hierarchy/placement_test.go#TestCreatePlacementNodesForTables": [
     "layout_graph::source_hierarchy::tests::creates_ordered_table_column_dummies"
+  ],
+  "internal/hierarchy/placement_test.go#TestGroupPlacementNodesByLevel": [
+    "layout_graph::source_hierarchy::placement::named::group_placement_nodes_by_level_preserves_authored_siblings"
+  ],
+  "internal/hierarchy/placement_test.go#TestIsSink": [
+    "layout_graph::source_hierarchy::discovery::eligibility_tests::is_sink_requires_all_structural_edges_directed_inward"
+  ],
+  "internal/hierarchy/placement_test.go#TestIsSource": [
+    "layout_graph::source_hierarchy::discovery::eligibility_tests::is_source_requires_all_structural_edges_directed_outward"
   ],
   "internal/hierarchy/placement_test.go#TestPlaceNodesInHierarchy": [
     "layout_graph::source_hierarchy::tests::places_source_levels_with_aligned_centers_and_spacing"
@@ -778,6 +793,24 @@
   ],
   "internal/hierarchy/resource_test.go#TestRankDAGLowLimitIsNonVacuous": [
     "layout_graph::source_hierarchy::rank_proof::tests::rank_dag_low_limit_is_nonvacuous"
+  ],
+  "internal/hierarchy/self_loop_correctness_test.go#TestAutomaticHierarchyStatisticsIgnoreSelfLoops": [
+    "layout_graph::source_hierarchy::discovery::eligibility_tests::automatic_hierarchy_statistics_ignore_self_loops"
+  ],
+  "internal/hierarchy/self_loop_correctness_test.go#TestHierarchicalContainerIgnoresDescendantSelfLoop": [
+    "layout_graph::source_hierarchy::discovery::eligibility_tests::hierarchical_container_ignores_descendant_self_loop"
+  ],
+  "internal/hierarchy/self_loop_correctness_test.go#TestHierarchyClassificationIgnoresSourceSelfLoop": [
+    "layout_graph::source_hierarchy::discovery::eligibility_tests::hierarchy_classification_ignores_source_self_loop"
+  ],
+  "internal/hierarchy/self_loop_correctness_test.go#TestHierarchyEdgeDirectionIgnoresSelfLoops": [
+    "layout_graph::source_hierarchy::discovery::eligibility_tests::hierarchy_edge_direction_ignores_self_loops"
+  ],
+  "internal/hierarchy/self_loop_correctness_test.go#TestHierarchyPlacementDegreeIgnoresSelfLoops": [
+    "layout_graph::source_hierarchy::placement::named::hierarchy_placement_degree_ignores_self_loops"
+  ],
+  "internal/hierarchy/self_loop_correctness_test.go#TestOneManyOneClassificationIgnoresSelfLoopOrder": [
+    "layout_graph::source_hierarchy::discovery::eligibility_tests::one_many_one_classification_ignores_self_loop_order"
   ],
   "internal/hierarchy/sifting_test.go#TestSiftingDoesNotIncreaseCrossings": [
     "layout_graph::source_hierarchy::placement::crossing::tests::each_sift_keeps_or_reduces_the_number_of_crossings"

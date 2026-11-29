@@ -11,6 +11,8 @@ use crate::go_rand::GoRand;
 mod alignment;
 mod crossing;
 pub(super) mod inner;
+#[cfg(test)]
+mod named;
 pub(super) mod proof;
 mod rows;
 
@@ -49,6 +51,16 @@ impl RankNode {
             optimize_children: true,
             is_container: false,
             dummy_position: None,
+        }
+    }
+    fn degree(&self, arena: &GraphArena) -> usize {
+        match self.body {
+            Body::Node(node) => arena.ordered_graph.nodes[node]
+                .incident_edges
+                .iter()
+                .filter(|&&edge| super::is_structural_edge(&arena.ordered_graph.edges[edge]))
+                .count(),
+            Body::TableColumn | Body::Chain(_) => 2,
         }
     }
 }

@@ -354,4 +354,6 @@ pub(super) fn edge_directions(
 }
 
 #[cfg(test)]
+mod eligibility_tests;
+#[cfg(test)]
 mod named;
