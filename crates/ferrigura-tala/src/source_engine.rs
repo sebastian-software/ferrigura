@@ -66,6 +66,9 @@ pub(crate) mod container_direct;
 pub use container_direct::quarter_turn::{QuarterTurnScenario, quarter_turn_checkpoint};
 pub use container_direct::{ContainerDirectScenario, container_direct_checkpoint};
 mod container_padding;
+pub use crate::layout_graph::source_views::{
+    SourcePositionedPreflightScenario, source_positioned_preflight_checkpoints,
+};
 pub use container_padding::{
     ContainerPaddingScenario, FitGraphScenario, container_padding_checkpoints,
     fit_graph_checkpoints,

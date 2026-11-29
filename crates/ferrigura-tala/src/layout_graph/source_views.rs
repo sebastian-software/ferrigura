@@ -72,6 +72,10 @@ pub use optimizer_geometry::{OptimizerGeometryScenario, optimizer_geometry_check
 pub(crate) use swap_nodes::{SWAP_NEIGHBORHOOD, SwapPositions};
 mod placement_nears;
 pub(crate) use placement_nears::{DetachNearsError, PlacementNearJournal};
+mod positioned_preflight;
+pub use positioned_preflight::proof::{
+    SourcePositionedPreflightScenario, source_positioned_preflight_checkpoints,
+};
 mod preflight;
 mod snapshot;
 pub(crate) use snapshot::placement_transaction::{
