@@ -60,6 +60,31 @@ impl NodeGraphOwnershipJournal {
 }
 
 impl GraphArena {
+    /// The same ordered walk used by SplitSubgraphs, against live ownership.
+    pub(crate) fn placement_reachable(
+        &self,
+        view: ViewId,
+        start: usize,
+        work: &mut WorkGuard<'_>,
+    ) -> Result<Vec<usize>, SplitError> {
+        Split {
+            arena: self,
+            source: view,
+            views: Vec::new(),
+            owners: HashMap::new(),
+            journal: NodeGraphOwnershipJournal(HashMap::new()),
+        }
+        .reachable(
+            start,
+            SplitOptions {
+                include_containers: false,
+                include_nears: true,
+                traverse_trees: true,
+            },
+            work,
+        )
+    }
+
     /// Mirrors the source wrapper which validates first, then creates its own work guard.
     pub(crate) fn split_subgraphs(
         &mut self,

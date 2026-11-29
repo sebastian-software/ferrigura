@@ -41,7 +41,7 @@ mod placement_nears;
 pub(crate) use placement_nears::{DetachNearsError, PlacementNearJournal};
 mod preflight;
 mod snapshot;
-pub(crate) use snapshot::{NodeGraphOwnershipSnapshot, SnapshotError};
+pub(crate) use snapshot::{NodeGraphOwnershipSnapshot, SnapshotError, SourcePositionSnapshot};
 mod ancestry;
 mod reachability;
 mod scope_order;

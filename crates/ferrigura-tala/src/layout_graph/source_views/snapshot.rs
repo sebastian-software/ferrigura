@@ -10,7 +10,9 @@ use crate::limits::{WorkError, WorkGuard};
 
 mod geometry;
 mod ownership;
+mod positions;
 pub(crate) use ownership::NodeGraphOwnershipSnapshot;
+pub(crate) use positions::SourcePositionSnapshot;
 mod rollback;
 
 #[cfg(test)]

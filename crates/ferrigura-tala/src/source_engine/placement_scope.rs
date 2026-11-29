@@ -3,9 +3,13 @@
 
 use serde::Serialize;
 
+mod initialize;
+pub use initialize::{InitialScopeScenario, initial_scope_checkpoints};
+
 use super::placement_hierarchy::{Boundary, VisitError, visit_child_views};
+use crate::initialize::Grid;
 use crate::layout_graph::{
-    Direction, LayoutGraph, Shape,
+    Direction, HerdSide, LayoutGraph, Shape,
     source_views::{CloneError, GraphArena, SplitError, SplitOptions, ViewId},
 };
 use crate::limits::{Cancellation, WorkError, WorkGuard};
@@ -20,6 +24,7 @@ pub(crate) struct PreparedPlacementScope {
     entity_order: Vec<usize>,
     obstacle_order: Vec<usize>,
     nears: Vec<Vec<usize>>,
+    herds: Vec<Option<HerdSide>>,
     common_uncles: Vec<Vec<usize>>,
     scoped_container: bool,
 }
@@ -120,6 +125,20 @@ impl PreparedPlacementScope {
                     .collect()
             })
             .collect::<Result<Vec<_>, Error>>()?;
+        let herds = active
+            .nodes
+            .iter()
+            .map(|&slot| {
+                arena
+                    .herd_assignment(slot)
+                    .and_then(|herd| herd.orientation.side())
+            })
+            .collect::<Vec<_>>();
+        let herds = if herds.iter().any(Option::is_some) {
+            herds
+        } else {
+            Vec::new()
+        };
         let common_uncles = if active
             .nodes
             .iter()
@@ -161,6 +180,7 @@ impl PreparedPlacementScope {
             entity_order,
             obstacle_order,
             nears,
+            herds,
             common_uncles,
             scoped_container: container.is_some(),
         })
@@ -175,7 +195,7 @@ impl PreparedPlacementScope {
             },
             entity_ids: &self.entity_ids,
             nears: &self.nears,
-            herds: &[],
+            herds: &self.herds,
             common_uncles: &self.common_uncles,
             clusters: &[],
             frames: None,
@@ -191,7 +211,7 @@ impl PreparedPlacementScope {
 pub(crate) fn measured_root_scopes(
     input: &Graph,
     seed: i64,
-) -> Result<Vec<PreparedPlacementScope>, Error> {
+) -> Result<Vec<(PreparedPlacementScope, Grid, bool)>, Error> {
     let authored = GraphArena::from_layout_graph(LayoutGraph::translate(input)?);
     let arena = authored
         .clone_source_view(authored.root(), Some(Cancellation::None))
@@ -219,7 +239,15 @@ pub(crate) fn measured_root_scopes(
         .map_err(SplitError::into_layout_error)?;
     let scopes = views
         .into_iter()
-        .map(|view| PreparedPlacementScope::from_view(&arena, view, None, Some(input)))
+        .map(|view| {
+            arena.compute_cell_size(view);
+            arena.set_node_owners(view, view);
+            let scope = PreparedPlacementScope::from_view(&arena, view, None, Some(input))?;
+            let (grid, by_graph_distance) =
+                scope.initialize_arena(&mut arena, view, seed, Cancellation::None)?;
+            let scope = PreparedPlacementScope::from_view(&arena, view, None, Some(input))?;
+            Ok((scope, grid, by_graph_distance))
+        })
         .collect();
     ownership.restore(&mut arena);
     scopes

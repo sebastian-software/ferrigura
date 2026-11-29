@@ -12,7 +12,7 @@ use super::{
 use crate::{
     Error, Graph, NodeGeometry,
     go_rand::GoRand,
-    initialize::{Grid, GridNode, initialize_source_grid, placement_adjacency},
+    initialize::{Grid, GridNode, placement_adjacency},
     layout_graph::HerdSide,
     limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkError, WorkGuard},
     sizeless::{
@@ -73,6 +73,7 @@ pub enum OrthogonalCheckpoint<'a> {
 /// The local source call sequence, entered after splitting the current level.
 pub(crate) fn place_nodes_orthogonally(
     scope: OrthogonalScope<'_>,
+    (grid, by_graph_distance): (Grid, bool),
     seed: i64,
     cancellation: Cancellation<'_>,
     mut observe: impl FnMut(OrthogonalCheckpoint<'_>),
@@ -87,11 +88,6 @@ pub(crate) fn place_nodes_orthogonally(
         return Err(Error::InvalidGraph);
     }
     let vessels = vessel_arrangements(graph.nodes.len(), scope.clusters)?;
-    let (grid, by_graph_distance) =
-        initialize_source_grid(graph, &nears, seed, &vessels, &|| check().is_err())?;
-    check()?;
-    // Source SyncNestedGeometry keeps local frame descendants at their offsets.
-    // The prepared scope's relative descendant boxes remain attached to the frames.
     let rng = GoRand::new(seed);
     observe(OrthogonalCheckpoint::Initialized(InitializedScope {
         grid: &grid,
@@ -201,13 +197,19 @@ pub fn orthogonal_checkpoints_from_measurements(
     let scopes = crate::source_engine::placement_scope::measured_root_scopes(input, seed)?;
     let mut checkpoints = Vec::new();
     let mut serialization = Ok(());
-    for scope in &scopes {
-        place_nodes_orthogonally(scope.orthogonal(), seed, Cancellation::None, |event| {
-            serialization = serialization.and_then(|()| {
-                checkpoints.push(serde_json::to_value(event).map_err(|_| Error::InvalidGraph)?);
-                Ok(())
-            });
-        })?;
+    for (scope, grid, by_graph_distance) in scopes {
+        place_nodes_orthogonally(
+            scope.orthogonal(),
+            (grid, by_graph_distance),
+            seed,
+            Cancellation::None,
+            |event| {
+                serialization = serialization.and_then(|()| {
+                    checkpoints.push(serde_json::to_value(event).map_err(|_| Error::InvalidGraph)?);
+                    Ok(())
+                });
+            },
+        )?;
     }
     serialization?;
     Ok(checkpoints)
@@ -233,23 +235,27 @@ mod tests {
             .iter()
             .find(|fixture| fixture.name == "Cyclic observatory services")
             .unwrap();
-        let scopes =
-            crate::source_engine::placement_scope::measured_root_scopes(&fixture.graph, 1).unwrap();
-        let [scope] = scopes.as_slice() else {
-            panic!("expected one local scope")
-        };
-
         for boundary in [0, 1, 2, 3, 4] {
+            let mut scopes =
+                crate::source_engine::placement_scope::measured_root_scopes(&fixture.graph, 1)
+                    .unwrap();
+            assert_eq!(scopes.len(), 1);
+            let (scope, grid, by_graph_distance) = scopes.pop().unwrap();
             let cancel = Cell::new(false);
             let poll = || cancel.get().then_some(CancelReason::Cancelled);
             let mut steps = 0;
-            let result =
-                place_nodes_orthogonally(scope.orthogonal(), 1, Cancellation::Poll(&poll), |_| {
+            let result = place_nodes_orthogonally(
+                scope.orthogonal(),
+                (grid, by_graph_distance),
+                1,
+                Cancellation::Poll(&poll),
+                |_| {
                     steps += 1;
                     if steps == boundary {
                         cancel.set(true);
                     }
-                });
+                },
+            );
             if boundary == 0 {
                 assert!(result.is_ok());
                 assert!(steps > 4);

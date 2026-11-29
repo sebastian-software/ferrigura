@@ -37,7 +37,9 @@ pub use placement_hierarchy::{
     placement_child_views_checkpoints, placement_child_views_with_fixed_checkpoints,
 };
 pub(crate) mod placement_scope;
-pub use placement_scope::common_uncle_scope_checkpoints;
+pub use placement_scope::{
+    InitialScopeScenario, common_uncle_scope_checkpoints, initial_scope_checkpoints,
+};
 mod preprocess;
 pub use preprocess::{DecorationScenario, LoopScenario};
 mod prescale;

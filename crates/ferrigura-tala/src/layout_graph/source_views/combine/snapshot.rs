@@ -4,8 +4,9 @@
 use std::collections::{HashMap, HashSet};
 
 use super::{GraphArena, ViewId, combine_guard, step};
+use crate::layout_graph::source_views::SourcePositionSnapshot;
 use crate::layout_graph::{MAX_EDGES, MAX_NODES};
-use crate::limits::{Cancellation, MAX_POSITIONED_ROUTE_POINTS, WorkError, WorkGuard};
+use crate::limits::{Cancellation, MAX_POSITIONED_ROUTE_POINTS, WorkGuard};
 use crate::{Error, Point};
 
 pub(super) struct CombineJournal<'a> {
@@ -13,14 +14,8 @@ pub(super) struct CombineJournal<'a> {
     pub(super) combined: ViewId,
     pub(super) has_nears: bool,
     pub(super) complete: bool,
-    nodes: Vec<Position>,
+    nodes: Vec<SourcePositionSnapshot>,
     routes: HashMap<usize, Vec<Point>>,
-}
-
-struct Position {
-    node: usize,
-    owner: Option<ViewId>,
-    top_left: Option<Point>,
 }
 
 impl<'a> CombineJournal<'a> {
@@ -70,7 +65,7 @@ impl<'a> CombineJournal<'a> {
             }
         }
         let mut position_guard = combine_guard(cancellation)?;
-        let nodes = capture_positions(arena, nodes, &mut position_guard);
+        let nodes = arena.snapshot_source_positions(&nodes, &mut position_guard);
         *snapshot_work = Some(position_guard.used());
         let nodes = nodes?;
         let combined = ViewId(arena.views.len());
@@ -105,60 +100,4 @@ impl Drop for CombineJournal<'_> {
         }
         self.arena.views.truncate(self.combined.0);
     }
-}
-
-fn capture_positions(
-    arena: &GraphArena,
-    seeds: Vec<usize>,
-    work: &mut WorkGuard<'_>,
-) -> Result<Vec<Position>, Error> {
-    let mut positions = Vec::with_capacity(seeds.len());
-    let mut seen = HashSet::new();
-    let mut queue = Vec::with_capacity(seeds.len());
-    let mut enqueue = |node, view, queue: &mut Vec<_>| {
-        if seen.insert(node) {
-            if seen.len() > MAX_NODES {
-                return Err(Error::WorkLimit);
-            }
-            step(work)?;
-            let state = &arena.node_state[node];
-            positions.push(Position {
-                node,
-                owner: state.graph,
-                top_left: state.top_left,
-            });
-            queue.push((node, view));
-        }
-        Ok(())
-    };
-    for node in seeds {
-        enqueue(node, arena.node_state[node].graph, &mut queue)?;
-    }
-    let mut index = 0;
-    while let Some(&(node, graph)) = queue.get(index) {
-        index += 1;
-        let Some(view) = graph else { continue };
-        let state = &arena.node_state[node];
-        if state.is_container
-            && let Some(children) = arena.containers(view).get(&Some(node))
-        {
-            for &child in children {
-                enqueue(child, graph, &mut queue)?;
-            }
-        }
-        if state.is_cluster_vessel
-            && let Some(cluster) = arena.clusters(view).get(&node)
-        {
-            for &child in &arena.cluster_records[cluster.0].nodes {
-                enqueue(child, graph, &mut queue)?;
-            }
-        }
-        if let Some(sequence) = arena.sequences(view).get(&node) {
-            for &child in &arena.sequence_records[sequence.0].nodes {
-                enqueue(child, graph, &mut queue)?;
-            }
-        }
-    }
-    work.finish().map_err(WorkError::into_layout_error)?;
-    Ok(positions)
 }

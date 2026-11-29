@@ -53,7 +53,7 @@ impl ContainerPaddingScenario {
             .collect())
     }
 
-    fn into_measured(self) -> Result<(GraphArena, Vec<Option<usize>>), Error> {
+    pub(super) fn into_measured(self) -> Result<(GraphArena, Vec<Option<usize>>), Error> {
         let count = self.graph.nodes.len();
         if self.decorations.len() != count
             || self.queries.iter().flatten().any(|&slot| slot >= count)
