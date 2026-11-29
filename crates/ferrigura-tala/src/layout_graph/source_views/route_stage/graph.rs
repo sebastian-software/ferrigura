@@ -17,7 +17,7 @@ use crate::{Error, Point};
 const OVERSHOOT: f64 = 100.0;
 const MAX_ROUTE_SEARCH_FLAVORS: u64 = 3;
 const MAX_ROUTE_SEARCH_WORK: u64 = 120_000_000;
-const MAX_EDGE_ROUTING_WORK: u64 =
+pub(crate) const MAX_EDGE_ROUTING_WORK: u64 =
     MAX_OVG_WORK + MAX_ROUTE_SEARCH_FLAVORS * MAX_ROUTE_SEARCH_WORK + MAX_ROUTE_STAGE_WORK;
 
 pub(crate) mod proof;
@@ -26,6 +26,31 @@ pub(crate) mod proof;
 pub(crate) struct SourceGraphRoute {
     pub(crate) force_reroute: bool,
     pub(crate) previously_completed: bool,
+}
+
+type SubgraphObserver<'a, Routed> =
+    &'a mut dyn FnMut(&GraphArena, ViewId, Routed) -> Result<(), Error>;
+
+pub(crate) struct GraphRouteObservers<'a, Routed> {
+    pub(crate) subgraph_routed: Option<SubgraphObserver<'a, Routed>>,
+    pub(crate) routing_completed: Option<&'a mut dyn FnMut()>,
+}
+
+impl<Routed> Default for GraphRouteObservers<'_, Routed> {
+    fn default() -> Self {
+        Self {
+            subgraph_routed: None,
+            routing_completed: None,
+        }
+    }
+}
+
+impl<Routed> GraphRouteObservers<'_, Routed> {
+    fn complete(&mut self) {
+        if let Some(observer) = &mut self.routing_completed {
+            observer();
+        }
+    }
 }
 
 impl GraphArena {
@@ -39,10 +64,59 @@ impl GraphArena {
     where
         Router: FnMut(&mut Self, ViewId, &[usize], &mut SourceRouteGuard<'_>) -> Result<(), Error>,
     {
-        let mut guard = SourceRouteGuard::new(cancellation, MAX_EDGE_ROUTING_WORK)?;
+        self.route_source_graph_with_observers(
+            view,
+            options,
+            cancellation,
+            MAX_EDGE_ROUTING_WORK,
+            create_router,
+            GraphRouteObservers::default(),
+        )
+    }
+
+    /// Routes the graph under one stage budget. Observers run after the
+    /// source checkpoints, while a callback failure can still roll back.
+    /// Caller-owned observations stay tentative until this call succeeds.
+    pub(crate) fn route_source_graph_with_observers<Router, Routed>(
+        &mut self,
+        view: ViewId,
+        options: SourceGraphRoute,
+        cancellation: Cancellation<'_>,
+        work_limit: u64,
+        create_router: impl FnOnce(&mut SourceRouteGuard<'_>) -> Result<Router, Error>,
+        observers: GraphRouteObservers<'_, Routed>,
+    ) -> Result<bool, Error>
+    where
+        Router:
+            FnMut(&mut Self, ViewId, &[usize], &mut SourceRouteGuard<'_>) -> Result<Routed, Error>,
+    {
+        let mut guard = SourceRouteGuard::new(cancellation, work_limit)?;
+        self.route_source_graph_with_guard(
+            view,
+            options,
+            cancellation,
+            &mut guard,
+            create_router,
+            observers,
+        )
+    }
+
+    fn route_source_graph_with_guard<Router, Routed>(
+        &mut self,
+        view: ViewId,
+        options: SourceGraphRoute,
+        cancellation: Cancellation<'_>,
+        guard: &mut SourceRouteGuard<'_>,
+        create_router: impl FnOnce(&mut SourceRouteGuard<'_>) -> Result<Router, Error>,
+        mut observers: GraphRouteObservers<'_, Routed>,
+    ) -> Result<bool, Error>
+    where
+        Router:
+            FnMut(&mut Self, ViewId, &[usize], &mut SourceRouteGuard<'_>) -> Result<Routed, Error>,
+    {
         self.validate_source_view(view, cancellation, "EdgeRouting")
             .map_err(PreflightError::into_layout_error)?;
-        self.validate_source_route_geometry(view, &[], &mut guard)?;
+        self.validate_source_route_geometry(view, &[], guard)?;
         let edges = &self.view(view).edges;
         if edges.is_empty() {
             guard.finish()?;
@@ -64,6 +138,7 @@ impl GraphArena {
                 }
             }
             if routed == edges.len() {
+                observers.complete();
                 guard.finish()?;
                 return Ok(true);
             }
@@ -71,14 +146,14 @@ impl GraphArena {
                 return Err(Error::InvalidGraph);
             }
         }
-        self.source_route_transaction(view, &[], &mut guard, |arena, guard| {
+        self.source_route_transaction(view, &[], guard, |arena, guard| {
             let mut route = create_router(guard)?;
-            arena.route_source_components(view, guard, &mut route)?;
+            arena.route_source_components(view, guard, &mut route, &mut observers)?;
             Ok(true)
         })
     }
 
-    fn route_source_components(
+    fn route_source_components<Routed>(
         &mut self,
         root: ViewId,
         guard: &mut SourceRouteGuard<'_>,
@@ -87,7 +162,8 @@ impl GraphArena {
             ViewId,
             &[usize],
             &mut SourceRouteGuard<'_>,
-        ) -> Result<(), Error>,
+        ) -> Result<Routed, Error>,
+        observers: &mut GraphRouteObservers<'_, Routed>,
     ) -> Result<(), Error> {
         let saved_views = self.views.len();
         let (components, ownership) = self
@@ -109,16 +185,31 @@ impl GraphArena {
                     continue;
                 }
                 guard.add(self.view(component).nodes.len() as u64)?;
-                let bounds = self.source_routing_bounds(component, guard)?;
+                let [min, max] = self.source_route_stage_bounding_box(component, guard)?;
+                let bounds = [
+                    Point {
+                        x: min.x - OVERSHOOT,
+                        y: min.y - OVERSHOOT,
+                    },
+                    Point {
+                        x: max.x + OVERSHOOT,
+                        y: max.y + OVERSHOOT,
+                    },
+                ];
                 let nearby =
                     self.nearby_source_route_nodes(&components, component, bounds, guard)?;
                 let view = self.view(component);
                 guard.add((view.nodes.len() + view.edges.len()) as u64)?;
                 self.compute_cell_size(component);
-                route(self, component, &nearby, guard)?;
+                let output = route(self, component, &nearby, guard)?;
                 guard.step()?;
+                if let Some(observer) = &mut observers.subgraph_routed {
+                    observer(self, component, output)?;
+                }
             }
-            self.restore_source_route_nodes(root, &components, &ownership, guard)
+            self.restore_source_route_nodes(root, &components, &ownership, guard)?;
+            observers.complete();
+            Ok(())
         }));
         ownership.restore(self);
         self.views.truncate(saved_views);
@@ -128,7 +219,7 @@ impl GraphArena {
         }
     }
 
-    fn source_routing_bounds(
+    fn source_route_stage_bounding_box(
         &self,
         view: ViewId,
         guard: &mut SourceRouteGuard<'_>,
@@ -171,12 +262,12 @@ impl GraphArena {
         guard.finish()?;
         Ok([
             Point {
-                x: min.x.round() - OVERSHOOT,
-                y: min.y.round() - OVERSHOOT,
+                x: min.x.round(),
+                y: min.y.round(),
             },
             Point {
-                x: max.x.round() + OVERSHOOT,
-                y: max.y.round() + OVERSHOOT,
+                x: max.x.round(),
+                y: max.y.round(),
             },
         ])
     }

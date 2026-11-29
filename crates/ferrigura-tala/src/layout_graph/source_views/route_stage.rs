@@ -8,7 +8,7 @@ use crate::Error;
 use crate::limits::{Cancellation, MAX_POSITIONED_ROUTE_POINTS};
 
 mod crosshatch;
-mod graph;
+pub(crate) mod graph;
 pub use graph::proof::{SourceGraphRoutingScenario, source_graph_routing_checkpoints};
 mod mutation;
 mod ovg;
