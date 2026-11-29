@@ -52,7 +52,7 @@ try {
   const cases = observed
     .split('\n')
     .flatMap((line) => (line.startsWith(prefix) ? [JSON.parse(line.slice(prefix.length))] : []));
-  assert.equal(cases.length, 469);
+  assert.equal(cases.length, 789);
   const actual = JSON.parse(
     execFileSync(resolve(values.rust), ['--source-fit-to-graph'], {
       ...options,

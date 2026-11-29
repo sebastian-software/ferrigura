@@ -33,6 +33,7 @@ engine, copyright 2022 Terrastruct Inc., under the Mozilla Public License
 | `src/layout_graph/prescale.rs`                                                | `d2layouts/d2talalayout/internal/placement/stages.go`, `internal/placementcost/geometry.go`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `src/layout_graph/source_hierarchy*` | `d2layouts/d2talalayout/internal/hierarchy/{eligibility,discovery,placement,crossing,sifting,brandes_kopf}.go`, `internal/layoutgraph/{graph,node}.go`, `lib/shape` |
 | `src/layout_graph/source_views/ancestry.rs` | `d2layouts/d2talalayout/internal/layoutgraph/{graph,layout}.go` |
+| `src/layout_graph/source_views/{container_padding,frame_fit,shape_fit}.rs` | `d2layouts/d2talalayout/internal/layoutgraph/{graph,node}.go`, `lib/shape` |
 | `src/layout_graph/source_trees*` | `d2layouts/d2talalayout/internal/trees/{layout,preprocess_helpers,types,domain_test}.go`, `internal/layoutgraph/{node,tree,tree_access}.go` |
 | `src/layout_graph/tree_preprocess.rs`                                         | `d2layouts/d2talalayout/internal/trees/{layout,preprocess_helpers,types,domain_test}.go`, `internal/layoutgraph/{graph,tree}.go`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `src/limits*`                                                                 | `d2layouts/d2talalayout/internal/limits/{optimization,work}.go`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
@@ -85,3 +86,11 @@ Copyright 2009, 2023 The Go Authors, under [BSD-3-Clause](LICENSE-GO).
 `src/go_rand/fixture_legacy*` adapts the seeded test-fixture stream from
 Go 1.27.4 `math/rand`, copyright 2009 The Go Authors, under
 [BSD-3-Clause](LICENSE-GO). [Go source](https://go.googlesource.com/go/+/refs/tags/go1.27.4/src/math/rand/).
+
+The oval sizing math in `src/layout_graph/source_views/shape_fit/go_math.rs`
+adapts Go 1.27.4 `math/{atan,atan2,sin}.go`, copyright 2009 and 2011 The Go
+Authors, under [BSD-3-Clause](LICENSE-GO). The approximations and coefficients
+originate in the Cephes Math Library Release 2.8, copyright 1984, 1987, 1989,
+1992, 2000 Stephen L. Moshier, available for free use without support or guarantee.
+[Go source](https://go.googlesource.com/go/+/refs/tags/go1.27.4/src/math/) ·
+[Cephes source](https://www.netlib.org/cephes/).

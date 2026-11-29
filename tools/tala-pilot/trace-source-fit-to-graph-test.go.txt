@@ -255,6 +255,19 @@ func TestPilotSourceFitToGraph(t *testing.T) {
 		input.Padding = paddingPtr([4]float64{0, sample[0], sample[1], 0})
 		traceSourceFit(t, fmt.Sprintf("c4-rounding-%d", i), input)
 	}
+	for i := 1; i <= 64; i++ {
+		w, h := float64(47+123*i%300), float64(35+241*i%400)
+		theta := float64(float32(math.Atan2(h, w)))
+		px := (float64(750+i%112)/math.Sqrt2 - w) / math.Cos(theta)
+		py := (float64(620+i%84)/math.Sqrt2 - h) / math.Sin(theta)
+		for step := -2; step <= 2; step++ {
+			input := sourceFitFixture([2]float64{120, 80}, [2]float64{w, h})
+			input.DecorationsForFit(0).Shape = "Oval"
+			input.Positions[1] = geo.NewPoint(0, 0)
+			input.Padding = paddingPtr([4]float64{0, sourceFitNeighbor(px, step), sourceFitNeighbor(py, step), 0})
+			traceSourceFit(t, fmt.Sprintf("oval-directed-rounding-%d-offset%+d", i, step), input)
+		}
+	}
 	random := rand.New(rand.NewSource(0xF17))
 	for index := 0; index < 160; index++ {
 		value := func() float64 { return float64(random.Intn(2500)) / 8 }
@@ -284,4 +297,16 @@ func TestPilotSourceFitToGraph(t *testing.T) {
 
 func (i *sourceFitInput) DecorationsForFit(slot int) *sourcePaddingStyle {
 	return &i.Fixture.Decorations[slot]
+}
+
+func sourceFitNeighbor(value float64, steps int) float64 {
+	direction := math.Inf(1)
+	if steps < 0 {
+		direction = math.Inf(-1)
+		steps = -steps
+	}
+	for range steps {
+		value = math.Nextafter(value, direction)
+	}
+	return value
 }

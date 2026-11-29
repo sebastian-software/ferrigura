@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, lib/shape (GetDimensionsToFit and LimitAR).
 
+mod go_math;
+
 use std::f64::consts::SQRT_2;
 
 use crate::layout_graph::geometry::{go_max, go_min};
@@ -53,9 +55,9 @@ impl D2ShapeKind {
                 [padded_width, height]
             }
             Self::Oval => {
-                let theta = f64::from(height.atan2(width) as f32);
-                let width = shape_mul_add(padding_x, theta.cos(), width);
-                let height = shape_mul_add(padding_y, theta.sin(), height);
+                let [sin, cos] = go_math::source_oval_direction(height, width);
+                let width = shape_mul_add(padding_x, cos, width);
+                let height = shape_mul_add(padding_y, sin, height);
                 return limit_aspect_ratio(
                     [(SQRT_2 * width).ceil(), (SQRT_2 * height).ceil()],
                     3.0,
