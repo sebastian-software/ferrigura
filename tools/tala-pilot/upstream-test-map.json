@@ -2386,6 +2386,9 @@
   "internal/routing/graph_test.go#TestRouteEdges": [
     "positioned_routes::tests::empty_route_selection_keeps_the_unrouted_graph"
   ],
+  "internal/routing/filter_test.go#TestFilterEdgeAncestorsOwnsRoutingObstaclePolicy": [
+    "layout_graph::source_views::route_stage::route_caption_cost::proof::source_caption_obstacle_filter_removes_only_proper_endpoint_ancestors"
+  ],
   "internal/routing/hierarchy_corridors_test.go#TestHierarchyCorridorCancellationRestoresOriginalPoints": [
     "layout_graph::source_views::route_stage::refine_selected::hierarchy::rollback_tests::source_hierarchy_corridor_late_cancel_restores_point_values_and_route_backing"
   ],

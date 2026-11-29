@@ -180,3 +180,33 @@ impl SourceRouteWork for ObservedWork<'_> {
         self.0.step()
     }
 }
+
+#[test]
+fn source_caption_obstacle_filter_removes_only_proper_endpoint_ancestors() {
+    use crate::layout_graph::source_views::{route_stage::SourceRouteGuard, tests::arena};
+
+    let mut graph = arena(4, &[[1, 2]]);
+    let root = graph.root();
+    graph.ordered_graph.nodes[1].parent = Some(0);
+    graph.node_state[0].is_container = true;
+    let membership = graph.containers_mut(root);
+    membership.get_mut(&None).unwrap().retain(|&slot| slot != 1);
+    membership.insert(Some(0), vec![1]);
+    let edge = &graph.ordered_graph.edges[0];
+
+    let mut guard = SourceRouteGuard::new(Cancellation::None, 4).unwrap();
+    let nodes = graph
+        .source_route_caption_nodes(root, [edge.from, edge.to], &mut guard)
+        .unwrap();
+    let ids: Vec<_> = nodes
+        .into_iter()
+        .map(|slot| graph.ordered_graph.nodes[slot].id)
+        .collect();
+    assert_eq!(ids, [2, 3, 4]);
+    assert_eq!(guard.used(), 4);
+
+    let mut limited = SourceRouteGuard::new(Cancellation::None, 3).unwrap();
+    let denied = graph.source_route_caption_nodes(root, [edge.from, edge.to], &mut limited);
+    assert_eq!(denied, Err(Error::WorkLimit));
+    assert_eq!(limited.used(), 3);
+}

@@ -226,3 +226,11 @@ func TestFerriguraSourceRouteCaption(t *testing.T) {
 	}
 	observeSourceCaptionCost(t, "no-terminal-captions", "unstyled", true, maxRouteSearchWorkUnits, 0)
 }
+
+func observeSourceCaptionAncestorFilter(nodes layoutgraph.Nodes, accepted, limited *routeWorkGuard) {
+	ids := make([]int64, 0, len(nodes))
+	for _, node := range nodes {
+		ids = append(ids, node.ID)
+	}
+	fmt.Printf("TALA_SOURCE_CAPTION_ANCESTORS nodes=%v full=%d limited=%d\n", ids, accepted.used, limited.used)
+}
