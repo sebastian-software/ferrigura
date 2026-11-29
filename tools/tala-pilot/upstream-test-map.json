@@ -1486,6 +1486,9 @@
     "layout_graph::source_views::route_stage::simplify::tests::source_simplify_checks_the_obstacle_containing_the_new_bend",
     "simplify::tests::rejects_an_obstacle_that_contains_the_new_bend"
   ],
+  "internal/routing/fan_ports_test.go#TestHierarchyFanPortsRetainSharedPortsAndAvoidUnrelatedObstacles": [
+    "layout_graph::source_views::route_stage::swap_ports::tests::source_hierarchy_fan_retains_shared_ports_and_avoids_unrelated_obstacles"
+  ],
   "internal/routing/graph_test.go#TestHasSharpAngleToBorder": [
     "ovg_seed::flat_search::line::tests::distinguishes_sharp_border_angles_in_both_travel_directions"
   ],
@@ -1657,6 +1660,9 @@
   ],
   "internal/routing/post_route_atomicity_test.go#TestPostRouteWorkLimitAfterMutationRestoresExactRoute": [
     "layout_graph::source_views::route_stage::simplify::tests::source_simplify_exhaustion_rolls_back_after_replacement"
+  ],
+  "internal/routing/post_route_atomicity_test.go#TestSwapEdgePortsDoesNotReportRolledBackSwap": [
+    "layout_graph::source_views::route_stage::swap_ports::tests::source_swap_edge_ports_does_not_report_rolled_back_swap"
   ],
   "internal/routing/priority_queue_heap_test.go#TestPriorityQueueMatchesSwapHeap": [
     "ovg_seed::priority_queue::tests::priority_queue_matches_swap_heap"
@@ -1833,13 +1839,16 @@
     "ovg_seed::flat_search::line::tests::atomicity::straight_fallback_propagates_panics_without_publishing_replacements"
   ],
   "internal/routing/swap_ports_test.go#TestInvalidSwapArrowhead": [
-    "ovg_seed::flat_search::port_swap::tests::invalid_swap_arrowhead"
+    "ovg_seed::flat_search::port_swap::tests::invalid_swap_arrowhead",
+    "layout_graph::source_views::route_stage::swap_ports::tests::source_invalid_swap_arrowhead"
   ],
   "internal/routing/swap_ports_test.go#TestInvalidSwapNodeOverlap": [
-    "ovg_seed::flat_search::port_swap::tests::invalid_swap_node_overlap"
+    "ovg_seed::flat_search::port_swap::tests::invalid_swap_node_overlap",
+    "layout_graph::source_views::route_stage::swap_ports::tests::source_invalid_swap_node_overlap"
   ],
   "internal/routing/swap_ports_test.go#TestSwapEdgePorts": [
-    "ovg_seed::flat_search::port_swap::tests::swap_edge_ports"
+    "ovg_seed::flat_search::port_swap::tests::swap_edge_ports",
+    "layout_graph::source_views::route_stage::swap_ports::tests::source_swap_edge_ports"
   ],
   "internal/routing/tree_routing_test.go#TestTreePathAlignment": [
     "layout_graph::source_views::route_stage::tree_lane::tests::source_ovg_tree_path_alignment_matches_pinned_go"

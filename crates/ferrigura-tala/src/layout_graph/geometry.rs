@@ -119,11 +119,15 @@ pub(crate) fn source_segments_intersect(a: Point, b: Point, c: Point, d: Point) 
 
 /// Go fuses the subtraction with the second product on ARM64.
 pub(crate) fn source_orientation(p: Point, q: Point, r: Point) -> f64 {
+    source_difference_of_products(q.y - p.y, r.x - p.x, q.x - p.x, r.y - p.y)
+}
+
+pub(crate) fn source_difference_of_products(a: f64, b: f64, c: f64, d: f64) -> f64 {
+    let first = a * b;
     if cfg!(target_arch = "aarch64") {
-        let clockwise = (q.y - p.y) * (r.x - p.x);
-        (-(q.x - p.x)).mul_add(r.y - p.y, clockwise)
+        (-c).mul_add(d, first)
     } else {
-        orientation(p, q, r)
+        first - c * d
     }
 }
 

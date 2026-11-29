@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 
 use super::{GraphArena, SourceRouteGuard, ViewId};
 use crate::layout_graph::source_views::{
-    ClusterId, ClusterView, RoutingCosts, SequenceId, SequenceView, SourceEdgeAbduction,
-    combine::proof::CombineSubgraphScenario,
+    ClusterId, ClusterView, EdgeEndpointLabels, HierarchyId, HierarchyView, RoutingCosts,
+    SequenceId, SequenceView, SourceEdgeAbduction, combine::proof::CombineSubgraphScenario,
 };
 use crate::limits::{CancelReason, Cancellation};
 use crate::{Error, Point};
@@ -22,6 +22,14 @@ pub struct SourceRouteStageScenario {
     #[serde(default)]
     sequences: Vec<(Option<usize>, Vec<usize>)>,
     route_capacities: Vec<usize>,
+    #[serde(default)]
+    hierarchy: Vec<usize>,
+    #[serde(default)]
+    edge_port_metadata: Vec<PortMetadata>,
+    #[serde(default)]
+    swap_at: Option<usize>,
+    #[serde(default)]
+    fan_at: Option<usize>,
     pub(super) limit: u64,
     pub(super) cancel_at: usize,
     pub(super) panic_at: usize,
@@ -35,6 +43,19 @@ struct Group {
     edges: Vec<usize>,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PortMetadata {
+    #[serde(default)]
+    arrowheads: [String; 2],
+    #[serde(default)]
+    columns: [Option<usize>; 2],
+    #[serde(default)]
+    captions: [Option<String>; 2],
+    #[serde(default)]
+    curved: bool,
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Outcome {
@@ -46,6 +67,8 @@ struct Outcome {
     backing_preserved: Vec<bool>,
     costs: [String; 3],
     cell: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    changed: Option<bool>,
 }
 
 /// Runs the source Crosshatch stage on independently positioned fixtures.
@@ -69,6 +92,20 @@ pub fn source_simplify_checkpoints(
         scenarios,
         super::simplify::STAGE,
         GraphArena::simplify_live_routes,
+    )
+}
+
+/// Observes source SwapAllEdgePorts and the source internal single-node kernels.
+///
+/// # Errors
+/// Returns an error for malformed witness metadata.
+pub fn source_swap_checkpoints(
+    scenarios: Vec<SourceRouteStageScenario>,
+) -> Result<impl Serialize, Error> {
+    stage_checkpoints(
+        scenarios,
+        super::swap_ports::STAGE,
+        GraphArena::swap_live_edge_ports,
     )
 }
 
@@ -158,6 +195,29 @@ impl SourceRouteStageScenario {
                 arena.sequences_mut(view).insert(vessel, sequence);
             }
         }
+        if !self.hierarchy.is_empty() {
+            let hierarchy = HierarchyId(arena.hierarchy_records.len());
+            arena.hierarchy_records.push(HierarchyView::default());
+            for &slot in &self.hierarchy {
+                arena.node_state[slot].hierarchy = Some(hierarchy);
+            }
+        }
+        for (edge, metadata) in self.edge_port_metadata.iter().enumerate() {
+            if edge >= arena.ordered_graph.edges.len() {
+                return Err(Error::InvalidGraph);
+            }
+            arena
+                .edge_arrowheads
+                .insert(edge, metadata.arrowheads.clone());
+            arena.edge_columns.insert(edge, metadata.columns);
+            arena.ordered_graph.edges[edge].is_curve = metadata.curved;
+            let captions = metadata.captions.each_ref().map(Option::as_deref);
+            let sizes = captions.map(|caption| caption.map(|_| [20.0, 10.0]));
+            arena.edge_endpoint_labels.insert(
+                edge,
+                EdgeEndpointLabels::from_authored(sizes, None, captions),
+            );
+        }
         Ok((arena, view))
     }
 }
@@ -179,6 +239,11 @@ fn observe(
     let cancellation = Cancellation::Poll(&poll);
     let mut guard = None;
     let result = catch_unwind(AssertUnwindSafe(|| {
+        if let Some(node) = scenario.fan_at {
+            guard = Some(SourceRouteGuard::new(cancellation, scenario.limit)?);
+            let work = guard.as_mut().expect("route guard is available");
+            return arena.proof_order_source_fan_ports(node, work).map(Some);
+        }
         arena
             .validate_source_view(view, cancellation, location)
             .map_err(
@@ -186,11 +251,21 @@ fn observe(
             )?;
         guard = Some(SourceRouteGuard::new(cancellation, scenario.limit)?);
         let work = guard.as_mut().expect("route guard is available");
-        arena.validate_source_route_geometry(view, &[], work)?;
-        arena.source_route_transaction(view, &[], work, |arena, guard| stage(arena, view, guard))
+        let extra = scenario
+            .swap_at
+            .map(|node| arena.ordered_graph.nodes[node].incident_edges.clone())
+            .unwrap_or_default();
+        arena.validate_source_route_geometry(view, &extra, work)?;
+        arena.source_route_transaction(view, &extra, work, |arena, guard| {
+            if let Some(node) = scenario.swap_at {
+                arena.swap_ports_at(node, guard).map(Some)
+            } else {
+                stage(arena, view, guard).map(|()| None)
+            }
+        })
     }));
     let status = match result {
-        Ok(Ok(())) => "ok",
+        Ok(Ok(_)) => "ok",
         Ok(Err(Error::Cancelled)) => "cancelled",
         Ok(Err(Error::WorkLimit)) => "limit",
         Ok(Err(_)) => "invalid",
@@ -222,6 +297,11 @@ fn observe(
             .collect(),
         costs: [cost.crossing, cost.turn, cost.non_center_port].map(bits),
         cell: bits(arena.view(view).cell_size),
+        changed: if scenario.swap_at.is_some() || scenario.fan_at.is_some() {
+            Some(matches!(result, Ok(Ok(Some(true)))))
+        } else {
+            None
+        },
     })
 }
 

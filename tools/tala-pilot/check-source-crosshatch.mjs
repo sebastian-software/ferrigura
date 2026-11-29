@@ -10,9 +10,9 @@ const { values } = parseArgs({ options: {
   d2: { type: 'string' }, rust: { type: 'string' }, oracle: { type: 'string' }, stage: { type: 'string', default: 'crosshatch' },
 } });
 assert(values.d2 && values.rust, 'Pass --d2 and --rust.');
-const testNames = { crosshatch: 'Crosshatch', simplify: 'Simplify', tunnel: 'Tunnel' };
+const testNames = { crosshatch: 'Crosshatch', simplify: 'Simplify', tunnel: 'Tunnel', swap: 'Swap' };
 const name = testNames[values.stage];
-assert(name, 'Choose crosshatch, simplify or tunnel.');
+assert(name, 'Choose crosshatch, simplify, swap or tunnel.');
 
 const root = resolve(values.d2);
 const reference = await readFile(new URL('reference/build.sh', import.meta.url), 'utf8');
@@ -45,8 +45,9 @@ try {
   assert.equal(go.status, 0, `${go.stderr}${go.stdout.split('\n').filter((line) => !line.startsWith(prefix)).join('\n')}`);
   const cases = go.stdout.split('\n').flatMap((line) => (line.startsWith(prefix) ? [JSON.parse(line.slice(prefix.length))] : []));
   assert(cases.length > 40, `No direct source ${name} comparisons found.`);
-  if (values.oracle) await writeFile(resolve(values.oracle), `${JSON.stringify(cases)}\n`);
-  const rust = execFileSync(resolve(values.rust), [`--source-${values.stage}`], { ...options, input: JSON.stringify(cases.map(({ input }) => input)), stdio: ['pipe', 'pipe', 'pipe'] });
+  const stringify = (value) => JSON.stringify(value, (_, raw) => Object.is(raw, -0) ? JSON.rawJSON('-0.0') : raw);
+  if (values.oracle) await writeFile(resolve(values.oracle), `${stringify(cases)}\n`);
+  const rust = execFileSync(resolve(values.rust), [`--source-${values.stage}`], { ...options, input: stringify(cases.map(({ input }) => input)), stdio: ['pipe', 'pipe', 'pipe'] });
   const actual = JSON.parse(rust);
   assert.equal(actual.length, cases.length);
   for (const [index, { name, expected }] of cases.entries()) assert.deepEqual(actual[index], expected, name);

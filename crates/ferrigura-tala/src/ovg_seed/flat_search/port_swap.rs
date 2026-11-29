@@ -9,6 +9,7 @@
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
+use crate::layout_graph::route_port::{PortSide as Side, is_l_shaped, is_s_shaped, s_to_l_bend};
 use crate::{Error, NodeGeometry, Point};
 
 use super::super::Bounds;
@@ -21,64 +22,6 @@ use super::{OrdinaryEdge, Rectangle};
 
 const PATH_NODE_PROXIMITY_FLOOR: f64 = 5.0;
 const PORT_OBSTACLE_PADDING: f64 = 2.0 * PATH_NODE_PROXIMITY_FLOOR;
-
-#[derive(Clone, Copy)]
-enum Side {
-    Top,
-    Bottom,
-    Left,
-    Right,
-}
-
-impl Side {
-    const ALL: [Self; 4] = [Self::Top, Self::Bottom, Self::Left, Self::Right];
-
-    fn from_segment(port: Point, next: Point) -> Self {
-        if port.x < next.x {
-            Self::Right
-        } else if port.x > next.x {
-            Self::Left
-        } else if port.y < next.y {
-            Self::Bottom
-        } else {
-            Self::Top
-        }
-    }
-
-    fn index(self) -> usize {
-        match self {
-            Self::Top => 0,
-            Self::Bottom => 1,
-            Self::Left => 2,
-            Self::Right => 3,
-        }
-    }
-
-    fn vertical(self) -> bool {
-        matches!(self, Self::Top | Self::Bottom)
-    }
-
-    fn parallel(self, point: Point) -> f64 {
-        if self.vertical() { point.x } else { point.y }
-    }
-
-    fn with_parallel(self, point: Point, value: f64) -> Point {
-        if self.vertical() {
-            Point { x: value, ..point }
-        } else {
-            Point { y: value, ..point }
-        }
-    }
-
-    fn intersects(self, [p1, p2, p3]: [Point; 3], [q1, q2, q3]: [Point; 3]) -> bool {
-        match self {
-            Self::Top => p2.y < q2.y && q3.x < p1.x || q2.y < p2.y && p3.x > q1.x,
-            Self::Bottom => p2.y > q2.y && q3.x < p1.x || q2.y > p2.y && p3.x > q1.x,
-            Self::Left => p2.x < q2.x && q3.y < p1.y || q2.x < p2.x && p3.y > q1.y,
-            Self::Right => p2.x > q2.x && q3.y < p1.y || q2.x > p2.x && p3.y > q1.y,
-        }
-    }
-}
 
 #[derive(Clone, Copy)]
 struct Endpoint {
@@ -373,17 +316,7 @@ impl PortSwap<'_> {
             return Ok(false);
         }
 
-        let bend = if path[0].x == path[1].x {
-            Point {
-                x: path[1].x,
-                y: path[3].y,
-            }
-        } else {
-            Point {
-                x: path[3].x,
-                y: path[1].y,
-            }
-        };
+        let bend = s_to_l_bend([path[0], path[1], path[2], path[3]]);
         if !self.clear_of_nodes(&owners, [[path[0], bend], [bend, path[3]]], work)? {
             return Ok(false);
         }
@@ -483,29 +416,7 @@ impl PortSwap<'_> {
     }
 }
 
-fn is_l_shaped(points: &[Point]) -> bool {
-    if let &[start, bend, end] = points {
-        (start.x == bend.x) == (bend.y == end.y)
-    } else {
-        false
-    }
-}
-
-fn is_s_shaped(points: &[Point]) -> bool {
-    points.len() == 4 && !is_u_shaped(points)
-}
-
-pub(super) fn is_u_shaped(points: &[Point]) -> bool {
-    let &[start, first, second, end] = points else {
-        return false;
-    };
-    let sign = |value: f64| value.partial_cmp(&0.0).unwrap_or(Ordering::Equal);
-    if start.x == first.x {
-        first.y == second.y && sign(start.y - first.y) == sign(end.y - second.y)
-    } else {
-        first.x == second.x && sign(start.x - first.x) == sign(end.x - second.x)
-    }
-}
+pub(super) use crate::layout_graph::route_port::is_u_shaped;
 
 /// Applies both reference port swapping passes to rectangular routes.
 ///

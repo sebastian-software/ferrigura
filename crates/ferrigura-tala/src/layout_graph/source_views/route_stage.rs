@@ -15,6 +15,8 @@ mod ovg;
 mod point_capacity;
 mod proof;
 mod simplify;
+mod sorting;
+mod swap_ports;
 pub(crate) mod tree_lane;
 pub(crate) mod tunnels;
 pub(super) use mutation::EdgeMutation;
@@ -25,6 +27,7 @@ pub use ovg::ports::proof::{SourceOvgPortsScenario, source_ovg_ports_checkpoints
 pub(crate) use point_capacity::{go_grow_route_points, go_single_push_route_capacity};
 pub use proof::{
     SourceRouteStageScenario, source_crosshatch_checkpoints, source_simplify_checkpoints,
+    source_swap_checkpoints,
 };
 pub use tunnels::proof::{SourceTunnelScenario, source_tunnel_checkpoints};
 

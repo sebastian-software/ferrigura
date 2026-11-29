@@ -1,0 +1,229 @@
+// SPDX-License-Identifier: MPL-2.0
+package routing
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+	"testing"
+
+	"github.com/d2lang/d2/lib/geo"
+)
+
+func TestPilotSourceSwap(t *testing.T) {
+	point := func(x, y float64) geo.Point { return geo.Point{X: x, Y: y} }
+	node := func(id int64, x, y, w, h float64) sourceCrosshatchNode {
+		return sourceCrosshatchNode{ID: id, Position: geo.NewPoint(x, y), Size: [2]float64{w, h}}
+	}
+	edge := func(from, to int, points ...geo.Point) sourceCrosshatchEdge {
+		return sourceCrosshatchEdge{Endpoints: [2]int{from, to}, Points: append([]geo.Point{}, points...)}
+	}
+	toPointer := func(slot int) *int { return &slot }
+	fixture := func(nodes []sourceCrosshatchNode, edges ...sourceCrosshatchEdge) sourceCrosshatchScenario {
+		master := sourceCrosshatchView{Nodes: []int{}, Edges: []int{}}
+		for i := range nodes {
+			master.Nodes = append(master.Nodes, i)
+		}
+		caps := make([]int, 0, len(edges))
+		for i, edge := range edges {
+			master.Edges = append(master.Edges, i)
+			caps = append(caps, len(edge.Points)+4)
+		}
+		return sourceCrosshatchScenario{
+			Graph:    sourceCrosshatchGraph{Nodes: nodes, Edges: append([]sourceCrosshatchEdge{}, edges...), Master: master, Components: []struct{}{}, Obstacles: []struct{}{}},
+			Clusters: []sourceCrosshatchGroup{}, RouteCapacities: caps, Limit: maxRouteStageWorkUnits,
+			EdgePortMetadata: make([]sourcePortMetadata, len(edges)),
+		}
+	}
+	write := func(name string, input sourceCrosshatchScenario) (map[string]any, *sourceCrosshatchContext) {
+		t.Helper()
+		expected, ctx := runPilotSourceRouteStage(input, swapAllEdgePortsWithWorkLimit)
+		line, err := json.Marshal(map[string]any{"name": name, "input": input, "expected": expected})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Printf("TALA_SOURCE_SWAP %s\n", line)
+		return expected, ctx
+	}
+	ordinary := func() sourceCrosshatchScenario {
+		f := fixture([]sourceCrosshatchNode{
+			node(1, 0, 150, 200, 100), node(2, 200, 0, 50, 50), node(3, 100, 175, 50, 50),
+		},
+			edge(2, 1, point(138, 175), point(138, 25), point(200, 25)),
+			edge(1, 2, point(225, 50), point(225, 75), point(113, 75), point(113, 175)),
+		)
+		f.Graph.Nodes[2].Parent = toPointer(0)
+		f.SwapAt = toPointer(2)
+		return f
+	}
+	same, _ := write("named-swap-edge-ports", ordinary())
+	if same["changed"] != true || same["routes"].([][][2]string)[0][0][0] != fmt.Sprintf("%016x", math.Float64bits(113)) || !same["backingPreserved"].([]bool)[0] {
+		t.Fatalf("named swap stopped exercising an in-place exchange: %+v", same)
+	}
+
+	makeInvalid := func(byArrowhead bool) sourceCrosshatchScenario {
+		p := fixture([]sourceCrosshatchNode{node(1, 50, 0, 100, 50), node(2, 200, 0, 50, 50), node(2, 0, 150, 200, 100)},
+			edge(2, 1, point(175, 150), point(175, 25), point(200, 25)),
+			edge(1, 2, point(225, 50), point(225, 75), point(75, 75), point(75, 150)),
+			edge(2, 0, point(125, 150), point(125, 50)))
+		p.SwapAt = toPointer(2)
+		if byArrowhead {
+			p.Graph.Nodes[0] = node(1, 10, 0, 50, 50)
+			p.Graph.Edges[1].Points[2].X, p.Graph.Edges[1].Points[3].X = 125, 125
+			p.Graph.Edges[2].Points[1].Y = 25
+			p.Graph.Edges[2].Points = append(p.Graph.Edges[2].Points, point(60, 25))
+			p.EdgePortMetadata[0].Arrowheads = [2]string{"none", "triangle"}
+			p.EdgePortMetadata[1].Arrowheads = [2]string{"none", "triangle"}
+			p.EdgePortMetadata[2].Arrowheads = [2]string{"triangle", "triangle"}
+		}
+		return p
+	}
+	for _, hull := range []bool{false, true} {
+		name := "named-invalid-swap-node-overlap"
+		if hull {
+			name = "named-invalid-swap-arrowhead"
+		}
+		result, _ := write(name, makeInvalid(hull))
+		if result["status"] != "ok" || result["changed"] != false {
+			t.Fatalf("named invalid swap unexpectedly changed routes: %+v", result)
+		}
+	}
+
+	atomic := ordinary
+	a := atomic()
+	a.Graph.Edges[1].Points[2].X, a.Graph.Edges[1].Points[3].X = 112, 112
+	_, observed := write("accepted-swap-observes-tentative-point-mutation", a)
+	if observed.firstMutation == 0 {
+		t.Fatal("source in-place swap was not observed before commit")
+	}
+	for i := 1; i <= observed.polls; i++ {
+		check := a
+		check.CancelAt = i
+		write(fmt.Sprintf("single-node-cancellation-poll-%d", i), check)
+	}
+	cancel := a
+	cancel.CancelAt = observed.firstMutation
+	got, reached := write("named-swap-edge-ports-does-not-report-rolled-back-swap", cancel)
+	if reached.firstMutation != cancel.CancelAt || got["status"] != "cancelled" || got["changed"] != false || !got["backingPreserved"].([]bool)[0] {
+		t.Fatalf("source did not roll back after tentative mutation: %+v", got)
+	}
+	fault := a
+	fault.PanicAt = observed.firstMutation
+	write("single-node-panic-after-in-place-mutation", fault)
+	for delta := uint64(0); delta <= 10; delta++ {
+		check := a
+		check.Limit = observed.guard.used - delta
+		write(fmt.Sprintf("single-node-work-limit-%d", check.Limit), check)
+	}
+
+	for _, extra := range []bool{false, true} {
+		hub := []sourceCrosshatchNode{node(1, 0, 0, 40, 40)}
+		var leaves []sourceCrosshatchEdge
+		for i, y := range []float64{10, 30, 30} {
+			x := []float64{120, 75, 160}[i]
+			hub = append(hub, node(int64(i+2), x-10, 90, 20, 20))
+			leaves = append(leaves, edge(i+1, 0, point(x, 90), point(x, y), point(40, y)))
+		}
+		if extra {
+			hub = append(hub, node(5, 125, 5, 10, 10))
+		}
+		f := fixture(hub, leaves...)
+		f.Hierarchy = []int{0, 1, 2, 3}
+		f.FanAt = toPointer(0)
+		got, _ := write(fmt.Sprintf("named-hierarchy-fan-ports-extra-obstacle-%t", extra), f)
+		if got["changed"] == extra {
+			t.Fatalf("source fan fixture no longer gates on an isolated fan: %+v", got)
+		}
+		f.FanAt = nil
+		write(fmt.Sprintf("global-hierarchy-fan-ports-extra-obstacle-%t", extra), f)
+	}
+
+	adjacent := func(horizontal, vertical bool) sourceCrosshatchScenario {
+		right, up := node(2, 130, 30, 20, 35), node(3, 70, -40, 70, 40)
+		if horizontal {
+			right.Size[1] = 95
+		}
+		if vertical {
+			up.Position.X, up.Size[0] = 15, 80
+		}
+		return fixture([]sourceCrosshatchNode{node(1, 0, 100, 40, 40), right, up},
+			edge(0, 1, point(20, 100), point(20, 50), point(130, 50)),
+			edge(0, 2, point(40, 120), point(80, 120), point(80, 0)),
+		)
+	}
+	for _, horizontal := range []bool{false, true} {
+		for _, vertical := range []bool{false, true} {
+			for _, reverse := range []bool{false, true} {
+				f := adjacent(horizontal, vertical)
+				f.SwapAt = toPointer(0)
+				if reverse {
+					e := &f.Graph.Edges[1]
+					e.Endpoints[0], e.Endpoints[1] = e.Endpoints[1], e.Endpoints[0]
+					e.Points[0], e.Points[2] = e.Points[2], e.Points[0]
+				}
+				got, _ := write(fmt.Sprintf("adjacent-tunnels-horizontal-%t-vertical-%t-reverse-%t", horizontal, vertical, reverse), f)
+				if got["changed"] != (horizontal || vertical) || got["backingPreserved"].([]bool)[0] {
+					t.Fatalf("source adjacent fixture ceased crossing or refining: %+v", got)
+				}
+				f.SwapAt = nil
+				write(fmt.Sprintf("global-adjacent-tunnels-horizontal-%t-vertical-%t-reverse-%t", horizontal, vertical, reverse), f)
+			}
+		}
+	}
+	for _, variant := range []string{"heading-column", "caption-three-bytes", "caption-empty", "caption-six-bytes", "two-point-route", "empty-route", "one-point-route", "loop", "turn-s-to-l", "narrow-occupied", "fractional-crossing"} {
+		f := adjacent(true, true)
+		f.SwapAt = toPointer(0)
+		switch variant {
+		case "heading-column":
+			f.EdgePortMetadata[0].Columns[0] = toPointer(0)
+		case "caption-empty", "caption-three-bytes", "caption-six-bytes":
+			text := map[string]string{"caption-empty": "", "caption-three-bytes": "✓", "caption-six-bytes": "✓✓"}[variant]
+			f.EdgePortMetadata[0].Captions[0] = &text
+		case "two-point-route":
+			f.Graph.Edges[0].Points = f.Graph.Edges[0].Points[:2]
+		case "empty-route":
+			f.Graph.Edges[0].Points = f.Graph.Edges[0].Points[:0]
+		case "one-point-route":
+			f.Graph.Edges[0].Points = f.Graph.Edges[0].Points[:1]
+		case "loop":
+			f.Graph.Edges[0].Endpoints[1] = 0
+		case "turn-s-to-l":
+			f = adjacent(false, false)
+			f.SwapAt = toPointer(0)
+			f.Graph.Edges[0].Points = append(f.Graph.Edges[0].Points, point(130, 70))
+		case "narrow-occupied":
+			f.Graph.Nodes[2].Position.X, f.Graph.Nodes[2].Size[0] = 20, 20
+		case "fractional-crossing":
+			for i := range f.Graph.Edges {
+				for j := range f.Graph.Edges[i].Points {
+					f.Graph.Edges[i].Points[j].X += 0.75
+					f.Graph.Edges[i].Points[j].Y += 0.125
+				}
+			}
+		}
+		write(variant, f)
+	}
+	for _, axes := range [][2]float64{{1, 1}, {-1, 1}, {1, -1}, {-1, -1}} {
+		f := adjacent(true, false)
+		for i := range f.Graph.Nodes {
+			n := &f.Graph.Nodes[i]
+			if axes[0] == -1 {
+				n.Position.X = -n.Position.X - n.Size[0]
+			}
+			if axes[1] == -1 {
+				n.Position.Y = -n.Position.Y - n.Size[1]
+			}
+		}
+		for i := range f.Graph.Edges {
+			for j := range f.Graph.Edges[i].Points {
+				p := &f.Graph.Edges[i].Points[j]
+				p.X, p.Y = p.X*axes[0], p.Y*axes[1]
+			}
+		}
+		got, _ := write(fmt.Sprintf("all-four-source-sides-%v", axes), f)
+		if got["status"] != "ok" {
+			t.Fatalf("source reflected fixture was invalid: %+v", got)
+		}
+	}
+	write("global-empty", fixture([]sourceCrosshatchNode{}))
+}
