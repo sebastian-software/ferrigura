@@ -7,6 +7,8 @@ use crate::layout_graph::source_views::optimizer_geometry::{
 };
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
+mod scratch;
+
 #[derive(Debug, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct NoSearchReceipt {
@@ -98,17 +100,10 @@ impl Fixture {
         let original_identities = identities(&motion.graph);
         let view = self.view;
         let carrier = !motion.graph.optimizer_leaf(motion.node);
-        let mut raw_children = MovementChildRows::default();
-        let nil_child = self.nil_parent.map_or(0, |node| {
-            let children = motion.graph.containers(view)[&Some(node)]
-                .iter()
-                .copied()
-                .map(Some)
-                .chain([None])
-                .collect();
-            raw_children.insert_container(view, node, children);
-            motion.graph.ordered_graph.nodes[node].id
-        });
+        let raw_children = movement_child_rows(&motion.graph, view, self.nil_parent);
+        let nil_child = self
+            .nil_parent
+            .map_or(0, |node| motion.graph.ordered_graph.nodes[node].id);
         let mut index = OptimizerSpatialIndex::default();
         index.start_pass(cancellation);
         let mut setup =
@@ -195,6 +190,24 @@ fn identities(graph: &GraphArena) -> Vec<u64> {
         .iter()
         .map(|state| state.position_identity)
         .collect()
+}
+
+fn movement_child_rows(
+    graph: &GraphArena,
+    view: ViewId,
+    nil_parent: Option<usize>,
+) -> MovementChildRows {
+    let mut rows = MovementChildRows::default();
+    if let Some(node) = nil_parent {
+        let children = graph.containers(view)[&Some(node)]
+            .iter()
+            .copied()
+            .map(Some)
+            .chain([None])
+            .collect();
+        rows.insert_container(view, node, children);
+    }
+    rows
 }
 
 fn fixture(seed: i64) -> Fixture {

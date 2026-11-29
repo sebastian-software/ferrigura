@@ -44,10 +44,10 @@ impl ChildRows<'_> {
 }
 
 #[derive(Clone, Copy)]
-struct PositionSnapshot {
-    node: usize,
-    origin: Option<Point>,
-    identity: u64,
+pub(super) struct PositionSnapshot {
+    pub(super) node: usize,
+    pub(super) origin: Option<Point>,
+    pub(super) identity: u64,
 }
 
 impl PositionSnapshot {
@@ -155,6 +155,11 @@ impl OptimizerCandidateMovement {
         self.descendants.source_children = rows;
     }
 
+    #[cfg(test)]
+    pub(super) fn captured(&self) -> (&[PositionSnapshot], u64) {
+        (&self.positions, self.descendant_work)
+    }
+
     pub(in crate::layout_graph::source_views) fn capture(
         &mut self,
         arena: &GraphArena,
@@ -257,6 +262,21 @@ impl OptimizerMoveScratch {
         self.descendants.source_children = rows;
     }
 
+    #[cfg(test)]
+    pub(super) fn collect_descendants(
+        &mut self,
+        arena: &GraphArena,
+        node: usize,
+        work: &mut OptimizationWorkGuard<'_>,
+    ) -> Result<&[usize], GuardedOptimizerError> {
+        self.descendants.collect(arena, node, work)
+    }
+
+    #[cfg(test)]
+    pub(super) fn captured(&self) -> &[PositionSnapshot] {
+        &self.swapped
+    }
+
     pub(super) fn move_abs(
         &mut self,
         arena: &mut GraphArena,
@@ -312,24 +332,24 @@ impl OptimizerMoveScratch {
         }
     }
 
-    fn capture_swap(
+    pub(super) fn capture_positions(
         &mut self,
         arena: &GraphArena,
-        pair: [usize; 2],
+        roots: &[usize],
         work: &mut OptimizationWorkGuard<'_>,
     ) -> Result<(), GuardedOptimizerError> {
         self.swapped.clear();
-        if pair.iter().all(|&node| arena.optimizer_leaf(node)) {
-            for node in [Some(pair[0]), (pair[1] != pair[0]).then_some(pair[1])]
-                .into_iter()
-                .flatten()
-            {
+        if roots.len() <= 2 && roots.iter().all(|&node| arena.optimizer_leaf(node)) {
+            for &node in roots {
+                if self.swapped.first().is_some_and(|saved| saved.node == node) {
+                    continue;
+                }
                 work.step()?;
                 self.swapped.push(PositionSnapshot::capture(arena, node));
             }
         } else {
             self.capture_seen.clear();
-            for node in pair {
+            for &node in roots {
                 let descendants = self.descendants.collect(arena, node, work)?;
                 for slot in std::iter::once(node).chain(descendants.iter().copied()) {
                     if self.capture_seen.contains(&slot) {
@@ -362,7 +382,7 @@ impl OptimizerMoveScratch {
         if !speculative {
             arena.optimizer_swap_origins(pair)?;
         }
-        self.capture_swap(arena, pair, work)?;
+        self.capture_positions(arena, &pair, work)?;
         let capture_work = work.used() - before;
         let trial = catch_unwind(AssertUnwindSafe(|| {
             let [first, second] = arena.optimizer_swap_origins(pair)?;

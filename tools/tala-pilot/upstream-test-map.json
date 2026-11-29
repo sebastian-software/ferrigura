@@ -2107,6 +2107,9 @@
   "internal/placement/optimizer_search3_test.go#TestCountedMoveWithDescendantsMatchesStepped": [
     "layout_graph::source_views::optimizer_geometry::spatial_index::proof::tests::sized_move::descendants::source_counted_descendant_move_matches_pinned_stepped"
   ],
+  "internal/placement/optimizer_search3_test.go#TestMoveScratchMatchesAllocatingHelpers": [
+    "layout_graph::source_views::optimizer_geometry::spatial_index::proof::tests::sized_move::no_search::scratch::source_move_scratch_matches_allocating_helpers"
+  ],
   "internal/placement/optimizer_search3_test.go#TestScoreMemoOptimizeCallsMatchWithout": [
     "layout_graph::source_views::sized_optimizer::matrix::tests::sized_optimizer_memo_and_plain_calls_agree_across_guards_and_external_moves"
   ],

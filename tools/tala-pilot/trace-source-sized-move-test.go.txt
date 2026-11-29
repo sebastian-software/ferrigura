@@ -191,3 +191,87 @@ func observeNoSearchMove(t *testing.T, trial int, stepped, done bool, optim *siz
 	}
 	fmt.Printf("TALA_SOURCE_NO_SEARCH_MOVE %s\n", data)
 }
+
+type moveScratchSnapshot struct {
+	Node     int64  `json:"node"`
+	Point    string `json:"point"`
+	Retained bool   `json:"retained"`
+}
+
+type moveScratchRow struct {
+	Trial          int                   `json:"trial"`
+	Operation      int                   `json:"operation"`
+	Kind           int                   `json:"kind"`
+	Work           uint64                `json:"work"`
+	Status         string                `json:"status"`
+	Descendants    []int64               `json:"descendants"`
+	Snapshots      []moveScratchSnapshot `json:"snapshots"`
+	DescendantWork uint64                `json:"descendantWork"`
+	Inside         []string              `json:"inside"`
+	Positions      []string              `json:"positions"`
+	Retained       bool                  `json:"retained"`
+	pointers       []*geo.Point
+}
+
+func startMoveScratchRow(trial, operation, kind int, nodes []*layoutgraph.Node) *moveScratchRow {
+	row := &moveScratchRow{
+		Trial: trial, Operation: operation, Kind: kind, Retained: true,
+		Descendants: []int64{}, Snapshots: []moveScratchSnapshot{},
+		Inside: []string{}, pointers: make([]*geo.Point, len(nodes)),
+	}
+	for i, node := range nodes {
+		row.pointers[i] = node.TopLeft
+	}
+	return row
+}
+
+func (row *moveScratchRow) recordSnapshots(snapshots []nodePositionSnapshot) {
+	for _, snapshot := range snapshots {
+		point := "-"
+		if snapshot.topLeft.pointer != nil {
+			point = sizedMovePoint(&snapshot.topLeft.value)
+		}
+		row.Snapshots = append(row.Snapshots, moveScratchSnapshot{
+			int64(snapshot.node.ID), point, snapshot.node.TopLeft == snapshot.topLeft.pointer,
+		})
+	}
+}
+
+func (row *moveScratchRow) recordWork(work uint64, nodes []*layoutgraph.Node, err error) {
+	row.Work = work
+	row.Positions = moveScratchPositions(nodes)
+	switch {
+	case err == nil:
+		row.Status = "ok"
+	case errors.Is(err, limits.ErrOptimizationResourceLimit):
+		row.Status = "budget"
+	case strings.Contains(err.Error(), "nil descendant"):
+		row.Status = "nil-descendant"
+	case strings.Contains(err.Error(), "unpositioned descendant"):
+		row.Status = "unpositioned-descendant"
+	case strings.Contains(err.Error(), "unpositioned nodes"):
+		row.Status = "unpositioned-swap"
+	case strings.Contains(err.Error(), "cannot move an unpositioned node"):
+		row.Status = "unpositioned-node"
+	case err.Error() == "callback":
+		row.Status = "callback"
+	default:
+		panic(err)
+	}
+	for i, node := range nodes {
+		row.Retained = row.Retained && row.pointers[i] == node.TopLeft
+	}
+	data, encodeErr := json.Marshal(row)
+	if encodeErr != nil {
+		panic(encodeErr)
+	}
+	fmt.Printf("TALA_SOURCE_MOVE_SCRATCH %s\n", data)
+}
+
+func moveScratchPositions(nodes []*layoutgraph.Node) []string {
+	positions := make([]string, 0, len(nodes))
+	for _, node := range nodes {
+		positions = append(positions, sizedMovePoint(node.TopLeft))
+	}
+	return positions
+}
