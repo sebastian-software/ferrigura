@@ -4,18 +4,12 @@
 use std::collections::HashMap;
 
 use super::{Bounds, EdgeCost};
-use crate::layout_graph::{
-    count_segment_crossings,
-    source_views::{GraphArena, ViewId, source_table_port_distance},
-};
+use crate::layout_graph::{count_segment_crossings, source_views::source_table_port_distance};
 use crate::limits::{Cancellation, WorkError, scoring::ScoringPoll};
-use crate::ovg_seed::{
-    D2ShapeKind, PortShape, PortSide, PositionedD2Shape, positioned_shape_ports,
-    positioned_table_column_port,
-};
+use crate::ovg_seed::{PortShape, PortSide, positioned_shape_ports, positioned_table_column_port};
 use crate::placement::{BoundsNode, bounding_box_values};
 use crate::quality::Box;
-use crate::{Error, NodeGeometry, Point};
+use crate::{NodeGeometry, Point};
 
 #[cfg(test)]
 mod tests;
@@ -87,88 +81,6 @@ impl TablePorts {
             shapes,
             ..Self::default()
         }
-    }
-
-    pub(crate) fn from_source(arena: &GraphArena, view: ViewId) -> Result<Option<Self>, Error> {
-        let graph = arena.view(view);
-        if !graph
-            .nodes
-            .iter()
-            .any(|&node| arena.source_shape_kind(node) == D2ShapeKind::Table)
-            && !graph.edges.iter().any(|edge| {
-                arena
-                    .edge_columns
-                    .get(edge)
-                    .is_some_and(|columns| columns.iter().any(Option::is_some))
-            })
-        {
-            return Ok(None);
-        }
-        let local: HashMap<_, _> = graph.nodes.iter().copied().zip(0..).collect();
-        let mut source_geometry = HashMap::new();
-        let mut source_nodes = graph.nodes.clone();
-        for &owner in &graph.nodes {
-            source_nodes.extend(arena.all_descendants(view, Some(owner), true));
-        }
-        for slot in source_nodes {
-            let id = arena.ordered_graph.nodes[slot].id;
-            let bounds = arena.bounds_node(slot).ok_or(Error::InvalidGraph)?;
-            let sample = NodeGeometry {
-                id: String::new(),
-                x: 0.0,
-                y: 0.0,
-                width: bounds.width,
-                height: bounds.height,
-            };
-            let kind = arena.source_shape_kind(slot);
-            let mut shape =
-                PositionedD2Shape::new(kind.type_name(), &sample).ok_or(Error::InvalidGraph)?;
-            if kind == D2ShapeKind::Table {
-                shape.set_table_columns(
-                    u16::try_from(arena.node_state[slot].table_columns)
-                        .map_err(|_| Error::InvalidGraph)?,
-                );
-            }
-            let policy = shape
-                .port_policy()
-                .unwrap_or_else(|| arena.ordered_graph.nodes[slot].shape.into());
-            source_geometry.insert(id, (policy, bounds));
-        }
-        let local_ids: Vec<_> = graph
-            .nodes
-            .iter()
-            .map(|&slot| arena.ordered_graph.nodes[slot].id)
-            .collect();
-        let shapes = local_ids.iter().map(|id| source_geometry[id].0).collect();
-        let connections = graph
-            .edges
-            .iter()
-            .map(|edge| {
-                let Some(&columns) = arena.edge_columns.get(edge) else {
-                    return Ok(None);
-                };
-                if columns == [None; 2] {
-                    return Ok(None);
-                }
-                let columns = columns.map(|value| value.map(u16::try_from).transpose());
-                let [first, second] = columns;
-                let edge = &arena.ordered_graph.edges[*edge];
-                Ok(Some(ColumnConnection {
-                    endpoints: [local[&edge.from], local[&edge.to]],
-                    columns: [
-                        first.map_err(|_| Error::InvalidGraph)?,
-                        second.map_err(|_| Error::InvalidGraph)?,
-                    ],
-                }))
-            })
-            .collect::<Result<_, Error>>()?;
-        Ok(Some(Self {
-            shapes,
-            connections,
-            source_geometry,
-            local_ids,
-            ..Self::default()
-        }))
     }
 
     pub(super) fn source_table(&self, node: usize) -> bool {

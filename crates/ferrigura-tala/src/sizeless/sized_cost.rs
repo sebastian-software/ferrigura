@@ -31,7 +31,7 @@ use node_scorer::{
 pub(super) use node_scorer::{NodeScoreOptions, ScoreBound, ScoringChecks};
 use obstruction::ObstructionBounds;
 pub(super) use table_columns::CROSSING_COST_WEIGHT;
-pub(crate) use table_columns::TablePorts;
+use table_columns::TablePorts;
 
 #[cfg(test)]
 mod tests;
@@ -168,10 +168,6 @@ impl EdgeCost {
         };
         scorer.refresh_label_counts();
         Ok(scorer)
-    }
-
-    pub(super) fn install_source_table_ports(&mut self, tables: TablePorts) {
-        self.table_ports = tables;
     }
 
     pub(super) fn set_positioned_compound(
