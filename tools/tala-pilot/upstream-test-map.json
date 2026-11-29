@@ -234,6 +234,12 @@
   "decoration_clearance_test.go#TestFusedStepCaptionsUseEmptySpaceWithinFrame": [
     "layout_graph::source_views::root_polish::proof::source_fused_step_captions_use_empty_space_within_frame"
   ],
+  "direction_agreement_test.go#TestParallelReturnsKeepWorkflowDirection": [
+    "source_engine::authored_edges::positioned::layout::proof::direction_agreement::parallel_returns_keep_workflow_direction_with_either_authored_arrow"
+  ],
+  "direction_agreement_test.go#TestParallelReturnsRetainBetterCompletedDrawing": [
+    "source_engine::authored_edges::positioned::layout::proof::direction_agreement::parallel_returns_retain_a_completed_layout_with_better_direction_agreement"
+  ],
   "fixed_hierarchy_test.go#TestLayoutKeepsForcedHierarchyWithUnrelatedFixedNode": [
     "source_engine::ordinary_seed::fixed_layout_proof::tests::layout_keeps_forced_hierarchy_with_unrelated_fixed_node"
   ],
@@ -3156,6 +3162,9 @@
   ],
   "pinned_hexagon_test.go#TestTouchingPinnedModifiersHaveAnExteriorConnector": [
     "source_engine::authored_edges::positioned::layout::proof::pinned_hexagons::touching_pinned_modifiers_get_labeled_exterior_connector_lanes"
+  ],
+  "placement_port_clearance_test.go#TestPortClearanceChecksEachPairAtMixedPeer": [
+    "source_engine::placement_axes::proof::port_clearance::mixed_peer_clearance_checks_all_pairs_and_charges_source_work"
   ],
   "placement_axes_test.go#TestAuthoredDimensionRelievesOnlyCrowdedParallelPorts": [
     "source_engine::placement_axes::proof::tests::source_axes_only_expands_the_free_face_of_crowded_parallel_ports"

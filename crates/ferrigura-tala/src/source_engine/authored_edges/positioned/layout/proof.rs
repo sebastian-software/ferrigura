@@ -15,6 +15,8 @@ mod compound_decoration;
 #[cfg(test)]
 mod decoration_geometry;
 #[cfg(test)]
+mod direction_agreement;
+#[cfg(test)]
 mod hierarchy_geometry;
 #[cfg(test)]
 mod labeled_lanes;

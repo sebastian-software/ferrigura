@@ -299,6 +299,8 @@ jobs:
         run: |
           node tools/tala-pilot/check-source-placement-axes.mjs \
             --d2 .tala-reference --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-placement-axis-named.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
           node tools/tala-pilot/check-source-compound-candidate.mjs \
             .tala-reference target/debug/examples/tala_pilot tools/tala-pilot/rust/target/debug/ferrigura-tala
           node tools/tala-pilot/check-source-compound-routes.mjs \

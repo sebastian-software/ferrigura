@@ -164,4 +164,6 @@ fn observe(input: SourcePlacementAxesScenario) -> Result<AxesObservation, Error>
 }
 
 #[cfg(test)]
+mod port_clearance;
+#[cfg(test)]
 mod tests;
