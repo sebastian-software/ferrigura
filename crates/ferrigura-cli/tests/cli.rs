@@ -130,7 +130,8 @@ fn optimized_tala_cli_can_route_a_labeled_self_loop() {
         source,
     );
     assert!(svg.status.success(), "{}: {}", svg.status, stderr(&svg));
-    assert!(stdout(&svg).contains("retry job"));
+    let svg = stdout(&svg);
+    assert!(svg.contains(">retry</tspan>") && svg.contains("job</tspan>"));
 }
 
 #[test]
