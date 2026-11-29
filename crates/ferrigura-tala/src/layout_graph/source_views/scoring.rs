@@ -7,6 +7,8 @@ use crate::layout_graph::geometry::{crossings::graph::graph_edge_crossings, go_m
 use crate::layout_graph::scoring_hash::StateHash;
 use crate::limits::{Cancellation, WorkError};
 
+mod prepare;
+
 const TURN_PENALTY_MULTIPLIER: f64 = 0.125;
 const CROSSING_COST_WEIGHT: f64 = 0.110_592;
 

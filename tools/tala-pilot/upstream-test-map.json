@@ -1070,7 +1070,8 @@
     "sizeless::sized_cost::tests::directed_flow_has_the_same_cost_under_rotation_and_source_arrows"
   ],
   "internal/placementcost/label_counts_test.go#TestCountLabeledEdgePairsMatchesMapCount": [
-    "sizeless::sized_cost::label_counts::tests::labeled_pairs_count_replacement_ids_and_clear_reused_scratch"
+    "sizeless::sized_cost::label_counts::tests::labeled_pairs_count_replacement_ids_and_clear_reused_scratch",
+    "layout_graph::source_views::scoring::prepare::tests::source_labeled_pair_count_matches_the_original_map_and_reuses_rows"
   ],
   "internal/placementcost/obstruction_bounds_test.go#TestObstructionBoundsExcludesMatchesReference": [
     "sizeless::sized_cost::obstruction::tests::obstruction_envelope_matches_reference_for_seeded_special_values"
