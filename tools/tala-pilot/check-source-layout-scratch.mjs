@@ -9,8 +9,14 @@ assert(checkout && nativeTests, 'Pass the pinned Go checkout and the Rust test e
 const observed = await observeSourceTest(checkout, {
   observer: 'trace-source-layout-scratch-test.go.txt',
   packageName: 'layoutgraph',
-  testPattern: '^TestOverlapExceptionScratchReleasesGraphReferences$',
+  testPattern: '^Test(OverlapExceptionScratchReleasesGraphReferences|PooledLayoutScratchDropsReferencesAfterAnAbortedWalk)$',
   sourceHooks: {
+    'pool_bounds_test.go'(text) {
+      const marker = '\n\t}\n\tqueue := stale()';
+      assert.equal(text.split(marker).length, 2);
+      return text.replace(marker,
+        '\n\t\tobserveAbortedLayoutScratch(name)' + marker);
+    },
     'overlap_scratch_test.go'(text) {
       const marker = 'releaseOverlapExceptions(scratch)';
       assert.equal(text.split(marker).length, 2);
@@ -19,15 +25,18 @@ const observed = await observeSourceTest(checkout, {
   },
 });
 
-const native = execFileSync(resolve(nativeTests), [
-  'source_overlap_exception_scratch_releases_graph_slots', '--nocapture', '--test-threads=1',
-], { encoding: 'utf8', timeout: 60_000 }).split('\n');
+const native = [
+  'source_overlap_exception_scratch_releases_graph_slots',
+  'source_layout_scratch_aborted',
+].flatMap((test) => execFileSync(resolve(nativeTests), [
+  test, '--nocapture', '--test-threads=1',
+], { encoding: 'utf8', timeout: 60_000, stdio: ['ignore', 'pipe', 'pipe'] }).split('\n'));
 function entries(lines) {
   const prefix = 'TALA_SOURCE_LAYOUT_SCRATCH ';
   return lines.filter((line) => line.includes(prefix))
     .map((line) => line.slice(line.indexOf(prefix) + prefix.length)).sort();
 }
 const expected = entries(observed);
-assert.equal(expected.length, 2);
+assert.equal(expected.length, 5);
 assert.deepEqual(entries(native), expected);
-console.log('Matched the two original overlap scratch release cases against pinned Go.');
+console.log('Matched both overlap releases and three aborted-walk scratch cleanups against pinned Go.');

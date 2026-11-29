@@ -90,7 +90,7 @@ impl GraphArena {
         };
         let unchanged = || Ok::<_, Infallible>(());
         let result = if indexed {
-            source.connected_set(start, exclude, neighbors, ownership, unchanged)
+            source.source_connected_set(start, exclude, neighbors, ownership, unchanged)
         } else {
             source.connected(start, exclude, neighbors, ownership, unchanged)
         };

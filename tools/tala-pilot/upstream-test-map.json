@@ -1399,6 +1399,10 @@
   "internal/layoutgraph/placement_cost_test.go#TestResetPlacementCostsPreservesCacheModeAndIdentity": [
     "layout_graph::source_views::cost_cache::tests::source_reset_retains_enabled_cache_and_preserves_disabled_mode"
   ],
+  "internal/layoutgraph/pool_bounds_test.go#TestPooledLayoutScratchDropsReferencesAfterAnAbortedWalk": [
+    "layout_graph::reachability::owners::tests::source_layout_scratch_aborted_connected_walk_clears_queue",
+    "layout_graph::source_views::ancestry::scratch_tests::source_layout_scratch_aborted_descendant_walk_clears_lists"
+  ],
   "internal/layoutgraph/reachability_guard_test.go#TestReachabilityAncestryCancellationIsObservedInsideParentWalk": [
     "layout_graph::ancestry::tests::ancestry_walk_observes_cancellation_inside_parent_hops"
   ],

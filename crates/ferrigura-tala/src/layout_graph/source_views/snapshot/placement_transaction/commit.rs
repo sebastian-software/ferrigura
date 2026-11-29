@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/layoutgraph/{transaction,graph,work_batch}.go.
 
+use crate::layout_graph::{scratch::ScratchLease, source_views::ancestry::DescendantScratch};
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
@@ -426,24 +427,25 @@ impl PlacementTransaction {
             return batch.flush_result(Ok(false));
         }
 
-        let mut exceptions = HashSet::new();
+        let mut scratch = ScratchLease::<DescendantScratch>::new();
         if state.is_container
             || state.is_cluster_vessel
             || arena.sequences(self.view).contains_key(&node)
         {
             batch.flush()?;
-            let (descendants, units) = arena.descendants(self.view, Some(node), true);
-            charge(batch.work, units + descendants.len() as i64)?;
+            let units = arena.walk_descendants(self.view, Some(node), true, &mut scratch);
+            charge(batch.work, units + scratch.descendants.len() as i64)?;
             finish(batch.work)?;
-            exceptions.extend(descendants);
+            scratch.except_descendants();
         }
         if arena.ordered_graph.nodes[node].parent.is_some() || state.sequence.is_some() {
             batch.flush()?;
             let ancestors = ancestors(arena, node, batch.work)?;
             batch.units += ancestors.len() as i64;
-            exceptions.extend(ancestors);
+            scratch.exceptions.extend(ancestors);
         }
 
+        let exceptions: HashSet<_> = scratch.exceptions.iter().copied().collect();
         let existing_near = self.existing.index.get(&node).map(|&index| {
             self.existing.near[index]
                 .iter()

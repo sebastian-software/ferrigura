@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/layoutgraph/{transaction,transaction_marks,node}.go.
 
+use crate::layout_graph::{scratch::ScratchLease, source_views::ancestry::DescendantScratch};
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
@@ -150,24 +151,22 @@ impl PlacementTransaction {
         work: &mut WorkGuard<'_>,
     ) -> Result<(HashSet<usize>, usize), Error> {
         let state = &arena.node_state[node];
-        let mut exceptions = HashSet::new();
-        let mut listed = 0;
+        let mut scratch = ScratchLease::<DescendantScratch>::new();
         if state.is_container
             || state.is_cluster_vessel
             || arena.sequences(self.view).contains_key(&node)
         {
-            let (descendants, units) = arena.descendants(self.view, Some(node), true);
+            let units = arena.walk_descendants(self.view, Some(node), true, &mut scratch);
             charge(work, units)?;
             finish(work)?;
-            listed += descendants.len();
-            exceptions.extend(descendants);
+            scratch.except_descendants();
         }
         if arena.ordered_graph.nodes[node].parent.is_some() || state.sequence.is_some() {
             let parents = ancestors(arena, node, work)?;
-            listed += parents.len();
-            exceptions.extend(parents);
+            scratch.exceptions.extend(parents);
         }
-        Ok((exceptions, listed))
+        let listed = scratch.exceptions.len();
+        Ok((scratch.exceptions.iter().copied().collect(), listed))
     }
 }
 

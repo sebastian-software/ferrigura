@@ -6,3 +6,7 @@ import "fmt"
 func observeSourceOverlapRelease(count int, scratch *overlapExceptionScratch) {
 	fmt.Printf("TALA_SOURCE_LAYOUT_SCRATCH overlap release %d %t\n", count, scratch.nodes != nil)
 }
+
+func observeAbortedLayoutScratch(name string) {
+	fmt.Printf("TALA_SOURCE_LAYOUT_SCRATCH aborted %s cleared\n", name)
+}

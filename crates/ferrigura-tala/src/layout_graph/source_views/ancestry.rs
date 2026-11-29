@@ -1,10 +1,68 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/layoutgraph/{graph,layout}.go.
 
+use std::cell::Cell;
 use std::collections::HashSet;
+use std::thread::LocalKey;
 
 use super::{GraphArena, ViewId};
+use crate::layout_graph::scratch::{MAX_RETAINED_ENTRIES, Scratch, ScratchLease};
 use crate::limits::{WorkError, WorkGuard};
+
+#[derive(Default)]
+pub(super) struct DescendantScratch {
+    pending: Vec<(usize, bool)>,
+    visited: Vec<usize>,
+    seen: HashSet<usize>,
+    pub(super) descendants: Vec<usize>,
+    pub(super) exceptions: Vec<usize>,
+}
+
+thread_local! {
+    static DESCENDANT_SCRATCH: Cell<Option<DescendantScratch>> = const { Cell::new(None) };
+}
+
+impl DescendantScratch {
+    fn visit(&mut self, node: usize) -> bool {
+        if !self.seen.insert(node) {
+            return false;
+        }
+        self.visited.push(node);
+        true
+    }
+
+    pub(super) fn except_descendants(&mut self) {
+        self.exceptions.extend_from_slice(&self.descendants);
+    }
+}
+
+impl Scratch for DescendantScratch {
+    fn pool() -> &'static LocalKey<Cell<Option<Self>>> {
+        &DESCENDANT_SCRATCH
+    }
+
+    fn reset_for_pool(&mut self) -> bool {
+        if [
+            self.pending.capacity(),
+            self.visited.capacity(),
+            self.seen.capacity(),
+            self.descendants.capacity(),
+            self.exceptions.capacity(),
+        ]
+        .into_iter()
+        .any(|capacity| capacity > MAX_RETAINED_ENTRIES)
+        {
+            return false;
+        }
+        self.pending.clear();
+        for node in self.visited.drain(..) {
+            self.seen.remove(&node);
+        }
+        self.descendants.clear();
+        self.exceptions.clear();
+        true
+    }
+}
 
 impl GraphArena {
     pub(super) fn source_shared_container(&self, node: usize, other: usize) -> Option<usize> {
@@ -101,12 +159,13 @@ impl GraphArena {
         include_group_members: bool,
         work: &mut WorkGuard<'_>,
     ) -> Result<Vec<usize>, WorkError> {
-        let (nodes, units) = self.descendants(view, root, include_group_members);
+        let mut scratch = ScratchLease::<DescendantScratch>::new();
+        let units = self.walk_descendants(view, root, include_group_members, &mut scratch);
         if units > 0 {
             work.add(units)?;
         }
         work.finish()?;
-        Ok(nodes)
+        Ok(scratch.descendants.clone())
     }
 
     /// Tree geometry charges every authored child visit individually and
@@ -117,9 +176,8 @@ impl GraphArena {
         root: usize,
         work: &mut WorkGuard<'_>,
     ) -> Result<Vec<usize>, WorkError> {
-        let mut pending = Vec::new();
-        let mut seen = HashSet::from([root]);
-        let mut result = Vec::new();
+        let mut scratch = ScratchLease::<DescendantScratch>::new();
+        scratch.visit(root);
         let push = |parent, pending: &mut Vec<_>, work: &mut WorkGuard<'_>| {
             let before = pending.len();
             self.push_children(view, Some(parent), true, pending);
@@ -128,15 +186,15 @@ impl GraphArena {
             }
             Ok::<_, WorkError>(())
         };
-        push(root, &mut pending, work)?;
-        while let Some((node, _)) = pending.pop() {
+        push(root, &mut scratch.pending, work)?;
+        while let Some((node, _)) = scratch.pending.pop() {
             work.step()?;
-            if seen.insert(node) {
-                result.push(node);
-                push(node, &mut pending, work)?;
+            if scratch.visit(node) {
+                scratch.descendants.push(node);
+                push(node, &mut scratch.pending, work)?;
             }
         }
-        Ok(result)
+        Ok(scratch.descendants.clone())
     }
 
     pub(super) fn descendants(
@@ -145,24 +203,40 @@ impl GraphArena {
         root: Option<usize>,
         include_group_members: bool,
     ) -> (Vec<usize>, i64) {
-        let mut units = 0;
-        let mut pending = Vec::new();
-        let mut seen: HashSet<_> = root.into_iter().collect();
-        let mut result = Vec::new();
-        self.push_children(view, root, include_group_members, &mut pending);
-        units += pending.len() as i64;
-        while let Some((node, emit)) = pending.pop() {
+        let mut scratch = ScratchLease::<DescendantScratch>::new();
+        let units = self.walk_descendants(view, root, include_group_members, &mut scratch);
+        (scratch.descendants.clone(), units)
+    }
+
+    pub(super) fn walk_descendants(
+        &self,
+        view: ViewId,
+        root: Option<usize>,
+        include_group_members: bool,
+        scratch: &mut DescendantScratch,
+    ) -> i64 {
+        if let Some(root) = root {
+            scratch.visit(root);
+        }
+        self.push_children(view, root, include_group_members, &mut scratch.pending);
+        let mut units = scratch.pending.len() as i64;
+        while let Some((node, emit)) = scratch.pending.pop() {
             units += 1;
-            if seen.insert(node) {
+            if scratch.visit(node) {
                 if emit {
-                    result.push(node);
+                    scratch.descendants.push(node);
                 }
-                let before = pending.len();
-                self.push_children(view, Some(node), include_group_members, &mut pending);
-                units += (pending.len() - before) as i64;
+                let before = scratch.pending.len();
+                self.push_children(
+                    view,
+                    Some(node),
+                    include_group_members,
+                    &mut scratch.pending,
+                );
+                units += (scratch.pending.len() - before) as i64;
             }
         }
-        (result, units)
+        units
     }
 
     fn push_children(
@@ -243,3 +317,6 @@ impl GraphArena {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod scratch_tests;
