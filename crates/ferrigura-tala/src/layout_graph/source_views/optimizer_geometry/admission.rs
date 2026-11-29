@@ -11,6 +11,15 @@ impl GraphArena {
         view: ViewId,
         cancellation: Cancellation<'_>,
     ) -> Result<Vec<bool>, GuardedOptimizerError> {
+        self.prepare_sizeless_optimizer_with(view, cancellation, || {})
+    }
+
+    pub(in crate::layout_graph::source_views) fn prepare_sizeless_optimizer_with(
+        &self,
+        view: ViewId,
+        cancellation: Cancellation<'_>,
+        reset_occupied: impl FnOnce(),
+    ) -> Result<Vec<bool>, GuardedOptimizerError> {
         let graph = self.view(view);
         if graph.nodes.len() > MAX_NODES || graph.edges.len() > MAX_EDGES {
             return Err(Error::WorkLimit.into());
@@ -22,6 +31,7 @@ impl GraphArena {
         )?;
         self.validate_optimizer_nodes(view, &mut work)?;
         let mut admitted = Vec::with_capacity(graph.nodes.len());
+        reset_occupied();
         for &slot in &graph.nodes {
             work.step()?;
             admitted.push(self.optimizer_can_optimize_sizeless(view, slot, &mut work)?);

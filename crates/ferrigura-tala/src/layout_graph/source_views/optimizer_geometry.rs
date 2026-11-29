@@ -8,10 +8,13 @@ use super::{GraphArena, ViewId, overlap::MAX_SAFE_DELTA};
 use crate::{
     Error, Point,
     layout_graph::MAX_NODES,
-    limits::{OptimizationError, OptimizationErrorKind, OptimizationWorkGuard},
+    limits::{OptimizationError, OptimizationErrorKind, OptimizationWorkGuard, WorkError},
 };
 
 mod admission;
+mod candidate_motion;
+pub(super) use candidate_motion::OptimizerCandidateMovement;
+mod neighbors;
 mod proof;
 mod sizing;
 pub use proof::{OptimizerGeometryScenario, optimizer_geometry_checkpoint};
@@ -23,6 +26,7 @@ mod tests;
 pub(crate) enum GuardedOptimizerError {
     Graph(Error),
     Work(OptimizationError),
+    Scoring(WorkError),
 }
 
 impl From<Error> for GuardedOptimizerError {
@@ -37,11 +41,18 @@ impl From<OptimizationError> for GuardedOptimizerError {
     }
 }
 
+impl From<WorkError> for GuardedOptimizerError {
+    fn from(error: WorkError) -> Self {
+        Self::Scoring(error)
+    }
+}
+
 impl GuardedOptimizerError {
     pub(crate) fn into_layout_error(self) -> Error {
         match self {
             Self::Graph(error) => error,
             Self::Work(error) => error.into_layout_error(),
+            Self::Scoring(error) => error.into_layout_error(),
         }
     }
 }

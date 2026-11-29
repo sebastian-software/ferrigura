@@ -1628,6 +1628,12 @@
   "internal/placement/optimizer_simplex_hardening_test.go#TestOptimizerSetupHonorsCanceledContext": [
     "layout_graph::source_views::optimizer_geometry::tests::optimizer_setup_honors_cancelled_context_at_both_source_locations"
   ],
+  "internal/placement/optimizer_simplex_hardening_test.go#TestSizelessOptimizerLowLimitRestoresExactState": [
+    "layout_graph::source_views::sizeless_optimizer::proof::tests::sizeless_optimizer_low_limit_restores_exact_state"
+  ],
+  "internal/placement/optimizer_simplex_hardening_test.go#TestSizelessOptimizerMidMutationCancellationRestoresExactState": [
+    "layout_graph::source_views::sizeless_optimizer::proof::tests::sizeless_optimizer_mid_mutation_cancellation_restores_exact_state"
+  ],
   "internal/placement/optimizer_unoccupied_test.go#TestOptimizerCheckedSetMatchesMap": [
     "sizeless::sized_candidates::checked_offsets::tests::checked_offsets_match_go_map_operations_and_rollback"
   ],
@@ -1669,6 +1675,9 @@
   ],
   "internal/placement/sizeless_optimizer_test.go#TestPlacementPoints": [
     "sizeless::tests::generates_unoccupied_placement_points"
+  ],
+  "internal/placement/sizeless_optimizer_test.go#TestSizelessOptimizerRebuildsOccupancyAfterCancellation": [
+    "layout_graph::source_views::sizeless_optimizer::proof::tests::sizeless_optimizer_keeps_occupancy_after_entry_cancellation"
   ],
   "internal/placement/sizeless_optimizer_test.go#TestSwapCandidates": [
     "sizeless::tests::finds_optimizable_swaps_in_go_order"

@@ -229,7 +229,6 @@ pub(crate) struct GridPlacementLimit {
     pub fixed: Option<Point>,
     pub anchor: Option<usize>,
     pub in_tree: bool,
-    pub sizeless_admitted: Option<bool>,
 }
 
 impl GridCost<'_> {
@@ -238,13 +237,6 @@ impl GridCost<'_> {
     }
 
     fn movable(&self, node: usize) -> bool {
-        if let Some(admitted) = self
-            .placement_limits
-            .get(node)
-            .and_then(|limit| limit.sizeless_admitted)
-        {
-            return admitted;
-        }
         self.placement_limits
             .get(node)
             .is_none_or(|entry| entry.fixed.is_none() && !entry.in_tree)
@@ -355,13 +347,18 @@ fn run_with_nears(
     let adjacency = placement_adjacency(graph)?;
     let cost = grid_cost(graph, &adjacency, nears, common_uncles, vessels)?;
     let idle = graph.edges.is_empty() && nears.iter().all(Vec::is_empty);
+    let grid_cell_size = grid.cell_size;
     run_initialized(
         grid,
         GoRand::new(seed),
         first_pass_only,
-        cost,
         idle,
-        |cost, positions, axis| compaction::compact(cost, positions, axis, ranks),
+        |positions, action| match action {
+            GridWork::Optimize { temperature, rng } => {
+                optimize_pass(&cost, positions, grid_cell_size, temperature, rng)
+            }
+            GridWork::Compact(axis) => compaction::compact(&cost, positions, axis, ranks),
+        },
         |_| Ok(()),
     )
 }
@@ -393,13 +390,20 @@ enum GridIteration<'a> {
     FirstPass(&'a Grid, &'a [Cell]),
 }
 
+enum GridWork<'a> {
+    Optimize {
+        temperature: f64,
+        rng: &'a mut GoRand,
+    },
+    Compact(compaction::Axis),
+}
+
 fn run_initialized(
     mut grid: Grid,
     mut rng: GoRand,
     first_pass_only: bool,
-    cost: GridCost<'_>,
     idle: bool,
-    mut compact: impl FnMut(&GridCost<'_>, &mut [Cell], compaction::Axis) -> Result<(), Error>,
+    mut apply: impl FnMut(&mut [Cell], GridWork<'_>) -> Result<(), Error>,
     mut checkpoint: impl FnMut(GridIteration<'_>) -> Result<(), Error>,
 ) -> Result<PhaseState, Error> {
     let size = f64::from(u32::try_from(grid.nodes.len()).map_err(|_| Error::WorkLimit)?).sqrt();
@@ -418,14 +422,20 @@ fn run_initialized(
     for pass in 0..passes {
         checkpoint(GridIteration::BeforeWork)?;
         if !idle {
-            optimize_pass(&cost, &mut positions, grid.cell_size, temperature, &mut rng)?;
+            apply(
+                &mut positions,
+                GridWork::Optimize {
+                    temperature,
+                    rng: &mut rng,
+                },
+            )?;
         }
         if pass == 0 {
             checkpoint(GridIteration::FirstPass(&grid, &positions))?;
         }
         if !first_pass_only && pass % COMPACTION_ITERATION == 0 {
             checkpoint(GridIteration::BeforeWork)?;
-            compact(&cost, &mut positions, axis)?;
+            apply(&mut positions, GridWork::Compact(axis))?;
             axis = axis.opposite();
         }
         temperature *= cooling;
@@ -703,7 +713,7 @@ fn rotate_box_around(
     point
 }
 
-fn precision_compare(first: f64, second: f64) -> Ordering {
+pub(crate) fn precision_compare(first: f64, second: f64) -> Ordering {
     if (first - second).abs() < PRECISION {
         Ordering::Equal
     } else if first < second {

@@ -7,7 +7,7 @@ use super::container_direct::{
 };
 use super::placement_hierarchy::{PlacementStep, VisitError, visit_child_views};
 use super::placement_scope::{LocalMaintenance, PreparedPlacementScope, finish_sized_positions};
-use crate::layout_graph::source_views::{GraphArena, ViewId};
+use crate::layout_graph::source_views::{GraphArena, SourceSizelessOptimizer, ViewId};
 use crate::limits::{Cancellation, WorkGuard};
 use crate::sizeless::source::place_nodes_orthogonally;
 use crate::{Error, Point};
@@ -57,17 +57,18 @@ pub(super) fn place(
                             PreparedPlacementScope::from_view(arena, view, scope.root, None)?;
                         let initialized =
                             prepared.initialize_arena(arena, view, seed, cancellation)?;
-                        let admitted = arena
-                            .prepare_sizeless_optimizer(view, cancellation)
+                        let optimizer = SourceSizelessOptimizer::new(arena, view, cancellation)
                             .map_err(|error| error.into_layout_error())?;
+                        let idle = optimizer.idle();
                         let mut prepared =
                             PreparedPlacementScope::from_view(arena, view, scope.root, None)?;
-                        prepared.bind_sizeless_admission(admitted)?;
                         prepared.bind_frames(arena, view, abductions)?;
-                        let mut maintenance = LocalMaintenance::new(view, scope.root, abductions);
+                        let mut maintenance =
+                            LocalMaintenance::new(view, scope.root, abductions, optimizer);
                         let positions = place_nodes_orthogonally(
                             prepared.orthogonal(scope.ancestor_obstacles),
                             initialized,
+                            idle,
                             seed,
                             cancellation,
                             |operation| maintenance.apply(arena, operation, cancellation, work),

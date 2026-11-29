@@ -11,13 +11,13 @@ use super::{
 use crate::{
     Error, Graph, NodeGeometry, Point,
     go_rand::GoRand,
-    initialize::{Cell as GridCell, Grid, GridNode, placement_adjacency},
-    layout_graph::{HerdSide, leaf_clusters::Arrangement, source_views::CompactionAxis},
+    initialize::{Cell as GridCell, Grid, GridNode},
+    layout_graph::{HerdSide, source_views::CompactionAxis},
     limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkError, WorkGuard},
     quality::Box,
     sizeless::{
-        ClusterLink, CommonUncle, GridIteration, GridPlacementLimit, HerdFence, PlacementOrder,
-        TablePorts, grid_cost, order_ranks, ordered_nears, run_initialized,
+        ClusterLink, CommonUncle, GridIteration, GridPlacementLimit, GridWork, HerdFence,
+        PlacementOrder, TablePorts, order_ranks, ordered_nears, run_initialized,
         transition::{SourceAdjacentGap, initial_transition_with_incidence},
     },
 };
@@ -36,7 +36,6 @@ pub(crate) struct OrthogonalScope<'a> {
     pub placement_limits: &'a [GridPlacementLimit],
     pub ancestor_obstacles: &'a [Box],
     pub clusters: &'a [Option<ClusterLink>],
-    pub vessel_arrangements: &'a [Option<Arrangement>],
     pub frames: Option<FrameScoring<'a>>,
     pub scoped_container: bool,
     pub separate_loop_corners: bool,
@@ -85,6 +84,11 @@ pub(crate) struct SourceSizedSetup {
 }
 
 pub(crate) enum LocalOperation<'a> {
+    GridPass {
+        positions: &'a mut [GridCell],
+        temperature: f64,
+        rng: &'a mut GoRand,
+    },
     GridCompaction(CompactionAxis, &'a mut [GridCell]),
     SizedTransition(&'a mut [NodeGeometry]),
     SizedSetup {
@@ -100,6 +104,7 @@ pub(crate) enum LocalOperation<'a> {
 pub(crate) fn place_nodes_orthogonally(
     scope: OrthogonalScope<'_>,
     (grid, by_graph_distance): (Grid, bool),
+    idle: bool,
     seed: i64,
     cancellation: Cancellation<'_>,
     mut external: impl FnMut(LocalOperation<'_>) -> Result<(), Error>,
@@ -112,10 +117,6 @@ pub(crate) fn place_nodes_orthogonally(
     let ranks = order_ranks(graph.nodes.len(), scope.order.entities)?;
     let nears = ordered_nears(scope.nears, &ranks)?;
     if !scope.herds.is_empty() && scope.herds.len() != graph.nodes.len() {
-        return Err(Error::InvalidGraph);
-    }
-    if !scope.vessel_arrangements.is_empty() && scope.vessel_arrangements.len() != graph.nodes.len()
-    {
         return Err(Error::InvalidGraph);
     }
     let rng = GoRand::new(seed);
@@ -138,18 +139,21 @@ pub(crate) fn place_nodes_orthogonally(
             .collect(),
     }));
 
-    let adjacency = placement_adjacency(graph)?;
-    let mut cost = grid_cost(graph, &adjacency, &nears, &[], scope.vessel_arrangements)?;
-    cost.source_common_uncles = scope.common_uncles;
-    cost.placement_limits = scope.placement_limits;
-    let idle = (0..graph.nodes.len()).all(|node| !cost.movable(node));
     let phase = run_initialized(
         grid,
         rng,
         false,
-        cost,
         idle,
-        |_, positions, axis| external(LocalOperation::GridCompaction(source_axis(axis), positions)),
+        |positions, work| match work {
+            GridWork::Optimize { temperature, rng } => external(LocalOperation::GridPass {
+                positions,
+                temperature,
+                rng,
+            }),
+            GridWork::Compact(axis) => {
+                external(LocalOperation::GridCompaction(source_axis(axis), positions))
+            }
+        },
         |iteration| {
             let GridIteration::FirstPass(grid, positions) = iteration else {
                 return check();
@@ -286,10 +290,12 @@ pub fn orthogonal_checkpoints_from_measurements(
     let mut checkpoints = Vec::new();
     let mut serialization = Ok(());
     for component in scopes {
-        let mut maintenance = LocalMaintenance::new(component.view, None, &[]);
+        let idle = component.optimizer.idle();
+        let mut maintenance = LocalMaintenance::new(component.view, None, &[], component.optimizer);
         let nodes = place_nodes_orthogonally(
             component.prepared.orthogonal(&[]),
             component.initialized,
+            idle,
             seed,
             Cancellation::None,
             |operation| {
@@ -337,14 +343,17 @@ mod tests {
             let cancel = Cell::new(false);
             let poll = || cancel.get().then_some(CancelReason::Cancelled);
             let mut steps = 0;
+            let idle = component.optimizer.idle();
             let mut maintenance = crate::source_engine::placement_scope::LocalMaintenance::new(
                 component.view,
                 None,
                 &[],
+                component.optimizer,
             );
             let result = place_nodes_orthogonally(
                 component.prepared.orthogonal(&[]),
                 component.initialized,
+                idle,
                 1,
                 Cancellation::Poll(&poll),
                 |operation| {

@@ -10,7 +10,8 @@ use super::{
 };
 use crate::initialize::Cell;
 use crate::layout_graph::source_views::{
-    CompactionAxis, CompactionSchedule, GraphArena, RegularCompaction, SourceEdgeAbduction, ViewId,
+    CompactionAxis, CompactionSchedule, GraphArena, RegularCompaction, SourceEdgeAbduction,
+    SourceSizelessOptimizer, ViewId,
 };
 use crate::limits::{Cancellation, MAX_OPTIMIZATION_WORK_UNITS, WorkGuard};
 use crate::sizeless::{HerdFence, TablePorts, source::LocalOperation};
@@ -21,6 +22,7 @@ pub(crate) struct LocalMaintenance<'a> {
     root: Option<usize>,
     abductions: &'a [SourceEdgeAbduction],
     compactions: CompactionSchedule,
+    optimizer: SourceSizelessOptimizer,
 }
 
 impl<'a> LocalMaintenance<'a> {
@@ -28,12 +30,14 @@ impl<'a> LocalMaintenance<'a> {
         view: ViewId,
         root: Option<usize>,
         abductions: &'a [SourceEdgeAbduction],
+        optimizer: SourceSizelessOptimizer,
     ) -> Self {
         Self {
             view,
             root,
             abductions,
             compactions: CompactionSchedule::new(view),
+            optimizer,
         }
     }
 
@@ -46,6 +50,15 @@ impl<'a> LocalMaintenance<'a> {
     ) -> Result<(), Error> {
         let view = self.view;
         match operation {
+            LocalOperation::GridPass {
+                positions,
+                temperature,
+                rng,
+            } => {
+                self.optimizer
+                    .optimize(arena, temperature, rng, cancellation)?;
+                self.read_grid_positions(arena, positions)
+            }
             LocalOperation::GridCompaction(axis, positions) => {
                 self.compact_grid(arena, axis, positions, cancellation)
             }
@@ -171,6 +184,14 @@ impl<'a> LocalMaintenance<'a> {
             cancellation,
             &mut GraphArena::score_source_compaction,
         )?;
+        self.optimizer.reset_occupied(arena);
+        self.read_grid_positions(arena, positions)
+    }
+
+    fn read_grid_positions(&self, arena: &GraphArena, positions: &mut [Cell]) -> Result<(), Error> {
+        if arena.view(self.view).nodes.len() != positions.len() {
+            return Err(Error::InvalidGraph);
+        }
         for (&node, position) in arena.view(self.view).nodes.iter().zip(positions) {
             *position = point_to_cell(arena.node_state[node].top_left.ok_or(Error::InvalidGraph)?)?;
         }

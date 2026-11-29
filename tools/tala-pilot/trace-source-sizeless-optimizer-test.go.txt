@@ -1,0 +1,183 @@
+package placement
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math/rand"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+type pilotSizelessWorkKey struct{}
+
+func pilotObserveSizelessPassWork(ctx context.Context, guard *limits.OptimizationWorkGuard) {
+	if work, ok := ctx.Value(pilotSizelessWorkKey{}).(*uint64); ok {
+		*work = guard.Used()
+	}
+}
+
+type pilotSizelessPassContext struct {
+	context.Context
+	before                     map[*layoutgraph.Node]exactOptimizerPosition
+	cancelAt, polls            int
+	whenMutated, panicAtCancel bool
+	mutationPoll               int
+}
+
+func (ctx *pilotSizelessPassContext) Err() error {
+	ctx.polls++
+	if ctx.whenMutated {
+		for node, initial := range ctx.before {
+			if *node.TopLeft != initial.value {
+				ctx.mutationPoll = ctx.polls
+				ctx.cancelAt = ctx.polls
+				break
+			}
+		}
+	}
+	if ctx.polls == ctx.cancelAt {
+		if ctx.panicAtCancel {
+			panic("pilot sizeless trial")
+		}
+		return context.Canceled
+	}
+	return nil
+}
+
+func pilotSizelessFixture(name string) (*layoutgraph.Graph, []*layoutgraph.Node) {
+	if name == "chain" {
+		g := simpleOptimizationGraph(false)
+		return g, g.Nodes
+	}
+	g := layoutgraph.NewGraph()
+	positions := []geo.Point{{X: 0, Y: 0}, {X: 2, Y: 0}}
+	if name == "nested" {
+		positions = append(positions, geo.Point{X: 4, Y: 1}, geo.Point{X: 1, Y: 3})
+	}
+	nodes := make([]*layoutgraph.Node, len(positions))
+	for i, point := range positions {
+		nodes[i] = layoutgraph.NewNode(layoutgraph.EntityID(i+1), 50, 50)
+		nodes[i].TopLeft = geo.NewPoint(point.X, point.Y)
+		if name == "nested" && i == 3 {
+			g.AddNodeToContainer(nodes[0], nodes[i])
+			nodes[i].Graph = g
+		} else {
+			g.AddNewNodeToContainer(nil, nodes[i])
+		}
+	}
+	if name == "near" {
+		nodes[0].Nears[nodes[1]] = struct{}{}
+		nodes[1].Nears[nodes[0]] = struct{}{}
+	} else {
+		g.Connect(nodes[0], nodes[1])
+	}
+	if name == "nested" {
+		g.Connect(nodes[1], nodes[2])
+	}
+	if name == "fixed" {
+		nodes[0].FixedTopLeft = geo.NewPoint(-50, -20)
+	}
+	g.ComputeCellSize()
+	return g, nodes
+}
+
+func TestPilotSourceSizelessOptimizerPass(t *testing.T) {
+	type trial struct {
+		name, shape                string
+		seed                       int64
+		temperature                float64
+		limit                      uint64
+		cancelAt                   int
+		whenMutated, panicAtCancel bool
+	}
+	full := limits.MaxOptimizationWorkUnits
+	cases := []trial{
+		{name: "low-limit", shape: "chain", seed: 1, limit: 2},
+		{name: "occupancy-charge-limit", shape: "chain", seed: 1, limit: 7},
+		{name: "cancel-at-entry", shape: "two", seed: 1, limit: full, cancelAt: 1},
+		{name: "mutation-cancel", shape: "chain", seed: 1, limit: full, whenMutated: true},
+		{name: "mutation-panic", shape: "chain", seed: 1, limit: full, whenMutated: true, panicAtCancel: true},
+		{name: "chain-success", shape: "chain", seed: 1, limit: full},
+		{name: "chain-annealed", shape: "chain", seed: 2, temperature: 1.75, limit: full},
+		{name: "nested-success", shape: "nested", seed: 2, temperature: 1.75, limit: full},
+		{name: "nested-mutation-cancel", shape: "nested", seed: 2, temperature: 1.75, limit: full, whenMutated: true},
+		{name: "fixed-success", shape: "fixed", seed: 3, temperature: 1.75, limit: full},
+		{name: "near-success", shape: "near", seed: 3, temperature: 1.75, limit: full},
+	}
+	for _, c := range cases {
+		g, all := pilotSizelessFixture(c.shape)
+		positions := make(map[*layoutgraph.Node]exactOptimizerPosition, len(all))
+		for _, node := range all {
+			positions[node] = exactOptimizerPosition{pointer: node.TopLeft, value: *node.TopLeft, width: node.Width, height: node.Height}
+		}
+		g.StoreEdgeLengthCost(42, 3.5)
+		random := rand.New(rand.NewSource(c.seed))
+		optimizer, err := newSizelessOptimizer(context.Background(), g, random)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var used uint64
+		ctx := &pilotSizelessPassContext{
+			Context: context.WithValue(context.Background(), pilotSizelessWorkKey{}, &used),
+			before:  positions, cancelAt: c.cancelAt, whenMutated: c.whenMutated, panicAtCancel: c.panicAtCancel,
+		}
+		var panicked bool
+		func() {
+			defer func() { panicked = recover() != nil }()
+			err = optimizer.optimizeWithLimit(ctx, c.temperature, c.limit)
+		}()
+		if c.whenMutated && ctx.mutationPoll == 0 {
+			t.Fatalf("%s did not observe live mutation", c.name)
+		}
+		result := "ok"
+		switch {
+		case panicked:
+			result = "panic"
+		case errors.Is(err, limits.ErrOptimizationResourceLimit):
+			result = "limit"
+		case errors.Is(err, context.Canceled) && strings.Contains(err.Error(), "EdgeLength"):
+			result = "scoreCanceled"
+		case errors.Is(err, context.Canceled):
+			result = "passCanceled"
+		case err != nil:
+			t.Fatal(err)
+		}
+		if result != "ok" {
+			requireExactOptimizerPositions(t, positions)
+		}
+		points := make([][2]float64, 0, len(all))
+		backing := make([]bool, 0, len(all))
+		for _, node := range all {
+			points = append(points, [2]float64{node.TopLeft.X, node.TopLeft.Y})
+			backing = append(backing, node.TopLeft == positions[node].pointer)
+		}
+		occupied := make([]int, 0, len(g.Nodes))
+		for _, node := range g.Nodes {
+			if current := optimizer.occupied[*node.TopLeft]; current == nil {
+				occupied = append(occupied, -1)
+			} else {
+				occupied = append(occupied, int(current.ID-1))
+			}
+		}
+		value, present := g.LookupEdgeLengthCost(42)
+		packet, err := json.Marshal(map[string]any{
+			"name": c.name,
+			"input": map[string]any{"shape": c.shape, "seed": c.seed, "temperature": c.temperature, "limit": c.limit,
+				"cancelAt": ctx.cancelAt, "panicAtCancel": c.panicAtCancel},
+			"expected": map[string]any{"result": result, "work": used, "polls": ctx.polls,
+				"points": points, "backing": backing, "occupied": occupied, "occupiedCount": len(optimizer.occupied), "cachePreserved": present && value == 3.5,
+				"nextRandom": strconv.FormatInt(random.Int63(), 10)},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Printf("TALA_SOURCE_SIZELESS_PASS %s\n", packet)
+	}
+}

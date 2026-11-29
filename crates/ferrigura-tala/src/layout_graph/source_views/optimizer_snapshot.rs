@@ -186,7 +186,7 @@ impl OptimizerMutationSnapshot {
             .extend(costs.edge_lengths.iter().map(|(&key, &value)| (key, value)));
     }
 
-    fn release(&mut self) {
+    pub(super) fn release(&mut self) {
         self.committed_view = None;
         self.costs = None;
         self.nodes.clear();
