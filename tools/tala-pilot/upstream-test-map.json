@@ -2916,6 +2916,9 @@
   "internal/routing/turns_test.go#TestIdealTurnAxesOwnsRouteTurnPolicy": [
     "ovg_seed::search::tests::ideal_turn_axes_owns_route_turn_policy"
   ],
+  "internal/trees/atomicity_test.go#TestPlaceTreesAggregateWorkLimitRollsBackEarlierPlacement": [
+    "layout_graph::source_trees::placement::tests::whole::source_tree_placement_aggregate_budget_rolls_back_an_earlier_placed_tree"
+  ],
   "internal/trees/atomicity_test.go#TestPlaceTreesCalibratedBudgetAcceptsRepresentativeStress": [
     "layout_graph::ordinary_trees::tests::place_trees_calibrated_budget_accepts_representative_stress"
   ],
@@ -2924,6 +2927,12 @@
   ],
   "internal/trees/atomicity_test.go#TestPlaceTreesExactWorkLimitSucceeds": [
     "layout_graph::source_trees::placement::tests::whole::source_tree_stage_accepts_the_original_four_branch_exact_budget"
+  ],
+  "internal/trees/atomicity_test.go#TestPlaceTreesOneUnitOverLimitFailsAtomically": [
+    "layout_graph::source_trees::placement::tests::whole::source_tree_placement_rejects_one_unit_below_the_original_exact_budget"
+  ],
+  "internal/trees/atomicity_test.go#TestPlaceTreesRepresentativeHostileLimitFailureIsAtomic": [
+    "layout_graph::source_trees::placement::tests::whole::source_tree_placement_hostile_budget_restores_all_earlier_trees"
   ],
   "internal/trees/atomicity_test.go#TestPreprocessTreesCancellationAfterFringeRemovalRestoresExactTopology": [
     "layout_graph::source_trees::tests::cancellation_after_fringe_removal_restores_exact_topology"

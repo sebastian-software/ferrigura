@@ -305,18 +305,18 @@ fn source_mixed_tree_layout_recreates_the_original_positions_and_directions() {
     );
 }
 
-#[test]
-fn source_tree_stage_accepts_the_original_four_branch_exact_budget() {
+fn original_branching_fixture(tree_count: usize) -> GraphArena {
+    let count = 3 + tree_count * 3;
     let links: Vec<_> = [(0, 1), (1, 2), (2, 0)]
         .into_iter()
         .chain(
-            (3..15)
+            (3..count)
                 .step_by(3)
                 .flat_map(|root| [(0, root), (root, root + 1), (root, root + 2)]),
         )
         .map(|(from, to)| (from, to, UNDIRECTED))
         .collect();
-    let mut arena = authored_fixture(15, &links);
+    let mut arena = authored_fixture(count, &links);
     let view = arena.root();
     for (slot, node) in arena.ordered_graph.nodes.iter_mut().enumerate() {
         let id = if slot < 3 { slot + 1 } else { 1_000 + slot - 3 };
@@ -337,10 +337,87 @@ fn source_tree_stage_accepts_the_original_four_branch_exact_budget() {
     }
     preprocess_trees(&mut arena, view, Cancellation::None).unwrap();
     assert_eq!(arena.view(view).nodes, [0, 1, 2]);
-    assert_eq!(arena.trees(view)[&Some(0)].len(), 4);
+    assert_eq!(arena.trees(view)[&Some(0)].len(), tree_count);
+    arena
+}
+
+#[test]
+fn source_tree_stage_accepts_the_original_four_branch_exact_budget() {
+    let mut arena = original_branching_fixture(4);
+    let view = arena.root();
     let exact_work = 16_407;
     let used = arena
         .place_source_trees_with_work_limit(view, None, Cancellation::None, exact_work)
         .unwrap();
     assert_eq!(used, exact_work);
+}
+
+fn tree_snapshot(arena: &GraphArena) -> Vec<u8> {
+    GraphArena::marshal_source_graph(Some((arena, arena.root())), Some(Cancellation::None)).unwrap()
+}
+
+fn route_storage(arena: &GraphArena) -> Vec<Option<(*const Point, usize)>> {
+    (0..arena.ordered_graph.edges.len())
+        .map(|edge| {
+            arena
+                .edge_routes
+                .get(&edge)
+                .map(|route| (route.as_ptr(), route.capacity()))
+        })
+        .collect()
+}
+
+#[test]
+fn source_tree_placement_rejects_one_unit_below_the_original_exact_budget() {
+    let mut arena = original_branching_fixture(4);
+    let view = arena.root();
+    let before = tree_snapshot(&arena);
+    let storage = route_storage(&arena);
+    let outcome = arena.place_source_trees_with_work_limit(view, None, Cancellation::None, 16_406);
+    assert_eq!(outcome, Err(Error::WorkLimit));
+    assert_eq!(tree_snapshot(&arena), before);
+    assert_eq!(route_storage(&arena), storage);
+}
+
+fn verify_branch_budget_rollback(tree_count: usize, limit: i64) {
+    let mut arena = original_branching_fixture(tree_count);
+    let view = arena.root();
+    let first_leaf = 4;
+    let original_tree = arena.node_to_tree(view).unwrap()[&first_leaf];
+    let original_orientation = arena.tree_records[original_tree.0].orientation;
+    let before = tree_snapshot(&arena);
+    let storage = route_storage(&arena);
+    let mut reconnected = false;
+    let mut positioned = false;
+    let outcome = place_trees_with_work_limit(
+        &mut arena,
+        view,
+        None,
+        Cancellation::None,
+        limit,
+        |state, tree, container, previous| {
+            reconnected |= state.arena.view(view).nodes.contains(&first_leaf);
+            let result = state.place_tree(tree, container, previous, Cancellation::None);
+            positioned |= reconnected
+                && state.arena.tree_records[original_tree.0].orientation != original_orientation
+                && state.arena.node_state[first_leaf]
+                    .top_left
+                    .is_some_and(|position| position.y > 0.0);
+            result
+        },
+    );
+    assert_eq!(outcome, Err(Error::WorkLimit));
+    assert!(reconnected && positioned);
+    assert_eq!(tree_snapshot(&arena), before);
+    assert_eq!(route_storage(&arena), storage);
+}
+
+#[test]
+fn source_tree_placement_aggregate_budget_rolls_back_an_earlier_placed_tree() {
+    verify_branch_budget_rollback(12, 5_000);
+}
+
+#[test]
+fn source_tree_placement_hostile_budget_restores_all_earlier_trees() {
+    verify_branch_budget_rollback(32, 1_000_000);
 }
