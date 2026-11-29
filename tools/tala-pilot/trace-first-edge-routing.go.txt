@@ -28,6 +28,7 @@ func traceFirstEdgeRouting(boundary string, p *pipeline) {
 	nodeID := func(node *layoutgraph.Node) string { return fmt.Sprint(node.ID) }
 	nodes := make([]firstRouteNode, 0, len(graph.Nodes))
 	edges := make([]firstRouteEdge, 0, len(graph.Edges))
+	includeLabels := boundary == "PlaceLabels" || boundary == "NudgeEdgeChannels" || boundary == "ShortcutEdgeRoutes" || boundary == "Normalize"
 	for _, node := range graph.Nodes {
 		entry := firstRouteNode{ID: nodeID(node), Size: [2]string{bits(node.Width), bits(node.Height)}}
 		if node.TopLeft != nil {
@@ -47,7 +48,7 @@ func traceFirstEdgeRouting(boundary string, p *pipeline) {
 		if len(points) != 0 {
 			entry.Ports = new([2][2]string{points[0], points[len(points)-1]})
 		}
-		if boundary == "PlaceLabels" && edge.Label != nil && edge.Label.Position != 0 {
+		if includeLabels && edge.Label != nil && edge.Label.Position != 0 {
 			entry.Label = &firstRouteLabel{
 				Anchor: edge.Label.Position.String(), Percentage: bits(edge.LabelPercentage),
 			}

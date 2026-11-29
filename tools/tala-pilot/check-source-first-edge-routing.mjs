@@ -16,6 +16,9 @@ const { positionals: [checkout, native], values } = parseArgs({
     'through-shape-border': { type: 'boolean' },
     'through-reorder-duplicates': { type: 'boolean' },
     'through-label-placement': { type: 'boolean' },
+    'through-nudge': { type: 'boolean' },
+    'through-shortcut': { type: 'boolean' },
+    'through-normalize': { type: 'boolean' },
     fixture: { type: 'string', multiple: true },
     'measure-with': { type: 'string' },
   },
@@ -27,6 +30,9 @@ const boundaries = [
   ['through-shape-border', 'TraceEdgesToShapeBorder'],
   ['through-reorder-duplicates', 'ReorderDuplicates'],
   ['through-label-placement', 'PlaceLabels'],
+  ['through-nudge', 'NudgeEdgeChannels'],
+  ['through-shortcut', 'ShortcutEdgeRoutes'],
+  ['through-normalize', 'Normalize'],
 ].filter(([option]) => values[option]);
 assert(boundaries.length <= 1, 'Choose one final routing boundary.');
 const through = boundaries[0]?.[1] ?? null;

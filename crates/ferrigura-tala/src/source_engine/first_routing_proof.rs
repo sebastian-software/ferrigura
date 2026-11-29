@@ -26,6 +26,9 @@ enum RoutingProofStage {
     TraceEdgesToShapeBorder,
     ReorderDuplicates,
     PlaceLabels,
+    NudgeEdgeChannels,
+    ShortcutEdgeRoutes,
+    Normalize,
 }
 
 #[derive(Serialize)]
@@ -141,12 +144,19 @@ pub fn first_routing_checkpoint(input: FirstRoutingScenario) -> Result<impl Seri
         Some(RoutingProofStage::TraceEdgesToShapeBorder) => Stage::TraceEdgesToShapeBorder,
         Some(RoutingProofStage::ReorderDuplicates) => Stage::ReorderDuplicates,
         Some(RoutingProofStage::PlaceLabels) => Stage::PlaceLabels,
+        Some(RoutingProofStage::NudgeEdgeChannels) => Stage::NudgeEdgeChannels,
+        Some(RoutingProofStage::ShortcutEdgeRoutes) => Stage::ShortcutEdgeRoutes,
+        Some(RoutingProofStage::Normalize) => Stage::Normalize,
     };
+    let include_labels = matches!(
+        boundary,
+        Stage::PlaceLabels
+            | Stage::NudgeEdgeChannels
+            | Stage::ShortcutEdgeRoutes
+            | Stage::Normalize
+    );
     let (status, after) = match routed.run_through(boundary) {
-        Ok(()) => (
-            "routed",
-            Some(geometry(&routed.arena, boundary == Stage::PlaceLabels)),
-        ),
+        Ok(()) => ("routed", Some(geometry(&routed.arena, include_labels))),
         Err(Error::UnsupportedGraph) => ("pendingNativeRouting", None),
         Err(other) => return Err(other),
     };
