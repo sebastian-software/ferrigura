@@ -180,6 +180,8 @@ jobs:
             .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
           node tools/tala-pilot/check-source-container-direct.mjs \
             .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-source-container-orientation.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
       - name: Compare recursive compound placement, graph order, and Dejitter with Go
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         run: |
