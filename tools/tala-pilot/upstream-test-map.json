@@ -168,6 +168,21 @@
   "compound_decoration_test.go#TestFramePreservesTilePositionWhenNestedLayoutHidesAnEdge": [
     "source_engine::authored_edges::positioned::layout::proof::compound_decoration::partial_layouts_preserve_tile_position_and_reroute_the_hidden_edge"
   ],
+  "compound_near_test.go#TestNearTargetsOrdinaryCompoundMember": [
+    "source_engine::authored_edges::positioned::layout::proof::compound_decoration::near_targets_the_authored_compound_member_across_grouping_and_insertion_order"
+  ],
+  "compound_packing_test.go#TestCompoundUsesAvailableSpaceOnRequestedAxis": [
+    "source_engine::authored_edges::positioned::layout::proof::compound_decoration::compound_uses_available_space_on_the_requested_axis"
+  ],
+  "compound_packing_test.go#TestCompoundFitsTwoRequestedDimensions": [
+    "source_engine::authored_edges::positioned::layout::proof::compound_decoration::compound_fits_two_requested_dimensions"
+  ],
+  "compound_packing_test.go#TestCompoundFitsFixedExteriorCaptionOnce": [
+    "source_engine::authored_edges::positioned::layout::proof::compound_decoration::compound_fits_a_fixed_exterior_caption_once"
+  ],
+  "compound_packing_test.go#TestCompoundKeepsAuthoredCaptionClearOfSibling": [
+    "source_engine::authored_edges::positioned::layout::proof::compound_decoration::compound_keeps_the_authored_caption_clear_of_its_sibling"
+  ],
   "compound_near_test.go#TestPinnedNearClosesOnlyTheRequestedGap": [
     "layout_graph::source_views::root_polish::proof::source_pinned_near_closes_only_the_requested_gap"
   ],

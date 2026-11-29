@@ -7,21 +7,14 @@ import { observeSourceTest } from './source-go-observation.mjs';
 
 const [d2, native] = process.argv.slice(2);
 assert(d2 && native, 'Pass the pinned D2 checkout and native proof executable.');
-const tests = [
-  'TestCompoundSeparatesFixedExteriorCaptions',
-  'TestCompoundFitsAuthoredExteriorIcon',
-  'TestCompoundKeepsCenteredTitleClearOfChild',
-  'TestCompoundCircleHonorsAuthoredHeight',
-  'TestCenteredTitleUsesRoomInsideNeighboringFrames',
-  'TestCompoundSquareCentersTitleUsingItsFittedSide',
-  'TestAuthoredFrameFitsOnePlainTile',
-  'TestExteriorFrameIconLeavesInnerMarginsAvailable',
-  'TestAnchoredCaptionUsesSpaceInsideTheExistingFrame',
-  'TestIsolatedOvalClearsTitleWithoutGrowing',
-  'TestIsolatedFrameClearsCenteredIconOnlyWithRoom',
-  'TestFramePreservesTilePositionWhenNestedLayoutHidesAnEdge',
-  'TestTreeImageUsesItsBodyForIcon',
-];
+const fixtures = ['compound-decoration', 'compound-packing'].map((name) => new URL(
+  `../../crates/ferrigura-tala/src/source_engine/authored_edges/positioned/layout/${name}.json`,
+  import.meta.url,
+));
+const snapshots = (await Promise.all(
+  fixtures.map(async (fixture) => JSON.parse(await readFile(fixture, 'utf8')))
+)).flat();
+const tests = [...new Set(snapshots.map(({ name }) => name.split('/')[0]))];
 const prefix = 'TALA_AUTHORED_COMPOUND_DECORATION ';
 const output = await observeSourceTest(d2, {
   observer: 'trace-source-authored-tree-captions-test.go.txt',
@@ -65,11 +58,7 @@ for (const row of [...rows, ...routeRows]) {
   }
   if (row.objectIds) assert.deepEqual(graph.nodes.map(({ id }) => id), row.objectIds, row.name);
 }
-const fixture = new URL(
-  '../../crates/ferrigura-tala/src/source_engine/authored_edges/positioned/layout/compound-decoration.json',
-  import.meta.url,
-);
-assert.deepEqual(rows, JSON.parse(await readFile(fixture, 'utf8')));
+assert.deepEqual(rows, snapshots);
 const actual = JSON.parse(execFileSync(resolve(native), ['--source-authored-layout'], {
   encoding: 'utf8', timeout: 60_000, input: JSON.stringify(rows.map(({ scenario }) => scenario)),
 }));
@@ -85,7 +74,7 @@ for (const [index, { name, boxes, routes, nodeLabels, edgeLabels }] of rows.entr
     isCurve, labelPosition, labelPercentage, labelSize: edgeLabelSizes[edge],
   })), edgeLabels, name);
 }
-console.log(`${rows.length} authored compound decoration layouts match Go boxes, routes and anchors.`);
+console.log(`${rows.length} authored compound layouts match Go boxes, routes and anchors.`);
 
 const routesFixture = new URL(
   '../../crates/ferrigura-tala/src/source_engine/authored_edges/positioned/layout/compound-routes.json',
