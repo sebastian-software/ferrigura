@@ -222,12 +222,10 @@ pub fn source_shortcut_checkpoints(
     )
 }
 
-type Stage = fn(&mut GraphArena, ViewId, &mut SourceRouteGuard<'_>) -> Result<(), Error>;
-
 fn stage_checkpoints(
     scenarios: Vec<SourceRouteStageScenario>,
     location: &'static str,
-    stage: Stage,
+    stage: fn(&mut GraphArena, ViewId, &mut SourceRouteGuard<'_>) -> Result<(), Error>,
 ) -> Result<Vec<Outcome>, Error> {
     scenarios
         .into_iter()
@@ -361,7 +359,7 @@ impl SourceRouteStageScenario {
 fn observe(
     scenario: SourceRouteStageScenario,
     location: &'static str,
-    stage: Stage,
+    stage: fn(&mut GraphArena, ViewId, &mut SourceRouteGuard<'_>) -> Result<(), Error>,
 ) -> Result<Outcome, Error> {
     let (mut arena, view) = scenario.arena()?;
     let original = backings(&arena);
