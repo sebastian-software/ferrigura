@@ -1751,6 +1751,9 @@
   "internal/placement/cancellation_test.go#TestOptimizationHelpersCanceledBeforeWork": [
     "layout_graph::source_views::align::cancellation_tests::source_direct_and_alignment_move_cancel_before_work_or_graph_access"
   ],
+  "internal/placement/atomicity_test.go#TestInitializeNodesMidReachabilityCancellationRestoresExactPositions": [
+    "source_engine::placement_scope::initialize::reachability_tests::source_initialization_cancels_during_second_component_and_keeps_positions"
+  ],
   "internal/placement/atomicity_test.go#TestCompactionSubgraphSnapshotCancellationRestoresExactState": [
     "layout_graph::source_views::compaction::regular::tests::source_compaction_subgraph_snapshot_cancellation_restores_positions_and_costs"
   ],

@@ -19,6 +19,9 @@ use crate::source_engine::container_padding::ContainerPaddingScenario;
 use crate::stress_initialize::distance_positions;
 use crate::{Error, Point};
 
+#[cfg(test)]
+mod reachability_tests;
+
 impl PreparedPlacementScope {
     /// Installs the local unit-grid positions, then synchronizes hidden geometry
     /// in the same arena before either optimizer starts.
@@ -127,6 +130,8 @@ impl PreparedPlacementScope {
             });
         } else {
             for &(node, _) in &fixed {
+                #[cfg(test)]
+                reachability_tests::observe_walk(node, &positions);
                 let reached = walk(node, &mut reachability)?;
                 for &index in &reached {
                     positions[index] = None;
