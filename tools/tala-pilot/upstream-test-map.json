@@ -1,4 +1,10 @@
 {
+  "adapter_test.go#TestRouteEdgesPreservesSelectedSQLTableRowPorts": [
+    "source_engine::authored_edges::positioned::tests::positioned_authored_routing_preserves_sql_ports_in_both_directions"
+  ],
+  "adapter_test.go#TestRouteEdgesPreservesUnselectedLifelineDestination": [
+    "source_engine::authored_edges::positioned::tests::positioned_authored_routing_preserves_the_unselected_lifeline_destination"
+  ],
   "adapter_test.go#TestRecoverAsError": [
     "invariant_tests::source_entry_recovery_does_not_format_the_panic_payload",
     "invariant_tests::public_layout_returns_a_static_invariant_error",

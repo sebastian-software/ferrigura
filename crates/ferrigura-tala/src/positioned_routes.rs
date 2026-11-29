@@ -86,7 +86,7 @@ fn route_edges_with_limits(
     if requested.is_empty() {
         return Ok(());
     }
-    let patch = prepared.route(&requested, &guard, ovg_limits, work_limit, cancellation)?;
+    let patch = prepared.route(&requested, &guard, ovg_limits, work_limit)?;
     guard.finish().map_err(WorkError::into_layout_error)?;
     for update in patch {
         let edge = &mut layout.edges[update.slot];
@@ -137,11 +137,11 @@ struct Prepared {
     edge_slots: Vec<usize>,
 }
 
-struct RouteUpdate {
-    slot: usize,
-    points: Vec<Point>,
-    is_curve: bool,
-    label: Option<PositionedRouteLabel>,
+pub(crate) struct RouteUpdate {
+    pub(crate) slot: usize,
+    pub(crate) points: Vec<Point>,
+    pub(crate) is_curve: bool,
+    pub(crate) label: Option<PositionedRouteLabel>,
 }
 
 impl Prepared {
@@ -215,64 +215,81 @@ impl Prepared {
     }
 
     fn route(
-        mut self,
+        self,
         requested: &[usize],
         guard: &WorkGuard<'_>,
         ovg_limits: OvgBuildLimits,
         work_limit: u64,
-        cancellation: Cancellation<'_>,
     ) -> Result<Vec<RouteUpdate>, Error> {
-        let view = self.arena.root();
-        self.arena.route_source_positioned_edges_with_limits(
-            view,
-            requested,
-            ovg_limits,
-            work_limit,
-            cancellation,
-        )?;
-        let graph = self.arena.view(view);
+        let graph = self.arena.view(self.arena.root());
         // The measured input carries no route style attributes that veto this pass.
-        if graph.nodes.len() <= 256 && graph.edges.len() <= 256 {
-            self.arena
-                .refine_source_ordinary_fan(view, requested, cancellation)?;
-        }
-        requested
-            .iter()
-            .map(|&index| {
-                guard.check().map_err(WorkError::into_layout_error)?;
-                let mut points = self
-                    .arena
-                    .edge_routes
-                    .remove(&index)
-                    .ok_or(Error::InvalidGraph)?;
-                let edge = &self.arena.ordered_graph.edges[index];
-                let reversed = edge.reversed_for_layout;
-                if reversed {
-                    points.reverse();
-                }
-                if !edge.is_curve {
-                    points.dedup();
-                }
-                validate_path(&points, edge.is_curve)?;
-                if points.len() < 2 {
-                    return Err(Error::InvalidGraph);
-                }
-                let label = self.arena.edge_labels.get(&index).and_then(|state| {
-                    Some(output_label_location(
-                        state.anchor?,
-                        state.percentage,
-                        reversed,
-                    ))
-                });
-                Ok(RouteUpdate {
-                    slot: self.edge_slots[index],
-                    points,
-                    is_curve: edge.is_curve,
-                    label,
-                })
-            })
-            .collect()
+        let refine = graph.nodes.len() <= 256 && graph.edges.len() <= 256;
+        source_positioned_route_updates(
+            self.arena,
+            requested,
+            &self.edge_slots,
+            refine,
+            (ovg_limits, work_limit),
+            guard,
+        )
     }
+}
+
+pub(crate) fn source_positioned_route_updates(
+    mut arena: GraphArena,
+    requested: &[usize],
+    output_slots: &[usize],
+    refine: bool,
+    (ovg_limits, work_limit): (OvgBuildLimits, u64),
+    guard: &WorkGuard<'_>,
+) -> Result<Vec<RouteUpdate>, Error> {
+    let view = arena.root();
+    let cancellation = guard.cancellation();
+    arena.route_source_positioned_edges_with_limits(
+        view,
+        requested,
+        ovg_limits,
+        work_limit,
+        cancellation,
+    )?;
+    if refine {
+        arena.refine_source_ordinary_fan(view, requested, cancellation)?;
+    }
+    requested
+        .iter()
+        .map(|&index| {
+            guard.check().map_err(WorkError::into_layout_error)?;
+            let mut points = arena
+                .edge_routes
+                .remove(&index)
+                .ok_or(Error::InvalidGraph)?;
+            let edge = &arena.ordered_graph.edges[index];
+            let reversed = edge.reversed_for_layout;
+            if reversed {
+                points.reverse();
+            }
+            if !edge.is_curve {
+                points.dedup();
+            }
+            validate_path(&points, edge.is_curve)?;
+            if points.len() < 2 {
+                return Err(Error::InvalidGraph);
+            }
+            let label = arena.edge_labels.get(&index).and_then(|state| {
+                Some(output_label_location(
+                    state.anchor?,
+                    state.percentage,
+                    reversed,
+                ))
+            });
+            Ok(RouteUpdate {
+                slot: *output_slots.get(index).ok_or(Error::InvalidGraph)?,
+                points,
+                is_curve: edge.is_curve,
+                label,
+            })
+        })
+        .collect()
 }
 
 fn index_by_id<'a>(

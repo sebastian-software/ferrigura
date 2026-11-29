@@ -502,7 +502,7 @@ pub(in crate::layout_graph) fn edge_anchor(code: i8) -> Option<Anchor> {
     }
 }
 
-pub(super) fn anchor_position(anchor: Anchor) -> i8 {
+pub(in crate::layout_graph) fn anchor_position(anchor: Anchor) -> i8 {
     match anchor {
         Anchor::OutsideTopLeft => 1,
         Anchor::OutsideTopCenter => 2,

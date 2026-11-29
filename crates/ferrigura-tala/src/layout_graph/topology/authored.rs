@@ -12,6 +12,7 @@ use crate::{
 
 mod edges;
 pub(crate) use edges::{AuthoredEdge, AuthoredEdgeError};
+pub use edges::{AuthoredRouteDestination, AuthoredRouteState};
 mod geometry;
 use geometry::AuthoredObjectGeometry;
 
@@ -32,6 +33,14 @@ pub(crate) struct AuthoredObjectConstraints {
     pub(crate) width: Option<String>,
     pub(crate) height: Option<String>,
     pub(crate) geometry: Option<AuthoredObjectGeometry>,
+}
+
+impl AuthoredObjectConstraints {
+    pub(crate) fn permits_route_refinement(&self) -> bool {
+        self.geometry
+            .as_ref()
+            .is_some_and(AuthoredObjectGeometry::permits_route_refinement)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]

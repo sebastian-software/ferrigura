@@ -57,6 +57,7 @@ pub(crate) use reachability::OwnerViews;
 pub(crate) use topology::{
     AuthoredEdge, AuthoredEdgeError, AuthoredObjectConstraints, AuthoredObjectError,
 };
+pub use topology::{AuthoredRouteDestination, AuthoredRouteState};
 #[doc(hidden)]
 pub mod source_clusters;
 #[doc(hidden)]

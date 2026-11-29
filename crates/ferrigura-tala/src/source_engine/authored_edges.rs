@@ -13,6 +13,8 @@ use crate::{
     route_output::Anchor,
 };
 
+pub(super) mod positioned;
+
 #[cfg(test)]
 mod tests;
 

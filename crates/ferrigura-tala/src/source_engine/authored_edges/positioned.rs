@@ -1,0 +1,225 @@
+// SPDX-License-Identifier: MPL-2.0
+// Source: D2 b463ea5, d2talalayout/{adapter,patch,selected_routes}.go.
+
+use std::collections::{HashMap, HashSet};
+
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    Error, Graph,
+    layout_graph::{
+        AuthoredEdge, AuthoredEdgeError, AuthoredObjectConstraints, AuthoredObjectError,
+        AuthoredRouteState, LayoutGraph, MAX_EDGES,
+        source_views::{
+            GraphArena,
+            route_stage::{MAX_ROUTE_STAGE_WORK, OvgBuildLimits},
+        },
+    },
+    limits::{Cancellation, WorkError, WorkGuard},
+    positioned_routes::source_positioned_route_updates,
+};
+
+#[cfg(test)]
+mod tests;
+
+/// Authored edge records and positioned objects with typed D2 metadata.
+/// Detached endpoints stay owned here throughout the temporary native routing.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuthoredPositionedGraph {
+    graph: Graph,
+    objects: Vec<AuthoredObjectConstraints>,
+    edges: Vec<AuthoredEdge>,
+    edge_order: Option<Vec<Option<usize>>>,
+}
+
+impl AuthoredPositionedGraph {
+    /// Returns the current authored geometry for an edge handle.
+    pub fn edge_route(&self, handle: usize) -> Option<AuthoredRouteState> {
+        self.edges.get(handle).map(AuthoredEdge::source_route_state)
+    }
+
+    /// Reroutes selected authored edge handles. Column references and detached
+    /// lifeline records remain available through binding and publication.
+    ///
+    /// # Errors
+    /// Returns invalid authored input, unsupported geometry, exhausted work,
+    /// or cancellation before publishing any edge update.
+    pub fn route_selected(
+        &mut self,
+        requested: &[usize],
+        cancellation: Cancellation<'_>,
+    ) -> Result<(), Error> {
+        crate::recover_source_invariant("edge routing", || self.route(requested, cancellation))
+    }
+
+    fn route(&mut self, requested: &[usize], cancellation: Cancellation<'_>) -> Result<(), Error> {
+        let count = self.edge_order.as_ref().map_or(self.edges.len(), Vec::len);
+        if count > MAX_EDGES || requested.len() > MAX_EDGES {
+            return Err(Error::WorkLimit);
+        }
+        let default_order;
+        let order = if let Some(order) = self.edge_order.as_deref() {
+            order
+        } else {
+            default_order = (0..self.edges.len()).map(Some).collect::<Vec<_>>();
+            &default_order
+        };
+        let selected = requested_slots(order, requested)?;
+        let guard = WorkGuard::new(cancellation, "RouteEdges", i64::MAX)
+            .map_err(WorkError::into_layout_error)?;
+
+        let graph = LayoutGraph::translate_with_cancellation(&self.graph, cancellation)?;
+        let mut arena = GraphArena::from_layout_graph(graph);
+        arena
+            .apply_source_object_constraints(&self.objects, true, cancellation)
+            .map_err(object_error)?;
+        let detached = arena
+            .bind_source_authored_edges(&self.objects, &self.edges, order, true, cancellation)
+            .map_err(edge_error)?;
+        if selected.is_empty() {
+            return guard.finish().map_err(WorkError::into_layout_error);
+        }
+
+        let destinations: HashMap<_, _> = detached
+            .into_iter()
+            .map(|binding| {
+                (
+                    order[binding.edge_slot].expect("binding was validated"),
+                    arena.ordered_graph.nodes[binding.actor_slot].input_index,
+                )
+            })
+            .collect();
+        let output_slots: Vec<_> = order
+            .iter()
+            .map(|slot| slot.expect("binding was validated"))
+            .collect();
+        let refine = count <= 256
+            && self.objects.len() <= 256
+            && self
+                .objects
+                .iter()
+                .all(AuthoredObjectConstraints::permits_route_refinement)
+            && output_slots
+                .iter()
+                .all(|&slot| self.edges[slot].permits_route_refinement());
+        let mut patches = source_positioned_route_updates(
+            arena,
+            &selected,
+            &output_slots,
+            refine,
+            (OvgBuildLimits::default(), MAX_ROUTE_STAGE_WORK),
+            &guard,
+        )?;
+        let mut source_order = vec![0; self.edges.len()];
+        for (slot, &handle) in output_slots.iter().enumerate() {
+            source_order[handle] = slot;
+        }
+        patches.sort_unstable_by_key(|update| source_order[update.slot]);
+        let patches: Vec<_> = patches
+            .into_iter()
+            .map(|update| {
+                let handle = update.slot;
+                (
+                    handle,
+                    AuthoredEdge::prepare_source_route_update(
+                        update,
+                        destinations.get(&handle).copied(),
+                    ),
+                )
+            })
+            .collect();
+        guard.finish().map_err(WorkError::into_layout_error)?;
+        for (slot, update) in patches {
+            self.edges[slot].apply_source_route_update(update);
+        }
+        Ok(())
+    }
+}
+
+fn requested_slots(order: &[Option<usize>], requested: &[usize]) -> Result<Vec<usize>, Error> {
+    if requested.len() > order.len() {
+        return Err(Error::InvalidGraph);
+    }
+    let by_handle: HashMap<_, _> = order
+        .iter()
+        .enumerate()
+        .filter_map(|(slot, handle)| handle.map(|handle| (handle, slot)))
+        .collect();
+    let mut seen = HashSet::with_capacity(requested.len());
+    requested
+        .iter()
+        .map(|handle| {
+            if !seen.insert(handle) {
+                return Err(Error::InvalidGraph);
+            }
+            by_handle.get(handle).copied().ok_or(Error::InvalidGraph)
+        })
+        .collect()
+}
+
+fn object_error(error: AuthoredObjectError) -> Error {
+    match error {
+        AuthoredObjectError::Cancelled => Error::Cancelled,
+        AuthoredObjectError::SqlColumnCount | AuthoredObjectError::NearKeyDepth => Error::WorkLimit,
+        _ => Error::InvalidGraph,
+    }
+}
+
+fn edge_error(error: AuthoredEdgeError) -> Error {
+    match error {
+        AuthoredEdgeError::Cancelled => Error::Cancelled,
+        AuthoredEdgeError::EdgeCount | AuthoredEdgeError::RoutePointCount => Error::WorkLimit,
+        _ => Error::InvalidGraph,
+    }
+}
+
+#[derive(Deserialize)]
+pub struct AuthoredPositionedScenario {
+    input: AuthoredPositionedGraph,
+    requested: Vec<usize>,
+}
+
+#[derive(Debug, PartialEq, Deserialize, Serialize)]
+struct RouteObservation {
+    edges: Vec<AuthoredRouteState>,
+    preserved: Vec<bool>,
+}
+
+/// Observes the final typed route records and preservation of original storage.
+/// # Errors
+/// Propagates authored input validation and positioned routing errors.
+pub fn source_authored_positioned_checkpoints(
+    input: Vec<AuthoredPositionedScenario>,
+) -> Result<impl Serialize, Error> {
+    input
+        .into_iter()
+        .map(observe)
+        .collect::<Result<Vec<_>, _>>()
+}
+
+fn observe(mut scenario: AuthoredPositionedScenario) -> Result<RouteObservation, Error> {
+    let original: Vec<_> = scenario
+        .input
+        .edges
+        .iter()
+        .map(AuthoredEdge::authored_storage_identity)
+        .collect();
+    scenario
+        .input
+        .route_selected(&scenario.requested, Cancellation::None)?;
+    let edges = scenario
+        .input
+        .edges
+        .iter()
+        .map(AuthoredEdge::source_route_state)
+        .collect();
+    let preserved = scenario
+        .input
+        .edges
+        .iter()
+        .zip(original)
+        .map(|(edge, previous)| edge.authored_storage_identity() == previous)
+        .collect();
+    Ok(RouteObservation { edges, preserved })
+}

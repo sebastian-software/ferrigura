@@ -9,12 +9,14 @@ use super::{
     AuthoredObjectConstraints, AuthoredObjectError, MAX_COORDINATE,
     geometry::{AuthoredStyle, Coordinate, valid_coordinate, validate_text_dimensions},
 };
+use crate::positioned_routes::RouteUpdate;
 use crate::{
     Error, Point,
     layout_graph::{
         Label, MAX_EDGES, allocate_ids, edge_key, fnv32,
         source_views::{
-            EdgeEndpointLabels, EdgeLabelState, EdgeRouteMetadata, GraphArena, source_edge_anchor,
+            EdgeEndpointLabels, EdgeLabelState, EdgeRouteMetadata, GraphArena,
+            source_anchor_position, source_edge_anchor,
         },
     },
     limits::{Cancellation, MAX_POSITIONED_ROUTE_POINTS},
@@ -44,6 +46,43 @@ pub(crate) struct AuthoredEdge {
     style: AuthoredStyle,
     #[serde(default)]
     route: Vec<Option<[Coordinate; 2]>>,
+    #[serde(default)]
+    is_curve: bool,
+    #[serde(default)]
+    has_icon: bool,
+    #[serde(default)]
+    has_tooltip: bool,
+    #[serde(default)]
+    has_link: bool,
+    #[serde(default)]
+    z_index: i64,
+}
+
+pub(crate) struct AuthoredRouteUpdate {
+    points: Vec<Option<[Coordinate; 2]>>,
+    is_curve: bool,
+    label: Option<(i8, Option<Coordinate>)>,
+    destination: Option<EdgeEndpoint>,
+}
+
+/// Current geometry in authored endpoint order.
+#[derive(Debug, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuthoredRouteState {
+    pub points: Vec<Option<Point>>,
+    pub is_curve: bool,
+    pub label_position: Option<i8>,
+    pub label_percentage: Option<f64>,
+    pub destination: Option<AuthoredRouteDestination>,
+    pub columns: [Option<i64>; 2],
+}
+
+/// The authored graph's object slot or the identity of a detached lifeline.
+#[derive(Debug, PartialEq, Deserialize, Serialize)]
+#[serde(untagged)]
+pub enum AuthoredRouteDestination {
+    Object(usize),
+    Detached(String),
 }
 
 #[derive(Debug, Deserialize)]
@@ -289,6 +328,78 @@ impl BoundEdge<'_> {
 }
 
 impl AuthoredEdge {
+    pub(crate) fn permits_route_refinement(&self) -> bool {
+        !self.has_icon
+            && !self.has_tooltip
+            && !self.has_link
+            && self.z_index == 0
+            && self.style.permits_edge_refinement()
+    }
+
+    pub(crate) fn prepare_source_route_update(
+        update: RouteUpdate,
+        attached_destination: Option<usize>,
+    ) -> AuthoredRouteUpdate {
+        AuthoredRouteUpdate {
+            points: update
+                .points
+                .into_iter()
+                .map(|point| Some([Coordinate::Number(point.x), Coordinate::Number(point.y)]))
+                .collect(),
+            is_curve: update.is_curve,
+            label: update.label.map(|label| {
+                (
+                    source_anchor_position(label.anchor),
+                    label.percentage.map(Coordinate::Number),
+                )
+            }),
+            destination: attached_destination.map(|slot| EdgeEndpoint::Object { slot }),
+        }
+    }
+
+    pub(crate) fn apply_source_route_update(&mut self, update: AuthoredRouteUpdate) {
+        self.route = update.points;
+        self.is_curve = update.is_curve;
+        if let Some((position, percentage)) = update.label {
+            self.label_position = Some(position);
+            self.label_percentage = percentage;
+        }
+        if let Some(destination) = update.destination {
+            self.to = Some(destination);
+        }
+    }
+
+    pub(crate) fn source_route_state(&self) -> AuthoredRouteState {
+        AuthoredRouteState {
+            points: self
+                .route
+                .iter()
+                .map(|point| {
+                    point.as_ref().map(|[x, y]| Point {
+                        x: x.value(),
+                        y: y.value(),
+                    })
+                })
+                .collect(),
+            is_curve: self.is_curve,
+            label_position: self.label_position,
+            label_percentage: self.label_percentage.as_ref().map(Coordinate::value),
+            destination: self.to.as_ref().map(|to| match to {
+                EdgeEndpoint::Object { slot } => AuthoredRouteDestination::Object(*slot),
+                EdgeEndpoint::Detached { id, .. } => AuthoredRouteDestination::Detached(id.clone()),
+            }),
+            columns: self.columns,
+        }
+    }
+
+    pub(crate) fn authored_storage_identity(&self) -> (usize, Option<usize>) {
+        let destination = self.to.as_ref().and_then(|endpoint| match endpoint {
+            EdgeEndpoint::Detached { id, .. } => Some(id.as_ptr().addr()),
+            EdgeEndpoint::Object { .. } => None,
+        });
+        (self.route.as_ptr().addr(), destination)
+    }
+
     fn prepare<'a>(
         &'a self,
         arena: &GraphArena,

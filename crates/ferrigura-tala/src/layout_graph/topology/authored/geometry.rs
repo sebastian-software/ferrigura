@@ -31,6 +31,10 @@ pub(crate) struct AuthoredObjectGeometry {
     icon_position: Option<i8>,
     #[serde(default)]
     has_icon: bool,
+    #[serde(default)]
+    has_link: bool,
+    #[serde(default)]
+    has_tooltip: bool,
     text_font_size: i64,
     #[serde(default)]
     layout_font_size: bool,
@@ -46,6 +50,7 @@ pub(crate) struct AuthoredObjectGeometry {
 pub(super) struct AuthoredStyle {
     opacity: Option<StepOpacity>,
     stroke_width: Option<String>,
+    border_radius: Option<String>,
     font_size: Option<String>,
     animated: Option<String>,
     bold: Option<String>,
@@ -59,6 +64,15 @@ pub(super) struct AuthoredStyle {
 }
 
 impl AuthoredStyle {
+    pub(super) fn permits_edge_refinement(&self) -> bool {
+        self.shadow.is_none()
+            && self.border_radius.is_none()
+            && self
+                .stroke_width
+                .as_deref()
+                .is_none_or(|width| width == "2")
+    }
+
     pub(super) fn route_appearance(&self) -> Appearance {
         Appearance {
             stroke_width: self.stroke_width.clone(),
@@ -124,6 +138,19 @@ fn source_boolean(value: &str) -> bool {
 }
 
 impl AuthoredObjectGeometry {
+    pub(super) fn permits_route_refinement(&self) -> bool {
+        let style = &self.style;
+        !self.has_icon
+            && !self.has_link
+            && !self.has_tooltip
+            && style.border_radius.is_none()
+            && style.double_border.is_none()
+            && style.stroke_width.is_none()
+            && style.shadow.is_none()
+            && style.three_dee.is_none()
+            && style.multiple.is_none()
+    }
+
     pub(super) fn validate_before_constraints(&self, require_position: bool) -> Result<(), E> {
         let [width, height] = self.size.ok_or(E::MissingBox)?;
         if require_position && self.top_left.is_none() {

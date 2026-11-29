@@ -14,6 +14,7 @@ mod authored;
 pub(crate) use authored::{
     AuthoredEdge, AuthoredEdgeError, AuthoredObjectConstraints, AuthoredObjectError,
 };
+pub use authored::{AuthoredRouteDestination, AuthoredRouteState};
 
 #[cfg(test)]
 mod tests;

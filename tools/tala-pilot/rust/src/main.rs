@@ -512,6 +512,11 @@ fn main() -> Result<(), Box<dyn Error>> {
             let capture = ferrigura_tala::source_engine::source_tree_caption_checkpoint(request)?;
             serde_json::to_writer(output, &capture)?;
         }
+        Some("--source-authored-positioned") => {
+            let input = serde_json::from_reader(input)?;
+            let capture = ferrigura_tala::source_engine::source_authored_positioned_checkpoints(input)?;
+            serde_json::to_writer(output, &capture)?;
+        }
         Some("--source-authored-edges") => {
             let request = serde_json::from_reader(input)?;
             let capture = ferrigura_tala::source_engine::source_authored_edge_checkpoints(request)?;

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 
@@ -252,9 +253,92 @@ func captureAuthoredEdgeInput(g *d2graph.Graph) authoredEdgePacket {
 			}
 		}
 		raw["route"] = points
+		if edge.IsCurve {
+			raw["isCurve"] = true
+		}
 		records = append(records, raw)
 	}
 	out["graph"] = authoredEdgePacket{"nodes": nativeNodes, "edges": nativeEdges}
 	out["edges"], out["edgeOrder"] = records, order
 	return out
+}
+
+func TestPilotSourceAuthoredPositioned(t *testing.T) {
+	run := func(name string, g *d2graph.Graph, requested ...int) {
+		t.Helper()
+		input := captureAuthoredEdgeInput(g)
+		selected := make([]*d2graph.Edge, 0, len(requested))
+		for _, slot := range requested {
+			selected = append(selected, g.Edges[slot])
+		}
+		type previousEdge struct {
+			destination *d2graph.Object
+			route       []*geo.Point
+		}
+		before := make([]previousEdge, len(g.Edges))
+		for slot, edge := range g.Edges {
+			before[slot] = previousEdge{edge.Dst, slices.Clone(edge.Route)}
+		}
+		if err := RouteEdges(t.Context(), g, selected); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		objects := map[*d2graph.Object]int{}
+		for slot, object := range g.Objects {
+			objects[object] = slot
+		}
+		edges := []authoredEdgePacket{}
+		preserved := []bool{}
+		for slot, edge := range g.Edges {
+			var destination, position any
+			if object, found := objects[edge.Dst]; found {
+				destination = object
+			} else {
+				destination = edge.Dst.ID
+			}
+			if edge.LabelPosition != nil {
+				position = label.FromString(*edge.LabelPosition)
+			}
+			edges = append(edges, authoredEdgePacket{
+				"points": edge.Route, "isCurve": edge.IsCurve,
+				"labelPosition": position, "labelPercentage": edge.LabelPercentage,
+				"destination": destination, "columns": [2]*int{edge.SrcTableColumnIndex, edge.DstTableColumnIndex},
+			})
+			preserved = append(preserved, before[slot].destination == edge.Dst && slices.Equal(before[slot].route, edge.Route))
+		}
+		data, err := json.Marshal(authoredEdgePacket{
+			"name": name, "scenario": authoredEdgePacket{"input": input, "requested": requested},
+			"expected": authoredEdgePacket{"edges": edges, "preserved": preserved},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Printf("SOURCE_AUTHORED_POSITIONED %s\n", data)
+	}
+
+	g, _ := newD2TransactionGraph(true)
+	run("TestRouteEdgesPreservesUnselectedLifelineDestination", g, 0)
+
+	g, _ = newD2TransactionGraph(true)
+	g.Edges[0].Route[0].Y = 32
+	run("lifeline/unselected-while-changing-selected", g, 0)
+
+	g, _ = newD2TransactionGraph(true)
+	run("lifeline/selected-attaches", g, 1)
+
+	g, edge := newD2TransactionGraph(false)
+	for _, object := range g.Objects {
+		object.Shape.Value = d2target.ShapeSQLTable
+		object.SQLTable = &d2target.SQLTable{Columns: make([]d2target.SQLColumn, 3)}
+	}
+	edge.SrcTableColumnIndex, edge.DstTableColumnIndex = new(0), new(2)
+	run("TestRouteEdgesPreservesSelectedSQLTableRowPorts", g, 0)
+
+	g, edge = newD2TransactionGraph(false)
+	for _, object := range g.Objects {
+		object.Shape.Value = d2target.ShapeSQLTable
+		object.SQLTable = &d2target.SQLTable{Columns: make([]d2target.SQLColumn, 3)}
+	}
+	edge.SrcTableColumnIndex, edge.DstTableColumnIndex = new(2), new(0)
+	edge.SrcArrow, edge.DstArrow = true, false
+	run("table/reversed", g, 0)
 }
