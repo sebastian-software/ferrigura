@@ -10,12 +10,15 @@ import (
 	"testing"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/placementcost"
 	"github.com/d2lang/d2/lib/geo"
 )
 
 type pilotTransitionContext struct {
 	context.Context
 	cancelAt, polls int
+	nodes           []*layoutgraph.Node
+	scores          []map[string]any
 }
 
 func (c *pilotTransitionContext) Err() error {
@@ -24,6 +27,47 @@ func (c *pilotTransitionContext) Err() error {
 		return context.Canceled
 	}
 	return nil
+}
+
+func pilotCompactionLength(ctx context.Context, nodes layoutgraph.Nodes, options placementcost.EdgeLengthOptions) (float64, error) {
+	return pilotObserveCompactionScore(ctx, nodes, "edgeLength", options.IncludeNodeSizes, func() (float64, error) {
+		return placementcost.NodesEdgeLength(ctx, nodes, options)
+	})
+}
+
+func pilotCompactionSymmetry(ctx context.Context, nodes layoutgraph.Nodes, abductions []*layoutgraph.EdgeAbduction) (float64, error) {
+	return pilotObserveCompactionScore(ctx, nodes, "symmetry", true, func() (float64, error) {
+		return placementcost.NodesSymmetry(ctx, nodes, abductions)
+	})
+}
+
+func pilotCompactionCosts(graph *layoutgraph.Graph) [3]float64 {
+	cost := graph.RoutingCosts()
+	return [3]float64{cost.Crossing, cost.Turn, cost.NonCenterPort}
+}
+
+func pilotObserveCompactionScore(ctx context.Context, nodes layoutgraph.Nodes, kind string, sizes bool, run func() (float64, error)) (float64, error) {
+	record, ok := ctx.(*pilotTransitionContext)
+	if !ok {
+		return run()
+	}
+	before := record.polls
+	ids := []layoutgraph.EntityID{}
+	for _, node := range nodes {
+		ids = append(ids, node.ID)
+	}
+	positions := [][2]float64{}
+	for _, node := range record.nodes {
+		positions = append(positions, [2]float64{node.TopLeft.X, node.TopLeft.Y})
+	}
+	value, err := run()
+	reply := map[string]any{"kind": kind, "nodes": ids, "positions": positions, "polls": record.polls - before,
+		"failure": err != nil, "costs": pilotCompactionCosts(nodes[0].Graph), "value": value}
+	if kind == "edgeLength" {
+		reply["includeSizes"] = sizes
+	}
+	record.scores = append(record.scores, reply)
+	return value, err
 }
 
 func TestPilotSourceTransitionCompaction(t *testing.T) {
@@ -42,13 +86,16 @@ func TestPilotSourceTransitionCompaction(t *testing.T) {
 		visibility bool
 		cancelAt   int
 		candidate  *candidateInput
+		shift      bool
+		inflate    bool
+		abductions []*layoutgraph.EdgeAbduction
 	}
 	run := func(c lesson) int {
 		t.Helper()
 		graph := c.graph
 		nodes := append(slices.Clone(graph.Nodes), c.hidden...)
 		rawNodes, containers := []map[string]any{}, [][2]any{}
-		loopOffsets := [][2]any{}
+		loopOffsets, fixedOrigins := [][2]any{}, [][2]any{}
 		for i, n := range nodes {
 			var parent any
 			if n.Container != nil {
@@ -60,6 +107,9 @@ func TestPilotSourceTransitionCompaction(t *testing.T) {
 				"active": slices.Contains(graph.Nodes, n), "ownsGraph": n.Graph != nil,
 				"isContainer": n.IsContainer(), "table": n.IsTable(), "forceHierarchy": false, "nears": []int{},
 			})
+			if c.shift && n.FixedTopLeft != nil {
+				fixedOrigins = append(fixedOrigins, [2]any{i, [2]float64{n.FixedTopLeft.X, n.FixedTopLeft.Y}})
+			}
 			if len(n.LoopOffsets) != 0 {
 				loopOffsets = append(loopOffsets, [2]any{i, [4]float64{
 					n.LoopOffsets[geo.Left], n.LoopOffsets[geo.Top], n.LoopOffsets[geo.Right], n.LoopOffsets[geo.Bottom],
@@ -82,7 +132,7 @@ func TestPilotSourceTransitionCompaction(t *testing.T) {
 			})
 			edgeSizes = append(edgeSizes, [2]int{e.MinWidth, e.MinHeight})
 		}
-		ctx := &pilotTransitionContext{Context: context.Background(), cancelAt: c.cancelAt}
+		ctx := &pilotTransitionContext{Context: context.Background(), cancelAt: c.cancelAt, nodes: nodes, scores: []map[string]any{}}
 		axis := "vertical"
 		if c.axis.isHorizontal() {
 			axis = "horizontal"
@@ -102,6 +152,7 @@ func TestPilotSourceTransitionCompaction(t *testing.T) {
 		pairs := [][2]layoutgraph.EntityID{}
 		moves := []map[string]float64{}
 		var err error
+		var shifted bool
 		if c.candidate != nil {
 			r := c.candidate
 			input["candidate"] = r
@@ -115,6 +166,32 @@ func TestPilotSourceTransitionCompaction(t *testing.T) {
 			for _, p := range positions {
 				moves = append(moves, map[string]float64{"x": p.X, "y": p.Y})
 			}
+		} else if c.shift {
+			var visibility layoutgraph.Edges
+			visibility, err = visibilityEdges(ctx, graph, c.axis.isHorizontal(), c.sized)
+			if err == nil {
+				if c.inflate {
+					inflateAlongAxis(graph, c.axis.isHorizontal(), c.sized, c.factor, visibility, false)
+				}
+				shifted, err = shiftSubgraphs(ctx, graph, c.axis.isHorizontal(), c.sized, c.factor, c.abductions, visibility)
+			}
+			shiftInput := map[string]any{"inflate": c.inflate, "scores": ctx.scores}
+			if c.abductions != nil {
+				slot := func(node *layoutgraph.Node) any {
+					if node == nil {
+						return nil
+					}
+					return slices.Index(nodes, node)
+				}
+				records := [][2]any{}
+				for _, a := range c.abductions {
+					records = append(records, [2]any{slices.Index(graph.Edges, a.Edge),
+						[4]any{slot(a.OriginallyFrom), slot(a.OriginallyTo), slot(a.CurrentFrom), slot(a.CurrentTo)}})
+				}
+				shiftInput["edgeAbductions"] = records
+			}
+			input["shift"] = shiftInput
+			input["fixedOrigins"] = fixedOrigins
 		} else if c.visibility {
 			var edges layoutgraph.Edges
 			edges, err = visibilityEdges(ctx, graph, c.axis.isHorizontal(), c.sized)
@@ -136,11 +213,11 @@ func TestPilotSourceTransitionCompaction(t *testing.T) {
 			default:
 				t.Fatal(err)
 			}
-			if graph.RoutingCosts() != costs {
+			if !c.shift && graph.RoutingCosts() != costs {
 				t.Fatal("costs changed during a rolled-back transition")
 			}
 			for i, n := range nodes {
-				if n.TopLeft != pointers[i] || *n.TopLeft != before[i] {
+				if !c.shift && (n.TopLeft != pointers[i] || *n.TopLeft != before[i]) {
 					t.Fatalf("source failed to restore node %d", n.ID)
 				}
 			}
@@ -152,6 +229,10 @@ func TestPilotSourceTransitionCompaction(t *testing.T) {
 		expected := map[string]any{"positions": positions, "visibility": pairs, "polls": ctx.polls, "failure": failure}
 		if c.candidate != nil {
 			expected["candidates"] = moves
+		}
+		if c.shift {
+			expected["shifted"] = shifted
+			expected["costs"] = pilotCompactionCosts(graph)
 		}
 		packet, err := json.Marshal(map[string]any{"name": c.name, "input": input, "expected": expected})
 		if err != nil {
@@ -245,6 +326,71 @@ func TestPilotSourceTransitionCompaction(t *testing.T) {
 			fixed(axis, sized)
 		}
 	}
+
+	shift := func(name string, sized, fixed, hide bool, cancelAt int) int {
+		bodies := []body{{9, 14, 3, 1, 1}, {2, 0, 0, 1, 1}, {5, 12, 3, 1, 1}, {7, 3, 0, 1, 1}, {4, 20, 3, 1, 1}}
+		cell := 1.0
+		if sized {
+			for index := range bodies {
+				bodies[index].x *= 20
+				bodies[index].y *= 40
+				bodies[index].width = 20
+				bodies[index].height = 30
+			}
+			cell = 20
+		}
+		g := fixture(cell, bodies)
+		g.Connect(g.Nodes[1], g.Nodes[2])
+		g.Connect(g.Nodes[2], g.Nodes[0])
+		g.Connect(g.Nodes[0], g.Nodes[4])
+		g.Connect(g.Nodes[1], g.Nodes[3])
+		if !sized {
+			g.Connect(g.Nodes[3], g.Nodes[2])
+		}
+		if fixed {
+			g.Nodes[3].FixedTopLeft = geo.NewPoint(0, -2)
+		}
+		var hidden []*layoutgraph.Node
+		if hide {
+			n := g.Nodes[2]
+			n.SetContainer(true)
+			child := layoutgraph.NewNode(24, 1, 1)
+			child.TopLeft = geo.NewPoint(n.TopLeft.X+0.25, n.TopLeft.Y+0.5)
+			child.Container, child.Graph = n, g
+			g.Containers[n] = []*layoutgraph.Node{child}
+			hidden = append(hidden, child)
+		}
+		var abductions []*layoutgraph.EdgeAbduction
+		if name == "shift-with-ordered-abduced-score-endpoints" {
+			abductions = []*layoutgraph.EdgeAbduction{{
+				Edge: g.Edges[0], OriginallyFrom: g.Nodes[1], OriginallyTo: hidden[0], CurrentFrom: g.Nodes[1], CurrentTo: g.Nodes[2],
+			}}
+		} else if name == "shift-with-explicitly-empty-abductions" {
+			abductions = []*layoutgraph.EdgeAbduction{}
+		}
+		return run(lesson{name: name, graph: g, hidden: hidden, axis: horizontalAxis,
+			sized: sized, factor: 1, shift: true, cancelAt: cancelAt, abductions: abductions})
+	}
+	shift("source-visibility-components-shift", false, false, false, 0)
+	shift("sized-visibility-group-and-clearance", true, false, false, 0)
+	shift("shift-fixed-origin-and-obstacle", false, true, false, 0)
+	shift("shift-translates-hidden-descendant", true, false, true, 0)
+	shift("shift-with-ordered-abduced-score-endpoints", true, false, true, 0)
+	shift("shift-with-explicitly-empty-abductions", true, false, false, 0)
+	shift("sized-shift-retains-fixed-origin", true, true, false, 0)
+	for _, poll := range []int{2, 4, 8, 15, 22, 38} {
+		shift(fmt.Sprintf("shift-probe-cancellation-%d", poll), false, false, true, poll)
+	}
+
+	frozen := fixture(60, []body{{15, -180, -60, 49, 60}, {19, -180, 60, 52, 46},
+		{21, 540, 180, 57, 57}, {17, -300, 60, 60, 50},
+		{22, 540, 60, 53, 47}, {18, 540, 300, 50, 53},
+		{16, 660, -60, 51, 48}, {20, 660, -180, 52, 60}})
+	frozen.Connect(frozen.Nodes[1], frozen.Nodes[0])
+	frozen.Connect(frozen.Nodes[4], frozen.Nodes[2])
+	frozen.Connect(frozen.Nodes[5], frozen.Nodes[2])
+	run(lesson{name: "source-shift-does-not-move-without-an-improvement", graph: frozen, axis: verticalAxis,
+		sized: true, factor: 2.4015748031496065, shift: true, inflate: true})
 
 	// The same active order with different authored bodies tests both axes,
 	// signed origins, positioned blockers, non-unit cells, and asymmetric gaps.

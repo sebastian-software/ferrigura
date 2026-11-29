@@ -18,6 +18,7 @@ use crate::{
 
 mod candidates;
 mod proof;
+mod shifts;
 pub use proof::{TransitionCompactionScenario, transition_compaction_checkpoint};
 
 #[cfg(test)]
@@ -62,7 +63,7 @@ impl GraphArena {
         };
         let outcome = catch_unwind(AssertUnwindSafe(|| {
             let visibility = self.compaction_visibility(view, geometry, cancellation)?;
-            self.inflate_source_transition(view, geometry, factor, &visibility)?;
+            self.inflate_compaction_axis(view, geometry, factor, &visibility, true)?;
             if cancellation.reason().is_some() {
                 return Err(Error::Cancelled);
             }
@@ -126,12 +127,13 @@ impl GraphArena {
         Ok(behind)
     }
 
-    fn inflate_source_transition(
+    fn inflate_compaction_axis(
         &mut self,
         view: ViewId,
         geometry: AxisGeometry,
         factor: f64,
         behind: &[Vec<usize>],
+        transition: bool,
     ) -> Result<(), Error> {
         let ordered = self.ordered_compaction_nodes(view, geometry)?;
         let cell = self.view(view).cell_size;
@@ -140,15 +142,18 @@ impl GraphArena {
         for node in ordered {
             let position = self.node_state[node].top_left.ok_or(Error::InvalidGraph)?;
             let along = geometry.axis.coordinate(position);
+            let fixed = self.ordered_graph.nodes[node].fixed_top_left.is_some();
             if let Some(anchor) = self.nearest_compaction_predecessor(geometry, &behind[node])? {
+                if fixed && !transition {
+                    continue;
+                }
+                let gap = if transition {
+                    CONNECTED_NODE_GAP
+                } else {
+                    self.node_gap_counted(node, anchor, position, &mut 0)?
+                };
                 let anchor = geometry.along(self.compaction_box(anchor)?);
-                let floor = compaction_floor(
-                    anchor,
-                    geometry.include_sizes,
-                    cell,
-                    factor,
-                    CONNECTED_NODE_GAP,
-                )?;
+                let floor = compaction_floor(anchor, geometry.include_sizes, cell, factor, gap)?;
                 let target = if geometry.include_sizes {
                     floor * cell
                 } else {
@@ -160,7 +165,7 @@ impl GraphArena {
                 if target > along {
                     self.move_node_to(node, geometry.axis.with_coordinate(position, target))?;
                 }
-            } else if has_fixed && self.ordered_graph.nodes[node].fixed_top_left.is_none() {
+            } else if transition && has_fixed && !fixed {
                 let rounded = (along / cell).floor() * cell;
                 if !rounded.is_finite() {
                     return Err(Error::InvalidGraph);

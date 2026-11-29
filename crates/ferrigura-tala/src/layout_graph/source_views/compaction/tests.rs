@@ -23,6 +23,10 @@ struct Expected {
     visibility: Vec<[i64; 2]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     candidates: Option<Vec<Point>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    shifted: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    costs: Option<[f64; 3]>,
     polls: usize,
     failure: Option<String>,
 }
@@ -161,4 +165,47 @@ fn nearest_end_ties_keep_the_first_visible_anchor() {
     let second = run(&named("candidate-nearest-end-tie-1-first"));
     assert_eq!(first["candidates"][0]["x"], 120.0);
     assert_eq!(second["candidates"][0]["x"], 50.0);
+}
+
+#[test]
+fn visibility_shift_moves_the_root_and_its_immediate_node_only() {
+    let case = named("source-visibility-components-shift");
+    let actual = run(&case);
+    assert_eq!(actual["shifted"], true);
+    assert_eq!(actual["positions"][2]["x"], 4.0);
+    assert_eq!(actual["positions"][0]["x"], 6.0);
+    assert_eq!(actual["positions"][4]["x"], 20.0);
+    assert_eq!(actual, case.expected.json());
+}
+
+#[test]
+fn padded_group_shift_retains_owning_fixed_origin_and_moves_live_descendants() {
+    let fixed = named("sized-shift-retains-fixed-origin");
+    let kept = run(&fixed);
+    assert_eq!(kept["shifted"], false);
+    assert_eq!(kept["positions"][2]["x"], 240.0);
+    assert_eq!(kept, fixed.expected.json());
+
+    let hidden = named("shift-translates-hidden-descendant");
+    let moved = run(&hidden);
+    assert_eq!(moved["shifted"], true);
+    assert_eq!(moved["positions"][2]["x"], 20.0);
+    assert_eq!(
+        moved["positions"][5],
+        serde_json::json!({"x":20.25,"y":120.5})
+    );
+    assert_eq!(moved, hidden.expected.json());
+}
+
+#[test]
+fn cancelled_group_scoring_reverts_a_speculative_translation() {
+    let case = named("shift-probe-cancellation-38");
+    let scores = case.input["shift"]["scores"].as_array().unwrap();
+    let aborted = scores.last().unwrap();
+    assert_eq!(aborted["failure"], true);
+    assert_eq!(aborted["positions"][1][0].as_f64(), Some(-2.0));
+    let actual = run(&case);
+    assert_eq!(actual["failure"], "cancelled");
+    assert_eq!(actual["positions"][1]["x"], 0.0);
+    assert_eq!(actual, case.expected.json());
 }

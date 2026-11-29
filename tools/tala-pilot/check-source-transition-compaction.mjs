@@ -15,8 +15,23 @@ const revision = /^pin=([a-f0-9]{40})$/m.exec(await readFile(join(tool, 'referen
 assert.equal(execFileSync('git', ['rev-parse', 'HEAD'], { cwd: d2, encoding: 'utf8' }).trim(), revision);
 const work = await mkdtemp(join(tmpdir(), 'tala-source-transition-compaction-'));
 try {
+  const compilation = join(d2, packageName, 'compaction.go');
+  const original = await readFile(compilation, 'utf8');
+  const start = original.indexOf('func shiftSubgraphs(');
+  const end = original.indexOf('func snapshotCoversSubgraphMoves(', start);
+  assert(start > 0 && end > start, 'source shift observer boundaries');
+  const shift = original.slice(start, end);
+  assert.equal(shift.split('placementcost.NodesEdgeLength(').length, 3);
+  assert.equal(shift.split('placementcost.NodesSymmetry(').length, 2);
+  const observedCompaction = join(work, 'compaction.go');
+  await writeFile(observedCompaction,
+    original.slice(0, start)
+    + shift.replaceAll('placementcost.NodesEdgeLength(', 'pilotCompactionLength(')
+      .replace('placementcost.NodesSymmetry(', 'pilotCompactionSymmetry(')
+    + original.slice(end));
   const overlay = join(work, 'overlay.json');
   await writeFile(overlay, JSON.stringify({ Replace: {
+    [compilation]: observedCompaction,
     [join(d2, packageName, 'pilot_source_transition_compaction_test.go')]:
       join(tool, 'trace-source-transition-compaction-test.go.txt'),
   } }));
@@ -26,7 +41,7 @@ try {
   ], { cwd: d2, encoding: 'utf8', maxBuffer: 24 * 1024 * 1024, env: { ...process.env, GOFLAGS: '', GOWORK: 'off' } });
   const prefix = 'TALA_SOURCE_TRANSITION_COMPACTION ';
   const cases = observed.split('\n').flatMap((line) => (line.startsWith(prefix) ? [JSON.parse(line.slice(prefix.length))] : []));
-  assert.equal(cases.length, 73, 'source emitted every compaction case');
+  assert.equal(cases.length, 87, 'source emitted every compaction case');
   for (const { name, input, expected } of cases) {
     try {
       const actual = JSON.parse(execFileSync(resolve(rust), ['--source-transition-compaction'], {
@@ -40,7 +55,7 @@ try {
   if (capture) {
     await writeFile(capture, `[\n${cases.map((entry) => JSON.stringify(entry)).join(',\n')}\n]\n`);
   }
-  console.log(`Matched ${cases.length} pinned source visibility, candidate and transition cases.`);
+  console.log(`Matched ${cases.length} pinned source compaction cases.`);
 } finally {
   await rm(work, { recursive: true, force: true });
 }
