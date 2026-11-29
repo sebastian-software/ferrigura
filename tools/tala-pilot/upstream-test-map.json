@@ -192,6 +192,15 @@
   "internal/engine/pipeline_instrumentation_test.go#TestPipelineStageTimingIsOptInAndPostCancellation": [
     "source_engine::pipeline::tests::pipeline_stage_timing_is_opt_in_and_post_cancellation"
   ],
+  "internal/engine/sequence_integration_test.go#TestPreprocessSequenceStageNormalizesStepSizes": [
+    "source_engine::incoming_graph_tests::source_preprocess_sequence_normalizes_raw_step_sizes"
+  ],
+  "internal/engine/sequence_integration_test.go#TestSequenceLayoutCanRunTwice": [
+    "source_engine::incoming_graph_tests::source_sequence_layout_can_run_twice_with_the_same_output"
+  ],
+  "internal/engine/sequence_integration_test.go#TestSequenceSerde": [
+    "source_engine::incoming_graph_tests::source_sequence_layout_round_trips_through_graph_json"
+  ],
   "internal/graphbounds/bounds_test.go#TestDecoratedBoundsShareOneExtremaScan": [
     "placement::repack::bounds::tests::decorated_bounds_share_one_extrema_scan"
   ],

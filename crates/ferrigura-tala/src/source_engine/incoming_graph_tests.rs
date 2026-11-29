@@ -113,3 +113,55 @@ fn source_layout_can_run_twice_without_vessel_identity_collisions() {
     };
     assert_eq!(render_twice(false), render_twice(true));
 }
+
+#[test]
+fn source_preprocess_sequence_normalizes_raw_step_sizes() {
+    use crate::{go_rand::GoRand, layout_graph::source_sequences::add_sequences};
+
+    let mut arena = decode(
+        br#"{
+          "nodes": [
+            {"id":1,"width":20,"height":10,"shapeType":"Step"},
+            {"id":2,"width":40,"height":30,"shapeType":"Step"}
+          ],
+          "edges":[{"id":-1,"originalId":0,"from":1,"to":2}],
+          "containers":{"0":[1,2]}
+        }"#,
+    );
+    let root = arena.root();
+    add_sequences(&mut arena, root, &mut GoRand::new(1), Cancellation::None).unwrap();
+
+    let nodes = &arena.ordered_graph.nodes;
+    assert_eq!((nodes[0].width, nodes[0].height), (70.0, 30.0));
+    assert_eq!((nodes[1].width, nodes[1].height), (40.0, 30.0));
+}
+
+#[test]
+fn source_sequence_layout_round_trips_through_graph_json() {
+    let source = decode(
+        br#"{
+          "nodes": [
+            {"id":1,"width":100,"height":100,"shapeType":"Step"},
+            {"id":2,"width":100,"height":100,"shapeType":"Step"},
+            {"id":3,"width":100,"height":100,"shapeType":"Circle"}
+          ],
+          "edges":[{"id":-1,"originalId":0,"from":1,"to":3}],
+          "containers":{"0":[1,2,3]}
+        }"#,
+    );
+    let mut workspace = SourceStartup::new(source, 1);
+    workspace.run_through(Stage::Normalize).unwrap();
+
+    let first = encoded(&workspace.arena);
+    assert_eq!(encoded(&decode(&first)), first);
+}
+
+#[test]
+fn source_sequence_layout_can_run_twice_with_the_same_output() {
+    let arena = decode(include_bytes!("incoming_graph_tests/sequence.json"));
+    let first = completed(&arena, false);
+    assert!(!first.sequences(first.root()).is_empty());
+    let second = completed(&first, false);
+
+    assert_eq!(encoded(&second), encoded(&first));
+}

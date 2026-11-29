@@ -167,6 +167,7 @@ impl<'w, 'c> Decoder<'w, 'c> {
             font_size,
             table_columns: columns.unwrap_or_default(),
             source_shape: kind,
+            is_sequence_step: kind == Some(D2ShapeKind::Step),
             source_shape_is_unset: node.shape_type.is_empty() || kind.is_none(),
             invisible: node.is_invisible,
             force_hierarchy: node.force_hierarchy,

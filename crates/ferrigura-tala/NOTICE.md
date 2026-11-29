@@ -55,7 +55,7 @@ engine, copyright 2022 Terrastruct Inc., under the Mozilla Public License
 | `src/layout_graph/source_views/{label_geometry,label_placement,positioned_preflight}*` | `d2layouts/d2talalayout/internal/{labeling,labelgeom,nodeshape,layoutgraph}`, `lib/{geo,label,shape}` |
 | `src/layout_graph/topology/authored*`, `src/source_engine/authored_objects*` | `d2layouts/d2talalayout/{adapter,adapter_test,adapter_validate}.go` |
 | `src/positioned_routes*`, `src/layout_graph/source_views/route_stage/{positioned_coordinator,ovg/existing_routes}*` | `d2layouts/d2talalayout/{adapter,adapter_test,reroute_label_geometry_test}.go`, `internal/routing/{coordinator,standalone_router,ovg_resource_test,ovg_edge_router}.go` |
-| `src/source_engine/incoming_graph_tests*` | `d2layouts/d2talalayout/internal/engine/pipeline_correctness_test.go`, `d2layouts/d2talalayout/internal/testdata/layout/{large_nested,larger_tree,simple_container_hierarchy}` |
+| `src/source_engine/incoming_graph_tests*` | `d2layouts/d2talalayout/internal/engine/{pipeline_correctness_test,sequence_integration_test}.go`, `d2layouts/d2talalayout/internal/testdata/layout/{large_nested,larger_tree,sequence,simple_container_hierarchy}` |
 | `src/layout_graph/source_views/coordinate_stages*` | `d2layouts/d2talalayout/internal/engine/pipeline.go`, `internal/placement/stages.go`, `lib/{geo,label}` |
 | `src/source_engine/projection*` | `d2layouts/d2talalayout/{patch,result_validate}.go` |
 | `src/layout_graph/{route_jitter,source_views/dejitter}.rs` | `d2layouts/d2talalayout/internal/placement/{dejitter,tuning}.go` |
