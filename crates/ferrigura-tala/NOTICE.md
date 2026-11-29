@@ -45,6 +45,7 @@ engine, copyright 2022 Terrastruct Inc., under the Mozilla Public License
 | `src/layout_graph/source_views/align.rs` | `d2layouts/d2talalayout/internal/placement/{alignment,stages,metrics}.go` |
 | `src/layout_graph/source_views/equidistance.rs` | `d2layouts/d2talalayout/internal/placement/equidistance.go` |
 | `src/layout_graph/source_hierarchy*` | `d2layouts/d2talalayout/internal/hierarchy/{eligibility,discovery,placement,crossing,sifting,brandes_kopf}.go`, `internal/layoutgraph/{graph,node}.go`, `lib/shape` |
+| `src/source_engine/step_grouping*`, `src/layout_graph/source_views/step_adapter.rs` | `d2layouts/d2talalayout/adapter.go`, `internal/grouping/{sequences,step_paths}.go` |
 | `src/layout_graph/source_views/graph_json*` | `d2layouts/d2talalayout/internal/graphjson/{codec,preflight}.go` |
 | `src/layout_graph/source_views/ancestry.rs` | `d2layouts/d2talalayout/internal/layoutgraph/{graph,layout}.go` |
 | `src/layout_graph/source_views/cluster_optimization*` | `d2layouts/d2talalayout/internal/placement/{cluster_connections,cluster_optimization}.go`, `internal/grouping/clusters.go`, `internal/layoutgraph/cluster.go` |
