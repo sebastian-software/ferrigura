@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/layoutgraph/{graph,node,work_batch}.go.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
+use super::snapshot::placement_transaction::ExistingOverlaps;
 use super::{GraphArena, NodeState, ViewId};
 use crate::{
     Error, Point,
@@ -28,11 +29,24 @@ impl GraphArena {
         exceptions: &[usize],
         work: &mut WorkGuard<'_>,
     ) -> Result<bool, Error> {
+        self.would_overlap_with_pairwise_work_guard(view, node, point, exceptions, None, work)
+    }
+
+    pub(super) fn would_overlap_with_pairwise_work_guard(
+        &self,
+        view: ViewId,
+        node: usize,
+        point: Point,
+        exceptions: &[usize],
+        pairs: Option<&HashMap<usize, HashSet<usize>>>,
+        work: &mut WorkGuard<'_>,
+    ) -> Result<bool, Error> {
         let record = self
             .ordered_graph
             .nodes
             .get(node)
             .ok_or(Error::InvalidGraph)?;
+        let pairs = pairs.and_then(ExistingOverlaps::from_near_map);
         self.overlaps_with_dimensions(
             view,
             node,
@@ -43,7 +57,11 @@ impl GraphArena {
                 height: record.height,
             },
             exceptions,
-            None,
+            |other| {
+                pairs
+                    .as_ref()
+                    .is_some_and(|set| set.contains(node, other, false))
+            },
             work,
         )
     }
@@ -57,7 +75,7 @@ impl GraphArena {
         node: usize,
         candidate: Box,
         exceptions: &[usize],
-        pairwise_exceptions: Option<&HashSet<usize>>,
+        pairwise_exceptions: impl Fn(usize) -> bool,
         work: &mut WorkGuard<'_>,
     ) -> Result<bool, Error> {
         self.ordered_graph
@@ -72,7 +90,7 @@ impl GraphArena {
             node,
             candidate,
             |other| {
-                pairwise_exceptions.is_some_and(|set| set.contains(&other))
+                pairwise_exceptions(other)
                     || indexed_exceptions
                         .as_ref()
                         .map_or_else(|| exceptions.contains(&other), |set| set.contains(&other))

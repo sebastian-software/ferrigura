@@ -242,6 +242,7 @@ jobs:
           node tools/tala-pilot/check-source-reset-projection.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-slice-sort.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-container-overlap.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-pairwise-overlap.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-node-contracts.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-step-grouping.mjs \
             .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala

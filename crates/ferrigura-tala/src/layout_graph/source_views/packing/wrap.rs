@@ -226,7 +226,7 @@ impl GraphArena {
             work.add(units).map_err(WorkError::into_layout_error)?;
             finish(work)?;
         }
-        self.overlaps_with_dimensions(view, node, body, &except, None, work)
+        self.overlaps_with_dimensions(view, node, body, &except, |_| false, work)
     }
 }
 

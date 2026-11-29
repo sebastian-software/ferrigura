@@ -368,3 +368,51 @@ fn source_topology_snapshot_charges_long_distance_neighbor_once() {
     assert_eq!(accepted, neighbor);
     println!("TALA_TRANSACTION_RESOURCE neighbor {baseline} {neighbor} {capped} {accepted}");
 }
+
+#[test]
+fn source_pairwise_overlap_import_preserves_every_directional_relation() {
+    for count in [2, 3, 5, 9, 17, 40] {
+        let map = (0..count)
+            .map(|node| {
+                let row: HashSet<_> = (0..count)
+                    .filter(|&other| node != other && (other * 7 + node * 3) % 5 != 0)
+                    .collect();
+                (node, row)
+            })
+            .collect::<HashMap<_, _>>();
+        let set = ExistingOverlaps::from_near_map(&map).unwrap();
+        assert_eq!(set.near.len(), set.nodes.len());
+        assert_eq!(set.nodes.len(), count);
+        let mut graph = graph(count, &[]);
+        for state in &mut graph.node_state {
+            state.top_left = Some(Point { x: 0.0, y: 0.0 });
+        }
+        let view = graph.root();
+        for node in 0..count {
+            let want = &map[&node];
+            assert_eq!(set.near[set.index[&node]].len(), want.len());
+            let actual: Vec<_> = (0..count)
+                .filter(|&other| set.contains(node, other, false))
+                .collect();
+            assert_eq!(actual.iter().copied().collect::<HashSet<_>>(), *want);
+            let mut guard = WorkGuard::new(Cancellation::None, "Overlap", 1000).unwrap();
+            assert_eq!(
+                graph.would_overlap_with_pairwise_work_guard(
+                    view,
+                    node,
+                    Point { x: 0.0, y: 0.0 },
+                    &[],
+                    Some(&map),
+                    &mut guard,
+                ),
+                Ok(want.len() < count - 1),
+            );
+            let ids: Vec<_> = actual.into_iter().map(|index| index + 1).collect();
+            println!(
+                "FERRIGURA_OVERLAP_ROWS {count} {} {}",
+                node + 1,
+                serde_json::to_string(&ids).unwrap(),
+            );
+        }
+    }
+}

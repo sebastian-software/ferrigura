@@ -163,7 +163,7 @@ impl PlacementTransaction {
 }
 
 #[derive(Default)]
-struct ExistingOverlaps {
+pub(in crate::layout_graph::source_views) struct ExistingOverlaps {
     nodes: Vec<usize>,
     index: HashMap<usize, usize>,
     near: Vec<Vec<usize>>,
@@ -171,6 +171,23 @@ struct ExistingOverlaps {
 }
 
 impl ExistingOverlaps {
+    pub(in crate::layout_graph::source_views) fn from_near_map(
+        pairs: &HashMap<usize, HashSet<usize>>,
+    ) -> Option<Self> {
+        if pairs.is_empty() {
+            return None;
+        }
+        let mut result = Self::default();
+        for (&node, others) in pairs {
+            let row = result.intern(node);
+            for &other in others {
+                let index = result.intern(other);
+                result.near[row].push(index);
+            }
+        }
+        Some(result)
+    }
+
     fn capture(
         arena: &GraphArena,
         view: ViewId,
@@ -285,7 +302,12 @@ impl ExistingOverlaps {
         })
     }
 
-    fn contains(&self, first: usize, second: usize, exact: bool) -> bool {
+    pub(in crate::layout_graph::source_views) fn contains(
+        &self,
+        first: usize,
+        second: usize,
+        exact: bool,
+    ) -> bool {
         let Some((&first, &second)) = self.index.get(&first).zip(self.index.get(&second)) else {
             return false;
         };

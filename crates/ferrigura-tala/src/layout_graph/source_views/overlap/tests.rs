@@ -173,7 +173,7 @@ fn oriented_spacing_and_view_exemptions_match_the_positioned_go_scan() {
                     height,
                 },
                 exceptions,
-                pairwise_exceptions.then_some(&pair),
+                |other| pairwise_exceptions && pair.contains(&other),
                 &mut guard,
             )
             .unwrap();

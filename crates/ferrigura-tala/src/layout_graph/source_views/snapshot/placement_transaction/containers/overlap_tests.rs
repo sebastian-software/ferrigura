@@ -111,7 +111,7 @@ fn graph_overlap_check(
         node,
         area,
         &exceptions,
-        Some(&pairs),
+        |other| pairs.contains(&other),
         work,
     )
 }
