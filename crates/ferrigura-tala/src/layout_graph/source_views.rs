@@ -63,6 +63,7 @@ mod optimizer_geometry;
 mod optimizer_image;
 pub(crate) use optimizer_image::OptimizerGraphImage;
 mod overlap;
+mod packing;
 mod swap_nodes;
 pub(crate) use nears::AssignNearsError;
 pub use optimizer_geometry::{OptimizerGeometryScenario, optimizer_geometry_checkpoint};

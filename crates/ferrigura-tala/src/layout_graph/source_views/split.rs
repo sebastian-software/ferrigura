@@ -121,6 +121,17 @@ impl GraphArena {
         ignore: &[usize],
         work: &mut WorkGuard<'_>,
     ) -> Result<Vec<usize>, SplitError> {
+        self.source_reachable_filtered(start, options, ignore, None, work)
+    }
+
+    pub(super) fn source_reachable_filtered<'c>(
+        &self,
+        start: usize,
+        options: SplitOptions,
+        ignore: &[usize],
+        allows: Option<&mut ReachabilityFilter<'_, WorkGuard<'c>>>,
+        work: &mut WorkGuard<'c>,
+    ) -> Result<Vec<usize>, SplitError> {
         let source = self.node_state[start]
             .graph
             .ok_or(SplitError::MissingOwner)?;
@@ -131,7 +142,7 @@ impl GraphArena {
             owners: HashMap::new(),
             journal: NodeGraphOwnershipJournal(HashMap::new()),
         }
-        .reachable(start, options, ignore, work)
+        .reachable_filtered(start, options, ignore, allows, work)
     }
 
     /// Mirrors the source wrapper which validates first, then creates its own work guard.
@@ -339,12 +350,23 @@ impl<'a> Split<'a> {
         ignore: &[usize],
         guard: &mut impl SplitWork,
     ) -> Result<Vec<usize>, SplitError> {
+        self.reachable_filtered(start, options, ignore, None, guard)
+    }
+
+    fn reachable_filtered<W: SplitWork>(
+        &self,
+        start: usize,
+        options: SplitOptions,
+        ignore: &[usize],
+        allows: Option<&mut ReachabilityFilter<'_, W>>,
+        guard: &mut W,
+    ) -> Result<Vec<usize>, SplitError> {
         let start_view = self.owner(start).map(|id| self.view(id));
         let entities = || {
             let source = start_view.ok_or(SplitError::MissingOwner)?;
             Ok::<_, SplitError>(source.entities)
         };
-        let mut pending = Queue::new(start, ignore);
+        let mut pending = Queue::new(start, ignore, allows);
         let mut reached = Vec::new();
         let mut index = 0;
         while let Some(&node) = pending.nodes.get(index) {
@@ -364,7 +386,7 @@ impl<'a> Split<'a> {
             let record = &self.arena.ordered_graph.nodes[node];
             for &edge in &record.incident_edges {
                 guard.step()?;
-                pending.push(self.adjacent(node, edge));
+                pending.push(self.adjacent(node, edge), guard);
             }
             if options.traverse_trees {
                 self.queue_trees(node, entities()?, &mut pending, guard)?;
@@ -383,13 +405,13 @@ impl<'a> Split<'a> {
                 if let Some(sequence) = state.sequence {
                     for &step in &self.arena.sequence_records[sequence.0].nodes {
                         guard.step()?;
-                        pending.push(step);
+                        pending.push(step, guard);
                     }
                 }
                 if state.is_cluster_vessel {
                     for &member in self.cluster_members(tables, node) {
                         guard.step()?;
-                        pending.push(member);
+                        pending.push(member, guard);
                     }
                 }
                 for &other in &start_view.ok_or(SplitError::MissingOwner)?.nodes {
@@ -398,7 +420,7 @@ impl<'a> Split<'a> {
                         && (self.descends_from(node, other, guard)?
                             || self.descends_from(other, node, guard)?)
                     {
-                        pending.push(other);
+                        pending.push(other, guard);
                     }
                 }
             }
@@ -420,18 +442,18 @@ impl<'a> Split<'a> {
         }
     }
 
-    fn queue_trees(
+    fn queue_trees<W: SplitWork>(
         &self,
         node: usize,
         entities: GraphEntities,
-        pending: &mut Queue<'_>,
-        guard: &mut impl SplitWork,
+        pending: &mut Queue<'_, '_, '_, W>,
+        guard: &mut W,
     ) -> Result<(), SplitError> {
         let trees = self.arena.tables.trees.get(entities.trees);
         if let Some(trees) = trees.get(&Some(node)) {
             for tree in trees {
                 guard.step()?;
-                pending.push(self.arena.tree_records[tree.0].node);
+                pending.push(self.arena.tree_records[tree.0].node, guard);
             }
         } else if let Some(tree) = entities
             .node_to_tree
@@ -444,21 +466,21 @@ impl<'a> Split<'a> {
                 let edge = tree.sentinel_edge.ok_or(SplitError::MissingTreeSentinel)?;
                 self.adjacent(tree.node, edge)
             };
-            pending.push(parent);
+            pending.push(parent, guard);
             for child in &tree.children {
                 guard.step()?;
-                pending.push(self.arena.tree_records[child.0].node);
+                pending.push(self.arena.tree_records[child.0].node, guard);
             }
         }
         Ok(())
     }
 
-    fn queue_nears(
+    fn queue_nears<W: SplitWork>(
         &self,
         node: usize,
         start: usize,
-        pending: &mut Queue<'_>,
-        guard: &mut impl SplitWork,
+        pending: &mut Queue<'_, '_, '_, W>,
+        guard: &mut W,
     ) -> Result<(), SplitError> {
         let nodes = &self.arena.ordered_graph.nodes;
         let mut nears: Vec<_> = self.arena.node_state[node].nears.iter().copied().collect();
@@ -478,7 +500,7 @@ impl<'a> Split<'a> {
                 });
             let near = active_vessel.unwrap_or(near);
             if nodes[near].parent == nodes[start].parent {
-                pending.push(near);
+                pending.push(near, guard);
             }
         }
         Ok(())
@@ -516,23 +538,39 @@ impl<'a> Split<'a> {
     }
 }
 
-struct Queue<'a> {
+type ReachabilityFilter<'a, W> = dyn FnMut(usize, &mut W) -> bool + 'a;
+
+struct Queue<'ignore, 'filter, 'object, W> {
     nodes: Vec<usize>,
     seen: HashSet<usize>,
-    ignore: &'a [usize],
+    ignore: &'ignore [usize],
+    allows: Option<&'filter mut ReachabilityFilter<'object, W>>,
 }
 
-impl<'a> Queue<'a> {
-    fn new(start: usize, ignore: &'a [usize]) -> Self {
+impl<'ignore, 'filter, 'object, W> Queue<'ignore, 'filter, 'object, W> {
+    fn new(
+        start: usize,
+        ignore: &'ignore [usize],
+        allows: Option<&'filter mut ReachabilityFilter<'object, W>>,
+    ) -> Self {
         Self {
             nodes: vec![start],
             seen: HashSet::from([start]),
             ignore,
+            allows,
         }
     }
 
-    fn push(&mut self, node: usize) {
-        if !self.ignore.contains(&node) && self.seen.insert(node) {
+    fn push(&mut self, node: usize, guard: &mut W) {
+        if self.ignore.contains(&node) {
+            return;
+        }
+        if let Some(filter) = &mut self.allows
+            && (self.seen.contains(&node) || !filter(node, guard))
+        {
+            return;
+        }
+        if self.seen.insert(node) {
             self.nodes.push(node);
         }
     }

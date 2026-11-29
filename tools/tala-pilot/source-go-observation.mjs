@@ -5,7 +5,10 @@ import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-export async function observeSourceTest(checkout, { observer, packageName, testPattern }) {
+export async function observeSourceTest(
+  checkout,
+  { observer, packageName, testPattern, sourceHooks = {} }
+) {
   assert(checkout, 'Pass the pinned D2 checkout.');
   const root = resolve(checkout);
   const build = await readFile(new URL('reference/build.sh', import.meta.url), 'utf8');
@@ -22,10 +25,14 @@ export async function observeSourceTest(checkout, { observer, packageName, testP
       ? `d2layouts/d2talalayout/internal/${packageName}`
       : 'd2layouts/d2talalayout';
     await copyFile(new URL(observer, import.meta.url), test);
-    await writeFile(
-      overlay,
-      JSON.stringify({ Replace: { [join(root, target, 'ferrigura_observer_test.go')]: test } })
-    );
+    const replacements = { [join(root, target, 'ferrigura_observer_test.go')]: test };
+    for (const [name, hook] of Object.entries(sourceHooks)) {
+      const original = join(root, target, name);
+      const instrumented = join(temp, name);
+      await writeFile(instrumented, hook(await readFile(original, 'utf8')));
+      replacements[original] = instrumented;
+    }
+    await writeFile(overlay, JSON.stringify({ Replace: replacements }));
     const output = execFileSync(
       'go',
       [
