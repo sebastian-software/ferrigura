@@ -9,7 +9,7 @@ use crate::layout_graph::{MAX_EDGES, MAX_NODES};
 use crate::limits::{WorkError, WorkGuard};
 
 mod geometry;
-pub(super) use geometry::GapGeometryImage;
+pub(super) use geometry::{GapGeometryImage, GeometryState};
 mod ownership;
 pub(crate) mod placement_transaction;
 mod positions;

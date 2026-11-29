@@ -291,6 +291,11 @@ fn main() -> Result<(), Box<dyn Error>> {
             let capture = ferrigura_tala::source_engine::optimizer_geometry_checkpoint(request)?;
             serde_json::to_writer(output, &capture)?;
         }
+        Some("--source-dejitter") => {
+            let requests = serde_json::from_reader(input)?;
+            let capture = ferrigura_tala::source_engine::source_dejitter_checkpoints(requests)?;
+            serde_json::to_writer(output, &capture)?;
+        }
         Some("--source-crosshatch") => {
             let requests = serde_json::from_reader(input)?;
             let capture = ferrigura_tala::source_engine::source_crosshatch_checkpoints(requests)?;

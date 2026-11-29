@@ -26,6 +26,7 @@ pub(crate) mod body_movement;
 mod compound_placement;
 pub(crate) use compound_placement::orientation::OrientationTrial;
 pub(crate) mod geometry;
+pub(crate) mod route_jitter;
 pub(crate) mod scoring_hash;
 pub(crate) use compound_placement::routing::CompoundRoutingOrder;
 pub use compound_placement::{FittedContainer, HerdSide, PlacedBody, PlacedContainer};

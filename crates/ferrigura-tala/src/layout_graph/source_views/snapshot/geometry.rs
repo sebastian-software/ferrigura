@@ -5,18 +5,16 @@ use std::collections::{HashMap, HashSet};
 
 use super::rollback::{copy_slice, stage};
 use super::{ClusterId, GraphArena, SnapshotError, TreeId, ViewId};
-use crate::layout_graph::source_views::{
-    Direction, EdgeEndpointLabels, EdgeLabelState, SequenceEdgeFacts,
-};
-use crate::layout_graph::{LayoutEdge, leaf_clusters::Arrangement};
+use crate::layout_graph::leaf_clusters::Arrangement;
+use crate::layout_graph::source_views::{Direction, route_stage::EdgeMutation};
 use crate::limits::WorkGuard;
 use crate::{Error, Point};
 
-struct GeometryState {
+pub(in crate::layout_graph::source_views) struct GeometryState {
     view: ViewId,
     active_nodes: Vec<usize>,
     values: GeometryValues,
-    edges: Vec<EdgeGeometry>,
+    edges: Vec<EdgeMutation>,
 }
 
 pub(super) struct GeometryValues {
@@ -39,17 +37,6 @@ struct ClusterGeometry {
     arrangement: Option<Arrangement>,
     desired_arrangement: Option<Arrangement>,
     padding: f64,
-}
-
-struct EdgeGeometry {
-    slot: usize,
-    body: LayoutEdge,
-    points: Option<Vec<Point>>,
-    label: Option<EdgeLabelState>,
-    endpoint_labels: Option<EdgeEndpointLabels>,
-    columns: Option<[Option<usize>; 2]>,
-    arrowheads: Option<[String; 2]>,
-    sequence_facts: Option<SequenceEdgeFacts>,
 }
 
 impl GraphArena {
@@ -91,7 +78,7 @@ impl Drop for Pending<'_> {
 }
 
 impl GeometryState {
-    fn capture(
+    pub(in crate::layout_graph::source_views) fn capture(
         arena: &mut GraphArena,
         view: ViewId,
         work: &mut WorkGuard<'_>,
@@ -128,19 +115,7 @@ impl GeometryState {
         let values = GeometryValues::capture(arena, view, nodes, work)?;
         let edges = edges
             .into_iter()
-            .map(|slot| EdgeGeometry {
-                slot,
-                body: arena.ordered_graph.edges[slot].clone(),
-                points: arena
-                    .edge_routes
-                    .get_mut(&slot)
-                    .map(|points| stage(points, copy_slice)),
-                label: arena.edge_labels.get(&slot).copied(),
-                endpoint_labels: arena.edge_endpoint_labels.get(&slot).copied(),
-                columns: arena.edge_columns.get(&slot).copied(),
-                arrowheads: arena.edge_arrowheads.get(&slot).cloned(),
-                sequence_facts: arena.sequence_edge_facts.get(&slot).copied(),
-            })
+            .map(|slot| EdgeMutation::capture(arena, slot))
             .collect();
         Ok(Self {
             view,
@@ -150,45 +125,21 @@ impl GeometryState {
         })
     }
 
-    fn commit(self, arena: &mut GraphArena) {
+    pub(in crate::layout_graph::source_views) fn commit(self, arena: &mut GraphArena) {
         let active = &mut arena.view_mut(self.view).nodes;
         if active.capacity() == self.active_nodes.capacity() && *active == self.active_nodes {
             *active = self.active_nodes;
         }
         for edge in self.edges {
-            if let Some(original) = edge.points
-                && let Some(current) = arena.edge_routes.get_mut(&edge.slot)
-                && current.capacity() == original.capacity()
-                && current.len() == original.len()
-                && current
-                    .iter()
-                    .zip(&original)
-                    .all(|(a, b)| a.x.to_bits() == b.x.to_bits() && a.y.to_bits() == b.y.to_bits())
-            {
-                *current = original;
-            }
+            edge.commit(arena);
         }
     }
 
-    fn restore(self, arena: &mut GraphArena) {
+    pub(in crate::layout_graph::source_views) fn restore(self, arena: &mut GraphArena) {
         arena.view_mut(self.view).nodes = self.active_nodes;
         self.values.restore(arena);
         for edge in self.edges {
-            arena.ordered_graph.edges[edge.slot] = edge.body;
-            restore_edge_field(&mut arena.edge_routes, edge.slot, edge.points);
-            restore_edge_field(&mut arena.edge_labels, edge.slot, edge.label);
-            restore_edge_field(
-                &mut arena.edge_endpoint_labels,
-                edge.slot,
-                edge.endpoint_labels,
-            );
-            restore_edge_field(&mut arena.edge_columns, edge.slot, edge.columns);
-            restore_edge_field(&mut arena.edge_arrowheads, edge.slot, edge.arrowheads);
-            restore_edge_field(
-                &mut arena.sequence_edge_facts,
-                edge.slot,
-                edge.sequence_facts,
-            );
+            edge.restore(arena);
         }
     }
 }
@@ -266,14 +217,6 @@ impl GeometryValues {
         for &(id, orientation) in &self.trees {
             arena.tree_records[id.0].orientation = orientation;
         }
-    }
-}
-
-fn restore_edge_field<T>(map: &mut HashMap<usize, T>, slot: usize, value: Option<T>) {
-    if let Some(value) = value {
-        map.insert(slot, value);
-    } else {
-        map.remove(&slot);
     }
 }
 

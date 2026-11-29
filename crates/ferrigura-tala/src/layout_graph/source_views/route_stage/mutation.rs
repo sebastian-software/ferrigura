@@ -27,7 +27,7 @@ struct NodeMutation {
     owner: Option<ViewId>,
 }
 
-struct EdgeMutation {
+pub(in crate::layout_graph::source_views) struct EdgeMutation {
     slot: usize,
     edge: LayoutEdge,
     route: Option<Vec<Point>>,
@@ -136,23 +136,16 @@ impl RouteMutations {
 
     fn commit(self, arena: &mut GraphArena) {
         for edge in self.edges {
-            if let Some(mut original) = edge.route
-                && let Some(points) = arena.edge_routes.get_mut(&edge.slot)
-                && edge.working_backing == Some(points.as_ptr())
-                && original.capacity() == points.capacity()
-            {
-                // In-place edits retain the original backing. A newly bound
-                // route remains a replacement, even when its points agree.
-                original.clear();
-                original.extend_from_slice(points);
-                *points = original;
-            }
+            edge.commit(arena);
         }
     }
 }
 
 impl EdgeMutation {
-    fn capture(arena: &mut GraphArena, slot: usize) -> Self {
+    pub(in crate::layout_graph::source_views) fn capture(
+        arena: &mut GraphArena,
+        slot: usize,
+    ) -> Self {
         let route = arena.edge_routes.get_mut(&slot).map(|points| {
             let mut working = Vec::with_capacity(points.capacity());
             working.extend_from_slice(points);
@@ -171,7 +164,21 @@ impl EdgeMutation {
         }
     }
 
-    fn restore(self, arena: &mut GraphArena) {
+    pub(in crate::layout_graph::source_views) fn commit(self, arena: &mut GraphArena) {
+        if let Some(mut original) = self.route
+            && let Some(points) = arena.edge_routes.get_mut(&self.slot)
+            && self.working_backing == Some(points.as_ptr())
+            && original.capacity() == points.capacity()
+        {
+            // An in-place operation retains the source backing when points
+            // change or the route shrinks. A replacement stays a replacement.
+            original.clear();
+            original.extend_from_slice(points);
+            *points = original;
+        }
+    }
+
+    pub(in crate::layout_graph::source_views) fn restore(self, arena: &mut GraphArena) {
         let slot = self.slot;
         arena.ordered_graph.edges[slot] = self.edge;
         restore(&mut arena.edge_routes, slot, self.route);

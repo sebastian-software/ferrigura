@@ -12,6 +12,7 @@ pub use crosshatch::proof::{SourceCrosshatchScenario, source_crosshatch_checkpoi
 mod graph;
 pub use graph::proof::{SourceGraphRoutingScenario, source_graph_routing_checkpoints};
 mod mutation;
+pub(super) use mutation::EdgeMutation;
 
 pub(crate) const MAX_ROUTE_STAGE_WORK: u64 = 50_000_000;
 const CONTEXT_STRIDE: u64 = 1024;

@@ -922,13 +922,31 @@
   "internal/placement/container_orientation_test.go#TestContainerOrientationKeepsUnsupportedOrAlreadyAlignedInterior": [
     "source_engine::container_direct::quarter_turn::proof::tests::container_orientation_leaves_unsupported_or_aligned_interiors_unchanged"
   ],
+  "internal/placement/dejitter_atomicity_test.go#TestDejitterCancellationRestoresAcceptedMutation": [
+    "layout_graph::source_views::dejitter::proof::tests::source_dejitter_cancellation_restores_an_already_adjusted_route"
+  ],
+  "internal/placement/dejitter_atomicity_test.go#TestDejitterPanicRestoresAcceptedMutation": [
+    "layout_graph::source_views::dejitter::proof::tests::source_dejitter_panic_restores_stage_and_resumes_the_original_payload"
+  ],
+  "internal/placement/dejitter_atomicity_test.go#TestDejitterFinalCancellationRestoresAcceptedMutation": [
+    "layout_graph::source_views::dejitter::proof::tests::source_dejitter_final_poll_restores_an_already_adjusted_route"
+  ],
+  "internal/placement/dejitter_atomicity_test.go#TestDejitterSuccessCommitsAcceptedMutation": [
+    "layout_graph::source_views::dejitter::proof::tests::source_dejitter_success_uses_original_position_and_route_backings"
+  ],
+  "internal/placement/dejitter_test.go#TestDejitterWithTangentConnections": [
+    "layout_graph::source_views::dejitter::proof::tests::source_dejitter_moves_a_port_along_its_tangent_connection"
+  ],
   "internal/placement/dejitter_test.go#TestBasicDejitter": [
+    "layout_graph::source_views::dejitter::proof::tests::source_basic_dejitter_uses_the_direct_stage",
     "sizeless::dejitter::tests::basic_dejitter"
   ],
   "internal/placement/dejitter_test.go#TestDejitterProhibitOne": [
+    "layout_graph::source_views::dejitter::proof::tests::source_dejitter_moves_the_endpoint_without_an_existing_straight_peer",
     "sizeless::dejitter::tests::prohibit_moving_a_node_with_another_tangent_edge"
   ],
   "internal/placement/dejitter_test.go#TestNoDejitter1": [
+    "layout_graph::source_views::dejitter::proof::tests::source_dejitter_preserves_jitter_when_both_endpoints_have_straight_peers",
     "sizeless::dejitter::tests::preserve_jitter_when_both_nodes_have_tangent_edges"
   ],
   "internal/placement/extracted_kernels_test.go#TestCompareDirectionCountsIsReflexiveAndPreservesTies": [

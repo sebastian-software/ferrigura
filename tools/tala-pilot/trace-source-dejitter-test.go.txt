@@ -1,0 +1,359 @@
+// SPDX-License-Identifier: MPL-2.0
+package placement
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"strings"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+type sourceDejitterFixture func() (*layoutgraph.Graph, []*layoutgraph.Node)
+
+type sourceDejitterContext struct {
+	context.Context
+	watch                              *layoutgraph.Edge
+	polls, cancelAt, panicAt, accepted int
+}
+
+func (ctx *sourceDejitterContext) Err() error {
+	ctx.polls++
+	if ctx.watch != nil && len(ctx.watch.Points) == 2 && ctx.accepted == 0 {
+		ctx.accepted = ctx.polls
+	}
+	if ctx.polls == ctx.panicAt {
+		panic("source Dejitter interruption")
+	}
+	if ctx.cancelAt != 0 && ctx.polls >= ctx.cancelAt {
+		return context.Canceled
+	}
+	return nil
+}
+
+func sourceDejitterBacking(edge *layoutgraph.Edge) **geo.Point {
+	if cap(edge.Points) == 0 {
+		return nil
+	}
+	return &edge.Points[:cap(edge.Points)][0]
+}
+
+func sourceDejitterInput(g *layoutgraph.Graph, nodes []*layoutgraph.Node, limit int64, cancelAt, panicAt int) map[string]any {
+	nodeSlots := make(map[*layoutgraph.Node]int, len(nodes))
+	for i, node := range nodes {
+		nodeSlots[node] = i
+	}
+	nodeList := make([]map[string]any, 0, len(nodes))
+	for _, node := range nodes {
+		var parent, fixed any
+		if node.Container != nil {
+			parent = nodeSlots[node.Container]
+		}
+		if node.FixedTopLeft != nil {
+			fixed = node.FixedTopLeft.Copy()
+		}
+		nodeList = append(nodeList, map[string]any{
+			"id": node.ID, "position": node.TopLeft.Copy(), "size": [2]float64{node.Width, node.Height},
+			"parent": parent, "shape": node.ShapeType(), "fixed": fixed,
+		})
+	}
+	edgeList := make([]map[string]any, 0, len(g.Edges))
+	capacities := make([]int, 0, len(g.Edges))
+	edgeOrder := make([]int, 0, len(g.Edges))
+	for i, edge := range g.Edges {
+		points := make([]geo.Point, 0, len(edge.Points))
+		for _, point := range edge.Points {
+			points = append(points, *point)
+		}
+		edgeList = append(edgeList, map[string]any{"endpoints": [2]int{nodeSlots[edge.From], nodeSlots[edge.To]}, "points": points})
+		capacities = append(capacities, cap(edge.Points))
+		edgeOrder = append(edgeOrder, i)
+	}
+	active := make([]int, 0, len(g.Nodes))
+	for _, node := range g.Nodes {
+		active = append(active, nodeSlots[node])
+	}
+	clusters, sequences, treeNodes := []map[string]any{}, [][2]any{}, []int{}
+	for _, node := range nodes {
+		if group := g.Clusters[node]; group != nil {
+			members := make([]int, 0, len(group.Nodes))
+			for _, member := range group.Nodes {
+				members = append(members, nodeSlots[member])
+			}
+			clusters = append(clusters, map[string]any{
+				"vessel": nodeSlots[node], "members": members, "arrangement": group.Arrangement, "padding": group.Padding,
+			})
+		}
+		if sequence := g.Sequences[node]; sequence != nil {
+			members := make([]int, 0, len(sequence.Nodes))
+			for _, member := range sequence.Nodes {
+				members = append(members, nodeSlots[member])
+			}
+			sequences = append(sequences, [2]any{nodeSlots[node], members})
+		}
+		if g.NodeToTree[node] != nil {
+			treeNodes = append(treeNodes, nodeSlots[node])
+		}
+	}
+	return map[string]any{
+		"graph": map[string]any{
+			"nodes": nodeList, "edges": edgeList, "noContainerRows": len(g.Containers[nil]) == 0,
+			"master": map[string]any{"nodes": active, "edges": edgeOrder}, "components": []any{}, "obstacles": []any{},
+		},
+		"routeCapacities": capacities, "cell": g.CellSize, "limit": limit, "cancelAt": cancelAt, "panicAt": panicAt,
+		"clusters": clusters, "sequences": sequences, "treeNodes": treeNodes,
+	}
+}
+
+func runPilotSourceDejitter(g *layoutgraph.Graph, nodes []*layoutgraph.Node, limit int64, cancelAt, panicAt int) (map[string]any, *sourceDejitterContext) {
+	g.RestoreRoutingCosts(layoutgraph.RoutingCostState{Crossing: 3, Turn: 5, NonCenterPort: 7})
+	g.StoreEdgeLengthCost(dejitterCacheKey, 11)
+	originalPositions := make([]*geo.Point, 0, len(nodes))
+	for _, node := range nodes {
+		originalPositions = append(originalPositions, node.TopLeft)
+	}
+	originalRoutes := make([]**geo.Point, 0, len(g.Edges))
+	for _, edge := range g.Edges {
+		originalRoutes = append(originalRoutes, sourceDejitterBacking(edge))
+	}
+	ctx := &sourceDejitterContext{Context: context.Background(), cancelAt: cancelAt, panicAt: panicAt}
+	if len(g.Edges) != 0 && len(g.Edges[0].Points) >= 4 {
+		ctx.watch = g.Edges[0]
+	}
+	var guard *limits.WorkGuard
+	status, changed := "ok", false
+	func() {
+		defer func() {
+			if failure := recover(); failure != nil {
+				if failure != "source Dejitter interruption" {
+					panic(failure)
+				}
+				status = "panic"
+			}
+		}()
+		var err error
+		guard, err = limits.NewWorkGuard(ctx, "DejitterTransactions", limit)
+		if err == nil {
+			inherited := layoutgraph.ContextWithTransactionWorkGuard(ctx, guard)
+			changed, err = Dejitter(inherited, g)
+		}
+		if err != nil {
+			changed = false
+			switch {
+			case errors.Is(err, context.Canceled):
+				status = "cancelled"
+			case strings.Contains(err.Error(), "work exceeds"):
+				status = "limit"
+			default:
+				status = "invalid"
+			}
+		}
+	}()
+	used := int64(0)
+	if guard != nil {
+		used = guard.Used()
+	}
+	bits := func(value float64) string { return fmt.Sprintf("%016x", math.Float64bits(value)) }
+	boxes := make([][4]string, 0, len(nodes))
+	positions := make([]bool, 0, len(nodes))
+	for slot, node := range nodes {
+		boxes = append(boxes, [4]string{bits(node.TopLeft.X), bits(node.TopLeft.Y), bits(node.Width), bits(node.Height)})
+		positions = append(positions, node.TopLeft == originalPositions[slot])
+	}
+	paths := make([][][2]string, 0, len(g.Edges))
+	backings := make([]bool, 0, len(g.Edges))
+	caps := make([]int, 0, len(g.Edges))
+	for slot, edge := range g.Edges {
+		path := make([][2]string, 0, len(edge.Points))
+		for _, point := range edge.Points {
+			path = append(path, [2]string{bits(point.X), bits(point.Y)})
+		}
+		paths = append(paths, path)
+		backings = append(backings, sourceDejitterBacking(edge) == originalRoutes[slot])
+		caps = append(caps, cap(edge.Points))
+	}
+	routing := g.RoutingCosts()
+	memo, memoPresent := g.LookupEdgeLengthCost(dejitterCacheKey)
+	var memoBits any
+	if memoPresent {
+		memoBits = bits(memo)
+	}
+	return map[string]any{
+		"status": status, "changed": changed, "used": used, "polls": ctx.polls, "boxes": boxes, "paths": paths,
+		"capacities": caps, "positionsPreserved": positions, "backingsPreserved": backings,
+		"costs": [3]string{bits(routing.Crossing), bits(routing.Turn), bits(routing.NonCenterPort)},
+		"cell":  bits(g.CellSize), "memo": memoBits, "memoLen": g.EdgeLengthCacheEntries(),
+	}, ctx
+}
+
+func TestPilotSourceDejitter(t *testing.T) {
+	point := geo.NewPoint
+	node := func(id int, x, y float64) *layoutgraph.Node {
+		n := layoutgraph.NewNode(layoutgraph.EntityID(id), 8, 8)
+		n.TopLeft = point(x, y)
+		return n
+	}
+	connect := func(g *layoutgraph.Graph, from, to *layoutgraph.Node, points ...*geo.Point) *layoutgraph.Edge {
+		e := g.Connect(from, to)
+		e.Points = points
+		return e
+	}
+	write := func(name string, fixture sourceDejitterFixture, limit int64, cancelAt, panicAt int) (map[string]any, *sourceDejitterContext) {
+		t.Helper()
+		g, nodes := fixture()
+		input := sourceDejitterInput(g, nodes, limit, cancelAt, panicAt)
+		expected, ctx := runPilotSourceDejitter(g, nodes, limit, cancelAt, panicAt)
+		bytes, err := json.Marshal(map[string]any{"name": name, "input": input, "expected": expected})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Printf("TALA_SOURCE_DEJITTER %s\n", bytes)
+		return expected, ctx
+	}
+	full := int64(limits.MaxTransactionWorkUnits)
+	atomic := func(final bool) sourceDejitterFixture {
+		return func() (*layoutgraph.Graph, []*layoutgraph.Node) {
+			g, _, _ := dejitterAtomicityGraph(final)
+			return g, g.Nodes
+		}
+	}
+	main, observe := write("named-atomic-success", atomic(false), full, 0, 0)
+	if !main["changed"].(bool) || !main["backingsPreserved"].([]bool)[0] || observe.accepted == 0 {
+		t.Fatal("source accepted jitter set was not observed")
+	}
+	_, final := write("final-candidate", atomic(true), full, 0, 0)
+	if final.accepted != final.polls {
+		t.Fatal("source final-work check no longer sees the accepted route")
+	}
+	write("named-atomic-final-cancel", atomic(true), full, final.accepted, 0)
+	write("named-atomic-after-accepted-cancel", atomic(false), full, observe.accepted, 0)
+	write("named-atomic-after-accepted-panic", atomic(false), full, 0, observe.accepted)
+	for _, cancelAt := range []int{1, 2, 3, 5, 7, 12, 20, observe.polls / 2, observe.polls - 1, observe.polls} {
+		write(fmt.Sprintf("cancel-%d", cancelAt), atomic(false), full, cancelAt, 0)
+	}
+	used := main["used"].(int64)
+	for _, cap := range []int64{0, 1, 2, 5, used / 2, used - 1, used, used + 1} {
+		write(fmt.Sprintf("work-%d", cap), atomic(false), cap, 0, 0)
+	}
+
+	peer := func(both bool) sourceDejitterFixture {
+		return func() (*layoutgraph.Graph, []*layoutgraph.Node) {
+			g := layoutgraph.NewGraph()
+			a, b, d := node(2, 20, 4), node(3, 40, 3), node(1, 4, 4)
+			g.AddNode(a)
+			g.AddNode(b)
+			if both {
+				c := node(4, 60, 3)
+				g.AddNode(c)
+				g.AddNode(d)
+				connect(g, a, b, point(28, 4), point(34, 4), point(34, 3), point(40, 3))
+				connect(g, d, a, point(12, 4), point(20, 4))
+				connect(g, b, c, point(48, 3), point(60, 3))
+			} else {
+				g.AddNode(d)
+				connect(g, a, b, point(28, 4), point(34, 4), point(34, 3), point(40, 3))
+				connect(g, d, a, point(12, 4), point(20, 4))
+			}
+			return g, g.Nodes
+		}
+	}
+	write("named-other-endpoint-allowed", peer(false), full, 0, 0)
+	write("named-both-have-straight-peer", peer(true), full, 0, 0)
+	write("named-tangent-connections", func() (*layoutgraph.Graph, []*layoutgraph.Node) {
+		g := layoutgraph.NewGraph()
+		a, b, c, d := node(2, 4, 20), node(3, 20, 18), node(4, 20, 4), node(1, 4, 40)
+		for _, n := range []*layoutgraph.Node{a, b, c, d} {
+			g.AddNode(n)
+		}
+		connect(g, a, b, point(12, 24), point(16, 24), point(16, 22), point(20, 22))
+		connect(g, a, d, point(8, 28), point(8, 40))
+		connect(g, b, c, point(24, 18), point(24, 12))
+		return g, g.Nodes
+	}, full, 0, 0)
+	write("empty-stage", func() (*layoutgraph.Graph, []*layoutgraph.Node) {
+		return layoutgraph.NewGraph(), nil
+	}, full, 0, 0)
+	write("new-crossing-rejects-trial", func() (*layoutgraph.Graph, []*layoutgraph.Node) {
+		g, a, _ := dejitterAtomicityGraph(false)
+		g.Nodes[1].FixedTopLeft = g.Nodes[1].TopLeft.Copy()
+		c, d := node(3, -160, 1), node(4, 250, 1)
+		g.AddNode(c)
+		g.AddNode(d)
+		connect(g, c, d, point(-152, 3.25), point(250, 3.25))
+		a.SetShape("circle")
+		return g, g.Nodes
+	}, full, 0, 0)
+	write("nested-shaped-container", func() (*layoutgraph.Graph, []*layoutgraph.Node) {
+		g, a, _ := dejitterAtomicityGraph(false)
+		frame := layoutgraph.NewNode(3, 180, 160)
+		frame.TopLeft = point(-51, -52)
+		frame.SetShape("oval")
+		g.AddNewNodeToContainer(nil, frame)
+		g.AddNodeToContainer(frame, a)
+		g.AddNodeToContainer(nil, g.Nodes[1])
+		return g, g.Nodes
+	}, full, 0, 0)
+	write("tree-membership-skips-authored-node", func() (*layoutgraph.Graph, []*layoutgraph.Node) {
+		g, a, _ := dejitterAtomicityGraph(false)
+		g.NodeToTree = map[*layoutgraph.Node]*layoutgraph.Tree{a: layoutgraph.NewTree(a)}
+		return g, g.Nodes
+	}, full, 0, 0)
+	write("cluster-membership-skips-node-and-adjacent-endpoint", func() (*layoutgraph.Graph, []*layoutgraph.Node) {
+		g, a, _ := dejitterAtomicityGraph(false)
+		vessel := layoutgraph.NewNode(3, 8, 8)
+		vessel.TopLeft = a.TopLeft.Copy()
+		vessel.Graph = g
+		vessel.SetClusterVessel(true)
+		cluster := &layoutgraph.Cluster{Graph: g, Vessel: vessel, Nodes: []*layoutgraph.Node{a}, Arrangement: layoutgraph.Row, DesiredArrangement: layoutgraph.Row}
+		a.Cluster = cluster
+		g.Clusters[vessel] = cluster
+		return g, append(append([]*layoutgraph.Node{}, g.Nodes...), vessel)
+	}, full, 0, 0)
+	write("sequence-membership-skips-first-endpoint", func() (*layoutgraph.Graph, []*layoutgraph.Node) {
+		g, a, _ := dejitterAtomicityGraph(false)
+		vessel := layoutgraph.NewNode(3, 8, 8)
+		vessel.TopLeft = a.TopLeft.Copy()
+		vessel.Graph = g
+		sequence := &layoutgraph.Sequence{Graph: g, Vessel: vessel, Nodes: []*layoutgraph.Node{a}}
+		a.Sequence = sequence
+		g.Sequences[vessel] = sequence
+		return g, append(append([]*layoutgraph.Node{}, g.Nodes...), vessel)
+	}, full, 0, 0)
+	for i := range 36 {
+		write(fmt.Sprintf("route-orientation-and-jitter-%d", i), func() (*layoutgraph.Graph, []*layoutgraph.Node) {
+			g := layoutgraph.NewGraph()
+			base := float64(i*11) + 0.25
+			lane := float64(i%7) * 3.625
+			jitter := []float64{0.125, 0.5, 1, 8, 15, -2.25, -11, 80, 80.125}[i%9]
+			a, b := node(2, base, lane), node(1, base+140, lane-jitter)
+			points := []*geo.Point{point(base+8, lane+4), point(base+65, lane+4), point(base+65, lane+4-jitter), point(base+140, lane+4-jitter)}
+			if i%3 == 0 {
+				a.TopLeft.X, a.TopLeft.Y = a.TopLeft.Y, a.TopLeft.X
+				b.TopLeft.X, b.TopLeft.Y = b.TopLeft.Y, b.TopLeft.X
+				for _, p := range points {
+					p.X, p.Y = p.Y, p.X
+				}
+			}
+			g.AddNode(a)
+			g.AddNode(b)
+			if i%2 == 0 {
+				connect(g, b, a, points[3], points[2], points[1], points[0])
+			} else {
+				connect(g, a, b, points...)
+			}
+			if i%4 == 0 {
+				b.FixedTopLeft = b.TopLeft.Copy()
+			}
+			if i%5 == 0 {
+				g.CellSize = 25
+			}
+			return g, g.Nodes
+		}, full, 0, 0)
+	}
+}

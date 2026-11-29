@@ -28,6 +28,8 @@ pub use cluster_optimization::proof::{
 };
 mod container_padding;
 mod decorations;
+mod dejitter;
+pub use dejitter::proof::{SourceDejitterScenario, source_dejitter_checkpoints};
 mod frame_fit;
 mod gap_normalization;
 pub use gap_normalization::proof::{SourceGapScenario, source_gap_checkpoints};

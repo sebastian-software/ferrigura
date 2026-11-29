@@ -5,7 +5,7 @@ use std::cmp::Ordering;
 use std::collections::HashMap;
 
 use super::{GraphArena, SourceRouteGuard, ViewId};
-use crate::layout_graph::geometry::{rectangle_centerline, segment_intersects_box};
+use crate::layout_graph::geometry::rectangle_centerline;
 use crate::limits::Cancellation;
 use crate::{Error, Point};
 
@@ -114,10 +114,7 @@ impl GraphArena {
             if source || target {
                 continue;
             }
-            let bounds = self
-                .node_box(node)?
-                .map(|bounds| [[bounds.x, bounds.right()], [bounds.y, bounds.bottom()]]);
-            if segment_intersects_box(Some(start), Some(end), bounds) {
+            if self.source_node_passes_through(node, start, end)? {
                 return Ok(());
             }
         }

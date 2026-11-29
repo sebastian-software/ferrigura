@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use super::{GraphArena, NodeState, ViewId};
 use crate::{
     Error, Point,
-    layout_graph::geometry::{boxes_overlap, go_max},
+    layout_graph::geometry::{boxes_overlap, go_max, segment_intersects_box},
     limits::{WorkError, WorkGuard},
     ovg_seed::D2ShapeKind,
     quality::Box,
@@ -153,6 +153,18 @@ impl GraphArena {
             }
         }
         Ok(false)
+    }
+
+    pub(super) fn source_node_passes_through(
+        &self,
+        node: usize,
+        first: Point,
+        second: Point,
+    ) -> Result<bool, Error> {
+        let bounds = self
+            .node_box(node)?
+            .map(|body| [[body.x, body.right()], [body.y, body.bottom()]]);
+        Ok(segment_intersects_box(Some(first), Some(second), bounds))
     }
 
     pub(super) fn node_box(&self, node: usize) -> Result<Option<Box>, Error> {
