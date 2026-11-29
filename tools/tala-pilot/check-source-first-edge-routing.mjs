@@ -38,7 +38,9 @@ const fixtures = new Map([
   ['cycle', { ...observatory, nodes: observatory.nodes.filter((node) => cycleNodes.has(node.id)), edges: cycle }],
   ['observatory', observatory],
 ]);
-const defaultCaptures = ['native-boundary', 'library-architecture', 'publishing-flow'];
+const defaultCaptures = [
+  'native-boundary', 'library-architecture', 'publishing-flow', 'native-loop', 'workshop-edges',
+];
 const names = values.fixture ?? [...fixtures.keys(), ...defaultCaptures];
 for (const name of names) {
   if (!fixtures.has(name)) {

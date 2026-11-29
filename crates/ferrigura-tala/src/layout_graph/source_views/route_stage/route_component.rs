@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/routing/{coordinator,ovg_edge_router,graph_stage}.go.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use super::graph::{GraphRouteObservers, MAX_EDGE_ROUTING_WORK, SourceGraphRoute};
 use super::ovg::{OvgBuildLimits, SourceOvgBuild, ports::SourceOvg};
@@ -101,11 +101,38 @@ fn route_component(
     aggregate: &mut SourceRouteGuard<'_>,
 ) -> Result<ComponentRouteSelection, Error> {
     let tree_routes = arena.source_tree_routes(view, &ovg)?;
+    let routes_by_node: HashMap<_, _> = tree_routes
+        .iter()
+        .map(|route| (route.node, route))
+        .collect();
+    let mut ready = Vec::with_capacity(tree_routes.len());
+    let mut routed = HashSet::new();
+    for index in 0..arena.view(view).nodes.len() {
+        let node = arena.view(view).nodes[index];
+        if arena
+            .node_to_tree(view)
+            .is_some_and(|trees| trees.contains_key(&node))
+        {
+            if let Some(route) = routes_by_node.get(&node) {
+                routed.insert(route.edge);
+                let mut path = RoutedPath::from_ovg(&ovg, route.edge, route.vertices.clone())?;
+                path.ports = [route.from_port, route.to_port];
+                ready.push(path);
+            }
+        } else {
+            for route in arena.route_source_loops(node, &ovg)? {
+                routed.insert(route.edge);
+                let mut path = RoutedPath::new(route.edge, route.points, route.vertices)?;
+                path.ports = route.ports;
+                ready.push(path);
+            }
+        }
+    }
     let reopen = arena.source_tree_annotation_candidates(
         view,
         &ovg,
         &tree_routes,
-        tree_routes.len(),
+        ready.len(),
         ovg_work,
         aggregate,
     )?;
@@ -113,22 +140,13 @@ fn route_component(
     if !reopen.is_empty() {
         return Err(Error::UnsupportedGraph);
     }
-    let mut ready = Vec::with_capacity(tree_routes.len());
-    let mut routed = HashSet::new();
-    for route in tree_routes {
-        routed.insert(route.edge);
-        ready.push(RoutedPath::from_ovg(&ovg, route.edge, route.vertices)?);
-    }
-    let mut unrouted = Vec::new();
-    for &edge in &arena.view(view).edges {
-        let endpoints = &arena.ordered_graph.edges[edge];
-        if endpoints.from == endpoints.to {
-            return Err(Error::UnsupportedGraph);
-        }
-        if !routed.contains(&edge) {
-            unrouted.push(edge);
-        }
-    }
+    let unrouted: Vec<_> = arena
+        .view(view)
+        .edges
+        .iter()
+        .copied()
+        .filter(|edge| !routed.contains(edge))
+        .collect();
     let costs = RoutingCosts {
         crossing: arena.source_crossing_cost(view),
         turn: arena.source_turn_cost(view),
