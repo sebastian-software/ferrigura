@@ -10,9 +10,9 @@ const { values } = parseArgs({ options: {
   d2: { type: 'string' }, rust: { type: 'string' }, oracle: { type: 'string' }, stage: { type: 'string', default: 'crosshatch' },
 } });
 assert(values.d2 && values.rust, 'Pass --d2 and --rust.');
-const testNames = { crosshatch: 'Crosshatch', simplify: 'Simplify' };
+const testNames = { crosshatch: 'Crosshatch', simplify: 'Simplify', tunnel: 'Tunnel' };
 const name = testNames[values.stage];
-assert(name, 'Choose crosshatch or simplify.');
+assert(name, 'Choose crosshatch, simplify or tunnel.');
 
 const root = resolve(values.d2);
 const reference = await readFile(new URL('reference/build.sh', import.meta.url), 'utf8');
@@ -50,7 +50,8 @@ try {
   const actual = JSON.parse(rust);
   assert.equal(actual.length, cases.length);
   for (const [index, { name, expected }] of cases.entries()) assert.deepEqual(actual[index], expected, name);
-  console.log(`${cases.length} source ${name} comparisons matched pinned Go route bits, exact backing identity, work and polls.`);
+  const geometry = values.stage === 'tunnel' ? 'range bits and visibility' : 'route bits and exact backing identity';
+  console.log(`${cases.length} source ${name} comparisons matched pinned Go ${geometry}, work and polls.`);
 } finally {
   await rm(temporary, { recursive: true, force: true });
 }

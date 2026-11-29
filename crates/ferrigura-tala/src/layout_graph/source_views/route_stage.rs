@@ -15,6 +15,7 @@ mod ovg;
 mod point_capacity;
 mod proof;
 mod simplify;
+pub(crate) mod tunnels;
 pub(super) use mutation::EdgeMutation;
 pub use ovg::hierarchy::proof::{
     SourceRoutingHierarchyScenario, source_routing_hierarchy_checkpoints,
@@ -24,6 +25,7 @@ pub(crate) use point_capacity::{go_grow_route_points, go_single_push_route_capac
 pub use proof::{
     SourceRouteStageScenario, source_crosshatch_checkpoints, source_simplify_checkpoints,
 };
+pub use tunnels::proof::{SourceTunnelScenario, source_tunnel_checkpoints};
 
 pub(crate) const MAX_ROUTE_STAGE_WORK: u64 = 50_000_000;
 const CONTEXT_STRIDE: u64 = 1024;
@@ -187,9 +189,18 @@ impl GraphArena {
         ancestor: usize,
         guard: &mut SourceRouteGuard<'_>,
     ) -> Result<bool, Error> {
+        self.is_source_route_descendant_with(descendant, ancestor, || guard.step())
+    }
+
+    fn is_source_route_descendant_with(
+        &self,
+        descendant: usize,
+        ancestor: usize,
+        mut step: impl FnMut() -> Result<(), Error>,
+    ) -> Result<bool, Error> {
         let mut current = Some(descendant);
         loop {
-            guard.step()?;
+            step()?;
             let Some(node) = current else {
                 return Ok(false);
             };

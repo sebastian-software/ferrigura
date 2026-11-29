@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{GraphArena, SourceRouteGuard, ViewId};
 use crate::layout_graph::source_views::{
-    ClusterId, ClusterView, RoutingCosts, SourceEdgeAbduction,
+    ClusterId, ClusterView, RoutingCosts, SequenceId, SequenceView, SourceEdgeAbduction,
     combine::proof::CombineSubgraphScenario,
 };
 use crate::limits::{CancelReason, Cancellation};
@@ -19,10 +19,12 @@ use crate::{Error, Point};
 pub struct SourceRouteStageScenario {
     graph: CombineSubgraphScenario,
     clusters: Vec<Group>,
+    #[serde(default)]
+    sequences: Vec<(Option<usize>, Vec<usize>)>,
     route_capacities: Vec<usize>,
-    limit: u64,
-    cancel_at: usize,
-    panic_at: usize,
+    pub(super) limit: u64,
+    pub(super) cancel_at: usize,
+    pub(super) panic_at: usize,
 }
 
 #[derive(Deserialize)]
@@ -140,6 +142,21 @@ impl SourceRouteStageScenario {
                 ..ClusterView::default()
             });
             arena.clusters_mut(view).insert(group.vessel, cluster);
+        }
+        for (vessel, members) in &self.sequences {
+            let sequence = SequenceId(arena.sequence_records.len());
+            for &member in members {
+                arena.node_state[member].sequence = Some(sequence);
+            }
+            arena.sequence_records.push(SequenceView {
+                owner: Some(view),
+                vessel: *vessel,
+                nodes: members.clone(),
+                ..SequenceView::default()
+            });
+            if let Some(vessel) = *vessel {
+                arena.sequences_mut(view).insert(vessel, sequence);
+            }
         }
         Ok((arena, view))
     }

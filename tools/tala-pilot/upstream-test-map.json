@@ -1840,6 +1840,9 @@
   "internal/routing/swap_ports_test.go#TestSwapEdgePorts": [
     "ovg_seed::flat_search::port_swap::tests::swap_edge_ports"
   ],
+  "internal/routing/tunnel_test.go#TestNarrowSequenceStepKeepsVerticalTunnel": [
+    "layout_graph::source_views::route_stage::tunnels::tests::source_narrow_sequence_step_retains_a_vertical_tunnel_in_both_orders"
+  ],
   "internal/routing/tunnel_test.go#TestTunnelMultiple": [
     "ovg_seed::tunnels::tests::tunnel_multiple"
   ],

@@ -1,0 +1,138 @@
+// SPDX-License-Identifier: MPL-2.0
+package routing
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"math"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+func TestPilotSourceTunnel(t *testing.T) {
+	node := func(id int64, x, y, w, h float64) sourceCrosshatchNode {
+		return sourceCrosshatchNode{ID: id, Position: geo.NewPoint(x, y), Size: [2]float64{w, h}}
+	}
+	fixture := func(nodes ...sourceCrosshatchNode) sourceCrosshatchScenario {
+		master := sourceCrosshatchView{Nodes: []int{}, Edges: []int{}}
+		for i := range nodes {
+			master.Nodes = append(master.Nodes, i)
+		}
+		return sourceCrosshatchScenario{
+			Graph:    sourceCrosshatchGraph{Nodes: nodes, Edges: []sourceCrosshatchEdge{}, Master: master, Components: []struct{}{}, Obstacles: []struct{}{}},
+			Clusters: []sourceCrosshatchGroup{}, RouteCapacities: []int{}, Limit: maxRouteStageWorkUnits,
+		}
+	}
+	write := func(name string, input sourceCrosshatchScenario, endpoints [2]int, filter bool) (map[string]any, *sourceCrosshatchContext) {
+		t.Helper()
+		var ranges any
+		var axis any
+		result, poll := runPilotSourceRouteStage(input, func(ctx context.Context, graph *layoutgraph.Graph, limit uint64) error {
+			guard, err := newRouteWorkGuard(ctx, "Tunnel", limit)
+			if err != nil {
+				return err
+			}
+			observePilotSourceRouteGuard(ctx, guard)
+			byID := make(map[layoutgraph.EntityID]*layoutgraph.Node, len(graph.Nodes))
+			for _, n := range graph.Nodes {
+				byID[n.ID] = n
+			}
+			a := byID[layoutgraph.EntityID(input.Graph.Nodes[endpoints[0]].ID)]
+			b := byID[layoutgraph.EntityID(input.Graph.Nodes[endpoints[1]].ID)]
+			spans, horizontal, err := tunnelRangesBetweenGuarded(graph, a, b, filter, guard)
+			if err == nil && spans != nil {
+				axis = horizontal
+				rounded := make([][2]string, 0, len(spans))
+				for _, span := range spans {
+					rounded = append(rounded, [2]string{
+						fmt.Sprintf("%016x", math.Float64bits(span.start)),
+						fmt.Sprintf("%016x", math.Float64bits(span.end)),
+					})
+				}
+				ranges = rounded
+			}
+			return err
+		})
+		got := map[string]any{
+			"status": result["status"], "polls": result["polls"], "used": result["used"], "ranges": ranges, "horizontal": axis,
+		}
+		test := map[string]any{
+			"name": name, "input": map[string]any{"fixture": input, "endpoints": endpoints, "filterShort": filter}, "expected": got,
+		}
+		wire, err := json.Marshal(test)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Printf("TALA_SOURCE_TUNNEL %s\n", wire)
+		return got, poll
+	}
+	order := [2]int{0, 1}
+	reverse := [2]int{1, 0}
+	first, second := node(0, 0, 0, 100, 100), node(1, 500, 0, 100, 100)
+	write("horizontal", fixture(first, second), order, false)
+	diagonal := node(1, 500, 500, 100, 100)
+	write("no-visible-axis", fixture(first, diagonal), order, false)
+	write("fully-obscured", fixture(first, second, node(2, 300, 0, 100, 100)), order, false)
+	for _, y := range []float64{1, 40, 41, -90, 100, 101} {
+		for _, filter := range []bool{false, true} {
+			write(fmt.Sprintf("partial-%g-%t", y, filter), fixture(first, second, node(2, 300, y, 100, 100)), order, filter)
+		}
+	}
+	for _, width := range []float64{2, 30, 35, 70, 100} {
+		sequence := fixture(node(0, 0, 0, width, 40), node(1, 0, 100, width, 40), node(2, 0, 250, width, 40))
+		sequence.Graph.Master.Nodes = []int{0, 1}
+		sequence.Sequences = [][2]any{{nil, []int{0, 2}}}
+		a, _ := write(fmt.Sprintf("sequence-wedge-forward-%g", width), sequence, order, false)
+		b, _ := write(fmt.Sprintf("sequence-wedge-backward-%g", width), sequence, reverse, false)
+		if width == 30 && (a["horizontal"] != false || b["horizontal"] != false || a["ranges"].([][2]string)[0][1] != "402e000000000000" || b["ranges"].([][2]string)[0][1] != "402e000000000000") {
+			t.Fatal("pinned narrow sequence did not keep the 15px tunnel")
+		}
+	}
+	wide := func() sourceCrosshatchScenario {
+		return fixture(node(0, 0, 0, 1000, 1000), node(1, 5000, 0, 1000, 1000), node(2, 3000, 40, 1000, 920), node(3, 3010, 0, 1000, 40))
+	}
+	withLimits, poll := write("cut-two-ordered-intervals", wide(), order, true)
+	all := withLimits["used"].(uint64)
+	for _, limit := range []uint64{0, 1, 2, 8, all - 1, all, all + 1} {
+		check := wide()
+		check.Limit = limit
+		write(fmt.Sprintf("ordered-interval-work-%d", limit), check, order, true)
+	}
+	for i := 1; i <= poll.polls; i++ {
+		check := wide()
+		check.CancelAt = i
+		write(fmt.Sprintf("ordered-interval-cancel-%d", i), check, order, true)
+	}
+	for _, which := range []int{0, 1, 2} {
+		caseInput := fixture(first, second, node(2, 300, 0, 100, 100), node(3, -300, -300, 100, 100))
+		if which == 1 {
+			parent := 2
+			caseInput.Graph.Nodes[0].Parent = &parent
+		} else if which == 2 {
+			caseInput.Clusters = []sourceCrosshatchGroup{{Vessel: 2, Members: []int{0}, Edges: []int{}}}
+		}
+		write(fmt.Sprintf("between-obstacle-ancestry-%d", which), caseInput, order, true)
+	}
+	for i := range 30 {
+		rows := fixture(
+			node(20, 0.25, -12, 100, 120), node(18, 620, 13.75, 100, 105),
+			node(-9, float64(i*3+105), float64(i*7-31), 55.25, 45+float64(i%4)),
+			node(7, 370.5, 100.25-float64(i*3), 90.75, 35.25+float64(i%3)),
+		)
+		pair := order
+		if i%2 == 0 {
+			pair = reverse
+		}
+		if i%3 == 0 {
+			for j := range rows.Graph.Nodes {
+				n := &rows.Graph.Nodes[j]
+				n.Position.X, n.Position.Y = n.Position.Y, n.Position.X
+				n.Size[0], n.Size[1] = n.Size[1], n.Size[0]
+			}
+		}
+		write(fmt.Sprintf("fractional-ordered-blockers-%d", i), rows, pair, i%5 == 0)
+	}
+}

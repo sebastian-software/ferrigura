@@ -49,6 +49,7 @@ type sourceCrosshatchGroup struct {
 type sourceCrosshatchScenario struct {
 	Graph           sourceCrosshatchGraph   `json:"graph"`
 	Clusters        []sourceCrosshatchGroup `json:"clusters"`
+	Sequences       [][2]any                `json:"sequences,omitempty"`
 	RouteCapacities []int                   `json:"routeCapacities"`
 	Limit           uint64                  `json:"limit"`
 	CancelAt        int                     `json:"cancelAt"`
@@ -158,6 +159,19 @@ func runPilotSourceRouteStage(input sourceCrosshatchScenario, stage func(context
 			})
 		}
 		graph.Clusters[vessel] = cluster
+	}
+
+	for _, entry := range input.Sequences {
+		sequence := &layoutgraph.Sequence{Graph: graph}
+		if slot, ok := entry[0].(int); ok {
+			sequence.Vessel = nodes[slot]
+			graph.Sequences[sequence.Vessel] = sequence
+		}
+		for _, slot := range entry[1].([]int) {
+			step := nodes[slot]
+			step.Sequence = sequence
+			sequence.Nodes = append(sequence.Nodes, step)
+		}
 	}
 
 	ctx := &sourceCrosshatchContext{Context: context.Background(), cancelAt: input.CancelAt, panicAt: input.PanicAt}
