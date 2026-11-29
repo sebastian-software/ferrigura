@@ -31,6 +31,15 @@ pub struct OptimizerGeometryScenario {
     rename_all_fields = "camelCase"
 )]
 enum Query {
+    SizedPoints {
+        node: usize,
+        point: Point,
+        #[serde(default)]
+        floor: Option<Point>,
+        minimize_self: bool,
+        distance: i32,
+        herd: bool,
+    },
     Nearest {
         node: usize,
         point: Point,
@@ -97,6 +106,7 @@ enum Query {
 enum ResultValue {
     Boolean(bool),
     Admission(Vec<bool>),
+    Points(Vec<[f64; 2]>),
     Nearest {
         distance: i32,
         checked: usize,
@@ -156,12 +166,44 @@ pub fn optimizer_geometry_checkpoint(
     let mut spatial = super::spatial_index::OptimizerSpatialIndex::default();
     spatial.start_pass(cancellation);
     let mut checked_offsets = crate::sizeless::CheckedOffsets::default();
+    let mut candidate_scratch = super::candidates::SizedCandidatesScratch::default();
     let result = (|| {
         let mut work =
             OptimizationWorkGuard::new(cancellation, "OptimizerGeometryProbe", input.limit)
                 .map_err(OptimizationError::into_layout_error)?;
         for query in input.queries {
             let answer = match query {
+                Query::SizedPoints {
+                    node,
+                    point,
+                    floor,
+                    minimize_self,
+                    distance,
+                    herd,
+                } => {
+                    if herd && arena.node_state[node].herd.is_none() {
+                        let id = super::super::HerdId(arena.herd_records.len());
+                        arena.herd_records.push(Default::default());
+                        arena.node_state[node].herd = Some(id);
+                    }
+                    let request = super::candidates::SizedCandidateRequest {
+                        view,
+                        node,
+                        median: point,
+                        fixed_origin: floor,
+                        nearest: distance,
+                        minimize_self,
+                    };
+                    candidate_scratch
+                        .generate(&arena, request, &mut work)
+                        .map(|points| {
+                            ResultValue::Points(
+                                points.iter().map(|point| [point.x, point.y]).collect(),
+                            )
+                        })
+                        .map_err(super::GuardedOptimizerError::into_layout_error)
+                }
+
                 Query::Nearest {
                     node,
                     point,

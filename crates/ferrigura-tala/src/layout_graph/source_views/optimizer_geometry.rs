@@ -13,6 +13,7 @@ use crate::{
 
 mod admission;
 mod candidate_motion;
+pub(super) mod candidates;
 pub(super) use candidate_motion::OptimizerCandidateMovement;
 mod neighbors;
 mod proof;

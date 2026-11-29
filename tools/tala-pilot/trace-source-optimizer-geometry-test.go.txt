@@ -44,6 +44,8 @@ func TestPilotSourceOptimizerGeometry(t *testing.T) {
 		Floor        *[2]float64 `json:"floor,omitempty"`
 		MinimizeSelf bool        `json:"minimizeSelf"`
 		Checked      bool        `json:"checked"`
+		Distance     int         `json:"distance"`
+		Herd         bool        `json:"herd"`
 	}
 	type configuration struct {
 		name     string
@@ -98,6 +100,7 @@ func TestPilotSourceOptimizerGeometry(t *testing.T) {
 		values := []any{}
 		spatial := &sizedOptimizer{g: g, cellSize: g.CellSize}
 		var checked optimizerCheckedSet
+		var reusable placementPointsScratch
 		if err == nil {
 			for _, q := range c.queries {
 				node := g.Nodes[q.Node]
@@ -119,6 +122,23 @@ func TestPilotSourceOptimizerGeometry(t *testing.T) {
 					value, err = spatial.indexedDoesOverlap(node, geo.NewPoint(q.Point[0], q.Point[1]), excluded, work)
 				case "indexedCanMove":
 					value, err = spatial.indexedCanMove(node, geo.NewPoint(q.Point[0], q.Point[1]), work)
+				case "sizedPoints":
+					if q.Herd {
+						node.HerdAssignment = &layoutgraph.HerdAssignment{}
+					}
+					spatial.fixedOrigin = nil
+					if q.Floor != nil {
+						spatial.fixedOrigin = geo.NewPoint(q.Floor[0], q.Floor[1])
+					}
+					var points []geo.Point
+					points, err = spatial.fillPlacementPointsGuarded(node, geo.NewPoint(q.Point[0], q.Point[1]), float64(q.Distance), q.MinimizeSelf, &reusable, work)
+					if err == nil {
+						coords := make([][2]float64, 0, len(points))
+						for _, point := range points {
+							coords = append(coords, [2]float64{point.X, point.Y})
+						}
+						value = coords
+					}
 				case "nearest":
 					var set *optimizerCheckedSet
 					if q.Checked {
@@ -497,6 +517,39 @@ func TestPilotSourceOptimizerGeometry(t *testing.T) {
 			queries: []query{{Operation: "buildSpatial"}, {Operation: "nearest", Node: 0, Point: [2]float64{500, 220}, MinimizeSelf: true, Checked: true},
 				{Operation: "nearest", Node: 0, Point: [2]float64{520, 230}, MinimizeSelf: true, Checked: true}}})
 	}
+
+	candidateFixture := func() *layoutgraph.Graph {
+		g := searchGraph()
+		g.Nodes[0].Width, g.Nodes[0].Height = 75, 35
+		return g
+	}
+	for _, trial := range []struct {
+		name   string
+		limit  uint64
+		cancel int
+	}{
+		{"all", full, 0}, {"candidate-prefix", 43, 0}, {"retained-prefix", 180, 0}, {"counted-cancel", full, 2},
+	} {
+		run(configuration{name: "sized-candidate-" + trial.name, graph: candidateFixture(), limit: trial.limit, cancelAt: trial.cancel,
+			queries: []query{{Operation: "sizedPoints", Node: 0, Point: [2]float64{35, 63}, Distance: 1, MinimizeSelf: true},
+				{Operation: "sizedPoints", Node: 0, Point: [2]float64{-24, 31}, Distance: 2, MinimizeSelf: true, Floor: &[2]float64{0, 0}, Herd: true},
+				{Operation: "sizedPoints", Node: 0, Point: [2]float64{43, -17}, MinimizeSelf: false}}})
+	}
+	long := searchGraph()
+	for i := 0; i < 3; i++ {
+		e := long.Connect(long.Nodes[0], long.Nodes[1])
+		e.MinWidth, e.MinHeight = 500, 400
+	}
+	for i := 0; i < 2; i++ {
+		e := long.Connect(long.Nodes[0], long.Nodes[2])
+		e.MinWidth, e.MinHeight = 410, 290
+	}
+	run(configuration{name: "sized-candidate-long-tail-with-herd", graph: long, limit: full,
+		queries: []query{{Operation: "setupSized"}, {Operation: "sizedPoints", Node: 0, Point: [2]float64{36, 44}, MinimizeSelf: true, Herd: true}}})
+	halfCell := searchGraph()
+	halfCell.CellSize = 12.5
+	run(configuration{name: "sized-candidate-positive-fractional-cell", graph: halfCell, limit: full,
+		queries: []query{{Operation: "sizedPoints", Node: 0, Point: [2]float64{24, 63}, Distance: 1, MinimizeSelf: true}}})
 
 }
 
