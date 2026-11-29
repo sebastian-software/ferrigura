@@ -20,6 +20,7 @@ use super::transition::{
 };
 use super::{HerdFence, MAX_OPTIMIZATION_WORK, PlacementOrder, Work, geometry_order_ranks};
 use crate::layout_graph::body_movement::{Movement, move_bodies, translate_body};
+use crate::layout_graph::geometry::LoopExtents;
 use crate::layout_graph::{
     Component, Direction, LayoutGraph, OrientationTrial, OwnerViews, Ownership,
     compound_child_fit_shift, compound_frame_inside,
@@ -28,7 +29,6 @@ use crate::layout_graph::{
 };
 use crate::limits::{Cancellation, scoring::ScoringPoll};
 use crate::placement::{PackFrame, PackScope, repack_compound_scope};
-use crate::routing::LoopExtents;
 use crate::{Error, Graph, MAX_EDGES, MAX_NODES, NodeGeometry, Point, valid_dimension};
 
 mod axis;

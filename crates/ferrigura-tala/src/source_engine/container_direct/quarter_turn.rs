@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
 use super::{OrientationContext, OrientationTrial, directed_endpoints, horizontal};
+use crate::graph_bounds::bounding_box_values;
 use crate::layout_graph::{
     Direction,
     leaf_clusters::Arrangement,
@@ -14,7 +15,6 @@ use crate::layout_graph::{
     },
 };
 use crate::limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkError, WorkGuard};
-use crate::placement::bounding_box_values;
 use crate::{Error, Point};
 
 mod proof;

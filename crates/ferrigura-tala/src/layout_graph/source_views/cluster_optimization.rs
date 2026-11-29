@@ -5,12 +5,12 @@
 use std::collections::HashSet;
 
 use super::{ClusterId, GraphArena, PlacementCandidate, PlacementTransactionOptions, ViewId};
+use crate::graph_bounds::fixed_bounding_box_values;
 use crate::layout_graph::{
     geometry::{go_max, go_min, interval_gap},
     leaf_clusters::{Arrangement, NODE_GAP},
 };
 use crate::limits::{Cancellation, WorkError, WorkGuard};
-use crate::placement::fixed_bounding_box_values;
 use crate::quality::Box;
 use crate::{Error, Point};
 

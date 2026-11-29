@@ -6,6 +6,7 @@ use serde::Serialize;
 
 use crate::go_rand::GoRand;
 
+use crate::graph_bounds::bounding_box_values;
 use crate::layout_graph::source_views::route_stage::{
     graph::{RouteStageState, RoutingSnapshot},
     route_component::RoutedComponent,
@@ -23,7 +24,6 @@ use crate::layout_graph::{
 };
 use crate::limits::{Cancellation, WorkError, WorkGuard};
 use crate::ovg_seed::D2ShapeKind;
-use crate::placement::bounding_box_values;
 use crate::{Error, Graph, Point};
 
 pub use crate::layout_graph::source_views::{

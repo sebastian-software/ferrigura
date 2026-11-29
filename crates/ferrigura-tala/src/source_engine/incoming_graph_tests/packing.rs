@@ -4,12 +4,12 @@
 use super::{GraphArena, SourceStartup, decode};
 use crate::{
     Point,
+    graph_bounds::{bounding_box_values, fixed_bounding_box_values},
     limits::Cancellation,
     ovg_seed::{
         D2ShapeKind,
         flat_search::{Rectangle, trace_d2_shape_border},
     },
-    placement::{bounding_box_values, fixed_bounding_box_values},
     quality::Box,
     source_engine::{
         pipeline::{Stage, Workspace, stage_plan},

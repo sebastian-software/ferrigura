@@ -4,8 +4,8 @@
 use super::{GraphArena, IslandJoinGeometry, SharedJoinPositions, ViewId};
 use crate::{
     Error, Point,
+    graph_bounds::bounding_box_values,
     limits::{WorkError, WorkGuard},
-    placement::bounding_box_values,
 };
 
 #[derive(Default)]

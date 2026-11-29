@@ -9,7 +9,7 @@
 use super::super::precision_compare;
 use super::super::transition::{overlaps_at, within_overlap_prefilter};
 use super::{MAX_OPTIMIZATION_WORK, SizedOptimizer, Work};
-use crate::routing::LoopExtents;
+use crate::layout_graph::geometry::LoopExtents;
 use crate::{Error, NodeGeometry, Point};
 
 const DISTANCE_CELLS: f64 = 3.0;

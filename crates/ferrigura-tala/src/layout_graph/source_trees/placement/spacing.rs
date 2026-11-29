@@ -5,10 +5,10 @@ use super::{
     Direction, Error, PARENT_SPACING, Preprocessing, SIBLING_SPACING, TreeId, layout::Overhang,
 };
 use crate::{
+    graph_bounds::painted_outside_icon_size,
     labeling::PADDING,
     layout_graph::geometry::{go_max, go_min},
     ovg_seed::{D2ShapeKind, PortShape},
-    placement::painted_outside_icon_size,
     quality::Box,
 };
 

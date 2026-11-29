@@ -5,10 +5,10 @@ use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
 use super::{Body, GraphArena, PlacementGraph, ViewId, rows};
 use crate::go_rand::GoRand;
+use crate::graph_bounds::node_bounding_box_values;
 use crate::layout_graph::Direction;
 use crate::layout_graph::geometry::{go_max, go_min};
 use crate::limits::{Cancellation, WorkError, WorkGuard};
-use crate::placement::node_bounding_box_values;
 use crate::{Error, Point};
 
 #[derive(Clone, Copy, Default)]

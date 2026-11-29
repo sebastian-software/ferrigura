@@ -8,8 +8,8 @@ use super::scoring::box_orientation;
 use super::{
     GraphArena, PlacementCandidate, PlacementTransaction, PlacementTransactionOptions, ViewId,
 };
+use crate::graph_bounds::bounding_box_values;
 use crate::limits::{Cancellation, WorkError, WorkGuard};
-use crate::placement::bounding_box_values;
 use crate::quality::Box;
 use crate::{Error, Point};
 

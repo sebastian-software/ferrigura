@@ -6,12 +6,12 @@ use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
 use super::ovg::MAX_OVG_WORK;
 use super::{GraphArena, MAX_ROUTE_STAGE_WORK, SourceRouteGuard, ViewId};
+use crate::graph_bounds::fixed_bounding_box;
 use crate::layout_graph::geometry::{go_max, go_min};
 use crate::layout_graph::source_views::{
     NodeGraphOwnershipJournal, SplitError, SplitOptions, preflight::PreflightError,
 };
-use crate::limits::Cancellation;
-use crate::placement::route_fixed_bounding_box;
+use crate::limits::{CancelReason, Cancellation, WorkError, WorkErrorKind};
 use crate::{Error, Point};
 
 const OVERSHOOT: f64 = 100.0;
@@ -58,6 +58,28 @@ impl<Routed> GraphRouteObservers<'_, Routed> {
         if let Some(observer) = &mut self.routing_completed {
             observer();
         }
+    }
+}
+
+impl crate::graph_bounds::BoundsWork for SourceRouteGuard<'_> {
+    fn step(&mut self) -> Result<(), WorkError> {
+        SourceRouteGuard::step(self).map_err(|error| route_bounds_work_error(error, self.limit()))
+    }
+
+    fn finish(&mut self) -> Result<(), WorkError> {
+        SourceRouteGuard::finish(self).map_err(|error| route_bounds_work_error(error, self.limit()))
+    }
+}
+
+fn route_bounds_work_error(error: Error, limit: u64) -> WorkError {
+    let kind = match error {
+        Error::Cancelled => WorkErrorKind::Cancelled(CancelReason::Cancelled),
+        Error::WorkLimit => WorkErrorKind::Limit(i64::try_from(limit).unwrap_or(i64::MAX)),
+        _ => unreachable!("source routing bounds only use a live route guard"),
+    };
+    WorkError {
+        location: "EdgeRouting",
+        kind,
     }
 }
 
@@ -238,7 +260,7 @@ impl GraphArena {
     ) -> Result<[Point; 2], Error> {
         let view = self.view(view);
         let (mut min, mut max) =
-            route_fixed_bounding_box(&view.nodes, |node| self.bounds_node(node), guard)
+            fixed_bounding_box(&view.nodes, |node| self.bounds_node(node), guard)
                 .map_err(|error| error.into_layout_error())?;
         for &edge in &view.edges {
             guard.step()?;

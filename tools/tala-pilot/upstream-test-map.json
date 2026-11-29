@@ -523,19 +523,19 @@
     "source_engine::incoming_graph_tests::combined_entities::source_combine_preserves_entities_from_two_independent_layouts"
   ],
   "internal/graphbounds/bounds_test.go#TestDecoratedBoundsShareOneExtremaScan": [
-    "placement::repack::bounds::tests::decorated_bounds_share_one_extrema_scan"
+    "graph_bounds::tests::decorated_bounds_share_one_extrema_scan"
   ],
   "internal/graphbounds/bounds_test.go#TestFixedBoundsPreserveAggregateWorkAccounting": [
-    "placement::repack::bounds::tests::fixed_bounds_preserve_aggregate_work_accounting"
+    "graph_bounds::tests::fixed_bounds_preserve_aggregate_work_accounting"
   ],
   "internal/graphbounds/bounds_test.go#TestGuardedGeometryMatchesLegacyBranches": [
-    "placement::repack::bounds::tests::legacy::guarded_geometry_matches_legacy_branches"
+    "graph_bounds::tests::legacy::guarded_geometry_matches_legacy_branches"
   ],
   "internal/graphbounds/bounds_test.go#TestGuardedGeometryRandomizedLegacyParity": [
-    "placement::repack::bounds::tests::legacy::guarded_geometry_randomized_legacy_parity"
+    "graph_bounds::tests::legacy::guarded_geometry_randomized_legacy_parity"
   ],
   "internal/graphbounds/bounds_test.go#TestOutsideLabelFarEdgeIncludedInBounds": [
-    "placement::repack::bounds::tests::outside_label_far_edge_is_included_in_bounds"
+    "graph_bounds::tests::outside_label_far_edge_is_included_in_bounds"
   ],
   "internal/graphjson/codec_test.go#TestDeserializeAcceptsMaximumIterativeTreeDepth": [
     "layout_graph::source_views::graph_json::tests::validation::deserialize_accepts_maximum_iterative_tree_depth"
@@ -1497,7 +1497,7 @@
     "layout_graph::source_views::snapshot::placement_transaction::proof::tests::transaction_advances_the_rollback_point"
   ],
   "internal/layoutgraph/walk_scratch_test.go#TestFixedBoundsValuesMatchesFixedBounds": [
-    "placement::repack::bounds::tests::fixed_box_value_path_matches_legacy_and_all_pinned_scope_samples"
+    "graph_bounds::tests::fixed_box_value_path_matches_legacy_and_all_pinned_scope_samples"
   ],
   "internal/limits/fastpath_test.go#TestOptimizationWorkGuardFastPathMatchesReference": [
     "limits::optimization::tests::optimization_fast_path_matches_reference"
@@ -1611,7 +1611,7 @@
     "placement::routed_container::packing::tests::work_limit_during_candidate_search_keeps_the_routed_layout"
   ],
   "internal/packing/bounds_test.go#TestPackValueBoundsMatchGraphbounds": [
-    "placement::repack::bounds::tests::pack_value_bounds_match_graphbounds"
+    "graph_bounds::tests::pack_value_bounds_match_graphbounds"
   ],
   "internal/packing/candidate_order_test.go#TestPackCandidateOrderingMatchesPlainLoop": [
     "layout_graph::source_views::packing::ordering_test::source_pack_candidate_ordering_matches_plain_loop"

@@ -2,14 +2,13 @@
 // Source: D2 b463ea5, internal/layoutgraph/node.go.
 
 use super::{GraphArena, ViewId, decorations::outside_position};
+use crate::graph_bounds::{BoundsNode, fixed_bounding_box_values};
 use crate::labeling::PADDING as LABEL_PADDING;
 use crate::layout_graph::{
     Shape,
-    geometry::{go_max, go_min},
+    geometry::{LoopExtents, go_max, go_min},
 };
 use crate::ovg_seed::D2ShapeKind;
-use crate::placement::{BoundsNode, fixed_bounding_box_values};
-use crate::routing::LoopExtents;
 use crate::{Error, Point};
 
 impl GraphArena {

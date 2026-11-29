@@ -3,15 +3,13 @@
 // internal/graphbounds/bounds.go and internal/layoutgraph/node.go.
 
 use crate::labeling::PADDING;
-use crate::layout_graph::source_views::route_stage::SourceRouteGuard;
 use crate::layout_graph::{
     LayoutGraph, PackingDecoration, Shape,
-    geometry::{go_max, go_min},
+    geometry::{LoopExtents, go_max, go_min},
 };
-use crate::limits::{CancelReason, WorkError, WorkErrorKind, WorkGuard};
+use crate::limits::{WorkError, WorkGuard};
 use crate::ovg_seed::PortShape;
 use crate::quality::Box;
-use crate::routing::LoopExtents;
 use crate::{Error, Point};
 
 #[derive(Clone, Copy)]
@@ -61,7 +59,7 @@ impl BoundsNode {
         })
     }
 
-    pub(super) fn outside_icon_reserve(self) -> f64 {
+    pub(crate) fn outside_icon_reserve(self) -> f64 {
         if self.decoration.icon_position_fixed && self.only_child {
             painted_outside_icon_size(self.width, self.height)
         } else {
@@ -100,7 +98,8 @@ impl BoundsError {
 type Corners = (Point, Point);
 type Measure = Result<Corners, BoundsError>;
 
-pub(super) trait BoundsWork {
+/// Bounds charge each scan to the caller's existing work guard.
+pub(crate) trait BoundsWork {
     fn step(&mut self) -> Result<(), WorkError>;
     fn finish(&mut self) -> Result<(), WorkError>;
 }
@@ -124,7 +123,7 @@ const NEGATIVE_INFINITY: Point = Point {
     y: f64::NEG_INFINITY,
 };
 
-pub(super) fn bounding_box(
+pub(crate) fn bounding_box(
     indices: &[usize],
     node_at: impl Fn(usize) -> Option<BoundsNode>,
     work: &mut impl BoundsWork,
@@ -163,7 +162,7 @@ fn bounding_box_with_rounding(
     Ok((min, max))
 }
 
-pub(super) fn fixed_bounding_box(
+pub(crate) fn fixed_bounding_box(
     indices: &[usize],
     node_at: impl Fn(usize) -> Option<BoundsNode>,
     work: &mut impl BoundsWork,
@@ -213,36 +212,6 @@ pub(crate) fn fixed_bounding_box_values(
     node_at: impl Fn(usize) -> Option<BoundsNode>,
 ) -> Measure {
     fixed_bounds_with_rounding(indices, node_at, true)
-}
-
-pub(crate) fn route_fixed_bounding_box(
-    indices: &[usize],
-    node_at: impl Fn(usize) -> Option<BoundsNode>,
-    work: &mut SourceRouteGuard<'_>,
-) -> Measure {
-    fixed_bounding_box(indices, node_at, work)
-}
-
-impl BoundsWork for SourceRouteGuard<'_> {
-    fn step(&mut self) -> Result<(), WorkError> {
-        SourceRouteGuard::step(self).map_err(|error| route_bounds_work_error(error, self.limit()))
-    }
-
-    fn finish(&mut self) -> Result<(), WorkError> {
-        SourceRouteGuard::finish(self).map_err(|error| route_bounds_work_error(error, self.limit()))
-    }
-}
-
-fn route_bounds_work_error(error: Error, limit: u64) -> WorkError {
-    let kind = match error {
-        Error::Cancelled => WorkErrorKind::Cancelled(CancelReason::Cancelled),
-        Error::WorkLimit => WorkErrorKind::Limit(i64::try_from(limit).unwrap_or(i64::MAX)),
-        _ => unreachable!("source routing bounds only use a live route guard"),
-    };
-    WorkError {
-        location: "EdgeRouting",
-        kind,
-    }
 }
 
 pub(crate) fn unrounded_fixed_bounding_box_values(

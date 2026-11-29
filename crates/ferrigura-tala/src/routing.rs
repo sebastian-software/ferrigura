@@ -12,6 +12,7 @@
 
 use std::collections::HashMap;
 
+use crate::layout_graph::geometry::LoopExtents;
 #[cfg(test)]
 use crate::normalize::normalize_routed;
 use crate::ovg_seed::{PortShape, PortSide};
@@ -325,40 +326,6 @@ fn routed_loop(edge: &Edge, points: [Point; 5], label: Option<RoutedLabel>) -> R
         points: points.to_vec(),
         label,
         reversed_for_layout: edge.source_arrow && !edge.target_arrow,
-    }
-}
-
-#[derive(Clone, Copy, Default)]
-pub(crate) struct LoopExtents {
-    pub(crate) left: f64,
-    pub(crate) top: f64,
-    pub(crate) right: f64,
-    pub(crate) bottom: f64,
-}
-
-impl LoopExtents {
-    pub(crate) fn clearance(
-        self,
-        other_extents: Self,
-        body: &NodeGeometry,
-        point: Point,
-        other: &NodeGeometry,
-    ) -> f64 {
-        let (self_x, other_x) = if point.x + body.width < other.x {
-            (self.right, other_extents.left)
-        } else if other.x + other.width < point.x {
-            (self.left, other_extents.right)
-        } else {
-            (0.0, 0.0)
-        };
-        let (self_y, other_y) = if point.y + body.height < other.y {
-            (self.bottom, other_extents.top)
-        } else if other.y + other.height < point.y {
-            (self.top, other_extents.bottom)
-        } else {
-            (0.0, 0.0)
-        };
-        self_x.max(self_y) + other_x.max(other_y)
     }
 }
 

@@ -9,7 +9,7 @@ use crate::ovg_seed::PortShape;
 use crate::quality::Box;
 use crate::{Error, NodeGeometry};
 
-use super::bounds::painted_outside_icon_size;
+use crate::graph_bounds::painted_outside_icon_size;
 
 pub(super) struct DecorationFrame<'a> {
     graph: &'a LayoutGraph,

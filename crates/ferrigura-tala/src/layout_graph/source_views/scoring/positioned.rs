@@ -517,7 +517,7 @@ fn table_edge_distance(
     let facing = arena.source_facing_column_ports(edge, endpoints.map(Some));
     let areas = endpoints.map(|node| live_box(arena, node));
     source_table_port_distance(facing.orientation, facing.ports, areas, cell_size, || {
-        crate::placement::bounding_box_values(&endpoints, |node| arena.bounds_node(node))
+        crate::graph_bounds::bounding_box_values(&endpoints, |node| arena.bounds_node(node))
             .expect("positioned column endpoints have a bounding box")
     })
 }

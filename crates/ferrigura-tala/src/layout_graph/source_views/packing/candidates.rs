@@ -3,9 +3,9 @@
 
 use super::{Error, GraphArena, NODE_GAP, ViewId, WorkGuard, finish, step};
 use crate::Point;
+use crate::graph_bounds::{source_packing_body_bounds, source_packing_bounds};
 use crate::layout_graph::geometry::go_min;
 use crate::ovg_seed::{D2ShapeKind, slingshot::Orientation};
-use crate::placement::{source_packing_body_bounds, source_packing_bounds};
 use crate::quality::Box;
 
 impl GraphArena {

@@ -4,10 +4,10 @@
 use std::collections::HashMap;
 
 use super::{Bounds, EdgeCost};
+use crate::graph_bounds::{BoundsNode, bounding_box_values};
 use crate::layout_graph::{count_segment_crossings, source_views::source_table_port_distance};
 use crate::limits::{Cancellation, WorkError, scoring::ScoringPoll};
 use crate::ovg_seed::{PortShape, PortSide, positioned_shape_ports, positioned_table_column_port};
-use crate::placement::{BoundsNode, bounding_box_values};
 use crate::quality::Box;
 use crate::{NodeGeometry, Point};
 

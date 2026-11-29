@@ -9,9 +9,10 @@
 use std::collections::HashMap;
 
 use super::{PhaseState, compaction::Axis, order_ranks, ordered_nears, run_with_nears};
+use crate::layout_graph::geometry::LoopExtents;
 use crate::layout_graph::{leaf_clusters::Arrangement, source_views::SourceNodeSpacing};
 use crate::quality::Box;
-use crate::routing::{LoopExtents, loops_by_host};
+use crate::routing::loops_by_host;
 use crate::{Error, Graph, NodeGeometry, Point, valid_dimension};
 
 const NODE_GAP: f64 = 20.0;

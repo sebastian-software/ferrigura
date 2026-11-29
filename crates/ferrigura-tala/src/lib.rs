@@ -20,6 +20,7 @@ mod connected;
 pub mod flat;
 mod go_rand;
 mod go_sort;
+mod graph_bounds;
 #[cfg(test)]
 #[path = "hierarchy/tests.rs"]
 mod hierarchy_tests;

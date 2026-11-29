@@ -5,10 +5,10 @@ use super::{
     GraphArena, ViewId,
     labels::{endpoint_label_top_left, route_label_top_left},
 };
-use crate::layout_graph::geometry::{go_max, go_min};
-use crate::placement::{
+use crate::graph_bounds::{
     bounding_box_values, fixed_bounding_box_values, unrounded_fixed_bounding_box_values,
 };
+use crate::layout_graph::geometry::{go_max, go_min};
 use crate::quality::Box;
 use crate::route_output::LAYOUT_STROKE_WIDTH;
 use crate::{Error, Point};
