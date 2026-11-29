@@ -513,6 +513,12 @@
   "internal/layoutgraph/connected_set_test.go#TestConnectedNodeSetTraversalParity": [
     "layout_graph::reachability::owners::tests::indexed_connected_nodes_match_ordered_traversal_with_excluded_members"
   ],
+  "internal/layoutgraph/budget_order_test.go#TestCommitUnitsDoNotDependOnMapOrder": [
+    "layout_graph::source_views::snapshot::placement_transaction::memo::tests::accepted_and_rejected_work_ignore_container_map_order"
+  ],
+  "internal/layoutgraph/budget_order_test.go#TestContainerCheckOrder": [
+    "layout_graph::source_views::snapshot::placement_transaction::containers::tests::stepped_container_checks_sort_keys_by_id_then_source_geometry"
+  ],
   "internal/layoutgraph/container_memo_test.go#TestStableStructureCommitsMatchLegacy": [
     "layout_graph::source_views::snapshot::placement_transaction::memo::tests::stable_container_transactions_match_legacy_geometry_and_work"
   ],

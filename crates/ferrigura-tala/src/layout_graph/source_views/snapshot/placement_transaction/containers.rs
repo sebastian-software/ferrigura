@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/layoutgraph/{transaction,transaction_marks,node}.go.
 
+use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
 use super::commit::{Batch, ContextPoll, ancestors, may_interact};
@@ -25,10 +26,8 @@ impl PlacementTransaction {
         {
             return Ok(false);
         }
-        let mut keys: Vec<_> = arena.containers(self.view).keys().copied().collect();
-        keys.sort_unstable_by_key(|node| node.map(|node| arena.ordered_graph.nodes[node].id));
         let mut fixed = FixedOrigins::default();
-        for key in keys {
+        for key in container_check_order(arena, self.view) {
             step(work)?;
             poll.err()?;
             let Some(container) = key else {
@@ -180,6 +179,38 @@ impl PlacementTransaction {
     }
 }
 
+fn container_check_order(arena: &GraphArena, view: ViewId) -> Vec<Option<usize>> {
+    let mut keys = arena.containers(view).keys().copied().collect::<Vec<_>>();
+    keys.sort_unstable_by(|a, b| match (a, b) {
+        (Some(a), Some(b)) => compare_container_keys(arena, *a, *b),
+        _ => a.cmp(b),
+    });
+    keys
+}
+
+fn compare_container_keys(arena: &GraphArena, a: usize, b: usize) -> Ordering {
+    let first = &arena.ordered_graph.nodes[a];
+    let second = &arena.ordered_graph.nodes[b];
+    let a = arena.node_state[a].top_left;
+    let b = arena.node_state[b].top_left;
+    first
+        .id
+        .cmp(&second.id)
+        .then_with(|| a.is_some().cmp(&b.is_some()))
+        .then_with(|| {
+            a.zip(b).map_or(Ordering::Equal, |(a, b)| {
+                compare_f64(a.x, b.x).then_with(|| compare_f64(a.y, b.y))
+            })
+        })
+        .then_with(|| compare_f64(first.width, second.width))
+        .then_with(|| compare_f64(first.height, second.height))
+}
+
+fn compare_f64(a: f64, b: f64) -> Ordering {
+    a.partial_cmp(&b)
+        .unwrap_or_else(|| b.is_nan().cmp(&a.is_nan()))
+}
+
 impl GraphArena {
     pub(super) fn wrap_container_children(&mut self, node: usize) -> Result<(), Error> {
         if !self.node_state[node].is_container {
@@ -240,5 +271,49 @@ impl FixedOrigins {
             values
         });
         scope.get(&arena.owning_container(node)).copied()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::layout_graph::source_views::tests::arena;
+
+    #[test]
+    fn stepped_container_checks_sort_keys_by_id_then_source_geometry() {
+        let mut arena = arena(10, &[]);
+        let view = arena.root();
+        let containers = [0, 2, 4, 6, 8];
+        arena.containers_mut(view).insert(None, containers.to_vec());
+        for (&slot, id) in containers.iter().zip([9, 3, 7, 3, 1]) {
+            let n = &mut arena.ordered_graph.nodes[slot];
+            n.id = id;
+            arena.node_state[slot].is_container = true;
+            arena.node_state[slot].top_left = Some(Point {
+                x: slot as f64 * 50.0,
+                y: 0.0,
+            });
+            arena.ordered_graph.nodes[slot + 1].id = 100 + id;
+            arena.ordered_graph.nodes[slot + 1].parent = Some(slot);
+            arena
+                .containers_mut(view)
+                .insert(Some(slot), vec![slot + 1]);
+        }
+        assert_eq!(
+            container_check_order(&arena, view),
+            [None, Some(8), Some(2), Some(6), Some(4), Some(0)]
+        );
+        let position = arena.node_state[2].top_left;
+        arena.node_state[2].top_left = arena.node_state[6].top_left;
+        arena.node_state[6].top_left = position;
+        assert_eq!(
+            container_check_order(&arena, view),
+            [None, Some(8), Some(6), Some(2), Some(4), Some(0)]
+        );
+        arena.node_state[2].top_left = None;
+        assert_eq!(
+            container_check_order(&arena, view),
+            [None, Some(8), Some(2), Some(6), Some(4), Some(0)]
+        );
     }
 }

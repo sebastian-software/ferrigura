@@ -18,6 +18,8 @@ pub struct StableTransactionScenario {
     affect_containers: bool,
     ignore_container_escape: bool,
     signal: bool,
+    #[serde(default)]
+    count_rejected: bool,
     steps: Vec<Motion>,
 }
 
@@ -106,7 +108,7 @@ fn checkpoint(scenario: StableTransactionScenario) -> Result<Vec<Outcome>, Error
             .collect();
         outcomes.push(Outcome {
             result: tag,
-            units: (tag == "accepted").then_some(units),
+            units: (tag == "accepted" || scenario.count_rejected).then_some(units),
             geometry,
         });
     }

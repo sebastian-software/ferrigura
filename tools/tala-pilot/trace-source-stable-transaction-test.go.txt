@@ -26,7 +26,7 @@ type stableOutcome struct {
 	Units    *int64      `json:"units"`
 }
 
-func runStableWitness(t *testing.T, seed int64, stableFamily bool) {
+func runStableWitness(t *testing.T, seed int64, stableFamily bool, budget *bool) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -48,6 +48,9 @@ func runStableWitness(t *testing.T, seed int64, stableFamily bool) {
 		case 2:
 			o = option{containers: true}
 		}
+	}
+	if budget != nil {
+		o = option{containers: true, stable: *budget}
 	}
 
 	nodes := map[*Node]bool{}
@@ -122,11 +125,16 @@ func runStableWitness(t *testing.T, seed int64, stableFamily bool) {
 		count = 40
 		rng = rand.New(rand.NewSource(seed * 7919))
 	}
+	if budget != nil {
+		rng = rand.New(rand.NewSource(seed*104729 + 1))
+	}
 	for i := 0; i < count; i++ {
 		index := rng.Intn(len(g.Nodes))
 		node := g.Nodes[index]
 		var dx, dy float64
-		if stableFamily {
+		if budget != nil {
+			dx, dy = float64(rng.Intn(400)-200), float64(rng.Intn(400)-200)
+		} else if stableFamily {
 			dx, dy = float64(rng.Intn(300)-150), float64(rng.Intn(300)-150)
 			if seed%2 == 1 {
 				dx, dy = float64(rng.Intn(41)-20), float64(rng.Intn(41)-20)
@@ -140,7 +148,7 @@ func runStableWitness(t *testing.T, seed int64, stableFamily bool) {
 				dx, dy = float64(rng.Intn(300)-150), float64(rng.Intn(300)-150)
 			}
 		}
-		refresh := rng.Intn(3) == 0
+		refresh := budget != nil || rng.Intn(3) == 0
 		steps = append(steps, stableMotion{Node: slots[node], Delta: [2]float64{dx, dy}, Refresh: refresh})
 		guard, err := limits.NewWorkGuard(ctx, "SourceStableTransaction", maxTransactionWorkUnits)
 		if err != nil {
@@ -163,6 +171,10 @@ func runStableWitness(t *testing.T, seed int64, stableFamily bool) {
 			}
 		} else if IsCandidateRejection(err) {
 			outcome.Result = "rejected"
+			if budget != nil {
+				units := guard.Used()
+				outcome.Units = &units
+			}
 		} else {
 			t.Fatal(err)
 		}
@@ -182,10 +194,14 @@ func runStableWitness(t *testing.T, seed int64, stableFamily bool) {
 	input := map[string]any{
 		"graph":   map[string]any{"nodes": rawNodes, "edges": rawEdges, "containers": containers, "sequences": []int{}, "rootHierarchy": false, "extractOnly": false},
 		"margins": margins, "edgePadding": padding, "stableStructure": o.stable,
-		"affectContainers": o.containers, "ignoreContainerEscape": o.ignore, "signal": true, "steps": steps,
+		"affectContainers": o.containers, "ignoreContainerEscape": o.ignore, "signal": true, "steps": steps, "countRejected": budget != nil,
+	}
+	name := fmt.Sprintf("stable-family-%t-seed-%d", stableFamily, seed)
+	if budget != nil {
+		name = fmt.Sprintf("ordered-stable-%t-seed-%d", *budget, seed)
 	}
 	data, err := json.Marshal(map[string]any{
-		"name": fmt.Sprintf("stable-family-%t-seed-%d", stableFamily, seed), "input": input,
+		"name": name, "input": input,
 		"digest": fmt.Sprintf("%x", sha256.Sum256(hashed)),
 	})
 	if err != nil {
@@ -197,8 +213,13 @@ func runStableWitness(t *testing.T, seed int64, stableFamily bool) {
 func TestPilotSourceStableTransactions(t *testing.T) {
 	for seed := int64(0); seed < 300; seed++ {
 		if seed < 250 {
-			runStableWitness(t, seed, true)
+			runStableWitness(t, seed, true, nil)
 		}
-		runStableWitness(t, seed, false)
+		runStableWitness(t, seed, false, nil)
+		if seed < 120 {
+			for _, stable := range []bool{false, true} {
+				runStableWitness(t, seed, false, &stable)
+			}
+		}
 	}
 }

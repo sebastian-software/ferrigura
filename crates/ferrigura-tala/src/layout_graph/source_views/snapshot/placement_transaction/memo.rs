@@ -415,6 +415,58 @@ mod tests {
         );
     }
 
+    #[test]
+    fn accepted_and_rejected_work_ignore_container_map_order() {
+        for stable_structure in [false, true] {
+            let mut expected = None;
+            for _ in 0..12 {
+                let mut arena = framed_arena();
+                let view = arena.root();
+                let cancellation = Cancellation::Signal(&|| None);
+                let acquire =
+                    || WorkGuard::new(cancellation, "Transaction", 1_000_000_000).unwrap();
+                let mut transaction = arena
+                    .begin_placement_transaction(
+                        view,
+                        PlacementTransactionOptions {
+                            affect_containers: true,
+                            stable_structure,
+                            ..Default::default()
+                        },
+                        &mut acquire(),
+                    )
+                    .unwrap();
+                let observed = [(6, [9.0, 13.0]), (6, [-200.0, -180.0]), (7, [0.0, 0.0])].map(
+                    |(slot, [x, y])| {
+                        let mut work = acquire();
+                        let result = transaction
+                            .commit(&mut arena, cancellation, &mut work, |arena, _| {
+                                arena.move_node_with_children(slot, Point { x, y })?;
+                                Ok(PlacementCandidate::Accepted)
+                            })
+                            .unwrap();
+                        let units = work.used();
+                        if result == PlacementCandidate::Accepted {
+                            transaction.update_state(&mut arena, &mut work).unwrap();
+                        }
+                        (result, units)
+                    },
+                );
+                assert!(
+                    observed
+                        .iter()
+                        .any(|&(result, _)| result == PlacementCandidate::Accepted)
+                );
+                assert!(
+                    observed
+                        .iter()
+                        .any(|&(result, _)| result == PlacementCandidate::Rejected)
+                );
+                assert_eq!(expected.get_or_insert(observed), &observed);
+            }
+        }
+    }
+
     fn compare_profiles(
         first: (bool, Cancellation<'_>),
         second: (bool, Cancellation<'_>),

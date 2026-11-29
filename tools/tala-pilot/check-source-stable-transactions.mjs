@@ -9,18 +9,20 @@ assert(checkout && rust, 'Pass the pinned D2 checkout and the native probe.');
 const observed = await observeSourceTest(checkout, {
   observer: 'trace-source-stable-transaction-test.go.txt',
   packageName: 'layoutgraph',
-  testPattern: '^Test(PilotSourceStableTransactions|StableStructureCommitsMatchLegacy|CommitFastPathsMatchDoneLessContext)$',
+  testPattern: '^Test(PilotSourceStableTransactions|StableStructureCommitsMatchLegacy|CommitFastPathsMatchDoneLessContext|CommitUnitsDoNotDependOnMapOrder|ContainerCheckOrder)$',
 });
 const prefix = 'TALA_SOURCE_STABLE_TRANSACTION ';
 const captures = observed.filter((line) => line.startsWith(prefix))
   .map((line) => JSON.parse(line.slice(prefix.length)));
-assert.equal(captures.length, 550);
+assert.equal(captures.length, 790);
 const cases = only ? captures.filter(({ name }) => name.includes(only)) : captures;
 assert(cases.length > 0);
 let total = 0;
 for (let index = 0; index < cases.length; index += 20) {
-  const batch = cases.slice(index, index + 20);
+  const chunk = cases.slice(index, index + 20);
   for (const candidate of [true, false]) {
+    const batch = candidate ? chunk : chunk.filter(({ input }) => !input.countRejected);
+    if (batch.length === 0) continue;
     const input = batch.map(({ name, input }) => {
       if (candidate) return input;
       return name.startsWith('stable-family-true-')
