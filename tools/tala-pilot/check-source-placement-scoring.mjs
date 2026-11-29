@@ -12,7 +12,7 @@ const oracle = new URL(
 const observed = await observeSourceTest(process.argv[2], {
   observer: 'trace-source-placement-scoring-test.go.txt',
   packageName: 'placementcost',
-  testPattern: '^Test(PilotSourcePlacementScor(eState|ingGeometry)|PilotSourcePrepareNodeEdgeLength|PilotSourceSizelessEdgeLength|CountLabeledEdgePairsMatchesMapCount|PlacementEdgeLengthStateMatchesHashFNV|GraphEdgeCrossings.*)$',
+  testPattern: '^Test(PilotSourcePlacementScor(eState|ingGeometry)|PilotSourcePrepareNodeEdgeLength|PilotSourceSizelessEdgeLength|PilotSourceColumnCrossings|ColumnCrossingCostCanceledDuringPairScan|CountLabeledEdgePairsMatchesMapCount|PlacementEdgeLengthStateMatchesHashFNV|GraphEdgeCrossings.*)$',
 });
 const records = (name) => {
   const prefix = `TALA_SOURCE_SCORE_${name} `;
@@ -33,6 +33,13 @@ const sizelessFixture = new URL(
   import.meta.url,
 );
 assert.deepEqual(sizeless, JSON.parse(await readFile(sizelessFixture, 'utf8')));
+const columns = records('COLUMNS').map((line) => JSON.parse(line));
+const columnsFixture = new URL(
+  '../../crates/ferrigura-tala/src/layout_graph/source_views/scoring/columns/fixtures.json',
+  import.meta.url,
+);
+assert.deepEqual(columns, JSON.parse(await readFile(columnsFixture, 'utf8')));
+console.log(`Go matched ${columns.length} positioned column-crossing trials.`);
 console.log(`Go matched ${sizeless.length} sizeless graph/subset scores and cache sequences.`);
 console.log(`Go matched ${preparation.length} exact scoring preparation trials.`);
 console.log(`Go matched ${state.length} source cache keys and ${geometry.length} graph crossing/cached cost trials.`);

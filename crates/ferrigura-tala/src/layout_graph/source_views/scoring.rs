@@ -7,6 +7,7 @@ use crate::layout_graph::geometry::{crossings::graph::graph_edge_crossings, go_m
 use crate::layout_graph::scoring_hash::StateHash;
 use crate::limits::{Cancellation, WorkError, scoring::ScoringPoll};
 
+mod columns;
 mod prepare;
 mod sizeless;
 

@@ -230,7 +230,7 @@ impl GraphArena {
     }
 }
 
-fn box_orientation(first: Option<Box>, second: Option<Box>) -> Option<i8> {
+pub(super) fn box_orientation(first: Option<Box>, second: Option<Box>) -> Option<i8> {
     let (first, second) = (first?, second?);
     let facing = Facing::at(
         Point {

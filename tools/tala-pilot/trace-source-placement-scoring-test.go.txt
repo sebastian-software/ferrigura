@@ -345,3 +345,88 @@ func TestPilotSourceSizelessEdgeLength(t *testing.T) {
 		fmt.Printf("TALA_SOURCE_SCORE_SIZELESS [%d,%q,%q,%q,%q,%d,%d,%d,%d]\n", i, score(subtotal), score(total), score(totalAgain), score(costState.Crossing), checks, totalChecks, repeatedChecks, warmChecks)
 	}
 }
+
+func TestPilotSourceColumnCrossings(t *testing.T) {
+	for i := 0; i < 7; i++ {
+		g := layoutgraph.NewGraph()
+		rows := [5][4]float64{{0.25, -5.125, 90.3, 84.3}, {200.25, 22.4, 100, 56}, {200.1, 10, 90, 64}, {5.75, 115.5, 105, 56}, {-260.5, 60.132, 90, 80}}
+		nodes := make([]*layoutgraph.Node, 5)
+		for j, b := range rows {
+			n := layoutgraph.NewNode(layoutgraph.EntityID(j+1), b[2], b[3])
+			n.TopLeft = geo.NewPoint(b[0], b[1])
+			n.SetShape("Table")
+			n.SetNumColumns(3)
+			nodes[j] = n
+			g.AddNewNodeToContainer(nil, n)
+		}
+		if i == 5 {
+			nodes[2].SetShape("Square")
+		}
+		if i == 6 {
+			nodes[2].TopLeft = nil
+		}
+		c := []int{0, 1, 2}
+		for j, edge := range [][2]int{{0, 1}, {0, 2}, {0, 3}, {0, 4}, {0, 2}} {
+			e := g.Connect(nodes[edge[0]], nodes[edge[1]])
+			e.FromTableColumnIndex = &c[(j*2)%3]
+			e.ToTableColumnIndex = &c[(2+j)%3]
+			if j == 3 {
+				e.FromTableColumnIndex = nil
+			}
+		}
+		if i == 4 {
+			g.Edges[4].ToTableColumnIndex = nil
+		}
+		movements := []*layoutgraph.EdgeAbduction(nil)
+		if i == 1 || i == 2 || i == 3 {
+			movements = append(movements, &layoutgraph.EdgeAbduction{Edge: g.Edges[0], OriginallyTo: nodes[4]})
+			if i == 2 {
+				movements = append(movements, &layoutgraph.EdgeAbduction{Edge: g.Edges[0], OriginallyFrom: nodes[3]})
+			}
+			if i == 3 {
+				movements = append(movements, &layoutgraph.EdgeAbduction{Edge: g.Edges[1], OriginallyTo: nodes[1]})
+			}
+		}
+		g.ComputeCellSize()
+		counter := &ferriguraSourceScorePoll{Context: context.Background()}
+		score, err := ColumnCrossingCost(counter, nodes[0], movements)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for stop := 1; stop <= counter.checks; stop++ {
+			cancel := &ferriguraSourceScorePoll{Context: context.Background(), stop: stop}
+			value, err := ColumnCrossingCost(cancel, nodes[0], movements)
+			if err == nil || value != 0 || cancel.checks != stop {
+				t.Fatalf("fixture %d stop %d: %v", i, stop, err)
+			}
+		}
+		if i == 0 && !(score > 0) {
+			t.Fatal("no crossing in nonempty control")
+		}
+		byEdge := map[*layoutgraph.Edge]*layoutgraph.EdgeAbduction{}
+		for _, movement := range movements {
+			byEdge[movement.Edge] = movement
+		}
+		digest := uint64(0xcbf29ce484222325)
+		add := func(word uint64) { digest = (digest ^ word) * 0x0100000001b3 }
+		for _, e := range g.Edges {
+			var from, to *layoutgraph.Node
+			if a := byEdge[e]; a != nil {
+				from, to = a.OriginallyFrom, a.OriginallyTo
+			}
+			fromPort, toPort, hasFrom, hasTo, o := e.FacingTablePortValues(from, to)
+			add(uint64(directionCompass(o)))
+			for j, present := range []bool{hasFrom, hasTo} {
+				if present {
+					port := []geo.Point{fromPort, toPort}[j]
+					add(1)
+					add(math.Float64bits(port.X))
+					add(math.Float64bits(port.Y))
+				} else {
+					add(0)
+				}
+			}
+		}
+		fmt.Printf("TALA_SOURCE_SCORE_COLUMNS [%d,%q,%d,%q]\n", i, fmt.Sprintf("%016x", math.Float64bits(score)), counter.checks, fmt.Sprintf("%016x", digest))
+	}
+}
