@@ -120,9 +120,7 @@ pub(super) fn place(
                         None,
                         cancellation,
                         work,
-                        // The source transition compactor owns admission for
-                        // cases that actually attempt a quarter-turn.
-                        |_, _, _| Err(Error::UnsupportedGraph),
+                        None,
                     )?;
                     if let Some(root) = scope.root {
                         let padding = arena.container_padding(scope.source, Some(root), false);
