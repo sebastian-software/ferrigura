@@ -2350,6 +2350,24 @@
   "internal/routing/ovg_fastpath_test.go#TestOVGSegmentBoxMatchesPassesThrough": [
     "layout_graph::source_views::route_stage::ovg::tests::fastpath::source_ovg_segment_box_matches_passes_through"
   ],
+  "internal/routing/ovg_index_resource_test.go#TestOVGProximityIndexDoesNotChargeEliminatedComparisons": [
+    "layout_graph::source_views::route_stage::ovg::intersections::index_tests::source_ovg_sparse_proximity_index_eliminates_comparisons"
+  ],
+  "internal/routing/ovg_index_resource_test.go#TestOVGPortIndexDoesNotChargeEliminatedComparisons": [
+    "layout_graph::source_views::route_stage::ovg::intersections::index_tests::source_ovg_sparse_port_index_eliminates_comparisons"
+  ],
+  "internal/routing/ovg_index_resource_test.go#TestOVGIndexConstructionConsumesBudgetsAndCancels": [
+    "layout_graph::source_views::route_stage::ovg::intersections::index_tests::source_ovg_index_construction_charges_limits_and_polls_cancellation"
+  ],
+  "internal/routing/ovg_port_direction_filter_test.go#TestOVGPortDirectionFilterMatchesLinearScan": [
+    "layout_graph::source_views::route_stage::ovg::tests::port_direction::source_ovg_port_direction_filter_matches_linear_scan"
+  ],
+  "internal/routing/ovg_port_direction_filter_test.go#TestOVGPortDirectionFilterEmptyPortsPreservesNilPoints": [
+    "layout_graph::source_views::route_stage::ovg::tests::port_direction::source_ovg_port_direction_filter_preserves_absent_endpoints"
+  ],
+  "internal/routing/ovg_port_direction_filter_test.go#TestOVGPortDirectionFilterChecksCancellation": [
+    "layout_graph::source_views::route_stage::ovg::tests::port_direction::source_ovg_port_direction_filter_checks_cancellation"
+  ],
   "internal/routing/ovg_resource_test.go#TestOVGBuildLimitsPreserveSuccessfulOutputOrder": [
     "positioned_routes::tests::native_standalone_ovg_limits_preserve_successful_output_order"
   ],

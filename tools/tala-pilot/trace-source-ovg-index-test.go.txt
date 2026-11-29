@@ -1,0 +1,181 @@
+// SPDX-License-Identifier: MPL-2.0
+package routing
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+func TestFerriguraObserveOVGIndex(t *testing.T) {
+	node := layoutgraph.NewNode(1, 40, 60)
+	node.TopLeft = geo.NewPoint(0, 0)
+	box := newOVGSegmentBox(node)
+	ports := []*OVGNode{
+		NewOVGNode(geo.NewPoint(0, 30)), NewOVGNode(geo.NewPoint(40, 30)),
+		NewOVGNode(geo.NewPoint(20, 0)), NewOVGNode(geo.NewPoint(20, 60)),
+	}
+	points := []*geo.Point{geo.NewPoint(-50, 30), geo.NewPoint(90, 30), geo.NewPoint(20, -50), geo.NewPoint(20, 90), geo.NewPoint(20, 30)}
+	for _, port := range ports {
+		points = append(points, port.Point)
+	}
+	digest := uint64(14695981039346656037)
+	observed := 0
+	for direction := geo.TopLeft; direction <= geo.NONE; direction++ {
+		for _, from := range points {
+			for _, to := range points {
+				for _, selected := range [][]*OVGNode{nil, ports[:1], ports, append(ports, ports...)} {
+					got, units := passesThroughAllowingPortsCounted(node, &box, from, to, direction, selected)
+					guard := newOVGBuildGuardForTest(context.Background(), t)
+					want, err := guard.passesThroughAllowingPorts(node, from, to, direction, selected)
+					if err != nil || got != want || units != guard.work {
+						t.Fatalf("counted port filter got %v/%d, stepped %v/%d/%v", got, units, want, guard.work, err)
+					}
+					var passes uint64
+					if got {
+						passes = 1
+					}
+					digest = (digest ^ passes) * 1099511628211
+					digest = (digest ^ units) * 1099511628211
+					observed++
+				}
+			}
+		}
+	}
+	fmt.Printf("TALA_OVG_INDEX direction %d %016x\n", observed, digest)
+
+	node = layoutgraph.NewNode(1, 40, 40)
+	node.TopLeft = geo.NewPoint(0, 0)
+	observed = 0
+	for direction := geo.TopLeft; direction <= geo.NONE; direction++ {
+		for _, pair := range [][2]*geo.Point{{nil, nil}, {nil, geo.NewPoint(20, 20)}, {geo.NewPoint(20, 20), nil}} {
+			// The counted sweep receives existing vertices with non-nil positions.
+			guard := newOVGBuildGuardForTest(context.Background(), t)
+			got, err := guard.passesThroughAllowingPorts(node, pair[0], pair[1], direction, nil)
+			if err != nil || got || guard.work != 0 {
+				t.Fatalf("absent endpoints returned %v/%d/%v", got, guard.work, err)
+			}
+			observed++
+		}
+	}
+	fmt.Printf("TALA_OVG_INDEX absent %d\n", observed)
+
+	observed = 0
+	for _, direction := range []geo.Orientation{geo.NONE, geo.Right} {
+		guard := newOVGBuildGuardForTest(context.Background(), t)
+		guard.ctx = canceledContext()
+		guard.done = guard.ctx.Done()
+		_, err := guard.passesThroughAllowingPorts(node, geo.NewPoint(-50, 20), geo.NewPoint(90, 20), direction, []*OVGNode{NewOVGNode(geo.NewPoint(0, 20))})
+		requireCanceledAt(t, err, "EdgeRouting")
+		observed++
+	}
+	fmt.Printf("TALA_OVG_INDEX direction_cancel %d\n", observed)
+}
+
+func TestFerriguraObserveOVGIndexWork(t *testing.T) {
+	graph := sparseOVGIndexGraph()
+	limits := defaultOVGBuildLimits()
+	limits.work = 10_000
+	work, err := newOVGBuildGuard(context.Background(), limits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	near, err := newOVGPointProximityIndex(graph, []float64{20}, work)
+	if err != nil {
+		t.Fatal(err)
+	}
+	construction := work.work
+	matched := 0
+	for i := range 1000 {
+		got, err := near.pointNear(20, float64(i-100), work)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got {
+			matched++
+		}
+	}
+	fmt.Printf("TALA_OVG_INDEX proximity %d %d %d\n", construction, work.work, matched)
+
+	for flag, blocked := range []bool{false, true} {
+		graph := sparseOVGIndexGraph()
+		if blocked {
+			obstacle := layoutgraph.NewNode(1003, 20, 40)
+			obstacle.TopLeft = geo.NewPoint(80, 0)
+			graph.AddNode(obstacle)
+		}
+		ovg := NewOVG(graph.Nodes)
+		ovg.Ports[graph.Nodes[0]] = []*OVGNode{NewOVGNode(geo.NewPoint(40, 20))}
+		ovg.Ports[graph.Nodes[1]] = []*OVGNode{NewOVGNode(geo.NewPoint(200, 20))}
+		limits.work = 20_000
+		work, err := newOVGBuildGuard(context.Background(), limits)
+		if err != nil {
+			t.Fatal(err)
+		}
+		index, err := newOVGPortIndex(ovg.Ports, graph, nil, work)
+		if err != nil {
+			t.Fatal(err)
+		}
+		view := newOVGPortView(ovg, index)
+		construction := work.work
+		point := geo.NewPoint(120, 20)
+		for i := range 1000 {
+			got, units := view.unobstructedCounted(point, index.ownersByX[point.X], index.ownersByY[point.Y], 2)
+			if got == blocked {
+				t.Fatalf("wrong query result: %d", i)
+			}
+			if err := work.stepN(units); err != nil {
+				t.Fatal(err)
+			}
+		}
+		fmt.Printf("TALA_OVG_INDEX ports %d %d %d\n", flag, construction, work.work)
+	}
+}
+
+func TestFerriguraObserveOVGIndexConstruction(t *testing.T) {
+	graph := sparseOVGIndexGraph()
+	ports := map[*layoutgraph.Node][]*OVGNode{
+		graph.Nodes[0]: {NewOVGNode(geo.NewPoint(20, 20))},
+	}
+	for name, build := range map[string]func(*ovgBuildGuard) error{
+		"proximity": func(guard *ovgBuildGuard) error {
+			_, err := newOVGPointProximityIndex(graph, []float64{20}, guard)
+			return err
+		},
+		"ports": func(guard *ovgBuildGuard) error {
+			_, err := newOVGPortIndex(ports, graph, nil, guard)
+			return err
+		},
+	} {
+		limits := defaultOVGBuildLimits()
+		limits.work = 10
+		local, err := newOVGBuildGuard(context.Background(), limits)
+		if err != nil {
+			t.Fatal(err)
+		}
+		requireOVGResourceError(t, build(local), "work units")
+		fmt.Printf("TALA_OVG_INDEX construction %s local %d 0\n", name, local.work)
+
+		aggregate, err := newRouteWorkGuard(context.Background(), "EdgeRouting", 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		staged := newOVGBuildGuardForTest(contextWithRouteAggregateWork(context.Background(), aggregate), t)
+		if err := build(staged); !errors.Is(err, errRouteStageWorkLimit) {
+			t.Fatalf("wrong aggregate failure: %v", err)
+		}
+		fmt.Printf("TALA_OVG_INDEX construction %s aggregate %d %d\n", name, staged.work, aggregate.used)
+
+		var cancelled *ovgBuildGuard
+		cancelled = newOVGBuildGuardForTest(&cancelWhenOVGChanges{
+			Context:      context.Background(),
+			shouldCancel: func() bool { return cancelled != nil && cancelled.work >= 10 },
+		}, t)
+		requireCanceledAt(t, build(cancelled), "EdgeRouting")
+		fmt.Printf("TALA_OVG_INDEX construction %s cancelled %d 0\n", name, cancelled.work)
+	}
+}

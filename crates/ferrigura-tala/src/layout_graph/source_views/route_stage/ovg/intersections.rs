@@ -11,6 +11,8 @@ use crate::layout_graph::source_views::{GraphArena, ViewId};
 use crate::ovg_seed::point_key;
 use crate::{Error, Point};
 
+#[cfg(test)]
+mod index_tests;
 mod parallel;
 
 const CLEARANCE: f64 = 20.0;
@@ -285,18 +287,12 @@ impl PortIndex {
         if near_port {
             return (false, units);
         }
-        units += 2;
-        for &[top, bottom] in near_nodes {
-            units += 1;
-            if top <= point.y && point.y <= bottom {
-                return (false, units);
-            }
+        let (near_node, more) = proximity_point_near(point.y, near_nodes);
+        units += 1 + more; // Candidate inspection, then the indexed proximity query.
+        if near_node {
+            return (false, units);
         }
-        let lists: [&[usize]; 2] = [
-            column.map_or(&[], |axis| axis.owners.as_slice()),
-            row.map_or(&[], |axis| axis.owners.as_slice()),
-        ];
-        let (unobstructed, more) = self.unobstructed(arena, point, lists, 2);
+        let (unobstructed, more) = self.unobstructed(arena, point, [column, row], 2);
         (unobstructed, units + more)
     }
 
@@ -304,9 +300,10 @@ impl PortIndex {
         &self,
         arena: &GraphArena,
         point: Point,
-        mut aligned: [&[usize]; 2],
+        aligned: [Option<&Axis>; 2],
         needed: usize,
     ) -> (bool, u64) {
+        let mut aligned = aligned.map(|axis| axis.map_or(&[][..], |axis| axis.owners.as_slice()));
         let initially_aligned = aligned.iter().any(|list| !list.is_empty());
         let mut touched = 0;
         let mut units = 0;
@@ -338,13 +335,7 @@ impl PortIndex {
 
     pub(super) fn one_direct_line(&self, arena: &GraphArena, point: Point) -> (bool, u64) {
         let (x, y) = point_key(point);
-        let lists: [&[usize]; 2] = [
-            self.columns
-                .get(&x)
-                .map_or(&[], |axis| axis.owners.as_slice()),
-            self.rows.get(&y).map_or(&[], |axis| axis.owners.as_slice()),
-        ];
-        self.unobstructed(arena, point, lists, 1)
+        self.unobstructed(arena, point, [self.columns.get(&x), self.rows.get(&y)], 1)
     }
 
     fn direct_port(
@@ -385,6 +376,17 @@ impl PortIndex {
         }
         false
     }
+}
+
+fn proximity_point_near(y: f64, near_nodes: &[[f64; 2]]) -> (bool, u64) {
+    let mut units = 1;
+    for &[top, bottom] in near_nodes {
+        units += 1;
+        if top <= y && y <= bottom {
+            return (true, units);
+        }
+    }
+    (false, units)
 }
 
 fn coordinate_within(values: &[f64], coordinate: f64) -> (bool, u64) {

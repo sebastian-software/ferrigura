@@ -213,8 +213,13 @@ impl SourceOvg {
         let mut steps = 0;
         for &(rectangle, bounds) in rectangles {
             steps += 1;
-            let (passes, inspected) =
-                self.segment_through_allowing_ports(rectangle, bounds, from, to, direction);
+            let (passes, inspected) = self.segment_through_allowing_ports(
+                rectangle,
+                bounds,
+                Some(from),
+                Some(to),
+                direction,
+            );
             steps += inspected;
             if !passes {
                 continue;

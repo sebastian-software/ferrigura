@@ -244,8 +244,8 @@ impl SourceOvg {
             return self.segment_through_allowing_ports(
                 rect.owner,
                 rect.segment_box,
-                first.point,
-                second.point,
+                Some(first.point),
+                Some(second.point),
                 0,
             );
         }
@@ -255,8 +255,8 @@ impl SourceOvg {
                 let (passes, tested) = self.segment_through_allowing_ports(
                     rect.owner,
                     rect.segment_box,
-                    first.point,
-                    second.point,
+                    Some(first.point),
+                    Some(second.point),
                     direction,
                 );
                 steps += tested;
@@ -272,10 +272,13 @@ impl SourceOvg {
         &self,
         owner: usize,
         bounds: SegmentBox,
-        from: Point,
-        to: Point,
+        from: Option<Point>,
+        to: Option<Point>,
         direction: u8,
     ) -> (bool, u64) {
+        let (Some(from), Some(to)) = (from, to) else {
+            return (false, 0);
+        };
         let allows_port = match direction {
             TOP => from.x == to.x && from.y > to.y,
             BOTTOM => from.x == to.x && from.y < to.y,
