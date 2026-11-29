@@ -49,6 +49,8 @@ pub mod sizeless;
 #[doc(hidden)]
 pub mod source_engine;
 #[doc(hidden)]
+pub use layout_graph::source_views::route_stage::source_shortcut_checkpoints;
+#[doc(hidden)]
 pub mod stress_initialize;
 
 /// Input measured by the renderer. Positions in the output share one absolute coordinate system.

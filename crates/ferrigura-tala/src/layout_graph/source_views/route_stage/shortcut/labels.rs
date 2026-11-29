@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: MPL-2.0
+// Source: D2 b463ea5, internal/routing/{shortcut_routes,labeled_lanes}.go.
+
+use super::{Error, GraphArena, SourceRouteGuard, ViewId};
+use crate::{ovg_seed::D2ShapeKind, quality::Box};
+
+impl GraphArena {
+    pub(super) fn shortcut_label_boxes(
+        &self,
+        view: ViewId,
+        work: &mut SourceRouteGuard<'_>,
+    ) -> Result<Vec<Box>, Error> {
+        let graph = self.view(view);
+        let mut boxes = Vec::new();
+        for &node in &graph.nodes {
+            work.add((1 + 4 * graph.nodes.len()) as u64)?;
+            if self.node_state[node].invisible {
+                continue;
+            }
+            let host = self.source_label_host(node)?;
+            if let Some(label) = &self.ordered_graph.nodes[node].label
+                && let Some(position) = self.label_position(node).filter(|&value| value != 0)
+            {
+                boxes.push(host.caption_box(position, [label.width, label.height]));
+            }
+            if let Some(position) = self.icon_position(node)
+                && self.source_shape_kind(node) != D2ShapeKind::Image
+            {
+                boxes.push(host.icon_box(position));
+            }
+        }
+        for &edge in &graph.edges {
+            let route = self.shortcut_points(edge);
+            work.add((1 + 3 * route.len()) as u64)?;
+            if self.shortcut_edge_invisible(edge) || route.len() < 2 {
+                continue;
+            }
+            if let Some(label) = &self.ordered_graph.edges[edge].label
+                && self
+                    .edge_labels
+                    .get(&edge)
+                    .is_some_and(|state| state.anchor.is_some())
+            {
+                let point = self
+                    .source_route_label_top_left(edge)?
+                    .ok_or(Error::InvalidGraph)?;
+                boxes.push(Box {
+                    x: point.x,
+                    y: point.y,
+                    width: label.width,
+                    height: label.height,
+                });
+            }
+            for endpoint in 0..2 {
+                if let Some(area) = self.source_terminal_caption_box(edge, endpoint)? {
+                    boxes.push(area);
+                }
+            }
+        }
+        Ok(boxes)
+    }
+}

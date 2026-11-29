@@ -29,6 +29,7 @@ pub use route_slingshot::proof::{SourceSlingshotScenario, source_slingshot_check
 pub(crate) mod route_caption_cost;
 pub(crate) mod route_flavors;
 pub use route_caption_cost::proof::{SourceRouteCaptionScenario, source_route_caption_checkpoints};
+mod shortcut;
 mod simplify;
 mod sorting;
 pub(crate) use sorting::stable_sort as stable_source_route_sort;
@@ -48,8 +49,8 @@ pub(crate) use point_capacity::{go_grow_route_points, go_single_push_route_capac
 pub use proof::{
     SourceRouteStageScenario, source_balance_checkpoints, source_cluster_branching_checkpoints,
     source_crosshatch_checkpoints, source_reorder_duplicates_checkpoints,
-    source_simplify_checkpoints, source_straight_fallback_checkpoints, source_swap_checkpoints,
-    source_trace_border_checkpoints,
+    source_shortcut_checkpoints, source_simplify_checkpoints, source_straight_fallback_checkpoints,
+    source_swap_checkpoints, source_trace_border_checkpoints,
 };
 pub use tunnels::proof::{SourceTunnelScenario, source_tunnel_checkpoints};
 

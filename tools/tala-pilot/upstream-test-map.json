@@ -1838,37 +1838,48 @@
     "ovg_seed::flat_search::selected_labels::tests::label_repair_cannot_worsen_another_overlap"
   ],
   "internal/routing/shortcut_routes_test.go#TestShortcutAdmissionAndCancellation": [
+    "layout_graph::source_views::route_stage::shortcut::tests::source_shortcut_checks_cancellation_before_oversized_snapshot_allocation",
     "ovg_seed::flat_search::shortcut::tests::shortcut_admission_checks_cancellation_without_oversized_allocation"
   ],
   "internal/routing/shortcut_routes_test.go#TestShortcutAdmittedEnvelopeHonorsBudget": [
+    "layout_graph::source_views::route_stage::shortcut::tests::source_shortcut_admits_the_256_point_envelope_and_respects_its_budget",
     "ovg_seed::flat_search::shortcut::tests::shortcut_envelope_of_eight_staircases_honors_the_pinned_budget"
   ],
   "internal/routing/shortcut_routes_test.go#TestShortcutAtomicRollbackAfterAUsefulMutation": [
+    "layout_graph::source_views::route_stage::shortcut::tests::source_shortcut_late_cancellation_exhaustion_and_unwind_restore_original_backings",
     "ovg_seed::flat_search::shortcut::tests::shortcut_cancellation_at_publication_rolls_back_useful_candidate",
     "ovg_seed::flat_search::shortcut::tests::shortcut_work_exhaustion_after_a_useful_mutation_restores_every_route"
   ],
   "internal/routing/shortcut_routes_test.go#TestShortcutComparesContactsGeometrically": [
+    "layout_graph::source_views::route_stage::shortcut::tests::source_shortcut_preserves_contacts_across_segment_renumbering",
     "ovg_seed::flat_search::shortcut::tests::shortcut_compares_route_contacts_geometrically"
   ],
   "internal/routing/shortcut_routes_test.go#TestShortcutDoesNotTurnSharedCornerIntoThroughCrossing": [
+    "layout_graph::source_views::route_stage::shortcut::tests::source_shortcut_refuses_to_turn_shared_corners_into_through_crossings",
     "ovg_seed::flat_search::shortcut::tests::shortcut_does_not_turn_shared_corners_into_through_crossings"
   ],
   "internal/routing/shortcut_routes_test.go#TestShortcutKeepsShortUnchangedLegsButRejectsNewTinyJogs": [
+    "layout_graph::source_views::route_stage::shortcut::tests::source_shortcut_retains_only_existing_short_legs",
     "ovg_seed::flat_search::shortcut::tests::shortcut_keeps_short_unchanged_legs_and_rejects_new_tiny_jogs"
   ],
   "internal/routing/shortcut_routes_test.go#TestShortcutParallelClearanceKeepsExistingSharedPortGeometry": [
+    "layout_graph::source_views::route_stage::shortcut::tests::source_shortcut_shared_trunk_does_not_allow_a_new_narrow_corridor",
     "ovg_seed::flat_search::shortcut::tests::shortcut_preserves_old_shared_port_geometry_but_not_a_new_tiny_clearance"
   ],
   "internal/routing/shortcut_routes_test.go#TestShortcutPreservesParallelRouteClearance": [
+    "layout_graph::source_views::route_stage::shortcut::tests::source_shortcut_preserves_parallel_route_clearance",
     "ovg_seed::flat_search::shortcut::tests::shortcut_preserves_parallel_route_clearance"
   ],
   "internal/routing/shortcut_routes_test.go#TestShortcutRejectsObstaclesLabelsAndBadPorts": [
+    "layout_graph::source_views::route_stage::shortcut::tests::source_shortcut_rejects_bodies_labels_walls_and_bad_approaches",
     "ovg_seed::flat_search::shortcut::tests::shortcut_rejects_obstacles_labels_and_bad_ports"
   ],
   "internal/routing/shortcut_routes_test.go#TestShortcutRemovesMonotoneStaircaseBends": [
+    "layout_graph::source_views::route_stage::shortcut::tests::source_shortcut_removes_staircase_bends_and_keeps_signed_port_approaches",
     "ovg_seed::flat_search::shortcut::tests::shortcut_removes_monotone_staircase_bends_exactly_as_pinned_go"
   ],
   "internal/routing/shortcut_routes_test.go#TestShortcutSkipsLabeledTargetsAndOpenInventories": [
+    "layout_graph::source_views::route_stage::shortcut::tests::source_shortcut_leaves_labeled_and_curved_edges_and_external_owners_unchanged",
     "ovg_seed::flat_search::shortcut::tests::shortcut_preserves_all_label_owners_and_open_inventories"
   ],
   "internal/routing/slingshot_test.go#TestFillPath": [

@@ -10,7 +10,7 @@ const { values } = parseArgs({ options: {
   d2: { type: 'string' }, rust: { type: 'string' }, oracle: { type: 'string' }, stage: { type: 'string', default: 'crosshatch' },
 } });
 assert(values.d2 && values.rust, 'Pass --d2 and --rust.');
-const testNames = { balance: 'Balance', crosshatch: 'Crosshatch', simplify: 'Simplify', tunnel: 'Tunnel', swap: 'Swap', 'straight-fallback': 'StraightFallback', 'cluster-branching': 'ClusterBranching', 'reorder-duplicates': 'ReorderDuplicates', 'trace-border': 'TraceBorder' };
+const testNames = { balance: 'Balance', crosshatch: 'Crosshatch', simplify: 'Simplify', tunnel: 'Tunnel', swap: 'Swap', shortcut: 'Shortcut', 'straight-fallback': 'StraightFallback', 'cluster-branching': 'ClusterBranching', 'reorder-duplicates': 'ReorderDuplicates', 'trace-border': 'TraceBorder' };
 const name = testNames[values.stage];
 assert(name, `Choose one of: ${Object.keys(testNames).join(', ')}.`);
 
@@ -61,7 +61,9 @@ try {
   }
   const pattern = values.stage === 'balance'
     ? '^(TestPilotSourceBalance|TestBalance.*|TestClusterBalancing|TestPostRouteStagesRestoreExactRoutesOnLateCancellation|TestPostRouteStagesEnforceInjectedWorkLimits)$'
-    : `^TestPilotSource${name}$`;
+    : values.stage === 'shortcut'
+      ? '^(TestPilotSourceShortcut|TestShortcut.*)$'
+      : `^TestPilotSource${name}$`;
   await writeFile(overlay, JSON.stringify({ Replace: replace }));
   const go = spawnSync('go', ['test', '-mod=readonly', '-count=1', `-overlay=${overlay}`, '-run', pattern, '-v', `./${routing}`],
     { ...options, cwd: root, env: { ...process.env, GOFLAGS: '', GOWORK: 'off' } });
@@ -75,7 +77,14 @@ try {
   const rust = execFileSync(resolve(values.rust), [`--source-${values.stage}`], { ...options, input: stringify(cases.map(({ input }) => input)), stdio: ['pipe', 'pipe', 'pipe'] });
   const actual = JSON.parse(rust);
   assert.equal(actual.length, cases.length);
-  for (const [index, { name, expected }] of cases.entries()) assert.deepEqual(actual[index], expected, name);
+  for (const [index, { name, expected, openInventory }] of cases.entries()) {
+    if (openInventory) {
+      // Go may encounter the foreign owner at any position in the map scan.
+      assert(Math.abs(actual[index].used - expected.used) <= openInventory, name);
+      expected.used = actual[index].used;
+    }
+    assert.deepEqual(actual[index], expected, name);
+  }
   const geometry = values.stage === 'tunnel' ? 'range bits and visibility' : 'route bits and exact backing identity';
   console.log(`${cases.length} source ${name} comparisons matched pinned Go ${geometry}, work and polls.`);
 } finally {

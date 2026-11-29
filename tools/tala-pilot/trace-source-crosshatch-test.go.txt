@@ -97,6 +97,7 @@ type sourceCrosshatchScenario struct {
 	FanAt              *int                    `json:"fanAt,omitempty"`
 	InitialCosts       *[3]float64             `json:"initialCosts,omitempty"`
 	WatchPointIdentity bool                    `json:"-"`
+	PlaceCaptions      bool                    `json:"-"`
 	WatchEdge          int                     `json:"-"`
 	LineAt             *int                    `json:"lineAt,omitempty"`
 	EstimateAt         *int                    `json:"estimateAt,omitempty"`
@@ -217,6 +218,10 @@ func runPilotSourceRouteStage(input sourceCrosshatchScenario, stage func(context
 		edge.ReversedForLayout = record.ReversedForLayout
 		if record.Label != nil {
 			edge.Label = &layoutgraph.Label{Text: "caption", Width: record.Label.Size[0], Height: record.Label.Size[1]}
+			if input.PlaceCaptions {
+				edge.Label.Position = label.FromString(record.Label.Anchor)
+				edge.LabelPercentage = record.Label.Percentage
+			}
 		}
 		backing := make([]*geo.Point, input.RouteCapacities[i])
 		for index := range backing {

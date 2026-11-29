@@ -384,6 +384,11 @@ fn main() -> Result<(), Box<dyn Error>> {
                 ferrigura_tala::source_engine::source_reorder_duplicates_checkpoints(requests)?;
             serde_json::to_writer(output, &capture)?;
         }
+        Some("--source-shortcut") => {
+            let requests = serde_json::from_reader(input)?;
+            let capture = ferrigura_tala::source_shortcut_checkpoints(requests)?;
+            serde_json::to_writer(output, &capture)?;
+        }
         Some("--source-simplify") => {
             let requests = serde_json::from_reader(input)?;
             let capture = ferrigura_tala::source_engine::source_simplify_checkpoints(requests)?;

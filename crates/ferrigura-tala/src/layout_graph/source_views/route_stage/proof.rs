@@ -205,6 +205,20 @@ pub fn source_trace_border_checkpoints(
     )
 }
 
+/// Observes the complete source ShortcutEdgeRoutes transaction.
+///
+/// # Errors
+/// Returns an error for malformed witness metadata.
+pub fn source_shortcut_checkpoints(
+    scenarios: Vec<SourceRouteStageScenario>,
+) -> Result<impl Serialize, Error> {
+    stage_checkpoints(
+        scenarios,
+        super::shortcut::STAGE,
+        GraphArena::shortcut_live_routes,
+    )
+}
+
 type Stage = fn(&mut GraphArena, ViewId, &mut SourceRouteGuard<'_>) -> Result<(), Error>;
 
 fn stage_checkpoints(
@@ -396,6 +410,9 @@ fn observe(
             guard = Some(SourceRouteGuard::new(cancellation, scenario.limit)?);
             let work = guard.as_mut().expect("route guard is available");
             return arena.proof_order_source_fan_ports(node, work).map(Some);
+        }
+        if location == super::shortcut::STAGE && !arena.shortcut_admitted(view, cancellation)? {
+            return Ok(None);
         }
         arena
             .validate_source_view(view, cancellation, location)
