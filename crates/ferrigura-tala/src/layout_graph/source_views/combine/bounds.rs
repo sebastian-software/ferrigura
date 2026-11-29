@@ -144,7 +144,7 @@ impl GraphArena {
         Ok([rounded_point(min), rounded_point(max)])
     }
 
-    pub(in crate::layout_graph::source_views) fn source_terminal_caption_box(
+    pub(crate) fn source_terminal_caption_box(
         &self,
         edge: usize,
         endpoint: usize,

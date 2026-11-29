@@ -13,6 +13,8 @@ use crate::limits::{Cancellation, WorkError, WorkGuard};
 
 mod proof;
 pub use proof::{SourceCompoundCandidateScenario, source_compound_candidate_checkpoint};
+mod routed_proof;
+pub use routed_proof::{RoutedCompoundScenario, source_routed_compound_checkpoints};
 
 const MAX_COMPOUND_NODES: usize = 128;
 const MAX_GRAPH_SIZE: f64 = 30_000.0;

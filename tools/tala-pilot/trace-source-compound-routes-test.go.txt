@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/graphjson"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
@@ -17,39 +18,7 @@ import (
 
 func TestPilotSourceCompoundRoutes(t *testing.T) {
 	for _, name := range []string{"ordinary", "selected-curve", "enclosed-curve", "unassigned-ids", "incomplete", "detached", "subpixel-escape", "escaped-label", "fixed-decorations", "canceled"} {
-		f := newCompoundInteriorFixture()
-		e := f.interior[0]
-		switch name {
-		case "enclosed-curve", "unassigned-ids":
-			nested := f.interior[2]
-			nested.Points = []*geo.Point{geo.NewPoint(1180, 190), geo.NewPoint(1220, 190), geo.NewPoint(1220, 430), geo.NewPoint(1180, 430)}
-			nested.IsCurve = true
-			if name == "unassigned-ids" {
-				for _, edge := range f.graph.Edges {
-					edge.ID = 0
-				}
-			}
-		case "incomplete":
-			e.Points = e.Points[:1]
-		case "detached":
-			e.Points[0] = e.From.Center()
-		case "subpixel-escape":
-			e.Label = nil
-			y := f.block.TopLeft.Y - 0.1
-			e.Points = []*geo.Point{e.Points[0], geo.NewPoint(750, y), geo.NewPoint(850, y), e.Points[len(e.Points)-1]}
-		case "escaped-label":
-			e.Points = []*geo.Point{e.Points[0], geo.NewPoint(700, 230), geo.NewPoint(700, 8), geo.NewPoint(850, 8), e.Points[len(e.Points)-1]}
-			e.Label = &layoutgraph.Label{Text: "outside", Position: label.UnlockedTop, Width: 32, Height: 16}
-			e.LabelPercentage = 457. / 659.
-		case "fixed-decorations":
-			hub := compoundNodeByID(t, f.graph, 4)
-			hub.Label = &layoutgraph.Label{Text: "controller", Position: label.OutsideLeftMiddle, Width: 50, Height: 12}
-			n := compoundNodeByID(t, f.graph, 8)
-			n.Label = &layoutgraph.Label{Text: "fixed", Position: label.InsideTopCenter, Width: 25, Height: 12}
-			n.Label.FixPosition()
-			n.Icon = &layoutgraph.Icon{Position: label.InsideBottomRight}
-			n.Icon.FixPosition()
-		}
+		f := pilotRoutedCompoundFixture(t, name)
 		selected, err := CompoundCandidate(t.Context(), f.graph)
 		if err != nil || selected == f.graph {
 			t.Fatalf("%s: source produced no trial: %v", name, err)
@@ -81,6 +50,126 @@ func TestPilotSourceCompoundRoutes(t *testing.T) {
 			t.Fatal(err)
 		}
 		fmt.Printf("TALA_SOURCE_COMPOUND_ROUTES %s\n", data)
+	}
+}
+
+func pilotRoutedCompoundFixture(t *testing.T, name string) compoundInteriorFixture {
+	t.Helper()
+	f := newCompoundInteriorFixture()
+	e := f.interior[0]
+	switch name {
+	case "enclosed-curve", "unassigned-ids":
+		nested := f.interior[2]
+		nested.Points = []*geo.Point{geo.NewPoint(1180, 190), geo.NewPoint(1220, 190), geo.NewPoint(1220, 430), geo.NewPoint(1180, 430)}
+		nested.IsCurve = true
+		if name == "unassigned-ids" {
+			for _, edge := range f.graph.Edges {
+				edge.ID = 0
+			}
+		}
+	case "incomplete":
+		e.Points = e.Points[:1]
+	case "detached":
+		e.Points[0] = e.From.Center()
+	case "escaped":
+		e.Points = []*geo.Point{e.Points[0], geo.NewPoint(750, -180), geo.NewPoint(850, -180), e.Points[len(e.Points)-1]}
+	case "subpixel-escape":
+		e.Label = nil
+		y := f.block.TopLeft.Y - 0.1
+		e.Points = []*geo.Point{e.Points[0], geo.NewPoint(750, y), geo.NewPoint(850, y), e.Points[len(e.Points)-1]}
+	case "escaped-curve-control":
+		e.IsCurve = true
+		e.Label = nil
+		e.Points = []*geo.Point{e.Points[0], geo.NewPoint(750, f.block.TopLeft.Y-0.1), geo.NewPoint(750, 135), e.Points[len(e.Points)-1]}
+	case "escaped-label":
+		e.Points = []*geo.Point{e.Points[0], geo.NewPoint(700, 230), geo.NewPoint(700, 8), geo.NewPoint(850, 8), e.Points[len(e.Points)-1]}
+		e.Label = &layoutgraph.Label{Text: "outside", Position: label.UnlockedTop, Width: 32, Height: 16}
+		e.LabelPercentage = 457. / 659.
+	case "fixed-decorations":
+		hub := compoundNodeByID(t, f.graph, 4)
+		hub.Label = &layoutgraph.Label{Text: "controller", Position: label.OutsideLeftMiddle, Width: 50, Height: 12}
+		n := compoundNodeByID(t, f.graph, 8)
+		n.Label = &layoutgraph.Label{Text: "fixed", Position: label.InsideTopCenter, Width: 25, Height: 12}
+		n.Label.FixPosition()
+		n.Icon = &layoutgraph.Icon{Position: label.InsideBottomRight}
+		n.Icon.FixPosition()
+	}
+	return f
+}
+
+type pilotCompoundWire struct {
+	Graph     string    `json:"graph"`
+	Curves    []bool    `json:"curves"`
+	NodeFixed [][2]bool `json:"nodeFixed"`
+	EdgeFixed []bool    `json:"edgeFixed"`
+}
+
+func pilotCaptureCompoundWire(t *testing.T, g *layoutgraph.Graph) *pilotCompoundWire {
+	t.Helper()
+	if g == nil {
+		return nil
+	}
+	data, err := graphjson.Marshal(t.Context(), g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	curves := make([]bool, len(g.Edges))
+	edgeFixed := make([]bool, len(g.Edges))
+	for i, edge := range g.Edges {
+		curves[i] = edge.IsCurve
+		edgeFixed[i] = edge.Label != nil && edge.Label.PositionFixed()
+	}
+	nodeFixed := make([][2]bool, len(g.Nodes))
+	for i, node := range g.Nodes {
+		nodeFixed[i] = [2]bool{node.Label != nil && node.Label.PositionFixed(), node.Icon != nil && node.Icon.PositionFixed()}
+	}
+	return &pilotCompoundWire{Graph: string(data), Curves: curves, NodeFixed: nodeFixed, EdgeFixed: edgeFixed}
+}
+
+func TestPilotSourceRoutedCompoundCandidate(t *testing.T) {
+	run := func(name string, cancel string, limit int) int {
+		t.Helper()
+		f := pilotRoutedCompoundFixture(t, name)
+		before := pilotCaptureCompoundWire(t, f.graph)
+		ctx := &compoundCancelAfterChecks{Context: t.Context(), limit: limit}
+		selected, err := CompoundCandidate(ctx, f.graph)
+		var result *layoutgraph.Graph
+		var selectedBefore *pilotCompoundWire
+		if err == nil && selected != f.graph {
+			selectedBefore = pilotCaptureCompoundWire(t, selected)
+			result, err = PreserveCompoundRoutes(ctx, f.graph, selected)
+		}
+		cancelled := errors.Is(err, context.Canceled)
+		if err != nil && !cancelled {
+			t.Fatal(err)
+		}
+		if limit == 0 && (result == nil || selected == f.graph) {
+			t.Fatalf("%s: expected an actual compound proposal", name)
+		}
+		selectedIntact := selectedBefore == nil || reflect.DeepEqual(selectedBefore, pilotCaptureCompoundWire(t, selected))
+		intact := reflect.DeepEqual(before, pilotCaptureCompoundWire(t, f.graph))
+		if cancelled {
+			selectedBefore = nil
+		}
+		packet, err := json.Marshal(map[string]any{
+			"name":  name,
+			"input": map[string]any{"input": before, "cancel": cancel},
+			"expected": map[string]any{"selected": selectedBefore, "candidate": pilotCaptureCompoundWire(t, result),
+				"inputIntact": intact, "selectedIntact": selectedIntact, "cancelled": cancelled},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Printf("TALA_SOURCE_ROUTED_COMPOUND %s\n", packet)
+		return ctx.checks
+	}
+	polls := run("ordinary", "never", 0)
+	for _, name := range []string{"enclosed-curve", "unassigned-ids", "incomplete", "detached", "escaped", "subpixel-escape", "escaped-curve-control", "escaped-label", "fixed-decorations"} {
+		run(name, "never", 0)
+	}
+	for index, cancel := range []string{"start", "first-third", "second-third", "before-last"} {
+		limit := []int{1, polls / 3, 2 * polls / 3, polls - 1}[index]
+		run("ordinary", cancel, limit)
 	}
 }
 

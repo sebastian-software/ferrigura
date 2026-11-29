@@ -303,6 +303,24 @@
   "internal/engine/fixed_hierarchy_correctness_test.go#TestHierarchyStageDoesNotMoveFixedMember": [
     "layout_graph::source_hierarchy::fixed_proof::tests::hierarchy_stage_does_not_move_fixed_member"
   ],
+  "internal/engine/compound_interior_routes_test.go#TestCompoundCandidateCancellationPreservesRoutedInterior": [
+    "source_engine::compound_candidate::routed_proof::tests::canceled_compound_candidate_preserves_its_routed_input"
+  ],
+  "internal/engine/compound_interior_routes_test.go#TestCompoundCandidateKeepsSelectedRouteForUnsafeInterior": [
+    "source_engine::compound_candidate::routed_proof::tests::compound_candidate_keeps_the_selected_route_for_each_unsafe_interior"
+  ],
+  "internal/engine/compound_interior_routes_test.go#TestCompoundCandidateMidflightCancellationPreservesRoutedInput": [
+    "source_engine::compound_candidate::routed_proof::tests::midflight_compound_cancellation_keeps_the_routed_input_at_every_sample"
+  ],
+  "internal/engine/compound_interior_routes_test.go#TestCompoundCandidatePreservesEnclosedBezierAndUnassignedEdgeIDs": [
+    "source_engine::compound_candidate::routed_proof::tests::compound_candidate_retains_enclosed_bezier_routes_and_zero_edge_ids"
+  ],
+  "internal/engine/compound_interior_routes_test.go#TestCompoundCandidatePreservesInteriorBusNestedAndLoopRoutes": [
+    "source_engine::compound_candidate::routed_proof::tests::compound_candidate_retains_the_rigid_bus_nested_route_and_self_loop"
+  ],
+  "internal/engine/compound_interior_routes_test.go#TestCompoundCandidateReconsidersNodeLabelAtReroutedPort": [
+    "source_engine::compound_candidate::routed_proof::tests::compound_candidate_reconsiders_node_labels_at_rerouted_ports"
+  ],
   "internal/engine/compound_interior_routes_test.go#TestCompoundRefinementPreservesSelectedExternalRoutesAndCurves": [
     "layout_graph::source_views::compound_routes::proof::tests::source_compound_refinement_preserves_selected_external_routes_and_curves"
   ],

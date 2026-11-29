@@ -116,7 +116,8 @@ pub(crate) use ordinary_seed::layout_measured;
 mod compound_candidate;
 mod compound_selection;
 pub use compound_candidate::{
-    SourceCompoundCandidateScenario, source_compound_candidate_checkpoint,
+    RoutedCompoundScenario, SourceCompoundCandidateScenario, source_compound_candidate_checkpoint,
+    source_routed_compound_checkpoints,
 };
 mod pipeline;
 pub(super) mod placement_axes;
