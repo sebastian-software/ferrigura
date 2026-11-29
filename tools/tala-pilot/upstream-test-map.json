@@ -1,4 +1,13 @@
 {
+  "adapter_test.go#TestLayoutRejectsNilContext": {
+    "rustCompileFail": ["layout_context"]
+  },
+  "adapter_test.go#TestPublicEntrypointsRejectInvalidGraphs": {
+    "rustCompileFail": ["layout_graph", "route_graph"]
+  },
+  "adapter_test.go#TestRouteEdgesRejectsNilContext": {
+    "rustCompileFail": ["route_context"]
+  },
   "adapter_test.go#TestRouteEdgesPreservesSelectedSQLTableRowPorts": [
     "source_engine::authored_edges::positioned::tests::positioned_authored_routing_preserves_sql_ports_in_both_directions"
   ],

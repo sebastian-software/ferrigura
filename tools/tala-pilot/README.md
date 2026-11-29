@@ -124,7 +124,12 @@ The source inventory reads the pinned D2 revision and lists each named
 correctness test, fuzz seed test, and example in the TALA engine packages.
 The test map names Rust counterparts for the upstream assertions they
 exercise. The verifier runs both sides and checks that the named tests
-executed and passed. Benchmarks are reported separately.
+executed and passed. Rust requires a graph reference, a cancellation callback
+for configured layouts, and a cancellation value for positioned routing. The
+default layout supplies its own cancellation strategy. For Go's nil graph and
+nil context cases, the verifier compiles valid Rust calls and checks the compiler
+diagnostics for missing and optional arguments. The report lists these proofs
+under `rustCompileFail`. Benchmarks are reported separately.
 
 ```sh
 node tools/tala-pilot/check-upstream-tests.mjs \
