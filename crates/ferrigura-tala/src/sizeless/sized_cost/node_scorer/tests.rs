@@ -5,7 +5,7 @@ use crate::sizeless::Work;
 use std::cell::Cell;
 
 use super::{EdgeCost, NodeEdgeLengthScorer, NodeScoreOptions, SweepObstacle};
-use crate::sizeless::{FrameAbduction, FrameDescendant, RelativeBody};
+use crate::layout_graph::placement_frames::{FrameAbduction, FrameDescendant, RelativeBody};
 use crate::{Edge, Error, Graph, NodeGeometry, Point};
 
 mod bound;

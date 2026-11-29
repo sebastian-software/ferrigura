@@ -1077,11 +1077,11 @@ fn main() -> Result<(), Box<dyn Error>> {
                 #[serde(default)]
                 herds: Vec<Option<ferrigura_tala::layout_graph::HerdSide>>,
                 #[serde(default)]
-                abductions: Vec<ferrigura_tala::sizeless::FrameAbduction>,
+                abductions: Vec<ferrigura_tala::layout_graph::placement_frames::FrameAbduction>,
                 #[serde(default)]
                 frame_ids: Vec<i64>,
                 #[serde(default)]
-                descendants: Vec<ferrigura_tala::sizeless::FrameDescendant>,
+                descendants: Vec<ferrigura_tala::layout_graph::placement_frames::FrameDescendant>,
             }
             let request: PhaseInput = serde_json::from_reader(input)?;
             let stage = &request.placement;

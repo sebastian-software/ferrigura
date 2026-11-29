@@ -12,12 +12,12 @@ use super::{
     FittedContainer, Herds, MAX_NEAR_WORK, NodeNears, PlacedBody, Scope, ScopePlan, Visit,
 };
 use crate::geometry::HerdFence;
+use crate::layout_graph::placement_frames::{FrameAbduction, FrameDescendant, RelativeBody};
 use crate::layout_graph::{Component, LayoutGraph, reachability};
 use crate::sizeless::measured::MeasuredComponent;
 use crate::sizeless::{ClusterLink, ClusterRefinement, ScopedCosts, optimize_local_clusters};
 use crate::sizeless::{
-    FrameAbduction, FrameDescendant, FrameScoring, RelativeBody, combine_flat_components,
-    direct_flat_component_for_trial, optimize_scoped_bodies,
+    FrameScoring, combine_flat_components, direct_flat_component_for_trial, optimize_scoped_bodies,
 };
 use crate::{Error, Graph, Point};
 

@@ -7,9 +7,10 @@ use super::fitting::{fit, position_children};
 use super::leaf::LocalInputs;
 use super::{Abduction, Herds, PlacedBody, Scope};
 use crate::initialize::preferred_direction;
+use crate::layout_graph::placement_frames::FrameDescendant;
 use crate::layout_graph::{Component, Direction};
 use crate::sizeless::measured::MeasuredComponent;
-use crate::sizeless::{FrameDescendant, clear_rotated_scope, directed_mirror_axes};
+use crate::sizeless::{clear_rotated_scope, directed_mirror_axes};
 use crate::{Error, NodeGeometry, Point};
 
 pub(super) struct DirectedComponent {

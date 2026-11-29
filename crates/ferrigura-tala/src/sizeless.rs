@@ -35,7 +35,6 @@ mod scorer_input;
 mod sized_candidates;
 mod sized_cost;
 
-pub use crate::layout_graph::placement_frames::{FrameAbduction, FrameDescendant, RelativeBody};
 mod transition;
 pub(crate) use transition::SourceAdjacentGap;
 
