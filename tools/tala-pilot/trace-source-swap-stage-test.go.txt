@@ -22,6 +22,7 @@ type ferriguraSwapCase struct {
 	Parents   []int        `json:"parents"`
 	Edges     [][2]int     `json:"edges"`
 	Fixed     []int        `json:"fixed"`
+	Trees     []int        `json:"trees"`
 	Direction string       `json:"direction"`
 }
 
@@ -29,6 +30,7 @@ type ferriguraSwapResult struct {
 	Input    ferriguraSwapCase `json:"input"`
 	OnePass  bool              `json:"onePass"`
 	Stop     int               `json:"stop"`
+	Signal   bool              `json:"signal"`
 	Changed  bool              `json:"changed"`
 	Canceled bool              `json:"canceled"`
 	Polls    int               `json:"polls"`
@@ -37,6 +39,7 @@ type ferriguraSwapResult struct {
 	Turn     string            `json:"turn"`
 	Crossing string            `json:"crossing"`
 	Geometry [][4]float64      `json:"geometry"`
+	Trees    []string          `json:"trees"`
 }
 
 type ferriguraSwapPoll struct {
@@ -78,6 +81,14 @@ func ferriguraSwapGraph(input ferriguraSwapCase) *layoutgraph.Graph {
 	for _, slot := range input.Fixed {
 		nodes[slot].FixedTopLeft = nodes[slot].TopLeft.Copy()
 	}
+	if len(input.Trees) > 0 {
+		g.NodeToTree = map[*layoutgraph.Node]*layoutgraph.Tree{}
+		for _, index := range input.Trees {
+			tree := layoutgraph.NewTree(nodes[index])
+			tree.Orientation = geo.Left
+			g.NodeToTree[nodes[index]] = tree
+		}
+	}
 	if input.Direction == "right" {
 		g.Directions[nil] = geo.Right
 	}
@@ -93,6 +104,8 @@ func TestPilotSourceSwapStage(t *testing.T) {
 	inputs := []ferriguraSwapCase{
 		{Name: "mirror-only", Bodies: [][4]float64{{210, 5.25, 65, 41}, {20, 11.5, 44, 32}},
 			Edges: [][2]int{{0, 1}}, Direction: "right"},
+		{Name: "tree-scored-mirror", Bodies: [][4]float64{{210, 5.25, 65, 41}, {20, 11.5, 44, 32}},
+			Trees: []int{0, 1}, Edges: [][2]int{{0, 1}}, Direction: "right"},
 		{Name: "crossing-star", Bodies: [][4]float64{{0, 0, 40, 40}, {140, 0, 40, 40}, {0, 150, 40, 40}, {140, 150, 40, 40}, {290, 1, 47, 33}, {290, 149, 57, 38}},
 			Edges: [][2]int{{0, 3}, {1, 2}, {3, 4}, {3, 5}, {2, 4}, {0, 1}, {1, 5}}, Direction: "right"},
 		{Name: "fractional-lattice", Bodies: [][4]float64{{0.25, 0.5, 50, 50}, {155.125, 151.25, 49, 39}, {310.15, 0.23, 40, 40}, {0.25, 152, 31, 33}, {155, 0, 48, 34}, {309.8, 151.33, 42, 36}, {460, 149.55, 45, 32}, {461, 0.75, 47, 40}},
@@ -108,10 +121,28 @@ func TestPilotSourceSwapStage(t *testing.T) {
 	float := func(v float64) string { return fmt.Sprintf("%016x", math.Float64bits(v)) }
 	for _, input := range inputs {
 		for _, onePass := range []bool{true, false} {
-			for _, stop := range []int{0, 2, 67, 240, 500} {
+			var completePolls int
+			for _, mode := range []int{0, 2, 67, 240, 500, -1, -2, -3} {
+				stop := mode
+				signal := mode == -3
+				if mode == -1 {
+					stop = max(2, completePolls/2)
+				}
+				if mode == -2 {
+					stop = max(2, completePolls-2)
+				}
+				if signal {
+					stop = 0
+				}
+
 				g := ferriguraSwapGraph(input)
 				counter := &ferriguraSwapPoll{Context: context.Background(), stop: stop}
-				ctx, work, err := layoutgraph.EnsureTransactionWorkGuard(counter, "observed")
+				var source context.Context = counter
+				var cancel context.CancelFunc
+				if signal {
+					source, cancel = context.WithCancel(context.Background())
+				}
+				ctx, work, err := layoutgraph.EnsureTransactionWorkGuard(source, "observed")
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -125,7 +156,26 @@ func TestPilotSourceSwapStage(t *testing.T) {
 				} else {
 					err = Swap(ctx, g)
 				}
-				result := ferriguraSwapResult{Input: input, OnePass: onePass, Stop: stop, Changed: changed, Canceled: errors.Is(err, context.Canceled), Polls: counter.checks, Work: work.Used(), Cell: g.CellSize, Turn: float(g.RoutingCosts().Turn), Crossing: float(g.RoutingCosts().Crossing)}
+				if cancel != nil {
+					cancel()
+				}
+				if mode == 0 {
+					completePolls = counter.checks
+				}
+				result := ferriguraSwapResult{Input: input, OnePass: onePass, Stop: stop, Signal: signal, Changed: changed, Canceled: errors.Is(err, context.Canceled), Polls: counter.checks, Work: work.Used(), Cell: g.CellSize, Turn: float(g.RoutingCosts().Turn), Crossing: float(g.RoutingCosts().Crossing)}
+				for _, i := range input.Trees {
+					result.Trees = append(result.Trees, g.NodeToTree[g.Nodes[i]].Orientation.ToString())
+				}
+				if input.Name == "tree-scored-mirror" && !onePass && mode == 0 {
+					if g.Nodes[0].TopLeft.X >= 0 || result.Trees[0] != "Right" {
+						t.Fatal("stock scored mirror did not change tree orientation")
+					}
+				}
+				if input.Name == "tree-scored-mirror" && !onePass && mode == -2 {
+					if !result.Canceled || g.Nodes[0].TopLeft.X != input.Bodies[0][0] || result.Trees[0] != "Left" {
+						t.Fatal("stock scored mirror failed to roll back")
+					}
+				}
 				if err != nil && !result.Canceled {
 					t.Fatalf("%s: %v", input.Name, err)
 				}

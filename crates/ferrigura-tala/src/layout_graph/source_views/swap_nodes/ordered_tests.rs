@@ -3,7 +3,7 @@
 
 use std::cell::Cell;
 
-use super::super::tests::arena;
+use super::super::{TreeId, TreeView, tests::arena};
 use super::*;
 use crate::Point;
 use crate::layout_graph::{Direction, Label};
@@ -17,6 +17,7 @@ struct Case {
     edges: Vec<[usize; 2]>,
     parents: Option<Vec<i32>>,
     fixed: Option<Vec<usize>>,
+    trees: Option<Vec<usize>>,
     direction: String,
 }
 
@@ -26,6 +27,7 @@ struct ResultRow {
     fixture: usize,
     one_pass: bool,
     stop: usize,
+    signal: bool,
     changed: bool,
     canceled: bool,
     polls: usize,
@@ -34,6 +36,7 @@ struct ResultRow {
     turn: String,
     crossing: String,
     geometry: Vec<[f64; 4]>,
+    trees: Option<Vec<String>>,
 }
 
 impl Case {
@@ -74,6 +77,21 @@ impl Case {
         for &slot in self.fixed.iter().flatten() {
             arena.ordered_graph.nodes[slot].fixed_top_left = arena.node_state[slot].top_left;
         }
+        if let Some(trees) = &self.trees {
+            let mut index = std::collections::HashMap::new();
+            for &node in trees {
+                let id = TreeId(arena.tree_records.len());
+                arena.tree_records.push(TreeView {
+                    node,
+                    parent: None,
+                    children: Vec::new(),
+                    sentinel_edge: None,
+                    orientation: Some(Direction::Left),
+                });
+                index.insert(node, id);
+            }
+            arena.replace_node_to_tree(root, index);
+        }
         let direction = match self.direction.as_str() {
             "right" => Direction::Right,
             "bottom" => Direction::Bottom,
@@ -102,7 +120,11 @@ fn source_swap_passes_and_stage_match_pinned_geometry_cancellation_and_work() {
             checks.set(checks.get() + 1);
             (receipt.stop != 0 && checks.get() >= receipt.stop).then_some(CancelReason::Cancelled)
         };
-        let context = Cancellation::Poll(&check);
+        let context = if receipt.signal {
+            Cancellation::Signal(&check)
+        } else {
+            Cancellation::Poll(&check)
+        };
         let mut work = WorkGuard::new(
             context,
             "observed",
@@ -127,18 +149,35 @@ fn source_swap_passes_and_stage_match_pinned_geometry_cancellation_and_work() {
                 [top_left.x, top_left.y, node.width, node.height]
             })
             .collect::<Vec<_>>();
+        let tree_changes: Vec<_> = arena
+            .tree_records
+            .iter()
+            .map(|tree| match tree.orientation {
+                Some(Direction::Left) => "Left",
+                Some(Direction::Right) => "Right",
+                other => panic!("unexpected tree axis {other:?}"),
+            })
+            .collect();
+        assert_eq!(
+            tree_changes,
+            receipt.trees.as_deref().unwrap_or_default(),
+            "{} stop={} signal={}",
+            input.name,
+            receipt.stop,
+            receipt.signal
+        );
         let expected_change = if receipt.canceled {
             Err(Error::Cancelled)
         } else {
             Ok(receipt.changed)
         };
         let header = format!(
-            "{} pass={} stop={}",
-            input.name, receipt.one_pass, receipt.stop
+            "{} pass={} stop={} signal={}",
+            input.name, receipt.one_pass, receipt.stop, receipt.signal
         );
         if changed != expected_change
             || geometry != receipt.geometry
-            || checks.get() != receipt.polls
+            || !receipt.signal && checks.get() != receipt.polls
             || work.used() != receipt.work
             || arena.view(root).cell_size != receipt.cell
             || format!("{:016x}", arena.view(root).routing_costs.turn.to_bits()) != receipt.turn
