@@ -30,7 +30,14 @@ impl GraphArena {
         work: &mut SourceRouteGuard<'_>,
     ) -> Result<bool, Error> {
         let before = self.shortcut_points(edge);
-        if !self.changed_shortcut_route_is_clear(view, edge, before, after, fixed_ports, work)? {
+        if !self.changed_shortcut_route_is_clear(
+            &self.view(view).nodes,
+            edge,
+            before,
+            after,
+            fixed_ports,
+            work,
+        )? {
             return Ok(false);
         }
         for (i, leg) in after.windows(2).enumerate() {
@@ -85,9 +92,9 @@ impl GraphArena {
         Ok(true)
     }
 
-    fn changed_shortcut_route_is_clear(
+    pub(in crate::layout_graph::source_views::route_stage) fn changed_shortcut_route_is_clear(
         &self,
-        view: ViewId,
+        nodes: &[usize],
         edge: usize,
         before: &[Point],
         after: &[Point],
@@ -122,7 +129,7 @@ impl GraphArena {
                 continue;
             }
             let [a, b] = [leg[0], leg[1]];
-            if (a.x != b.x && a.y != b.y) || self.simplify_hits_nodes(view, edge, a, b, work)? {
+            if (a.x != b.x && a.y != b.y) || self.simplify_hits_nodes_in(nodes, edge, a, b, work)? {
                 return Ok(false);
             }
         }

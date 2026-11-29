@@ -30,7 +30,7 @@ impl GraphArena {
         {
             return Ok(());
         }
-        self.run_optional_hierarchy_stage(view, STAGE, cancellation, Self::refine_live_fan)
+        self.run_optional_hierarchy_stage(view, STAGE, cancellation, false, Self::refine_live_fan)
     }
 
     fn refine_live_fan(
@@ -65,7 +65,7 @@ impl GraphArena {
         Ok(())
     }
 
-    fn has_lane_arrow(&self, edge: usize, endpoint: usize) -> bool {
+    pub(super) fn has_lane_arrow(&self, edge: usize, endpoint: usize) -> bool {
         !matches!(self.source_arrowhead_for_lane(edge, endpoint), "" | "none")
     }
 

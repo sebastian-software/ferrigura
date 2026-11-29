@@ -1625,9 +1625,11 @@
     "ovg_seed::flat_search::nudge_channels::tests::nudge_declines_corridors_with_uninspected_route_owners"
   ],
   "internal/routing/ordinary_detours_test.go#TestOrdinaryDetourKeepsBlockedExteriorBypass": [
+    "layout_graph::source_views::route_stage::refine_selected::hierarchy::detours::tests::source_boundary_detour_retains_an_exterior_lane_blocked_by_a_child",
     "ovg_seed::flat_search::detours::tests::stays_outside_the_container_when_a_child_blocks_the_interior"
   ],
   "internal/routing/ordinary_detours_test.go#TestOrdinaryDetourNeedsCrossingsOnPaintedStraightRuns": [
+    "layout_graph::source_views::route_stage::refine_selected::hierarchy::detours::tests::source_detour_counts_only_crossings_on_painted_straight_runs",
     "ovg_seed::flat_search::detours::tests::detour_requires_crossings_on_painted_straight_portions"
   ],
   "internal/routing/ovg_crossing_index_shared_test.go#TestSharedCrossingIndexMatchesOwnIndex": [

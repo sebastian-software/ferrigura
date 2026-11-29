@@ -60,11 +60,8 @@ impl GraphArena {
                         }))
             }
             SelectedRefinement::OrdinaryDetours => {
-                skip_shortcut()
-                    || !graph
-                        .edges
-                        .iter()
-                        .any(|&edge| self.selected_detour_edge(edge))
+                self.refine_source_ordinary_detours(view, cancellation)?;
+                return Ok(true);
             }
             SelectedRefinement::OrdinaryFanLanes => {
                 graph.edges.len() < 2 || skip_shortcut() || !self.can_split_arrivals(view)?
@@ -125,7 +122,7 @@ impl GraphArena {
         ) || self.node_state[node].source_shape_is_unset
     }
 
-    fn selected_ordinary_rectangle(&self, node: usize) -> bool {
+    pub(super) fn selected_ordinary_rectangle(&self, node: usize) -> bool {
         let state = &self.node_state[node];
         let decoration = &self.ordered_graph.nodes[node].packing_decoration;
         state.top_left.is_some()
@@ -156,7 +153,7 @@ impl GraphArena {
             && hierarchy == self.node_state[record.to].hierarchy
     }
 
-    fn selected_detour_edge(&self, edge: usize) -> bool {
+    pub(super) fn selected_detour_edge(&self, edge: usize) -> bool {
         let record = &self.ordered_graph.edges[edge];
         let [from, to] = [record.from, record.to];
         let length = self.selected_route(edge).len();

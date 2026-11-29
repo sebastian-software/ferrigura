@@ -100,6 +100,12 @@ fn observe(scenario: Scenario) -> Observation {
                 .refine_source_hierarchy_fan(view, cancellation)
                 .map(|()| SelectedRefinementOutcome::Complete)
         }
+        "OrdinaryDetours" => {
+            direct(SelectedRefinement::OrdinaryDetours);
+            arena
+                .refine_source_ordinary_detours(view, cancellation)
+                .map(|()| SelectedRefinementOutcome::Complete)
+        }
         "" => arena.refine_source_selected_routes_observed(view, cancellation, direct),
         name => panic!("unknown selected route operation {name}"),
     };

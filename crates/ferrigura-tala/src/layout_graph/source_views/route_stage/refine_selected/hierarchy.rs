@@ -19,6 +19,7 @@ use super::super::{
     shortcut::{length, orthogonal},
 };
 
+mod detours;
 mod fan;
 
 const STAGE: &str = "RefineHierarchyCorridors";
@@ -43,7 +44,13 @@ impl GraphArena {
         {
             return check_cancel(cancellation);
         }
-        self.run_optional_hierarchy_stage(view, STAGE, cancellation, Self::refine_live_corridors)
+        self.run_optional_hierarchy_stage(
+            view,
+            STAGE,
+            cancellation,
+            false,
+            Self::refine_live_corridors,
+        )
     }
 
     fn run_optional_hierarchy_stage(
@@ -51,6 +58,7 @@ impl GraphArena {
         view: ViewId,
         stage: &'static str,
         cancellation: Cancellation<'_>,
+        poll_on_limit: bool,
         run: impl FnOnce(&mut Self, ViewId, &mut SourceRouteGuard<'_>) -> Result<(), Error>,
     ) -> Result<(), Error> {
         self.validate_source_view(view, cancellation, stage)
@@ -64,7 +72,11 @@ impl GraphArena {
                 })
             });
         if result == Err(Error::WorkLimit) && work.limit_refused() {
-            return Ok(());
+            return if poll_on_limit {
+                check_cancel(cancellation)
+            } else {
+                Ok(())
+            };
         }
         result
     }
@@ -372,7 +384,8 @@ fn endpoints(points: &[Point]) -> [[Point; 2]; 2] {
 
 struct FanObstacles {
     view: ViewId,
-    labels: Vec<Box>,
+    labels: std::rc::Rc<[Box]>,
+    obstacle_nodes: Option<Vec<usize>>,
 }
 
 impl FanObstacles {
@@ -408,7 +421,25 @@ impl FanObstacles {
             return Ok(None);
         }
         let labels = arena.shortcut_label_boxes_with_paint(view, true, work)?;
-        Ok(Some(Self { view, labels }))
+        Ok(Some(Self {
+            view,
+            labels: labels.into(),
+            obstacle_nodes: None,
+        }))
+    }
+
+    fn with_obstacles(&self, nodes: Vec<usize>) -> Self {
+        Self {
+            view: self.view,
+            labels: self.labels.clone(),
+            obstacle_nodes: Some(nodes),
+        }
+    }
+
+    fn nodes<'a>(&'a self, arena: &'a GraphArena) -> &'a [usize] {
+        self.obstacle_nodes
+            .as_deref()
+            .unwrap_or(&arena.view(self.view).nodes)
     }
 
     fn clear_hierarchy_corridor(
@@ -464,7 +495,7 @@ impl FanObstacles {
         work: &mut SourceRouteGuard<'_>,
     ) -> Result<bool, Error> {
         let graph = arena.view(self.view);
-        for &candidate in &graph.nodes {
+        for &candidate in self.nodes(arena) {
             work.step()?;
             let body = arena.node_box(candidate)?.ok_or(Error::InvalidGraph)?;
             if node == candidate || other == Some(candidate) || !boxes_overlap(body, strip, 0.0) {
@@ -482,7 +513,7 @@ impl FanObstacles {
             }
             return Ok(false);
         }
-        for &label in &self.labels {
+        for &label in self.labels.iter() {
             work.step()?;
             if boxes_overlap(label, strip, 0.0) {
                 return Ok(false);

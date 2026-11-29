@@ -113,7 +113,10 @@ fn point_on_segment(p: Point, a: Point, b: Point) -> bool {
         && p.y <= a.y.max(b.y) + EPSILON
 }
 
-pub(super) fn segments_meet(leg: &[Point], other: &[Point]) -> bool {
+pub(in crate::layout_graph::source_views::route_stage) fn segments_meet(
+    leg: &[Point],
+    other: &[Point],
+) -> bool {
     let [a, b, c, d] = [leg[0], leg[1], other[0], other[1]];
     a.x.min(b.x).max(c.x.min(d.x)) <= a.x.max(b.x).min(c.x.max(d.x))
         && a.y.min(b.y).max(c.y.min(d.y)) <= a.y.max(b.y).min(c.y.max(d.y))

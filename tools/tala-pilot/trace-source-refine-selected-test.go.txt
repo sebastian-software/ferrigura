@@ -50,6 +50,9 @@ func selectedRefinementFixture(mode string) *layoutgraph.Graph {
 	if kind, direct := strings.CutPrefix(mode, "fan:"); direct {
 		return selectedFanFixture(kind)
 	}
+	if kind, direct := strings.CutPrefix(mode, "detours:"); direct {
+		return selectedDetourFixture(kind)
+	}
 	g := layoutgraph.NewGraph()
 	from := g.AddNode(layoutgraph.NewNode(1, 200, 80))
 	to := g.AddNode(layoutgraph.NewNode(2, 200, 80))
@@ -126,6 +129,10 @@ func observeSelectedRefinement(t *testing.T, mode string, stop int) (int, bool) 
 		directStage = "HierarchyFanPorts"
 		ctx.SelectedRefinement(directStage)
 		err = routing.RefineHierarchyFanPorts(ctx, g)
+	} else if strings.HasPrefix(mode, "detours:") {
+		directStage = "OrdinaryDetours"
+		ctx.SelectedRefinement(directStage)
+		err = routing.RefineOrdinaryDetours(ctx, g)
 	} else {
 		err = refineSelectedRoutes(ctx, g)
 	}
@@ -362,6 +369,71 @@ func TestPilotSourceHierarchyFan(t *testing.T) {
 			for ordinal := 1; ordinal <= checks; ordinal++ {
 				if _, moved := observeSelectedRefinement(t, "fan:"+mode, ordinal); moved {
 					t.Fatalf("%s cancelled at %d with a partial redraw", mode, ordinal)
+				}
+			}
+		}
+	}
+}
+
+func selectedDetourFixture(kind string) *layoutgraph.Graph {
+	g := layoutgraph.NewGraph()
+	add := func(x, y, width, height float64) *layoutgraph.Node {
+		n := g.AddNode(layoutgraph.NewNode(int64(len(g.Nodes)+1), width, height))
+		n.TopLeft = geo.NewPoint(x, y)
+		return n
+	}
+	edge := func(from, to *layoutgraph.Node, coords ...float64) *layoutgraph.Edge {
+		e := g.Connect(from, to)
+		e.ID = layoutgraph.EntityID(20 + len(g.Edges))
+		e.Points = make([]*geo.Point, 0, 8)
+		for i := 0; i < len(coords); i += 2 {
+			e.Points = append(e.Points, geo.NewPoint(coords[i], coords[i+1]))
+		}
+		return e
+	}
+	if strings.HasPrefix(kind, "boundary-") {
+		var outer *layoutgraph.Node
+		if kind == "boundary-outer" {
+			outer = add(-20, -20, 240, 540)
+		}
+		parent := add(0, 0, 200, 500)
+		if outer != nil {
+			g.AddNodeToContainer(outer, parent)
+		}
+		from, to := add(65, 400, 72, 66), add(65, 65, 72, 66)
+		g.AddNodeToContainer(parent, from)
+		g.AddNodeToContainer(parent, to)
+		if kind == "boundary-blocked" {
+			g.AddNodeToContainer(parent, add(0, 200, 200, 66))
+		}
+		e := edge(from, to, 65, 433, -40, 433, -40, 98, 65, 98)
+		if kind == "boundary-outer" {
+			e.TargetArrowhead = layoutgraph.TriangleArrowhead
+		}
+		return g
+	}
+	from, to := add(0, 0, 30, 60), add(400, 120, 30, 60)
+	prior := edge(from, to, 30, 30, 200, 30, 200, 150, 400, 150)
+	edge(add(80, 60, 20, 20), add(300, 60, 20, 20), 100, 70, 300, 70)
+	if kind != "flat-single" {
+		edge(add(80, 100, 20, 20), add(300, 100, 20, 20), 100, 110, 300, 110)
+	}
+	if kind == "flat-label" {
+		prior.Label = &layoutgraph.Label{Text: "caption", Width: 32, Height: 19, Position: label.UnlockedMiddle}
+	}
+	return g
+}
+
+func TestPilotSourceOrdinaryDetours(t *testing.T) {
+	for _, mode := range []string{"boundary-open", "boundary-blocked", "boundary-outer", "flat-two", "flat-single", "flat-label"} {
+		checks, changed := observeSelectedRefinement(t, "detours:"+mode, 0)
+		if mode == "boundary-open" || mode == "flat-two" {
+			if !changed {
+				t.Fatalf("%s expected new route backing", mode)
+			}
+			for ordinal := 1; ordinal <= checks; ordinal++ {
+				if _, moved := observeSelectedRefinement(t, "detours:"+mode, ordinal); moved {
+					t.Fatalf("%s cancelled at %d with a partial detour", mode, ordinal)
 				}
 			}
 		}

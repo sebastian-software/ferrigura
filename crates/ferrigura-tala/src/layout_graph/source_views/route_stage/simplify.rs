@@ -101,8 +101,19 @@ impl GraphArena {
         second: Point,
         guard: &mut SourceRouteGuard<'_>,
     ) -> Result<bool, Error> {
+        self.simplify_hits_nodes_in(&self.view(view).nodes, edge, first, second, guard)
+    }
+
+    pub(super) fn simplify_hits_nodes_in(
+        &self,
+        nodes: &[usize],
+        edge: usize,
+        first: Point,
+        second: Point,
+        guard: &mut SourceRouteGuard<'_>,
+    ) -> Result<bool, Error> {
         let edge = &self.ordered_graph.edges[edge];
-        for &node in &self.view(view).nodes {
+        for &node in nodes {
             guard.step()?;
             let Some(body) = self.node_box(node)? else {
                 continue;

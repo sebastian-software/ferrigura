@@ -11,6 +11,7 @@ use crate::{
 
 mod clearance;
 mod contacts;
+pub(super) use contacts::segments_meet as shortcut_segments_meet;
 mod labels;
 
 #[cfg(test)]
@@ -241,7 +242,7 @@ fn segment_length(a: Point, b: Point) -> f64 {
     (b.x - a.x).abs() + (b.y - a.y).abs()
 }
 
-fn bends(points: &[Point]) -> usize {
+pub(super) fn bends(points: &[Point]) -> usize {
     points
         .windows(3)
         .filter(|turn| {
