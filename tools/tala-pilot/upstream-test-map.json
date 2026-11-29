@@ -931,17 +931,14 @@
   "internal/placement/dejitter_atomicity_test.go#TestDejitterCancellationRestoresAcceptedMutation": [
     "layout_graph::source_views::dejitter::proof::tests::source_dejitter_cancellation_restores_an_already_adjusted_route"
   ],
-  "internal/placement/dejitter_atomicity_test.go#TestDejitterPanicRestoresAcceptedMutation": [
-    "layout_graph::source_views::dejitter::proof::tests::source_dejitter_panic_restores_stage_and_resumes_the_original_payload"
-  ],
   "internal/placement/dejitter_atomicity_test.go#TestDejitterFinalCancellationRestoresAcceptedMutation": [
     "layout_graph::source_views::dejitter::proof::tests::source_dejitter_final_poll_restores_an_already_adjusted_route"
   ],
+  "internal/placement/dejitter_atomicity_test.go#TestDejitterPanicRestoresAcceptedMutation": [
+    "layout_graph::source_views::dejitter::proof::tests::source_dejitter_panic_restores_stage_and_resumes_the_original_payload"
+  ],
   "internal/placement/dejitter_atomicity_test.go#TestDejitterSuccessCommitsAcceptedMutation": [
     "layout_graph::source_views::dejitter::proof::tests::source_dejitter_success_uses_original_position_and_route_backings"
-  ],
-  "internal/placement/dejitter_test.go#TestDejitterWithTangentConnections": [
-    "layout_graph::source_views::dejitter::proof::tests::source_dejitter_moves_a_port_along_its_tangent_connection"
   ],
   "internal/placement/dejitter_test.go#TestBasicDejitter": [
     "layout_graph::source_views::dejitter::proof::tests::source_basic_dejitter_uses_the_direct_stage",
@@ -950,6 +947,9 @@
   "internal/placement/dejitter_test.go#TestDejitterProhibitOne": [
     "layout_graph::source_views::dejitter::proof::tests::source_dejitter_moves_the_endpoint_without_an_existing_straight_peer",
     "sizeless::dejitter::tests::prohibit_moving_a_node_with_another_tangent_edge"
+  ],
+  "internal/placement/dejitter_test.go#TestDejitterWithTangentConnections": [
+    "layout_graph::source_views::dejitter::proof::tests::source_dejitter_moves_a_port_along_its_tangent_connection"
   ],
   "internal/placement/dejitter_test.go#TestNoDejitter1": [
     "layout_graph::source_views::dejitter::proof::tests::source_dejitter_preserves_jitter_when_both_endpoints_have_straight_peers",
@@ -976,26 +976,26 @@
   "internal/placement/font_sizes_test.go#TestTALAFontSizesMatchD2AdapterContract": [
     "source_engine::prescale::tests::tala_font_sizes_match_d2_adapter_contract"
   ],
+  "internal/placement/gap_noop_replay_test.go#TestGapNormalizationNoopReplayIsUsed": [
+    "layout_graph::source_views::gap_normalization::stage::tests::source_gap_noop_replay_preserves_work_and_uses_the_fixed_point"
+  ],
   "internal/placement/gap_normalization_atomicity_test.go#TestNormalizeGapsCancellationAfterCommitRestoresStage": [
     "layout_graph::source_views::gap_normalization::stage::tests::atomicity::source_gap_cancellation_after_the_first_accepted_move_restores_stage"
   ],
   "internal/placement/gap_normalization_atomicity_test.go#TestNormalizeGapsCancellationAfterNoScoreCommitRestoresStage": [
     "layout_graph::source_views::gap_normalization::stage::tests::atomicity::source_gap_cancellation_after_initial_unscored_commit_restores_stage"
   ],
-  "internal/placement/gap_normalization_atomicity_test.go#TestNormalizeGapsPanicAfterCommitRestoresStage": [
-    "layout_graph::source_views::gap_normalization::stage::tests::atomicity::source_gap_panic_after_the_first_accepted_move_restores_stage_and_resumes"
+  "internal/placement/gap_normalization_atomicity_test.go#TestNormalizeGapsChargesPlacementCostSnapshotOnce": [
+    "layout_graph::source_views::gap_normalization::stage::tests::atomicity::source_gap_placement_cost_snapshot_charges_once_and_restores_at_the_limit"
   ],
   "internal/placement/gap_normalization_atomicity_test.go#TestNormalizeGapsFinalPollRestoresNoScoreState": [
     "layout_graph::source_views::gap_normalization::stage::tests::atomicity::source_gap_final_poll_restores_unscored_routing_state"
   ],
+  "internal/placement/gap_normalization_atomicity_test.go#TestNormalizeGapsPanicAfterCommitRestoresStage": [
+    "layout_graph::source_views::gap_normalization::stage::tests::atomicity::source_gap_panic_after_the_first_accepted_move_restores_stage_and_resumes"
+  ],
   "internal/placement/gap_normalization_atomicity_test.go#TestNormalizeGapsSuccessCommitsStage": [
     "layout_graph::source_views::gap_normalization::stage::tests::atomicity::source_gap_success_commits_geometry_without_replacing_the_position"
-  ],
-  "internal/placement/gap_normalization_atomicity_test.go#TestNormalizeGapsChargesPlacementCostSnapshotOnce": [
-    "layout_graph::source_views::gap_normalization::stage::tests::atomicity::source_gap_placement_cost_snapshot_charges_once_and_restores_at_the_limit"
-  ],
-  "internal/placement/gap_noop_replay_test.go#TestGapNormalizationNoopReplayIsUsed": [
-    "layout_graph::source_views::gap_normalization::stage::tests::source_gap_noop_replay_preserves_work_and_uses_the_fixed_point"
   ],
   "internal/placement/gapreduction_test.go#TestGapContainerExpansionPushing": [
     "layout_graph::source_views::gap_normalization::stage::tests::source_gap_container_expansion_keeps_the_neighbor_outside"
@@ -1625,7 +1625,8 @@
     "ovg_seed::upstream_tests::visibility_port_insertion_reuses_the_first_exact_coordinate"
   ],
   "internal/routing/ovg_test.go#TestAddTreeNodesSharesOccupiedAlignedPort": [
-    "ovg_seed::tree_routes::tests::add_tree_nodes_shares_occupied_aligned_port"
+    "ovg_seed::tree_routes::tests::add_tree_nodes_shares_occupied_aligned_port",
+    "layout_graph::source_views::route_stage::tree_lane::tests::source_add_tree_nodes_shares_occupied_aligned_port"
   ],
   "internal/routing/ovg_test.go#TestBuildOVGFromGraphCanonicalizesCoincidentPorts": [
     "ovg_seed::upstream_tests::touching_rectangles_canonicalize_ports_with_directions_for_both_owners"
@@ -1650,6 +1651,12 @@
   ],
   "internal/routing/port_interior_balance_test.go#TestBalanceFixedPortsPreservesCurves": [
     "balance::fixed_ports::tests::fixed_port_balance_preserves_both_cubic_control_polygons"
+  ],
+  "internal/routing/post_route_atomicity_test.go#TestPostRouteStagePanicRestoresExactRoute": [
+    "layout_graph::source_views::route_stage::simplify::tests::source_simplify_panic_restores_route_and_preserves_panic_payload"
+  ],
+  "internal/routing/post_route_atomicity_test.go#TestPostRouteWorkLimitAfterMutationRestoresExactRoute": [
+    "layout_graph::source_views::route_stage::simplify::tests::source_simplify_exhaustion_rolls_back_after_replacement"
   ],
   "internal/routing/priority_queue_heap_test.go#TestPriorityQueueMatchesSwapHeap": [
     "ovg_seed::priority_queue::tests::priority_queue_matches_swap_heap"
@@ -1793,12 +1800,6 @@
   "internal/routing/slingshot_test.go#TestSlingshot": [
     "ovg_seed::flat_search::tests::slingshot"
   ],
-  "internal/routing/post_route_atomicity_test.go#TestPostRouteStagePanicRestoresExactRoute": [
-    "layout_graph::source_views::route_stage::simplify::tests::source_simplify_panic_restores_route_and_preserves_panic_payload"
-  ],
-  "internal/routing/post_route_atomicity_test.go#TestPostRouteWorkLimitAfterMutationRestoresExactRoute": [
-    "layout_graph::source_views::route_stage::simplify::tests::source_simplify_exhaustion_rolls_back_after_replacement"
-  ],
   "internal/routing/stage_context_atomicity_test.go#TestCrosshatchCancellationAfterRouteMutationRollsBack": [
     "layout_graph::source_views::route_stage::crosshatch::tests::source_crosshatch_cancellation_after_route_mutation_restores_backing",
     "compound::crosshatch::tests::cancellation_after_the_first_staged_route_keeps_every_original_path"
@@ -1839,6 +1840,9 @@
   ],
   "internal/routing/swap_ports_test.go#TestSwapEdgePorts": [
     "ovg_seed::flat_search::port_swap::tests::swap_edge_ports"
+  ],
+  "internal/routing/tree_routing_test.go#TestTreePathAlignment": [
+    "layout_graph::source_views::route_stage::tree_lane::tests::source_ovg_tree_path_alignment_matches_pinned_go"
   ],
   "internal/routing/tunnel_test.go#TestNarrowSequenceStepKeepsVerticalTunnel": [
     "layout_graph::source_views::route_stage::tunnels::tests::source_narrow_sequence_step_retains_a_vertical_tunnel_in_both_orders"

@@ -1,0 +1,85 @@
+package routing
+
+import (
+	"encoding/json"
+	"fmt"
+	"testing"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+var ferriguraAnnotationCase string
+var ferriguraAnnotationStart uint64
+var ferriguraAnnotationObserved bool
+
+func ferriguraTraceTreeAnnotations(g *layoutgraph.Graph, routes, fallback []*Route, work uint64) {
+	ready := []int{}
+	for i, e := range g.Edges {
+		for _, route := range routes {
+			if e == route.GEdge {
+				ready = append(ready, i)
+				break
+			}
+		}
+	}
+	data, err := json.Marshal([]any{ferriguraAnnotationCase, len(g.Edges), ready, len(fallback), work - ferriguraAnnotationStart})
+	if err != nil {
+		panic(err)
+	}
+	fmt.Printf("FERRIGURA_TREE_ANNOTATION %s\n", data)
+	ferriguraAnnotationObserved = true
+}
+
+func TestFerriguraSourceTreeAnnotations(t *testing.T) {
+	for _, name := range []string{"isolated", "single-caption", "attached", "several-parents"} {
+		t.Run(name, func(t *testing.T) {
+			ferriguraAnnotationCase = name
+			ferriguraAnnotationObserved = false
+			ctx := withTestLogger(t.Context(), t)
+			g := layoutgraph.NewGraph()
+			nodes := []*layoutgraph.Node{}
+			for i, row := range [][4]float64{{0, 0, 100, 100}, {0, 200, 100, 100}, {-150, 400, 100, 100}, {150, 400, 100, 100}, {450, 0, 100, 100}, {-150, 600, 100, 100}} {
+				n := layoutgraph.NewNode(int64(i+1), row[2], row[3])
+				n.TopLeft = geo.NewPoint(row[0], row[1])
+				g.AddNewNodeToContainer(nil, n)
+				nodes = append(nodes, n)
+			}
+			g.NodeToTree = make(map[*layoutgraph.Node]*layoutgraph.Tree)
+			trees := []*layoutgraph.Tree{}
+			pairs := [][2]int{{0, 1}, {1, 2}, {1, 3}}
+			if name == "several-parents" {
+				pairs = append(pairs, [2]int{2, 5})
+			}
+			for i, pair := range pairs {
+				e := g.Connect(nodes[pair[0]], nodes[pair[1]])
+				e.SourceArrowhead = layoutgraph.NoArrowhead
+				e.TargetArrowhead = layoutgraph.TriangleArrowhead
+				if i >= 1 && !(i == 2 && name == "single-caption") {
+					e.SourceArrowheadLabel = &layoutgraph.Label{Text: "Status", Width: 42, Height: 16}
+				}
+				tree := layoutgraph.NewTree(nodes[pair[1]])
+				tree.Orientation = geo.Bottom
+				tree.SentinelEdge = e
+				if i > 0 {
+					tree.Parent = g.NodeToTree[nodes[pair[0]]]
+					tree.Parent.Children = append(tree.Parent.Children, tree)
+				}
+				g.NodeToTree[tree.Node] = tree
+				trees = append(trees, tree)
+			}
+			g.Trees[nodes[0]] = []*layoutgraph.Tree{trees[0]}
+			if name == "attached" {
+				g.Connect(nodes[0], nodes[4])
+			}
+			guard, err := newOVGBuildGuard(ctx, defaultOVGBuildLimits())
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = routeEdgesWithResourceGuards(ctx, g, nil, guard, 5_000)
+			if !ferriguraAnnotationObserved {
+				t.Fatalf("stock coordinator did not reach the observed source phase: %v", err)
+			}
+		})
+	}
+}

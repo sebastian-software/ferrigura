@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/trees"
 	"github.com/d2lang/d2/lib/geo"
 )
 
@@ -203,4 +204,129 @@ func TestFerriguraSourceOvgTreeLane(t *testing.T) {
 			fmt.Printf("FERRIGURA_OVG_TREE %s\n", data)
 		})
 	}
+}
+
+func TestFerriguraSourceOccupiedAlignedTreePort(t *testing.T) {
+	for _, reversed := range []bool{false, true} {
+		graph := layoutgraph.NewGraph()
+		nodes := []*layoutgraph.Node{}
+		for i, body := range [][4]float64{{0, 0, 101, 100}, {0, 200, 100, 100}, {41, 200, 20, 20}} {
+			node := layoutgraph.NewNode(int64(i+1), body[2], body[3])
+			node.TopLeft = geo.NewPoint(body[0], body[1])
+			graph.AddNodeUnchecked(node)
+			nodes = append(nodes, node)
+		}
+		from, to := nodes[0], nodes[1]
+		if reversed {
+			from, to = to, from
+		}
+		tree := layoutgraph.NewTree(nodes[1])
+		tree.SentinelEdge = graph.Connect(from, to)
+		tree.Orientation = geo.Bottom
+		graph.NodeToTree = map[*layoutgraph.Node]*layoutgraph.Tree{nodes[1]: tree}
+
+		guard, err := newOVGBuildGuard(context.Background(), defaultOVGBuildLimits())
+		if err != nil {
+			t.Fatal(err)
+		}
+		seed := newBuildOVG(graph.Nodes, guard)
+		if err := seed.addPorts(graph, guard); err != nil {
+			t.Fatal(err)
+		}
+		basic, _ := ferriguraTreeOvgReceipt(seed, nodes, false)
+		if err := seed.addTreeNodes(graph, guard); err != nil {
+			t.Fatal(err)
+		}
+		expanded, _ := ferriguraTreeOvgReceipt(seed, nodes, false)
+
+		ovg, err := buildOVGFromGraph(context.Background(), graph, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		final, slots := ferriguraTreeOvgReceipt(ovg, nodes, true)
+		canonical := ovg.OccupiedPoints[geo.Point{X: 51, Y: 200}]
+		if canonical == nil || !canonical.isPortOf(nodes[2]) || !canonical.isPortOf(nodes[1]) {
+			t.Fatal("aligned or overlapping port owner lost from the stock OVG")
+		}
+		if !canonical.hasPortDirection(nodes[1], geo.Top) || !slices.Contains(ovg.Ports[nodes[1]], canonical) {
+			t.Fatal("aligned child port was not added")
+		}
+		route, err := routeSentinelEdge(tree, ovg.Ports, ovg.Centers, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resolved := []int{}
+		for _, vertex := range route.OVGNodes {
+			resolved = append(resolved, slots[vertex])
+		}
+		row, err := json.Marshal([]any{reversed, basic, expanded, final, slots[canonical], resolved})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Printf("FERRIGURA_OVG_TREE_OCCUPIED %s\n", row)
+	}
+}
+
+func TestFerriguraSourceTreePathAlignment(t *testing.T) {
+	graph := layoutgraph.NewGraph()
+	source := [][5]float64{
+		{3607948159, 1000, 1000, 191, 111}, {873436672, 919, 1211, 158, 126},
+		{2541194078, 1127, 1211, 130, 126}, {4207512678, 919, 1437, 158, 126},
+		{974102386, 1142, 1450, 100, 100},
+	}
+	nodes := []*layoutgraph.Node{}
+	for i, body := range source {
+		node := graph.AddNode(layoutgraph.NewNode(int64(body[0]), body[3], body[4]))
+		node.TopLeft = geo.NewPoint(body[1], body[2])
+		if i == 2 {
+			node.SetShape("StoredData")
+		}
+		nodes = append(nodes, node)
+	}
+	for _, ends := range [][2]int{{0, 1}, {0, 2}, {1, 3}, {2, 4}} {
+		edge := graph.Connect(nodes[ends[0]], nodes[ends[1]])
+		edge.TargetArrowhead = layoutgraph.TriangleArrowhead
+	}
+	for _, node := range graph.Nodes {
+		graph.AddNodeToContainer(nil, node)
+	}
+	ctx := withTestLogger(context.Background(), t)
+	if err := trees.Preprocess(ctx, graph); err != nil {
+		t.Fatal(err)
+	}
+	if err := trees.Place(ctx, graph, nil); err != nil {
+		t.Fatal(err)
+	}
+	placed := [][4]float64{}
+	for _, node := range nodes {
+		placed = append(placed, [4]float64{node.TopLeft.X, node.TopLeft.Y, node.Width, node.Height})
+	}
+	guard, err := newOVGBuildGuard(context.Background(), defaultOVGBuildLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed := newBuildOVG(graph.Nodes, guard)
+	if err := seed.addPorts(graph, guard); err != nil {
+		t.Fatal(err)
+	}
+	basic, _ := ferriguraTreeOvgReceipt(seed, nodes, false)
+	ovg, err := buildOVGFromGraph(context.Background(), graph, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	linked, slots := ferriguraTreeOvgReceipt(ovg, nodes, true)
+	tree := graph.NodeToTree[nodes[4]]
+	route, err := routeSentinelEdge(tree, ovg.Ports, ovg.Centers, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	routeIDs := []int{}
+	for _, vertex := range route.OVGNodes {
+		routeIDs = append(routeIDs, slots[vertex])
+	}
+	receipt, err := json.Marshal([]any{source, placed, linked, routeIDs, basic})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("FERRIGURA_OVG_TREE_ALIGNMENT %s\n", receipt)
 }
