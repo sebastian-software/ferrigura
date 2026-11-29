@@ -66,7 +66,7 @@ console.log('Six singleton median arithmetic, work and cancellation observations
 const mutations = await observeSourceTest(d2, {
   observer: 'trace-source-optimizer-mutation-test.go.txt',
   packageName: 'placement',
-  testPattern: '^(TestPilotSourceOptimizerMutation|TestPilotSourceOptimizerMutationClosure|TestOptimizerCostSnapshotCancellationChargesExactCacheWork|TestOptimizerCostSnapshotWorkLimitBoundary|TestOptimizerCostSnapshotChecksCancellationAfterCopy)$',
+  testPattern: '^(TestPilotSourceOptimizerMutation|TestPilotSourceOptimizerMutationClosure|TestPilotSourceOptimizerMutationReuse|TestOptimizerMutationScratchRecapturesAndReleases|TestOptimizerCostSnapshotCancellationChargesExactCacheWork|TestOptimizerCostSnapshotWorkLimitBoundary|TestOptimizerCostSnapshotChecksCancellationAfterCopy)$',
 });
 const mutationPrefix = 'TALA_SOURCE_OPTIMIZER_MUTATION ';
 const expected = mutations.filter((line) => line.startsWith(mutationPrefix))
@@ -79,3 +79,6 @@ assert.deepEqual(actual, expected);
 assert.deepEqual(mutations.filter((line) => line.startsWith('TALA_SOURCE_OPTIMIZER_CLOSURE ')),
   ['TALA_SOURCE_OPTIMIZER_CLOSURE work=13 restored=true']);
 console.log('Four optimizer snapshot outcomes and the complete hidden-node closure match Go.');
+assert.deepEqual(mutations.filter((line) => line.startsWith('TALA_SOURCE_OPTIMIZER_SCRATCH ')),
+  ['TALA_SOURCE_OPTIMIZER_SCRATCH work=[394 6 46] restored=true']);
+console.log('Three Go snapshots restore repeatedly and reuse the same released scratch.');

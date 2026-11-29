@@ -122,6 +122,101 @@ mod tests {
     }
 
     #[test]
+    fn optimizer_mutation_scratch_recaptures_and_releases() {
+        use crate::layout_graph::source_views::{
+            ClusterView, SequenceId, SequenceView, tests::arena,
+        };
+        use crate::limits::MAX_OPTIMIZATION_WORK_UNITS;
+
+        let mut scratch = OptimizerMutationSnapshot::default();
+        for (count, cost, expected_work) in [(128, 0.0, 394), (1, 1.0, 6), (12, 2.0, 46)] {
+            let mut graph = arena(count + 1, &[]);
+            let view = graph.root();
+            graph.ordered_graph.nodes[0].width = 1000.0;
+            graph.ordered_graph.nodes[0].height = 1000.0;
+            graph.node_state[0].top_left = Some(Point { x: 0.0, y: 0.0 });
+            graph.containers_mut(view).insert(None, vec![0]);
+            graph
+                .containers_mut(view)
+                .insert(Some(0), (1..=count).collect());
+            for slot in 1..=count {
+                let coord = f64::from(u32::try_from(slot - 1).unwrap());
+                graph.node_state[slot].top_left = Some(Point { x: coord, y: coord });
+                graph.ordered_graph.nodes[slot].parent = Some(0);
+            }
+            if count > 2 {
+                graph.node_state[0].is_cluster_vessel = true;
+                graph.cluster_records.push(ClusterView {
+                    owner: Some(view),
+                    vessel: Some(0),
+                    nodes: vec![1, 2],
+                    ..Default::default()
+                });
+                graph.sequence_records.push(SequenceView {
+                    owner: Some(view),
+                    vessel: Some(0),
+                    nodes: vec![1, 2],
+                    ..Default::default()
+                });
+                graph.clusters_mut(view).insert(0, ClusterId(0));
+                graph.sequences_mut(view).insert(0, SequenceId(0));
+                graph
+                    .containers_mut(view)
+                    .get_mut(&Some(0))
+                    .unwrap()
+                    .push(1);
+                graph.containers_mut(view).insert(Some(1), vec![2]);
+                graph.ordered_graph.nodes[2].parent = Some(1);
+            }
+            graph.view_mut(view).edge_length_cache.insert(42, cost);
+            let mut work =
+                OptimizationWorkGuard::new(Cancellation::None, "test", MAX_OPTIMIZATION_WORK_UNITS)
+                    .unwrap();
+            scratch.capture(&graph, view, &mut work).unwrap();
+            assert_eq!(work.used(), expected_work);
+            let positions: Vec<_> = graph
+                .node_state
+                .iter()
+                .map(|state| state.top_left.unwrap())
+                .collect();
+            let capacity = scratch.nodes.capacity();
+            for _ in 0..2 {
+                for node in &mut graph.node_state {
+                    node.top_left.as_mut().unwrap().x += 17.0;
+                }
+                for node in &mut graph.ordered_graph.nodes {
+                    node.width += 29.0;
+                }
+                graph.view_mut(view).edge_length_cache.insert(42, -10.0);
+                scratch.restore(&mut graph);
+                assert_eq!(graph.view(view).edge_length_cache[&42], cost);
+                assert_eq!(scratch.nodes.len(), count + 1);
+                for node in &scratch.nodes {
+                    assert_eq!(
+                        graph.ordered_graph.nodes[node.slot].width,
+                        node.dimensions[0]
+                    );
+                    assert_eq!(
+                        graph.node_state[node.slot].top_left,
+                        Some(positions[node.slot])
+                    );
+                }
+            }
+            scratch.release();
+            assert_eq!(scratch.nodes.capacity(), capacity);
+            assert!(scratch.committed_view.is_none() && scratch.costs.is_none());
+            assert!(
+                scratch.nodes.is_empty() && scratch.clusters.is_empty() && scratch.herds.is_empty()
+            );
+            assert!(
+                scratch.seen_nodes.is_empty()
+                    && scratch.seen_clusters.is_empty()
+                    && scratch.seen_herds.is_empty()
+            );
+        }
+    }
+
+    #[test]
     fn source_optimizer_snapshot_restores_hidden_children_clusters_and_herds() {
         use crate::layout_graph::source_views::{
             ClusterView, SequenceId, SequenceView, tests::arena,

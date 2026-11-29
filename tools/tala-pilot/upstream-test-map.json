@@ -1652,6 +1652,9 @@
   "internal/placement/sizeless_optimizer_test.go#TestSwapCandidates": [
     "sizeless::tests::finds_optimizable_swaps_in_go_order"
   ],
+  "internal/placement/snapshot_reuse_test.go#TestOptimizerMutationScratchRecapturesAndReleases": [
+    "layout_graph::source_views::optimizer_snapshot::proof::tests::optimizer_mutation_scratch_recaptures_and_releases"
+  ],
   "internal/placement/stress_initialize_test.go#TestGraphDistanceFallbackAndCancellation": [
     "stress_initialize::tests::graph_distance_fallback_and_cancellation_preserve_prior_positions"
   ],

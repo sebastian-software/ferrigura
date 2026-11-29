@@ -123,3 +123,41 @@ func TestPilotSourceOptimizerMutationClosure(t *testing.T) {
 	}
 	fmt.Printf("TALA_SOURCE_OPTIMIZER_CLOSURE work=%d restored=true\n", work.Used())
 }
+
+func TestPilotSourceOptimizerMutationReuse(t *testing.T) {
+	var scratch optimizerMutationSnapshot
+	var used []uint64
+	for iteration, count := range []int{128, 1, 12} {
+		graph, _ := candidateMovementGraph(count)
+		graph.StoreEdgeLengthCost(42, float64(iteration))
+		work, err := limits.NewOptimizationWorkGuard(context.Background(), "test", limits.MaxOptimizationWorkUnits)
+		if err != nil {
+			t.Fatal(err)
+		}
+		snapshot, err := captureOptimizerMutationStateInto(graph, work, &scratch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		used = append(used, work.Used())
+		positions := captureExactOptimizerPositions(graph)
+		for range 2 {
+			for _, node := range graph.Nodes {
+				node.TopLeft.X += 17
+				node.Width += 29
+			}
+			graph.StoreEdgeLengthCost(42, -10)
+			snapshot.restore()
+			requireExactOptimizerPositions(t, positions)
+			if cost, ok := graph.LookupEdgeLengthCost(42); !ok || cost != float64(iteration) {
+				t.Fatal("cost snapshot was stale")
+			}
+			for _, node := range snapshot.nodes {
+				if node.node.Width != node.width {
+					t.Fatal("width snapshot was stale")
+				}
+			}
+		}
+		scratch.release()
+	}
+	fmt.Printf("TALA_SOURCE_OPTIMIZER_SCRATCH work=%v restored=true\n", used)
+}

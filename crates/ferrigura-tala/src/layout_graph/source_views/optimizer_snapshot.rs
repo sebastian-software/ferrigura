@@ -157,8 +157,8 @@ impl OptimizerMutationSnapshot {
         Ok(())
     }
 
-    pub(crate) fn restore(&mut self, arena: &mut GraphArena) {
-        let Some(view) = self.committed_view.take() else {
+    pub(crate) fn restore(&self, arena: &mut GraphArena) {
+        let Some(view) = self.committed_view else {
             return;
         };
         for node in &self.nodes {
@@ -174,15 +174,16 @@ impl OptimizerMutationSnapshot {
             state.desired_arrangement = cluster.desired;
             state.padding = cluster.padding;
         }
-        for (id, saved) in self.herds.drain(..) {
-            arena.herd_records[id.0] = saved;
+        for (id, saved) in &self.herds {
+            arena.herd_records[id.0] = saved.clone();
         }
-        let costs = self.costs.take().expect("committed snapshot");
+        let costs = self.costs.as_ref().expect("committed snapshot");
         let graph = arena.view_mut(view);
         graph.routing_costs = costs.routing;
         graph.edge_length_cache.clear();
-        graph.edge_length_cache.extend(costs.edge_lengths);
-        self.release();
+        graph
+            .edge_length_cache
+            .extend(costs.edge_lengths.iter().map(|(&key, &value)| (key, value)));
     }
 
     fn release(&mut self) {
