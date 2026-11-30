@@ -4,7 +4,7 @@
 
 ## Decision
 
-`RenderOptions.compat` defaults to `false`: a render draws ferrigura's own look and measures ([0023](./0023-the-default-rendering.md)). `compat: true` draws what the reference draws, for every diagram type: its layout input, its geometry, its colors and its look. Node.js uses the same `compat` boolean; the CLI uses `--compat`. This is a render option, not a Mermaid configuration key: front matter and init directives cannot set it. There are two renderings, the default and `compat`, and no third.
+`RenderOptions.compat` defaults to `false`: a render draws ferrigura's own look and measures ([0023](./0023-the-default-rendering.md)). `compat: true` follows the reference's layout input, geometry and colors for the supported types. The [diagram reference](../diagrams/README.md) lists the comparison coverage and limits by type. Node.js uses the same `compat` boolean; the CLI uses `--compat`. Set it as a render option. Front matter and init directives set Mermaid configuration.
 
 In `compat`, flowcharts keep the reference's attachment policy, sequence participant boxes span the shared row, and a mindmap is laid out as the reference lays it out, by cose-bilkent unless its configuration names another layout. ferrigura's own steps, the measures, the placement, the side exits, the notes and self-loops beside their nodes and the mindmap's tree, do not run.
 
@@ -12,7 +12,7 @@ Font, fill and unintended-shadow corrections apply in both renderings. Edge-labe
 
 ## Why
 
-ferrigura's promise is two-sided. Its default draws a diagram that reads as designed, and `compat` is the drawing that is checked against the reference: a user who needs Mermaid's picture gets it, and every check of the port has a rendering to run on ([0015](./0015-differential-testing.md)). One switch for every type keeps that choice simple: a caller does not need to know which types depart from the reference, and a document is either in ferrigura's look or in Mermaid's throughout.
+The default rendering gives ferrigura its own look. The `compat` rendering gives users and the differential harness a mode that follows Mermaid's geometry ([0015](./0015-differential-testing.md)). The same switch works for each supported diagram type.
 
 Mermaid's normal HTML-label path gives the paragraph inside an edge label its own background color. Its SVG path instead dims the background rectangle to half opacity, allowing the edge to show through the text. Ferrigura always uses SVG text, so full-opacity backgrounds give `compat` the line masking of Mermaid's HTML labels. The pinned reference carries the same paint-only correction in patches 11 and 12. See [the upstream styles](https://github.com/mermaid-js/mermaid/blob/e28fbd9ded0a07ba9569e51be4764c1ad4daa8f6/packages/mermaid/src/diagrams/flowchart/styles.ts).
 

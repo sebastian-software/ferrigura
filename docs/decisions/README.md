@@ -35,12 +35,12 @@ A new decision that is hard to reverse gets the next free number. Code comments 
 | [0011](./0011-themes-as-css-variables.md)         | Themes are CSS custom properties with attribute fallback                                                              |
 | [0012](./0012-layout-engines-ported-exactly.md)   | Layout engines and browser arithmetic are ported to give the same numbers                                             |
 | [0013](./0013-licenses-of-ported-code.md)         | Ported code keeps its source's license, in a crate of its own when it differs                                         |
-| [0018](./0018-deterministic-output.md)            | The same input gives the same output: no randomness, screen or state from the environment                             |
+| [0018](./0018-deterministic-output.md)            | Repeatable renders on a fixed build and target, with cross-target checks on selected cases                            |
 | [0019](./0019-mermaid-geometry-with-compat.md)    | `compat` draws Mermaid's geometry and look for every type; the checks against the reference run on it                 |
 | [0020](./0020-diagram-types-as-plugins.md)        | Diagram types are plugins of the renderer; a program links only the types it registers                                |
 | [0021](./0021-optional-svg-draw-animation.md)     | Supported diagrams can carry optional, script-free draw animation with length-based speed and per-section easing      |
 | [0023](./0023-the-default-rendering.md)           | The default rendering draws every type in ferrigura's own look with its own measures, through the same layout engines |
-| [0024](./0024-a-fixed-list-of-diagram-types.md)   | ferrigura draws a fixed list of ten diagram types, each one completely, and names any other type in its error         |
+| [0024](./0024-a-fixed-list-of-diagram-types.md)   | ferrigura draws a fixed list of ten diagram types and names any other type in its error                               |
 | [0025](./0025-tala-pilot.md)                      | The TALA pilot compares measured flowcharts with ELK and keeps the Rust port in an isolated MPL-2.0 crate             |
 | [0026](./0026-experimental-tala-selection.md)     | TALA is an explicit layout choice with its own Rust feature and release notices                                     |
 

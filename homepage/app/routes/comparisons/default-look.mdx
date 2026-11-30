@@ -5,7 +5,7 @@ description: Five everyday diagrams, each rendered twice from the same text by F
 
 import { LookComparison } from '../../components/look-comparison';
 
-Ferrigura draws every diagram in its own look by default. With `{ compat: true }`, or `--compat` on the command line, it draws Mermaid's geometry and colors instead, the drawing the checks hold to within 0.05 px of Mermaid's. This page shows both for the same text: three flowcharts, a state diagram and a class diagram. Pick an example to compare.
+Ferrigura uses its own look by default. Set `{ compat: true }`, or use `--compat` on the command line, to follow Mermaid's geometry and colors. The geometry checks compare that mode to within 0.05 px on comparable fixtures. Pick an example to compare the two modes on the same text.
 
 <LookComparison />
 
@@ -17,4 +17,4 @@ The other types change the same way. Sequence diagrams and mind maps get a layou
 
 ## When to pick compat
 
-Pick `compat` when a diagram must look exactly as it does in Mermaid, for example beside drawings Mermaid made, or to compare a drawing with Mermaid's. [Side by side with Mermaid](/comparisons/side-by-side/) lays Ferrigura's `compat` drawing over Mermaid's own for nine types. [Decision 0019](/architecture/decisions/0019-mermaid-geometry-with-compat/) says what `compat` keeps, and [decision 0023](/architecture/decisions/0023-the-default-rendering/) how the default rendering decides.
+Pick `compat` when you want Ferrigura to follow Mermaid's geometry. [Side by side with Mermaid](/comparisons/side-by-side/) lays Ferrigura's `compat` drawing over Mermaid's own. [Decision 0019](/architecture/decisions/0019-mermaid-geometry-with-compat/) describes `compat`, and [decision 0023](/architecture/decisions/0023-the-default-rendering/) describes the default rendering.

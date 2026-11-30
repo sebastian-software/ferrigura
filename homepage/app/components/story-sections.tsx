@@ -190,7 +190,7 @@ export function Modes() {
     <MonoSection
       id="flowchart-mode"
       title="Mermaid’s drawing, when you need it."
-      standfirst="One option draws what Mermaid draws, box for box: the drawing the checks compare with Mermaid’s."
+      standfirst="Compat follows Mermaid’s geometry and colors for the supported types."
     >
       <MonoPassage
         note={{
@@ -207,9 +207,9 @@ export function Modes() {
       </MonoPassage>
       <p>
         With <code>compat: true</code>, or <code>--compat</code> on the command line, Ferrigura
-        draws Mermaid&rsquo;s geometry and colors for every type instead. That is the drawing the
-        checks hold to within 0.05 pixels of Mermaid&rsquo;s, and the one to pick when a diagram
-        must look exactly as it does in Mermaid.
+        follows Mermaid&rsquo;s geometry and colors. On comparable fixtures, the geometry checks
+        measure agreement within 0.05 pixels. The{' '}
+        <Link to="/diagrams/overview/">diagram reference</Link> lists the limits by type.
       </p>
       <p>
         The option belongs to each render, not to the diagram text, so one renderer can draw both,

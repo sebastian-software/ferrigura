@@ -75,14 +75,13 @@ export function Focus() {
   return (
     <MonoSection
       id="types"
-      title="Ten diagram types, each one finished."
-      standfirst="Mermaid has more than thirty diagram types. Ferrigura draws the ten that nearly every diagram is written in, and draws each of them completely."
+      title="Ten supported diagram types."
+      standfirst="The ten types Ferrigura draws account for most of the diagrams in its sample of public GitHub repositories."
     >
       <MonoPassage
         note={{
           figure: `~${share}%*`,
-          children:
-            'of the Mermaid diagrams in public repositories are of the ten types Ferrigura draws',
+          children: 'of the sampled Mermaid diagrams are of the ten types Ferrigura draws',
         }}
       >
         <p>
@@ -95,16 +94,13 @@ export function Focus() {
       <p>Ferrigura draws those ten. They come in three groups.</p>
       <Groups />
       <p>
-        A type Ferrigura draws is ported whole and checked whole: what it reads and what it draws
-        are compared with Mermaid {coverage.mermaid}, input by input. No type is half supported. A
-        text of another type is not drawn with parts missing; it gets an error that names the type
-        and lists the ten.
+        Ferrigura compares parsing and drawing fixtures for each type with Mermaid{' '}
+        {coverage.mermaid}. The <Link to="/diagrams/overview/">diagram reference</Link> lists
+        coverage and known gaps by type. Text for another Mermaid type returns an error that names
+        it and lists the ten supported types.
       </p>
       <p>
-        Ten types instead of thirty is what makes room for the rest of this page: labels that are
-        measured, drawings that are checked to a twentieth of a pixel, and a look of its own that
-        goes beyond Mermaid&rsquo;s drawing, for every type. It keeps the engine small, too: the
-        Node addon with all ten types is <Size of="all" />.{' '}
+        The Node addon with all ten types is <Size of="all" />.{' '}
         <Link to="/architecture/size/">What each type adds</Link>
         {' · '}
         <Link to="/architecture/decisions/0024-a-fixed-list-of-diagram-types/">Why ten types</Link>

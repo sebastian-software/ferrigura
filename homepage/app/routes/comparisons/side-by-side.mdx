@@ -5,7 +5,7 @@ description: Nine everyday diagrams, drawn by Ferrigura and by Mermaid from the 
 
 import { SharedConfig, SideBySide, Versions } from '../../components/side-by-side';
 
-Ferrigura's checks compare every drawing in `compat` with Mermaid's to within 0.05 px. This page lets you look instead: nine everyday diagrams of medium size, each drawn from the same text by both. Each figure lays Ferrigura's drawing over Mermaid's: Ferrigura shows left of the divider, Mermaid right of it. Drag the divider by its handle or use the arrow keys to move between them.
+Ferrigura's geometry checks compare `compat` with Mermaid to within 0.05 px on comparable fixtures. The diagrams here use the same text for both renderers. In each figure, Ferrigura appears to the left of the divider and Mermaid to the right. Drag the divider or use the arrow keys.
 
 ## How the drawings were made
 
@@ -13,7 +13,7 @@ The drawings come from <Versions />, and nothing is touched up afterwards. Merma
 
 <SharedConfig />
 
-Ferrigura's drawings here use `{ compat: true }`, which draws Mermaid's geometry and colors for every diagram type. Ferrigura's default rendering (`compat: false`) draws its own look and layout instead; [the default beside compat](/comparisons/default-look/) shows both of Ferrigura's drawings side by side. Both drawings stand inline so the browser paints their text in the same context. Ferrigura's SVG embeds its font subsets; the page supplies the same face for Mermaid. Each figure links both files, and the diagram text opens below it.
+Ferrigura's drawings here use `{ compat: true }`, which follows Mermaid's geometry and colors. [The default beside compat](/comparisons/default-look/) shows Ferrigura's two rendering modes. Both drawings stand inline so the browser paints their text in the same context. Ferrigura's SVG embeds its font subsets. The page supplies the same face for Mermaid. Each figure links both files, and the diagram text opens below it.
 
 ## Where they differ
 

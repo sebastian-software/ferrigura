@@ -9,7 +9,7 @@ These terms mean exactly what is written here, everywhere in the repository.
 ### Diagrams
 
 **Diagram type**:
-One kind of diagram with its own syntax, such as flowchart, sequence or gantt, identified by the keyword that starts the text. Mermaid 12.2.0 has 33 of them; ferrigura draws ten, each one completely, and refuses a text of any other ([0024](./0024-a-fixed-list-of-diagram-types.md)).
+One kind of diagram with its own syntax, such as flowchart, sequence or gantt, identified by the keyword that starts the text. Mermaid 12.2.0 has 33 of them. ferrigura draws [ten types](./0024-a-fixed-list-of-diagram-types.md), with coverage and known gaps listed in the [diagram reference](../diagrams/README.md).
 _Avoid_: chart, diagram kind, family
 
 **Detector**:

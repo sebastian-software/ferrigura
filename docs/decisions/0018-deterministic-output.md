@@ -1,10 +1,10 @@
-# 0018 The same input gives the same output
+# 0018 Repeatable renders on a fixed build and target
 
-**Scope:** what a render may depend on besides the text, the configuration and the render options. It does not cover the arithmetic that makes the numbers equal to the reference's ([0012](./0012-layout-engines-ported-exactly.md)), or the fonts ([0010](./0010-text-measurement-and-fonts.md)).
+**Scope:** repeatability with a fixed renderer build, target, text, configuration, render options and fonts. Layout arithmetic and font measurement are covered by [0012](./0012-layout-engines-ported-exactly.md) and [0010](./0010-text-measurement-and-fonts.md).
 
 ## Decision
 
-The output of a render is a function of the text, the configuration and the render options, with one exception: the clock, where a gantt chart reads it and the caller does not set it. Where the reference reads the page it runs in, ferrigura takes a fixed value or an option:
+With the build, target and fonts fixed, ferrigura produces repeatable SVG from the same text, configuration and render options. A gantt chart that reads the clock also needs a fixed `now`. Where the reference reads the page it runs in, ferrigura takes a fixed value or an option:
 
 - **Random numbers** come from fixed values: a fixed fraction for the divergence of rough.js double strokes, and ids derived from the input where the reference draws random ones.
 - **The clock** is read only for the dates that depend on it (the gantt's today marker and dates without a day): from `RenderOptions::now` when it is set, from the system clock otherwise. Dates are in UTC.
@@ -14,11 +14,12 @@ The output of a render is a function of the text, the configuration and the rend
 
 ## Why
 
-A renderer that runs on servers and in builds is useful only if it is reproducible: the same diagram gives the same bytes, so outputs can be cached, diffed and pinned by snapshots ([0005](./0005-quality-gates.md)). The reference is not: two renders of one text on one page can differ, and its module-level state leaks from one render into the next. The fixed values are the harness page's own, so the comparison with the reference stays exact ([0015](./0015-differential-testing.md)).
+Repeatable renders let build tools cache and diff SVG and let the test suite pin output bytes ([0005](./0005-quality-gates.md)). The reference can carry module-level state between renders, so the comparison harness controls the clock, random numbers and viewport ([0015](./0015-differential-testing.md)).
 
 ## Consequences
 
 - A gantt chart that depends on today is reproducible only with `now` set.
+- The whole-corpus byte snapshots run on Linux arm64. The native replay tests check a sample byte for byte in fresh processes on each tested target. For that sample, the [native replay report](../DEVELOPING.md#the-checks) compares elements, text, embedded fonts and numeric geometry across targets against Linux arm64.
 - The harness page fixes the reference's clock, random numbers and screen to the same values, and `port:geometry <type> --self` renders the reference twice to find what it does not yet fix.
 - Any change to a text, even a `%%` comment, changes its default id and so its snapshot.
 - Hidden options pass the reference's seeds to ferrigura for the comparison; they are not part of the interface.

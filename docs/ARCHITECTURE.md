@@ -1,6 +1,6 @@
 # Architecture
 
-ferrigura renders Mermaid diagram text to SVG in Rust, without a browser ([0006](./decisions/0006-rust-only-no-browser.md)). It draws a fixed list of ten diagram types, each one completely, and refuses a text of any other type with an error that names it ([0024](./decisions/0024-a-fixed-list-of-diagram-types.md)). This page is the map: what happens to a diagram, which crate does it, and where each part is decided. The reasons are in the [decisions](./decisions/README.md); what was learned along the way is in [LEARNINGS.md](./LEARNINGS.md); each diagram type has its page under [diagrams/](./diagrams/README.md).
+ferrigura renders Mermaid diagram text to SVG in Rust, without a browser ([0006](./decisions/0006-rust-only-no-browser.md)). It draws a [fixed list of ten diagram types](./decisions/0024-a-fixed-list-of-diagram-types.md) and names other types in its error. This page maps what happens to a diagram and which crate does it. The [decisions](./decisions/README.md) give the rationale, [LEARNINGS.md](./LEARNINGS.md) records what the port uncovered, and the [diagram reference](./diagrams/README.md) covers each type's implementation and known gaps.
 
 ## From text to SVG
 
