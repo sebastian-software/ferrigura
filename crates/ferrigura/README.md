@@ -211,7 +211,7 @@ Two themes ship: `redux-color` (light) and `redux-dark-color` (dark), which are 
 
 ## Diagram types
 
-ferrigura draws ten diagram types, each one completely: drawn in ferrigura's own look by default, and in `compat` compared with Mermaid's drawing. The header keyword of each is the one Mermaid uses:
+ferrigura draws ten Mermaid diagram types. The [diagram reference](../../docs/diagrams/README.md) documents the settings, test coverage and known gaps for each type.
 
 | Group  | Diagram        | Header                            |
 | ------ | -------------- | --------------------------------- |
@@ -249,6 +249,8 @@ Layouts: flowcharts, class, state and ER diagrams use ELK Layered. Mindmaps use 
 
 The geometry of the output (node and label boxes, edge paths and the viewBox) is compared with Mermaid 12.2.0 run in Chromium, on macOS. It agrees within 0.05 px on every fixture that the comparison covers. The comparison leaves out a fixture only for a stated reason, such as `look: handDrawn`, a layout algorithm other than ELK Layered, or a character that no registered fixture face covers.
 
+Repeatable SVG output on a given build and target depends on the same text, configuration, render options and fonts. Set `RenderOptions::now` for a gantt chart that depends on the clock. The [reproducibility checks](../../docs/decisions/0018-deterministic-output.md) pin whole-corpus bytes on Linux arm64 and compare a sample of SVGs across native targets.
+
 Registered primary and fallback faces can extend glyph coverage beyond the compatible defaults. An uncovered character is measured with the primary face’s missing glyph, while an SVG viewer may substitute a system font with different metrics. Matching layout requires coverage; coverage alone does not establish complete shaping or bidirectional layout for every writing system. See [font inputs](../../docs/fonts.md) for the contract.
 
 ## Not supported yet
@@ -269,7 +271,7 @@ Other projects render Mermaid's syntax too. Which one fits depends on where the 
 | [Pele](https://pele.run/)                                              | Speed matters most, in any JavaScript runtime, and a layout and style of its own are fine.                                                                 |
 | [merman](https://github.com/Latias94/merman)                           | Mermaid's drawing is wanted in Rust with output beyond SVG (PNG, PDF, ASCII) or bindings such as WebAssembly and Python, measured without bundled fonts.   |
 | [mermaid-rs-renderer](https://github.com/1jehuang/mermaid-rs-renderer) | A small, fast Rust renderer with a layout of its own is enough, for 23 of the diagram types.                                                               |
-| ferrigura                                                              | Mermaid 12.2.0's drawing is wanted without a browser and the same on every machine, with its fonts embedded: in Rust, on the command line or in Node.      |
+| ferrigura                                                              | Standalone SVG with embedded fonts is wanted for one of the ten supported Mermaid types, in Rust, on the command line or in Node.js.                       |
 
 ## Licenses
 

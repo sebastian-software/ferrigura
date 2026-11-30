@@ -28,7 +28,7 @@ Pele reports 0.05 to 0.3 ms per diagram, against 6 to 82 ms for Mermaid.js, and 
 | Colors           | CSS custom properties, eight series colors                                            | CSS custom properties with presentation attributes as a fallback (decision 0011); Mermaid's redux themes          |
 | Small screens    | Adapts the layout: `maxWidth`, and a vertical layout below 640 px (`autoDirection`)   | Scales the diagram, as Mermaid does                                                                               |
 | Runs in          | Any JavaScript runtime, browser or server, no DOM                                     | Rust: a library, a CLI and a native Node addon; no browser and no WebAssembly (decision 0006)                     |
-| Diagram types    | All 33 of Mermaid 12.1.0                                                              | 10 of the 33 of Mermaid 12.2.0, each one completely                                                               |
+| Diagram types    | All 33 of Mermaid 12.1.0                                                              | 10 of the 33 of Mermaid 12.2.0                                                                                    |
 | Security         | Escapes text, filters links, images and styles, limits source, output and edges       | DOMPurify's rules on the texts, as the reference runs them; no scripts or callbacks                               |
 
 ## What ferrigura can learn from it

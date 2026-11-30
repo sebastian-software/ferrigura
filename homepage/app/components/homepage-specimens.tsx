@@ -157,7 +157,7 @@ export function FileContents() {
           { label: 'Labels as SVG text', value: file.textElements },
           { label: 'HTML inside the drawing', value: file.htmlElements || 'none' },
           { label: 'Scripts', value: file.scripts || 'none' },
-          { label: 'A second render', value: 'the same bytes' },
+          { label: 'A second render on the same build and target', value: 'the same bytes' },
         ]}
       />
       <MonoCaption>

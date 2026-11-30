@@ -21,7 +21,7 @@ export function Checked() {
     <MonoSection
       id="checked"
       title="Checked against Mermaid itself."
-      standfirst={`Every diagram type is compared with Mermaid ${coverage.mermaid}, run unchanged in a browser: first what it reads, then what it draws.`}
+      standfirst={`Ferrigura checks parsing and geometry for each supported type against a pinned Mermaid ${coverage.mermaid} reference in Chromium.`}
     >
       <MonoPassage
         note={{
@@ -29,11 +29,7 @@ export function Checked() {
           children: `Mermaid ${coverage.mermaid}, built from a pinned commit and run in Chromium, the browser engine of Chrome.`,
         }}
       >
-        <p>
-          A port is only useful if it behaves like the original. So Ferrigura does not take
-          Mermaid&rsquo;s word for it, and does not ask you to take ours. A test harness runs the
-          original next to the port and compares them, type by type.
-        </p>
+        <p>The test harness runs Ferrigura beside the patched Mermaid reference.</p>
       </MonoPassage>
       <MonoPassage
         note={{
@@ -45,10 +41,10 @@ export function Checked() {
         <p>
           The first comparison is about reading. Fixtures, Mermaid&rsquo;s own test cases and the
           examples from its documentation go through both parsers, and the structures they produce
-          must agree. The second is about drawing. Both sides draw the same diagrams in Chromium,
-          Ferrigura with <code>compat: true</code>, and every box, position, edge point and text has
-          to land within 0.05 pixels of Mermaid&rsquo;s. Ferrigura&rsquo;s default drawing departs
-          from that geometry on purpose and is pinned by its own snapshots.
+          are compared. The geometry check pairs boxes, positions, edge points and text in
+          comparable fixtures and checks them to within 0.05 pixels in Chromium with{' '}
+          <code>compat: true</code>. Snapshots on Linux arm64 pin Ferrigura&rsquo;s default drawing
+          and its compat output.
         </p>
       </MonoPassage>
       <CoverageProofs />
@@ -100,10 +96,8 @@ export function Alternatives() {
       standfirst="Ferrigura is one of several renderers for Mermaid’s syntax. Which one fits depends on where the diagrams are drawn and how close to Mermaid they must look."
     >
       <p>
-        Choose Ferrigura for the ten diagram types it draws, when you want Mermaid&rsquo;s own
-        drawing without a browser, the same on every machine and with its fonts inside the file, or
-        a drawing that looks designed: in a Rust program, on the command line or in Node.js. Choose
-        one of these when something else matters more, such as a diagram type beyond the ten.
+        Ferrigura draws its ten supported types to standalone SVG with embedded fonts. It offers its
+        own look and a Mermaid geometry mode in Rust, on the command line and in Node.js.
       </p>
       <MonoWide className="fgr-gap">
         <MonoCards>

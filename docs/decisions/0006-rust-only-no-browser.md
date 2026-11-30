@@ -8,7 +8,7 @@ ferrigura renders diagram text to SVG in Rust, without a browser or a JavaScript
 
 ## Why
 
-Rendering happens where diagram text is processed: servers, build pipelines, documentation tools. Without a browser, ferrigura calculates every size itself instead of asking the DOM, so the same text gives the same SVG on every machine, in-process and fast.
+Rendering happens where diagram text is processed, such as servers, build pipelines and documentation tools. ferrigura calculates geometry in-process with its own layout and font measurement. See [0018](./0018-deterministic-output.md) for the scope of output reproducibility.
 
 Weighed and not chosen:
 

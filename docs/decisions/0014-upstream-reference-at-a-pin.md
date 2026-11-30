@@ -25,7 +25,7 @@ Every other difference between the reference and ferrigura has exactly one place
 
 ## Why
 
-ferrigura promises to render what Mermaid renders, and only Mermaid itself can check that promise. The pin also gives ferrigura a way to follow Mermaid: moving it to a newer release shows, as differences, what ferrigura has to catch up on, and brings in that release's tests and examples as inputs.
+The pinned reference gives the port a baseline for checking the supported types. Moving the pin to a newer release exposes differences and brings that release's tests and examples into the comparison.
 
 Weighed and not chosen: a fork of Mermaid as the reference, which checks ferrigura against its own changes and gives no path to newer releases; and the reference's answers frozen as golden files, which are tied for good to one version of Mermaid and bring in none of the tests and examples of newer releases.
 

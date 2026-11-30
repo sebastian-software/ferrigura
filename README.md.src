@@ -10,7 +10,9 @@
 
 <!-- mdtheme:badges:end -->
 
-ferrigura renders [Mermaid](https://github.com/mermaid-js/mermaid) diagram text to SVG in Rust, without a browser. It draws ten diagram types of Mermaid 12.2.0, each one completely, checked against Mermaid run in Chromium: flowchart, state, class and ER; mindmap, sequence and gantt; XY chart, pie and quadrant chart. A text of any other Mermaid type gives an error that names it. By default every type is drawn in ferrigura's own look ([0023](./docs/decisions/0023-the-default-rendering.md)); the [`compat` option](./docs/decisions/0019-mermaid-geometry-with-compat.md) draws Mermaid's geometry, which the checks hold within 0.05 px of the reference.
+ferrigura renders [Mermaid](https://github.com/mermaid-js/mermaid) diagram text to SVG in Rust, without a browser. It draws ten diagram types from Mermaid 12.2.0. Text of another Mermaid type gives an error that names the type. The [diagram reference](./docs/diagrams/README.md) lists the supported types, their coverage and known gaps. The default rendering uses ferrigura's own look. The [`compat` option](./docs/decisions/0019-mermaid-geometry-with-compat.md) matches the reference geometry within 0.05 px on the fixtures compared in Chromium.
+
+For repeatable renders on a given build and target, keep the text, configuration, render options and fonts fixed. Set `now` for gantt charts that read the clock. [Output reproducibility](./docs/decisions/0018-deterministic-output.md) describes the Linux arm64 snapshots and the smaller set of SVGs compared across native targets.
 
 ![Diagram text goes through the parser and a layout, ELK, cose-bilkent or the tidy tree, and comes out as SVG.](./docs/images/overview.svg)
 
@@ -39,7 +41,7 @@ Other projects render Mermaid's syntax too. Which one fits depends on where the 
 | [Pele](https://pele.run/)                                              | Speed matters most, in any JavaScript runtime, and a layout and style of its own are fine.                                                                 |
 | [merman](https://github.com/Latias94/merman)                           | Mermaid's drawing is wanted in Rust with output beyond SVG (PNG, PDF, ASCII) or bindings such as WebAssembly and Python, measured without bundled fonts.   |
 | [mermaid-rs-renderer](https://github.com/1jehuang/mermaid-rs-renderer) | A small, fast Rust renderer with a layout of its own is enough, for 23 of the diagram types.                                                               |
-| ferrigura                                                              | Mermaid 12.2.0's drawing is wanted without a browser and the same on every machine, with its fonts embedded: in Rust, on the command line or in Node.      |
+| ferrigura                                                              | Standalone SVG with embedded fonts is wanted for one of the ten supported Mermaid types, in Rust, on the command line or in Node.js.                       |
 
 ## Documentation
 
