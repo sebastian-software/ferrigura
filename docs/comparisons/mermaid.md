@@ -22,7 +22,7 @@ ferrigura aims at Mermaid's output, not a look of its own:
 | Fonts         | The page's fonts (Trebuchet MS, Verdana, Arial by default), measured by the DOM | Lexica Ultralegible and Atkinson Hyperlegible Mono, embedded as a subset of the glyphs used                             | [0010](../decisions/0010-text-measurement-and-fonts.md) |
 | Themes        | About a dozen themes and `themeVariables`, computed per render                  | `redux-color` and `redux-dark-color` as CSS custom properties with attribute fallbacks; `colorScheme: auto` writes both | [0011](../decisions/0011-themes-as-css-variables.md)    |
 | Interactivity | Click callbacks, tooltips, the `loose` and `sandbox` security levels            | Links stay `<a>`, tooltips become `<title>`; no scripts                                                                 | [0006](../decisions/0006-rust-only-no-browser.md)       |
-| Ids           | The caller's id, and random ids inside some diagrams (mindmap)                  | Derived from the text and configuration unless the caller supplies an id                                               | [0018](../decisions/0018-deterministic-output.md)        |
+| Ids           | The caller's id, and random ids inside some diagrams (mindmap)                  | Derived from the text and configuration unless the caller supplies an id                                                | [0018](../decisions/0018-deterministic-output.md)       |
 
 ## Speed and size
 
