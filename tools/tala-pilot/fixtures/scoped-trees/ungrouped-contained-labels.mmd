@@ -1,0 +1,10 @@
+flowchart LR
+  subgraph Campus
+    direction LR
+    Trunk -->|tests the branch stage| Branch
+    Branch -->|tests the first stage| First
+    Branch -->|tests the second stage| Second
+    First -->|tests the leaf1 stage| Leaf1
+    Second -->|tests the leaf2 stage| Leaf2
+  end
+  Directory["Directory"]
