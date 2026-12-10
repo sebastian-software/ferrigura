@@ -11,7 +11,7 @@ ferrigura is one product with one version.
 - From 1.0, raising a published minimum Rust or Node.js version is a breaking change: the next major release and its changelog name the new minimum.
 - One release pull request, one changelog (`CHANGELOG.md` at the root), one tag `v<version>` and one GitHub release.
 - Before `1.0.0`, a feature raises the minor version and a fix the patch version (`bump-minor-pre-major`), as Cargo reads `0.x` versions: `0.4.0` is a breaking change for `0.3.x` users.
-- `.github/workflows/publish.yml` publishes a release from its tag. Crates go to crates.io through Trusted Publishing, in the order of their dependencies; npm packages go through Trusted Publishing from the environment `npm-release`, the platform packages before the facade ([0016](./0016-npm-packages-via-napi.md)). The repository variable `PUBLISH_ENABLED` controls the crates.io publication; npm publication runs for every release.
+- `.github/workflows/publish.yml` starts publication on the release tag. The `npm-release` environment requires maintainer approval for both registries. Crates go to crates.io through Trusted Publishing in dependency order. npm packages use Trusted Publishing too, with the platform packages before the facade ([0016](./0016-npm-packages-via-napi.md)). The repository variable `PUBLISH_ENABLED` controls the crates.io publication; npm publication runs for every release.
 
 ## Why
 
@@ -22,7 +22,7 @@ The crates are built and tested as one workspace, and the npm packages wrap the 
 - Every dependency between the crates has `version` beside its `path`, which release-please raises with the crates.
 - Each published crate has an `include` list (its sources, README, license and notice files, and what its build reads), and builds from its own package: no build script or `include_*!` reaches outside the crate.
 - release-please opens its pull requests with the organization's `RELEASE_PLEASE_TOKEN`, since a pull request opened with `GITHUB_TOKEN` does not start CI.
-- Trusted Publishing cannot create a crate or an npm package. The release workflow uses the organization token for `ferrigura-tala` until Trusted Publishing has been configured for that crate and `TALA_TRUSTED_PUBLISHING` is `true`. The token applies only to that crate. For a manual first publication, `tools/release/publish-crates.sh <tag>` publishes the same list in the same order as the workflow. A manual run of `publish.yml` with a release's tag retries a failed publish.
+- Trusted Publishing requires an existing package. For a first crate publication, `tools/release/publish-crates.sh <tag>` publishes the same list in the same order as the workflow. To retry a failed publication, run `gh workflow run publish.yml --ref <tag>` with the published release's tag.
 
 ## Related
 
