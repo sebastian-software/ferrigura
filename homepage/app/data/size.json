@@ -1,108 +1,108 @@
 {
   "measuredWith": {
-    "commit": "518470c",
-    "rustc": "rustc 1.97.0 (2d8144b78 2026-07-07)",
-    "platform": "linux-x64",
+    "commit": "ac58c251",
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "platform": "darwin-arm64",
     "profile": "release-node"
   },
   "cli": {
-    "bytes": 11609432,
-    "gzip": 5439203
+    "bytes": 12712224,
+    "gzip": 6155058
   },
   "core": {
     "type": "quadrant_chart",
-    "bytes": 5726392,
-    "gzip": 2606899
+    "bytes": 4177984,
+    "gzip": 1886533
   },
   "types": [
     {
       "type": "pie",
-      "bytes": 6448184,
-      "gzip": 3017188,
-      "adds": 721792,
-      "addsGzip": 410289
+      "bytes": 4972304,
+      "gzip": 2274138,
+      "adds": 794320,
+      "addsGzip": 387605
     },
     {
       "type": "flowchart",
-      "bytes": 9497152,
-      "gzip": 4373691,
-      "adds": 3770760,
-      "addsGzip": 1766792
+      "bytes": 7091120,
+      "gzip": 3340830,
+      "adds": 2913136,
+      "addsGzip": 1454297
     },
     {
       "type": "er",
-      "bytes": 9419200,
-      "gzip": 4338934,
-      "adds": 3692808,
-      "addsGzip": 1732035
+      "bytes": 6942368,
+      "gzip": 3276775,
+      "adds": 2764384,
+      "addsGzip": 1390242
     },
     {
       "type": "class",
-      "bytes": 9642944,
-      "gzip": 4441711,
-      "adds": 3916552,
-      "addsGzip": 1834812
+      "bytes": 7058064,
+      "gzip": 3326813,
+      "adds": 2880080,
+      "addsGzip": 1440280
     },
     {
       "type": "sequence",
-      "bytes": 7247800,
-      "gzip": 3314832,
-      "adds": 1521408,
-      "addsGzip": 707933
+      "bytes": 5336160,
+      "gzip": 2444617,
+      "adds": 1158176,
+      "addsGzip": 558084
     },
     {
       "type": "state",
-      "bytes": 9518400,
-      "gzip": 4383286,
-      "adds": 3792008,
-      "addsGzip": 1776387
+      "bytes": 7041520,
+      "gzip": 3327681,
+      "adds": 2863536,
+      "addsGzip": 1441148
     },
     {
       "type": "gantt",
-      "bytes": 7291320,
-      "gzip": 3354572,
-      "adds": 1564928,
-      "addsGzip": 747673
+      "bytes": 5253584,
+      "gzip": 2429108,
+      "adds": 1075600,
+      "addsGzip": 542575
     },
     {
       "type": "mindmap",
-      "bytes": 9348416,
-      "gzip": 4310435,
-      "adds": 3622024,
-      "addsGzip": 1703536
+      "bytes": 6909216,
+      "gzip": 3257850,
+      "adds": 2731232,
+      "addsGzip": 1371317
     },
     {
       "type": "xy_chart",
-      "bytes": 6789816,
-      "gzip": 3115596,
-      "adds": 1063424,
-      "addsGzip": 508697
+      "bytes": 5104704,
+      "gzip": 2346871,
+      "adds": 926720,
+      "addsGzip": 460338
     }
   ],
   "sets": [
     {
       "label": "Sequence diagrams",
       "features": ["sequence"],
-      "bytes": 7247800,
-      "gzip": 3314832
+      "bytes": 5336160,
+      "gzip": 2444617
     },
     {
       "label": "Flowcharts",
       "features": ["flowchart"],
-      "bytes": 9497152,
-      "gzip": 4373691
+      "bytes": 7091120,
+      "gzip": 3340830
     },
     {
       "label": "Five common types",
       "features": ["flowchart", "sequence", "class", "state", "er"],
-      "bytes": 10535232,
-      "gzip": 4826427
+      "bytes": 7769232,
+      "gzip": 3675655
     },
     {
-      "label": "Every type",
-      "features": ["all"],
-      "bytes": 11159104,
-      "gzip": 5108710
+      "label": "Every type + TALA",
+      "features": ["all", "tala"],
+      "bytes": 11079264,
+      "gzip": 5335892
     }
   ]
 }
