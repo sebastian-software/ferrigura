@@ -2,7 +2,6 @@ use std::path::{Path, PathBuf};
 
 use ferrigura::Error;
 use ferrigura_syntax::sanitize::decode_references;
-use ferrigura_text::TextError;
 
 /// Appends every `.mmd` file below `folder` to `files`.
 pub fn collect(folder: &Path, files: &mut Vec<PathBuf>) {
@@ -41,17 +40,6 @@ pub fn check_output(path: &str, result: &Result<String, Error>) {
         ("e2e/platform/dev-diagrams/performance/flowcharts/huge2.mmd", other) => {
             panic!(
                 "{path}: expected the edge limit error, got {}",
-                describe(other)
-            );
-        }
-        // This fixture contains a newline in a label that cannot be measured (#430).
-        (
-            "e2e/platform/dev-diagrams/performance/flowcharts/medium2.mmd",
-            Err(Error::Text(TextError::NewlineInLine)),
-        ) => {}
-        ("e2e/platform/dev-diagrams/performance/flowcharts/medium2.mmd", other) => {
-            panic!(
-                "{path}: expected a newline measurement error, got {}",
                 describe(other)
             );
         }

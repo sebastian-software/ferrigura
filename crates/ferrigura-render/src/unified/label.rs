@@ -19,7 +19,7 @@ use ferrigura_text::{
 };
 
 use super::geom::{BBox, Point};
-use super::markdown::{MarkdownWordType, br_tag_length, markdown_to_lines, non_markdown_to_lines};
+use super::markdown::{MarkdownWordType, br_tag_length, lines_for_wrapping, non_markdown_to_lines};
 use crate::RenderError;
 use crate::common::decode_entities;
 use crate::fonts::FontFace;
@@ -376,6 +376,22 @@ fn layout_with(
     style: FontStyle,
     keep_words: bool,
 ) -> Result<LabelLayout, RenderError> {
+    measure_label(spec, inherited, style, keep_words).map_err(|error| match error {
+        RenderError::Text(source) => RenderError::Text(ferrigura_text::TextError::Label {
+            label: spec.text.to_owned(),
+            position: None,
+            source: Box::new(source),
+        }),
+        other => other,
+    })
+}
+
+fn measure_label(
+    spec: &LabelSpec<'_>,
+    inherited: Option<FontWeight>,
+    style: FontStyle,
+    keep_words: bool,
+) -> Result<LabelLayout, RenderError> {
     // The style's font size sets the text. A node label is wrapped inside the group that carries
     // its style, so the wrap sees the size. An edge label and a cluster title are wrapped in their
     // unstyled containers, which are the ones with `text-anchor` set or left to the cluster.
@@ -389,7 +405,7 @@ fn layout_with(
     // `createText`: `<br>` tags are normalized, then the entity placeholders are decoded.
     let text = decode_entities(&normalize_breaks(spec.text));
     let lines = match spec.label_type {
-        LabelType::Markdown => markdown_to_lines(&text),
+        LabelType::Markdown => lines_for_wrapping(&text),
         LabelType::Text | LabelType::String => non_markdown_to_lines(&text),
     };
 

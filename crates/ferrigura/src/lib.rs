@@ -94,6 +94,22 @@ pub struct RenderOptions {
     pub now: Option<i64>,
 }
 
+// The model keeps label text without spans. Report only a candidate, since escapes can transform labels.
+fn label_position(text: &str, label: &str) -> Option<(usize, usize)> {
+    let start = text.find(label)?;
+    if label.is_empty() || text.rfind(label)? != start {
+        return None;
+    }
+    let prefix = text[..start].replace("\r\n", "\n").replace('\r', "\n");
+    let line = prefix.matches('\n').count() + 1;
+    let before = prefix.rsplit('\n').next()?;
+    if before.trim_start().starts_with("%%") {
+        return None;
+    }
+    let column = before.chars().count() + 1;
+    Some((line, column))
+}
+
 fn validate_font_sources(options: &RenderOptions) -> Result<(), RenderError> {
     if options.font_sources.is_empty() {
         return Ok(());
@@ -362,6 +378,15 @@ impl Renderer {
                 });
             }
             plugin.render(&prepared, options)
+        })
+        .map_err(|mut error| {
+            if let RenderError::Text(ferrigura_text::TextError::Label {
+                label, position, ..
+            }) = &mut error
+            {
+                *position = label_position(text, label);
+            }
+            error
         })
     }
 
@@ -1682,6 +1707,18 @@ mod font_input_tests {
     const MONO: &[u8] = include_bytes!(
         "../../ferrigura-text/tests/fixtures/defaults/fonts/AtkinsonHyperlegibleMono-Regular.ttf"
     );
+
+    #[test]
+    fn label_positions_count_characters_and_skip_ambiguous_matches() {
+        assert_eq!(label_position("title\r\nα🙂 Build", "Build"), Some((2, 4)));
+        assert_eq!(
+            label_position("flowchart TB\n %% Build step\n A", "Build step"),
+            None
+        );
+        assert_eq!(label_position("aaa", "aa"), None);
+        assert_eq!(label_position("A[Build]", "built"), None);
+        assert_eq!(label_position("A", ""), None);
+    }
 
     #[test]
     fn font_inputs_are_owned_and_validated_by_the_builder() {
