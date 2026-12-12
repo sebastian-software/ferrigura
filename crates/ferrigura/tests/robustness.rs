@@ -909,3 +909,17 @@ fn issue_254_quadratic_hotspots_stay_linear() {
 
     assert_eq!(renderer.render(CONTROL).expect("control renders"), control);
 }
+
+#[test]
+fn issue_421_repeated_markdown_link_starts_stay_bounded() {
+    let renderer = Renderer::new(&Value::empty_object());
+    for count in [400, 800, 1_600] {
+        for start in ["[a](", "[a](<"] {
+            let source = format!("flowchart LR\nA[\"`{}`\"]\n", start.repeat(count));
+            let svg = renderer
+                .render(&source)
+                .expect("malformed links remain text");
+            assert!(svg.contains("[a]("));
+        }
+    }
+}

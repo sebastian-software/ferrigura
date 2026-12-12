@@ -404,9 +404,13 @@ mod source {
         r##"\s+[a-zA-Z:_][\w.:-]*(?:\s*=\s*"[^"]*"|\s*=\s*'[^']*'|\s*=\s*[^\s"'=<>`]+)?"##;
     pub(super) const INLINE_LABEL: &str =
         r"(?:\[(?:\\[\s\S]|[^\[\]\\])*\]|\\[\s\S]|`[^`]*`|[^\[\]\\`])*?";
-    pub(super) const LINK: &str =
-        r"^!?\[(label)\]\(\s*(href)(?:(?:[ \t]*(?:\n[ \t]*)?)(title))?\s*\)";
-    pub(super) const LINK_HREF: &str = r"<(?:\\.|[^\n<>\\])+>|[^ \t\n\x00-\x1f]*";
+    pub(super) const LINK_START: &str = r"^!?\[(label)\]\(";
+    pub(super) const LINK_END: &str = r"^(href)(?:(?:[ \t]*(?:\n[ \t]*)?)(title))?\s*\)";
+    // The bare href consumes non-ASCII spaces greedily. Only backtrack to a byte where
+    // a title, ASCII whitespace or the closing parenthesis can follow, so the trailing
+    // `\s*` does not rescan a run of nonbreaking spaces at every offset.
+    pub(super) const LINK_HREF: &str =
+        r##"<(?:\\.|[^\n<>\\])+>|[^ \t\n\x00-\x1f]*(?=[\x00-\x20"'()])"##;
     pub(super) const LINK_TITLE: &str =
         r##""(?:\\"?|[^"\\])*"|'(?:\\'?|[^'\\])*'|\((?:\\\)?|[^)\\])*\)"##;
     pub(super) const REFLINK: &str = r"^!?\[(label)\]\[(ref)\]";
@@ -440,7 +444,8 @@ struct Rules {
 
     escape: Regex,
     tag: Regex,
-    link: Regex,
+    link_start: Regex,
+    link_end: Regex,
     reflink: Regex,
     nolink: Regex,
     reflink_search: Regex,
@@ -557,8 +562,10 @@ static RULES: LazyLock<Rules> = LazyLock::new(|| {
         .replace("comment", &inline_comment)
         .replace("attribute", s::TAG_ATTRIBUTE)
         .get();
-    let link = Edit::new(s::LINK)
+    let link_start = Edit::new(s::LINK_START)
         .replace("label", s::INLINE_LABEL)
+        .get();
+    let link_end = Edit::new(s::LINK_END)
         .replace("href", s::LINK_HREF)
         .replace("title", s::LINK_TITLE)
         .get();
@@ -590,7 +597,8 @@ static RULES: LazyLock<Rules> = LazyLock::new(|| {
 
         escape: compile(s::ESCAPE, ""),
         tag: compile(&tag, ""),
-        link: compile(&link, ""),
+        link_start: compile(&link_start, ""),
+        link_end: compile(&link_end, ""),
         reflink: compile(&reflink, ""),
         nolink: compile(&nolink, ""),
         reflink_search: compile(&reflink_search, "g"),
@@ -1726,11 +1734,23 @@ impl Lexer {
     /// The `link` tokenizer: the length of an inline link or image at the start of the text.
     fn link(&mut self, src: &str) -> Option<usize> {
         let rules = self.rules;
-        let captures = exec(&rules.link, src)?;
-        let mut cap0 = group(&captures, 0).unwrap_or_default();
-        let cap1 = group(&captures, 1).unwrap_or_default();
-        let cap2 = group(&captures, 2).unwrap_or_default();
-        let trimmed_url = js_trim(cap2);
+        let start = exec(&rules.link_start, src)?;
+        let prefix = group(&start, 0)?;
+        let label = group(&start, 1)?;
+        // A greedy href can backtrack into a title at every opening parenthesis. Bound
+        // overlapping attempts at those delimiters, including the ones in later links.
+        // Consume leading space once so an invalid destination cannot backtrack over it.
+        const MAX_OPEN_PARENS: usize = 64;
+        let rest = src[prefix.len()..].trim_start_matches(is_js_space);
+        let limit = rest
+            .match_indices('(')
+            .nth(MAX_OPEN_PARENS)
+            .map_or(rest.len(), |(i, _)| i);
+        let close = rest[..limit].rfind(')')?;
+        let end = exec(&rules.link_end, &rest[..=close])?;
+        let mut matched = &src[..src.len() - rest.len() + group(&end, 0)?.len()];
+        let href = group(&end, 1)?;
+        let trimmed_url = js_trim(href);
         if trimmed_url.starts_with('<') {
             if !trimmed_url.ends_with('>') {
                 return None;
@@ -1741,19 +1761,18 @@ impl Lexer {
                 return None;
             }
         } else {
-            match find_closing_bracket(cap2) {
+            match find_closing_bracket(href) {
                 Err(()) => return None,
                 Ok(Some(last_paren)) => {
-                    let start = if cap0.starts_with('!') { 5 } else { 4 };
-                    let link_length = start + cap1.len() + last_paren;
-                    cap0 = js_trim(head(cap0, link_length));
+                    let link_length = prefix.len() + 1 + last_paren;
+                    matched = js_trim(head(matched, link_length));
                 }
                 Ok(None) => {}
             }
         }
-        let text = cap1.replace("\\[", "[").replace("\\]", "]");
+        let text = label.replace("\\[", "[").replace("\\]", "]");
         self.output_link(&text);
-        Some(cap0.len())
+        Some(matched.len())
     }
 
     /// The `reflink` tokenizer: a reference link that is defined, or the first character of one
@@ -2073,6 +2092,21 @@ mod tests {
         assert_eq!(advance(utf8, 0, 1), "🦀".len());
         assert_eq!(advance(utf8, "🦀 ".len(), 0), "🦀 c".len());
         assert!(!lex(utf8).is_empty());
+    }
+
+    #[test]
+    fn link_scan_bounds_overlapping_destinations_without_truncating_long_urls() {
+        let mut lexer = Lexer::new();
+        let link = format!("[a](https://example.com/{})", "x".repeat(20_000));
+        assert_eq!(lexer.link(&link), Some(link.len()));
+        for repeated in ["(", " ", "\u{a0}"] {
+            let invalid = format!("[a](x{} a b)", repeated.repeat(20_000));
+            assert_eq!(lexer.link(&invalid), None);
+        }
+        let at_limit = format!("[a](<{}>)", "(".repeat(64));
+        assert_eq!(lexer.link(&at_limit), Some(at_limit.len()));
+        let beyond_limit = format!("[a](<{}>)", "(".repeat(65));
+        assert_eq!(lexer.link(&beyond_limit), None);
     }
 
     #[test]
