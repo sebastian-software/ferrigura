@@ -3,6 +3,8 @@ name: Font catalog
 on:
   pull_request:
     paths:
+      - 'crates/ferrigura-text/NOTICE.md'
+      - 'crates/ferrigura-text/fonts/**'
       - 'docs/fonts.md'
       - 'tools/font-catalog/**'
       - 'tools/port/fonts/catalog-browser.mjs'
