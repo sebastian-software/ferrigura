@@ -24,11 +24,8 @@ const expected = rows(
 );
 const output = execFileSync(
   resolve(native),
-  ['source_routing_snapshots_match_pinned_go', '--nocapture'],
-  {
-    encoding: 'utf8',
-    env: { ...process.env, TALA_SOURCE_ROUTING_SNAPSHOT: '1' },
-  }
+  ['source_routing_snapshots_match_pinned_go', '--nocapture', '--ignored'],
+  { encoding: 'utf8' }
 );
 const actual = rows(output.split('\n'));
 assert.deepEqual(

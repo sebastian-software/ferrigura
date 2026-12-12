@@ -87,7 +87,7 @@ try {
     );
   const output = execFileSync(
     resolve(nativeTests),
-    ['source_authoritative_routes_match_pinned_go', '--nocapture'],
+    ['source_authoritative_routes_match_pinned_go', '--nocapture', '--ignored'],
     {
       encoding: 'utf8',
       env: { ...process.env, TALA_SOURCE_AUTHORITATIVE_CASES: file },

@@ -24,10 +24,10 @@ struct Fixture {
 }
 
 #[test]
+#[ignore = "parity: needs TALA_SOURCE_OVG_BUILD_CASES from the pinned Go oracle"]
 fn complete_source_ovg_matches_pinned_go() {
-    let Some(path) = std::env::var_os("TALA_SOURCE_OVG_BUILD_CASES") else {
-        return;
-    };
+    let path =
+        std::env::var_os("TALA_SOURCE_OVG_BUILD_CASES").expect("set TALA_SOURCE_OVG_BUILD_CASES");
     let input = std::fs::read(path).unwrap();
     let cases: Vec<Fixture> = serde_json::from_slice(&input).unwrap();
     assert!(!cases.is_empty());

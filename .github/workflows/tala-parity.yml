@@ -2,6 +2,8 @@ name: TALA parity
 
 on:
   workflow_dispatch:
+  schedule:
+    - cron: '17 3 * * 2'
 
 permissions:
   contents: read
@@ -199,6 +201,8 @@ jobs:
             | jq -er 'select(.reason == "compiler-artifact" and .profile.test and .target.name == "ferrigura_tala") | .executable')
           node tools/tala-pilot/check-source-tree-caption-fallback.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-label-invariants.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-inspect.mjs \
+            .tala-reference tools/tala-pilot/rust/target/debug/ferrigura-tala
           node tools/tala-pilot/check-source-nudge-channels.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-refine-selected.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-corridor-rollback.mjs .tala-reference
@@ -284,6 +288,7 @@ jobs:
           node tools/tala-pilot/check-source-sized-swap-cancel.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-no-search-move.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-move-scratch.mjs .tala-reference "$native_tests"
+          node tools/tala-pilot/check-source-move-point-alias.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-routed-container-radius.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-placement-invariants.mjs .tala-reference "$native_tests"
           node tools/tala-pilot/check-source-gap-replay.mjs .tala-reference "$native_tests"
@@ -572,7 +577,7 @@ jobs:
           node tools/tala-pilot/check-compound-placement.mjs \
             "$RUNNER_TEMP/tala-reference" "$RUNNER_TEMP/tala-compound-placement-reference" \
             tools/tala-pilot/rust/target/debug/ferrigura-tala
-          for program in check-compound-refinement check-compound-routing-order check-compound-dejitter; do
+          for program in check-compound-refinement check-compound-routing-order check-compound-dejitter check-compound-source-trial; do
             node "tools/tala-pilot/$program.mjs" \
               "$RUNNER_TEMP/tala-reference" "$RUNNER_TEMP/tala-bodies-reference" \
               tools/tala-pilot/rust/target/debug/ferrigura-tala
@@ -731,6 +736,10 @@ jobs:
           node tools/tala-pilot/trace-overlay.mjs .tala-reference "$RUNNER_TEMP/tala-clusters" cluster-workspace
           GOFLAGS="-overlay=$RUNNER_TEMP/tala-clusters/overlay.json" \
             tools/tala-pilot/reference/build.sh .tala-reference "$RUNNER_TEMP/tala-clusters-reference"
+          node tools/tala-pilot/check-cluster-workspace.mjs \
+            --reference "$RUNNER_TEMP/tala-reference" \
+            --trace "$RUNNER_TEMP/tala-clusters-reference" \
+            --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
           node tools/tala-pilot/check-disconnected-compound-routing.mjs \
             "$RUNNER_TEMP/tala-reference" "$RUNNER_TEMP/tala-clusters-reference" \
             tools/tala-pilot/rust/target/debug/ferrigura-tala
@@ -740,6 +749,10 @@ jobs:
           node tools/tala-pilot/trace-overlay.mjs .tala-reference "$RUNNER_TEMP/tala-trees" tree-placement
           GOFLAGS="-overlay=$RUNNER_TEMP/tala-trees/overlay.json" \
             tools/tala-pilot/reference/build.sh .tala-reference "$RUNNER_TEMP/tala-trees-reference"
+          node tools/tala-pilot/check-tree-placement.mjs \
+            --reference "$RUNNER_TEMP/tala-reference" \
+            --trace "$RUNNER_TEMP/tala-trees-reference" \
+            --rust tools/tala-pilot/rust/target/debug/ferrigura-tala
           node tools/tala-pilot/check-ordinary-placement.mjs \
             --reference "$RUNNER_TEMP/tala-reference" \
             --cluster "$RUNNER_TEMP/tala-clusters-reference" \
@@ -797,6 +810,9 @@ jobs:
         run: |
           node tools/tala-pilot/check-shaped-layouts.mjs \
             "$RUNNER_TEMP/tala-reference" tools/tala-pilot/rust/target/debug/ferrigura-tala
+          node tools/tala-pilot/check-shaped-compound.mjs \
+            "$RUNNER_TEMP/tala-reference" target/debug/examples/tala_pilot \
+            tools/tala-pilot/rust/target/debug/ferrigura-tala
       - name: Compare duplicate-route tie order with Go
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         run: |

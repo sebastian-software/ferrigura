@@ -188,10 +188,8 @@ fn observe(name: &str, mut startup: SourceStartup) {
 }
 
 #[test]
+#[ignore = "parity: needs the pinned Go routing snapshot comparison"]
 fn source_routing_snapshots_match_pinned_go() {
-    if std::env::var_os("TALA_SOURCE_ROUTING_SNAPSHOT").is_none() {
-        return;
-    }
     observe("nan-caption", make_nan_caption());
     observe("loop", positioned_graph(&[[0.0, 0.0]], &[[0, 0]]));
     observe(

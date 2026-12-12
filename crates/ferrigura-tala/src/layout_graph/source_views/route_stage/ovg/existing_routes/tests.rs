@@ -264,10 +264,10 @@ fn observe_standalone(case: &Fixture, limit: bool) -> Value {
 }
 
 #[test]
+#[ignore = "parity: needs TALA_SOURCE_AUTHORITATIVE_CASES from the pinned Go oracle"]
 fn source_authoritative_routes_match_pinned_go() {
-    let Some(path) = std::env::var_os("TALA_SOURCE_AUTHORITATIVE_CASES") else {
-        return;
-    };
+    let path = std::env::var_os("TALA_SOURCE_AUTHORITATIVE_CASES")
+        .expect("set TALA_SOURCE_AUTHORITATIVE_CASES");
     let input = std::fs::read(path).unwrap();
     for case in serde_json::from_slice::<Vec<Fixture>>(&input).unwrap() {
         println!(

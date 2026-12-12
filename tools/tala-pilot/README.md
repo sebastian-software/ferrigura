@@ -139,8 +139,12 @@ node tools/tala-pilot/check-upstream-tests.mjs \
 Use `--require-complete` to fail when any correctness declaration is
 unmapped. The **TALA parity** GitHub Actions workflow runs the unchanged
 Go suite, checks the map with `--require-complete`, and runs the full
-end-to-end comparison with explicit seeds. The workflow is manually dispatched and publishes
-both reports. Its status is independent of the routine repository checks.
+end-to-end comparison with explicit seeds. It runs weekly on the default branch
+and supports manual dispatch. The workflow publishes both reports.
+
+Rust proofs that require live Go observations are marked ignored in ordinary
+Cargo test runs. The workflow invokes their `check-*.mjs` drivers to collect
+observations from the pinned Go checkout and run them against the Rust probes.
 
 ### Compare Step grouping with Go
 

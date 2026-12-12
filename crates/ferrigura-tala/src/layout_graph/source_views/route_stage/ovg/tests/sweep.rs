@@ -143,10 +143,10 @@ fn observe(fixture: &Fixture, attempt: Attempt) -> Observation {
 }
 
 #[test]
+#[ignore = "parity: needs TALA_SOURCE_OVG_SWEEP_INPUTS from the pinned Go oracle"]
 fn source_ovg_connection_sweep_matches_pinned_go() {
-    let Some(path) = std::env::var_os("TALA_SOURCE_OVG_SWEEP_INPUTS") else {
-        return;
-    };
+    let path =
+        std::env::var_os("TALA_SOURCE_OVG_SWEEP_INPUTS").expect("set TALA_SOURCE_OVG_SWEEP_INPUTS");
     let fixtures = serde_json::from_slice::<Vec<Fixture>>(&std::fs::read(path).unwrap()).unwrap();
     for fixture in fixtures {
         let attempts: Vec<_> = fixture
