@@ -78,15 +78,17 @@ options preserves the bundled defaults.
 ## Resolve catalog fonts
 
 The host can resolve a named catalog family before rendering. The default catalog is pinned to
-an immutable manifest containing Lexica Ultralegible, Atkinson Hyperlegible Mono, Inter, Noto Sans
-Math and Noto Sans Symbols 2. This helper fetches only when called explicitly.
+an immutable [font catalog](https://github.com/sebastian-software/ferrigura/blob/main/docs/fonts.md#open-font-catalog).
+The helper downloads only the selected families. For example, use Source Sans 3 for diagram labels
+and JetBrains Mono for code. Run the resolver online once per catalog version before using it
+offline. The cache reuses verified font files across versions.
 
 ```js
 import { Renderer } from '@ferrigura/core';
 import { resolveCatalogFonts } from '@ferrigura/core/font-catalog';
 
 const fonts = await resolveCatalogFonts({
-  families: ['Lexica Ultralegible'],
+  families: ['Source Sans 3', { family: 'JetBrains Mono', alias: 'monospace' }],
   cacheDir: './.cache/ferrigura-fonts',
 });
 const diagrams = new Renderer({}, fonts);
