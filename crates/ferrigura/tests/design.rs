@@ -2339,14 +2339,50 @@ fn an_xy_charts_plots_take_the_series_palette() {
 }
 
 #[test]
+fn an_xy_chart_reads_its_orientation_from_the_site() {
+    let site = Value::from(serde_json::json!({"xyChart": {"chartOrientation": "horizontal"}}));
+    let horizontal = XY.replacen("xychart", "xychart horizontal", 1);
+    let vertical = XY.replacen("xychart", "xychart vertical", 1);
+    let from_diagram =
+        format!("---\nconfig: {{ xyChart: {{ chartOrientation: vertical }} }}\n---\n{XY}");
+    let empty = Value::empty_object();
+    assert_eq!(
+        both_renders(XY, &site, None),
+        both_renders(&horizontal, &empty, None)
+    );
+    let expected_vertical = both_renders(XY, &empty, None);
+    assert_ne!(both_renders(XY, &site, None), expected_vertical);
+    assert_eq!(both_renders(&vertical, &site, None), expected_vertical);
+    assert_eq!(both_renders(&from_diagram, &site, None), expected_vertical);
+}
+
+#[test]
 fn a_users_palette_and_xy_colors_win_in_an_xy_chart() {
     // The text's palette wins, as in `compat`.
     let text = format!(
         "---\nconfig:\n  themeVariables:\n    xyChart:\n      plotColorPalette: \"#111111, #222222\"\n---\n{XY}"
     );
-    let (svg, _) = both_renders(&text, &Value::empty_object(), None);
-    assert!(svg.contains("fill=\"#111111\""), "the text's palette");
-    assert!(!svg.contains(SERIES_LIGHT[0]), "no series color");
+    let palette = Value::from(serde_json::json!({
+        "themeVariables": {"xyChart": {"plotColorPalette": "#334455,#556677"}}
+    }));
+    let (designed, compat) = both_renders(XY, &palette, None);
+    for svg in [designed, compat] {
+        assert!(svg.contains("fill=\"#334455\""), "the site's bar color");
+        assert!(svg.contains("stroke=\"#556677\""), "the site's line color");
+    }
+    let (designed, compat) = both_renders(&text, &palette, None);
+    for svg in [designed, compat] {
+        assert!(svg.contains("fill=\"#111111\""), "the text's bar color");
+        assert!(svg.contains("stroke=\"#222222\""), "the text's line color");
+    }
+    let protected = Value::from(serde_json::json!({
+        "secure": ["themeVariables"],
+        "themeVariables": {"xyChart": {"plotColorPalette": "#334455,#556677"}}
+    }));
+    assert_eq!(
+        both_renders(&text, &protected, None),
+        both_renders(XY, &palette, None)
+    );
     // A site's title color keeps the default's palette: the group is merged key by key.
     let config =
         Value::from(serde_json::json!({"themeVariables": {"xyChart": {"titleColor": "#123456"}}}));

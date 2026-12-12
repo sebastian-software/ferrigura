@@ -2,8 +2,8 @@
 //! The rules and the quirks kept are in `docs/diagrams/xychart.md`.
 //!
 //! The text goes through the steps of `Diagram.fromText` before the scanner sees it: front matter,
-//! directives, comment lines, entity encoding, and a line break. The configuration of the text
-//! (`xyChart.chartOrientation`, and the palette of the theme) is read before the DB is cleared. The
+//! directives, comment lines, entity encoding, and a line break. The resolved configuration
+//! (`xyChart.chartOrientation` and the palette of the theme) is read before the DB is cleared. The
 //! grammar then runs its DB calls in the order the reductions of the Jison parser make them, and
 //! the DB's state becomes the model.
 
@@ -42,28 +42,36 @@ pub fn parse_prepared(
     prepared: &crate::preprocess::Prepared,
     directive: &Value,
 ) -> Result<XyChartDiagram, ParseError> {
+    let resolved = effective(None, Some("xyChart"), directive);
+    let orientation = resolved
+        .get("xyChart")
+        .and_then(|section| section.get("chartOrientation"))
+        .and_then(Value::as_str);
+    let palette = resolved
+        .get("themeVariables")
+        .and_then(|variables| variables.get("xyChart"))
+        .and_then(|section| section.get("plotColorPalette"))
+        .and_then(Value::as_str);
+    parse_prepared_with_config(prepared, orientation, palette)
+}
+
+/// Parses a prepared XY chart with the resolved orientation and plot palette from the host.
+/// A header orientation overrides the configured orientation, which defaults to vertical. The
+/// palette defaults to that of the shipped light theme.
+pub fn parse_prepared_with_config(
+    prepared: &crate::preprocess::Prepared,
+    orientation: Option<&str>,
+    palette: Option<&str>,
+) -> Result<XyChartDiagram, ParseError> {
     let without_directives = remove_directives(&prepared.text);
     let cleaned = cleanup_comments(&without_directives);
     let text = encode_entities(&cleaned) + "\n";
     let source = Source::new(&text, prepared.line_offset);
 
-    // `clear()` of the DB reads the configuration that the text carries, as `Diagram.fromText`
-    // leaves it after the directives and the front matter.
-    let resolved = effective(None, Some("xyChart"), directive);
-    let orientation = resolved
-        .get("xyChart")
-        .and_then(|section| section.get("chartOrientation"))
-        .and_then(Value::as_str)
-        .unwrap_or("vertical")
-        .to_owned();
-    let palette = resolved
-        .get("themeVariables")
-        .and_then(|variables| variables.get("xyChart"))
-        .and_then(|section| section.get("plotColorPalette"))
-        .and_then(Value::as_str)
-        .unwrap_or(REDUX_COLOR_PALETTE);
-
-    let mut db = XyChartDb::new(orientation, palette);
+    let mut db = XyChartDb::new(
+        orientation.unwrap_or("vertical").to_owned(),
+        palette.unwrap_or(REDUX_COLOR_PALETTE),
+    );
     // `Diagram.fromText` sets the front matter title before the parse; a grammar title replaces it.
     if let Some(title) = &prepared.title {
         db.set_diagram_title(title);

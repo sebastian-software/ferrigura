@@ -5,8 +5,8 @@
 use std::collections::HashSet;
 
 use ferrigura::{
-    Animation, AnimationOrder, ColorScheme, FontSource, FontStyle, RenderOptions, Renderer, render,
-    render_with,
+    Animation, AnimationOrder, ColorScheme, ConfigWarningOutcome, FontSource, FontStyle,
+    RenderOptions, Renderer, render, render_with,
 };
 use ferrigura_model::value::Value;
 
@@ -17,6 +17,40 @@ const LIGHT_FIRST_SLICE: &str = "#f4a8ff";
 const DARK_TITLE: &str = "#ccc";
 
 const PIE: &str = "pie title Sports in Sweden\n  \"Bandy\" : 40\n  \"Ice-Hockey\" : 80\n";
+
+#[test]
+fn a_host_can_read_boolean_configuration_warnings() {
+    const SEQUENCE: &str = "sequenceDiagram\nA->>B: x";
+    let site = Value::from(serde_json::json!({"sequence": {"showSequenceNumbers": 1}}));
+    let renderer = Renderer::new(&site);
+    let front_matter =
+        format!("---\nconfig: {{ sequence: {{ showSequenceNumbers: yes }} }}\n---\n{SEQUENCE}");
+    let directive = format!(
+        r#"%%{{init: {{"sequence": {{"showSequenceNumbers": "true"}}}}}}%%
+{SEQUENCE}"#
+    );
+    for (text, found) in [
+        (SEQUENCE, Value::Number(1.0)),
+        (front_matter.as_str(), Value::from("yes")),
+        (directive.as_str(), Value::from("true")),
+    ] {
+        let warnings = renderer.config_warnings(text).unwrap();
+        let [warning] = warnings.as_slice() else {
+            panic!("expected one configuration warning, got {warnings:?}");
+        };
+        assert_eq!(warning.path, "sequence.showSequenceNumbers");
+        assert_eq!(warning.expected, "boolean");
+        assert_eq!(warning.found, found);
+        assert_eq!(
+            warning.outcome,
+            ConfigWarningOutcome::Replaced(Some(Value::Bool(false)))
+        );
+    }
+    let corrected =
+        format!("---\nconfig: {{ sequence: {{ showSequenceNumbers: true }} }}\n---\n{SEQUENCE}");
+    assert!(renderer.config_warnings(&corrected).unwrap().is_empty());
+    assert!(renderer.config_warnings(PIE).unwrap().is_empty());
+}
 
 /// The text drawn in `compat`, whose colors are the shipped themes'.
 fn svg_with(text: &str, scheme: Option<ColorScheme>, id: Option<&str>) -> String {

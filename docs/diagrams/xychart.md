@@ -6,14 +6,14 @@ The xychart draws lines and bars over a band or a linear x-axis and a linear y-a
 
 By default, ferrigura draws an XY chart in its own look ([0023](../decisions/0023-the-default-rendering.md)); `compat` draws the reference's ([flowchart](./flowchart.md#default-look)). It changes no layout: the colors are the default's theme variables (the `xyChart` group), laid under the user's `themeVariables`; a user's `xyChart` group is merged into the default's key by key, so a title color of the user's keeps the default's palette.
 
-| Element             | Default                                                                                                                                                                                                                                                                                                 |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Bars, lines         | The default's series palette, in the order of the plots (`plotColorPalette`). The parser reads a palette only from the text's own configuration, as the reference does; by default, a text without one takes the palette of the theme the render draws with, so a site's `plotColorPalette` applies too |
-| Background          | The default's `background`                                                                                                                                                                                                                                                                              |
-| Title, legend       | The text color                                                                                                                                                                                                                                                                                          |
-| Axis titles, labels | The muted `titleColor`                                                                                                                                                                                                                                                                                  |
-| Axis lines, ticks   | The node outline's gray                                                                                                                                                                                                                                                                                 |
-| Data labels         | The series' text color inside a bar, the text color beside it (`showDataLabelOutsideBar`), unless the theme sets `dataLabelColor`                                                                                                                                                                       |
+| Element             | Default                                                                                                                           |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Bars, lines         | The default's series palette in plot order. A `plotColorPalette` from the site or diagram configuration overrides it.             |
+| Background          | The default's `background`                                                                                                        |
+| Title, legend       | The text color                                                                                                                    |
+| Axis titles, labels | The muted `titleColor`                                                                                                            |
+| Axis lines, ticks   | The node outline's gray                                                                                                           |
+| Data labels         | The series' text color inside a bar, the text color beside it (`showDataLabelOutsideBar`), unless the theme sets `dataLabelColor` |
 
 The chart's colors are presentation attributes, so `colorScheme: auto` draws the light set, as `compat` does.
 
@@ -40,7 +40,7 @@ Left out: the plot counter, the two flags that record a declared axis, the measu
 
 ## Parsing
 
-`xychart/mod.rs` runs the steps `Diagram.fromText` runs before the Jison lexer (front matter, directives, comment lines, entity encoding, a final line break), reads the configuration the text carries, builds the DB with the resolved orientation and palette, sets the front matter title, and then runs the grammar. The grammar makes the DB calls in the order the Jison reductions make them.
+`xychart/mod.rs` runs the steps `Diagram.fromText` runs before the Jison lexer (front matter, directives, comment lines, entity encoding, a final line break), builds the DB with the resolved orientation and palette, sets the front matter title, and then runs the grammar. The facade supplies those settings from the merged site and diagram configuration. The standalone parser resolves the diagram configuration with site defaults. The grammar makes the DB calls in the order the Jison reductions make them.
 
 `scanner.rs` ports `xychart.jison` rule by rule, in the order Jison generates them, with its start conditions (axis data, band data, data, data inner, the accessibility states, the quoted string). The first rule that matches wins, not the longest, and keywords are case-insensitive. The scanner reproduces Jison's end-of-input handling: after the input is empty it reads the rules once more at the end, then returns a raw end symbol that no production accepts. A text that ends inside an accessibility value or a quoted string is therefore rejected or gets an empty value, as in the reference.
 

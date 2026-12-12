@@ -188,7 +188,7 @@ for the behavior of each type.
 
 ## Errors
 
-The functions return `ferrigura::Error`, which implements `std::error::Error`. An error is returned for text that is not a diagram or does not parse, for a configuration value of the wrong type, for an option that is not valid (such as an `id` that is not a CSS identifier), and for font registration, resolution, reading or measurement that fails. In supplied-font mode, an unresolved family list returns an error naming the family and explaining registration. If no fonts are registered and the verified defaults are unavailable, rendering returns a font error.
+The functions return `ferrigura::Error`, which implements `std::error::Error`. Errors cover diagram detection and parsing, invalid configuration such as a host limit, invalid render options such as a malformed `id`, and font registration, resolution, reading, or measurement. In supplied-font mode, an unresolved family list returns an error naming the family and explaining registration. If no fonts are registered and the verified defaults are unavailable, rendering returns a font error.
 
 ## Configuration
 
@@ -226,6 +226,8 @@ assert!(svg.contains("#00ff00"));
 ```
 
 Two themes ship: `redux-color` (light) and `redux-dark-color` (dark), which are Mermaid's current defaults. The `theme` setting takes either name. The Mermaid aliases `dark`, `neo-dark` and `redux-dark` also select the dark theme. Other recognized names select the light theme. An unrecognized name such as `mydark` leaves the inherited theme in place. `themeVariables` override the color values of the theme.
+
+Use literal `true` and `false` for boolean options. A value such as `yes`, `"true"`, or `1` falls back to the option's default when the renderer reads it. Call `Renderer::config_warnings(text)` to check the merged configuration for a diagram. Each warning gives the option path, expected type, value found, and how the renderer handled it.
 
 ## Diagram types
 

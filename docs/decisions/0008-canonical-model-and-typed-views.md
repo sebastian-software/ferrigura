@@ -18,6 +18,8 @@ The merge keeps the reference's semantics (`assignWithDepth` with its depth, the
 
 **The facade types only what a render reads.** It reads the top level of the configuration into `Globals` (`typed_top`) and, for each diagram type, the sections that type's renderer takes (`typed_section`), named by the type's plugin ([0020](./0020-diagram-types-as-plugins.md)). A section reads exactly as it does when the whole configuration is read at once (`typed`, which the tools and tests use), values of the wrong type included. The defaults are generated as JSON by `build.rs`, beside the types.
 
+**Boolean options accept literal booleans.** A string or number at a boolean option falls back to the schema's default ([0014](./0014-upstream-reference-at-a-pin.md)). Rust hosts can call `Renderer::config_warnings` to see the option path, input value, and fallback in the effective configuration of a diagram.
+
 ## Why
 
 A model of its own lets Rust leave JavaScript's internals behind while every input stays comparable with the reference. Resolving the configuration at the level where it changes keeps a render cheap: rebuilding the defaults, merging the layers and computing both color schemes for every render was most of the time of a small render, and Mermaid pays the other extreme, a deep copy of its whole global configuration for every read. Typed views make a misspelled token a compile error instead of a silent `undefined`, and allow concurrent renders with different configurations.
