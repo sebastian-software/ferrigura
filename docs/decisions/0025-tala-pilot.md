@@ -1,7 +1,8 @@
 # 0025 TALA in a separate layout pilot
 
 **Scope.** The development harness that evaluates D2's TALA on measured Mermaid
-flowcharts, its comparison with ELK Layered, and the boundary of its Rust slice.
+flowcharts and compares it with ELK Layered. [0026](./0026-experimental-tala-selection.md)
+covers the Rust engine available through `Renderer::render_with_engine`.
 
 ## Decision
 
@@ -12,27 +13,26 @@ label positions. The comparison keeps font, theme, SVG styling, and diagram
 content constant. Use nested groups with labeled cross-group edges and cycles,
 and compare a long directional flow as a control.
 
-The pilot's Rust slice covers the terminal `Normalize` stage of the seed
-engine for unpinned graphs. It uses the positions, routes, and edge-label
-geometry supplied by the pinned Go engine. Compare that stage with Go on
-the same input. The whole-diagram comparison independently measures whether
-TALA is useful on these diagrams. Geometry differences between TALA and ELK
-are expected in this comparison.
+The pilot checks the Rust implementation of the terminal `Normalize` stage of
+the seed engine for unpinned graphs. It uses the positions, routes, and
+edge-label geometry supplied by the pinned Go engine. Compare that stage with
+Go on the same input. The whole-diagram comparison independently measures
+whether TALA is useful on these diagrams. Geometry differences between TALA and
+ELK are expected in this comparison.
 
-The Rust slice lives in the MPL-2.0 crate `crates/ferrigura-tala/`. The
-pilot's executable adapter is under `tools/tala-pilot/rust/`. Ferrigura's
-measurements, adapters, and SVG paint code remain MIT in separate files. ELK retains its EPL-2.0 notices.
-The public renderer's engine selection and the pinned Mermaid comparison
-continue using the existing path.
+The normalization code lives in `crates/ferrigura-tala/` alongside the rest of
+the Rust port. The pilot's executable adapter is under
+`tools/tala-pilot/rust/`. Ferrigura's measurements, adapters, and SVG paint
+code remain MIT in separate files. ELK retains its EPL-2.0 notices. The pinned
+Mermaid comparison runs with ELK in `compat` mode.
 
 ## Why
 
 TALA is designed for software architecture diagrams where nested boundaries,
 cross-group routing, and visual balance matter. Measuring the same Mermaid
-source once and painting both layouts in Ferrigura isolates differences that
-a user would see when choosing an engine. A narrow, replayable Rust stage
-tests the port and the graph boundary before translating the larger placement
-and routing pipeline.
+source once and painting both layouts in Ferrigura isolates differences that a
+user would see when choosing an engine. Replaying the normalization stage tests
+the graph boundary independently of placement and routing.
 
 ## Consequences
 

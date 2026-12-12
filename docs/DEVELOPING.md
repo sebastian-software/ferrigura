@@ -140,7 +140,13 @@ From `node/`:
 pnpm install --frozen-lockfile --ignore-scripts
 ```
 
+For a local addon without TALA, run `pnpm build`. To reproduce the published
+npm packages, enable TALA for the build and the checks that follow. The build
+links the notices to the exact source at `HEAD`, so `crates/ferrigura-tala/`
+must have no uncommitted changes or untracked files.
+
 ```bash
+export FERRIGURA_PACKAGE_TALA=1
 pnpm build
 ```
 
