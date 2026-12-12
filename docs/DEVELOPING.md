@@ -29,6 +29,10 @@ mise trust && mise install --locked
 
 What CI runs ([0005](./decisions/0005-quality-gates.md)). A push to `main` runs every job. A pull request runs the jobs that a Linux or Windows runner can; the geometry comparison and the macOS addon build need a macOS runner, which queues for an hour, so they run on the merge, or on the pull request once it carries the label `ci:macos`.
 
+Renovate adds `ci:macos` to minor and patch updates of development dependencies in
+`tools/port/package.json` and `node/package.json` so the harness and native build
+tools run through the macOS checks before automerge.
+
 The Rust job sets `CARGO_PROFILE_TEST_DEBUG=line-tables-only` and
 `CARGO_INCREMENTAL=0` to keep test artifacts within hosted runners' disk space.
 Backtraces retain file names and line numbers; local build profiles are unchanged.
@@ -47,6 +51,15 @@ RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace
 
 ```bash
 cargo test --workspace
+```
+
+The CLI enables TALA by default. CI also checks the facade separately so Cargo
+uses the facade's own defaults, then tests the layout engine with TALA enabled.
+
+```bash
+cargo clippy --locked -p ferrigura --all-targets -- -D warnings
+cargo test --locked -p ferrigura
+cargo test --locked -p ferrigura --features tala --test layout_engine
 ```
 
 The normal robustness test uses one small corpus seed per registered diagram type, three
@@ -96,7 +109,7 @@ A release build links with fat LTO in one codegen unit and takes minutes where a
 ## Checking a change against the reference
 
 - **A parser change:** `pnpm -C tools/port port:diff <type>` compares the canonical models of ferrigura and the reference on every input of the type.
-- **Accessibility metadata:** `pnpm -C tools/port exec tsx geometry/accessibility.ts` compares roles, accessible texts and their ID references with the reference on one case per registered type, with and without metadata. It uses a fresh reference page per render because Mermaid shares some diagram state. The test in `crates/ferrigura/tests/accessibility.rs` also checks two distinct SVG IDs and repeated renderer use.
+- **Accessibility metadata:** `pnpm -C tools/port exec tsx geometry/accessibility.ts` compares roles, accessible texts and their ID references with the reference on one case per registered type, with and without metadata. It uses a fresh reference page per render because Mermaid shares some diagram state. For flowcharts and pie charts, ferrigura exposes `<` and `&` as characters in the accessible description. The check verifies both that text and the literal entity references in Mermaid's output. The test in `crates/ferrigura/tests/accessibility.rs` also checks two distinct SVG IDs and repeated renderer use.
 - **A renderer change:** `pnpm -C tools/port port:geometry <type>` renders the fixtures and probes with the reference and with ferrigura's `compat` in Chromium and compares the geometry; `--filter <text>` narrows the fixtures and `--images <dir>` writes side-by-side PNGs.
 - **Flowcharts:** `pnpm -C tools/port port:geometry-flowchart` checks `compat` against the reference, and its ELK input too ([0019](./decisions/0019-mermaid-geometry-with-compat.md)). The default rendering has no comparison with the reference: its own tests (`crates/ferrigura/tests/design.rs`) and the snapshots hold it ([0023](./decisions/0023-the-default-rendering.md)).
 - **A change to shared code** (text, the unified renderer, configuration) must not move the output of other types: run the snapshots, and `tools/snapshots/diff.sh` shows which renders moved.

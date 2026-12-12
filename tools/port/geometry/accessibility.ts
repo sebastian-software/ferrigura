@@ -88,7 +88,7 @@ await withPage('const measure = () => ({});', async (page) => {
         }, svg);
       const expected = await extract(reference.svg);
       const actual = await extract(rust.svg);
-      // These three renderers decode the reference's literal entity text in the accessible
+      // These renderers decode the reference's literal entity text in the accessible
       // description. Check both exact values so a new mismatch cannot be absorbed by the exception.
       if (hasMetadata && decodedDescription.has(path)) {
         assert.equal(expected.description, 'A &lt; B &amp; C', `${path}: reference description`);

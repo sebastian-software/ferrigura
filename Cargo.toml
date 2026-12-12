@@ -35,6 +35,14 @@ name = "render"
 path = "crates/ferrigura/examples/render.rs"
 
 [[test]]
+name = "accessibility"
+path = "crates/ferrigura/tests/accessibility.rs"
+
+[[test]]
+name = "integration_targets"
+path = "crates/ferrigura/tests/integration_targets.rs"
+
+[[test]]
 name = "custom_font_renderers"
 path = "crates/ferrigura/tests/custom_font_renderers.rs"
 

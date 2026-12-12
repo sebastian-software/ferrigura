@@ -16,6 +16,14 @@
   ],
   "packageRules": [
     {
+      "description": "Run geometry and macOS addon checks before the shared preset automerges harness or native build tools.",
+      "matchManagers": ["npm"],
+      "matchFileNames": ["tools/port/package.json", "node/package.json"],
+      "matchDepTypes": ["devDependencies"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "addLabels": ["ci:macos"]
+    },
+    {
       "description": "Updates of the harness and of CI are chores, not fixes that release-please would publish as a release (docs/decisions/0003-conventional-commits.md).",
       "matchManagers": ["npm", "github-actions"],
       "semanticCommitType": "chore"
@@ -62,6 +70,15 @@
       "matchManagers": ["github-actions"],
       "groupName": "GitHub Actions",
       "dependencyDashboardApproval": false
+    },
+    {
+      "description": "Keep the Node 22 and 24 consumer tests on their own major versions.",
+      "matchManagers": ["github-actions"],
+      "matchFileNames": [".github/workflows/ci.yml"],
+      "matchDepNames": ["node"],
+      "matchCurrentVersion": "/^(22|24)\\./",
+      "matchUpdateTypes": ["major"],
+      "enabled": false
     },
     {
       "description": "The font and text crates of ferrigura-text, which move together.",

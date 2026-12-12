@@ -12,6 +12,7 @@ fn truncated_and_unicode_inputs_leave_the_renderer_usable() {
     let seeds = [
         "flowchart LR\nA[Grüße 🦀] --> B{Done}\n",
         "sequenceDiagram\nAlice->>Bob: こんにちは 🦀\n",
+        "gantt\ntodayMarker off\nsection Überblick\nTask :a, 2024-01-01, 1d\n",
         "pie title Café\n\"猫\": 2\n\"犬\": 3\n",
         "stateDiagram-v2\n[*] --> Ready\nReady --> [*]\n",
         "classDiagram\nclass Animal\nAnimal : +String name\n",
