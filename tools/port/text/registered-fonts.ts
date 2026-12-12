@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 const root = fileURLToPath(new URL('../../../', import.meta.url));
-const fontDir = join(root, 'crates/ferrigura-text/fonts');
+const fontDir = join(root, 'crates/ferrigura-text/tests/fixtures/defaults/fonts');
 const fixtureDir = join(root, 'crates/ferrigura-text/tests/fixtures');
 const target = process.env.CARGO_TARGET_DIR
   ? resolve(root, process.env.CARGO_TARGET_DIR)

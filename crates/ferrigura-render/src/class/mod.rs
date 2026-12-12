@@ -32,7 +32,7 @@ const TITLE_FONT_SIZE: f64 = 18.0;
 ///
 /// # Errors
 ///
-/// Returns an error if a bundled font cannot be read, a shape is unknown, or the layout fails.
+/// Returns an error if a default font cannot be read, a shape is unknown, or the layout fails.
 pub fn render(input: &Context<'_, ClassDiagram, Section<'_>>) -> Result<String, RenderError> {
     let config = Config::of(input);
     let id = input.id;

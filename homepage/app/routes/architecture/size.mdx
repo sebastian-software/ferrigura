@@ -7,13 +7,13 @@ import { Measured, Size, SizeChart, SizeTable } from '../../components/size';
 
 Ferrigura is a native library, so its size is a question for anyone who ships it: in an npm package, a command-line tool, or a Rust program. This page shows where the bytes go, measured on <Measured />. The charts are Mermaid text that Ferrigura drew itself.
 
-The Node addon that draws every diagram type is <Size of="all" />. Of that, <Size of="core" /> is the core that every diagram needs, and the rest is what the nine other diagram types add. A program that draws only some of them can leave the others out: an addon for sequence diagrams alone is <Size of="sequence" />.
+In this build, the Node addon that draws every diagram type is <Size of="all" />. Of that, <Size of="core" /> is the core that every diagram needs, and the rest is what the nine other diagram types add. A program that draws only some of them can leave the others out: an addon for sequence diagrams alone is <Size of="sequence" />.
 
 ## The core and the diagram types
 
 <SizeChart id="share" />
 
-The core is the build that draws the smallest diagram type, the quadrant chart, and nothing else. It holds what every render goes through: the configuration and the themes, the bundled fonts (1.4 MB of them) and the subsetter that embeds the glyphs a drawing uses, the SVG output and, for the addon, the Node binding.
+The core in this measurement draws only the quadrant chart. It includes configuration, themes, font subsetting, SVG output and the Node binding. These measurements include 1.4 MB of font files in each binary. Current builds load [verified default fonts](/guide/fonts/) separately at runtime. See the [renderer comparison](/comparisons/overview/) for a measurement with the fonts stored separately.
 
 ## What each diagram type adds
 

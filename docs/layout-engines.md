@@ -26,7 +26,7 @@ with a different engine.
 
 ## Rust
 
-Add the library with the Cargo feature enabled.
+Add the library with the Cargo feature enabled. The Rust example reads [verified default fonts](./fonts.md) from the cache or `FERRIGURA_FONT_DIR`. Render once with the CLI to populate an empty cache.
 
 ```sh
 cargo add ferrigura --features tala

@@ -18,6 +18,22 @@ cargo add ferrigura serde_json
 
 ## Quick start
 
+The Rust library reads fonts locally. To use the defaults, render once with the CLI.
+The CLI downloads the pinned font package on a cache miss, verifies it and saves it
+for the same user. Run these commands before the Rust examples if the cache is empty.
+
+```sh
+cargo install --locked ferrigura-cli
+printf 'pie\n  "Dogs" : 386\n' | ferrigura > pets.svg
+```
+
+Set `FERRIGURA_FONT_CACHE` to share a specific cache directory across processes.
+For offline builds, you can point `FERRIGURA_FONT_DIR` at the eleven verified default
+TTF files or pass the directory to `ferrigura::default_fonts::load_directory`.
+You can also [register local fonts](#supplying-local-fonts) without installing the CLI.
+A host that manages its own downloads can call `ferrigura::default_fonts::ensure_with`
+before rendering. Its callback supplies the pinned JSON bytes on a cache miss.
+
 ```rust
 # fn main() -> Result<(), Box<dyn std::error::Error>> {
 use ferrigura::Value;
@@ -75,7 +91,7 @@ let svg = renderer.render("flowchart LR\n A[Hello →]")?;
 accept `FontWeight` and `FontStyle`; weights from 1 through 1000 use `FontWeight::Number`.
 Registration errors are returned immediately. Registered designs and their fallback chain belong
 to this renderer; a missing configured primary name fails with registration guidance. Empty font
-options preserve the compatible bundled defaults.
+options select the verified defaults.
 
 Implicit per-type families inherit the primary; explicit per-type settings and label
 `font-family` declarations resolve registered aliases. Code roles require an explicit `monospace`
@@ -108,13 +124,15 @@ The constructors of `ferrigura::diagrams` are named after the types (`flowchart`
 
 `render_with` and `Renderer::render_with` take a `RenderOptions` as well. It holds what is not Mermaid configuration:
 
-| Field          | Type                  | Meaning                                                                                                                                                                                                                                                           |
-| -------------- | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`           | `Option<String>`      | The id of the SVG element, which scopes its styles. It must start with an ASCII letter and contain only ASCII letters, digits, `-` and `_`. By default it is derived from the text and the configuration, so the same input gives the same id.                    |
-| `color_scheme` | `Option<ColorScheme>` | `Light`, `Dark` or `Auto`. `Auto` writes each color that differs as `light-dark(light, dark)`: inline in a page the diagram follows the page's `color-scheme`, and as a standalone file it follows the viewer's. `None` keeps the colors of the configured theme. |
-| `now`          | `Option<i64>`         | The current time in milliseconds since the epoch, for the dates that depend on it: the today marker of a gantt chart and the dates without a day. `None` reads the system clock.                                                                                  |
-| `compat`       | `bool`                | `false` (default) draws ferrigura's own look and measures for every type. `true` draws Mermaid's geometry and look for every type.                                                                                                                                |
-| `animation`    | `Option<Animation>`   | Optional draw animation for flowchart, Gantt, mind map, pie, and XY chart. `None` (default) preserves static output; `Some(Animation::default())` draws one line at a time. Unsupported diagram types return an option error.                                     |
+| Field            | Type                  | Meaning                                                                                                                                                                                                                                                           |
+| ---------------- | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`             | `Option<String>`      | The id of the SVG element, which scopes its styles. It must start with an ASCII letter and contain only ASCII letters, digits, `-` and `_`. By default it is derived from the text and the configuration, so the same input gives the same id.                    |
+| `color_scheme`   | `Option<ColorScheme>` | `Light`, `Dark` or `Auto`. `Auto` writes each color that differs as `light-dark(light, dark)`: inline in a page the diagram follows the page's `color-scheme`, and as a standalone file it follows the viewer's. `None` keeps the colors of the configured theme. |
+| `now`            | `Option<i64>`         | The current time in milliseconds since the epoch, for the dates that depend on it: the today marker of a gantt chart and the dates without a day. `None` reads the system clock.                                                                                  |
+| `compat`         | `bool`                | `false` (default) draws ferrigura's own look and measures for every type. `true` draws Mermaid's geometry and look for every type.                                                                                                                                |
+| `no_embed_fonts` | `bool`                | `false` (default) embeds fonts for standalone SVG. Set `true` for inline SVG when the page loads the same faces under their registered names. Measurement still requires the font files.                                                                          |
+| `font_sources`   | `Vec<FontSource>`     | Optional HTTPS sources for used faces when `no_embed_fonts` is true. Each entry matches a family, weight and style. Only the viewer requests these files.                                                                                                         |
+| `animation`      | `Option<Animation>`   | Optional draw animation for flowchart, Gantt, mind map, pie, and XY chart. `None` (default) preserves static output; `Some(Animation::default())` draws one line at a time. Unsupported diagram types return an option error.                                     |
 
 ```rust
 # fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -170,7 +188,7 @@ for the behavior of each type.
 
 ## Errors
 
-The functions return `ferrigura::Error`, which implements `std::error::Error`. An error is returned for text that is not a diagram or does not parse, for a configuration value of the wrong type, for an option that is not valid (such as an `id` that is not a CSS identifier), and for font registration, resolution, reading or measurement that fails. In supplied-font mode, an unresolved family list returns an error naming the family and explaining registration. Without host font inputs, the bundled compatibility defaults remain.
+The functions return `ferrigura::Error`, which implements `std::error::Error`. An error is returned for text that is not a diagram or does not parse, for a configuration value of the wrong type, for an option that is not valid (such as an `id` that is not a CSS identifier), and for font registration, resolution, reading or measurement that fails. In supplied-font mode, an unresolved family list returns an error naming the family and explaining registration. If no fonts are registered and the verified defaults are unavailable, rendering returns a font error.
 
 ## Configuration
 
@@ -237,8 +255,8 @@ assert!(error.to_string().starts_with("ferrigura does not draw sankey diagrams; 
 ## How the output differs from Mermaid
 
 - Labels are SVG `text` and `tspan` elements, not HTML in `foreignObject`. Markdown in labels (bold, italic, code and line breaks) is written as styled text runs. `htmlLabels` is accepted, and labels are drawn as SVG text either way.
-- Text is measured with the host-registered designs and explicit fallback chain. Without host font inputs, the compatible defaults remain Lexica Ultralegible (regular, italic, bold and bold italic) and Atkinson Hyperlegible Mono for code. The SVG embeds the selected faces in `@font-face` data URIs: TrueType outlines are subset, while CFF and CFF2 faces embed complete.
-- Supplied-font renders use registered fallback faces. The no-input compatibility path keeps its bundled symbol fallbacks: the arrows (U+2190 to U+21FF), the text-default symbols of U+2600 to U+27BF that the symbol face covers, and the emoji with emoji presentation.
+- Text is measured with the host-registered designs and explicit fallback chain. The default families are Lexica Ultralegible (regular, italic, bold and bold italic) and Atkinson Hyperlegible Mono for code. By default, the SVG embeds the selected faces in `@font-face` data URIs: TrueType outlines are subset, while CFF and CFF2 faces embed complete.
+- Supplied-font renders use registered fallback faces. The default font package supplies three fallbacks for symbols and emoji, covering the arrows (U+2190 to U+21FF), the text-default symbols of U+2600 to U+27BF that the symbol face covers, and the emoji with emoji presentation.
 - Colors are CSS custom properties, declared on the diagram's own id. Each element also carries its concrete color as a presentation attribute, for viewers that do not read custom properties.
 - Each diagram's styles are scoped to its id, so several SVG diagrams can share one page.
 - There is no browser and no JavaScript at run time. Interactive parts of Mermaid, such as click callbacks and the `loose` and `sandbox` security levels, have no meaning here.
@@ -275,9 +293,9 @@ Other projects render Mermaid's syntax too. Which one fits depends on where the 
 
 ## Licenses
 
-Ferrigura’s core is MIT-licensed, as Mermaid is. Ferrigura ports Mermaid 12.4.1 and retains its license in the repository’s `LICENSE` file. The ELK Layered port is licensed under EPL-2.0, and the TALA port is licensed under MPL-2.0. See the [layout engine guide](https://github.com/sebastian-software/ferrigura/blob/main/docs/layout-engines.md) for the covered source and selection examples. Other ported code and bundled fonts are listed in each crate’s `NOTICE.md`: `ferrigura-cose`, `ferrigura-jsmath`, `ferrigura-path`, `ferrigura-render` (marked) and `ferrigura-text`.
+Ferrigura’s core is MIT-licensed, as Mermaid is. Ferrigura ports Mermaid 12.4.1 and retains its license in the repository’s `LICENSE` file. The ELK Layered port is licensed under EPL-2.0, and the TALA port is licensed under MPL-2.0. See the [layout engine guide](https://github.com/sebastian-software/ferrigura/blob/main/docs/layout-engines.md) for the covered source and selection examples. The `NOTICE.md` files in `ferrigura-cose`, `ferrigura-jsmath`, `ferrigura-path` and `ferrigura-render` credit other ported code.
 
-The bundled fonts are under the SIL Open Font License 1.1: Lexica Ultralegible, Atkinson Hyperlegible Mono, Noto Sans Math (the arrows) and Noto Sans Symbols 2. The emoji font is a cut of Twemoji Mozilla 0.7.0, whose code is under Apache-2.0. Its art is under the Creative Commons Attribution 4.0 license. The emoji art comes from Twemoji (<https://twitter.github.io/twemoji>), used and redistributed under that license. The font holds only the 1,185 emoji with emoji presentation that the source covers, and its hinting is dropped. The file `crates/ferrigura-text/NOTICE.md` has the details.
+Lexica Ultralegible, Atkinson Hyperlegible Mono, Noto Sans Math (the arrows) and Noto Sans Symbols 2 use the SIL Open Font License 1.1. The emoji font is a cut of Twemoji Mozilla 0.7.0, whose code is under Apache-2.0. Its art is under the Creative Commons Attribution 4.0 license. The emoji art comes from Twemoji (<https://twitter.github.io/twemoji>), used and redistributed under that license. The font holds only the 1,185 emoji with emoji presentation that the source covers, and its hinting is dropped. The separate default font package includes the licenses and attribution.
 
 ## Input limits
 

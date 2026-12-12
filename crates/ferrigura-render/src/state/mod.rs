@@ -136,7 +136,7 @@ fn composite_sizes(
 ///
 /// # Errors
 ///
-/// Returns an error if a bundled font cannot be read, a shape is unknown, or the layout fails.
+/// Returns an error if a default font cannot be read, a shape is unknown, or the layout fails.
 pub fn render(input: &Context<'_, StateDiagram, Section<'_>>) -> Result<String, RenderError> {
     let config = Config::of(input);
     let mut measured = measure(input, &config)?;

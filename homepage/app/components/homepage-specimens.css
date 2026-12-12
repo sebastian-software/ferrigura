@@ -177,7 +177,7 @@
 }
 
 /* ---------- Side by side with Mermaid (comparisons/side-by-side) ---------- */
-/* Mermaid's drawings name Ferrigura's bundled face; the page supplies it.
+/* Mermaid's drawings name Ferrigura's default face; the page supplies it.
    scripts/write-site-data.mjs copies the files into public/fonts/. */
 @font-face {
   font-family: 'Lexica Ultralegible';

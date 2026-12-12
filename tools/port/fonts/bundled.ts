@@ -9,9 +9,9 @@ import { fileURLToPath } from 'node:url';
 
 import { readCmap } from './cmap.ts';
 
-/** The directory of the bundled faces, `crates/ferrigura-text/fonts`. */
+/** The directory of the bundled faces, `crates/ferrigura-text/tests/fixtures/defaults/fonts`. */
 export const BUNDLED_FONT_DIR = fileURLToPath(
-  new URL('../../../crates/ferrigura-text/fonts/', import.meta.url)
+  new URL('../../../crates/ferrigura-text/tests/fixtures/defaults/fonts/', import.meta.url)
 );
 
 /** The four Lexica Ultralegible styles, the text face of labels. */

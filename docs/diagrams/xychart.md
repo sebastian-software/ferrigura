@@ -70,14 +70,14 @@ The DB keeps these behaviors of `xychartDb.ts`:
 - `axis.rs` has the band and linear axes: `scaleBand` and `scaleLinear` with their ticks and outer padding, label rotation, and the drawing of the left, bottom and top axes. `title.rs`, `legend.rs` and `plot.rs` are the title, the legend and the bar and line plots; `text.rs` measures; `interfaces.rs` holds the shared types.
 - `mod.rs` of the renderer writes the SVG: the root and the style sheet, the shapes as `rect`, `path` and `text`, and the data labels of bars. The d3 subset (number text, band and linear scales, ticks, the linear line, the ordinal scale) is in `ferrigura-render/src/common/d3/`, shared with the other renderers.
 
-The texts of the chart are written as SVG `<text>` with the bundled sans face embedded as a subset ([0009](../decisions/0009-svg-text-labels.md), [0010](../decisions/0010-text-measurement-and-fonts.md)).
+The texts of the chart are written as SVG `<text>` with the resolved face, embedded by default ([0009](../decisions/0009-svg-text-labels.md), [0010](../decisions/0010-text-measurement-and-fonts.md)).
 
 ## Differences from Mermaid
 
 - **Measurement.** The reference measures each text in the browser and divides the box by the scale of the SVG on the screen. ferrigura has no screen, and takes the harness's container: a chart wider than 1200 px is scaled to 1200 px, and each text is laid out at `fontSize * scale` and its box divided by the scale again (`screen_scale` in `config.rs`).
 - **Themes.** Only the shipped themes exist ([0011](../decisions/0011-themes-as-css-variables.md)): a configured theme that is not shipped takes the palette of `redux-color`, or of `redux-dark-color` for a name that ends in `dark`. The exporter applies the same rule to the reference, so both sides draw the same palette.
 - **Numeric strings.** A `titlePadding` written as the string `"5"` is read as 5. The reference concatenates it in the translate of an axis title (`translate(05, …)`).
-- **Text without glyphs.** A character the bundled faces lack is measured with the face's `.notdef`, where the reference measures a system fallback font. The geometry run leaves such fixtures out.
+- **Text without glyphs.** A character the default faces lack is measured with the face's `.notdef`, where the reference measures a system fallback font. The geometry run leaves such fixtures out.
 - **Detector.** `xychartfoo` is not an xychart. Upstream's detector takes any word that starts with the keyword, which is a bug of Mermaid; the reference carries a patch that ends the detector at a word boundary, as ferrigura's does ([0014](../decisions/0014-upstream-reference-at-a-pin.md)).
 
 ## Known gaps
@@ -109,4 +109,4 @@ The texts of the chart are written as SVG `<text>` with the bundled sans face em
 
 ## Font inputs
 
-Chart title, axis labels and titles, and legend measurements use the regular design of the resolved global `fontFamily`. With host-supplied fonts, each selected family list must contain a registered family; fallback uses only registered files. Diagram text only selects names and never loads files. Without host font inputs, the bundled compatibility output is unchanged ([font contract](../decisions/0010-text-measurement-and-fonts.md)).
+Chart title, axis labels and titles, and legend measurements use the regular design of the resolved global `fontFamily`. With host-supplied fonts, each selected family list must contain a registered family; fallback uses only registered files. Diagram text only selects names and never loads files. Without explicit registration, the renderer uses the verified defaults ([font contract](../decisions/0010-text-measurement-and-fonts.md)).

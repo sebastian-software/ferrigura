@@ -6,7 +6,7 @@
 // The addon crate has one cargo feature per diagram type (docs/decisions/0020-diagram-types-as-plugins.md).
 // The script builds it under the `release-node` profile, the one the npm packages ship, once with each
 // type alone, once with a few common sets, and once with every type, and builds the command-line tool
-// too. The smallest single-type build is the core: configuration, theme, the bundled fonts, SVG
+// too. The smallest single-type build is the core: configuration, theme, font handling, SVG
 // output, the Node binding and the renderer of that type. What another type adds is its build's
 // size minus the core.
 // Types that share a layout engine each carry it alone, so their additions overlap.

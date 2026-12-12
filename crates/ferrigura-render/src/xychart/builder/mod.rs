@@ -25,7 +25,7 @@ use crate::RenderError;
 /// # Errors
 ///
 /// Returns an error when the chart has no plot (the reference throws `No Plot to render`), or when
-/// the bundled font cannot be read.
+/// the default font cannot be read.
 pub fn build(
     config: &ChartConfig,
     data: &ChartData,

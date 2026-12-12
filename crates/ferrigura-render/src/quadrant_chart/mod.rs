@@ -36,7 +36,7 @@ const SVG_NAMESPACE: &str = "http://www.w3.org/2000/svg";
 ///
 /// # Errors
 ///
-/// Returns an error if the bundled font cannot be read or subset.
+/// Returns an error if the default font cannot be read or subset.
 pub fn render(
     input: &Context<'_, QuadrantChartDiagram, QuadrantChartConfig>,
 ) -> Result<String, RenderError> {

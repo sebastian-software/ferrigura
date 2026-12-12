@@ -62,7 +62,7 @@ pub fn face_for(style: &str) -> &'static Face {
                     .register_file(
                         family,
                         format!(
-                            "{}/fonts/{prefix}-{file_style}.ttf",
+                            "{}/tests/fixtures/defaults/fonts/{prefix}-{file_style}.ttf",
                             env!("CARGO_MANIFEST_DIR")
                         ),
                         weight,
@@ -80,7 +80,10 @@ pub fn face_for(style: &str) -> &'static Face {
             registry
                 .register_file(
                     family,
-                    format!("{}/fonts/{file}", env!("CARGO_MANIFEST_DIR")),
+                    format!(
+                        "{}/tests/fixtures/defaults/fonts/{file}",
+                        env!("CARGO_MANIFEST_DIR")
+                    ),
                     FontWeight::Normal,
                     FontStyle::Normal,
                 )

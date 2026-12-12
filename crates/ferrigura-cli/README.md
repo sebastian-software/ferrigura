@@ -33,6 +33,9 @@ Arguments:
 
 Options:
   -c, --config <FILE>     The configuration as a JSON object, what `initialize` takes
+      --no-embed-fonts    Omit font data from the SVG while keeping text measurements
+      --font-source <FAMILY:WEIGHT:STYLE=URL>
+                          Name an HTTPS face in the SVG with --no-embed-fonts
       --font-lock <FILE>  Register the verified faces from a local font lock
       --font <FAMILY=FILE> Register a local font as weight 400, normal; repeat for more families
       --font-face <FAMILY:WEIGHT:STYLE=FILE>
@@ -60,6 +63,22 @@ Options:
 ```
 
 Without a `FILE`, the diagram text is read from standard input. `-` also means standard input.
+
+## Font embedding
+
+Without `--font`, `--font-face` or `--font-lock`, the CLI downloads the default
+fonts on first use and reuses the cached files. Set `FERRIGURA_FONT_CACHE` to choose
+the cache root. Set `FERRIGURA_OFFLINE=1` to prevent automatic downloads.
+Offline renders need a populated cache, the default faces in
+`FERRIGURA_FONT_DIR`, or explicitly supplied fonts.
+
+The SVG embeds its fonts by default. When the host page provides the same
+fonts under the same family names, omit the font data with
+`ferrigura --no-embed-fonts diagram.mmd > diagram.svg`. The CLI still needs
+the faces to measure text and lay out the diagram. Add
+`--font-source "Project Mono:400:normal=https://example.org/mono.woff2"`
+to reference a matching web font. Repeat for other designs. Only the SVG viewer
+can request those URLs.
 
 ## Custom fonts
 
@@ -117,10 +136,9 @@ read or output is created; an unreadable or invalid file exits with status 1.
 Malformed font flags exit with status 2.
 
 Mermaid configuration, front matter, and init directives can select registered
-family names, but cannot register paths or URLs. SVG output continues to embed
-its used font data. TrueType faces are subset to used glyphs; CFF/CFF2 faces
-currently embed the complete face and can produce larger SVGs. Without these
-flags, bundled defaults are unchanged.
+family names, but cannot register paths or URLs. When embedding fonts, the CLI
+subsets TrueType faces to the glyphs in use. CFF/CFF2 faces embed in full and
+can produce larger SVGs.
 
 ## Examples
 

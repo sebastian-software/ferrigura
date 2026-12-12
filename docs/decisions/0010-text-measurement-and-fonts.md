@@ -1,10 +1,10 @@
-# 0010 Text measurement and bundled fonts
+# 0010 Text measurement and runtime fonts
 
-**Scope:** how ferrigura measures and wraps text, which fonts it ships, and how they reach the viewer (`ferrigura-text`). It does not cover how labels are written into the SVG ([0009](./0009-svg-text-labels.md)).
+**Scope:** how ferrigura measures and wraps text, how it loads fonts, and how they reach the viewer (`ferrigura-text`). It does not cover how labels are written into the SVG ([0009](./0009-svg-text-labels.md)).
 
 ## Decision
 
-**Only text is measured; every other size is calculated.** Measuring needs the exact font the viewer sees, so ferrigura bundles its fonts and embeds the glyphs a diagram uses as a subset in the SVG by default.
+**Only text is measured; every other size is calculated.** Measuring needs the exact font the viewer sees, so ferrigura verifies the default package and embeds the glyphs a diagram uses as a subset in the SVG by default.
 
 - **Registered faces:** the text and renderer APIs accept explicit local TTF or OTF bytes or paths through `FontRegistry`. Each resolved `Arc<Face>` owns its bytes and explicit fallback chain. Family lists resolve against registered names; weights select the nearest design in the requested style, with upright fallback for missing italic. Missing characters are measured with the primary face’s missing glyph and are observable through `FontRegistry::missing_glyphs`; viewers may substitute a system font, so deterministic layout requires registered coverage. No system font discovery or downloads occur.
 - **Compatible defaults when no fonts are supplied:** Lexica Ultralegible (regular, italic, bold, bold italic; based on Atkinson Hyperlegible) for text and Atkinson Hyperlegible Mono for code, under the SIL Open Font License. For what they lack: Noto Sans Math for the arrows (U+2190–21FF, its arrows block only), Noto Sans Symbols 2 for the symbols of U+2600–27BF, and a cut of Twemoji Mozilla for the color emoji with emoji presentation.
@@ -24,17 +24,27 @@ viewer inventing a weight or slant that was not measured. Variable faces are fix
 default axes with an `@font-face` descriptor. CFF and CFF2 faces embed complete because the
 subsetter cannot serialize their outlines; their metrics and ink bounds still use the real font.
 
+The CLI and Node.js load a pinned package from the CDN on first use and share its verified
+disk cache with Rust. A separate npm font package would duplicate this cache for one host. This keeps font files out of the binaries and gives all three hosts
+the same designs, including the precise symbol subsets. The Rust libraries leave network
+access to the caller. A local directory supports isolated builds. A host that already serves
+matching web fonts can omit embedded data while keeping the same measurements. In this
+name-only mode the host can supply HTTPS URLs for the viewer to load with `@font-face`.
+The [open font catalog](../fonts.md#open-font-catalog) pairs TTF designs for measurement
+with WOFF2 designs for browsers. The CLI and Node.js resolve additional catalog families
+only on explicit request. A family name in a diagram never chooses a download URL.
+
 ## Why
 
 Mermaid's default fonts (Trebuchet MS, Verdana, Arial) are system fonts that cannot be shipped, and a font that differs from the measured one breaks the layout. With registered character coverage, embedded subsets let viewers render the measured designs, and keep the text selectable, searchable and accessible. Widths match Chromium within its 1/64 px rounding, text box heights exactly, and wrapping is identical ([LEARNINGS.md](../LEARNINGS.md)).
 
-Weighed and not chosen: naming a font family without embedding it (smaller, but the viewer may substitute other metrics); converting text to paths (exact, but not selectable or accessible); `cosmic-text` (much heavier than the parts needed); `rustybuzz` and `ttf-parser` (unmaintained in favor of HarfRust); and wrapping at UAX #14 break opportunities (reads better for some text, but breaks lines differently from Mermaid).
+Weighed and not chosen: converting text to paths (exact, but not selectable or accessible); `cosmic-text` (much heavier than the parts needed); `rustybuzz` and `ttf-parser` (unmaintained in favor of HarfRust); and wrapping at UAX #14 break opportunities (reads better for some text, but breaks lines differently from Mermaid).
 
 ## Consequences
 
 - `@font-face` rules are global to an HTML page, so two diagrams with different subsets under one family name would break each other's labels; hence the unique names per subset.
 - WebKit lays SVG text out from unkerned per-character widths and paints it kerned, so it can place a kerned run away from where it was measured. The labels of the unified renderer are therefore placed run by run with an explicit `x` and `text-anchor="start"` (`ferrigura-render/src/unified/label.rs`); the custom renderers keep the reference's `middle` and `end` anchors for their titles and labels, which WebKit may draw slightly off.
-- CJK, kana, Arabic and the emoji and symbols the bundled faces lack need registered fallback fonts.
+- CJK, kana, Arabic and the emoji and symbols the default faces lack need registered fallback fonts.
   Coverage does not by itself establish shaping or bidirectional layout. The Rust host can preflight
   known labels with `FontRegistry::missing_glyphs`; rendering, the CLI and Node do not emit
   missing-glyph warnings ([font inputs](../fonts.md)).

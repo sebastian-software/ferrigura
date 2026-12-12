@@ -41,6 +41,46 @@ engine, or an unsupported input throws a render error. The package’s
 separate ELK and TALA notices. See the
 [layout-engine guide](https://ferrigura.dev/guide/layout-engines/) for examples.
 
+## Font embedding
+
+When you omit fonts or pass `fonts: []`, Ferrigura reads the eleven verified
+default faces from `FERRIGURA_FONT_DIR` if set. Otherwise it checks the shared
+cache. Set `FERRIGURA_FONT_CACHE` to choose the cache directory.
+
+On a cache miss the JavaScript facade uses a worker to download the pinned
+font package. The calling thread waits until verification and caching finish.
+To avoid this delay in a server, render once during deployment. Set
+`FERRIGURA_OFFLINE=1` to prevent automatic downloads. Offline rendering needs
+a populated cache, a verified font directory, or explicitly supplied fonts.
+
+By default, the SVG includes its font data. If your page supplies the same
+faces under the same family names, omit that data for an individual render.
+Ferrigura still needs the fonts to measure text and lay out the diagram.
+
+```js
+import { render } from '@ferrigura/core';
+
+const svg = render('flowchart LR\n A --> B', {}, { noEmbedFonts: true });
+```
+
+### External font URLs
+
+With `noEmbedFonts: true`, pass `fontSources` to include an `@font-face` rule for
+each matching face used by the diagram. The viewer loads the HTTPS URL.
+Ferrigura measures the local face, so use the same design for both files.
+
+```js
+const renderer = new Renderer({}, { fonts: [{ family: 'Project Sans', path: './regular.ttf' }] });
+const svg = renderer.render('flowchart LR\n A[Hello]', {
+  noEmbedFonts: true,
+  fontSources: [{ family: 'Project Sans', url: 'https://example.org/regular.woff2' }],
+});
+```
+
+Specify each combination of family, weight and style once. Weight defaults to
+400 and accepts integers from 1 through 1000. Style defaults to `normal` and
+also accepts `italic`. Unused sources are omitted.
+
 ## Custom fonts
 
 Register a local file with the renderer, separate from Mermaid configuration:
@@ -71,9 +111,8 @@ fonts)`. Fonts are renderer initialization inputs; the existing third argument
 and `renderer.render` take only per-render SVG options. Missing files, invalid
 font bytes, unsupported metadata, and ambiguous sources throw before rendering.
 Front matter and init directives can select registered names, but cannot supply
-font files or URLs. TrueType faces embed subsets of used glyphs; CFF/CFF2
-currently embed the complete face and can produce larger SVGs. Omitting font
-options preserves the bundled defaults.
+font files or URLs. When embedding fonts, Ferrigura subsets TrueType faces to
+the glyphs in use. CFF/CFF2 faces embed in full and can produce larger SVGs.
 
 ## Resolve catalog fonts
 
@@ -104,7 +143,7 @@ To use a different catalog, pass `catalog: { manifestUrl, manifestSha256, assetB
 reviewed SHA-256 of the raw manifest. Font paths resolve against `assetBase`, which must use the
 same HTTPS origin as `manifestUrl`; credentials, query strings, fragments and redirects are rejected. The catalog and each font are bounded
 and checked by SHA-256, with font length checked too. The cache stores both kinds of object as
-`sha256/<digest>`. The renderer never fetches fonts or interprets URLs from diagram text.
+`sha256/<digest>`. Diagram text cannot select files or URLs to download.
 
 For protected Ferrigura downloads, set `FERRIGURA_DOWNLOAD_TOKEN` in the host environment and pass
 `protectedDownloads: true`. On a cache miss the helper requests a signed download from Ferrigura's
@@ -140,7 +179,7 @@ the behavior of each type.
 
 Supported platforms: macOS arm64; Linux x64/arm64 with glibc or musl; Windows
 x64/arm64. Node.js 22.13.0 or newer is required. The main package contains no
-native addon. See `NOTICE.md` for layout and bundled-font license texts.
+native addon. See `NOTICE.md` for layout engine licenses. The separate default font package includes its own licenses and attribution.
 
 The published addon draws all ten diagram types that ferrigura draws; a text of
 any other Mermaid type throws an error that names it. To ship fewer, build the

@@ -42,7 +42,7 @@ const { default: jsonSchemaPlugin } = (await import(
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const fixturePath = join(root, 'crates/ferrigura-render/tests/fixtures/labels-chromium.json');
-const fontDir = join(root, 'crates/ferrigura-text/fonts');
+const fontDir = join(root, 'crates/ferrigura-text/tests/fixtures/defaults/fonts');
 const createTextPath = join(referenceRoot, 'packages/mermaid/src/rendering-util/createText.ts');
 
 /** The tolerance of positions and widths, in pixels, when `--check` compares fresh values. */

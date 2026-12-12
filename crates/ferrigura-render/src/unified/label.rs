@@ -324,7 +324,7 @@ fn translate_attribute(translate: Option<Point>) -> String {
 ///
 /// # Errors
 ///
-/// Returns an error if a bundled font cannot be read.
+/// Returns an error if a default font cannot be read.
 pub fn layout(spec: &LabelSpec<'_>) -> Result<LabelLayout, RenderError> {
     layout_inheriting(spec, None)
 }
@@ -335,7 +335,7 @@ pub fn layout(spec: &LabelSpec<'_>) -> Result<LabelLayout, RenderError> {
 ///
 /// # Errors
 ///
-/// Returns an error if a bundled font cannot be read.
+/// Returns an error if a default font cannot be read.
 pub fn layout_inheriting(
     spec: &LabelSpec<'_>,
     inherited: Option<FontWeight>,
@@ -348,7 +348,7 @@ pub fn layout_inheriting(
 ///
 /// # Errors
 ///
-/// Returns an error if a bundled font cannot be read.
+/// Returns an error if a default font cannot be read.
 pub fn layout_in_style(
     spec: &LabelSpec<'_>,
     inherited: Option<FontWeight>,
@@ -363,7 +363,7 @@ pub fn layout_in_style(
 ///
 /// # Errors
 ///
-/// Returns an error if a bundled font cannot be read.
+/// Returns an error if a default font cannot be read.
 pub fn layout_keeping_words(spec: &LabelSpec<'_>) -> Result<LabelLayout, RenderError> {
     layout_with(spec, None, FontStyle::Normal, true)
 }

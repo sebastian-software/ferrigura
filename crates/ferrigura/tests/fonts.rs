@@ -1,11 +1,16 @@
 //! Supplied local files must determine both layout and the fonts named by the SVG.
 
-use ferrigura::{FontStyle, FontWeight, RenderOptions, Renderer, Value};
+use ferrigura::{FontSource, FontStyle, FontWeight, RenderOptions, Renderer, Value};
 
-const SANS: &[u8] = include_bytes!("../../ferrigura-text/fonts/LexicaUltralegible-Regular.ttf");
-const MONO: &[u8] =
-    include_bytes!("../../ferrigura-text/fonts/AtkinsonHyperlegibleMono-Regular.ttf");
-const ARROWS: &[u8] = include_bytes!("../../ferrigura-text/fonts/NotoSansMath-Regular-Arrows.ttf");
+const SANS: &[u8] = include_bytes!(
+    "../../ferrigura-text/tests/fixtures/defaults/fonts/LexicaUltralegible-Regular.ttf"
+);
+const MONO: &[u8] = include_bytes!(
+    "../../ferrigura-text/tests/fixtures/defaults/fonts/AtkinsonHyperlegibleMono-Regular.ttf"
+);
+const ARROWS: &[u8] = include_bytes!(
+    "../../ferrigura-text/tests/fixtures/defaults/fonts/NotoSansMath-Regular-Arrows.ttf"
+);
 const CFF: &[u8] = include_bytes!("../../ferrigura-text/tests/fixtures/SourceCodePro-Regular.otf");
 
 fn renderer(bytes: &[u8]) -> Renderer {
@@ -315,3 +320,283 @@ fn sequence_number_role_stays_regular_and_keeps_compatibility_sizes() {
 }
 
 mod font_alias_browser_fixtures;
+
+fn without_stylesheet(svg: &str) -> (&str, &str) {
+    let (before, rest) = svg.split_once("<style>").unwrap();
+    let (_, after) = rest.split_once("</style>").unwrap();
+    (before, after)
+}
+
+#[test]
+fn name_only_changes_only_the_stylesheet_across_diagram_types() {
+    let renderer = Renderer::builder(&Value::empty_object())
+        .with_all()
+        .font("Host Sans", SANS.to_vec())
+        .unwrap()
+        .font("monospace", MONO.to_vec())
+        .unwrap()
+        .build();
+    for text in [
+        "flowchart LR\n A[Alpha] --> B[Beta]",
+        "classDiagram\n Alpha --> Beta",
+        "stateDiagram-v2\n Alpha --> Beta",
+        "erDiagram\n ALPHA ||--o{ BETA : owns",
+        "mindmap\n  root((Alpha))\n    Beta",
+        "pie\n \"Alpha\": 3",
+        "sequenceDiagram\n Alpha->>Beta: Hello",
+        "gantt\n dateFormat YYYY-MM-DD\n todayMarker off\n Alpha :a, 2026-01-01, 2d",
+        "xychart\n title \"Alpha\"\n x-axis [Alpha, Beta]\n y-axis 0 --> 10\n line [3,7]",
+        "quadrantChart\n title Alpha\n x-axis A --> B\n y-axis C --> D\n Beta: [0.3, 0.6]",
+    ] {
+        for compat in [false, true] {
+            let mut options = RenderOptions {
+                compat,
+                now: Some(0),
+                ..RenderOptions::default()
+            };
+            let embedded = renderer.render_with(text, &options).unwrap();
+            options.no_embed_fonts = true;
+            let named = renderer.render_with(text, &options).unwrap();
+            assert!(embedded.contains("@font-face{"), "{text}");
+            assert!(named.contains("\"Host Sans\""), "{text}");
+            assert!(
+                !named.contains("@font-face") && !named.contains("data:font/"),
+                "{text}"
+            );
+            assert_eq!(
+                without_stylesheet(&embedded),
+                without_stylesheet(&named),
+                "{text}"
+            );
+            let url = "https://example.invalid/host-sans.woff2";
+            options.font_sources.push(font_source("Host Sans", url));
+            let linked = renderer.render_with(text, &options).unwrap();
+            assert!(
+                linked.contains(url) && !linked.contains("data:font/"),
+                "{text}"
+            );
+            assert_eq!(
+                without_stylesheet(&named),
+                without_stylesheet(&linked),
+                "{text}"
+            );
+        }
+    }
+}
+
+#[test]
+fn name_only_quotes_registered_fallbacks_and_preserves_metrics_only_primary() {
+    let alias = "Arrows\";}@import url(//invalid);</style><script>\\\n";
+    let renderer = Renderer::builder(&Value::empty_object())
+        .with_all()
+        .font("Host Sans", SANS.to_vec())
+        .unwrap()
+        .font(alias, ARROWS.to_vec())
+        .unwrap()
+        .font_fallbacks([alias])
+        .build();
+    let options = RenderOptions {
+        no_embed_fonts: true,
+        ..RenderOptions::default()
+    };
+    let svg = renderer
+        .render_with("flowchart LR\n A[\"→\"]", &options)
+        .unwrap();
+    roxmltree::Document::parse(&svg).unwrap();
+    assert!(svg.contains(r#""Host Sans", "Arrows\22 \3b \7d \40 import"#));
+    assert!(svg.contains(r#"\5c \a ""#));
+    assert!(!svg.contains("@import") && !svg.contains("url(//") && !svg.contains("<script>"));
+}
+
+#[test]
+fn name_only_and_embedded_renders_are_isolated_on_the_same_renderer() {
+    let renderer = renderer(CFF);
+    let text = "flowchart LR\n A[Hello]";
+    let options = RenderOptions {
+        no_embed_fonts: true,
+        ..RenderOptions::default()
+    };
+    let named = renderer.render_with(text, &options).unwrap();
+    let embedded = renderer.render(text).unwrap();
+    assert!(named.contains("\"Fixture\"") && !named.contains("@font-face"));
+    assert!(embedded.contains("@font-face"));
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            for _ in 0..4 {
+                assert_eq!(renderer.render_with(text, &options).unwrap(), named);
+            }
+        });
+        scope.spawn(|| {
+            for _ in 0..4 {
+                assert_eq!(renderer.render(text).unwrap(), embedded);
+            }
+        });
+    });
+}
+
+#[test]
+fn name_only_default_text_uses_the_measured_families() {
+    let options = RenderOptions {
+        no_embed_fonts: true,
+        ..RenderOptions::default()
+    };
+    let renderer = Renderer::new(&Value::empty_object());
+    let svg = renderer
+        .render_with("flowchart LR\n A[\"A → B\"]", &options)
+        .unwrap();
+    assert!(svg.contains("\"Lexica Ultralegible\", \"Noto Sans Math\""));
+    assert!(!svg.contains("@font-face"));
+}
+
+fn font_source(family: &str, url: &str) -> FontSource {
+    FontSource {
+        family: family.into(),
+        weight: 400,
+        style: FontStyle::Normal,
+        url: url.into(),
+    }
+}
+
+#[test]
+fn font_sources_match_used_designs_and_keep_geometry() {
+    let renderer = Renderer::builder(&Value::empty_object())
+        .with_all()
+        .font_face(
+            "My Sans",
+            SANS.to_vec(),
+            FontWeight::Number(500),
+            FontStyle::Italic,
+        )
+        .unwrap()
+        .font("Symbols", ARROWS.to_vec())
+        .unwrap()
+        .font_fallbacks(["Symbols"])
+        .build();
+    let text = "flowchart LR\n A[\"A → B\"]";
+    let options = RenderOptions {
+        no_embed_fonts: true,
+        font_sources: vec![
+            font_source("Unused", "https://example.invalid/unused.woff2"),
+            font_source("My Sans", "https://example.invalid/wrong-design.woff2"),
+            FontSource {
+                style: FontStyle::Italic,
+                weight: 500,
+                ..font_source(
+                    "my sans",
+                    "https://example.invalid/font%20face.woff2?a=1&b=2",
+                )
+            },
+            font_source("Symbols", "https://example.invalid/symbols.woff2"),
+        ],
+        ..RenderOptions::default()
+    };
+    let svg = renderer.render_with(text, &options).unwrap();
+    let embedded = renderer.render(text).unwrap();
+    assert_eq!(without_stylesheet(&embedded), without_stylesheet(&svg));
+    roxmltree::Document::parse(&svg).unwrap();
+    assert_eq!(svg.matches("@font-face{").count(), 2);
+    assert!(svg.contains(r#"@font-face{font-family:"My Sans";font-weight:500;font-style:italic;src:url("https://example.invalid/font%20face.woff2?a=1\26 b=2")}"#));
+    assert!(svg.contains(r#"src:url("https://example.invalid/symbols.woff2")"#));
+    assert!(
+        !svg.contains("data:font/")
+            && !svg.contains("unused.woff2")
+            && !svg.contains("wrong-design.woff2")
+    );
+    assert!(!embedded.contains("example.invalid"));
+}
+
+#[test]
+fn font_sources_also_bind_default_faces_and_respect_style() {
+    let renderer = Renderer::new(&Value::empty_object());
+    let options = RenderOptions {
+        no_embed_fonts: true,
+        font_sources: vec![
+            font_source(
+                "Lexica Ultralegible",
+                "https://example.invalid/normal.woff2",
+            ),
+            FontSource {
+                style: FontStyle::Italic,
+                ..font_source(
+                    "Lexica Ultralegible",
+                    "https://example.invalid/italic.woff2",
+                )
+            },
+        ],
+        ..RenderOptions::default()
+    };
+    let svg = renderer
+        .render_with("flowchart LR\n A[\"plain\"]", &options)
+        .unwrap();
+    assert_eq!(svg.matches("@font-face{").count(), 1);
+    assert!(svg.contains("normal.woff2") && !svg.contains("italic.woff2"));
+}
+
+#[test]
+fn invalid_font_sources_fail_before_rendering_without_echoing_urls() {
+    let renderer = renderer(SANS);
+    let valid = font_source("Fixture", "https://example.invalid/test.woff2");
+    let fails = |sources, no_embed_fonts| {
+        let options = RenderOptions {
+            no_embed_fonts,
+            font_sources: sources,
+            ..RenderOptions::default()
+        };
+        let error = renderer
+            .render_with("pie\n \"A\": 1", &options)
+            .unwrap_err();
+        assert!(matches!(error, ferrigura::Error::Options(_)));
+        assert!(!error.to_string().contains("secret"));
+    };
+    fails(vec![valid.clone()], false);
+    fails(
+        vec![
+            valid.clone(),
+            FontSource {
+                family: "fixture".into(),
+                ..valid.clone()
+            },
+        ],
+        true,
+    );
+    for weight in [0, 1001] {
+        fails(
+            vec![FontSource {
+                weight,
+                ..valid.clone()
+            }],
+            true,
+        );
+    }
+    for family in ["  ", "bad\nname"] {
+        fails(
+            vec![FontSource {
+                family: family.into(),
+                ..valid.clone()
+            }],
+            true,
+        );
+    }
+    for url in [
+        "",
+        "//example.invalid/a",
+        "http://example.invalid/a",
+        "file:///a",
+        "data:font/woff2,secret",
+        "javascript:alert(1)",
+        "https://",
+        "https:///empty",
+        "https://a:100000/face",
+        "https://user:secret@example.invalid/a",
+        "https://@example.invalid/a",
+        "https://a.invalid/back\\slash",
+        "https://a.invalid/line\nbreak",
+        "https://a.invalid/a b",
+        "https://a.invalid/invalid%2",
+        "https://a.invalid/invalid%ZZ",
+        "https://a.invalid/\");}@import",
+        "https://a.invalid/</style>",
+    ] {
+        fails(vec![font_source("Unused", url)], true);
+    }
+}

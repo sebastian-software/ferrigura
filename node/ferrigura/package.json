@@ -11,6 +11,7 @@
   },
   "files": [
     "index.mjs",
+    "default-fonts.mjs",
     "index.d.mts",
     "font-catalog.mjs",
     "font-catalog.d.mts",

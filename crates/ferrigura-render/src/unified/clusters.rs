@@ -49,7 +49,7 @@ pub struct Cluster {
 ///
 /// # Errors
 ///
-/// Returns an error if the subgraph has no position or size after the layout, or if a bundled font
+/// Returns an error if the subgraph has no position or size after the layout, or if a default font
 /// cannot be read.
 pub fn paint(node: &Node, config: &Config<'_>) -> Result<Cluster, RenderError> {
     paint_among(node, config, &[])

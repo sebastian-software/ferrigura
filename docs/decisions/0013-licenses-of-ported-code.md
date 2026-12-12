@@ -6,16 +6,17 @@
 
 ferrigura is MIT-licensed, as Mermaid is: it ports Mermaid, and Mermaid's copyright notice stays in `LICENSE` beside ferrigura's. Code ported from another source keeps that source's license:
 
-| Crate                                | License                                                 | Ported or bundled from        |
-| ------------------------------------ | ------------------------------------------------------- | ----------------------------- |
-| `ferrigura-elk`                      | EPL-2.0                                                 | ELK's Java sources            |
-| `ferrigura-tala`                     | MPL-2.0 AND BSD-3-Clause AND MIT                        | D2 TALA Go sources            |
-| `ferrigura-jsmath`                   | MIT AND Apache-2.0 WITH LLVM-exception AND BSD-3-Clause | llvm-libc and V8 (fdlibm)     |
-| `ferrigura-path`                     | MIT AND BSD-3-Clause                                    | Chromium and Skia             |
-| `ferrigura-text`                     | MIT AND OFL-1.1 AND CC-BY-4.0                           | the bundled fonts and Twemoji |
-| `ferrigura-cose`, `ferrigura-render` | MIT                                                     | cose-bilkent, marked          |
-| all others                           | MIT                                                     | Mermaid                       |
+| Crate                                | License                                                 | Ported or bundled from    |
+| ------------------------------------ | ------------------------------------------------------- | ------------------------- |
+| `ferrigura-elk`                      | EPL-2.0                                                 | ELK's Java sources        |
+| `ferrigura-tala`                     | MPL-2.0 AND BSD-3-Clause AND MIT                        | D2 TALA Go sources        |
+| `ferrigura-jsmath`                   | MIT AND Apache-2.0 WITH LLVM-exception AND BSD-3-Clause | llvm-libc and V8 (fdlibm) |
+| `ferrigura-path`                     | MIT AND BSD-3-Clause                                    | Chromium and Skia         |
+| `ferrigura-text`                     | MIT                                                     | —                         |
+| `ferrigura-cose`, `ferrigura-render` | MIT                                                     | cose-bilkent, marked      |
+| all others                           | MIT                                                     | Mermaid                   |
 
+- The default font package is separate from the crates and npm binaries. It carries the font licenses and attribution for the OFL-1.1 faces and Twemoji (CC-BY-4.0 artwork and Apache-2.0 code).
 - A crate that ports or bundles anything carries a `NOTICE.md` that names each part, where it lives in the crate, its source and version, and its license, with the license texts beside it (`LICENSE-*`).
 - Code under a license that is not compatible with MIT for redistribution in one crate lives in a crate of its own under that license: ELK's EPL-2.0 is the case, and a port is a derivative work.
 - The npm packages carry the notices of everything their binary contains (`node/scripts/write-notices.mjs` writes `NOTICE.md`, and `pnpm -C node lint` checks it).
@@ -26,8 +27,8 @@ Porting is copying in another language; the authors of the sources keep their ri
 
 ## Consequences
 
-- A change that ports or bundles new code or a font updates the crate's `NOTICE.md` and, where the license differs, its `license` field, in the same change.
-- Each published crate includes its `LICENSE`, `NOTICE.md` and `LICENSE-*` files ([0004](./0004-one-version-one-release.md)).
+- A change that ports new code updates the crate's `NOTICE.md` and, where the license differs, its `license` field. Changes to default faces update the license and attribution texts in the font package.
+- Each published crate includes its `LICENSE` and any applicable `NOTICE.md` and `LICENSE-*` files ([0004](./0004-one-version-one-release.md)).
 
 ## Related
 

@@ -217,7 +217,7 @@ fn validate_hierarchy(data: &LayoutData) -> Result<(), RenderError> {
 ///
 /// # Errors
 ///
-/// Returns an error if a bundled font cannot be read, a shape is unknown, or the container
+/// Returns an error if a default font cannot be read, a shape is unknown, or the container
 /// hierarchy has a cycle or exceeds the supported depth limit.
 pub fn measure(mut data: LayoutData, config: &Config<'_>) -> Result<Measured, RenderError> {
     validate_hierarchy(&data)?;
@@ -649,7 +649,7 @@ pub(crate) struct A11yIds {
 ///
 /// # Errors
 ///
-/// Returns an error if a bundled font cannot be read.
+/// Returns an error if a default font cannot be read.
 pub fn paint<'a>(
     measured: &'a Measured,
     id: &str,

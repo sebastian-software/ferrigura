@@ -13,8 +13,14 @@ export default {
   licenses: ['LICENSE', 'NOTICE.md'],
   workspaceProtocol: true,
   pack: {
-    required: ['index.mjs', 'index.d.mts', 'native-runtime.mjs'],
-    // The facade includes both layout engine licenses and the bundled font notices.
+    required: [
+      'index.mjs',
+      'index.d.mts',
+      'native-runtime.mjs',
+      'default-fonts.mjs',
+      'native.d.ts',
+    ],
+    // The facade includes the layout engine licenses and source notices.
     maxUnpackedSize: 200_000,
     // Each platform package, a few megabytes above its addon under the release profile and below
     // the 0.4.0 packages, built without LTO and unstripped (docs/decisions/0016-npm-packages-via-napi.md).

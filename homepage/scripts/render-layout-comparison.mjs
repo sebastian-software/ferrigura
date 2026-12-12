@@ -27,6 +27,12 @@ const temporary = await mkdtemp(join(tmpdir(), 'ferrigura-layouts-'));
 
 function run(command, args) {
   return execFileSync(command, args, {
+    env: {
+      ...process.env,
+      FERRIGURA_FONT_DIR: fileURLToPath(
+        new URL('crates/ferrigura-text/tests/fixtures/defaults/fonts/', repository)
+      ),
+    },
     cwd: repository,
     encoding: 'utf8',
     maxBuffer: 16 * 1024 * 1024,

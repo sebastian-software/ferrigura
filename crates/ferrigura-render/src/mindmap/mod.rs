@@ -52,7 +52,7 @@ pub struct MindmapSection<'a> {
 ///
 /// # Errors
 ///
-/// Returns an error if a bundled font cannot be read, a shape is unknown, or the layout fails (the
+/// Returns an error if a default font cannot be read, a shape is unknown, or the layout fails (the
 /// tidy tree on a cycle; cose-bilkent on a graph that is not a forest).
 pub fn render(
     input: &Context<'_, MindmapDiagram, MindmapSection<'_>>,

@@ -37,7 +37,7 @@ const Y_OFFSET: f64 = 10.0;
 /// # Errors
 ///
 /// Returns an error if the chart has no plot, if a bar's label has no value to read, or if the
-/// bundled font cannot be read.
+/// default font cannot be read.
 pub fn render(input: &Context<'_, XyChartDiagram, XYChartConfig>) -> Result<String, RenderError> {
     render_with_animation(input, None)
 }

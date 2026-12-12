@@ -188,8 +188,37 @@ const CACHE_ENTRIES: usize = 256;
 // Accounts conservatively for the map bucket, Arc header and per-entry bookkeeping.
 const ENTRY_OVERHEAD: usize = 256;
 
+/// A browser font provided by the host for one measured design. The renderer never
+/// fetches this URL. Supply the same design locally for measurement.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FontSource {
+    /// Registered alias or default family name, matched without ASCII case differences.
+    pub family: String,
+    /// Numeric CSS weight, from 1 through 1000.
+    pub weight: u16,
+    /// Upright or italic design.
+    pub style: FontStyle,
+    /// Absolute HTTPS URL of the browser font.
+    pub url: String,
+}
+
 thread_local! {
     static ACTIVE_CACHE: std::cell::RefCell<Option<Arc<SubsetCache>>> = const { std::cell::RefCell::new(None) };
+    // None embeds fonts. Some(empty) names the faces without adding @font-face rules.
+    static FONT_SOURCES: std::cell::RefCell<Option<Vec<FontSource>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Scopes validated font sources to one synchronous render, including nested renders and unwinding.
+#[doc(hidden)]
+pub fn with_font_output<T>(sources: Option<&[FontSource]>, render: impl FnOnce() -> T) -> T {
+    struct Restore(Option<Vec<FontSource>>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            FONT_SOURCES.replace(self.0.take());
+        }
+    }
+    let _restore = Restore(FONT_SOURCES.replace(sources.map(<[_]>::to_vec)));
+    render()
 }
 
 /// Runs a render with its subset cache, restoring any outer scope on return or unwind.
@@ -206,40 +235,37 @@ pub fn with_subset_cache<T>(cache: &Arc<SubsetCache>, render: impl FnOnce() -> T
     render()
 }
 
-/// The embedded subsets of one font family in one diagram.
+/// The CSS bindings of one font family in one diagram.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EmbeddedFamily {
     /// The family whose faces are embedded.
     pub family: FontFamily,
-    /// The host-registered family name, or the bundled face identifier.
+    /// The host-registered family name, or the default face identifier.
     pub source_name: String,
-    /// The exact supplied design's weight. Bundled family groups use `None`.
+    /// The exact supplied design's weight. Default family groups use `None`.
     pub weight: Option<u16>,
-    /// The exact supplied design's style. Bundled family groups use `None`.
+    /// The exact supplied design's style. Default family groups use `None`.
     pub style: Option<FontStyle>,
     /// Identity of the supplied font file, distinguishing retained registry versions.
     pub data_fingerprint: Option<u64>,
     /// The family name the labels refer to, such as `fg-0123456789abcdef-sans`.
     pub name: String,
-    /// The `font-family` value of the text set in this family, quoted for CSS: the family name, then
-    /// the names of the fallback families the diagram embeds, in the order of
+    /// The `font-family` value, or the scoped variable that holds it. The list starts with
+    /// the quoted primary family, followed by the used fallback families in the order of
     /// [`crate::fallback_faces`], such as `"fg-0123456789abcdef-sans", "fg-fedcba9876543210-symbols"`.
     /// A browser then sets each character the first family lacks in the first fallback that has it,
     /// as [`crate::fallback_runs`] measured it.
     pub css_family: String,
-    /// One `@font-face` rule for each face of the family the diagram uses. Each rule names
-    /// [`EmbeddedFamily::name`] and holds the subset as a base64 TTF data URL.
+    /// `@font-face` rules for embedded designs or host-provided browser fonts.
+    /// Empty when the host already supplies the faces on the page.
     pub css: String,
     /// Stable supplied-face variables and their subset family lists, scoped by the SVG writer.
     pub variables: Vec<(String, String)>,
 }
 
-/// Subsets the faces that `runs` use, to the characters each run draws with them, and returns one
-/// embedded family for each font family in use. Families come out in the order of
-/// [`FontFamily`]: sans first, then mono.
-///
-/// The output depends only on the subsets, so calling this twice on runs with the same subsets
-/// gives the same names and the same CSS.
+/// Collects the faces that `runs` use, in the order of [`FontFamily`]: sans first, then mono.
+/// By default the CSS embeds each face and uses a deterministic name based on its subset.
+/// Name-only output keeps the same face selection without creating subsets.
 ///
 /// # Errors
 ///
@@ -250,9 +276,11 @@ pub fn embed_runs(runs: &[Run<'_, '_>]) -> Result<Vec<EmbeddedFamily>, TextError
         faces,
         metric_faces,
     } = select_runs(runs)?;
+    let names_only = FONT_SOURCES.with_borrow(Option::is_some);
     let mut embedded = Vec::new();
     let mut index = 0;
     while index < faces.len() {
+        let first = index;
         let primary = faces[index];
         let mut subsets = Vec::new();
         while index < faces.len()
@@ -262,6 +290,10 @@ pub fn embed_runs(runs: &[Run<'_, '_>]) -> Result<Vec<EmbeddedFamily>, TextError
                     && primary.style() == faces[index].style()))
         {
             let face = faces[index];
+            index += 1;
+            if names_only {
+                continue;
+            }
             let mut characters: Vec<char> = stretches
                 .iter()
                 .filter(|run| same_face(run.face, face))
@@ -277,10 +309,17 @@ pub fn embed_runs(runs: &[Run<'_, '_>]) -> Result<Vec<EmbeddedFamily>, TextError
             characters.sort_unstable();
             characters.dedup();
             subsets.push((face, cached_subset(face, &characters)?));
-            index += 1;
         }
-        let name = family_name(primary.family(), &subsets);
-        let css = font_face_rules(&name, &subsets)?;
+        let (name, css) = if names_only {
+            (
+                primary.family_name().to_owned(),
+                external_rules(&faces[first..index]),
+            )
+        } else {
+            let name = family_name(primary.family(), &subsets);
+            let css = font_face_rules(&name, &subsets)?;
+            (name, css)
+        };
         embedded.push(EmbeddedFamily {
             family: primary.family(),
             source_name: primary.family_name().to_owned(),
@@ -294,10 +333,18 @@ pub fn embed_runs(runs: &[Run<'_, '_>]) -> Result<Vec<EmbeddedFamily>, TextError
             variables: Vec::new(),
         });
     }
+    let mut variables = std::collections::BTreeMap::new();
     for index in 0..embedded.len() {
         let primary = faces
             .iter()
             .find(|face| matches_embedded(face, &embedded[index]));
+        // Bind host names only inside the stylesheet, never inside label attributes.
+        // A selected fallback may also be the first family of the diagram's base style.
+        if names_only && let Some(variable) = primary.and_then(|face| face.css_variable()) {
+            variables.insert(variable.to_owned(), quoted_family(&embedded[index].name));
+            embedded[index].css_family = format!("var({variable})");
+            continue;
+        }
         let fallback_names: Vec<String> = if embedded[index].family == FontFamily::Registered {
             primary
                 .into_iter()
@@ -328,12 +375,11 @@ pub fn embed_runs(runs: &[Run<'_, '_>]) -> Result<Vec<EmbeddedFamily>, TextError
         };
         embedded[index].css_family = std::iter::once(embedded[index].name.clone())
             .chain(fallback_names)
-            .map(|name| format!("\"{name}\""))
+            .map(|name| quoted_family(&name))
             .collect::<Vec<_>>()
             .join(", ");
     }
     // Bind original requested faces, not only the stretches: all glyphs may have fallen back.
-    let mut variables = std::collections::BTreeMap::new();
     for run in runs {
         let Some(variable) = run.face.css_variable() else {
             continue;
@@ -344,7 +390,7 @@ pub fn embed_runs(runs: &[Run<'_, '_>]) -> Result<Vec<EmbeddedFamily>, TextError
                 embedded
                     .iter()
                     .find(|family| matches_embedded(face, family))
-                    .map(|family| format!("\"{}\"", family.name))
+                    .map(|family| quoted_family(&family.name))
             })
             .collect();
         variables.insert(variable.to_owned(), names.join(", "));
@@ -353,6 +399,60 @@ pub fn embed_runs(runs: &[Run<'_, '_>]) -> Result<Vec<EmbeddedFamily>, TextError
         first.variables = variables.into_iter().collect();
     }
     Ok(embedded)
+}
+
+/// The selected designs are in stable order, independent of the host source list.
+fn external_rules(faces: &[&Face]) -> String {
+    FONT_SOURCES.with_borrow(|sources| {
+        let mut css = String::new();
+        for face in faces {
+            let Some(source) = sources
+                .as_deref()
+                .unwrap_or_default()
+                .iter()
+                .find(|source| {
+                    source.url.starts_with("https://")
+                        && source.family.eq_ignore_ascii_case(face.family_name())
+                        && source.weight == face.weight().css_value()
+                        && source.style == face.style()
+                })
+            else {
+                continue;
+            };
+            let _ = write!(
+                css,
+                "@font-face{{font-family:{};font-weight:{};font-style:{};src:url({})}}",
+                quoted_family(face.family_name()),
+                source.weight,
+                source.style.css_keyword(),
+                quoted_css(&source.url, true),
+            );
+        }
+        css
+    })
+}
+
+/// Quote a family as a single CSS string. Hex escapes keep punctuation, controls and XML
+/// delimiters inert even when the SVG is inlined in HTML. The space terminates each escape.
+fn quoted_family(name: &str) -> String {
+    quoted_css(name, false)
+}
+
+fn quoted_css(name: &str, url: bool) -> String {
+    let mut quoted = String::with_capacity(name.len() + 2);
+    quoted.push('"');
+    for c in name.chars() {
+        if c.is_alphanumeric()
+            || matches!(c, ' ' | '-' | '_')
+            || (url && ".~:/?#[]@!$*+,=%".contains(c))
+        {
+            quoted.push(c);
+        } else {
+            let _ = write!(quoted, "\\{:x} ", c as u32);
+        }
+    }
+    quoted.push('"');
+    quoted
 }
 
 /// The actual fallback stretches and faces selected for a set of measured runs. Keeping this
@@ -489,7 +589,7 @@ fn cached_subset(face: &Face, characters: &[char]) -> Result<SubsetData, TextErr
         return subset_sorted_characters(face, characters).map(SubsetData::Uncached);
     };
     let (data_address, data_owner) = match &face.data {
-        crate::fonts::FontData::Bundled(data) => (data.as_ptr() as usize, None),
+        crate::fonts::FontData::Default(_) => (face.data().as_ptr() as usize, None),
         crate::fonts::FontData::Registered { bytes: data, .. } => {
             (Arc::as_ptr(data) as usize, Some(Arc::downgrade(data)))
         }
@@ -600,7 +700,7 @@ fn subset_characters(face: &Face, characters: &BTreeSet<char>) -> Result<Vec<u8>
     subset_data(face.data(), &unicodes, &name_ids)
 }
 
-/// Cuts a font file to the characters given, for the bundled faces (the cut `cut_font` names).
+/// Cuts a font file to the characters given, for the default faces (the cut `cut_font` names).
 ///
 /// The cut keeps the name records 0 to 6, 13 and 14 in English, the license records included, and
 /// otherwise the plan of [`subset_face`]: every script, the default layout features, the legacy
@@ -624,7 +724,7 @@ pub fn cut_font(
     subset_data(data, &unicodes, &name_ids)
 }
 
-/// The subset of font `data` to `unicodes`, with the plan the embedded subsets and the bundled cuts
+/// The subset of font `data` to `unicodes`, with the plan the embedded subsets and the default cuts
 /// share: every script, the default layout features, the legacy `kern` table and no hinting.
 fn subset_data(
     data: &[u8],
@@ -840,7 +940,10 @@ mod selection_tests {
     #[test]
     fn selection_preserves_fallback_stretches_and_primary_line_metrics() {
         let mut registry = FontRegistry::new();
-        let fonts = concat!(env!("CARGO_MANIFEST_DIR"), "/fonts/");
+        let fonts = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/defaults/fonts/"
+        );
         for (name, file) in [
             ("primary", "LexicaUltralegible-Regular.ttf"),
             ("arrows", "NotoSansMath-Regular-Arrows.ttf"),
@@ -894,6 +997,30 @@ mod cache_tests {
     }
     fn bold() -> &'static Face {
         face(FontFamily::Sans, FontWeight::Bold, FontStyle::Normal)
+    }
+
+    #[test]
+    fn name_only_skips_subset_cache_and_restores_nested_output_modes() {
+        let cache = Arc::new(SubsetCache::default());
+        let runs = [Run {
+            text: "Hello",
+            face: regular(),
+        }];
+        with_subset_cache(&cache, || {
+            with_font_output(Some(&[]), || {
+                let named = embed_runs(&runs).unwrap();
+                assert!(named[0].css.is_empty());
+                assert_eq!(named[0].name, "Lexica Ultralegible");
+                assert!(cache.0.lock().unwrap().entries.is_empty());
+                with_font_output(None, || {
+                    assert!(!embed_runs(&runs).unwrap()[0].css.is_empty());
+                });
+                let _ =
+                    std::panic::catch_unwind(|| with_font_output(None, || panic!("test unwind")));
+                assert_eq!(embed_runs(&runs).unwrap(), named);
+            });
+            assert!(!embed_runs(&runs).unwrap()[0].css.is_empty());
+        });
     }
 
     #[test]

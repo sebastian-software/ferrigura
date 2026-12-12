@@ -1,4 +1,5 @@
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync } from 'node:fs';
+import { Worker } from 'node:worker_threads';
 import { types } from 'node:util';
 import { createNativeLoader } from './native-runtime.mjs';
 const MAX_FONT = 16 * 1024 * 1024;
@@ -22,16 +23,58 @@ function validateConfig(config) {
   return config;
 }
 
+let defaultsReady = false;
+function ensureDefaults() {
+  if (defaultsReady) return;
+  const digest = load().ensureDefaultFonts();
+  if (digest) {
+    if (process.env.FERRIGURA_OFFLINE != null && process.env.FERRIGURA_OFFLINE !== '0') {
+      throw new Error('offline default font cache miss: warm the cache or supply fonts explicitly');
+    }
+    const status = new Int32Array(new SharedArrayBuffer(4));
+    const bytes = new Uint8Array(new SharedArrayBuffer(1_879_137));
+    const worker = new Worker(new URL('./default-fonts.mjs', import.meta.url), {
+      workerData: { digest, bytes, status },
+      execArgv: [],
+    });
+    // Worker events cannot run on this thread while it waits. Bound startup failures too.
+    worker.on('error', () => {});
+    try {
+      if (Atomics.wait(status, 0, 0, 35000) === 'timed-out') {
+        throw new Error('default font download timed out');
+      }
+      const result = Atomics.load(status, 0);
+      if (result < 0) {
+        throw new Error(
+          'cannot fetch default fonts: ' + new TextDecoder().decode(bytes.subarray(0, -result))
+        );
+      }
+      load().ensureDefaultFonts(new Uint8Array(bytes));
+    } finally {
+      void worker.terminate();
+    }
+  }
+  defaultsReady = true;
+}
+
 /** Render one diagram synchronously, or reuse Renderer for a configuration. */
 export function render(text, config, options, fonts) {
-  return load().render(text, validateConfig(config), options, fontInputs(fonts));
+  const validated = validateConfig(config);
+  const inputs = fontInputs(fonts);
+  if (!inputs?.fonts?.length) ensureDefaults();
+  return load().render(text, validated, options, inputs);
 }
 export class Renderer {
   #native;
+  #usesDefaults;
   constructor(config, fonts) {
-    this.#native = new (load().Renderer)(validateConfig(config), fontInputs(fonts));
+    const validated = validateConfig(config);
+    const inputs = fontInputs(fonts);
+    this.#native = new (load().Renderer)(validated, inputs);
+    this.#usesDefaults = !inputs?.fonts?.length;
   }
   render(text, options) {
+    if (this.#usesDefaults) ensureDefaults();
     return this.#native.render(text, options);
   }
 }

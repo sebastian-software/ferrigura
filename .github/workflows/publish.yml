@@ -31,6 +31,11 @@ concurrency:
   group: publish-${{ github.repository }}
   cancel-in-progress: false
 
+# Native smoke tests also run outside Cargo and in temporary consumer directories.
+env:
+  FERRIGURA_FONT_DIR: ${{ github.workspace }}/crates/ferrigura-text/tests/fixtures/defaults/fonts
+  FERRIGURA_OFFLINE: '1'
+
 jobs:
   release-please:
     name: release please

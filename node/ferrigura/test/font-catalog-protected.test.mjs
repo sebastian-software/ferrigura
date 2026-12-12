@@ -38,7 +38,10 @@ async function setup(t) {
   objects.set(manifestPath, manifest);
   for (let i = 0; i < files.length; i++) {
     const bytes = await readFile(
-      new URL(`../../../crates/ferrigura-text/fonts/${files[i]}`, import.meta.url)
+      new URL(
+        `../../../crates/ferrigura-text/tests/fixtures/defaults/fonts/${files[i]}`,
+        import.meta.url
+      )
     );
     objects.set(`/ferrigura/${catalog.families[0].faces[i].renderer.path}`, bytes);
   }

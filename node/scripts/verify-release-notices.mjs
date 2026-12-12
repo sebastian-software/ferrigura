@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+// The installed consumer runs in a temporary directory outside the checkout.
+const fonts = fileURLToPath(
+  new URL('../../crates/ferrigura-text/tests/fixtures/defaults/fonts/', import.meta.url)
+);
 
 // Run from a clean installation: the package notice is also the contract for
 // which optional engine the installed addon can select.
@@ -11,12 +17,18 @@ export const talaSmoke = `
   import manifest from '@ferrigura/core/package.json' with { type: 'json' };
 
   writeSync(2, 'Loaded the packaged native addon.\\n');
+  process.env.FERRIGURA_FONT_DIR ??= ${JSON.stringify(fonts)};
+  process.env.FERRIGURA_OFFLINE = '1';
   const example = 'flowchart TD; A-->B';
   const renderer = new Renderer();
   assert(manifest.version);
   for (const svg of [render(example), renderer.render(example), renderer.render(example)]) {
     assert.match(svg, /<svg/);
+    assert(svg.includes('data:font/'));
   }
+  const external = renderer.render(example, { noEmbedFonts: true });
+  assert.match(external, /<svg/);
+  assert(!external.includes('data:font/') && !external.includes('@font-face'));
 
   const manifestUrl = import.meta.resolve('@ferrigura/core/package.json');
   const notice = readFileSync(new URL('NOTICE.md', manifestUrl), 'utf8');

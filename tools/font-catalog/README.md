@@ -12,7 +12,7 @@ The default bundle preserves the renderer's eleven TTF files, including its cuts
 - Verify the length of 1,879,137 bytes and the SHA-256 in the filename before decoding the JSON.
 - Schema version 1 stores `fonts` as an array of `{fileName, data}` entries in ASCII filename order. Each `data` value is the original TTF encoded as base64. The `notices` object maps `NOTICE.md` and the license paths under `fonts/` to their full text.
 
-Preparation reads the files from `crates/ferrigura-text`, normalizes notice line endings to LF, and writes compact UTF-8 JSON with a final LF. It checks the pinned length and digest before any upload. The same publication and verification commands cover both the catalog and this bundle. Keep the existing object available when publishing a new version.
+Preparation reads the files from `crates/ferrigura-text/tests/fixtures/defaults`, normalizes notice line endings to LF, and writes compact UTF-8 JSON with a final LF. It checks the pinned length and digest before any upload. The same publication and verification commands cover both the catalog and this bundle. Keep the existing object available when publishing a new version.
 
 ## Checks and publication
 

@@ -6,11 +6,16 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
+process.env.FERRIGURA_FONT_DIR ??= join(
+  root,
+  'crates/ferrigura-text/tests/fixtures/defaults/fonts'
+);
 const tala = process.env.FERRIGURA_TEST_TALA === '1';
 const build = ['build', '--locked', '-q', '-p', 'ferrigura-node'];
 if (tala) build.push('--features', 'tala');
@@ -146,9 +151,65 @@ void test('compat selects Mermaid geometry for flowcharts and sequence participa
 });
 
 const FONT_DATA = readFileSync(
-  join(root, 'crates/ferrigura-text/fonts/AtkinsonHyperlegibleMono-Regular.ttf')
+  join(
+    root,
+    'crates/ferrigura-text/tests/fixtures/defaults/fonts/AtkinsonHyperlegibleMono-Regular.ttf'
+  )
 );
 const FONT_TEXT = 'flowchart LR\n A[Wide WWW narrow iii]\n';
+void test('an offline cache miss is deferred until a render needs defaults', (t) => {
+  // Start without any process-wide default faces registered by previous tests.
+  const cache = mkdtempSync(join(tmpdir(), 'ferrigura-offline-'));
+  t.after(() => rmSync(cache, { recursive: true, force: true }));
+  const env = { ...process.env, FERRIGURA_FONT_CACHE: cache, FERRIGURA_OFFLINE: '1' };
+  delete env.FERRIGURA_FONT_DIR;
+  const exercise = () => {
+    const assert = require('node:assert/strict');
+    const addon = { exports: {} };
+    process.dlopen(addon, process.argv[1]);
+    const { Renderer, render } = addon.exports;
+    const text = 'flowchart LR\n A[Hello]';
+    for (const fonts of [undefined, {}, { fonts: [] }]) {
+      const renderer = new Renderer(undefined, fonts);
+      assert.throws(
+        () => renderer.render(text, { noEmbedFonts: true }),
+        /default fonts unavailable/i
+      );
+      assert.throws(() => render(text, undefined, undefined, fonts), /default fonts unavailable/i);
+    }
+    const data = require('node:fs').readFileSync(process.argv[2]);
+    const supplied = { fonts: [{ family: 'Fixture', data }] };
+    assert.match(new Renderer(undefined, supplied).render(text), /data:font\//);
+    assert.match(render(text, undefined, undefined, supplied), /data:font\//);
+  };
+  execFileSync(
+    process.execPath,
+    [
+      '-e',
+      `(${exercise})()`,
+      join(root, 'target/debug', library),
+      join(
+        root,
+        'crates/ferrigura-text/tests/fixtures/defaults/fonts/LexicaUltralegible-Regular.ttf'
+      ),
+    ],
+    { env }
+  );
+});
+
+void test('noEmbedFonts keeps measured geometry and applies to one render', () => {
+  const renderer = new Renderer();
+  const embedded = renderer.render(FONT_TEXT);
+  const external = renderer.render(FONT_TEXT, { noEmbedFonts: true });
+  assert.match(embedded, /data:font\//);
+  assert.doesNotMatch(external, /@font-face|data:font\//);
+  assert.match(external, />Wide<\/tspan>/);
+  assert.equal(external.match(/viewBox="[^"]+"/)[0], embedded.match(/viewBox="[^"]+"/)[0]);
+  assert.equal(render(FONT_TEXT, undefined, { noEmbedFonts: true }), external);
+  assert.equal(renderer.render(FONT_TEXT), embedded);
+  assert.equal(render(FONT_TEXT, undefined, { noEmbedFonts: false }), embedded);
+});
+
 void test('host byte arrays register owned faces and default to weight 400 normal', () => {
   const bytes = new Uint8Array(FONT_DATA);
   const fonts = { fonts: [{ family: 'Project Mono', data: bytes }] };
@@ -208,7 +269,7 @@ void test('font registration errors are eager and numeric metadata stays bounded
   );
 });
 
-void test('empty host font options preserve bundled defaults', () => {
+void test('empty host font options use the default fonts', () => {
   const text = 'pie\n"Defaults" : 1\n';
   const baseline = render(text);
   for (const fonts of [{}, { fonts: [] }, { fallbacks: [] }, { fonts: [], fallbacks: [] }]) {

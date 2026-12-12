@@ -167,7 +167,27 @@ fn argument_errors_are_captured_when_stdin_closes_early() {
 }
 
 fn run(args: &[&str], input: &str) -> Output {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_ferrigura"))
+    run_command(
+        &mut Command::new(env!("CARGO_BIN_EXE_ferrigura")),
+        args,
+        input,
+    )
+}
+
+fn offline() -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_ferrigura"));
+    command
+        .env_remove("FERRIGURA_FONT_DIR")
+        .env("FERRIGURA_OFFLINE", "1")
+        .env(
+            "FERRIGURA_FONT_CACHE",
+            PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("empty-default-font-cache"),
+        );
+    command
+}
+
+fn run_command(command: &mut Command, args: &[&str], input: &str) -> Output {
+    let mut child = command
         .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -399,6 +419,7 @@ fn help_and_version_print_and_succeed() {
     let help = run(&["--help"], "");
     assert!(help.status.success());
     assert!(stdout(&help).contains("Usage: ferrigura [OPTIONS] [FILE]"));
+    assert!(stdout(&help).contains("--no-embed-fonts"));
 
     let version = run(&["--version"], "");
     assert!(version.status.success());
@@ -474,11 +495,58 @@ fn compat_selects_reference_geometry_across_diagram_types() {
 
 fn font_file(name: &str) -> String {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../ferrigura-text/fonts")
+        .join("../ferrigura-text/tests/fixtures/defaults/fonts")
         .join(name)
         .to_str()
         .expect("UTF-8 fixture path")
         .to_owned()
+}
+
+#[test]
+fn default_fonts_are_only_required_for_renders_without_explicit_faces() {
+    for args in [
+        &["--help"][..],
+        &["--version"],
+        &["--licenses"],
+        &["fonts", "fetch", "--help"],
+    ] {
+        let output = run_command(&mut offline(), args, "");
+        assert!(output.status.success(), "{args:?}: {}", stderr(&output));
+    }
+    let missing = run_command(&mut offline(), &["--no-embed-fonts"], PIE);
+    assert_eq!(missing.status.code(), Some(1));
+    assert!(
+        stderr(&missing).to_ascii_lowercase().contains("offline"),
+        "{}",
+        stderr(&missing)
+    );
+    assert!(stdout(&missing).is_empty());
+    let file = font_file("LexicaUltralegible-Regular.ttf");
+    let explicit = run_command(&mut offline(), &["--font", &format!("Fixture={file}")], PIE);
+    assert!(explicit.status.success(), "{}", stderr(&explicit));
+    let local = run_command(
+        offline().env(
+            "FERRIGURA_FONT_DIR",
+            std::path::Path::new(&file).parent().unwrap(),
+        ),
+        &[],
+        PIE,
+    );
+    assert!(local.status.success(), "{}", stderr(&local));
+    assert!(stdout(&local).contains("data:font/"));
+}
+
+#[test]
+fn a_tampered_default_font_cache_fails_before_output() {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("damaged-default-font-cache");
+    fs::create_dir_all(&dir).unwrap();
+    let file = dir.join(format!("{}.json", ferrigura::default_fonts::SHA256));
+    fs::write(&file, b"tampered").unwrap();
+    let output = run_command(offline().env("FERRIGURA_FONT_CACHE", dir), &[], PIE);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(stderr(&output).contains("integrity"), "{}", stderr(&output));
+    assert!(stdout(&output).is_empty());
+    assert_eq!(fs::read(&file).unwrap(), b"tampered");
 }
 
 #[test]
@@ -493,7 +561,7 @@ fn named_font_files_change_layout_and_embed_the_registered_face() {
     let ordinary = run(&["--id", "fonts"], input);
     assert!(
         stdout(&custom) != stdout(&ordinary),
-        "custom output must differ from bundled defaults"
+        "custom output must differ from the default fonts"
     );
     let custom_svg = stdout(&custom);
     let ordinary_svg = stdout(&ordinary);
@@ -515,6 +583,28 @@ fn named_font_files_change_layout_and_embed_the_registered_face() {
         stdout(&custom).contains("data:font/"),
         "custom font must be embedded"
     );
+    for (args, embedded) in [
+        (vec!["--no-embed-fonts"], &ordinary_svg),
+        (vec!["--no-embed-fonts", "--font", &font], &custom_svg),
+    ] {
+        let external = run(&args, input);
+        assert!(external.status.success(), "{}", stderr(&external));
+        let svg = stdout(&external);
+        assert!(!svg.contains("data:font/"));
+        assert!(!svg.contains("@font-face"));
+        assert!(svg.contains(">Wide</tspan>"));
+        assert_eq!(view_box(&svg), view_box(embedded));
+    }
+    let source = "Project Mono:400:normal=https://example.org/mono.woff2";
+    let linked = run(
+        &["--font", &font, "--no-embed-fonts", "--font-source", source],
+        input,
+    );
+    assert!(linked.status.success(), "{}", stderr(&linked));
+    let linked = stdout(&linked);
+    assert!(linked.contains("@font-face") && !linked.contains("data:font/"));
+    assert_eq!(view_box(&linked), view_box(&custom_svg));
+    assert!(!run(&["--font-source", source], input).status.success());
     let explicit = format!(
         "Project Mono:400:normal={}",
         font_file("AtkinsonHyperlegibleMono-Regular.ttf")
@@ -699,7 +789,8 @@ fn a_verified_font_lock_renders_and_rejects_changed_bytes() {
     fs::write(&font_path, &bytes).unwrap();
     let document = serde_json::json!({"schemaVersion":1,"families":["Fixture"],"fallbacks":[],"faces":[{"family":"Fixture","weight":400,"style":"normal","sha256":hash,"size":bytes.len(),"path":font_path}]});
     let lock = scratch("catalog-lock.json", &document.to_string());
-    let rendered = run(
+    let rendered = run_command(
+        &mut offline(),
         &["--font-lock", lock.to_str().unwrap()],
         "flowchart LR\n A[Hello]\n",
     );

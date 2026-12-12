@@ -98,7 +98,7 @@ fn measuring_registered_fixture_bytes_matches_the_face() {
 }
 
 #[test]
-fn measuring_the_bundled_bytes_matches_the_default_face() {
+fn measuring_the_fixture_bytes_matches_the_default_face() {
     let found = face(FontFamily::Sans, FontWeight::Normal, FontStyle::Normal);
     for text in ["AVATAR", "leading space", "Hyperlegible"] {
         assert_eq!(

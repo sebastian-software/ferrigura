@@ -50,7 +50,7 @@ struct Slice<'a> {
 ///
 /// # Errors
 ///
-/// Returns an error if a bundled font cannot be read or subset.
+/// Returns an error if a default font cannot be read or subset.
 pub fn render(input: &Context<'_, PieDiagram, PieDiagramConfig>) -> Result<String, RenderError> {
     render_with_animation(input, None)
 }

@@ -101,10 +101,10 @@ export function Text() {
         </p>
       </MonoPassage>
       <p>
-        Ferrigura measures with the fonts it ships: Lexica Ultralegible for text and Atkinson
-        Hyperlegible Mono for code. It then writes the letters each drawing uses into the file as a
-        font subset. The viewer draws the text with the very font it was measured with, whatever is
-        installed on the reader&rsquo;s machine.
+        Ferrigura measures text with the fonts you register or with verified defaults. The default
+        families are Lexica Ultralegible for text and Atkinson Hyperlegible Mono for code. By
+        default, Ferrigura embeds the glyphs it uses in the SVG so the viewer can draw them with the
+        same fonts. <Link to="/guide/fonts/">Choose fonts and set up offline rendering</Link>.
       </p>
       <LabelsStayText />
       <FileContents />

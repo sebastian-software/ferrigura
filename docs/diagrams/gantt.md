@@ -93,7 +93,7 @@ The renderer ports `ganttRenderer.js` and `styles.js`. `mod.rs` sizes the diagra
 - **Colors** are custom properties with attribute fallbacks, and only the two redux themes ship ([0011](../decisions/0011-themes-as-css-variables.md)). The tick text takes the text color, where the reference's attribute `#000` is overridden by its own CSS.
 - **Attributes the sanitizer drops.** The reference's SVG passes through DOMPurify, which drops `text-height` and trims attribute values; ferrigura writes neither.
 - **The axis offset is fixed at 0.5.** A server render has no device pixel ratio.
-- **Text widths** are measured in the bundled face, with the label laid out as an SVG `text` collapses blanks ([0009](../decisions/0009-svg-text-labels.md), [0010](../decisions/0010-text-measurement-and-fonts.md)).
+- **Text widths** are measured in the resolved face, with the label laid out as an SVG `text` collapses blanks ([0009](../decisions/0009-svg-text-labels.md), [0010](../decisions/0010-text-measurement-and-fonts.md)).
 
 ## Known gaps
 
@@ -123,4 +123,4 @@ The renderer ports `ganttRenderer.js` and `styles.js`. `mod.rs` sizes the diagra
 
 ## Font inputs
 
-Labels, section names, title, and axis ticks use the resolved global `fontFamily`. Milestone labels use its italic design; clickable task labels use its bold design, or bold italic for a milestone. The reference’s regular-face task-width measurement is preserved. With host-supplied fonts, each selected family list must contain a registered family; fallback uses only registered files. Diagram text only selects names and never loads files. Without host font inputs, the bundled compatibility output is unchanged ([font contract](../decisions/0010-text-measurement-and-fonts.md)).
+Labels, section names, title, and axis ticks use the resolved global `fontFamily`. Milestone labels use its italic design; clickable task labels use its bold design, or bold italic for a milestone. The reference’s regular-face task-width measurement is preserved. With host-supplied fonts, each selected family list must contain a registered family; fallback uses only registered files. Diagram text only selects names and never loads files. Without explicit registration, the renderer uses the verified defaults ([font contract](../decisions/0010-text-measurement-and-fonts.md)).

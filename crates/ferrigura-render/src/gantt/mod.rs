@@ -60,7 +60,7 @@ const MAX_TICK_COUNT: f64 = 10_000.0;
 ///
 /// # Errors
 ///
-/// Returns an error if a bundled font cannot be read or subset, or if the reference would throw
+/// Returns an error if a default font cannot be read or subset, or if the reference would throw
 /// while drawing (an excluded day that is not found, a custom tick interval with an unknown
 /// weekday).
 pub fn render(input: &Context<'_, GanttDiagram, GanttSection<'_>>) -> Result<String, RenderError> {

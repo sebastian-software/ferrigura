@@ -47,6 +47,14 @@ export interface AnimationInput {
   order?: string
 }
 
+/**
+ * Return the pinned digest on a cache miss. Only the JavaScript host downloads bytes.
+ *
+ * # Errors
+ * Throws if local files or the supplied package fail verification.
+ */
+export declare function ensureDefaultFonts(package?: Uint8Array | undefined | null): string | null
+
 /** One host-supplied face. The JavaScript facade reads local files before calling the addon. */
 export interface FontInput {
   /** Explicit family name, including spaces when needed. */
@@ -63,8 +71,19 @@ export interface FontInput {
 export interface FontOptionsInput {
   /** Faces registered once before rendering. The first family is the default unless configured. */
   fonts?: Array<FontInput>
-  /** Registered fallback family names, in order. No files are discovered or downloaded. */
+  /** Registered fallback family names, in order. Names never trigger a download. */
   fallbacks?: Array<string>
+}
+
+/** A font URL to reference in the SVG. The renderer never fetches it. */
+export interface FontSourceInput {
+  family: string
+  /** Integer CSS weight from 1 through 1000. Defaults to 400. */
+  weight?: number
+  /** `normal` (default) or `italic`. */
+  style?: string
+  /** Absolute HTTPS URL for the viewer to load. */
+  url: string
 }
 
 /**
@@ -91,6 +110,10 @@ export interface RenderOptionsInput {
    * ferrigura's own look and measures. Font and readability fixes always apply.
    */
   compat?: boolean
+  /** Omit font data from the SVG while keeping text measurements. Defaults to false. */
+  noEmbedFonts?: boolean
+  /** External sources for measured faces. Requires `noEmbedFonts: true`. */
+  fontSources?: Array<FontSourceInput>
   /** Explicit layout engine: `elk` or experimental `tala` on a TALA-enabled build. */
   layoutEngine?: string
   /**

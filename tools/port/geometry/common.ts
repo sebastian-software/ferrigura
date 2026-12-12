@@ -31,7 +31,7 @@ export const root = fileURLToPath(new URL('../../../', import.meta.url));
  * only the tiny build.
  */
 export const distDir = join(referenceRoot, 'packages/mermaid/dist');
-export const fontDir = join(root, 'crates/ferrigura-text/fonts');
+export const fontDir = join(root, 'crates/ferrigura-text/tests/fixtures/defaults/fonts');
 export const workDir = join(root, 'target/geometry');
 
 /**
