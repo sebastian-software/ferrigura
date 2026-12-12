@@ -154,9 +154,11 @@ impl<'a> Renderer<'a> {
         let max_widths = self.max_message_width_per_actor()?;
         self.conf.height = self.calculate_actor_margins(&max_widths)?;
 
-        // The icons and the arrowheads are appended to the root before the messages.
-        for element in markers::icons(self.id) {
-            self.append(element);
+        // Keep the reference's unused icon definitions in compat's DOM.
+        if self.design.is_none() {
+            for element in markers::icons(self.id) {
+                self.append(element);
+            }
         }
         let has_boxes = !self.layout.boxes.is_empty();
         let has_box_titles = self.layout.boxes.iter().any(|sequence_box| {

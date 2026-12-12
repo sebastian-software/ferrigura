@@ -181,6 +181,30 @@ fn every_selector_starts_with_the_diagram_id() {
 }
 
 #[test]
+fn the_mermaid_font_family_is_scoped_to_the_svg() {
+    let diagrams = [
+        "erDiagram\n  BOOK",
+        "mindmap\n  root",
+        "quadrantChart\n  A: [0.2, 0.3]",
+        "sequenceDiagram\n  A->>B: Hello",
+        "xychart\n  bar [1, 2]",
+    ];
+    for compat in [false, true] {
+        let options = RenderOptions {
+            id: Some("example".to_owned()),
+            compat,
+            ..RenderOptions::default()
+        };
+        for diagram in diagrams {
+            let svg = render_with(diagram, &Value::empty_object(), &options).unwrap();
+            let css = style_of(&svg);
+            assert!(css.contains("#example{--mermaid-font-family:"), "{diagram}");
+            assert!(!css.contains(":root{--mermaid-font-family:"), "{diagram}");
+        }
+    }
+}
+
+#[test]
 fn two_diagrams_with_different_ids_share_no_selector() {
     let first = svg_with(PIE, None, Some("pie-one"));
     let second = svg_with("pie\n  \"x\" : 1\n", None, Some("pie-two"));

@@ -2583,6 +2583,7 @@ fn a_sequence_diagram_draws_in_the_design_mode() {
     assert_eq!(drawing.matches("data-role=\"decision\"").count(), 1);
     // The default's own arrowhead, round participant boxes and one rounded outline per frame.
     assert!(svg.contains("M 0 0 L 10 4.5 L 0 9 L 2.25 4.5 z"));
+    assert!(!svg.contains("<symbol "));
     assert!(svg.contains("class=\"actor actor-top\""));
     assert!(svg.contains(" rx=\"8\""));
     assert!(svg.contains("<rect x=") && svg.contains("class=\"loopLine\""));
@@ -2595,6 +2596,7 @@ fn a_sequence_diagram_draws_in_the_design_mode() {
     assert!(sheet.contains("stroke-width:1.25px"));
 
     let plain = renderer.render_with(SEQUENCE, &compat(None)).unwrap();
+    assert_eq!(plain.matches("<symbol ").count(), 3);
     assert!(!plain.contains("data-role"));
     assert!(!plain.contains("M 0 0 L 10 4.5 L 0 9 L 2.25 4.5 z"));
 }
