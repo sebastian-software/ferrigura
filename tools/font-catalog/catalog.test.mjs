@@ -58,9 +58,21 @@ test('management errors never include the response body', async () => {
 
 test('catalog paths encode the full pinned hash', async () => {
   const { assets, manifestPath, bytes } = await readCatalog();
-  assert.equal(assets.length, 33);
+  assert.equal(assets.length, 87);
   assert(manifestPath.includes(hash(bytes)));
   for (const asset of assets) assert(asset.path.includes(asset.sha256));
+});
+
+test('label and code families pair regular and bold designs in both styles', async () => {
+  const { families } = await readCatalog();
+  for (const { family, faces } of families) {
+    if (family === 'Noto Sans Math' || family === 'Noto Sans Symbols 2') continue;
+    assert.deepEqual(
+      faces.map(({ weight, style }) => `${weight}:${style}`).sort(),
+      ['400:italic', '400:normal', '700:italic', '700:normal'],
+      family
+    );
+  }
 });
 
 test('catalog rejects duplicate families, duplicate designs and unsafe archive paths', async () => {

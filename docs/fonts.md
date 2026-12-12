@@ -95,6 +95,39 @@ Invalid font data, unsupported OpenType-SVG and unsupported legacy kerning forma
 text errors. WOFF/WOFF2, host font discovery, automatic downloads, and a no-embedding output mode
 are outside this API.
 
-Hosts can explicitly prepare local font inputs from the pinned catalog. The CLI's `fonts fetch`
-command writes a verified local lock for `--font-lock`; see the [CLI guide](../crates/ferrigura-cli/README.md#custom-fonts).
-It fetches only when the host asks; diagram text and rendering do not initiate network requests.
+## Open font catalog
+
+For sans-serif labels, Lexica Ultralegible is ferrigura's default and its stand-in for Mermaid's
+Trebuchet MS, Verdana, Arial stack. For code, register a fixed-width family such as Atkinson
+Hyperlegible Mono under the alias `monospace`.
+
+Register the TTF files with the renderer. To use the same designs on a web page, load the paired
+WOFF2 files with CSS `@font-face`. The table lists the available CSS weights for each style.
+Family names link to the upstream sources. For Source Code Pro, the two versions refer to
+the upright and italic faces in that order. Resolve each manifest entry's `renderer.path` or
+`web.path` against `https://assets.sebastian-software.com/ferrigura/`.
+
+<!-- BEGIN font catalog -->
+
+[Catalog manifest](https://assets.sebastian-software.com/ferrigura/catalogs/fonts/1.0.0/513c8bc9995a760fba60887aac1e8306dea1196ca356eec17aa85f08f0c02758.json)
+
+| Family                                                                                                                                     | Version       | Upright  | Italic   | License                                           |
+| ------------------------------------------------------------------------------------------------------------------------------------------ | ------------- | -------- | -------- | ------------------------------------------------- |
+| [Lexica Ultralegible](https://github.com/jacobxperez/lexica-ultralegible/tree/198700e57554026460c7dfd547ac91d910b8b0f5)                    | 1.0.0         | 400, 700 | 400, 700 | [OFL-1.1](https://spdx.org/licenses/OFL-1.1.html) |
+| [Atkinson Hyperlegible Mono](https://github.com/googlefonts/atkinson-hyperlegible-next-mono/tree/154d50362016cc3e873eb21d242cd0772384c8f9) | 2.001         | 400, 700 | 400, 700 | [OFL-1.1](https://spdx.org/licenses/OFL-1.1.html) |
+| [Noto Sans Math](https://github.com/notofonts/math/tree/00e9941d95b2a355399a66f3990ffde6e4985676)                                          | 3.000         | 400      | —        | [OFL-1.1](https://spdx.org/licenses/OFL-1.1.html) |
+| [Noto Sans Symbols 2](https://github.com/notofonts/symbols/tree/25b00f0d3f40873a005287514ba2a48558655314)                                  | 2.008         | 400      | —        | [OFL-1.1](https://spdx.org/licenses/OFL-1.1.html) |
+| [Inter](https://github.com/rsms/inter/tree/e3a3d4c57d5ecc01453a575621882a384c1995a3)                                                       | 4.1           | 400, 700 | 400, 700 | [OFL-1.1](https://spdx.org/licenses/OFL-1.1.html) |
+| [Open Sans](https://github.com/googlefonts/opensans/tree/6cbc400d4855abee59d85c4ed871d510399bce7b)                                         | 3.003         | 400, 700 | 400, 700 | [OFL-1.1](https://spdx.org/licenses/OFL-1.1.html) |
+| [Lato](https://github.com/google/fonts/tree/97b86ff6f36da243cc5de16185f9e82eebec2970)                                                      | 2.015         | 400, 700 | 400, 700 | [OFL-1.1](https://spdx.org/licenses/OFL-1.1.html) |
+| [Source Sans 3](https://github.com/adobe-fonts/source-sans/tree/87b37a2daaed80fcb8e8ccb0085c4d72ddade12e)                                  | 3.052         | 400, 700 | 400, 700 | [OFL-1.1](https://spdx.org/licenses/OFL-1.1.html) |
+| [Noto Sans](https://github.com/notofonts/noto-fonts/tree/ffebf8c1ee449e544955a7e813c54f9b73848eac)                                         | 2.008         | 400, 700 | 400, 700 | [OFL-1.1](https://spdx.org/licenses/OFL-1.1.html) |
+| [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono/tree/cd5227bd1f61dff3bbd6c814ceaf7ffd95e947d9)                                 | 2.304         | 400, 700 | 400, 700 | [OFL-1.1](https://spdx.org/licenses/OFL-1.1.html) |
+| [Source Code Pro](https://github.com/adobe-fonts/source-code-pro/tree/803b7e23ec97ae58b6232ea76519a76d428ba268)                            | 2.042 / 1.062 | 400, 700 | 400, 700 | [OFL-1.1](https://spdx.org/licenses/OFL-1.1.html) |
+
+<!-- END font catalog -->
+
+The [CLI's `fonts fetch` command](../crates/ferrigura-cli/README.md#custom-fonts) writes a verified
+local lock for `--font-lock`. In Node, use [`resolveCatalogFonts`](../node/ferrigura/README.md#resolve-catalog-fonts).
+Both use a pinned catalog, so the families available depend on the installed version.
+Rendering a diagram never initiates a download.
