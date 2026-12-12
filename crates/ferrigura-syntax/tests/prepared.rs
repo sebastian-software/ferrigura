@@ -37,9 +37,8 @@ fn shared_source_matches_standalone_parsers() {
 #[test]
 fn malformed_front_matter_keeps_standalone_errors() {
     let text = "---\nconfig: [\n---\npie\n";
-    assert_eq!(
-        preprocess::prepare(text).unwrap_err(),
-        pie::parse(text).unwrap_err()
-    );
+    let error = preprocess::prepare(text).unwrap_err();
+    assert_eq!(pie::parse(text).unwrap_err(), error);
+    assert_eq!(ferrigura_syntax::parse(text).unwrap_err(), error);
     assert_eq!(detect(text), None);
 }
