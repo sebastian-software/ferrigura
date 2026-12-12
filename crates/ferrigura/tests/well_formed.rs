@@ -671,5 +671,3 @@ pie
         );
     }
 }
-
-mod accessibility;
