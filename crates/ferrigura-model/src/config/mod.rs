@@ -165,6 +165,13 @@ pub fn typed_with_warnings(value: &Value) -> Result<TypedConfig, serde_json::Err
     Ok(TypedConfig { config, warnings })
 }
 
+/// Reports values that the typed reader coerces, replaces, or drops, without deserializing
+/// the resulting configuration.
+#[must_use]
+pub fn type_warnings(value: &Value) -> Vec<ConfigWarning> {
+    lenient::read_types(&mut value.clone(), cached_defaults(), &SCHEMA)
+}
+
 /// The top level of a configuration value, typed: every option that is not a section, except
 /// `themeVariables`, which is left `None`. It reads as [`typed`] reads the same options, and never
 /// fails for a value of the wrong type. The theme variables are read as

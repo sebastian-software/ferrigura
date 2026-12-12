@@ -422,63 +422,34 @@ fn render_xy_chart(
     prepared: &Prepared<'_>,
     options: &RenderOptions,
 ) -> Result<String, RenderError> {
-    let typed_config = &prepared.view.config;
-    let id = prepared.id.as_str();
-    // The default rendering draws the plots in its palette, unless the text gives one: the parser
-    // reads the palette from the text's configuration only.
-    let designed = prepared
-        .design
-        .and_then(|_| design_palette_directive(&prepared.directive, prepared.theme().light));
+    let section = &prepared.view.config.xy_chart;
+    let theme = prepared.theme();
+    // Mermaid assigns plot colors as it parses, from the configured theme. The default look uses
+    // its design palette with the same site and diagram overrides.
+    let plot_theme = if prepared.design.is_some() {
+        theme.light
+    } else {
+        &prepared.view.configured_tokens
+    };
+    let palette = plot_theme
+        .xy_chart
+        .as_ref()
+        .and_then(|xy| xy.plot_color_palette.value())
+        .and_then(Value::as_str);
+    let orientation = section.chart_orientation.as_ref().and_then(Value::as_str);
+    let diagram = xychart::parse_prepared_with_config(&prepared.source, orientation, palette)?;
     xychart_render::render_with_design(
         &Context {
             fonts: prepared.fonts,
-            diagram: &xychart::parse_prepared(
-                &prepared.source,
-                designed.as_ref().unwrap_or(&prepared.directive),
-            )?,
-            section: &typed_config.xy_chart,
+            diagram: &diagram,
+            section,
             globals: &prepared.view.globals,
-            theme: prepared.theme(),
-            id,
+            theme,
+            id: &prepared.id,
         },
         options.animation,
         prepared.design,
     )
-}
-
-/// The text's configuration with the palette of the theme the render draws with as the XY chart's
-/// `plotColorPalette`, or `None` when the text gives a palette of its own or the theme none.
-fn design_palette_directive(
-    directive: &Value,
-    tokens: &ferrigura_model::theme::ThemeTokens,
-) -> Option<Value> {
-    let given = directive
-        .get("themeVariables")
-        .and_then(|variables| variables.get("xyChart"))
-        .and_then(|group| group.get("plotColorPalette"))
-        .is_some();
-    let palette = tokens.xy_chart.as_ref()?.plot_color_palette.text()?;
-    if given {
-        return None;
-    }
-    let mut directive = directive.clone();
-    let Value::Object(map) = &mut directive else {
-        return None;
-    };
-    let variables = map
-        .entry("themeVariables".to_owned())
-        .or_insert_with(Value::empty_object);
-    let Value::Object(variables) = variables else {
-        return None;
-    };
-    let group = variables
-        .entry("xyChart".to_owned())
-        .or_insert_with(Value::empty_object);
-    let Value::Object(group) = group else {
-        return None;
-    };
-    group.insert("plotColorPalette".to_owned(), Value::from(palette));
-    Some(directive)
 }
 
 /// The quadrant chart, written `quadrantChart`.

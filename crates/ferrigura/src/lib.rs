@@ -5,7 +5,9 @@ use std::collections::HashMap;
 use std::hash::Hasher;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock, PoisonError};
 
-use ferrigura_model::config::{MermaidConfig, ResolvedThemeVariables, SiteConfig, typed_top};
+use ferrigura_model::config::{
+    MermaidConfig, ResolvedThemeVariables, SiteConfig, type_warnings, typed_top,
+};
 use ferrigura_model::flowchart::FlowchartDiagram;
 use ferrigura_model::theme::{Theme, ThemeTokens};
 use ferrigura_render::RenderError;
@@ -27,6 +29,7 @@ pub use ferrigura_render::animation::{Animation, AnimationOrder};
 /// The diagram types, as the detector names them: what a [`diagrams::Plugin`] draws.
 pub use ferrigura_syntax::DiagramType;
 
+pub use ferrigura_model::config::{ConfigWarning, Outcome as ConfigWarningOutcome};
 /// The configuration and the values of Mermaid's `initialize` object, front matter and directives.
 pub use ferrigura_model::value::Value;
 pub use ferrigura_render::RenderError as Error;
@@ -224,8 +227,8 @@ impl Renderer {
     /// Resolves the configuration of a renderer that draws every diagram type. `config` is what
     /// the user would pass to `initialize`, as a [`Value`]; an empty object gives the defaults.
     ///
-    /// Making a renderer does not fail. A value of the wrong type is reported by the render that reads
-    /// it, as [`render`] reports it.
+    /// Making a renderer does not fail. Use [`Self::config_warnings`] to check for values that the
+    /// renderer coerces, replaces, or drops.
     #[must_use]
     pub fn new(config: &Value) -> Self {
         Self::builder(config).with_all().build()
@@ -263,6 +266,30 @@ impl Renderer {
     /// Returns the errors of [`render`].
     pub fn render(&self, text: &str) -> Result<String, RenderError> {
         self.render_with(text, &RenderOptions::default())
+    }
+
+    /// Reports values the typed configuration reader coerces, replaces, or drops. It checks the
+    /// diagram's effective configuration after merging site settings, front matter, and directives.
+    /// It checks the top-level options and the diagram type's sections.
+    ///
+    /// This reads the diagram header and configuration without parsing the diagram body, loading
+    /// fonts, or rendering SVG.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the input exceeds the host limit, its type or configuration cannot
+    /// be read, or its diagram type is unavailable in this renderer.
+    pub fn config_warnings(&self, text: &str) -> Result<Vec<ConfigWarning>, RenderError> {
+        self.limits(text)?;
+        let (source, kind) = detect_source(text)?;
+        let plugin = self.plugin(kind)?;
+        let directive = read_directive(&source, kind)?;
+        let view = if is_empty_object(&directive) {
+            self.view(plugin)?
+        } else {
+            self.directive_view(plugin, &directive)?.0
+        };
+        Ok(type_warnings(&view.effective))
     }
 
     /// Renders a diagram with the options given. See [`render_with`].
@@ -304,10 +331,7 @@ impl Renderer {
     ) -> Result<String, RenderError> {
         validate_font_sources(options)?;
         let max_edges = self.limits(text)?;
-        let (source, kind) = ferrigura_syntax::prepare_and_detect(text).map_err(|error| {
-            ferrigura_syntax::detect_unsupported(text)
-                .map_or(RenderError::Parse(error), unsupported)
-        })?;
+        let (source, kind) = detect_source(text)?;
         let plugin = self.plugin(kind)?;
         if let Some(engine) = engine {
             validate_layout_engine(kind, options, engine)?;
@@ -486,8 +510,7 @@ impl Renderer {
         if self.fonts.is_none() {
             default_fonts::ensure_local()?;
         }
-        let mut directive = config::read_prepared(&source, Some(plugin.kind()))?;
-        ferrigura_model::config::bound_layout_sizes(&mut directive);
+        let directive = read_directive(&source, plugin.kind())?;
         let scheme = options.color_scheme;
         if is_empty_object(&directive) {
             let view = self.view(plugin)?;
@@ -933,8 +956,8 @@ fn canonical_value_json(value: &Value) -> String {
 ///
 /// # Errors
 ///
-/// Returns an error if the text is not a diagram that ferrigura renders, if it does not parse, if
-/// the configuration holds a value of the wrong type, or if a default font cannot be read. A text
+/// Returns an error if the diagram type is unavailable, the text does not parse, a host limit
+/// is invalid or exceeded, or a default font cannot be read. A text
 /// of a diagram type that ferrigura does not draw gives [`Error::Unsupported`], which names the type
 /// and the types ferrigura draws ([`DiagramType::ALL`]).
 pub fn render(text: &str, config: &Value) -> Result<String, RenderError> {
@@ -1270,6 +1293,18 @@ fn design_tone(scheme: Option<ColorScheme>, view: &View) -> Tone {
 /// Whether a value is an object without keys, which is what a text without directives gives.
 fn is_empty_object(value: &Value) -> bool {
     matches!(value, Value::Object(map) if map.is_empty())
+}
+
+fn detect_source(text: &str) -> Result<(preprocess::Prepared, DiagramType), RenderError> {
+    ferrigura_syntax::prepare_and_detect(text).map_err(|error| {
+        ferrigura_syntax::detect_unsupported(text).map_or(RenderError::Parse(error), unsupported)
+    })
+}
+
+fn read_directive(source: &preprocess::Prepared, kind: DiagramType) -> Result<Value, ParseError> {
+    let mut directive = config::read_prepared(source, Some(kind))?;
+    ferrigura_model::config::bound_layout_sizes(&mut directive);
+    Ok(directive)
 }
 
 /// `autoWrap()` of the sequence diagram after `init`: a truthy top-level `wrap` is copied into
