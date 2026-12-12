@@ -170,6 +170,10 @@ fn missing_registered_primary_names_fail_with_registration_guidance() {
     assert_eq!(error.to_string(), format!("text: {source}"));
     assert_eq!(
         source.to_string(),
+        r#"possible label at 2:4: no registered font matches "Unregistered". Register a matching font or choose a registered family."#
+    );
+    assert_eq!(
+        source.source().unwrap().to_string(),
         r#"no registered font matches "Unregistered". Register a matching font or choose a registered family."#
     );
 }

@@ -12,7 +12,7 @@
 //!   single spaces. Each piece is a word, and an empty piece is no word.
 //! - A newline starts a new line, a space separates words, and `&#39;` becomes an apostrophe.
 //! - Strong and emphasis give their words their type; the innermost one wins.
-//! - Inline HTML and HTML blocks keep spaces but start a new word and line at each newline.
+//! - HTML tokens are raw words. For wrapping only, each internal newline starts a new line.
 //! - Escapes, code spans, links, images, deletions, autolinks and line breaks are dropped, with
 //!   the text inside them, and each one ends the text before it.
 //! - Other non-paragraph blocks keep their raw source as a single word.
@@ -53,8 +53,18 @@ pub type MarkdownLine = Vec<MarkdownWord>;
 /// keep, so it is read as plain text, which is what the reference's tokens would show for it.
 #[must_use]
 pub fn markdown_to_lines(markdown: &str) -> Vec<MarkdownLine> {
+    build_lines(markdown, false)
+}
+
+/// Split multiline HTML only for SVG wrapping. The public token conversion follows marked.
+pub(super) fn lines_for_wrapping(markdown: &str) -> Vec<MarkdownLine> {
+    build_lines(markdown, true)
+}
+
+fn build_lines(markdown: &str, split_html: bool) -> Vec<MarkdownLine> {
     let source = preprocess_markdown(markdown);
     let mut builder = Builder {
+        split_html,
         lines: vec![Vec::new()],
     };
     for block in marked::lex(&source) {
@@ -227,6 +237,7 @@ fn remove_indent_after_newlines(text: &str, minimum: usize) -> String {
 
 /// Collects the lines of a document, as `markdownToLines`' `processNode` and its top-level loop do.
 struct Builder {
+    split_html: bool,
     lines: Vec<MarkdownLine>,
 }
 
@@ -262,6 +273,13 @@ impl Builder {
     }
 
     fn html(&mut self, content: &str) {
+        if !self.split_html {
+            self.current().push(MarkdownWord {
+                content: content.to_owned(),
+                kind: MarkdownWordType::Normal,
+            });
+            return;
+        }
         // A raw HTML block may contain breaks introduced by preprocessing.
         // Keep spaces inside each fragment, but never send a multiline word to wrapping.
         for (index, fragment) in content.split('\n').enumerate() {
@@ -471,6 +489,10 @@ with no formatting";
     fn html_block_breaks_start_new_lines_without_splitting_spaces() {
         assert_eq!(
             markdown_to_lines("<p>Compare the<br/>results</p>"),
+            vec![vec![normal("<p>Compare the\nresults</p>")]]
+        );
+        assert_eq!(
+            lines_for_wrapping("<p>Compare the<br/>results</p>"),
             vec![vec![normal("<p>Compare the")], vec![normal("results</p>")]]
         );
     }

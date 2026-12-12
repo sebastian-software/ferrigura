@@ -19,7 +19,7 @@ use ferrigura_text::{
 };
 
 use super::geom::{BBox, Point};
-use super::markdown::{MarkdownWordType, br_tag_length, markdown_to_lines, non_markdown_to_lines};
+use super::markdown::{MarkdownWordType, br_tag_length, lines_for_wrapping, non_markdown_to_lines};
 use crate::RenderError;
 use crate::common::decode_entities;
 use crate::fonts::FontFace;
@@ -405,7 +405,7 @@ fn measure_label(
     // `createText`: `<br>` tags are normalized, then the entity placeholders are decoded.
     let text = decode_entities(&normalize_breaks(spec.text));
     let lines = match spec.label_type {
-        LabelType::Markdown => markdown_to_lines(&text),
+        LabelType::Markdown => lines_for_wrapping(&text),
         LabelType::Text | LabelType::String => non_markdown_to_lines(&text),
     };
 
