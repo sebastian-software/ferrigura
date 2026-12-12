@@ -62,6 +62,36 @@ pub struct ElkInput {
     pub state: ElkState,
 }
 
+/// Keep the reference graph builder exact. At the renderer boundary only, replace
+/// unavailable phases before building both root and nested layout options.
+pub(super) fn build_for_layout(data: &LayoutData, config: &Config<'_>) -> ElkInput {
+    let elk = config.section.elk;
+    let cycle = elk
+        .cycle_breaking_strategy
+        .as_deref()
+        .unwrap_or(resolve_elk_preset(Some(&elk.preset)).cycle_breaking);
+    let fallback_cycle = matches!(cycle, "GREEDY_MODEL_ORDER" | "MODEL_ORDER" | "INTERACTIVE");
+    let fallback_placement = matches!(
+        elk.node_placement_strategy.as_deref(),
+        Some("SIMPLE" | "LINEAR_SEGMENTS")
+    );
+    if !fallback_cycle && !fallback_placement && !elk.force_node_model_order {
+        return build(data, config);
+    }
+
+    let mut supported = elk.clone();
+    if fallback_cycle {
+        supported.cycle_breaking_strategy = Some(DEFAULT_PRESET.cycle_breaking.to_owned());
+    }
+    if fallback_placement {
+        supported.node_placement_strategy = Some(DEFAULT_PRESET.placement.to_owned());
+    }
+    supported.force_node_model_order = false;
+    let mut config = config.clone();
+    config.section.elk = &supported;
+    build(data, &config)
+}
+
 /// Builds the elkjs graph from the measured layout data.
 ///
 /// The reference's `buildElkGraphFromLayoutData`, with the steps in the same order: the root

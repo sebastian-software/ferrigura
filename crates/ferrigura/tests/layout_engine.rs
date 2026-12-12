@@ -238,3 +238,55 @@ fn explicit_elk_overrides_mindmap_layout_for_one_render() {
         }
     }
 }
+
+#[test]
+fn unavailable_elk_phases_use_supported_strategies_in_both_modes() {
+    let renderer = renderer();
+    let source = |settings: &str| {
+        format!(
+            "---\nconfig:\n  layout: elk\n  elk: {{ {settings} }}\n---\nflowchart TD\nsubgraph S\nA --> B --> C --> A\nend\nC --> D"
+        )
+    };
+    for compat in [false, true] {
+        let options = RenderOptions {
+            compat,
+            id: Some("example".to_owned()),
+            ..RenderOptions::default()
+        };
+        let draw = |settings| renderer.render_with(&source(settings), &options).unwrap();
+        for (requested, fallback) in [
+            ("preset: modelOrder", "preset: depthFirst"),
+            (
+                "cycleBreakingStrategy: MODEL_ORDER",
+                "cycleBreakingStrategy: DEPTH_FIRST",
+            ),
+            (
+                "cycleBreakingStrategy: GREEDY_MODEL_ORDER",
+                "cycleBreakingStrategy: DEPTH_FIRST",
+            ),
+            (
+                "cycleBreakingStrategy: INTERACTIVE",
+                "cycleBreakingStrategy: DEPTH_FIRST",
+            ),
+            (
+                "nodePlacementStrategy: SIMPLE",
+                "nodePlacementStrategy: BRANDES_KOEPF",
+            ),
+            (
+                "nodePlacementStrategy: LINEAR_SEGMENTS",
+                "nodePlacementStrategy: BRANDES_KOEPF",
+            ),
+            ("forceNodeModelOrder: true", "forceNodeModelOrder: false"),
+            (
+                "preset: modelOrder, cycleBreakingStrategy: GREEDY",
+                "preset: depthFirst, cycleBreakingStrategy: GREEDY",
+            ),
+        ] {
+            assert_eq!(
+                draw(requested),
+                draw(fallback),
+                "{requested}, compat={compat}"
+            );
+        }
+    }
+}

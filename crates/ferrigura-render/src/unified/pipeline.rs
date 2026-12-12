@@ -393,7 +393,7 @@ pub fn node_anchor(diagram_type: &str) -> Anchor {
 /// Returns an error if the layout fails.
 pub fn lay_out(measured: &mut Measured, config: &Config<'_>) -> Result<ElkStages, RenderError> {
     validate_hierarchy(&measured.data)?;
-    let elk = elk_build::build(&measured.data, config);
+    let elk = elk_build::build_for_layout(&measured.data, config);
     let layout = if own_placement(config) {
         ferrigura_elk::placement::layout_with(&elk.graph, false, crate::flowchart::placement::Axes)
     } else {
@@ -416,7 +416,7 @@ pub(crate) fn lay_out_for_render(
         return lay_out_adjusted(measured, config, &[], |_, _, _| true).map(|_| ());
     }
     validate_hierarchy(&measured.data)?;
-    let elk = elk_build::build(&measured.data, config);
+    let elk = elk_build::build_for_layout(&measured.data, config);
     let layout = ferrigura_elk::elkjs_0_12::layout_owned(elk.graph, false)
         .map_err(|error| RenderError::Layout(error.to_string()))?;
     apply_layout(measured, config, &layout.graph, &elk.state);
@@ -579,7 +579,7 @@ fn lay_out_once(
     adjust: impl FnOnce(&mut JsonNode, &mut LayoutData, &mut elk_build::ElkState) -> bool,
 ) -> Result<bool, RenderError> {
     validate_hierarchy(&measured.data)?;
-    let elk = elk_build::build(&measured.data, config);
+    let elk = elk_build::build_for_layout(&measured.data, config);
     let mut layout = if own_placement(config) {
         ferrigura_elk::placement::layout_with(&elk.graph, false, crate::flowchart::placement::Axes)
     } else {
