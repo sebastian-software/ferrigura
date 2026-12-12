@@ -285,12 +285,13 @@ pub fn wrap_line(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fonts::{FontFamily, FontStyle, FontWeight, face};
+    use crate::defaults::fixture_face;
+    use crate::fonts::{FontFamily, FontStyle, FontWeight};
 
     fn word(text: &str) -> Word<'static> {
         Word {
             text: text.to_owned(),
-            face: face(FontFamily::Sans, FontWeight::Normal, FontStyle::Normal),
+            face: fixture_face(FontFamily::Sans, FontWeight::Normal, FontStyle::Normal),
         }
     }
 

@@ -6,7 +6,7 @@
 
 **Only text is measured; every other size is calculated.** Measuring needs the exact font the viewer sees, so ferrigura verifies the default package and embeds the glyphs a diagram uses as a subset in the SVG by default.
 
-- **Registered faces:** the text and renderer APIs accept explicit local TTF or OTF bytes or paths through `FontRegistry`. Each resolved `Arc<Face>` owns its bytes and explicit fallback chain. Family lists resolve against registered names; weights select the nearest design in the requested style, with upright fallback for missing italic. Missing characters are measured with the primary face’s missing glyph and are observable through `FontRegistry::missing_glyphs`; viewers may substitute a system font, so deterministic layout requires registered coverage. No system font discovery or downloads occur.
+- **Registered faces:** the text and renderer APIs accept explicit local TTF or OTF bytes or paths through `FontRegistry`. Each resolved `Arc<Face>` owns its bytes and explicit fallback chain. Family lists resolve against registered names. Weights select the nearest design in the requested style, with upright fallback for missing italic. Missing characters are measured with the primary face’s missing glyph and are observable through `FontRegistry::missing_glyphs`. Viewers may substitute a system font, so deterministic layout requires registered coverage.
 - **Compatible defaults when no fonts are supplied:** Lexica Ultralegible (regular, italic, bold, bold italic; based on Atkinson Hyperlegible) for text and Atkinson Hyperlegible Mono for code, under the SIL Open Font License. For what they lack: Noto Sans Math for the arrows (U+2190–21FF, its arrows block only), Noto Sans Symbols 2 for the symbols of U+2600–27BF, and a cut of Twemoji Mozilla for the color emoji with emoji presentation.
 - **Fallback:** as a browser does with a `font-family` list, a run is split where a face lacks a character and the next face has it; each part is shaped and measured in its own face, and the text names every family it uses, so the viewer draws what was measured. The text registry accepts further fonts with an explicit fallback chain and returns diagnostics for missing glyphs.
 - **Measurement:** `harfrust` (HarfBuzz's Rust port) for shaping and `read-fonts` for metrics, with kerning and ligatures, rounding ascent and descent to whole pixels as browsers do.
@@ -15,9 +15,11 @@
 
 Supplied fonts belong to each immutable renderer, including their owned bytes, fallback chain,
 and CSS identities. Local registration and explicit fallback are supported for 1.0. Concurrent
-renderers cannot change one another's selection. Their caches include the supplied inputs. Global and per-type family settings resolve registered aliases;
-implicit per-type defaults inherit the global primary, while explicit unknown names fail with
-registration guidance. [The font API](../fonts.md) defines the host-facing contract.
+renderers cannot change one another's selection. Their caches include the supplied inputs. With
+registered fonts, global and per-type family settings resolve registered aliases. Implicit per-type
+defaults inherit the global primary, while explicit unresolved family lists fail with registration
+guidance. Renders using verified defaults retain the default face for each text role.
+[The font API](../fonts.md) defines the host-facing contract.
 
 Each supplied design has a distinct embedded family, and `font-synthesis: none` prevents the
 viewer inventing a weight or slant that was not measured. Variable faces are fixed to all their

@@ -1,6 +1,9 @@
 //! The default font registry: every choice maps to its own face, and the data is a TrueType file.
 
-use ferrigura_text::{Face, FontFamily, FontStyle, FontWeight, face, fonts::FACES};
+mod support;
+
+use ferrigura_text::{Face, FontFamily, FontStyle, FontWeight, fonts::FACES};
+use support::{default_face, load_default_fixtures};
 
 const FAMILIES: [FontFamily; 2] = [FontFamily::Sans, FontFamily::Mono];
 const WEIGHTS: [FontWeight; 2] = [FontWeight::Normal, FontWeight::Bold];
@@ -11,7 +14,7 @@ fn every_choice_names_its_own_face() {
     for family in FAMILIES {
         for weight in WEIGHTS {
             for style in STYLES {
-                let found: &Face = face(family, weight, style);
+                let found: &Face = default_face(family, weight, style);
                 assert_eq!(found.family(), family);
                 assert_eq!(found.weight(), weight);
                 assert_eq!(found.style(), style);
@@ -31,29 +34,30 @@ fn the_registry_holds_eleven_distinct_faces() {
 #[test]
 fn file_names_match_the_default_fonts() {
     assert_eq!(
-        face(FontFamily::Sans, FontWeight::Normal, FontStyle::Normal).file_name(),
+        default_face(FontFamily::Sans, FontWeight::Normal, FontStyle::Normal).file_name(),
         "LexicaUltralegible-Regular.ttf"
     );
     assert_eq!(
-        face(FontFamily::Sans, FontWeight::Normal, FontStyle::Italic).file_name(),
+        default_face(FontFamily::Sans, FontWeight::Normal, FontStyle::Italic).file_name(),
         "LexicaUltralegible-Italic.ttf"
     );
     assert_eq!(
-        face(FontFamily::Sans, FontWeight::Bold, FontStyle::Normal).file_name(),
+        default_face(FontFamily::Sans, FontWeight::Bold, FontStyle::Normal).file_name(),
         "LexicaUltralegible-Bold.ttf"
     );
     assert_eq!(
-        face(FontFamily::Sans, FontWeight::Bold, FontStyle::Italic).file_name(),
+        default_face(FontFamily::Sans, FontWeight::Bold, FontStyle::Italic).file_name(),
         "LexicaUltralegible-BoldItalic.ttf"
     );
     assert_eq!(
-        face(FontFamily::Mono, FontWeight::Normal, FontStyle::Normal).file_name(),
+        default_face(FontFamily::Mono, FontWeight::Normal, FontStyle::Normal).file_name(),
         "AtkinsonHyperlegibleMono-Regular.ttf"
     );
 }
 
 #[test]
 fn every_face_is_a_truetype_file() {
+    load_default_fixtures();
     for found in FACES {
         let data = found.data();
         assert!(data.len() > 1000, "{} is too small", found.file_name());

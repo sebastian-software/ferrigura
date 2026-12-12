@@ -464,12 +464,13 @@ pub(crate) fn shape_run(
 #[cfg(test)]
 mod tests {
     use super::layout_width;
+    use crate::defaults::fixture_face;
+    use crate::fonts::{FontFamily, FontStyle, FontWeight};
 
     #[test]
     fn scoped_shapes_reuse_and_restore_after_nested_panic() {
         use super::{CACHE, render_scope, shape_face};
-        use crate::fonts::{FontFamily, FontStyle, FontWeight, face};
-        let face = face(FontFamily::Sans, FontWeight::Normal, FontStyle::Normal);
+        let face = fixture_face(FontFamily::Sans, FontWeight::Normal, FontStyle::Normal);
         render_scope(|| {
             let first = shape_face(face, "office →").unwrap();
             let hit = shape_face(face, "office →").unwrap();
@@ -496,10 +497,10 @@ mod tests {
     #[test]
     fn scoped_results_match_direct_shapes_across_faces_and_threads() {
         use super::{Run, ShapePlans, fallback_runs, render_scope, shape_face, shape_run};
-        use crate::fonts::{FontFamily, FontStyle, FontWeight, face};
         // A copy of the regular face with no plans yet, so the threads build its plans at the
         // same time; the default faces share the plans every other test builds.
-        let mut cold = face(FontFamily::Sans, FontWeight::Normal, FontStyle::Normal).clone();
+        let mut cold =
+            fixture_face(FontFamily::Sans, FontWeight::Normal, FontStyle::Normal).clone();
         cold.plans = ShapePlans::new();
         let cold = &cold;
         std::thread::scope(|scope| {
@@ -507,8 +508,8 @@ mod tests {
                 scope.spawn(move || {
                     let check = || {
                         let faces = [
-                            face(FontFamily::Sans, FontWeight::Normal, FontStyle::Normal),
-                            face(FontFamily::Sans, FontWeight::Normal, FontStyle::Italic),
+                            fixture_face(FontFamily::Sans, FontWeight::Normal, FontStyle::Normal),
+                            fixture_face(FontFamily::Sans, FontWeight::Normal, FontStyle::Italic),
                             cold,
                         ];
                         for face in faces {
@@ -606,9 +607,10 @@ mod tests {
     ];
 
     #[test]
-    fn planned_shapes_match_plain_shapes_in_every_bundled_face() {
+    fn planned_shapes_match_plain_shapes_in_every_default_face() {
         use super::{Run, fallback_runs, render_scope, shape_face, shape_run};
         use crate::fonts::FACES;
+        crate::defaults::load_fixtures();
         for face in FACES {
             let font = face.font().unwrap();
             for text in VARIED_TEXTS {
@@ -643,8 +645,8 @@ mod tests {
     #[test]
     fn a_face_keeps_a_bounded_number_of_plans() {
         use super::{MAX_PLANS, ShapePlans};
-        use crate::fonts::{FontFamily, FontStyle, FontWeight, face};
-        let mut fresh = face(FontFamily::Sans, FontWeight::Normal, FontStyle::Normal).clone();
+        let mut fresh =
+            fixture_face(FontFamily::Sans, FontWeight::Normal, FontStyle::Normal).clone();
         fresh.plans = ShapePlans::new();
         let font = fresh.font().unwrap();
         // More scripts than the face keeps plans for; the ones past the bound still shape alike.
@@ -663,8 +665,8 @@ mod tests {
     #[test]
     fn clones_of_a_face_share_its_plans() {
         use super::{ShapePlans, shape_face};
-        use crate::fonts::{FontFamily, FontStyle, FontWeight, face};
-        let mut original = face(FontFamily::Sans, FontWeight::Normal, FontStyle::Normal).clone();
+        let mut original =
+            fixture_face(FontFamily::Sans, FontWeight::Normal, FontStyle::Normal).clone();
         original.plans = ShapePlans::new();
         let copy = original.clone();
         shape_face(&copy, "shared").unwrap();
@@ -678,8 +680,7 @@ mod tests {
     #[test]
     fn oversized_runs_are_not_cached() {
         use super::{CACHE, render_scope, shape_face};
-        use crate::fonts::{FontFamily, FontStyle, FontWeight, face};
-        let face = face(FontFamily::Sans, FontWeight::Normal, FontStyle::Normal);
+        let face = fixture_face(FontFamily::Sans, FontWeight::Normal, FontStyle::Normal);
         render_scope(|| {
             let text = "a".repeat(70_000);
             shape_face(face, &text).unwrap();
@@ -702,10 +703,9 @@ mod tests {
     #[test]
     fn fallback_fast_path_and_mixed_stretches_match() {
         use super::{Run, fallback_runs, for_each_fallback_run};
-        use crate::fonts::{FontFamily, FontStyle, FontWeight, face};
         use crate::registry::FontRegistry;
 
-        let sans = face(FontFamily::Sans, FontWeight::Normal, FontStyle::Normal);
+        let sans = fixture_face(FontFamily::Sans, FontWeight::Normal, FontStyle::Normal);
         for text in ["", "Hello, World!", "AV To Wa", "a→b", "→", "a→b😀c♥d"] {
             let mut visited = Vec::new();
             let _ = for_each_fallback_run::<std::convert::Infallible>(
@@ -747,9 +747,8 @@ mod tests {
     #[test]
     fn reused_shape_buffer_resets_segment_properties_deterministically() {
         use super::shape_run;
-        use crate::fonts::{FontFamily, FontStyle, FontWeight, face};
 
-        let sans = face(FontFamily::Sans, FontWeight::Normal, FontStyle::Normal);
+        let sans = fixture_face(FontFamily::Sans, FontWeight::Normal, FontStyle::Normal);
         let font = sans.font().unwrap();
         // Verify Buffer::clear() restores default segment properties identical to Buffer::new().
         {

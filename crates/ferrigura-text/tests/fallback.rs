@@ -6,11 +6,11 @@ mod support;
 
 use base64::Engine;
 use ferrigura_text::{
-    FontFamily, FontStyle, FontWeight, Run, embed_runs, face, fallback_runs, layout_width, measure,
+    FontFamily, FontStyle, FontWeight, Run, embed_runs, fallback_runs, layout_width, measure,
     measure_box, measure_data, measure_line_box, measure_line_metrics, text_box, wrap_line,
 };
 use serde_json::Value;
-use support::{chromium, entries, face_for, number, size_of, style_of, text_of};
+use support::{chromium, default_face, entries, face_for, number, size_of, style_of, text_of};
 
 /// The largest difference allowed between a box or an advance here and in Chromium, as for the
 /// `extents` section.
@@ -22,11 +22,11 @@ fn arrows() -> impl Iterator<Item = char> {
 }
 
 fn symbols() -> &'static ferrigura_text::Face {
-    face(FontFamily::Arrows, FontWeight::Normal, FontStyle::Normal)
+    default_face(FontFamily::Arrows, FontWeight::Normal, FontStyle::Normal)
 }
 
 fn regular() -> &'static ferrigura_text::Face {
-    face(FontFamily::Sans, FontWeight::Normal, FontStyle::Normal)
+    default_face(FontFamily::Sans, FontWeight::Normal, FontStyle::Normal)
 }
 
 /// The runs of a fixture request, each in its face.
@@ -55,8 +55,8 @@ fn the_symbol_face_covers_the_arrows_block_and_the_text_faces_do_not() {
         assert!(symbols().covers(character), "{character:?} is not covered");
         for text_face in [
             regular(),
-            face(FontFamily::Sans, FontWeight::Bold, FontStyle::Italic),
-            face(FontFamily::Mono, FontWeight::Normal, FontStyle::Normal),
+            default_face(FontFamily::Sans, FontWeight::Bold, FontStyle::Italic),
+            default_face(FontFamily::Mono, FontWeight::Normal, FontStyle::Normal),
         ] {
             assert!(!text_face.covers(character), "{character:?} is covered");
         }

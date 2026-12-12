@@ -235,6 +235,32 @@ pub(crate) fn bytes(index: usize) -> Result<&'static [u8], TextError> {
 }
 
 #[cfg(test)]
+fn fixture_directory() -> &'static Path {
+    Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/defaults/fonts"
+    ))
+}
+
+#[cfg(test)]
+pub(crate) fn load_fixtures() {
+    static LOADED: OnceLock<()> = OnceLock::new();
+    LOADED.get_or_init(|| {
+        load_directory(fixture_directory()).expect("verified default font fixtures load");
+    });
+}
+
+#[cfg(test)]
+pub(crate) fn fixture_face(
+    family: crate::FontFamily,
+    weight: crate::FontWeight,
+    style: crate::FontStyle,
+) -> &'static crate::Face {
+    load_fixtures();
+    crate::face(family, weight, style)
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::sync::Barrier;
@@ -269,19 +295,13 @@ mod tests {
         }
     }
 
-    fn fixtures() -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/fixtures/defaults")
-            .join("fonts")
-    }
-
     // Reproduce defaultFonts() in tools/font-catalog/catalog.mjs from the checkout.
     // The CDN digest covers property order, normalized notices and the final newline.
     fn package() -> &'static [u8] {
         static PACKAGE: OnceLock<Vec<u8>> = OnceLock::new();
         PACKAGE.get_or_init(|| {
             let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/defaults");
-            let mut names: Vec<_> = fs::read_dir(fixtures())
+            let mut names: Vec<_> = fs::read_dir(fixture_directory())
                 .unwrap()
                 .map(|entry| entry.unwrap().file_name().into_string().unwrap())
                 .collect();
@@ -295,7 +315,7 @@ mod tests {
             let mut fonts = Vec::new();
             for name in names {
                 if name.ends_with(".ttf") {
-                    let bytes = fs::read(fixtures().join(&name)).unwrap();
+                    let bytes = fs::read(fixture_directory().join(&name)).unwrap();
                     let data = base64::engine::general_purpose::STANDARD.encode(bytes);
                     let file = serde_json::to_string(&name).unwrap();
                     fonts.push(format!(r#"{{"fileName":{file},"data":"{data}"}}"#));
@@ -317,7 +337,7 @@ mod tests {
     #[test]
     fn cold_and_warm_caches_match_every_pinned_local_face() {
         let root = Scratch::new();
-        let expected = directory(&fixtures()).unwrap();
+        let expected = directory(fixture_directory()).unwrap();
         let faces = cached(&root.0, || Ok(package().to_vec())).unwrap();
         assert_eq!(faces.len(), HASHES.len());
         for (index, bytes) in faces.iter().enumerate() {

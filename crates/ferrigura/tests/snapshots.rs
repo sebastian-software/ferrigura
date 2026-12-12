@@ -47,12 +47,19 @@ const CORPUS: [&str; 3] = [
 /// The manifest, from the repository root: one line per corpus file, its path and its hash.
 const MANIFEST: &str = "crates/ferrigura/tests/snapshots/svg.tsv";
 
+fn load_default_font_fixtures() {
+    let fonts = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("crates/ferrigura-text/tests/fixtures/defaults/fonts");
+    ferrigura::default_fonts::load_directory(&fonts).expect("verified default font fixtures load");
+}
+
 #[test]
 #[cfg_attr(
     any(debug_assertions, not(target_arch = "aarch64")),
     ignore = "aarch64 release builds only: cargo test --release --test snapshots"
 )]
 fn the_draw_animation_is_pinned() {
+    load_default_font_fixtures();
     let renderer = Renderer::new(&Value::empty_object());
     let cases = [
         (
@@ -225,6 +232,7 @@ fn hash(renders: &[(String, String)]) -> String {
     ignore = "aarch64 release builds only: cargo test --release --test snapshots"
 )]
 fn the_output_of_the_corpus_is_unchanged() {
+    load_default_font_fixtures();
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut files = Vec::new();
     for folder in CORPUS {

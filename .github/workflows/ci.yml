@@ -274,6 +274,21 @@ jobs:
           exit $status
       - name: Check documented geometry coverage against these runs
         run: pnpm -C tools/port port:status --check-geometry
+      - name: Alternate font geometry for plain, Markdown and sequence labels
+        env:
+          FERRIGURA_GEOMETRY_FONT: mono
+        run: |
+          pnpm -C tools/port port:geometry flowchart --filter 5824-should-be-able-to-render-string-and-markdown-labels
+          pnpm -C tools/port port:geometry sequence --filter should-render-different-message-fonts-when-configured
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import { readFileSync } from 'node:fs';
+          for (const type of ['flowchart', 'sequence']) {
+            const report = JSON.parse(readFileSync(`target/geometry/generic-${type}-mono-geometry.json`));
+            assert.equal(report.summary.fixtures, 1, `${type} must select one fixture`);
+            assert.equal(report.summary.within, 1, `${type} must compare its alternate-font fixture`);
+          }
+          JS
 
   native-matrix:
     runs-on: ubuntu-latest

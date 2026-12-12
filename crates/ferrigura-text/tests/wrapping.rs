@@ -3,7 +3,7 @@
 
 mod support;
 
-use ferrigura_text::{FontFamily, FontStyle, FontWeight, face, measure, wrap_line};
+use ferrigura_text::{measure, wrap_line};
 use support::{chromium, entries, face_for, number, size_of, style_of, text_of};
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -30,7 +30,7 @@ fn wrapped_lines_match_mermaid_in_chromium() {
 #[test]
 fn a_word_too_wide_for_a_line_is_split_into_graphemes() {
     // The word is wider than 80 px, so it is cut where the next grapheme would not fit.
-    let regular = face(FontFamily::Sans, FontWeight::Normal, FontStyle::Normal);
+    let regular = face_for("sans-regular");
     let lines =
         wrap_line("Supercalifragilisticexpialidocious", regular, 16.0, 80.0).expect("text wraps");
     assert_eq!(
@@ -78,14 +78,14 @@ fn no_text_is_lost_or_reordered() {
 
 #[test]
 fn a_line_that_fits_is_not_split() {
-    let regular = face(FontFamily::Sans, FontWeight::Normal, FontStyle::Normal);
+    let regular = face_for("sans-regular");
     let lines = wrap_line("The quick brown fox", regular, 16.0, 1000.0).expect("text wraps");
     assert_eq!(lines, ["The quick brown fox"]);
 }
 
 #[test]
 fn spaces_at_the_ends_and_between_words_are_dropped() {
-    let regular = face(FontFamily::Sans, FontWeight::Normal, FontStyle::Normal);
+    let regular = face_for("sans-regular");
     let lines =
         wrap_line("  leading   and  trailing  ", regular, 16.0, 1000.0).expect("text wraps");
     assert_eq!(lines, ["leading and trailing"]);
@@ -94,14 +94,14 @@ fn spaces_at_the_ends_and_between_words_are_dropped() {
 #[test]
 fn zero_width_gives_one_grapheme_per_line() {
     // A combining accent belongs to the letter before it, so the letter and accent stay together.
-    let regular = face(FontFamily::Sans, FontWeight::Normal, FontStyle::Normal);
+    let regular = face_for("sans-regular");
     let lines = wrap_line("e\u{301}x", regular, 16.0, 0.0).expect("text wraps");
     assert_eq!(lines, ["e\u{301}", "x"]);
 }
 
 #[test]
 fn empty_text_has_no_lines() {
-    let regular = face(FontFamily::Sans, FontWeight::Normal, FontStyle::Normal);
+    let regular = face_for("sans-regular");
     assert!(
         wrap_line("", regular, 16.0, 80.0)
             .expect("text wraps")

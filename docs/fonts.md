@@ -47,8 +47,9 @@ Rust accepts owned bytes or explicit local files through `Renderer::builder`; th
 paths and passes bytes to the native addon. Mermaid configuration and diagram directives only
 select family aliases; they cannot read files or download fonts.
 
-Without registered faces, rendering uses the verified defaults. Fallback names alone also use
-these defaults. When fonts are supplied, the registry contains only those faces:
+Without registered faces, rendering uses the verified defaults for each text role. A configured
+family list or fallback name leaves this selection in place. When fonts are supplied, the registry
+contains only those faces:
 register every requested primary or code alias and the desired symbol/emoji coverage. There is no
 implicit system discovery or default fallback in supplied-font mode.
 

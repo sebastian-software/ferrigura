@@ -31,7 +31,8 @@
  *
  * Output: the class of each fixture (within, outside, not rendered, excluded, reference failed),
  * the first problems, a summary per class and per fixture folder, and
- * `target/geometry/generic-<type>-geometry.json`. The specialized harnesses write their own files
+ * `target/geometry/generic-<type>-geometry.json` (`generic-<type>-mono-geometry.json` for the
+ * alternate fixture font). The specialized harnesses write their own files
  * (`pie-geometry.json`, `flowchart-geometry.json`), which this harness never touches.
  *
  * `--self` compares the reference with a second render of the same text, under the same key rule.
@@ -289,6 +290,7 @@ async function fixturesOf(type: string): Promise<string[]> {
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
   const options = parseOptions(argv);
+  const fixtureFont = (process.env.FERRIGURA_GEOMETRY_FONT ?? 'lexica') as FixtureFont;
   // DUMP=<slug>[,<slug>...] writes target/geometry/dump-<slug>.json for each fixture named.
   const dumpSlugs = new Set((process.env.DUMP ?? '').split(',').filter(Boolean));
   if (!options.self) buildRenderExample();
@@ -323,10 +325,7 @@ async function main(): Promise<void> {
         reason: null,
         worstPercent: null,
         problems: [],
-        warnings: placeholderCoverageWarnings(
-          source,
-          (process.env.FERRIGURA_GEOMETRY_FONT ?? 'lexica') as FixtureFont
-        ),
+        warnings: placeholderCoverageWarnings(source, fixtureFont),
         roledescription: null,
         elements: 0,
         elkCalls: 0,
@@ -459,9 +458,8 @@ async function main(): Promise<void> {
     notRenderedBy: Object.fromEntries(notRenderedBy),
     byFolder,
   };
-  const outputName = options.self
-    ? `generic-${options.type}-self-geometry.json`
-    : `generic-${options.type}-geometry.json`;
+  const variant = options.self ? '-self' : fixtureFont === 'mono' ? '-mono' : '';
+  const outputName = `generic-${options.type}${variant}-geometry.json`;
   await writeJson(join(workDir, outputName), {
     type: options.type,
     mode,

@@ -990,13 +990,14 @@ mod selection_tests {
 #[cfg(test)]
 mod cache_tests {
     use super::*;
-    use crate::{FontFamily, FontStyle, FontWeight, Run, face};
+    use crate::defaults::fixture_face;
+    use crate::{FontFamily, FontStyle, FontWeight, Run};
 
     fn regular() -> &'static Face {
-        face(FontFamily::Sans, FontWeight::Normal, FontStyle::Normal)
+        fixture_face(FontFamily::Sans, FontWeight::Normal, FontStyle::Normal)
     }
     fn bold() -> &'static Face {
-        face(FontFamily::Sans, FontWeight::Bold, FontStyle::Normal)
+        fixture_face(FontFamily::Sans, FontWeight::Bold, FontStyle::Normal)
     }
 
     #[test]
@@ -1213,7 +1214,7 @@ mod cache_tests {
             registry
                 .register(
                     "arrows",
-                    face(FontFamily::Arrows, FontWeight::Normal, FontStyle::Normal)
+                    fixture_face(FontFamily::Arrows, FontWeight::Normal, FontStyle::Normal)
                         .data()
                         .to_vec(),
                     FontWeight::Normal,
