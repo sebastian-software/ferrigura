@@ -118,6 +118,8 @@ A series needs colors that tell its parts apart, but the reference's scales are 
 
 Weighed and not chosen: keeping the reference's look as the default and ferrigura's as an option, which leaves the better drawing to the few who look for it and gives most pages the generated look; a third rendering beside the two, which doubles what every change has to keep and check; and a shipped theme pair under a new `theme` name, which cannot carry stroke widths, radii, shadows or roles.
 
+[0027](./0027-layout-stages.md) defines the placement hook, the fallback to ELK and the checks for each stage.
+
 ## Consequences
 
 - The reference has no counterpart to the default, and its geometry is not compared with the reference's. The engines that lay it out are: `compat` runs the same code against the reference. The snapshots pin both renderings ([0015](./0015-differential-testing.md)). The default's own tests (`crates/ferrigura/tests/design.rs`) cover the flat decision and the side exits of its branches, the place of a note beside its state, the place of a self-loop and its label, the room a node gives its edges, the group's padding and title, the class box's compartments, the direction of a class relation, the shared triangle, the place of a cardinality, a mindmap's order, room, lines and sizes, a sequence's participant boxes, pitch, frame titles and gaps in the lifelines, the entity box's columns, the straight ends of an ER relation, the roles, the series palette of the charts and the mindmap, both color schemes, the contrast ratios and the precedence of the user's styles.

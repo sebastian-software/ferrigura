@@ -33,7 +33,7 @@ const SHAPE_STATE: &str = "rect";
 /// The shape of a state with two or more descriptions (`SHAPE_STATE_WITH_DESC`).
 const SHAPE_STATE_WITH_DESC: &str = "rectWithTitle";
 /// The shape of a composite state (`SHAPE_GROUP`).
-const SHAPE_GROUP: &str = "roundedWithTitle";
+pub(super) const SHAPE_GROUP: &str = "roundedWithTitle";
 /// The shape of a concurrency region (`SHAPE_DIVIDER`).
 const SHAPE_DIVIDER: &str = "divider";
 /// The shape of a note group (`SHAPE_NOTEGROUP`).

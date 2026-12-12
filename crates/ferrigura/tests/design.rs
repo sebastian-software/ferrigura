@@ -933,6 +933,34 @@ fn each_transition_into_an_end_state_meets_one_of_its_own() {
 }
 
 #[test]
+fn a_composite_class_colors_the_frame_and_title_separately() {
+    let source = "stateDiagram-v2\nclassDef pinned fill:#111827,stroke:#F59E0B,color:#F9FAFB\nstate Split {\n[*] --> Left\n--\n[*] --> Right\n}\nclass Split pinned\n";
+    let renderer = Renderer::new(&Value::empty_object());
+    let svg = renderer.render_with(source, &default(None)).unwrap();
+    let sheet = style_sheet(&svg);
+    assert!(svg.contains(">Split</tspan>"));
+    assert!(
+        sheet.contains(
+            ".pinned.statediagram-cluster &gt; g &gt; rect.outer{fill:#111827 !important;"
+        )
+    );
+    assert!(sheet.contains(
+        ".pinned.statediagram-cluster &gt; .cluster-label text{fill:#F9FAFB !important;"
+    ));
+    assert!(sheet.contains(".pinned:where(:not(.statediagram-cluster)) &gt; *,"));
+    let compat = renderer
+        .render_with(
+            source,
+            &RenderOptions {
+                compat: true,
+                ..default(None)
+            },
+        )
+        .unwrap();
+    assert!(style_sheet(&compat).contains(".pinned &gt; *{fill:#111827 !important;"));
+}
+
+#[test]
 fn a_composite_state_has_its_title_at_the_left_in_a_row_of_its_own() {
     let text = "stateDiagram-v2\n  [*] --> Work\n  state Work {\n    [*] --> Load\n    Load --> Save\n  }\n";
     let svg = Renderer::new(&Value::empty_object())
