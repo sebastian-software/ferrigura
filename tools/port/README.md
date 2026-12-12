@@ -86,7 +86,7 @@ These run with `pnpm -C tools/port exec tsx <file>`, the file relative to `tools
 - `pie-header.ts` holds the pie header rules: title precedence and the two DB whitespace rules. Both the exporter and the check use it.
 - `check-header.ts` runs the real pie DB setters and compares them with `pie-header.ts`, on the inputs without `&`, `<`, `>` or no-break spaces.
 - `reference-root.ts` names the checkout the reference comes from: the build of the pin in `target/reference/<commit>`, or `REFERENCE_ROOT`.
-- `exceptions.ts` names the inputs that may differ, per run: `pending` with the issue that tracks the fix, or `unsupported` with the reason. An entry that agrees again, and a pending one without an issue, stop the run.
+- `exceptions.ts` names the inputs that may differ, per run: `pending` with the issue that tracks the fix, or `unsupported` with the reason. An entry with no matching comparison, one whose outputs agree, or a pending one without an issue stops the run.
 - `reference.ts` loads modules of the reference and registers the detectors. The ER detector is registered by `registerErDetector`, which the ER exporter and the configuration run call after `registerDetectors`.
 - `status.ts` writes the coverage table of `docs/diagrams/README.md`.
 

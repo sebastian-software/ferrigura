@@ -85,11 +85,15 @@ import {
   writeSideBySide,
   type FixtureClass,
   type FixtureResult,
+  type RenderClock,
 } from './common.js';
 import { placeholderCoverageWarnings, type FixtureFont } from './measurement-coverage.js';
 import { compareDiagrams, type DiagramGeometry } from './diagram-compare.js';
 
 const fixtureRoot = join(root, 'e2e/diagrams');
+
+// The snapshot clock fixes Gantt's today marker and inputs with incomplete dates.
+const clock: RenderClock = { now: 1_791_000_000_000, seed: 1 };
 
 /**
  * The probe inputs of a type, under `tools/port/geometry/probes/<type>`: texts that the e2e fixtures
@@ -330,7 +334,6 @@ async function main(): Promise<void> {
       results.push(result);
       for (const warning of result.warnings) console.log(`! ${file}  ${warning}`);
 
-      const clock = { now: Date.now(), seed: 1 };
       const reference = await renderReference(page, id, text, clock);
       result.elkCalls = reference.elk.length;
       if (!reference.ok || reference.svg === null) {
@@ -405,6 +408,7 @@ async function main(): Promise<void> {
           fixture: file,
           id,
           text,
+          clock,
           reference: { svg: reference.svg, geometry: referenceGeometry, elk: reference.elk },
           other: other && { side: otherName, svg: other.svg, geometry: other.geometry },
         });
@@ -462,6 +466,7 @@ async function main(): Promise<void> {
     type: options.type,
     mode,
     folders,
+    clock,
     tolerances: { pixels: PIXEL_TOLERANCE },
     summary,
     results,

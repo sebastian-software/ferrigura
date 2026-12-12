@@ -5,7 +5,8 @@
  * For each input the configuration is set up as `mermaidAPI` sets it before a render: the
  * configuration is reset, the text goes through `preprocessDiagram`, its diagram type is detected,
  * the diagram scope is set (so `look` resolves to `neo`) and the directives are added. The class
- * parser then fills the DB, and `getData()` is read out with the names and the shape of the Rust
+ * parser then fills the DB. The reference uses the same shipped theme as ferrigura (`getData()`
+ * includes theme-derived note styles). Its data is read out with the names and shape of the Rust
  * `LayoutData` (`crates/ferrigura-render/src/class/data.rs`):
  *
  * - an `undefined` field is `null`, an undefined list is `[]` and undefined metadata is `{}`; the
@@ -25,6 +26,7 @@
  */
 import { provideDomForSanitizing, registerDetectors, type Reference } from './reference.ts';
 import { runExporter } from './exporter.ts';
+import { shippedTheme } from './shipped-theme.ts';
 
 type Json = Record<string, unknown>;
 
@@ -202,8 +204,16 @@ function layoutOf(text: string, modules: Modules): Json {
     diagramType = undefined;
   }
   config.setDiagramConfigScope(diagramType);
-  config.addDirective(processed.config ?? {});
   try {
+    config.addDirective(processed.config ?? {});
+    const effectiveTheme = config.getConfig().theme;
+    const fallbackTheme = shippedTheme(effectiveTheme);
+    if (fallbackTheme !== effectiveTheme) {
+      // Resolve the original directive first so an invalid theme is ignored and the class theme
+      // can win. The second directive keeps the original theme variable overrides in the merge.
+      config.addDirective({ theme: fallbackTheme, class: { theme: fallbackTheme } });
+    }
+
     const db = new classDb.ClassDB();
     db.clear();
     parser.default.parser.yy = db;
