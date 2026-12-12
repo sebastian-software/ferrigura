@@ -4,6 +4,11 @@ How to set up the repository, run the checks, and make the common kinds of chang
 
 ## Setup
 
+Cargo in this checkout sets `FERRIGURA_FONT_DIR` to `crates/ferrigura-text/tests/fixtures/defaults/fonts` for offline
+tests and examples. These files are fixtures and inputs to the CDN package. To test a cold
+download, run the built CLI directly outside Cargo with that variable unset and point
+`FERRIGURA_FONT_CACHE` at an empty directory. See [Fonts](./fonts.md).
+
 - **Rust:** the toolchain is pinned by `rust-toolchain.toml` (stable, with clippy and rustfmt); rustup installs it on first use.
 - **Node.js and pnpm:** the harness in `tools/port` needs Node.js 22.12 or newer and the pnpm version its `package.json` pins. With corepack (`corepack enable`), run pnpm from inside `tools/port`, where corepack finds that version; a pnpm installed on its own switches to it either way. The repository's root holds no JavaScript project, so every harness command runs with `-C tools/port` or from inside it.
 - **The reference:** `tools/reference/setup.sh` builds upstream Mermaid at the pin with its patches into `target/reference/<commit>`, in about half a minute the first time ([0014](./decisions/0014-upstream-reference-at-a-pin.md)). The harness takes it from there, or from `REFERENCE_ROOT`.

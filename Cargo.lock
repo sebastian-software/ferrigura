@@ -196,6 +196,7 @@ dependencies = [
  "ferrigura-text",
  "roxmltree",
  "serde_json",
+ "url",
 ]
 
 [[package]]
@@ -318,6 +319,7 @@ dependencies = [
  "libc",
  "read-fonts",
  "serde_json",
+ "sha2",
  "skera",
  "unicode-segmentation",
  "write-fonts",

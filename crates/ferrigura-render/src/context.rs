@@ -11,7 +11,7 @@ use ferrigura_model::theme::ThemeTokens;
 /// the id. `Section` is the configuration section of the diagram type (`()` for a diagram without
 /// one).
 pub struct Context<'a, Model, Section> {
-    /// Explicit host font inputs. `None` preserves the bundled compatibility defaults.
+    /// Explicit host font inputs. `None` preserves the verified defaults.
     pub fonts: Option<&'a std::sync::Arc<ferrigura_text::FontRegistry>>,
     /// The parsed diagram.
     pub diagram: &'a Model,

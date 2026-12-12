@@ -13,9 +13,10 @@ From a checkout of the repository:
 
 ```sh
 cargo build -p ferrigura-node
+export FERRIGURA_FONT_DIR="$PWD/crates/ferrigura-text/tests/fixtures/defaults/fonts"
 ```
 
-The build writes the library to `target/debug/`, as `libferrigura_node.dylib` on macOS, `libferrigura_node.so` on Linux and `ferrigura_node.dll` on Windows. Node loads a `.node` file with `process.dlopen`, which the addon's tests do too:
+The environment variable gives the raw addon the verified font fixtures for the examples below. The build writes the library to `target/debug/`, as `libferrigura_node.dylib` on macOS, `libferrigura_node.so` on Linux and `ferrigura_node.dll` on Windows. Node loads a `.node` file with `process.dlopen`, which the addon's tests do too:
 
 ```js
 const addon = { exports: {} };
@@ -41,7 +42,7 @@ The published addon draws every diagram type. The crate has one cargo feature pe
 cargo build --profile release-node -p ferrigura-node --no-default-features --features flowchart,sequence
 ```
 
-Node loads the library with `process.dlopen` as above. A text whose type the build leaves out throws an `Error` that names the type and says it is not registered. Under the release profile on macOS arm64, the addon with `sequence` alone is 6.0 MB (2.9 MB gzipped), with `flowchart`, `sequence`, `class`, `state` and `er` 8.1 MB (3.9 MB), with `all` 11.8 MB (5.7 MB).
+Node loads the library with `process.dlopen` as above. A text whose type the build leaves out throws an `Error` that names the type and says it is not registered. Use [the size measurement script](https://github.com/sebastian-software/ferrigura/blob/main/tools/size/measure.mjs) to compare builds with different feature sets on your target.
 
 ## render(text, config?, options?, fonts?)
 
@@ -52,6 +53,7 @@ Returns the SVG document of a diagram as a string.
 - `options` is an object with these optional fields:
   - `id`: the id of the SVG element, which scopes its styles. It must start with an ASCII letter and contain only ASCII letters, digits, `-` and `_`. By default it is derived from the text and the configuration, so the same input gives the same id.
   - `compat`: `false` (default) draws every diagram type in ferrigura's own look: hairline outlines, color by a node's role, rounded corners and soft shadows, with roomier nodes, spacing and group padding. `true` draws Mermaid's geometry and look. Font and readability fixes apply in both.
+  - `noEmbedFonts: true` omits font data while keeping text measurements. Use it when the host page provides the same faces under their registered family names.
   - `now` fixes the clock in UTC milliseconds since the Unix epoch. Use an integer within ±8640000000000000.
   - `animation` enables a one-time draw animation for flowcharts, Gantt charts, mindmaps, pie charts and XY charts. Pass `{}` for the defaults, or set a positive finite `speed` multiplier and an `order` of `'source'` or `'flow'`.
   - `layoutEngine`: `'elk'` selects ELK Layered for diagram types that use it. `'tala'` selects TALA for flowcharts. The published addon includes TALA. For a custom build, enable the `tala` Cargo feature. Unsupported diagrams and `compat: true` return a render error with TALA selected.
@@ -82,11 +84,15 @@ const second = renderer.render('flowchart LR\n  A --> B\n');
 
 `renderer.render(text, options?)` takes the same `text` and `options` as `render` and gives the same SVG that `render` gives with the same configuration, byte for byte. It throws in the same cases.
 
+With `noEmbedFonts: true`, the `fontSources` render option accepts an array
+of `{ family, url, weight?, style? }` objects. For each matching face in the
+diagram, the SVG references its HTTPS URL. The viewer loads the URL.
+The addon measures the local face. See the [npm example](https://github.com/sebastian-software/ferrigura/blob/main/node/ferrigura/README.md#external-font-urls).
+
 ## Host-supplied font bytes
 
-The raw addon accepts bytes only. Read files in JavaScript or use the npm facade's
-`path` input; the addon does not read font files, discover system fonts, or fetch
-URLs:
+The raw addon takes custom fonts as bytes. Read files in JavaScript or use
+the npm facade's `path` input. A custom face bypasses the default font cache.
 
 ```js
 const fonts = { fonts: [{ family: 'Project Sans', data: new Uint8Array(fontBytes) }] };
@@ -102,10 +108,14 @@ family explicitly. `fallbacks` lists additional family names in order. The
 primary CSS family list must resolve to a registered face; unknown names in that
 list or fallback chain are skipped without file discovery or network loading.
 The same object is the fourth argument of `render`; per-render SVG options stay
-in the existing third argument. Invalid registration throws immediately. Used
-font data stays embedded: TrueType faces are subset to used glyphs, while
-CFF/CFF2 currently embed the complete face and can produce larger SVGs. Calls
-without fonts preserve bundled defaults.
+in the existing third argument. Invalid registration throws immediately.
+By default the SVG embeds TrueType subsets and complete CFF/CFF2 faces.
+
+With no faces or `fonts: []`, the first render loads verified defaults from
+`FERRIGURA_FONT_DIR` or the cache. Use `FERRIGURA_FONT_CACHE` to choose the
+cache root. The raw addon has no downloader. Rendering throws if no local
+defaults are available. The npm facade can populate the cache on first use
+unless `FERRIGURA_OFFLINE=1`.
 
 ## What the addon does not take
 

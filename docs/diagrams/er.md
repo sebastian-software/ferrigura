@@ -96,7 +96,7 @@ Quirks of the reference that are kept on purpose:
 
 ## Known gaps
 
-- Fixtures with `look: handDrawn` and those with glyphs the bundled faces do not cover (see [0010](../decisions/0010-text-measurement-and-fonts.md)) are not compared in the geometry run.
+- Fixtures with `look: handDrawn` and those with glyphs the default faces do not cover (see [0010](../decisions/0010-text-measurement-and-fonts.md)) are not compared in the geometry run.
 - The ported specs leave out the reference's `it.skip` (the lexer cannot handle non-English letters) and two tests with empty bodies.
 
 ## Checking it

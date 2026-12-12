@@ -31,7 +31,7 @@ Pixel comparison is impossible once fonts and label technique differ, and a port
 
 - Every comparison of layout data, layout and geometry runs on `compat`, with unchanged reference inputs ([0019](./0019-mermaid-geometry-with-compat.md)).
 - The harness is the repository's only JavaScript project (`tools/port`), with its own lint, format and tests ([0005](./0005-quality-gates.md)).
-- A geometry run fails on a fixture outside the tolerance and on one ferrigura does not render. Fixtures that use what ferrigura leaves out (`look: handDrawn`, `layout: dagre`, scripts the bundled fonts lack) are left out by rules of the harness, each with its reason.
+- A geometry run fails on a fixture outside the tolerance and on one ferrigura does not render. Fixtures that use what ferrigura leaves out (`look: handDrawn`, `layout: dagre`, scripts the fixture fonts lack) are left out by rules of the harness, each with its reason.
 - The geometry runs on macOS: Chromium there keeps fractional glyph advances, as ferrigura's measurement does.
 
 ## Related

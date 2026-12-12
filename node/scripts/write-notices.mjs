@@ -34,13 +34,8 @@ export async function writeNotices({ check = false, talaSource } = {}) {
       }
     }
   }
-  for (const name of await readdir(path.join(root, 'crates/ferrigura-text/fonts'))) {
-    if (name.startsWith('LICENSE') || name.startsWith('OFL')) {
-      files.push(`crates/ferrigura-text/fonts/${name}`);
-    }
-  }
   const sections = [
-    '# Ferrigura native distribution notices\n\nThis distribution contains the Ferrigura engine, its layouts, and bundled fonts.\nThe following original notices and license texts accompany every native platform package.\n',
+    '# Ferrigura native distribution notices\n\nThis distribution contains the Ferrigura engine and its layouts. The separate default font package includes its own licenses and attribution.\nThe following original notices and license texts accompany every native platform package.\n',
   ];
   if (talaSource) {
     sections.push(

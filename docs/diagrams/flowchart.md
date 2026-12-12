@@ -291,7 +291,7 @@ Terminal labels, `slideTerminalLabelsOffFrames` and the like are in `terminal.rs
 
 - **The default rendering is ferrigura's own** ([0023](../decisions/0023-the-default-rendering.md)); `compat: true` draws the reference's geometry, with edge-label backgrounds at full opacity ([0019](../decisions/0019-mermaid-geometry-with-compat.md)).
 - **Labels are SVG text, not HTML** ([0009](../decisions/0009-svg-text-labels.md)). `htmlLabels: true` is drawn as SVG text too, and the geometry runs compare against the reference with `htmlLabels: false`.
-- **Fonts are bundled and embedded** ([0010](../decisions/0010-text-measurement-and-fonts.md)), so every text run is placed at an explicit `x`.
+- **Fonts are embedded by default** ([0010](../decisions/0010-text-measurement-and-fonts.md)). Every text run has an explicit `x` in both output modes.
 - **Colors are custom properties with attribute fallbacks** ([0011](../decisions/0011-themes-as-css-variables.md)), and only the themes `redux-color` and `redux-dark-color` ship.
 - **`look: handDrawn`** is drawn with the classic geometry and plain elements.
 - **ELK algorithms.** On the ELK path, `layout: dagre`, the other `elk.*` algorithms and a container's `algorithm` other than layered are laid out with Layered, with a warning ([0012](../decisions/0012-layout-engines-ported-exactly.md)).
@@ -305,7 +305,7 @@ Terminal labels, `slideTerminalLabelsOffFrames` and the like are in `terminal.rs
 - **Images are not read.** An image shape needs `assetWidth` and `assetHeight`; without them the shape cannot be sized.
 - **No icon packs.** Every icon is the reference's fallback icon.
 - **Math in labels** is out of scope ([0009](../decisions/0009-svg-text-labels.md)).
-- **Scripts the bundled faces lack** (CJK, kana, Arabic, some emoji and symbols) need registered fallback fonts ([0010](../decisions/0010-text-measurement-and-fonts.md)); the geometry run excludes fixtures that use them.
+- **Scripts the default faces lack** (CJK, kana, Arabic, some emoji and symbols) need registered fallback fonts ([0010](../decisions/0010-text-measurement-and-fonts.md)); the geometry run excludes fixtures that use them.
 - **The sanitizer** covers the DOMPurify behavior that node, edge and subgraph texts reach; its deviations are listed in `sanitize.rs`.
 - **Chromium on Linux** is not compared; the geometry runs on macOS ([0015](../decisions/0015-differential-testing.md)).
 - **The sloped rectangle's height** follows a rule measured in Chromium and not derived from its source (`sloped_outline_height_f32`).
@@ -314,7 +314,7 @@ Terminal labels, `slideTerminalLabelsOffFrames` and the like are in `terminal.rs
 
 - `pnpm -C tools/port port:diff flowchart` compares the canonical models on every input: the fixtures, the string literals of the reference's specs, its documentation blocks and the cases of `cases.ts`. `port:diff yaml` covers the shape data, `port:diff markdown` the Markdown reader, `port:diff config` the flowchart section of the configuration.
 - `pnpm -C tools/port port:diff flowchart-data` compares the layout data with `getData()`.
-- `pnpm -C tools/port port:geometry-flowchart` renders the fixtures with the reference and with ferrigura's `compat` and compares them in Chromium to 0.05 px: viewBox, node boxes and centers, label boxes, cluster frames, edge paths sampled along their length, markers. `--capture` stores the reference's SVG and every ELK call under `target/geometry/flowchart/`; the run also compares ferrigura's ELK input with the reference's (ids, order, sizes within 0.05, options exactly). `pnpm -C tools/port port:geometry flowchart` runs the generic rule over the same fixtures. Excluded by rule, each with its reason: `look: handDrawn`, a layout that is not layered, and text the bundled faces do not cover.
+- `pnpm -C tools/port port:geometry-flowchart` renders the fixtures with the reference and with ferrigura's `compat` and compares them in Chromium to 0.05 px: viewBox, node boxes and centers, label boxes, cluster frames, edge paths sampled along their length, markers. `--capture` stores the reference's SVG and every ELK call under `target/geometry/flowchart/`; the run also compares ferrigura's ELK input with the reference's (ids, order, sizes within 0.05, options exactly). `pnpm -C tools/port port:geometry flowchart` runs the generic rule over the same fixtures. Excluded by rule, each with its reason: `look: handDrawn`, a layout that is not layered, and text the default faces do not cover.
 - The Rust specs are ported one to one: the parser specs in `crates/ferrigura-syntax/tests/flowchart_*_spec.rs`, the DB and layout data in `crates/ferrigura-render/tests/flowchart_*_spec.rs`, and `flowchart_line_jump_spec.rs` for the line hops.
 - Module tests against recordings of the reference: `flowchart_shapes.rs` (`pnpm -C tools/port exec tsx geometry/shape-probe.ts`), `flowchart_styles.rs` (`port:styles-flowchart`), `flowchart_edges.rs` (`port:edge-paths`), `flowchart_elk_apply.rs` (`geometry/flowchart-elk-fixtures.ts --capture`), `elk_build_reference.rs`, `labels_chromium.rs`.
 

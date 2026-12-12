@@ -31,6 +31,8 @@ cargo add ferrigura
 cargo install ferrigura-cli
 ```
 
+The CLI and Node.js download and verify the default fonts on first use, then reuse the local cache. Set `FERRIGURA_OFFLINE=1` to prevent automatic downloads. The Rust library reads local fonts only. Before rendering in Rust, [register your own fonts](./crates/ferrigura/README.md#supplying-local-fonts), populate the cache with a CLI render, or point `FERRIGURA_FONT_DIR` at the eleven verified default files. See [font inputs](./docs/fonts.md) for offline setup and SVG embedding options.
+
 ## Alternatives
 
 Other projects render Mermaid's syntax too. Which one fits depends on where the diagrams are drawn and how close to Mermaid they must look; [the comparison](./docs/comparisons/README.md) sets them side by side, with measured sizes and render times.
@@ -61,4 +63,4 @@ ferrigura is checked against upstream Mermaid at a pinned commit: every parser c
 
 ## License and credits
 
-Ferrigura’s core is under the [MIT license](./LICENSE). The [ELK Layered port](./crates/ferrigura-elk/NOTICE.md) is under EPL-2.0, and the [TALA port](./crates/ferrigura-tala/NOTICE.md) is under MPL-2.0. See each crate’s `NOTICE.md` for the terms of bundled fonts and other ported code. ferrigura is a port of [Mermaid](https://github.com/mermaid-js/mermaid), which was created by Knut Sveidqvist and is maintained by the Mermaid contributors; its license and copyright notice stay with the port.
+Ferrigura’s core is under the [MIT license](./LICENSE). The [ELK Layered port](./crates/ferrigura-elk/NOTICE.md) is under EPL-2.0, and the [TALA port](./crates/ferrigura-tala/NOTICE.md) is under MPL-2.0. The default font package includes its own licenses and attribution. Each crate credits ported code in its `NOTICE.md`. ferrigura is a port of [Mermaid](https://github.com/mermaid-js/mermaid), which was created by Knut Sveidqvist and is maintained by the Mermaid contributors; its license and copyright notice stay with the port.

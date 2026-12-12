@@ -278,7 +278,7 @@ fn declarations(style: &str) -> Vec<String> {
 ///
 /// # Errors
 ///
-/// Returns an error if a bundled font cannot be read.
+/// Returns an error if a default font cannot be read.
 pub fn label(
     edge: &Edge,
     font_size: f64,

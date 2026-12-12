@@ -51,7 +51,7 @@ after the visible sectors, so the complete data remains available.
 
 ## Usage
 
-Rust:
+The Rust example uses [verified default fonts](./fonts.md). Populate the cache with a CLI render or set `FERRIGURA_FONT_DIR` before running it.
 
 ```rust
 use ferrigura::{Animation, RenderOptions, Renderer, Value};

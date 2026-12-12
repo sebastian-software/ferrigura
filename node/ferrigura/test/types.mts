@@ -1,9 +1,18 @@
-import { render, Renderer, type FontOptions, type RenderOptions } from '../index.mjs';
+import {
+  render,
+  Renderer,
+  type FontOptions,
+  type FontSource,
+  type RenderOptions,
+} from '../index.mjs';
+const source: FontSource = { family: 'Project Sans', url: 'https://example.org/sans.woff2' };
 const options: RenderOptions = {
   now: 1704067200000,
   id: 'example',
   colorScheme: 'auto',
   compat: true,
+  noEmbedFonts: true,
+  fontSources: [source],
 };
 const svg: string = new Renderer({ theme: 'dark' }).render('pie\n"A" : 1', options);
 const other: string = render('pie\n"B" : 2', {}, options);
@@ -23,6 +32,10 @@ render('flowchart TD\n A --> B', {}, { flowchartMode: 'mermaid' });
 
 // @ts-expect-error Compatibility is a boolean render option.
 render('sequenceDiagram', {}, { compat: 'true' });
+// @ts-expect-error Font embedding is a boolean render option.
+render('sequenceDiagram', {}, { noEmbedFonts: 'true' });
+// @ts-expect-error A font source requires a URL.
+render('sequenceDiagram', {}, { noEmbedFonts: true, fontSources: [{ family: 'Missing' }] });
 
 const fonts: FontOptions = {
   fonts: [{ family: 'Project Sans', data: new Uint8Array(), weight: 600, style: 'italic' }],

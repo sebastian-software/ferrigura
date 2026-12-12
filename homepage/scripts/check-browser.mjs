@@ -403,7 +403,7 @@ async function verifySearch(page, origin) {
     assert(hint && hint.x >= 0 && hint.x + hint.width <= width, 'Search hint leaves the viewport');
     await search.click();
     const dialog = page.getByRole('dialog');
-    await dialog.locator('input').fill('bundled fonts');
+    await dialog.locator('input').fill('supplying local fonts');
     await dialog.locator('a[href*="/reference/rust"]').first().waitFor();
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'detached' });

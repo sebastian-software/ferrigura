@@ -31,7 +31,7 @@ A new decision that is hard to reverse gets the next free number. Code comments 
 | [0007](./0007-hand-written-parsers.md)            | Hand-written parsers; Mermaid's grammars are the specification                                                        |
 | [0008](./0008-canonical-model-and-typed-views.md) | A canonical model per diagram type; the configuration is resolved once and read through typed views                   |
 | [0009](./0009-svg-text-labels.md)                 | Labels are SVG text, not HTML in `foreignObject`                                                                      |
-| [0010](./0010-text-measurement-and-fonts.md)      | Only text is measured, with bundled fonts embedded as subsets                                                         |
+| [0010](./0010-text-measurement-and-fonts.md)      | Text uses registered or verified default fonts, embedded by default                                                   |
 | [0011](./0011-themes-as-css-variables.md)         | Themes are CSS custom properties with attribute fallback                                                              |
 | [0012](./0012-layout-engines-ported-exactly.md)   | Layout engines and browser arithmetic are ported to give the same numbers                                             |
 | [0013](./0013-licenses-of-ported-code.md)         | Ported code keeps its source's license, in a crate of its own when it differs                                         |
@@ -42,7 +42,7 @@ A new decision that is hard to reverse gets the next free number. Code comments 
 | [0023](./0023-the-default-rendering.md)           | The default rendering draws every type in ferrigura's own look with its own measures, through the same layout engines |
 | [0024](./0024-a-fixed-list-of-diagram-types.md)   | ferrigura draws a fixed list of ten diagram types and names any other type in its error                               |
 | [0025](./0025-tala-pilot.md)                      | The TALA pilot compares measured flowcharts with ELK and keeps the Rust port in an isolated MPL-2.0 crate             |
-| [0026](./0026-experimental-tala-selection.md)     | TALA is an explicit layout choice with its own Rust feature and release notices                                     |
+| [0026](./0026-experimental-tala-selection.md)     | TALA is an explicit layout choice with its own Rust feature and release notices                                       |
 
 ## Verification
 

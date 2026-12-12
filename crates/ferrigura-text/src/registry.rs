@@ -213,7 +213,7 @@ impl FontRegistry {
                 {
                     match &existing.data {
                         FontData::Registered { bytes, .. } => Some(Arc::clone(bytes)),
-                        FontData::Bundled(_) => None,
+                        FontData::Default(_) => None,
                     }
                 } else {
                     None

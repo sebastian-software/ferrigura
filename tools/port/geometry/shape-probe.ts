@@ -25,7 +25,7 @@ import { referenceRoot } from '../reference-root.ts';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const distDir = join(referenceRoot, 'packages/mermaid/dist');
-const fontDir = join(root, 'crates/ferrigura-text/fonts');
+const fontDir = join(root, 'crates/ferrigura-text/tests/fixtures/defaults/fonts');
 const fixtureDir = join(root, 'crates/ferrigura-render/tests/fixtures');
 /** The fixture of the core shapes, and of the further shapes, icons and images (`--t3c`). */
 const STAGE_A_FIXTURE = join(fixtureDir, 'flowchart-shapes.json');

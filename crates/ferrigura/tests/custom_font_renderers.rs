@@ -2,10 +2,15 @@
 
 use ferrigura::{FontStyle, FontWeight, RenderOptions, Renderer, Value};
 
-const SANS: &[u8] = include_bytes!("../../ferrigura-text/fonts/LexicaUltralegible-Regular.ttf");
-const MONO: &[u8] =
-    include_bytes!("../../ferrigura-text/fonts/AtkinsonHyperlegibleMono-Regular.ttf");
-const ARROWS: &[u8] = include_bytes!("../../ferrigura-text/fonts/NotoSansMath-Regular-Arrows.ttf");
+const SANS: &[u8] = include_bytes!(
+    "../../ferrigura-text/tests/fixtures/defaults/fonts/LexicaUltralegible-Regular.ttf"
+);
+const MONO: &[u8] = include_bytes!(
+    "../../ferrigura-text/tests/fixtures/defaults/fonts/AtkinsonHyperlegibleMono-Regular.ttf"
+);
+const ARROWS: &[u8] = include_bytes!(
+    "../../ferrigura-text/tests/fixtures/defaults/fonts/NotoSansMath-Regular-Arrows.ttf"
+);
 
 const CASES: [(&str, &str); 4] = [
     (

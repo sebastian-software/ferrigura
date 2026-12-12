@@ -50,7 +50,7 @@ export function Checked() {
       <CoverageProofs />
       <p>
         {grouped(coverage.notCompared)} drawings are left out of the comparison, each for a stated
-        reason: a hand-drawn look Ferrigura does not draw, a script no bundled font covers, or an
+        reason: a hand-drawn look Ferrigura does not draw, a script no fixture font covers, or an
         input on which Mermaid itself fails.{' '}
         <Link to="/diagrams/overview/">The checks for each type</Link>
       </p>
@@ -84,7 +84,7 @@ const alternatives = [
     runs: 'Rust, with many bindings',
     fit: 'A headless Rust implementation aimed at Mermaid’s output, with PNG, PDF and ASCII as well as SVG, and bindings such as WebAssembly and Python.',
     differs:
-      'By default it estimates text widths rather than measuring bundled fonts, and leaves the fonts to the viewer.',
+      'By default it estimates text widths rather than measuring font files, and leaves the fonts to the viewer.',
   },
 ];
 

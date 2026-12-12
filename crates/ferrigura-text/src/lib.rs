@@ -1,4 +1,4 @@
-//! Text measurement for ferrigura labels, with local registered or bundled fonts.
+//! Text measurement for ferrigura labels, with local registered or cached fonts.
 //!
 //! The crate answers the questions a diagram layout asks about its labels: how wide a run of
 //! text is in a given face and size, where the text box of a line lies, how Mermaid wraps a
@@ -10,9 +10,9 @@
 //! borrow them without requiring static storage. Missing glyphs can be reported through
 //! [`FontRegistry::missing_glyphs`]. Registration never discovers system fonts or downloads files.
 //!
-//! The compatibility selector [`face`] still supplies the diagram renderer's bundled Lexica
+//! The compatibility selector [`face`] still supplies the diagram renderer's default Lexica
 //! Ultralegible and Atkinson Hyperlegible Mono faces, with Noto symbols and Twemoji fallback.
-//! Their licenses and sources are in `NOTICE.md`.
+//! Their licenses and sources are in the default font package.
 
 #![warn(missing_docs)]
 #![cfg_attr(
@@ -21,6 +21,7 @@
 )]
 
 pub mod bbox;
+pub mod defaults;
 pub mod embed;
 mod error;
 pub mod fonts;
@@ -32,7 +33,7 @@ pub mod wrap;
 
 pub use bbox::{Extent, measure_box, measure_line_box, measure_line_metrics};
 pub use embed::{
-    EmbeddedFamily, SubsetCache, cut_font, embed_runs, subset_face, with_subset_cache,
+    EmbeddedFamily, FontSource, SubsetCache, cut_font, embed_runs, subset_face, with_subset_cache,
 };
 pub use error::TextError;
 pub use fonts::{Face, FontFamily, FontStyle, FontWeight, face};

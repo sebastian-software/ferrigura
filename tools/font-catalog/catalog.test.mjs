@@ -99,7 +99,7 @@ test('default bundle preserves every font and notice in deterministic order', as
   assert.equal(path, `fonts/defaults/1.0.0/${hash(bytes)}.json`);
   const { schemaVersion, fonts, notices } = JSON.parse(bytes);
   assert.equal(schemaVersion, 1);
-  const root = new URL('../../crates/ferrigura-text/', import.meta.url);
+  const root = new URL('../../crates/ferrigura-text/tests/fixtures/defaults/', import.meta.url);
   const names = (await readdir(new URL('fonts/', root))).sort();
   assert.equal(fonts.length, 11);
   assert.deepEqual(

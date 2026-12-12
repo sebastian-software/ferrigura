@@ -258,7 +258,7 @@ fn an_embedded_symbol_subset_names_both_families_and_draws_the_arrows() {
     );
     assert_eq!(symbol.css_family, format!("\"{}\"", symbol.name));
 
-    // The symbol subset holds the arrow and measures it as the bundled face does.
+    // The symbol subset holds the arrow and measures it as the default face does.
     let data = base64_of(&symbol.css);
     assert_eq!(
         measure_data(&data, "→", 14.0).expect("measures"),

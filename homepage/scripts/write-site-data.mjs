@@ -24,7 +24,10 @@ for (const document of documents) {
   const source = await readFile(new URL(document.source, repository), 'utf8');
   const body = source.startsWith('---\n') ? source.slice(source.indexOf('\n---\n') + 5) : source;
   const content = rewriteLinks(
-    body.replace(/^# .+\n/, '').replaceAll('```mermaid', '```text'),
+    body
+      .replace(/^# .+\n/, '')
+      .replaceAll('```mermaid', '```text')
+      .replaceAll('```rust,no_run', '```rust'),
     document.source
   );
   const destination = new URL(`${document.path}.md`, routes);
@@ -58,7 +61,7 @@ for (const file of images.filter((name) => name.endsWith('.svg')))
   await writeFile(new URL(file, imageDirectory), await readFile(new URL(file, imageSource)));
 const noticeDirectory = new URL('../public/notices/', import.meta.url);
 await mkdir(noticeDirectory, { recursive: true });
-const fontRoot = new URL('crates/ferrigura-text/', repository);
+const fontRoot = new URL('crates/ferrigura-text/tests/fixtures/defaults/', repository);
 const noticeFiles = [
   'NOTICE.md',
   'fonts/OFL-Lexica.txt',

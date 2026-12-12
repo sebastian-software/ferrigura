@@ -141,7 +141,9 @@ fn tala_draws_connected_paths_and_bounded_nested_subgraphs() {
 fn tala_uses_the_shared_theme_font_and_animation_path() {
     use ferrigura::{Animation, ColorScheme};
 
-    let font = include_bytes!("../../ferrigura-text/fonts/AtkinsonHyperlegibleMono-Regular.ttf");
+    let font = include_bytes!(
+        "../../ferrigura-text/tests/fixtures/defaults/fonts/AtkinsonHyperlegibleMono-Regular.ttf"
+    );
     let renderer = Renderer::builder(&Value::empty_object())
         .with_all()
         .font("Fixture Mono", font.to_vec())

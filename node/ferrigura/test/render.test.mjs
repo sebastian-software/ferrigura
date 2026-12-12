@@ -14,6 +14,9 @@ import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { render, Renderer } from '../index.mjs';
+process.env.FERRIGURA_FONT_DIR ??= fileURLToPath(
+  new URL('../../../crates/ferrigura-text/tests/fixtures/defaults/fonts/', import.meta.url)
+);
 const diagram = 'pie\n"A" : 1\n';
 test('renders standalone and with a reusable renderer', () => {
   const renderer = new Renderer();
@@ -101,17 +104,80 @@ test('draw animation is optional, defaults to source order and validates its opt
 
 const fontPath = fileURLToPath(
   new URL(
-    '../../../crates/ferrigura-text/fonts/AtkinsonHyperlegibleMono-Regular.ttf',
+    '../../../crates/ferrigura-text/tests/fixtures/defaults/fonts/AtkinsonHyperlegibleMono-Regular.ttf',
     import.meta.url
   )
 );
 const fontData = readFileSync(fontPath);
 const fontText = 'flowchart LR\n A[Wide WWW narrow iii]\n';
+test('a cold offline cache only blocks renders that need default fonts', (t) => {
+  // Native defaults are shared by all renderers in a process.
+  const cache = mkdtempSync(join(tmpdir(), 'ferrigura-facade-'));
+  t.after(() => rmSync(cache, { recursive: true, force: true }));
+  const env = { ...process.env, FERRIGURA_FONT_CACHE: cache, FERRIGURA_OFFLINE: '1' };
+  delete env.FERRIGURA_FONT_DIR;
+  const probe = `
+    import assert from 'node:assert/strict';
+    import { readdirSync } from 'node:fs';
+    const { render, Renderer } = await import(process.argv[1]);
+    const text = 'flowchart LR; A[Hello]';
+    for (const fonts of [undefined, {}, { fonts: [] }]) {
+      const renderer = new Renderer(undefined, fonts);
+      assert.throws(() => renderer.render(text, { noEmbedFonts: true }), /offline default font cache miss/);
+      assert.throws(() => render(text, {}, {}, fonts), /offline default font cache miss/);
+    }
+    const explicit = { fonts: [{ family: 'Fixture', path: process.argv[2] }] };
+    const custom = new Renderer({}, explicit).render(text);
+    assert(custom.includes('data:font/'));
+    assert.equal(render(text, {}, {}, explicit), custom);
+    assert.deepEqual(readdirSync(process.env.FERRIGURA_FONT_CACHE), []);
+  `;
+  const entry = new URL('../index.mjs', import.meta.url).href;
+  execFileSync(process.execPath, ['--input-type=module', '-e', probe, entry, fontPath], { env });
+});
+
+test('fontSources emits only the used faces and leaves measurement local', () => {
+  const fonts = { fonts: [{ family: 'Project Mono', data: fontData }] };
+  const renderer = new Renderer({}, fonts);
+  const source = { family: 'Project Mono', url: 'https://example.org/mono.woff2' };
+  const unused = {
+    ...source,
+    weight: 700,
+    style: 'italic',
+    url: 'https://example.org/unused.woff2',
+  };
+  const options = { noEmbedFonts: true, fontSources: [source, unused] };
+  const svg = renderer.render(fontText, options);
+  assert.match(svg, /@font-face/);
+  assert(svg.includes(source.url));
+  assert(!svg.includes(unused.url));
+  assert.doesNotMatch(svg, /data:font\//);
+  assert.equal(svg, render(fontText, {}, options, fonts));
+  const embedded = renderer.render(fontText);
+  assert.match(embedded, /data:font\//);
+  assert(!embedded.includes(source.url));
+  assert.equal(svg.match(/viewBox="[^"]+"/)[0], embedded.match(/viewBox="[^"]+"/)[0]);
+  assert.throws(() => renderer.render(fontText, { fontSources: [source] }));
+  for (const invalid of [{ weight: 1.5 }, { style: 'slanted' }, { url: 'file:///local.ttf' }]) {
+    assert.throws(() =>
+      renderer.render(fontText, { ...options, fontSources: [{ ...source, ...invalid }] })
+    );
+  }
+});
+
 test('font paths and bytes give the same owned, embedded custom-font output', () => {
   const options = { id: 'fonts' };
   const fromFile = new Renderer(undefined, { fonts: [{ family: 'Project Mono', path: fontPath }] });
   const fromBytes = { fonts: [{ family: 'Project Mono', data: new Uint8Array(fontData) }] };
   const custom = fromFile.render(fontText, options);
+  const external = fromFile.render(fontText, { ...options, noEmbedFonts: true });
+  assert.doesNotMatch(external, /@font-face|data:font\//);
+  assert.match(external, /Project Mono/);
+  assert.equal(
+    external,
+    render(fontText, undefined, { ...options, noEmbedFonts: true }, fromBytes)
+  );
+  assert.equal(fromFile.render(fontText, options), custom);
   assert.match(custom, /data:font\//);
   assert.notEqual(custom, render(fontText, undefined, options));
   assert.notEqual(
@@ -165,7 +231,10 @@ test('facade rejects ambiguous sources and propagates local-file and registratio
   );
 });
 test('an explicitly registered fallback renders an entire label', () => {
-  const root = new URL('../../../crates/ferrigura-text/fonts/', import.meta.url);
+  const root = new URL(
+    '../../../crates/ferrigura-text/tests/fixtures/defaults/fonts/',
+    import.meta.url
+  );
   const fonts = {
     fonts: [
       { family: 'Primary', path: fileURLToPath(new URL('LexicaUltralegible-Regular.ttf', root)) },
@@ -398,7 +467,10 @@ test('fontInputs validates structure and guards local font files against non-reg
 
 test('repeated one-shot render calls with supplied fonts reuse cached state without cross-talk', () => {
   const sansPath = fileURLToPath(
-    new URL('../../../crates/ferrigura-text/fonts/LexicaUltralegible-Regular.ttf', import.meta.url)
+    new URL(
+      '../../../crates/ferrigura-text/tests/fixtures/defaults/fonts/LexicaUltralegible-Regular.ttf',
+      import.meta.url
+    )
   );
   const sansData = readFileSync(sansPath);
   const options = { id: 'cached-fonts' };

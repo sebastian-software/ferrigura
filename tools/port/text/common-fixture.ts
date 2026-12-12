@@ -40,7 +40,7 @@ const { default: jsonSchemaPlugin } = (await import(
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const fixturePath = join(root, 'crates/ferrigura-render/tests/fixtures/common-chromium.json');
-const fontDir = join(root, 'crates/ferrigura-text/fonts');
+const fontDir = join(root, 'crates/ferrigura-text/tests/fixtures/defaults/fonts');
 const sourceDir = join(referenceRoot, 'packages/mermaid/src');
 const utilsPath = join(sourceDir, 'utils.ts');
 const svgDrawCommonPath = join(sourceDir, 'diagrams/common/svgDrawCommon.ts');

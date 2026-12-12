@@ -59,7 +59,7 @@ Texts go through the DB's `sanitizeText`; `sanitize.rs` ports the DOMPurify pass
 
 `builder.rs` is `quadrantBuilder.ts`: `calculateSpace`, the axis labels, the quadrants, the points, the borders, the title, and `build`. The arithmetic keeps the reference's operand order because the last bit of a coordinate is part of the output. A point's position is the d3 linear scale over `[0, 1]` (`common::d3::LinearScale`), which computes `a * (1 - t) + b * t`, not `a + t * (b - a)`; the two forms differ in the last bits for hundreds of values.
 
-`mod.rs` is `quadrantRenderer.ts`. It writes the root, then five groups in `g.main` in this order: `quadrants`, `border`, `data-points`, `labels` and `title`, each created even when empty. The four quadrant rectangles come in the order 1 (top right), 2 (top left), 3 (bottom left), 4 (bottom right); there are six border lines (four external, then two internal); each axis text is a `g.label`. The text is drawn with the bundled sans face embedded as a subset ([0009](../decisions/0009-svg-text-labels.md), [0010](../decisions/0010-text-measurement-and-fonts.md)).
+`mod.rs` is `quadrantRenderer.ts`. It writes the root, then five groups in `g.main` in this order: `quadrants`, `border`, `data-points`, `labels` and `title`, each created even when empty. The four quadrant rectangles come in the order 1 (top right), 2 (top left), 3 (bottom left), 4 (bottom right); there are six border lines (four external, then two internal); each axis text is a `g.label`. The text is drawn with the resolved face, embedded by default ([0009](../decisions/0009-svg-text-labels.md), [0010](../decisions/0010-text-measurement-and-fonts.md)).
 
 ## Differences from Mermaid
 
@@ -90,4 +90,4 @@ Texts go through the DB's `sanitizeText`; `sanitize.rs` ports the DOMPurify pass
 
 ## Font inputs
 
-Chart labels, axes, points, and the title use the regular design of the resolved global `fontFamily`. With host-supplied fonts, each selected family list must contain a registered family; fallback uses only registered files. Diagram text only selects names and never loads files. Without host font inputs, the bundled compatibility output is unchanged ([font contract](../decisions/0010-text-measurement-and-fonts.md)).
+Chart labels, axes, points, and the title use the regular design of the resolved global `fontFamily`. With host-supplied fonts, each selected family list must contain a registered family; fallback uses only registered files. Diagram text only selects names and never loads files. Without explicit registration, the renderer uses the verified defaults ([font contract](../decisions/0010-text-measurement-and-fonts.md)).

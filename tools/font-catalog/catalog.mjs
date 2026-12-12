@@ -222,7 +222,7 @@ const DEFAULTS_PATH = `fonts/defaults/1.0.0/${DEFAULTS_SHA256}.json`;
 // These are the renderer's exact cuts, including the symbol and emoji fallbacks.
 // The catalog's full upstream faces are not interchangeable with them.
 export async function defaultFonts() {
-  const root = new URL('../../crates/ferrigura-text/', import.meta.url);
+  const root = new URL('../../crates/ferrigura-text/tests/fixtures/defaults/', import.meta.url);
   const names = (await readdir(new URL('fonts/', root))).sort();
   const fonts = [];
   const notices = {};

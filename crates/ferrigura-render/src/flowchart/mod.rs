@@ -47,7 +47,7 @@ fn measure(input: &Context<'_, FlowchartDiagram, Section<'_>>) -> Result<Measure
 ///
 /// # Errors
 ///
-/// Returns an error if a bundled font cannot be read or the layout fails.
+/// Returns an error if a default font cannot be read or the layout fails.
 pub fn elk_stages(
     input: &Context<'_, FlowchartDiagram, Section<'_>>,
 ) -> Result<ElkStages, RenderError> {
@@ -60,7 +60,7 @@ pub fn elk_stages(
 ///
 /// # Errors
 ///
-/// Returns an error if a bundled font cannot be read, a shape is unknown, or the layout fails.
+/// Returns an error if a default font cannot be read, a shape is unknown, or the layout fails.
 pub fn render(input: &Context<'_, FlowchartDiagram, Section<'_>>) -> Result<String, RenderError> {
     render_with_animation(input, None)
 }

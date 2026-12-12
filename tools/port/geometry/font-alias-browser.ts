@@ -31,7 +31,9 @@ const faces = [
 const hostCss = (
   await Promise.all(
     faces.map(async ([weight, style, family, file]) => {
-      const bytes = await readFile(join(repositoryRoot, 'crates/ferrigura-text/fonts', file));
+      const bytes = await readFile(
+        join(repositoryRoot, 'crates/ferrigura-text/tests/fixtures/defaults/fonts', file)
+      );
       return `@font-face{font-family:${family};font-weight:${weight};font-style:${style};src:url(data:font/ttf;base64,${bytes.toString('base64')})}`;
     })
   )

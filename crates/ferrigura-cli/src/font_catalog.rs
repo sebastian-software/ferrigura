@@ -637,7 +637,7 @@ mod tests {
             ("Arrows", "NotoSansMath-Regular-Arrows.ttf"),
         ] {
             let bytes = fs::read(format!(
-                "{}/../ferrigura-text/fonts/{filename}",
+                "{}/../ferrigura-text/tests/fixtures/defaults/fonts/{filename}",
                 env!("CARGO_MANIFEST_DIR")
             ))
             .unwrap();

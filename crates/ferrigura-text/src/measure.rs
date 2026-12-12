@@ -106,7 +106,7 @@ pub fn fallback_runs<'a, 'f>(run: Run<'a, 'f>) -> Vec<Run<'a, 'f>> {
 }
 
 /// Visits each fallback stretch of `run` in order without allocating when all characters stay in
-/// `run.face` (or when falling back to registered/bundled faces).
+/// `run.face` (or when falling back to registered/default faces).
 pub(crate) fn for_each_fallback_run<'a, 'f, E>(
     run: Run<'a, 'f>,
     mut visit: impl FnMut(Run<'a, 'f>) -> Result<(), E>,
@@ -198,7 +198,7 @@ pub fn measure(face: &Face, text: &str, size: f64) -> Result<f64, TextError> {
     Ok(total)
 }
 
-/// As [`measure`], for font data that is not one of the bundled faces, such as a subset made by
+/// As [`measure`], for font data that is not one of the default faces, such as a subset made by
 /// [`crate::embed`].
 ///
 /// # Errors
@@ -498,7 +498,7 @@ mod tests {
         use super::{Run, ShapePlans, fallback_runs, render_scope, shape_face, shape_run};
         use crate::fonts::{FontFamily, FontStyle, FontWeight, face};
         // A copy of the regular face with no plans yet, so the threads build its plans at the
-        // same time; the bundled faces share the plans every other test builds.
+        // same time; the default faces share the plans every other test builds.
         let mut cold = face(FontFamily::Sans, FontWeight::Normal, FontStyle::Normal).clone();
         cold.plans = ShapePlans::new();
         let cold = &cold;

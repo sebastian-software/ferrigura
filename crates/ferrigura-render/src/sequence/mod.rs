@@ -785,7 +785,7 @@ fn is_truthy(value: f64) -> bool {
 ///
 /// # Errors
 ///
-/// Returns an error if a bundled font cannot be read, or if the layout meets a state the reference
+/// Returns an error if a default font cannot be read, or if the layout meets a state the reference
 /// reports as an error (an activation that ends with none open, for example).
 pub fn render(
     input: &Context<'_, SequenceDiagram, SequenceDiagramConfig>,

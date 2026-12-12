@@ -8,6 +8,9 @@ use ferrigura::{LayoutEngine, RenderOptions, Renderer, Value, render_with, with_
 use ferrigura_render::flowchart::pilot;
 
 fn main() -> Result<(), Box<dyn Error>> {
+    if let Some(dir) = option_env!("FERRIGURA_FONT_DIR") {
+        ferrigura::default_fonts::load_directory(std::path::Path::new(dir))?;
+    }
     let args: Vec<_> = std::env::args().skip(1).collect();
     let [operation, input, files @ ..] = args.as_slice() else {
         return Err(

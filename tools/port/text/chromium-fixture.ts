@@ -40,7 +40,7 @@ import { chromium } from 'playwright';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const fixturePath = join(root, 'crates/ferrigura-text/tests/fixtures/chromium.json');
-const fontDir = join(root, 'crates/ferrigura-text/fonts');
+const fontDir = join(root, 'crates/ferrigura-text/tests/fixtures/defaults/fonts');
 
 /** The font file of each style, as the fixture names them. */
 const FACES: Record<string, string> = {

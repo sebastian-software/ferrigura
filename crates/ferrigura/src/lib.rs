@@ -19,7 +19,9 @@ pub mod diagrams;
 
 use diagrams::Plugin;
 
-pub use ferrigura_text::{FontRegistry, FontStyle, FontWeight};
+pub use ferrigura_text::{
+    FontRegistry, FontSource, FontStyle, FontWeight, defaults as default_fonts,
+};
 
 pub use ferrigura_render::animation::{Animation, AnimationOrder};
 /// The diagram types, as the detector names them: what a [`diagrams::Plugin`] draws.
@@ -66,6 +68,13 @@ pub struct RenderOptions {
     /// readability fixes apply in both renderings, and the user's `themeVariables` and `classDef`
     /// styles apply on top of both.
     pub compat: bool,
+    /// Omit font data and refer to the measured families by name. Use this for inline
+    /// SVG when the host page provides the same faces under their registered names.
+    /// Defaults to false, so standalone SVGs include their fonts.
+    pub no_embed_fonts: bool,
+    /// Optional HTTPS browser fonts for name-only output. Only matching used faces
+    /// receive an `@font-face` rule. Each family, weight and style may occur once.
+    pub font_sources: Vec<FontSource>,
     /// Optional one-time SVG draw animation for flowcharts, Gantt, mind maps, pie charts, and XY
     /// charts. `None` leaves the SVG unchanged.
     /// The default draws one line at a time, averaging 700 SVG units per second times its speed,
@@ -80,6 +89,64 @@ pub struct RenderOptions {
     /// The current time, in milliseconds since the epoch, for the dates that depend on it (the
     /// gantt diagram's today marker and dates without a day). `None` reads the system clock.
     pub now: Option<i64>,
+}
+
+fn validate_font_sources(options: &RenderOptions) -> Result<(), RenderError> {
+    if options.font_sources.is_empty() {
+        return Ok(());
+    }
+    if !options.no_embed_fonts {
+        return Err(RenderError::Options(
+            "font sources require no_embed_fonts".into(),
+        ));
+    }
+    let mut seen = std::collections::HashSet::new();
+    for source in &options.font_sources {
+        if source.family.trim().is_empty() || source.family.chars().any(char::is_control) {
+            return Err(RenderError::Options("invalid font source family".into()));
+        }
+        if !(1..=1000).contains(&source.weight) {
+            return Err(RenderError::Options(
+                "font source weight must be between 1 and 1000".into(),
+            ));
+        }
+        if !seen.insert((
+            source.family.to_ascii_lowercase(),
+            source.weight,
+            source.style,
+        )) {
+            return Err(RenderError::Options("duplicate font source design".into()));
+        }
+        if !valid_font_url(&source.url) {
+            return Err(RenderError::Options(
+                "font source URL must be absolute HTTPS without credentials or unsafe characters"
+                    .into(),
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn valid_font_url(raw: &str) -> bool {
+    let Some(rest) = raw.strip_prefix("https://") else {
+        return false;
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    if authority.is_empty()
+        || authority.contains('@')
+        || rest.split('%').skip(1).any(|escape| {
+            !escape
+                .get(..2)
+                .is_some_and(|pair| pair.bytes().all(|b| b.is_ascii_hexdigit()))
+        })
+        || !raw
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-._~:/?#[]@!$&*+,=%".contains(&b))
+    {
+        return false;
+    }
+    url::Url::parse(raw)
+        .is_ok_and(|url| url.has_host() && url.username().is_empty() && url.password().is_none())
 }
 
 /// A renderer, with the site configuration resolved once.
@@ -148,7 +215,7 @@ pub struct Renderer {
     directive_views: Mutex<Vec<DirectiveView>>,
     /// The diagram types this renderer draws, one plugin per kind.
     plugins: Vec<Plugin>,
-    /// Explicit host fonts; `None` preserves the bundled defaults.
+    /// Explicit host fonts; `None` preserves the verified defaults.
     fonts: Option<Arc<FontRegistry>>,
     subset_cache: Arc<ferrigura_text::SubsetCache>,
 }
@@ -235,6 +302,7 @@ impl Renderer {
         options: &RenderOptions,
         engine: Option<LayoutEngine>,
     ) -> Result<String, RenderError> {
+        validate_font_sources(options)?;
         let max_edges = self.limits(text)?;
         let (source, kind) = ferrigura_syntax::prepare_and_detect(text).map_err(|error| {
             ferrigura_syntax::detect_unsupported(text)
@@ -259,13 +327,18 @@ impl Renderer {
             ));
         }
         let prepared = self.prepare(text, source, options, plugin, max_edges, engine)?;
-        #[cfg(feature = "tala")]
-        if engine == Some(LayoutEngine::Tala) {
-            return with_flowchart(&prepared, |input| {
-                flowchart::render_with_tala(input, options.animation)
-            });
-        }
-        plugin.render(&prepared, options)
+        let sources = options
+            .no_embed_fonts
+            .then_some(options.font_sources.as_slice());
+        ferrigura_text::embed::with_font_output(sources, || {
+            #[cfg(feature = "tala")]
+            if engine == Some(LayoutEngine::Tala) {
+                return with_flowchart(&prepared, |input| {
+                    flowchart::render_with_tala(input, options.animation)
+                });
+            }
+            plugin.render(&prepared, options)
+        })
     }
 
     /// Checks the text against `maxTextSize` and returns `maxEdges`.
@@ -410,6 +483,9 @@ impl Renderer {
             Some(id) => return Err(RenderError::Options(format!("invalid id {id:?}"))),
             None => derived_id(text, &self.configuration),
         };
+        if self.fonts.is_none() {
+            default_fonts::ensure_local()?;
+        }
         let mut directive = config::read_prepared(&source, Some(plugin.kind()))?;
         ferrigura_model::config::bound_layout_sizes(&mut directive);
         let scheme = options.color_scheme;
@@ -848,7 +924,7 @@ fn canonical_value_json(value: &Value) -> String {
 /// # Errors
 ///
 /// Returns an error if the text is not a diagram that ferrigura renders, if it does not parse, if
-/// the configuration holds a value of the wrong type, or if a bundled font cannot be read. A text
+/// the configuration holds a value of the wrong type, or if a default font cannot be read. A text
 /// of a diagram type that ferrigura does not draw gives [`Error::Unsupported`], which names the type
 /// and the types ferrigura draws ([`DiagramType::ALL`]).
 pub fn render(text: &str, config: &Value) -> Result<String, RenderError> {
@@ -1324,7 +1400,7 @@ struct Shared {
     config: Value,
     /// The kinds the renderer draws, sorted, so that the order of registration does not matter.
     kinds: Vec<DiagramType>,
-    /// The fingerprint of supplied fonts, or `None` when using bundled defaults.
+    /// The fingerprint of supplied fonts, or `None` when using verified defaults.
     font_fingerprint: Option<u64>,
     /// Estimated retained bytes of supplied font data owned by `renderer`.
     font_bytes: usize,
@@ -1477,9 +1553,12 @@ mod tests {
 #[cfg(test)]
 mod font_input_tests {
     use super::*;
-    const SANS: &[u8] = include_bytes!("../../ferrigura-text/fonts/LexicaUltralegible-Regular.ttf");
-    const MONO: &[u8] =
-        include_bytes!("../../ferrigura-text/fonts/AtkinsonHyperlegibleMono-Regular.ttf");
+    const SANS: &[u8] = include_bytes!(
+        "../../ferrigura-text/tests/fixtures/defaults/fonts/LexicaUltralegible-Regular.ttf"
+    );
+    const MONO: &[u8] = include_bytes!(
+        "../../ferrigura-text/tests/fixtures/defaults/fonts/AtkinsonHyperlegibleMono-Regular.ttf"
+    );
 
     #[test]
     fn font_inputs_are_owned_and_validated_by_the_builder() {
@@ -1861,10 +1940,12 @@ mod view_tests {
 
     #[test]
     fn directive_cache_reuses_scheme_and_design_tokens_with_pinned_parity() {
-        const SANS: &[u8] =
-            include_bytes!("../../ferrigura-text/fonts/LexicaUltralegible-Regular.ttf");
-        const MONO: &[u8] =
-            include_bytes!("../../ferrigura-text/fonts/AtkinsonHyperlegibleMono-Regular.ttf");
+        const SANS: &[u8] = include_bytes!(
+            "../../ferrigura-text/tests/fixtures/defaults/fonts/LexicaUltralegible-Regular.ttf"
+        );
+        const MONO: &[u8] = include_bytes!(
+            "../../ferrigura-text/tests/fixtures/defaults/fonts/AtkinsonHyperlegibleMono-Regular.ttf"
+        );
 
         let sites: Vec<(Value, bool)> = vec![
             (Value::empty_object(), false),

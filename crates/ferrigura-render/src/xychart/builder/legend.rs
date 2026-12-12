@@ -45,7 +45,7 @@ impl<'a> ChartLegend<'a> {
     ///
     /// # Errors
     ///
-    /// Returns an error if the bundled font cannot be read.
+    /// Returns an error if the default font cannot be read.
     pub fn calculate_space(&mut self, available: Dimension) -> Result<Dimension, RenderError> {
         self.visible = if self.config.show_legend {
             self.data

@@ -43,7 +43,7 @@ pub fn face_of(font: &Font) -> Result<crate::fonts::FontFace, ferrigura_text::Te
 ///
 /// # Errors
 ///
-/// Returns an error if the bundled font cannot be read.
+/// Returns an error if the default font cannot be read.
 pub fn line_height(font: &Font) -> Result<f64, RenderError> {
     Ok(text_box(&*face_of(font)?, font.size)?.height)
 }
@@ -134,7 +134,7 @@ pub struct TextData<'a> {
 ///
 /// # Errors
 ///
-/// Returns an error if the bundled font cannot be read.
+/// Returns an error if the default font cannot be read.
 pub fn draw_text(data: &TextData<'_>) -> Result<Vec<Element>, RenderError> {
     let lines = split_line_breaks(data.text);
     let line_size = data.font.size;
@@ -318,7 +318,7 @@ mod tests {
             tspan: false,
             font: &font,
         };
-        let elements = draw_text(&data).expect("the bundled font is read");
+        let elements = draw_text(&data).expect("the default font is read");
         assert_eq!(elements.len(), 1);
         let text = &elements[0];
         assert_eq!(text.get("x"), Some("10"));
@@ -350,7 +350,7 @@ mod tests {
             tspan: false,
             font: &font,
         };
-        let elements = draw_text(&data).expect("the bundled font is read");
+        let elements = draw_text(&data).expect("the default font is read");
         assert_eq!(elements.len(), 3);
         let lines = ["One fine text message", "with multiple", "fine lines"];
         for (element, line) in elements.iter().zip(lines) {
@@ -364,7 +364,7 @@ mod tests {
     fn anchor_left_positions_text_at_x_text_margin() {
         // Reference: svgDraw.spec.js:172. The left anchor starts the text `textMargin` inside the box.
         let font = courier(16.0);
-        let elements = draw_text(&anchored(&font, "left")).expect("the bundled font is read");
+        let elements = draw_text(&anchored(&font, "left")).expect("the default font is read");
         assert_eq!(elements[0].get("x"), Some("110"));
         assert_eq!(elements[0].get("text-anchor"), Some("start"));
     }
@@ -373,7 +373,7 @@ mod tests {
     fn anchor_center_positions_text_at_x_width_2() {
         // Reference: svgDraw.spec.js:187. The center anchor puts the text at the middle of the width.
         let font = courier(16.0);
-        let elements = draw_text(&anchored(&font, "center")).expect("the bundled font is read");
+        let elements = draw_text(&anchored(&font, "center")).expect("the default font is read");
         assert_eq!(elements[0].get("x"), Some("200"));
         assert_eq!(elements[0].get("text-anchor"), Some("middle"));
     }
@@ -382,7 +382,7 @@ mod tests {
     fn anchor_right_positions_text_at_x_width_text_margin() {
         // Reference: svgDraw.spec.js:202. The right anchor ends the text `textMargin` inside the box.
         let font = courier(16.0);
-        let elements = draw_text(&anchored(&font, "right")).expect("the bundled font is read");
+        let elements = draw_text(&anchored(&font, "right")).expect("the default font is read");
         assert_eq!(elements[0].get("x"), Some("290"));
         assert_eq!(elements[0].get("text-anchor"), Some("end"));
     }
@@ -405,7 +405,7 @@ mod tests {
             tspan: false,
             font: &font,
         };
-        let elements = draw_text(&data).expect("the bundled font is read");
+        let elements = draw_text(&data).expect("the default font is read");
         assert_eq!(elements.len(), 1);
         let style = elements[0].get("style").expect("the text has a style");
         assert!(style.contains("font-size: 10px;"), "{style}");

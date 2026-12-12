@@ -7,7 +7,7 @@
 //! `--scheme` the color scheme, and `--now` the current time in milliseconds since the epoch (the
 //! harness passes the clock it gives the reference). `--fonts` reads host-local font inputs for the harness: a JSON
 //! object with `fonts` (`family`, `path`, `weight`, `style`) and `fallbacks` family names. Paths
-//! are relative to that JSON file. Without font inputs the compatible bundled defaults apply.
+//! are relative to that JSON file. Without font inputs the verified defaults apply.
 
 use std::error::Error;
 use std::io::{Read, Write};
@@ -50,6 +50,11 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
 
     let mut builder = Renderer::builder(&config).with_all();
+    if font_inputs.is_none()
+        && let Some(dir) = option_env!("FERRIGURA_FONT_DIR")
+    {
+        ferrigura::default_fonts::load_directory(std::path::Path::new(dir))?;
+    }
     if let Some(path) = font_inputs {
         let input: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path)?)?;
         let faces = input["fonts"]

@@ -1,4 +1,4 @@
-//! The bundled font registry: every choice maps to its own face, and the data is a TrueType file.
+//! The default font registry: every choice maps to its own face, and the data is a TrueType file.
 
 use ferrigura_text::{Face, FontFamily, FontStyle, FontWeight, face, fonts::FACES};
 
@@ -29,7 +29,7 @@ fn the_registry_holds_eleven_distinct_faces() {
 }
 
 #[test]
-fn file_names_match_the_bundled_fonts() {
+fn file_names_match_the_default_fonts() {
     assert_eq!(
         face(FontFamily::Sans, FontWeight::Normal, FontStyle::Normal).file_name(),
         "LexicaUltralegible-Regular.ttf"
@@ -76,11 +76,24 @@ fn css_names_follow_the_choice() {
 }
 
 #[test]
-fn the_license_texts_are_bundled() {
-    assert!(include_str!("../fonts/OFL-Lexica.txt").contains("SIL OPEN FONT LICENSE"));
-    assert!(include_str!("../fonts/OFL-AtkinsonMono.txt").contains("SIL OPEN FONT LICENSE"));
-    assert!(include_str!("../fonts/OFL-NotoSansMath.txt").contains("SIL OPEN FONT LICENSE"));
-    assert!(include_str!("../fonts/OFL-NotoSansSymbols2.txt").contains("SIL OPEN FONT LICENSE"));
-    assert!(include_str!("../fonts/LICENSE-TwemojiMozilla.md").contains("CC BY 4.0"));
-    assert!(include_str!("../NOTICE.md").contains("Twemoji"));
+fn the_fixtures_include_the_license_texts() {
+    assert!(
+        include_str!("fixtures/defaults/fonts/OFL-Lexica.txt").contains("SIL OPEN FONT LICENSE")
+    );
+    assert!(
+        include_str!("fixtures/defaults/fonts/OFL-AtkinsonMono.txt")
+            .contains("SIL OPEN FONT LICENSE")
+    );
+    assert!(
+        include_str!("fixtures/defaults/fonts/OFL-NotoSansMath.txt")
+            .contains("SIL OPEN FONT LICENSE")
+    );
+    assert!(
+        include_str!("fixtures/defaults/fonts/OFL-NotoSansSymbols2.txt")
+            .contains("SIL OPEN FONT LICENSE")
+    );
+    assert!(
+        include_str!("fixtures/defaults/fonts/LICENSE-TwemojiMozilla.md").contains("CC BY 4.0")
+    );
+    assert!(include_str!("fixtures/defaults/NOTICE.md").contains("Twemoji"));
 }

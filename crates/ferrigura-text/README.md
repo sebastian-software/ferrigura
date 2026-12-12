@@ -1,6 +1,6 @@
 # ferrigura-text
 
-`ferrigura-text` measures text with explicit local or bundled fonts, wraps lines the way Mermaid wraps its labels, and embeds subsets of the fonts in the SVG, so that a viewer draws the text that was measured. It bundles the faces that ferrigura uses: Lexica Ultralegible, Atkinson Hyperlegible Mono, and the symbol and emoji faces.
+`ferrigura-text` measures text with local fonts, wraps lines the way Mermaid wraps its labels, and embeds subsets of the fonts in the SVG, so that a viewer draws the text that was measured. The crate ships without font data. The separate default package provides Lexica Ultralegible, Atkinson Hyperlegible Mono, and the symbol and emoji faces.
 
 This [Ferrigura](https://github.com/sebastian-software/ferrigura) implementation crate exposes an experimental API. The [`ferrigura` facade](https://crates.io/crates/ferrigura) provides the [supported Rust API](https://github.com/sebastian-software/ferrigura/blob/main/docs/decisions/0022-stable-public-api.md).
 
@@ -9,7 +9,12 @@ This [Ferrigura](https://github.com/sebastian-software/ferrigura) implementation
 `FontRegistry` starts empty. Register explicit local TTF or OTF bytes or files, then resolve a CSS
 family list. The returned `Arc<Face>` owns its font bytes and fallback faces; it stays usable after
 the registry is dropped. The diagram renderer accepts the same inputs through `Renderer::builder`
-and keeps its bundled selection when the host supplies no fonts.
+and uses the verified defaults when the host supplies no fonts.
+
+The crate makes no network requests. To use the defaults, pass a directory with the eleven
+verified TTF files to `defaults::load_directory` or set `FERRIGURA_FONT_DIR`. Alternatively,
+populate the shared cache by rendering once with the CLI. Set `FERRIGURA_FONT_CACHE` to choose the cache directory. A host can also call
+`defaults::ensure_with` with a callback that supplies the pinned JSON bytes on a cache miss.
 
 ```rust,no_run
 use ferrigura_text::{FontRegistry, FontStyle, FontWeight, Run, embed_runs, measure};
@@ -56,4 +61,4 @@ face. Code with explicit lifetime annotations must supply both lifetimes for `Ru
 
 ## License
 
-The crate is MIT-licensed, as the workspace (the `license` field of `Cargo.toml`). The bundled fonts keep their own licenses: the SIL Open Font License 1.1 for the text and symbol faces, and Creative Commons Attribution 4.0 for the Twemoji art, with its attribution. `NOTICE.md` lists each file, its source and its license.
+The crate is MIT-licensed. The default font package includes licenses and attribution. The text and symbol faces use the SIL Open Font License 1.1. The Twemoji art uses Creative Commons Attribution 4.0. The Twemoji Mozilla code uses Apache-2.0.

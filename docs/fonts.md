@@ -1,4 +1,44 @@
-# Local font inputs
+# Fonts
+
+## Default fonts and offline use
+
+On the first render without supplied fonts, the CLI and Node.js synchronously fetch the
+[default package](https://assets.sebastian-software.com/ferrigura/fonts/defaults/1.0.0/3073d66c335c01cfb2cb140ee0a74a5f5d39e04651e089623a46e1c04e874ad2.json)
+from the Ferrigura CDN. It contains eleven designs and their license notices (1,879,137 bytes).
+Only the package URL is requested. Diagram text and configuration stay local. The host checks
+the size and SHA-256 before caching the file as `<sha256>.json`. A process reuses the loaded
+faces. If a cache entry fails verification, remove that file and render again online.
+
+- Set `FERRIGURA_FONT_CACHE` to share a directory across hosts. The default is `ferrigura`
+  under `LOCALAPPDATA` on Windows or `XDG_CACHE_HOME` on Unix, falling back to
+  `~/Library/Caches` on macOS and `~/.cache` elsewhere.
+- For offline deployments, render once with the CLI during setup, copy the cache to the
+  target and set `FERRIGURA_OFFLINE=1` to prevent automatic downloads. A cold cache then
+  returns an error. The same setup avoids blocking the Node.js event loop on a download.
+- Alternatively, set `FERRIGURA_FONT_DIR` to the directory containing all eleven original TTF
+  files. This takes precedence over the cache. File names and hashes must match the defaults.
+- Rust performs no network requests. Supply a populated cache, call
+  `ferrigura::default_fonts::load_directory`, or use `default_fonts::ensure_with` to provide
+  package bytes on a cache miss. Set paths before initializing the first default renderer.
+
+## SVG output
+
+By default each SVG includes the fonts its labels need. To omit font data, use
+`--no-embed-fonts` in the CLI, `{ noEmbedFonts: true }` in Node.js or
+`RenderOptions { no_embed_fonts: true, ..Default::default() }` in Rust. Ferrigura still
+loads and measures the same faces. The SVG references family names without fetching them.
+Supply matching family names, weights, styles and fallbacks in the viewing environment,
+for example with the catalog's WOFF2 files and page CSS for inline SVG. Other viewers
+may substitute fonts with different metrics. Keep embedding enabled for standalone files.
+
+For a viewer that supports external fonts, optionally specify an HTTPS URL for each
+used design in name-only mode. Pass `--font-source "Project Mono:400:normal=https://example.org/mono.woff2"`
+in the CLI, `fontSources` in Node.js or `RenderOptions.font_sources` in Rust. Each entry
+has a registered `family`, numeric `weight`, `style` and `url`. Ferrigura writes matching
+`@font-face` rules. Only the viewer requests these files, subject to its network and
+cross-origin policies. Use trusted sources.
+
+## Local font inputs
 
 Local primary and fallback font registration is supported for 1.0. Font files are host inputs.
 Rust accepts owned bytes or explicit local files through `Renderer::builder`; the CLI accepts repeated `--font FAMILY=FILE`,
@@ -7,10 +47,10 @@ Rust accepts owned bytes or explicit local files through `Renderer::builder`; th
 paths and passes bytes to the native addon. Mermaid configuration and diagram directives only
 select family aliases; they cannot read files or download fonts.
 
-Without host font inputs, the compatible bundled defaults and output remain. Empty input arrays
+Without host font inputs, the verified defaults and output remain. Empty input arrays
 also retain these defaults. When fonts are supplied, the registry contains only those faces:
 register every requested primary or code alias and the desired symbol/emoji coverage. There is no
-implicit system discovery or bundled fallback in supplied-font mode.
+implicit system discovery or default fallback in supplied-font mode.
 
 ## Resolution and ownership
 
@@ -88,12 +128,11 @@ is separate from the renderer, so keep their inputs in sync. Check the actual la
 font role, weight, and style the diagram uses: checking raw diagram source does not identify generated
 labels, internal measurement placeholders, or every resolved face. The method reports character
 coverage. Shaping and bidirectional layout need separate validation. The method does not inspect a
-completed diagram or automatically warn from Rust rendering, the CLI, or Node. For bundled defaults, this supplied-font registry preflight is not a complete check of the
-bundled fallback chain.
+completed diagram or automatically warn from Rust rendering, the CLI, or Node. For defaults, this supplied-font registry preflight is not a complete check of the
+default fallback chain.
 
 Invalid font data, unsupported OpenType-SVG and unsupported legacy kerning formats return typed
-text errors. WOFF/WOFF2, host font discovery, automatic downloads, and a no-embedding output mode
-are outside this API.
+text errors. Local registration does not support WOFF/WOFF2 or system font discovery.
 
 ## Open font catalog
 
@@ -130,4 +169,4 @@ the upright and italic faces in that order. Resolve each manifest entry's `rende
 The [CLI's `fonts fetch` command](../crates/ferrigura-cli/README.md#custom-fonts) writes a verified
 local lock for `--font-lock`. In Node, use [`resolveCatalogFonts`](../node/ferrigura/README.md#resolve-catalog-fonts).
 Both use a pinned catalog, so the families available depend on the installed version.
-Rendering a diagram never initiates a download.
+Rendering with explicit fonts or a lockfile bypasses the default download.

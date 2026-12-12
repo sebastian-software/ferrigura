@@ -116,7 +116,7 @@ fn emoji_presentation_goes_to_the_emoji_face_and_text_default_symbols_never_do()
 
 #[test]
 fn an_emoji_the_emoji_face_lacks_is_drawn_by_no_face() {
-    // U+1F6D8 has emoji presentation and Twemoji Mozilla does not cover it: no bundled face does,
+    // U+1F6D8 has emoji presentation and Twemoji Mozilla does not cover it: no default face does,
     // so the run keeps the sans face, which draws its missing glyph (the harness excludes it).
     let character = '\u{1F6D8}';
     assert!(!emoji().covers(character));
@@ -308,7 +308,7 @@ fn a_subset_of_the_emoji_face_is_the_same_as_cutting_it_again() {
 }
 
 #[test]
-fn the_bundled_symbol_faces_keep_the_name_records_of_the_cut() {
+fn the_default_symbol_faces_keep_the_name_records_of_the_cut() {
     // The cut keeps the name records 0 to 6, 13 and 14 of its source. Noto Sans Symbols 2 has its
     // license text in record 13; Twemoji Mozilla's source has no record 13.
     for bundled in [text_symbols(), emoji()] {

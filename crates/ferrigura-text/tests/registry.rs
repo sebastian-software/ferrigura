@@ -51,7 +51,10 @@ fn registry() -> FontRegistry {
         fonts
             .register_file(
                 family,
-                format!("{}/fonts/{file}", env!("CARGO_MANIFEST_DIR")),
+                format!(
+                    "{}/tests/fixtures/defaults/fonts/{file}",
+                    env!("CARGO_MANIFEST_DIR")
+                ),
                 weight,
                 style,
             )
@@ -200,7 +203,7 @@ fn family_lists_honor_quotes_order_case_and_explicit_fallbacks() {
     fonts
         .register(
             "Name, with comma",
-            include_bytes!("../fonts/AtkinsonHyperlegibleMono-Regular.ttf").to_vec(),
+            include_bytes!("fixtures/defaults/fonts/AtkinsonHyperlegibleMono-Regular.ttf").to_vec(),
             FontWeight::Normal,
             FontStyle::Normal,
         )
@@ -405,7 +408,8 @@ fn malformed_data_and_weights_fail_at_registration() {
 /// Replaces GPOS with a small synthetic table while keeping the fixture's outlines and cmap.
 /// FontRef and the shaper read table offsets; sorting the directory keeps its tag lookup valid.
 fn replace_gpos(tag: &[u8; 4], replacement: &[u8]) -> Vec<u8> {
-    let mut data = include_bytes!("../fonts/LexicaUltralegible-Regular.ttf").to_vec();
+    let mut data =
+        include_bytes!("fixtures/defaults/fonts/LexicaUltralegible-Regular.ttf").to_vec();
     let count = u16::from_be_bytes(data[4..6].try_into().unwrap()) as usize;
     let mut records: Vec<[u8; 16]> = data[12..12 + count * 16].as_chunks::<16>().0.to_vec();
     let record = records
@@ -428,7 +432,10 @@ fn replace_gpos(tag: &[u8; 4], replacement: &[u8]) -> Vec<u8> {
 #[test]
 fn a_legacy_kern_only_font_keeps_kerning_after_registration_and_subsetting() {
     use read_fonts::{FontRef, TableProvider};
-    let original = FontRef::new(include_bytes!("../fonts/LexicaUltralegible-Regular.ttf")).unwrap();
+    let original = FontRef::new(include_bytes!(
+        "fixtures/defaults/fonts/LexicaUltralegible-Regular.ttf"
+    ))
+    .unwrap();
     let cmap = original.cmap().unwrap();
     let a = cmap.map_codepoint('A').unwrap().to_u32() as u16;
     let v = cmap.map_codepoint('V').unwrap().to_u32() as u16;
@@ -471,7 +478,10 @@ fn metrics_select_typo_hhea_and_win_extents_from_supplied_font_tables() {
     use read_fonts::FontRef;
     use read_fonts::types::Tag;
     use write_fonts::FontBuilder;
-    let original = FontRef::new(include_bytes!("../fonts/LexicaUltralegible-Regular.ttf")).unwrap();
+    let original = FontRef::new(include_bytes!(
+        "fixtures/defaults/fonts/LexicaUltralegible-Regular.ttf"
+    ))
+    .unwrap();
     for (name, use_typo, hhea, typo, expected) in [
         (
             "Hhea",
@@ -576,7 +586,7 @@ fn replacing_a_face_keeps_old_handles_valid_but_rejects_conflicting_embedding() 
     fonts
         .register(
             "fixture sans",
-            include_bytes!("../fonts/AtkinsonHyperlegibleMono-Regular.ttf").to_vec(),
+            include_bytes!("fixtures/defaults/fonts/AtkinsonHyperlegibleMono-Regular.ttf").to_vec(),
             FontWeight::Normal,
             FontStyle::Normal,
         )
