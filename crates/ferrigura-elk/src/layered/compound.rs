@@ -874,15 +874,14 @@ pub fn border_offset_of(node: &LNode) -> f64 {
         .unwrap_or(0.0)
 }
 
-/// `LGraphUtil.getDirection` for a graph whose direction is set. An undefined direction would be
-/// taken from the aspect ratio, which is not ported.
+/// A graph's direction, resolved by the importer.
 fn direction_of(graph: &LGraph) -> Result<Direction, LayoutError> {
     match graph
         .properties
         .enum_with_default::<Direction>(options::DIRECTION)
     {
-        Direction::UNDEFINED => Err(LayoutError::Unsupported(
-            "a graph without a direction (LGraphUtil.getDirection is not ported)".to_string(),
+        Direction::UNDEFINED => Err(LayoutError::Format(
+            "a graph without a resolved direction".to_string(),
         )),
         direction => Ok(direction),
     }
