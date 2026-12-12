@@ -81,7 +81,7 @@ The renderer ports `ganttRenderer.js` and `styles.js`. `mod.rs` sizes the diagra
 - **Bars and labels.** A milestone is a rotated square; a vertical task is a thin line down the diagram. A label sits inside its bar when it fits and outside it when it does not: to the right of the bar, or to its left when the label would pass the right edge of the diagram. The label's class and its `x` use different ends for a milestone: `x` the shifted start and the render end, the class the end time.
 - **Excluded days.** `excludes` and `includes` give ranges drawn as rectangles behind the bars. A run of excluded days that is still open at the last day of the span is not drawn, as in the reference.
 - **Axes.** `axisFormat` formats the ticks with d3-time-format; `tickInterval` (`1day`, `2week`, …) selects the interval, with `weekday` as the first day of a week; `topAxis` adds a second axis. A custom interval whose estimate exceeds 10,000 ticks is ignored and the default ticks are used. The axis offset is 0.5, the value at a device pixel ratio of 1.
-- **Today marker.** A line at `now`, unless `todayMarker` is `off`. The text after the keyword is the line's CSS, with commas written as semicolons.
+- **Today marker.** A line at `now`, unless `todayMarker` is `off` or the chart has no time range. The text after the keyword is the line's CSS, with commas written as semicolons.
 - **Links.** A task with a `click … href` is wrapped in `<a xlink:href target="_top">` at the end of its group.
 - **Title.** The title text is written at the top center, also when the diagram has none.
 - **Root.** The viewBox is `0 0 width height`. With `useMaxWidth` the root has `width="100%"` and a `max-width`.
@@ -101,7 +101,7 @@ The renderer ports `ganttRenderer.js` and `styles.js`. `mod.rs` sizes the diagra
 - `legacy_parse` leaves out the V8 forms `Jan 1 2014`, `2014/1`, `1/6`, `1.5`, signed years and `Y-M` with a one-digit year; the differential run reports an input that reaches one.
 - `.taskText.clickable` is bold in the style sheet, but the embedded faces are regular, so Chromium synthesizes the bold.
 - A `weekday` that is not a day name makes the reference's tick function undefined and throw; ferrigura returns a render error.
-- A task whose dates cannot be resolved is drawn with `NaN` in `x`, `width` and `transform-origin`, as the reference does; no fixture has one. A title-only Gantt (`gantt\n  title Te`) also has `NaN` for the today line's `x1` and `x2`, as in the pinned reference.
+- A task whose dates cannot be resolved is drawn with `NaN` in `x`, `width` and `transform-origin`, as the reference does; no fixture has one.
 
 ## Checking it
 
