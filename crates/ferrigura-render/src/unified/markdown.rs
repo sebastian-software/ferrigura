@@ -12,10 +12,10 @@
 //!   single spaces. Each piece is a word, and an empty piece is no word.
 //! - A newline starts a new line, a space separates words, and `&#39;` becomes an apostrophe.
 //! - Strong and emphasis give their words their type; the innermost one wins.
-//! - Inline HTML is one word, as written, with no splitting.
+//! - Inline HTML and HTML blocks keep spaces but start a new word and line at each newline.
 //! - Escapes, code spans, links, images, deletions, autolinks and line breaks are dropped, with
 //!   the text inside them, and each one ends the text before it.
-//! - A top-level token other than a paragraph is one word: its raw source, or the HTML it holds.
+//! - Other non-paragraph blocks keep their raw source as a single word.
 //!
 //! `nonMarkdownToLines` splits on `\n`, a literal `\n`, and `<br>` tags, and each line gives the
 //! words that `\s` and angle brackets leave, where a tag is one word.
@@ -60,9 +60,11 @@ pub fn markdown_to_lines(markdown: &str) -> Vec<MarkdownLine> {
     for block in marked::lex(&source) {
         match block {
             Block::Paragraph(tokens) => builder.inline(&tokens, MarkdownWordType::Normal),
-            Block::Html(text) | Block::Other(text) => {
-                builder.push_word(&text, MarkdownWordType::Normal);
-            }
+            Block::Html(text) => builder.html(&text),
+            Block::Other(content) => builder.current().push(MarkdownWord {
+                content,
+                kind: MarkdownWordType::Normal,
+            }),
         }
     }
     builder.lines
@@ -237,7 +239,7 @@ impl Builder {
                 Inline::Text(text) => self.text(text, kind),
                 Inline::Strong(children) => self.inline(children, MarkdownWordType::Strong),
                 Inline::Em(children) => self.inline(children, MarkdownWordType::Em),
-                Inline::Html(text) => self.push_word(text, MarkdownWordType::Normal),
+                Inline::Html(text) => self.html(text),
                 Inline::Other => {}
             }
         }
@@ -259,11 +261,20 @@ impl Builder {
         }
     }
 
-    fn push_word(&mut self, content: &str, kind: MarkdownWordType) {
-        self.current().push(MarkdownWord {
-            content: content.to_owned(),
-            kind,
-        });
+    fn html(&mut self, content: &str) {
+        // A raw HTML block may contain breaks introduced by preprocessing.
+        // Keep spaces inside each fragment, but never send a multiline word to wrapping.
+        for (index, fragment) in content.split('\n').enumerate() {
+            if index > 0 {
+                self.lines.push(Vec::new());
+            }
+            if !fragment.is_empty() {
+                self.current().push(MarkdownWord {
+                    content: fragment.to_owned(),
+                    kind: MarkdownWordType::Normal,
+                });
+            }
+        }
     }
 
     fn current(&mut self) -> &mut MarkdownLine {
@@ -454,6 +465,14 @@ with no formatting";
             normal("test"),
         ]];
         assert_eq!(markdown_to_lines("This is a **bold** test"), expected);
+    }
+
+    #[test]
+    fn html_block_breaks_start_new_lines_without_splitting_spaces() {
+        assert_eq!(
+            markdown_to_lines("<p>Compare the<br/>results</p>"),
+            vec![vec![normal("<p>Compare the")], vec![normal("results</p>")]]
+        );
     }
 
     #[test]

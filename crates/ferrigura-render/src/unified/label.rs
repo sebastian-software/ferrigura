@@ -376,6 +376,22 @@ fn layout_with(
     style: FontStyle,
     keep_words: bool,
 ) -> Result<LabelLayout, RenderError> {
+    measure_label(spec, inherited, style, keep_words).map_err(|error| match error {
+        RenderError::Text(source) => RenderError::Text(ferrigura_text::TextError::Label {
+            label: spec.text.to_owned(),
+            position: None,
+            source: Box::new(source),
+        }),
+        other => other,
+    })
+}
+
+fn measure_label(
+    spec: &LabelSpec<'_>,
+    inherited: Option<FontWeight>,
+    style: FontStyle,
+    keep_words: bool,
+) -> Result<LabelLayout, RenderError> {
     // The style's font size sets the text. A node label is wrapped inside the group that carries
     // its style, so the wrap sees the size. An edge label and a cluster title are wrapped in their
     // unstyled containers, which are the ones with `text-anchor` set or left to the cluster.

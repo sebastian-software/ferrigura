@@ -105,7 +105,11 @@ fn check(label: &Value, deviation: &mut Deviation) -> Result<(), String> {
     let result = layout(&spec);
     if let Some(error) = label.get("error").and_then(Value::as_str) {
         return match result {
-            Err(RenderError::Text(TextError::NewlineInLine)) => Ok(()),
+            Err(RenderError::Text(TextError::Label { source, .. }))
+                if *source == TextError::NewlineInLine =>
+            {
+                Ok(())
+            }
             Err(message) => Err(format!("{id}: {message}, the reference throws {error}")),
             Ok(_) => Err(format!("{id}: laid out, but the reference throws {error}")),
         };

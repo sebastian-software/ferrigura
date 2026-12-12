@@ -4,6 +4,10 @@ A flowchart draws nodes of many shapes, the edges between them and subgraphs tha
 
 This page is also the reference for the unified renderer. Other diagram types link to its sections for shapes, labels, edges, clusters and the ELK glue.
 
+In both renderings, inline HTML such as `<b>`, `<i>`, and `<sub>` can appear as literal text
+with extra spaces in flowchart nodes, edges, subgraph titles, and state descriptions. Use Markdown
+for emphasis in Markdown labels. A `<br>` inside an HTML block starts a new line.
+
 ## Default look
 
 A flowchart is drawn in ferrigura's own look by default ([0023](../decisions/0023-the-default-rendering.md)). It has its own look and its own measures: a node grows to give its edges room, spacings are wider, a subgraph's title has a row of its own, and a decision is a flat diamond whose branches to the side leave from its side tips. On the ELK path, the default look changes the engine's inputs and adjusts the routes it returns for those branches.
