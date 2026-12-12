@@ -258,7 +258,7 @@ impl Renderer {
                 "draw animation is not supported for this diagram type".to_owned(),
             ));
         }
-        let prepared = self.prepare(text, source, options, plugin, max_edges)?;
+        let prepared = self.prepare(text, source, options, plugin, max_edges, engine)?;
         #[cfg(feature = "tala")]
         if engine == Some(LayoutEngine::Tala) {
             return with_flowchart(&prepared, |input| {
@@ -403,6 +403,7 @@ impl Renderer {
         options: &RenderOptions,
         plugin: Plugin,
         max_edges: usize,
+        engine: Option<LayoutEngine>,
     ) -> Result<Prepared<'_>, RenderError> {
         let id = match &options.id {
             Some(id) if valid_id(id) => id.clone(),
@@ -416,6 +417,7 @@ impl Renderer {
             let design = (!options.compat).then(|| design_tone(scheme, &view));
             let (light_tokens, dark_tokens) = self.resolve_tokens(scheme, design, None);
             return Ok(Prepared {
+                engine,
                 source,
                 directive,
                 id,
@@ -433,6 +435,7 @@ impl Renderer {
         let (light_tokens, dark_tokens) =
             self.resolve_tokens(scheme, design, Some((&directive, &directive_tokens)));
         Ok(Prepared {
+            engine,
             source,
             directive,
             id,
@@ -875,7 +878,11 @@ fn validate_layout_engine(
         LayoutEngine::Elk
             if !matches!(
                 kind,
-                DiagramType::Flowchart | DiagramType::Class | DiagramType::State | DiagramType::Er
+                DiagramType::Flowchart
+                    | DiagramType::Class
+                    | DiagramType::State
+                    | DiagramType::Er
+                    | DiagramType::Mindmap
             ) =>
         {
             "ELK is not available for this diagram type"
@@ -1060,6 +1067,7 @@ fn inherit_font_roles(
 
 /// What a render needs besides its diagram: see [`Renderer::prepare`].
 struct Prepared<'a> {
+    engine: Option<LayoutEngine>,
     source: preprocess::Prepared,
     directive: Value,
     max_edges: usize,
@@ -1231,7 +1239,14 @@ pub fn with_flowchart_probe<T>(
             message: "not a flowchart".to_owned(),
         }));
     };
-    let prepared = renderer.prepare(text, source, options, diagrams::flowchart(), max_edges)?;
+    let prepared = renderer.prepare(
+        text,
+        source,
+        options,
+        diagrams::flowchart(),
+        max_edges,
+        None,
+    )?;
     with_flowchart(&prepared, step)
 }
 

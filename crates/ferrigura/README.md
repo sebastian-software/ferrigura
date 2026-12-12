@@ -207,7 +207,7 @@ assert!(svg.contains("#00ff00"));
 # }
 ```
 
-Two themes ship: `redux-color` (light) and `redux-dark-color` (dark), which are Mermaid's current defaults. The `theme` setting takes either name. Any other name gives one of the two: a name that ends in `dark` gives the dark theme, and any other name gives the light one. `themeVariables` override the color values of the theme.
+Two themes ship: `redux-color` (light) and `redux-dark-color` (dark), which are Mermaid's current defaults. The `theme` setting takes either name. The Mermaid aliases `dark`, `neo-dark` and `redux-dark` also select the dark theme. Other recognized names select the light theme. An unrecognized name such as `mydark` leaves the inherited theme in place. `themeVariables` override the color values of the theme.
 
 ## Diagram types
 

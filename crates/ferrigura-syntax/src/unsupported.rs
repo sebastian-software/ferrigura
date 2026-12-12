@@ -15,8 +15,8 @@ type Header = (&'static str, fn(&str) -> bool);
 
 /// The header of each type that ferrigura does not draw.
 const HEADERS: &[Header] = &[
-    // `requirement/requirementDetector.ts`: `/^\s*requirementDiagram/`.
-    ("requirement", |rest| rest.starts_with("requirementDiagram")),
+    // `requirement/requirementDetector.ts`: `/^\s*requirement(Diagram)?/`.
+    ("requirement", |rest| rest.starts_with("requirement")),
     // `block/blockDetector.ts`: `/^\s*block(-beta)?(?![\w-])/` (patch 08 of tools/reference).
     ("block", |rest| has_keyword_alone(rest, "block")),
     // `usecase/usecaseDetector.ts`: `/^\s*usecase-beta(?:\s|$)/`.
