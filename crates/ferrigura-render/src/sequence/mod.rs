@@ -260,9 +260,10 @@ impl<'a> Renderer<'a> {
                 }
                 LineType::RectEnd => {
                     let block = self.end_block()?;
-                    let stop = stop_y(&block);
-                    backgrounds.push(block);
-                    self.bounds.bump(stop - self.bounds.vertical_pos);
+                    if let Some(stop) = block.extent.stopy {
+                        backgrounds.push(block);
+                        self.bounds.bump(stop - self.bounds.vertical_pos);
+                    }
                 }
                 LineType::AltElse | LineType::CriticalOption => {
                     self.adjust_loop_height_for_wrap(
@@ -437,12 +438,13 @@ impl<'a> Renderer<'a> {
     }
 
     /// The end of a block (`endLoop`, `drawLoop`, `bump`): drawn with its label, then the row
-    /// moves past its bottom edge.
+    /// moves past its bottom edge. A block without content has no bottom edge or frame.
     fn close_block(&mut self, end_id: &str, label: &str) -> Result<(), RenderError> {
         let mut block = self.end_block()?;
-        self.draw_loop(&mut block, label, end_id)?;
-        let stop = stop_y(&block);
-        self.bounds.bump(stop - self.bounds.vertical_pos);
+        if let Some(stop) = block.extent.stopy {
+            self.draw_loop(&mut block, label, end_id)?;
+            self.bounds.bump(stop - self.bounds.vertical_pos);
+        }
         Ok(())
     }
 
@@ -776,11 +778,6 @@ fn is_sequence_line(line_type: LineType) -> bool {
 /// JavaScript's truthiness of a number.
 fn is_truthy(value: f64) -> bool {
     value != 0.0 && !value.is_nan()
-}
-
-/// The bottom edge of a block, `NaN` when it has none (as the reference's `undefined`).
-fn stop_y(block: &Block) -> f64 {
-    block.extent.stopy.unwrap_or(f64::NAN)
 }
 
 /// Renders the diagram to an SVG document. The context carries the sequence section of the

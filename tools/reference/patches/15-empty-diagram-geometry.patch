@@ -1,0 +1,70 @@
+fix: skip sequence frames without bounds and Gantt markers without a range
+
+Empty sequence blocks have no bottom edge. Drawing the frame or background
+with undefined coordinates also moves the next row to NaN. A Gantt chart
+without tasks has no time scale on which to place today's line. Skip these
+elements to keep the SVG finite while the user is typing (ferrigura #446).
+
+diff --git a/packages/mermaid/src/diagrams/gantt/ganttRenderer.js b/packages/mermaid/src/diagrams/gantt/ganttRenderer.js
+--- a/packages/mermaid/src/diagrams/gantt/ganttRenderer.js
++++ b/packages/mermaid/src/diagrams/gantt/ganttRenderer.js
+@@ -888,3 +888,6 @@
++    const x = timeScale(new Date()) + theSidePad;
++    if (!Number.isFinite(x)) {
++      return;
++    }
+     const todayG = svg.append('g').attr('class', 'today');
+-    const today = new Date();
+     const todayLine = todayG.append('line');
+@@ -892,4 +895,4 @@
+     todayLine
+-      .attr('x1', timeScale(today) + theSidePad)
+-      .attr('x2', timeScale(today) + theSidePad)
++      .attr('x1', x)
++      .attr('x2', x)
+       .attr('y1', conf.titleTopMargin)
+diff --git a/packages/mermaid/src/diagrams/sequence/sequenceRenderer.ts b/packages/mermaid/src/diagrams/sequence/sequenceRenderer.ts
+--- a/packages/mermaid/src/diagrams/sequence/sequenceRenderer.ts
++++ b/packages/mermaid/src/diagrams/sequence/sequenceRenderer.ts
+@@ -1177,2 +1177,5 @@
+         loopModel = bounds.endLoop();
++        if (loopModel.stopy === undefined) {
++          break;
++        }
+         await svgDraw.drawLoop(diagram, loopModel, 'loop', conf, msg);
+@@ -1199,2 +1202,5 @@
+         loopModel = bounds.endLoop();
++        if (loopModel.stopy === undefined) {
++          break;
++        }
+         backgrounds.push(loopModel);
+@@ -1214,2 +1220,5 @@
+         loopModel = bounds.endLoop();
++        if (loopModel.stopy === undefined) {
++          break;
++        }
+         await svgDraw.drawLoop(diagram, loopModel, 'opt', conf, msg);
+@@ -1238,2 +1247,5 @@
+         loopModel = bounds.endLoop();
++        if (loopModel.stopy === undefined) {
++          break;
++        }
+         await svgDraw.drawLoop(diagram, loopModel, 'alt', conf, msg);
+@@ -1264,2 +1276,5 @@
+         loopModel = bounds.endLoop();
++        if (loopModel.stopy === undefined) {
++          break;
++        }
+         await svgDraw.drawLoop(diagram, loopModel, 'par', conf, msg);
+@@ -1297,2 +1312,5 @@
+         loopModel = bounds.endLoop();
++        if (loopModel.stopy === undefined) {
++          break;
++        }
+         await svgDraw.drawLoop(diagram, loopModel, 'critical', conf, msg);
+@@ -1312,2 +1330,5 @@
+         loopModel = bounds.endLoop();
++        if (loopModel.stopy === undefined) {
++          break;
++        }
+         await svgDraw.drawLoop(diagram, loopModel, 'break', conf, msg);
