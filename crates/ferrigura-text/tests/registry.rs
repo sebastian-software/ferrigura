@@ -405,6 +405,58 @@ fn malformed_data_and_weights_fail_at_registration() {
     );
 }
 
+#[test]
+fn rejects_nul_in_family_names() {
+    use ferrigura_text::TextError;
+
+    let mut fonts = FontRegistry::new();
+    let data = include_bytes!("fixtures/defaults/fonts/LexicaUltralegible-Regular.ttf");
+    assert!(matches!(
+        fonts.register("With\0Nul", data.to_vec(), FontWeight::Normal, FontStyle::Normal),
+        Err(TextError::Registration(message)) if message.contains("NUL")
+    ));
+    assert!(fonts.is_empty());
+}
+
+#[test]
+fn rejects_a_missing_or_truncated_maximum_profile_table() {
+    use ferrigura_text::TextError;
+    use read_fonts::types::Tag;
+    use read_fonts::{FontRef, TableProvider};
+    use write_fonts::FontBuilder;
+
+    let original = FontRef::new(include_bytes!(
+        "fixtures/defaults/fonts/LexicaUltralegible-Regular.ttf"
+    ))
+    .unwrap();
+    let maxp = Tag::new(b"maxp");
+    let mut fonts = FontRegistry::new();
+    for has_truncated_maxp in [false, true] {
+        let mut builder = FontBuilder::new();
+        for record in original.table_directory().table_records() {
+            if record.tag() != maxp {
+                builder.add_raw(
+                    record.tag(),
+                    original.data_for_tag(record.tag()).unwrap().as_bytes(),
+                );
+            }
+        }
+        if has_truncated_maxp {
+            builder.add_raw(maxp, &[0_u8; 3][..]);
+        }
+        assert_eq!(
+            fonts.register(
+                "Fixture",
+                builder.build(),
+                FontWeight::Normal,
+                FontStyle::Normal
+            ),
+            Err(TextError::InvalidFont)
+        );
+    }
+    assert!(fonts.is_empty());
+}
+
 /// Replaces GPOS with a small synthetic table while keeping the fixture's outlines and cmap.
 /// FontRef and the shaper read table offsets; sorting the directory keeps its tag lookup valid.
 fn replace_gpos(tag: &[u8; 4], replacement: &[u8]) -> Vec<u8> {

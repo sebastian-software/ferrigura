@@ -28,9 +28,11 @@ use napi_derive::napi;
 ///
 /// # Errors
 /// Throws if local files or the supplied package fail verification.
-#[napi]
+#[napi(catch_unwind)]
 pub fn ensure_default_fonts(package: Option<Uint8Array>) -> Result<Option<String>> {
     use ferrigura::default_fonts::{SHA256, SIZE, ensure_with};
+    #[cfg(ferrigura_node_test_panics)]
+    panic_for_test(package.as_deref());
     let mut missing = false;
     let result = ensure_with(|| {
         let Some(data) = package else {
@@ -140,7 +142,7 @@ pub struct AnimationInput {
 /// Throws if the text is not a diagram that ferrigura renders or of a type this build leaves out, if it
 /// does not parse, if the configuration holds a value of the wrong type, or if the color scheme or the
 /// id is not valid.
-#[napi]
+#[napi(catch_unwind)]
 pub fn render(
     text: String,
     config: Option<serde_json::Value>,
@@ -176,7 +178,7 @@ impl Renderer {
     /// # Errors
     /// Throws immediately if `config` is not an object (when provided) or if supplied font bytes or
     /// face metadata are invalid.
-    #[napi(constructor)]
+    #[napi(constructor, catch_unwind)]
     pub fn new(config: Option<serde_json::Value>, fonts: Option<FontOptionsInput>) -> Result<Self> {
         let config = parse_config(config)?;
         let (faces, fallbacks) = parse_fonts(fonts.as_ref())?;
@@ -194,7 +196,7 @@ impl Renderer {
     /// Throws as `render` does: if the text is not a diagram that ferrigura renders, if it does not
     /// parse, if the configuration or the text holds a value of the wrong type, or if the color
     /// scheme or the id is not valid.
-    #[napi]
+    #[napi(catch_unwind)]
     pub fn render(&self, text: String, options: Option<RenderOptionsInput>) -> Result<String> {
         let options = render_options(options)?;
         options.render(&self.inner, &text, self.uses_default_fonts)
@@ -205,6 +207,13 @@ impl Renderer {
 /// deserializer (so any JS getters run before `fonts` `Uint8Array` slices are extracted), rejecting
 /// non-object values while treating `undefined` and `null` as an empty object.
 fn parse_config(config: Option<serde_json::Value>) -> Result<Value> {
+    #[cfg(ferrigura_node_test_panics)]
+    panic_for_test(
+        config
+            .as_ref()
+            .and_then(serde_json::Value::as_str)
+            .map(str::as_bytes),
+    );
     match config {
         None | Some(serde_json::Value::Null) => Ok(Value::empty_object()),
         Some(value @ serde_json::Value::Object(_)) => Ok(Value::from(value)),
@@ -212,6 +221,14 @@ fn parse_config(config: Option<serde_json::Value>) -> Result<Value> {
             Status::InvalidArg,
             "configuration must be an object",
         )),
+    }
+}
+
+// The JS regression suite builds with this cfg to exercise unwinding without a known renderer bug.
+#[cfg(ferrigura_node_test_panics)]
+fn panic_for_test(input: Option<&[u8]>) {
+    if input == Some(b"ferrigura test panic") {
+        panic!("ferrigura test panic");
     }
 }
 
@@ -278,7 +295,11 @@ fn parse_fonts(input: Option<&FontOptionsInput>) -> Result<(Vec<BorrowedFace<'_>
             });
         }
     }
-    let fallbacks = input.fallbacks.clone().unwrap_or_default();
+    let fallbacks = if faces.is_empty() {
+        Vec::new()
+    } else {
+        input.fallbacks.clone().unwrap_or_default()
+    };
     Ok((faces, fallbacks))
 }
 
@@ -513,6 +534,8 @@ impl RenderSettings {
         text: &str,
         uses_default_fonts: bool,
     ) -> Result<String> {
+        #[cfg(ferrigura_node_test_panics)]
+        panic_for_test(Some(text.as_bytes()));
         if uses_default_fonts {
             ferrigura::default_fonts::ensure_local()
                 .map_err(|e| Error::from_reason(e.to_string()))?;

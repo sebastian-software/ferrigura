@@ -385,6 +385,42 @@ fn name_only_changes_only_the_stylesheet_across_diagram_types() {
 }
 
 #[test]
+fn the_inferred_primary_preserves_punctuation_and_whitespace_in_aliases() {
+    for alias in [
+        "A, B",
+        r#"A"B"#,
+        "A'B",
+        r"A\B",
+        " A ",
+        "Arrows\";}@import url(//invalid);</style><script>\\\n",
+    ] {
+        let config = Value::empty_object();
+        let builder = Renderer::builder(&config)
+            .with_all()
+            .font(alias, SANS.to_vec())
+            .unwrap();
+        let renderer = builder.build();
+        let text = "flowchart LR\n A[Hello]";
+        let embedded = renderer.render(text).unwrap();
+        assert!(embedded.contains("data:font/"), "{alias:?}");
+        let named = renderer
+            .render_with(
+                text,
+                &RenderOptions {
+                    no_embed_fonts: true,
+                    ..RenderOptions::default()
+                },
+            )
+            .unwrap();
+        assert!(
+            !named.contains("data:font/") && !named.contains("<script>"),
+            "{alias:?}"
+        );
+        roxmltree::Document::parse(&named).unwrap();
+    }
+}
+
+#[test]
 fn name_only_quotes_registered_fallbacks_and_preserves_metrics_only_primary() {
     let alias = "Arrows\";}@import url(//invalid);</style><script>\\\n";
     let renderer = Renderer::builder(&Value::empty_object())

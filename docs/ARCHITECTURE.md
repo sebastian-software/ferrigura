@@ -14,6 +14,7 @@ ferrigura renders Mermaid diagram text to SVG in Rust, without a browser ([0006]
 6. **Text** (`ferrigura-text`): every label is measured and wrapped with registered fonts or the verified defaults. By default, the SVG embeds TrueType subsets or complete CFF/CFF2 faces. For inline SVG, the host can supply the same fonts on the page and request family names only ([0009](./decisions/0009-svg-text-labels.md), [0010](./decisions/0010-text-measurement-and-fonts.md)).
 
 Font data lives outside the binaries. The Rust library reads verified files from `FERRIGURA_FONT_DIR` if set. Otherwise it reads the default package from a shared cache. The CLI and the Node.js facade can populate the cache on first use unless `FERRIGURA_OFFLINE=1`. The Node.js facade handles the download in a worker while the synchronous caller waits. The native addon reads local data only. Explicit font registration bypasses the defaults.
+The addon catches unwinding Rust panics at the Node.js boundary and throws JavaScript errors.
 
 The facade, `ferrigura`, ties it together: `Renderer::new(config)` resolves the configuration once, `renderer.render(text)` returns the SVG, and `ferrigura::render(text, config)` is the shorthand. Each diagram type is a plugin of the renderer: `Renderer::new` registers all of them, and `Renderer::builder(config).with(diagrams::sequence())` registers only the types a program draws, so that it links only those; the Node addon picks them with one cargo feature per type, all by default ([0020](./decisions/0020-diagram-types-as-plugins.md)).
 
