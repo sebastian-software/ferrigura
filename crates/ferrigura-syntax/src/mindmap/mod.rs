@@ -14,7 +14,9 @@ use ferrigura_model::value::Value;
 
 use crate::config;
 use crate::error::{ParseError, Source};
-use crate::preprocess::{cleanup_comments, encode_entities, prepare, remove_directives};
+use crate::preprocess::{
+    cleanup_comments, encode_entities, prepare, remap_encoded_error, remove_directives,
+};
 
 use db::{Db, Settings, node_type};
 use scanner::{Spanned, Token, scan};
@@ -38,9 +40,12 @@ pub fn parse_prepared(
     let without_directives = remove_directives(&prepared.text);
     let cleaned = cleanup_comments(&without_directives);
     let text = encode_entities(&cleaned) + "\n";
-    let source = Source::new(&text, prepared.line_offset);
+    parse_text(Source::new(&text, prepared.line_offset), settings)
+        .map_err(|error| remap_encoded_error(&cleaned, prepared.line_offset, error))
+}
 
-    let statements = parse_tokens(&scan(&text), source)?;
+fn parse_text(source: Source<'_>, settings: Settings) -> Result<MindmapDiagram, ParseError> {
+    let statements = parse_tokens(&scan(source.text()), source)?;
     let mut db = Db::new(settings);
     for statement in statements {
         let applied = match &statement {

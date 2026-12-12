@@ -12,7 +12,9 @@ mod lexer;
 use ferrigura_model::sequence::SequenceDiagram;
 
 use crate::error::{ParseError, Source};
-use crate::preprocess::{cleanup_comments, encode_entities, prepare, remove_directives};
+use crate::preprocess::{
+    cleanup_comments, encode_entities, prepare, remap_encoded_error, remove_directives,
+};
 
 /// Options of the parser. The defaults are the reference's defaults.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -51,9 +53,22 @@ pub fn parse_prepared(
         .saturating_sub(directives_removed.trim_start().len());
     let leading_line_breaks = directives_removed[..leading_breaks].matches('\n').count();
     let text = encode_entities(&cleaned) + "\n";
-    let source = Source::new(&text, prepared.line_offset + leading_line_breaks);
+    let line_offset = prepared.line_offset + leading_line_breaks;
+    parse_text(
+        Source::new(&text, line_offset),
+        options,
+        prepared.title.as_deref(),
+    )
+    .map_err(|error| remap_encoded_error(&cleaned, line_offset, error))
+}
 
-    let tokens = lexer::lex(&text).map_err(|error| source.error(error.offset, error.message))?;
+fn parse_text(
+    source: Source<'_>,
+    options: Options,
+    title: Option<&str>,
+) -> Result<SequenceDiagram, ParseError> {
+    let tokens =
+        lexer::lex(source.text()).map_err(|error| source.error(error.offset, error.message))?;
     let parsed = grammar::parse(source, tokens)?;
 
     // `yy.apply` runs after the whole parse, so a DB error comes after every syntax error.
@@ -63,7 +78,7 @@ pub fn parse_prepared(
             .map_err(|db::DbError(message)| source.error(*offset, message))?;
     }
     // The front matter's title is set before the parse, and the body's title replaces it.
-    let title = parsed.title.as_deref().or(prepared.title.as_deref());
+    let title = parsed.title.as_deref().or(title);
     Ok(db.into_model(
         title,
         parsed.acc_title.as_deref(),
