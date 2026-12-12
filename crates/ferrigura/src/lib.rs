@@ -1315,6 +1315,21 @@ pub fn with_flowchart_probe<T>(
     options: &RenderOptions,
     step: impl FnOnce(&Context<'_, FlowchartDiagram, Section<'_>>) -> Result<T, RenderError>,
 ) -> Result<T, RenderError> {
+    with_flowchart_engine_probe(text, config, options, None, step)
+}
+
+/// Paint a captured layout with the same SVG ID as its native engine.
+///
+/// # Errors
+/// Returns the same errors as [`with_flowchart_probe`].
+#[doc(hidden)]
+pub fn with_flowchart_engine_probe<T>(
+    text: &str,
+    config: &Value,
+    options: &RenderOptions,
+    engine: Option<LayoutEngine>,
+    step: impl FnOnce(&Context<'_, FlowchartDiagram, Section<'_>>) -> Result<T, RenderError>,
+) -> Result<T, RenderError> {
     let renderer = Renderer::builder(config).with_all().shared();
     let max_edges = renderer.limits(text)?;
     let Some(source) = preprocess::prepare(text)
@@ -1333,7 +1348,7 @@ pub fn with_flowchart_probe<T>(
         options,
         diagrams::flowchart(),
         max_edges,
-        None,
+        engine,
     )?;
     with_flowchart(&prepared, step)
 }
