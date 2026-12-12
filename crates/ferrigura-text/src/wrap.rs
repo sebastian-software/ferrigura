@@ -83,37 +83,46 @@ pub fn split_word_to_fit_width<'a, F>(
 where
     F: FnMut(&[Word]) -> Result<bool, TextError>,
 {
-    let mut used = Word {
-        text: String::new(),
-        face: word.face,
-    };
-    let mut rest_offset = 0;
-    for grapheme in word.text.graphemes(true) {
-        let prev_len = used.text.len();
-        used.text.push_str(grapheme);
-        if fits(std::slice::from_ref(&used))? {
-            rest_offset = used.text.len();
-            continue;
-        }
-        if prev_len == 0 {
-            // The first grapheme does not fit, but it is kept: a line holds at least one.
-            rest_offset = used.text.len();
-        } else {
-            used.text.truncate(prev_len);
-        }
-        break;
-    }
+    let (used, _) = fit_word_prefix(&word.text, word.face, fits)?;
     let rest = Word {
-        text: word.text[rest_offset..].to_owned(),
+        text: word.text[used.text.len()..].to_owned(),
         face: word.face,
     };
     Ok((used, rest))
+}
+
+/// Returns the first line of the word and whether the entire input fit.
+fn fit_word_prefix<'a, F>(
+    text: &str,
+    face: &'a Face,
+    fits: &mut F,
+) -> Result<(Word<'a>, bool), TextError>
+where
+    F: FnMut(&[Word]) -> Result<bool, TextError>,
+{
+    let mut used = Word {
+        text: String::new(),
+        face,
+    };
+    for grapheme in text.graphemes(true) {
+        let prev_len = used.text.len();
+        used.text.push_str(grapheme);
+        if !fits(std::slice::from_ref(&used))? {
+            // The first grapheme does not fit, but it is kept: a line holds at least one.
+            if prev_len > 0 {
+                used.text.truncate(prev_len);
+            }
+            return Ok((used, false));
+        }
+    }
+    Ok((used, true))
 }
 
 /// `splitLineToFitWidth` in `splitText.ts`: packs the words of a line greedily into lines that
 /// `fits` accepts. A word that does not fit on a line of its own is split by
 /// [`split_word_to_fit_width`]. A joiner word that is a single space is taken as the space between
 /// two words, and it is dropped where the line breaks, as the reference drops it.
+/// Once a word starts splitting, each remaining line stops at the first non-fitting grapheme.
 ///
 /// # Errors
 ///
@@ -131,7 +140,7 @@ where
 
 /// [`split_line_to_fit_width`] with an optional second test, `whole`: a word that does not fit on
 /// a line of its own but that `whole` accepts stays one line instead of being split inside. A word
-/// that `whole` rejects is split as before. With `None` this is exactly the reference's algorithm.
+/// that `whole` rejects is split as before.
 ///
 /// # Errors
 ///
@@ -151,10 +160,9 @@ where
     let mut words: VecDeque<Word> = line.iter().cloned().collect();
     let mut lines: Vec<Vec<Word>> = Vec::new();
     let mut new_line: Vec<Word> = Vec::new();
-    // Set when a word was too wide to stay whole: its rest is broken at the width too.
-    let mut breaking = false;
+    let mut split_joiner = false;
     while let Some(first) = words.pop_front() {
-        let broken_rest = std::mem::take(&mut breaking);
+        let is_split_joiner = std::mem::take(&mut split_joiner);
         let (joiner, next) = if first.text == " " {
             let next = words.pop_front().unwrap_or_else(|| Word {
                 text: " ".to_owned(),
@@ -186,17 +194,36 @@ where
             words.push_front(next);
         } else if !next.text.is_empty() {
             if let Some(whole) = whole.as_deref_mut()
-                && !broken_rest
+                && !is_split_joiner
                 && whole(std::slice::from_ref(&next))?
             {
                 lines.push(vec![next]);
                 continue;
             }
-            let (first_part, rest) = split_word_to_fit_width(&next, fits)?;
+            let (first_part, _) = fit_word_prefix(&next.text, next.face, fits)?;
+            let mut rest = &next.text[first_part.text.len()..];
             lines.push(vec![first_part]);
-            if !rest.text.is_empty() {
-                breaking = whole.is_some();
-                words.push_front(rest);
+
+            // Borrow the unconsumed text and measure only through the first failing grapheme
+            // of each line. Measuring each complete suffix would reshape the same text repeatedly.
+            while !rest.is_empty() {
+                if rest == " " {
+                    // This suffix is a joiner for the next word, just like an original space.
+                    words.push_front(Word {
+                        text: " ".to_owned(),
+                        face: next.face,
+                    });
+                    split_joiner = true;
+                    break;
+                }
+                let (part, fits_entirely) = fit_word_prefix(rest, next.face, fits)?;
+                if fits_entirely {
+                    // The remaining part fits, so following words can share its line.
+                    new_line.push(part);
+                    break;
+                }
+                rest = &rest[part.text.len()..];
+                lines.push(vec![part]);
             }
         }
     }
@@ -370,5 +397,36 @@ mod tests {
             .sum();
         // Linear in the output length, not quadratic in word length.
         assert!(total_cap <= 16_000, "unexpected total capacity {total_cap}");
+    }
+
+    #[test]
+    fn shaping_work_grows_linearly_for_oversized_words() {
+        fn measure_work(repeats: usize, keep_words: bool) -> (usize, usize) {
+            let source = "a".repeat(repeats);
+            let line = [word("start"), word(&source), word("end")];
+            let mut measured_bytes = 0;
+            let mut fits = |words: &[Word]| {
+                measured_bytes += words.iter().map(|word| word.text.len()).sum::<usize>();
+                Ok(measure_words(words, 16.0, str::to_owned)? <= 120.0)
+            };
+            let whole =
+                &mut |words: &[Word]| Ok(measure_words(words, 16.0, str::to_owned)? <= 480.0);
+            let wrapped =
+                split_line_keeping_words(&line, &mut fits, keep_words.then_some(whole)).unwrap();
+            let text: String = wrapped
+                .iter()
+                .flatten()
+                .map(|word| word.text.as_str())
+                .collect();
+            assert_eq!(text, format!("start{source}end"));
+            (measured_bytes, wrapped.len())
+        }
+
+        for keep_words in [false, true] {
+            let (bytes, lines) = measure_work(2_000, keep_words);
+            let (double_bytes, double_lines) = measure_work(4_000, keep_words);
+            assert!(lines > 100 && double_lines > lines);
+            assert!(double_bytes <= 2 * bytes + 120, "{bytes} → {double_bytes}");
+        }
     }
 }
