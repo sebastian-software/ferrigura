@@ -4,7 +4,7 @@ import { constants } from 'node:fs';
 import { link, lstat, mkdir, open, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-const DEFAULT_HASH = '33a0a2fac7f3c0f43e2b38ef79d482e3cc4c75fc3730e241c28a73bef79eeaa8';
+const DEFAULT_HASH = '513c8bc9995a760fba60887aac1e8306dea1196ca356eec17aa85f08f0c02758';
 const DEFAULT_BASE = 'https://assets.sebastian-software.com/ferrigura/';
 const DEFAULT_CATALOG = {
   manifestUrl: `${DEFAULT_BASE}catalogs/fonts/1.0.0/${DEFAULT_HASH}.json`,

@@ -14,8 +14,8 @@ use sha2::{Digest, Sha256};
 use url::Url;
 
 const BASE: &str = "https://assets.sebastian-software.com/ferrigura/";
-const HASH: &str = "33a0a2fac7f3c0f43e2b38ef79d482e3cc4c75fc3730e241c28a73bef79eeaa8";
-const MANIFEST: &str = "https://assets.sebastian-software.com/ferrigura/catalogs/fonts/1.0.0/33a0a2fac7f3c0f43e2b38ef79d482e3cc4c75fc3730e241c28a73bef79eeaa8.json";
+const HASH: &str = "513c8bc9995a760fba60887aac1e8306dea1196ca356eec17aa85f08f0c02758";
+const MANIFEST: &str = "https://assets.sebastian-software.com/ferrigura/catalogs/fonts/1.0.0/513c8bc9995a760fba60887aac1e8306dea1196ca356eec17aa85f08f0c02758.json";
 pub(crate) const LIMIT: u64 = 16 * 1024 * 1024;
 const MANIFEST_LIMIT: u64 = 2 * 1024 * 1024;
 

@@ -66,11 +66,15 @@ Without a `FILE`, the diagram text is read from standard input. `-` also means s
 The host can fetch explicitly selected catalog families before rendering:
 
 ```sh
-ferrigura fonts fetch "Lexica Ultralegible" "Noto Sans Math" --fallback "Noto Sans Math"
+ferrigura fonts fetch "Source Sans 3" "JetBrains Mono" --alias "monospace=JetBrains Mono"
 ferrigura --font-lock ferrigura-fonts.lock.json diagram.mmd > diagram.svg
 ```
 
-Fetching verifies the pinned catalog and every face with SHA-256, stores them in
+See the [font catalog](https://github.com/sebastian-software/ferrigura/blob/main/docs/fonts.md#open-font-catalog)
+for families and styles. Fetch once online for each catalog version before using `--offline`.
+Existing locks still work with their cached files.
+
+Fetching verifies the pinned catalog and every selected face with SHA-256, stores them in
 `.ferrigura-font-cache/sha256/`, and writes a local lock with absolute cache paths.
 The first family is the default; other selected families become fallbacks only when
 named with repeatable `--fallback` options, in order. Family names match without ASCII
