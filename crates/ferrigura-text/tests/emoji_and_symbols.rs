@@ -3,28 +3,31 @@
 //! with the same faces, `docs/LEARNINGS.md`, "The fallback faces are COLRv0"), and the subsets that embed
 //! only the glyphs a diagram uses, with their color tables.
 
+mod support;
+
 use base64::Engine;
 use ferrigura_text::{
-    Face, FontFamily, FontStyle, FontWeight, Run, cut_font, embed_runs, face, fallback_faces,
+    Face, FontFamily, FontStyle, FontWeight, Run, cut_font, embed_runs, fallback_faces,
     fallback_runs, layout_width, measure, measure_data, subset_face,
 };
 use read_fonts::types::Tag;
 use read_fonts::{FontRef, TableProvider};
+use support::default_face;
 
 fn regular() -> &'static Face {
-    face(FontFamily::Sans, FontWeight::Normal, FontStyle::Normal)
+    default_face(FontFamily::Sans, FontWeight::Normal, FontStyle::Normal)
 }
 
 fn mono() -> &'static Face {
-    face(FontFamily::Mono, FontWeight::Normal, FontStyle::Normal)
+    default_face(FontFamily::Mono, FontWeight::Normal, FontStyle::Normal)
 }
 
 fn arrows() -> &'static Face {
-    face(FontFamily::Arrows, FontWeight::Normal, FontStyle::Normal)
+    default_face(FontFamily::Arrows, FontWeight::Normal, FontStyle::Normal)
 }
 
 fn text_symbols() -> &'static Face {
-    face(
+    default_face(
         FontFamily::TextSymbols,
         FontWeight::Normal,
         FontStyle::Normal,
@@ -32,7 +35,7 @@ fn text_symbols() -> &'static Face {
 }
 
 fn emoji() -> &'static Face {
-    face(FontFamily::Emoji, FontWeight::Normal, FontStyle::Normal)
+    default_face(FontFamily::Emoji, FontWeight::Normal, FontStyle::Normal)
 }
 
 /// The stretches of `text` in the sans face, as (text, family) pairs.
@@ -57,6 +60,7 @@ fn bytes_of(css: &str) -> Vec<u8> {
 
 #[test]
 fn the_fallback_faces_are_the_arrows_then_the_text_symbols_then_the_emoji() {
+    support::load_default_fixtures();
     let families: Vec<FontFamily> = fallback_faces().iter().map(|f| f.family()).collect();
     assert_eq!(
         families,
@@ -117,7 +121,7 @@ fn emoji_presentation_goes_to_the_emoji_face_and_text_default_symbols_never_do()
 #[test]
 fn an_emoji_the_emoji_face_lacks_is_drawn_by_no_face() {
     // U+1F6D8 has emoji presentation and Twemoji Mozilla does not cover it: no default face does,
-    // so the run keeps the sans face, which draws its missing glyph (the harness excludes it).
+    // so the run keeps the sans face and is measured as its missing glyph.
     let character = '\u{1F6D8}';
     assert!(!emoji().covers(character));
     let stretches = stretches_in_sans(&character.to_string());

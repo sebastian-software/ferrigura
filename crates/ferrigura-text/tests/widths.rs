@@ -2,9 +2,10 @@
 
 mod support;
 
-use ferrigura_text::{Face, FontFamily, FontStyle, FontWeight, face, measure, measure_data};
+use ferrigura_text::{Face, FontFamily, FontStyle, FontWeight, measure, measure_data};
 use support::{
-    CHROMIUM_TOLERANCE, chromium, entries, face_for, number, size_of, style_of, text_of,
+    CHROMIUM_TOLERANCE, chromium, default_face, entries, face_for, number, size_of, style_of,
+    text_of,
 };
 
 #[test]
@@ -99,7 +100,7 @@ fn measuring_registered_fixture_bytes_matches_the_face() {
 
 #[test]
 fn measuring_the_fixture_bytes_matches_the_default_face() {
-    let found = face(FontFamily::Sans, FontWeight::Normal, FontStyle::Normal);
+    let found = default_face(FontFamily::Sans, FontWeight::Normal, FontStyle::Normal);
     for text in ["AVATAR", "leading space", "Hyperlegible"] {
         assert_eq!(
             measure(found, text, 16.0).expect("face measures"),

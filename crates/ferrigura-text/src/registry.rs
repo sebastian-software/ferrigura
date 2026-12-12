@@ -697,18 +697,19 @@ fn read_font_file(path: &Path) -> Result<Vec<u8>, TextError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{FontFamily, face};
+    use crate::defaults::fixture_face;
+    use crate::fonts::FontFamily;
 
     #[test]
     fn resolve_caches_hits_and_invalidates_on_registry_mutations() {
         let mut registry = FontRegistry::new();
-        let sans = face(FontFamily::Sans, FontWeight::Normal, FontStyle::Normal)
+        let sans = fixture_face(FontFamily::Sans, FontWeight::Normal, FontStyle::Normal)
             .data()
             .to_vec();
-        let bold = face(FontFamily::Sans, FontWeight::Bold, FontStyle::Normal)
+        let bold = fixture_face(FontFamily::Sans, FontWeight::Bold, FontStyle::Normal)
             .data()
             .to_vec();
-        let arrows = face(FontFamily::Arrows, FontWeight::Normal, FontStyle::Normal)
+        let arrows = fixture_face(FontFamily::Arrows, FontWeight::Normal, FontStyle::Normal)
             .data()
             .to_vec();
         registry
@@ -752,7 +753,7 @@ mod tests {
     #[test]
     fn resolve_cache_evicts_and_bounds_key_memory() {
         let mut registry = FontRegistry::new();
-        let sans = face(FontFamily::Sans, FontWeight::Normal, FontStyle::Normal)
+        let sans = fixture_face(FontFamily::Sans, FontWeight::Normal, FontStyle::Normal)
             .data()
             .to_vec();
         registry

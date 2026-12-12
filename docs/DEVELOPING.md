@@ -135,6 +135,9 @@ mise run readme:check
 The pie parser job checks header rules against the reference with
 `pnpm -C tools/port port:check-header`. The macOS geometry job adds these
 Chromium checks to the [per-diagram comparisons](#checking-a-change-against-the-reference).
+It also runs a flowchart with plain and Markdown labels and a sequence diagram with
+Atkinson Hyperlegible Mono as the primary fixture font. Set `FERRIGURA_GEOMETRY_FONT=mono`
+for the alternate font. Its reports use `generic-<type>-mono-geometry.json`.
 
 ```bash
 pnpm -C tools/port exec tsx text/registered-fonts.ts
