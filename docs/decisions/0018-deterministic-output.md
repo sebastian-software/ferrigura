@@ -10,7 +10,7 @@ With the build, target and fonts fixed, ferrigura produces repeatable SVG from t
 - **The clock** is read only for the dates that depend on it (the gantt's today marker and dates without a day): from `RenderOptions::now` when it is set, from the system clock otherwise. Dates are in UTC.
 - **The screen** is the harness page's: a renderer that reads the screen or its container (the gantt's `offsetWidth`) gets 1200 px, unless the configuration sets a width.
 - **Render state is local.** Counters and IDs live for one render. A process can reuse the verified default font bytes. Registered fonts belong to their renderer.
-- **The SVG id** is derived from the text and the configuration unless the caller sets one.
+- **The SVG id** is derived from the text, configuration, and render options unless the caller sets one. The options include `compat`, the color scheme, animation order and speed, font embedding and sources, an explicitly requested layout engine, and an explicit `now`. Give repeated instances of the same inputs distinct explicit ids when inlining them together.
 
 ## Why
 

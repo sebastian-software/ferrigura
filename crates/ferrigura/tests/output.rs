@@ -2,7 +2,12 @@
 //! fallback (decision 0011), the scope of the styles to the diagram's id, the color schemes, and
 //! the accessible title and description.
 
-use ferrigura::{ColorScheme, RenderOptions, render, render_with};
+use std::collections::HashSet;
+
+use ferrigura::{
+    Animation, AnimationOrder, ColorScheme, FontSource, FontStyle, RenderOptions, Renderer, render,
+    render_with,
+};
 use ferrigura_model::value::Value;
 
 /// The light theme's variables that the tests check, as the shipped light theme writes them.
@@ -221,11 +226,103 @@ fn the_default_id_comes_from_the_text_and_the_configuration() {
     let first = render(PIE, &Value::empty_object()).expect("renders");
     let again = render(PIE, &Value::empty_object()).expect("renders");
     let other = render("pie\n  \"x\" : 1\n", &Value::empty_object()).expect("renders");
+    let other_config = Value::from(serde_json::json!({ "theme": "redux-dark-color" }));
+    let themed = render(PIE, &other_config).expect("renders");
     assert_eq!(id_of(&first), id_of(&again));
     assert_ne!(id_of(&first), id_of(&other));
-    let id = id_of(&first);
-    assert!(id.starts_with("ferrigura-"), "{id}");
-    assert_eq!(id.len(), "ferrigura-".len() + 16, "{id}");
+    assert_ne!(id_of(&first), id_of(&themed));
+    let flow = render("flowchart LR\n A --> B\n", &Value::empty_object()).expect("renders");
+    assert_eq!(id_of(&flow), "ferrigura-b47b686cae9bdd65");
+}
+
+#[test]
+fn derived_ids_scope_the_same_text_rendered_in_different_schemes() {
+    let light = svg_with(PIE, Some(ColorScheme::Light), None);
+    let dark = svg_with(PIE, Some(ColorScheme::Dark), None);
+    let light_id = id_of(&light);
+    let dark_id = id_of(&dark);
+    assert_ne!(light_id, dark_id);
+    for (svg, own, other) in [(&light, &light_id, &dark_id), (&dark, &dark_id, &light_id)] {
+        let css = style_of(svg);
+        assert!(css.contains(&format!("#{own}{{")));
+        assert!(!css.contains(&format!("#{other}")));
+    }
+}
+
+#[test]
+fn derived_ids_distinguish_look_animation_and_font_output() {
+    let renderer = Renderer::new(&Value::empty_object());
+    let animation = Animation::default();
+    let mut flow_animation = animation;
+    flow_animation.order = AnimationOrder::Flow;
+    let source = FontSource {
+        family: "Lexica Ultralegible".into(),
+        weight: 400,
+        style: FontStyle::Normal,
+        url: "https://example.invalid/first.woff2".into(),
+    };
+    let mut ids = HashSet::new();
+    for options in [
+        RenderOptions::default(),
+        RenderOptions {
+            compat: true,
+            ..RenderOptions::default()
+        },
+        RenderOptions {
+            animation: Some(animation),
+            ..RenderOptions::default()
+        },
+        RenderOptions {
+            animation: Some(Animation::new(2.0).unwrap()),
+            ..RenderOptions::default()
+        },
+        RenderOptions {
+            animation: Some(flow_animation),
+            ..RenderOptions::default()
+        },
+        RenderOptions {
+            no_embed_fonts: true,
+            ..RenderOptions::default()
+        },
+        RenderOptions {
+            no_embed_fonts: true,
+            font_sources: vec![source.clone()],
+            ..RenderOptions::default()
+        },
+        RenderOptions {
+            no_embed_fonts: true,
+            font_sources: vec![FontSource {
+                url: "https://example.invalid/second.woff2".into(),
+                ..source
+            }],
+            ..RenderOptions::default()
+        },
+    ] {
+        let svg = renderer.render_with(PIE, &options).unwrap();
+        assert!(ids.insert(id_of(&svg)), "{options:?}");
+    }
+}
+
+#[test]
+fn derived_ids_distinguish_fixed_gantt_times() {
+    let renderer = Renderer::new(&Value::empty_object());
+    let text = "gantt\n dateFormat YYYY-MM-DD\n Build :2026-01-01, 4d\n";
+    let at = |now| {
+        renderer
+            .render_with(
+                text,
+                &RenderOptions {
+                    now: Some(now),
+                    ..RenderOptions::default()
+                },
+            )
+            .unwrap()
+    };
+    let january_first = 1_767_225_600_000;
+    let january_second = january_first + 86_400_000;
+    let first = at(january_first);
+    assert_eq!(first, at(january_first));
+    assert_ne!(id_of(&first), id_of(&at(january_second)));
 }
 
 #[test]

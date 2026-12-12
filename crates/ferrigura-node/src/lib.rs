@@ -110,8 +110,8 @@ pub struct RenderOptionsInput {
     pub font_sources: Option<Vec<FontSourceInput>>,
     /// Explicit layout engine: `elk` or experimental `tala` on a TALA-enabled build.
     pub layout_engine: Option<String>,
-    /// The id of the SVG element, which scopes its styles. By default it is derived from the text and
-    /// the configuration, so the same input gives the same id.
+    /// The id of the SVG element, which scopes its styles. By default it is derived from the text,
+    /// configuration, and render options, including the requested layout engine.
     pub id: Option<String>,
     /// The colors: `light`, `dark`, or `auto` to follow the viewer's color scheme. By default the
     /// configured theme decides.

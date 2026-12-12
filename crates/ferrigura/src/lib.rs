@@ -81,8 +81,8 @@ pub struct RenderOptions {
     /// with independent easing for each section. Other diagram types return an option error.
     pub animation: Option<Animation>,
     /// The id of the SVG element, which scopes its styles. It must start with an ASCII letter and
-    /// contain only ASCII letters, digits, `-` and `_`. By default the id is derived from the text
-    /// and the configuration, so the same input gives the same id.
+    /// contain only ASCII letters, digits, `-` and `_`. By default the id is derived from the text,
+    /// configuration, and render options, including the requested layout engine.
     pub id: Option<String>,
     /// The color scheme. `None` keeps the colors of the configured theme.
     pub color_scheme: Option<ColorScheme>,
@@ -481,7 +481,7 @@ impl Renderer {
         let id = match &options.id {
             Some(id) if valid_id(id) => id.clone(),
             Some(id) => return Err(RenderError::Options(format!("invalid id {id:?}"))),
-            None => derived_id(text, &self.configuration),
+            None => derived_id(text, &self.configuration, options, engine),
         };
         if self.fonts.is_none() {
             default_fonts::ensure_local()?;
@@ -1499,13 +1499,76 @@ fn valid_id(id: &str) -> bool {
         && chars.all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
-/// The id a diagram gets when none is given: `ferrigura-` and a 64-bit FNV-1a hash of the text and the
-/// configuration as it serializes, so the same input always gives the same id.
-fn derived_id(text: &str, configuration: &str) -> String {
+/// The id a diagram gets when none is given: `ferrigura-` and a 64-bit FNV-1a hash of the text,
+/// serialized configuration, and render options.
+fn derived_id(
+    text: &str,
+    configuration: &str,
+    options: &RenderOptions,
+    engine: Option<LayoutEngine>,
+) -> String {
     let mut hash = Fnv1a::new();
     hash.write(text.as_bytes());
     hash.write(&[0xff]);
     hash.write(configuration.as_bytes());
+
+    // Tag non-default options with a byte that cannot occur in UTF-8. Leaving the suffix empty
+    // preserves the ID for renders without options. Numbers use a fixed byte order.
+    let RenderOptions {
+        compat,
+        no_embed_fonts,
+        font_sources,
+        animation,
+        id: _,
+        color_scheme,
+        now,
+    } = options;
+    if *compat {
+        hash.write(b"\xffcompat");
+    }
+    if *no_embed_fonts {
+        hash.write(b"\xffno_embed_fonts");
+    }
+    for source in font_sources {
+        let FontSource {
+            family,
+            weight,
+            style,
+            url,
+        } = source;
+        hash.write(b"\xfffont_source");
+        hash.write(family.as_bytes());
+        hash.write(&[0xff]);
+        hash.write(&weight.to_le_bytes());
+        hash.write(style.css_keyword().as_bytes());
+        hash.write(&[0xff]);
+        hash.write(url.as_bytes());
+    }
+    if let Some(animation) = animation {
+        hash.write(match animation.order {
+            AnimationOrder::Source => b"\xffanimation_source",
+            AnimationOrder::Flow => b"\xffanimation_flow",
+        });
+        hash.write(&animation.speed().to_le_bytes());
+    }
+    if let Some(scheme) = color_scheme {
+        hash.write(match scheme {
+            ColorScheme::Light => b"\xffscheme_light",
+            ColorScheme::Dark => b"\xffscheme_dark",
+            ColorScheme::Auto => b"\xffscheme_auto",
+        });
+    }
+    if let Some(now) = now {
+        hash.write(b"\xffnow");
+        hash.write(&now.to_le_bytes());
+    }
+    if let Some(engine) = engine {
+        hash.write(match engine {
+            LayoutEngine::Elk => b"\xffengine_elk",
+            LayoutEngine::Tala => b"\xffengine_tala",
+        });
+    }
+
     format!("ferrigura-{:016x}", hash.finish())
 }
 

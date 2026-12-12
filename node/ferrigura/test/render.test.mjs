@@ -37,14 +37,15 @@ test('errors propagate and leave a reused renderer usable', () => {
 test('explicit layout selection preserves ELK output and reports TALA errors', () => {
   const renderer = new Renderer();
   const flow = 'flowchart LR\n A[Input] --> B[Output]\n';
-  const plain = renderer.render(flow);
-  assert.equal(renderer.render(flow, { layoutEngine: 'elk' }), plain);
-  assert.equal(render(flow, undefined, { layoutEngine: 'elk' }), plain);
+  const plain = renderer.render(flow, { id: 'example' });
+  const options = { id: 'example', layoutEngine: 'elk' };
+  assert.equal(renderer.render(flow, options), plain);
+  assert.equal(render(flow, undefined, options), plain);
   assert.throws(() => renderer.render(flow, { layoutEngine: 'other' }), /expected elk or tala/);
   assert.throws(() => render(flow, undefined, { layoutEngine: 'other' }), /expected elk or tala/);
   assert.throws(() => renderer.render(diagram, { layoutEngine: 'tala' }), /TALA/);
   assert.throws(() => render(diagram, undefined, { layoutEngine: 'tala' }), /TALA/);
-  assert.equal(renderer.render(flow), plain);
+  assert.equal(renderer.render(flow, { id: 'example' }), plain);
 });
 
 void test('the default draws roles for every graph and compat draws Mermaid geometry', () => {

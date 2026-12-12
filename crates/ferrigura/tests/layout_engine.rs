@@ -5,12 +5,13 @@ fn renderer() -> Renderer {
 }
 
 #[test]
-fn explicit_elk_preserves_legacy_output() {
+fn explicit_elk_preserves_the_output_with_a_supplied_id() {
     let renderer = renderer();
     let source = "---\nconfig:\n  layout: dagre\n---\nflowchart LR\nA --> B";
     for compat in [false, true] {
         let options = RenderOptions {
             compat,
+            id: Some("example".to_owned()),
             ..RenderOptions::default()
         };
         assert_eq!(
@@ -30,6 +31,22 @@ fn explicit_elk_preserves_legacy_output() {
     assert!(error.to_string().contains("ELK is not available"));
 }
 
+#[test]
+fn derived_ids_distinguish_explicit_and_automatic_layout() {
+    let renderer = renderer();
+    let text = "mindmap\n  root((Start))\n    Work\n    Play";
+    let automatic = renderer.render(text).unwrap();
+    let elk = renderer
+        .render_with_engine(text, &RenderOptions::default(), LayoutEngine::Elk)
+        .unwrap();
+    let automatic = roxmltree::Document::parse(&automatic).unwrap();
+    let elk = roxmltree::Document::parse(&elk).unwrap();
+    assert_ne!(
+        automatic.root_element().attribute("id").unwrap(),
+        elk.root_element().attribute("id").unwrap()
+    );
+}
+
 #[cfg(not(feature = "tala"))]
 #[test]
 fn tala_request_in_a_default_build_has_an_actionable_error() {
@@ -47,7 +64,10 @@ fn tala_request_in_a_default_build_has_an_actionable_error() {
 #[test]
 fn tala_uses_native_placement_and_routing_without_falling_back() {
     let renderer = renderer();
-    let options = RenderOptions::default();
+    let options = RenderOptions {
+        id: Some("example".to_owned()),
+        ..RenderOptions::default()
+    };
     let source = "---\nconfig:\n  layout: elk\n---\nflowchart TB\nA[Worker] -->|retry| A";
     let render = || {
         renderer
