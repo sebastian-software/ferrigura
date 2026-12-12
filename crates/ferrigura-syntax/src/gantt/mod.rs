@@ -17,7 +17,9 @@ use ferrigura_model::gantt::GanttDiagram;
 
 use crate::error::{ParseError, Source};
 use crate::preprocess::prepare;
-use crate::preprocess::{cleanup_comments, encode_entities, remove_directives};
+use crate::preprocess::{
+    cleanup_comments, encode_entities, remap_encoded_error, remove_directives,
+};
 use crate::url::SecurityLevel;
 
 /// Options of the parser.
@@ -98,8 +100,11 @@ pub fn parse_prepared_with_security(
         db.set_diagram_title(title);
     }
     let tokens = scanner::tokenize(&text);
-    parser::parse_statements(&tokens, source, &mut db)?;
-    db.get_tasks()
-        .map_err(|error| source.error(error.offset, error.message))?;
+    parser::parse_statements(&tokens, source, &mut db)
+        .and_then(|()| {
+            db.get_tasks()
+                .map_err(|error| source.error(error.offset, error.message))
+        })
+        .map_err(|error| remap_encoded_error(&cleaned, prepared.line_offset, error))?;
     Ok(db.into_model())
 }

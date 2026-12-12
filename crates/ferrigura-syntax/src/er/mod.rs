@@ -15,7 +15,9 @@ use ferrigura_model::er::ErDiagram;
 
 use crate::error::{ParseError, Source};
 use crate::preprocess::prepare;
-use crate::preprocess::{cleanup_comments, encode_entities, remove_directives};
+use crate::preprocess::{
+    cleanup_comments, encode_entities, remap_encoded_error, remove_directives,
+};
 
 pub use db::{ErDb, Member};
 
@@ -35,6 +37,7 @@ pub fn parse_prepared(prepared: &crate::preprocess::Prepared) -> Result<ErDiagra
         db.set_diagram_title(title);
     }
     parse_text(&text, prepared.line_offset, db)
+        .map_err(|error| remap_encoded_error(&cleaned, prepared.line_offset, error))
 }
 
 /// Parses ER text with the grammar and the DB alone: no front matter, no directives, no comments,

@@ -17,7 +17,9 @@ use ferrigura_model::state::{StateDiagram, Statement};
 
 use crate::error::{ParseError, Source};
 use crate::preprocess::prepare;
-use crate::preprocess::{cleanup_comments, encode_entities, remove_directives};
+use crate::preprocess::{
+    cleanup_comments, encode_entities, remap_encoded_error, remove_directives,
+};
 use crate::sanitize::sanitize_text;
 
 /// Parses a state diagram with its front matter, directives and comments, as the reference's
@@ -39,6 +41,7 @@ pub fn parse_prepared(prepared: &crate::preprocess::Prepared) -> Result<StateDia
         .map(sanitize_text)
         .unwrap_or_default();
     build(&text, prepared.line_offset, title)
+        .map_err(|error| remap_encoded_error(&cleaned, prepared.line_offset, error))
 }
 
 /// Parses text with the grammar and the DB alone: no front matter, no directive or comment
