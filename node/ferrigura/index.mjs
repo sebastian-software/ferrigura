@@ -49,7 +49,7 @@ function ensureDefaults() {
           'cannot fetch default fonts: ' + new TextDecoder().decode(bytes.subarray(0, -result))
         );
       }
-      load().ensureDefaultFonts([...bytes]);
+      load().ensureDefaultFonts(new Uint8Array(bytes));
     } finally {
       void worker.terminate();
     }

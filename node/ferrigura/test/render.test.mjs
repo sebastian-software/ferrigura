@@ -110,6 +110,45 @@ const fontPath = fileURLToPath(
 );
 const fontData = readFileSync(fontPath);
 const fontText = 'flowchart LR\n A[Wide WWW narrow iii]\n';
+test('a cold render transfers the verified worker download to the native cache', (t) => {
+  const cache = mkdtempSync(join(tmpdir(), 'ferrigura-download-'));
+  t.after(() => rmSync(cache, { recursive: true, force: true }));
+  const env = { ...process.env, FERRIGURA_FONT_CACHE: cache, FERRIGURA_OFFLINE: '0' };
+  delete env.FERRIGURA_FONT_DIR;
+  const entry = new URL('../index.mjs', import.meta.url).href;
+  const catalog = new URL('../../../tools/font-catalog/catalog.mjs', import.meta.url).href;
+  // Replace only fetch in the worker. Exercise the synchronous handoff and real addon.
+  const worker = `
+    import { workerData } from 'node:worker_threads';
+    const { defaultFonts } = await import(workerData.catalog);
+    const { path, bytes } = await defaultFonts();
+    globalThis.fetch = async (url) => {
+      if (url !== 'https://assets.sebastian-software.com/ferrigura/' + path) throw Error('wrong URL');
+      return new Response(bytes);
+    };
+    await import(workerData.entry);
+  `;
+  const probe = `
+    import assert from 'node:assert/strict';
+    import { readdirSync } from 'node:fs';
+    import { syncBuiltinESMExports } from 'node:module';
+    import threads from 'node:worker_threads';
+    threads.Worker = class extends threads.Worker {
+      constructor(entry, options) {
+        const url = new URL('data:text/javascript,' + encodeURIComponent(process.argv[3]));
+        super(url, { ...options, workerData: { ...options.workerData, entry: entry.href, catalog: process.argv[2] } });
+      }
+    };
+    syncBuiltinESMExports();
+    const { render } = await import(process.argv[1]);
+    assert(render('flowchart LR; A[Hello]').includes('data:font/'));
+    assert.equal(readdirSync(process.env.FERRIGURA_FONT_CACHE).length, 1);
+  `;
+  execFileSync(process.execPath, ['--input-type=module', '-e', probe, entry, catalog, worker], {
+    env,
+  });
+});
+
 test('a cold offline cache only blocks renders that need default fonts', (t) => {
   // Native defaults are shared by all renderers in a process.
   const cache = mkdtempSync(join(tmpdir(), 'ferrigura-facade-'));
