@@ -131,7 +131,7 @@ when the viewer requests reduced motion. Omit `animation` to keep static output
 unchanged. Flowchart, Gantt, mind map, pie (including donut), and XY chart
 support this option; other diagram types return an error. For charts,
 `'flow'` starts independent elements together. This is a render option, separate
-from Mermaid configuration. See [draw animation](../../docs/animation.md) for
+from Mermaid configuration. See [draw animation](https://github.com/sebastian-software/ferrigura/blob/main/docs/animation.md) for
 the behavior of each type.
 
 ## Platforms
