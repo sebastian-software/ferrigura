@@ -132,10 +132,10 @@ struct Trace {
 }
 
 #[test]
+#[ignore = "parity: needs TALA_SOURCE_LOOP_ROUTING_INPUT from the pinned Go oracle"]
 fn source_loop_routes_match_pinned_go() {
-    let Some(path) = std::env::var_os("TALA_SOURCE_LOOP_ROUTING_INPUT") else {
-        return;
-    };
+    let path = std::env::var_os("TALA_SOURCE_LOOP_ROUTING_INPUT")
+        .expect("set TALA_SOURCE_LOOP_ROUTING_INPUT");
     let fixtures: Vec<Fixture> = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
     for fixture in fixtures {
         let (arena, ovg, routes) = fixture.run();

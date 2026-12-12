@@ -199,10 +199,10 @@ fn capacity(
 }
 
 #[test]
+#[ignore = "parity: needs TALA_SOURCE_OVG_RESOURCE_CASES from the pinned Go oracle"]
 fn source_ovg_resource_operations_match_pinned_go() {
-    let Some(path) = std::env::var_os("TALA_SOURCE_OVG_RESOURCE_CASES") else {
-        return;
-    };
+    let path = std::env::var_os("TALA_SOURCE_OVG_RESOURCE_CASES")
+        .expect("set TALA_SOURCE_OVG_RESOURCE_CASES");
     #[derive(Deserialize)]
     struct Row {
         name: String,

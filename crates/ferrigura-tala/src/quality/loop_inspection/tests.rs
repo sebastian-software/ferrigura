@@ -117,6 +117,7 @@ fn loop_inspection_pair_limit_makes_the_candidate_ineligible() {
 }
 
 #[test]
+#[ignore = "parity: needs TALA_TEST_LOOP_SCOPE_ORACLE from the pinned Go oracle"]
 fn pinned_go_loop_scope_preserves_route_and_caption_pair_identities() {
     #[derive(Deserialize)]
     struct Record {
@@ -130,9 +131,8 @@ fn pinned_go_loop_scope_preserves_route_and_caption_pair_identities() {
         preserves: Option<bool>,
     }
 
-    let Some(path) = std::env::var_os("TALA_TEST_LOOP_SCOPE_ORACLE") else {
-        return;
-    };
+    let path =
+        std::env::var_os("TALA_TEST_LOOP_SCOPE_ORACLE").expect("set TALA_TEST_LOOP_SCOPE_ORACLE");
     let records: Vec<Record> = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
     assert_eq!(records.len(), 9);
     let mut inspected = BTreeMap::new();

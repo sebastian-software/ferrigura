@@ -74,6 +74,7 @@ try {
       'quality::loop_inspection::tests::pinned_go_loop_scope_preserves_route_and_caption_pair_identities',
       '--',
       '--exact',
+      '--ignored',
     ],
     {
       cwd: fileURLToPath(new URL('../..', import.meta.url)),

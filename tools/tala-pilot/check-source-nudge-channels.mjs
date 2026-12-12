@@ -79,10 +79,14 @@ try {
   assert.equal(square.expected.routes[0][1][0], '4068fffffec00000');
   const nativeInput = join(scratch, 'native.json');
   await writeFile(nativeInput, JSON.stringify(cases.map(({ input }) => input)));
-  const output = execFileSync(resolve(native), ['source_nudge_matches_pinned_go', '--nocapture'], {
-    ...options,
-    env: { ...process.env, TALA_SOURCE_NUDGE_INPUT: nativeInput },
-  });
+  const output = execFileSync(
+    resolve(native),
+    ['source_nudge_matches_pinned_go', '--nocapture', '--ignored'],
+    {
+      ...options,
+      env: { ...process.env, TALA_SOURCE_NUDGE_INPUT: nativeInput },
+    }
+  );
   const results = output
     .split('\n')
     .filter((line) => line.startsWith(marker))

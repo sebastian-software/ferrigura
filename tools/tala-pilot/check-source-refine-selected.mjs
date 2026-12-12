@@ -106,7 +106,7 @@ try {
     await writeFile(inputs, JSON.stringify(scenarios));
     const probe = spawnSync(
       resolve(native),
-      ['source_refine_selected_matches_pinned_go', '--nocapture'],
+      ['source_refine_selected_matches_pinned_go', '--nocapture', '--ignored'],
       {
         ...options,
         env: { ...process.env, TALA_SOURCE_REFINE_SELECTED_INPUT: inputs },

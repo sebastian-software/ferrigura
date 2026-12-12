@@ -209,10 +209,10 @@ struct Observation {
 }
 
 #[test]
+#[ignore = "parity: needs TALA_SOURCE_SELECTED_ROUTES_INPUT from the pinned Go oracle"]
 fn source_selected_routes_match_pinned_go() {
-    let Some(path) = std::env::var_os("TALA_SOURCE_SELECTED_ROUTES_INPUT") else {
-        return;
-    };
+    let path = std::env::var_os("TALA_SOURCE_SELECTED_ROUTES_INPUT")
+        .expect("set TALA_SOURCE_SELECTED_ROUTES_INPUT");
     let fixtures: Vec<Fixture> = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
     for fixture in fixtures {
         let observation = fixture.observe().unwrap();
