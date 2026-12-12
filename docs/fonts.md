@@ -91,6 +91,10 @@ supplied design selected for them.
 
 ## Coverage and formats
 
+The default Twemoji subset omits the zero-width joiner (U+200D), emoji variation selector
+(U+FE0F), and combining keycap (U+20E3). A family such as 👨‍👩‍👧 can appear as separate people.
+A keycap such as 1️⃣ can take more space on screen than the measured digit.
+
 TrueType outlines are subset while preserving default layout features, legacy OpenType `kern`
 format 0 and color tables. CFF and CFF2 OpenType faces currently embed complete because the
 subsetter cannot serialize their outlines; this increases SVG size. Their actual advances and

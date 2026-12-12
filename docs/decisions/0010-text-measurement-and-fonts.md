@@ -46,6 +46,9 @@ Weighed and not chosen: converting text to paths (exact, but not selectable or a
 
 - `@font-face` rules are global to an HTML page, so two diagrams with different subsets under one family name would break each other's labels; hence the unique names per subset.
 - WebKit lays SVG text out from unkerned per-character widths and paints it kerned, so it can place a kerned run away from where it was measured. The labels of the unified renderer are therefore placed run by run with an explicit `x` and `text-anchor="start"` (`ferrigura-render/src/unified/label.rs`); the custom renderers keep the reference's `middle` and `end` anchors for their titles and labels, which WebKit may draw slightly off.
+- The default Twemoji subset omits the zero-width joiner (U+200D), emoji variation selector
+  (U+FE0F), and combining keycap (U+20E3). A family such as 👨‍👩‍👧 can appear as separate people.
+  A keycap such as 1️⃣ can take more space on screen than the measured digit.
 - CJK, kana, Arabic and the emoji and symbols the default faces lack need registered fallback fonts.
   Coverage does not by itself establish shaping or bidirectional layout. The Rust host can preflight
   known labels with `FontRegistry::missing_glyphs`; rendering, the CLI and Node do not emit
