@@ -620,6 +620,37 @@ fn deeply_nested_markdown_does_not_overflow() {
 }
 
 #[test]
+fn container_cycles_fail_before_layout_in_both_renderings() {
+    use ferrigura::{Error, RenderOptions};
+
+    let renderer = Renderer::new(&Value::empty_object());
+    let cases = [
+        "classDiagram\nnamespace Orders {\nclass Orders\nclass Item\n}\nOrders --> Item\n",
+        "flowchart TD\nsubgraph A\nB --> C\nend\nsubgraph B\nA --> D\nend\n",
+        "stateDiagram-v2\nstate A {\nB --> C\n}\nstate B {\nA --> D\n}\n",
+        "stateDiagram-v2\nstate A {\nnote left of A : m\n}\n",
+        "erDiagram\nsubgraph A\nA ||--o{ B : x\nend\n",
+    ];
+    for compat in [false, true] {
+        let options = RenderOptions {
+            compat,
+            ..RenderOptions::default()
+        };
+        for source in cases {
+            let error = renderer.render_with(source, &options).expect_err(source);
+            assert!(
+                matches!(&error, Error::Layout(message) if message.contains("own ancestor")),
+                "{source:?}, compat={compat}: {error}"
+            );
+        }
+        // Cyclic edges between sibling nodes are valid.
+        renderer
+            .render_with("flowchart TD\nA --> B\nB --> A\n", &options)
+            .expect("an ordinary edge cycle renders");
+    }
+}
+
+#[test]
 fn deep_container_hierarchies_do_not_overflow_on_small_stack() {
     let handle = std::thread::Builder::new()
         .stack_size(2 * 1024 * 1024)

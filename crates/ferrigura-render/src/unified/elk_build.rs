@@ -1139,7 +1139,7 @@ fn set_include_children_policy(
     ancestor_id: &str,
 ) {
     let mut current = node_id.to_owned();
-    loop {
+    for _ in 0..arena.len() {
         let Some(&position) = index.get(&current) else {
             return;
         };

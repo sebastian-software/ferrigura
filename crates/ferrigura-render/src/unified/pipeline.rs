@@ -180,8 +180,8 @@ fn busiest_sides(data: &LayoutData) -> Vec<(f64, bool)> {
 /// (such as flowchart subgraphs listing another subgraph's ID).
 pub(crate) const MAX_HIERARCHY_DEPTH: usize = 64;
 
-/// Verifies that no node in `data` sits deeper than [`MAX_HIERARCHY_DEPTH`] containers.
-fn validate_hierarchy_depth(data: &LayoutData) -> Result<(), RenderError> {
+/// Rejects container cycles and chains deeper than [`MAX_HIERARCHY_DEPTH`].
+fn validate_hierarchy(data: &LayoutData) -> Result<(), RenderError> {
     let parent_by_id: HashMap<&str, &str> = data
         .nodes
         .iter()
@@ -195,7 +195,9 @@ fn validate_hierarchy_depth(data: &LayoutData) -> Result<(), RenderError> {
         seen.insert(node.id.as_str());
         while let Some(parent) = current {
             if !seen.insert(parent) {
-                break;
+                return Err(RenderError::Layout(format!(
+                    "diagram container {parent:?} is its own ancestor"
+                )));
             }
             depth += 1;
             if depth > MAX_HIERARCHY_DEPTH {
@@ -215,10 +217,10 @@ fn validate_hierarchy_depth(data: &LayoutData) -> Result<(), RenderError> {
 ///
 /// # Errors
 ///
-/// Returns an error if a bundled font cannot be read, a shape is unknown, or container nesting
-/// exceeds the supported depth limit.
+/// Returns an error if a bundled font cannot be read, a shape is unknown, or the container
+/// hierarchy has a cycle or exceeds the supported depth limit.
 pub fn measure(mut data: LayoutData, config: &Config<'_>) -> Result<Measured, RenderError> {
-    validate_hierarchy_depth(&data)?;
+    validate_hierarchy(&data)?;
     edges::prepare(&mut data);
 
     // Direction is only consumed by fork/join shapes. Resolve those before mutating sizes,
@@ -390,7 +392,7 @@ pub fn node_anchor(diagram_type: &str) -> Anchor {
 ///
 /// Returns an error if the layout fails.
 pub fn lay_out(measured: &mut Measured, config: &Config<'_>) -> Result<ElkStages, RenderError> {
-    validate_hierarchy_depth(&measured.data)?;
+    validate_hierarchy(&measured.data)?;
     let elk = elk_build::build(&measured.data, config);
     let layout = if own_placement(config) {
         ferrigura_elk::placement::layout_with(&elk.graph, false, crate::flowchart::placement::Axes)
@@ -413,7 +415,7 @@ pub(crate) fn lay_out_for_render(
     if config.section.design.is_some() {
         return lay_out_adjusted(measured, config, &[], |_, _, _| true).map(|_| ());
     }
-    validate_hierarchy_depth(&measured.data)?;
+    validate_hierarchy(&measured.data)?;
     let elk = elk_build::build(&measured.data, config);
     let layout = ferrigura_elk::layout_owned(elk.graph, false)
         .map_err(|error| RenderError::Layout(error.to_string()))?;
@@ -576,7 +578,7 @@ fn lay_out_once(
     config: &Config<'_>,
     adjust: impl FnOnce(&mut JsonNode, &mut LayoutData, &mut elk_build::ElkState) -> bool,
 ) -> Result<bool, RenderError> {
-    validate_hierarchy_depth(&measured.data)?;
+    validate_hierarchy(&measured.data)?;
     let elk = elk_build::build(&measured.data, config);
     let mut layout = if own_placement(config) {
         ferrigura_elk::placement::layout_with(&elk.graph, false, crate::flowchart::placement::Axes)
