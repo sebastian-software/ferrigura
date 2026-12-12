@@ -133,16 +133,15 @@ pub(crate) fn line_breaks(raw: &str) -> Vec<&str> {
 
 /// The end of a line break that starts at `start`, if there is one.
 fn line_break_at(raw: &str, start: usize) -> Option<usize> {
-    let rest = &raw[start..];
-    if !rest.starts_with('<') {
+    let bytes = &raw.as_bytes()[start..];
+    if !bytes.starts_with(b"<") {
         return None;
     }
     let mut index = 1;
-    let bytes = rest.as_bytes();
     if bytes.get(index) == Some(&b'/') {
         index += 1;
     }
-    if !rest.get(index..index + 2)?.eq_ignore_ascii_case("br") {
+    if !bytes.get(index..index + 2)?.eq_ignore_ascii_case(b"br") {
         return None;
     }
     index += 2;
@@ -234,6 +233,7 @@ mod tests {
             vec!["A", "B", "C", "D", "E"]
         );
         assert_eq!(line_breaks("no breaks"), vec!["no breaks"]);
+        assert_eq!(line_breaks("Ü<br>日本<br/>🦀"), vec!["Ü", "日本", "🦀"]);
         assert_eq!(line_breaks("x<bra>y"), vec!["x<bra>y"]);
     }
 }
