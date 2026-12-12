@@ -159,12 +159,14 @@ fn missing_registered_primary_names_fail_with_registration_guidance() {
         .font("Fixture", SANS.to_vec())
         .unwrap()
         .build();
-    let error = renderer
-        .render("flowchart LR\n A[AV]")
-        .unwrap_err()
-        .to_string();
-    assert!(error.contains("Unregistered"));
-    assert!(error.contains("register"));
+    let error = renderer.render("flowchart LR\n A[AV]").unwrap_err();
+    let source = std::error::Error::source(&error).unwrap();
+    assert!(source.is::<ferrigura_text::TextError>());
+    assert_eq!(error.to_string(), format!("text: {source}"));
+    assert_eq!(
+        source.to_string(),
+        r#"no registered font matches "Unregistered". Register a matching font or choose a registered family."#
+    );
 }
 
 #[test]

@@ -289,10 +289,9 @@ pub fn fetch(args: impl Iterator<Item = String>) -> Result<(), String> {
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "-h" | "--help" => {
-                println!(
+                return writeln!(std::io::stdout().lock(),
                     "Usage: ferrigura fonts fetch [OPTIONS] FAMILY...\n\nFetch pinned catalog faces into a local cache and write a font lock. The first family is the default.\n\n  --fallback FAMILY       Add a selected family or alias to the fallback chain; repeat in order\n  --alias ALIAS=FAMILY    Register another name for a selected family; repeat as needed\n  --cache DIR             Cache directory (default: .ferrigura-font-cache)\n  --lock FILE             Output lock (default: ferrigura-fonts.lock.json)\n  --offline               Use only verified cached data\n  --protected             Authorize protected downloads with FERRIGURA_DOWNLOAD_TOKEN\n  --manifest URL          Immutable HTTPS catalog URL; requires --sha256\n  --sha256 HEX            Expected manifest SHA-256; requires --manifest\n  --base URL              HTTPS asset base on the catalog origin, ending in /\n\nRender without network access using --font-lock FILE."
-                );
-                return Ok(());
+                ).map_err(crate::stdout_error);
             }
             "--manifest" => {
                 manifest = crate::value(&mut args, &arg)?;
@@ -493,7 +492,7 @@ pub fn fetch(args: impl Iterator<Item = String>) -> Result<(), String> {
         &serde_json::to_vec_pretty(&output).map_err(|e| e.to_string())?,
     )
     .map_err(|e| format!("cannot write {}: {e}", lock.display()))?;
-    eprintln!("wrote {}", lock.display());
+    let _ = writeln!(std::io::stderr().lock(), "wrote {}", lock.display());
     Ok(())
 }
 

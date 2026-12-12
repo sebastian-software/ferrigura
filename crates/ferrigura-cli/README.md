@@ -193,11 +193,11 @@ and the corresponding TALA source.
 
 ## Exit codes
 
-| Code | Meaning                                                                                                                             |
-| ---: | ----------------------------------------------------------------------------------------------------------------------------------- |
-|    0 | Success, and also `--help` and `--version`.                                                                                         |
-|    1 | A diagram or the configuration does not render, or a file cannot be read or written.                                                |
-|    2 | The command line does not parse: an unknown option, an option without its value, an unknown color scheme, or options that conflict. |
+| Code | Meaning                                                                                         |
+| ---: | ----------------------------------------------------------------------------------------------- |
+|    0 | Success, and also `--help` and `--version`.                                                     |
+|    1 | Rendering, reading input, or writing output fails. This includes a closed standard output pipe. |
+|    2 | An argument is not valid UTF-8, an option or value is unknown or missing, or options conflict.  |
 
 Use `--now 1704067200000` to fix the clock for reproducible Gantt output.
 The value is an integer number of UTC milliseconds since the Unix epoch within

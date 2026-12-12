@@ -355,6 +355,45 @@ fn an_unknown_color_scheme_is_a_usage_error() {
     assert_eq!(output.status.code(), Some(2));
 }
 
+#[cfg(unix)]
+#[test]
+fn non_utf8_arguments_are_usage_errors() {
+    use std::os::unix::ffi::OsStrExt;
+
+    let output = Command::new(env!("CARGO_BIN_EXE_ferrigura"))
+        .arg(std::ffi::OsStr::from_bytes(b"\xff.mmd"))
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
+    assert!(stderr(&output).contains("UTF-8"));
+    assert!(output.stdout.is_empty());
+}
+
+#[test]
+fn info_commands_report_a_closed_pipe_as_an_output_error() {
+    for args in [
+        &["--help"][..],
+        &["-V"],
+        &["--licenses"],
+        &["fonts", "fetch", "--help"],
+    ] {
+        let (reader, writer) = std::io::pipe().unwrap();
+        drop(reader);
+        let output = Command::new(env!("CARGO_BIN_EXE_ferrigura"))
+            .args(args)
+            .stdout(writer)
+            .output()
+            .unwrap();
+        assert_eq!(
+            output.status.code(),
+            Some(1),
+            "{args:?}: {}",
+            stderr(&output)
+        );
+        assert!(stderr(&output).contains("cannot write standard output"));
+    }
+}
+
 #[test]
 fn help_and_version_print_and_succeed() {
     let help = run(&["--help"], "");

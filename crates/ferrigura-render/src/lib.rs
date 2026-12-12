@@ -43,11 +43,11 @@ pub enum RenderError {
     Config(String),
     /// An option of the render is not valid, such as an id that is not a CSS identifier.
     Options(String),
-    /// A bundled font could not be read or subset.
+    /// Font registration, selection, text layout, or font embedding failed.
     Text(TextError),
     /// The layout failed.
     Layout(String),
-    /// The diagram type is not rendered yet.
+    /// The diagram type is unsupported or the renderer has no plugin registered for it.
     Unsupported(String),
 }
 
@@ -57,14 +57,22 @@ impl fmt::Display for RenderError {
             Self::Parse(error) => write!(f, "{error}"),
             Self::Config(message) => write!(f, "invalid configuration: {message}"),
             Self::Options(message) => write!(f, "invalid option: {message}"),
-            Self::Text(error) => write!(f, "text: {error:?}"),
+            Self::Text(error) => write!(f, "text: {error}"),
             Self::Layout(message) => write!(f, "layout: {message}"),
             Self::Unsupported(message) => write!(f, "{message}"),
         }
     }
 }
 
-impl std::error::Error for RenderError {}
+impl std::error::Error for RenderError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Parse(error) => Some(error),
+            Self::Text(error) => Some(error),
+            Self::Config(_) | Self::Options(_) | Self::Layout(_) | Self::Unsupported(_) => None,
+        }
+    }
+}
 
 impl From<ParseError> for RenderError {
     fn from(error: ParseError) -> Self {
