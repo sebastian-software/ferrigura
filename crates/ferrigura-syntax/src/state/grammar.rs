@@ -78,6 +78,21 @@ impl<'a> Parser<'a> {
         while self.kind() == Kind::Nl {
             self.pos += 1;
         }
+        if self.kind() != Kind::Sd && self.kind() != Kind::Eof {
+            // The scanner splits an unknown version such as stateDiagram-v3 at the hyphen.
+            let offset = self.token().start;
+            let header = self.source.text()[offset..]
+                .split(crate::text::is_js_space)
+                .next()
+                .unwrap_or_default();
+            return Err(self.source.error(
+                offset,
+                format!(
+                    "expected 'stateDiagram' at the start of the diagram, found '{}'",
+                    header.escape_debug()
+                ),
+            ));
+        }
         self.expect(Kind::Sd, "'stateDiagram' at the start of the diagram")?;
         let document = self.document(false)?;
         Ok(Parsed {

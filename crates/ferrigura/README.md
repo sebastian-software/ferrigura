@@ -207,7 +207,7 @@ assert!(svg.contains("#00ff00"));
 # }
 ```
 
-Two themes ship: `redux-color` (light) and `redux-dark-color` (dark), which are Mermaid's current defaults. The `theme` setting takes either name. Any other name gives one of the two: a name that ends in `dark` gives the dark theme, and any other name gives the light one. `themeVariables` override the color values of the theme.
+Two themes ship: `redux-color` (light) and `redux-dark-color` (dark), which are Mermaid's current defaults. The `theme` setting takes either name. The Mermaid aliases `dark`, `neo-dark` and `redux-dark` also select the dark theme. Other recognized names select the light theme. An unrecognized name such as `mydark` leaves the inherited theme in place. `themeVariables` override the color values of the theme.
 
 ## Diagram types
 
@@ -245,7 +245,7 @@ assert!(error.to_string().starts_with("ferrigura does not draw sankey diagrams; 
 - The output is SVG only.
 - The library does not print warnings. The low-level registry exposes uncovered-character diagnostics through `FontRegistry::missing_glyphs`; layout fallbacks remain silent.
 
-Layouts: flowcharts, class, state and ER diagrams use ELK Layered. Mindmaps use cose-bilkent by default, and Mermaid's tidy tree with `layout: tidy-tree`.
+Flowcharts, class, state and ER diagrams use ELK Layered by default. With the `tala` feature, you can select TALA for flowcharts. Mindmaps use ferrigura's tree layout by default and cose-bilkent in `compat`. Both modes respect an explicit `layout: tidy-tree` or `layout: elk`.
 
 The geometry of the output (node and label boxes, edge paths and the viewBox) is compared with Mermaid 12.2.0 run in Chromium, on macOS. It agrees within 0.05 px on every fixture that the comparison covers. The comparison leaves out a fixture only for a stated reason, such as `look: handDrawn`, a layout algorithm other than ELK Layered, or a character that no registered fixture face covers.
 

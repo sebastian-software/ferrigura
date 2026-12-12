@@ -52,6 +52,8 @@ Returns the SVG document of a diagram as a string.
 - `options` is an object with these optional fields:
   - `id`: the id of the SVG element, which scopes its styles. It must start with an ASCII letter and contain only ASCII letters, digits, `-` and `_`. By default it is derived from the text and the configuration, so the same input gives the same id.
   - `compat`: `false` (default) draws every diagram type in ferrigura's own look: hairline outlines, color by a node's role, rounded corners and soft shadows, with roomier nodes, spacing and group padding. `true` draws Mermaid's geometry and look. Font and readability fixes apply in both.
+  - `now` fixes the clock in UTC milliseconds since the Unix epoch. Use an integer within ±8640000000000000.
+  - `animation` enables a one-time draw animation for flowcharts, Gantt charts, mindmaps, pie charts and XY charts. Pass `{}` for the defaults, or set a positive finite `speed` multiplier and an `order` of `'source'` or `'flow'`.
   - `layoutEngine`: `'elk'` selects ELK Layered for diagram types that use it. `'tala'` selects TALA for flowcharts. The published addon includes TALA. For a custom build, enable the `tala` Cargo feature. Unsupported diagrams and `compat: true` return a render error with TALA selected.
   - `colorScheme`: `'light'`, `'dark'` or `'auto'`. `'auto'` writes each color that differs as `light-dark(light, dark)`: inline in a page the diagram follows the page's `color-scheme`, and as a standalone file it follows the viewer's. By default the configured theme decides the colors.
 
@@ -107,6 +109,6 @@ without fonts preserve bundled defaults.
 
 ## What the addon does not take
 
-The addon has no clock option, so dates that depend on the current time (the today marker of a gantt chart and the dates without a day) use the system clock.
+Gantt charts use the system clock for the today marker and dates without a day unless you pass `now`.
 
 For the rest of what ferrigura does with a diagram, including its differences from Mermaid and what it does not support yet, see the [ferrigura README](https://github.com/sebastian-software/ferrigura/blob/main/crates/ferrigura/README.md).

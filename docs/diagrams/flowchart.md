@@ -1,12 +1,12 @@
 # Flowchart
 
-A flowchart draws nodes of many shapes, the edges between them and subgraphs that group them. It starts with `graph`, `flowchart` or `flowchart-elk` and a direction. ferrigura parses it with the hand-written parser of `ferrigura-syntax` (`flowchart/`), keeps it in the canonical model of `ferrigura-model` (`flowchart.rs`), and draws it with the unified renderer of `ferrigura-render` (`flowchart/` for the diagram, `unified/` for the machinery it shares with class, state and ER diagrams). ELK Layered (`ferrigura-elk`) places the nodes.
+A flowchart draws nodes of many shapes, the edges between them and subgraphs that group them. It starts with `graph`, `flowchart` or `flowchart-elk` and a direction. ferrigura parses it with the hand-written parser of `ferrigura-syntax` (`flowchart/`), keeps it in the canonical model of `ferrigura-model` (`flowchart.rs`), and draws it with the unified renderer of `ferrigura-render` (`flowchart/` for the diagram, `unified/` for the machinery it shares with class, state and ER diagrams). ELK Layered (`ferrigura-elk`) places the nodes by default. You can also [select TALA](#layout-engine).
 
 This page is also the reference for the unified renderer. Other diagram types link to its sections for shapes, labels, edges, clusters and the ELK glue.
 
 ## Default look
 
-A flowchart is drawn in ferrigura's own look by default ([0023](../decisions/0023-the-default-rendering.md)). It has its own look and its own measures: a node grows to give its edges room, spacings are wider, a subgraph's title has a row of its own, and a decision is a flat diamond whose branches to the side leave from its side tips. The layout engine is the one `compat` runs; the default changes what the engine is given and, for those branches, the routes it returns.
+A flowchart is drawn in ferrigura's own look by default ([0023](../decisions/0023-the-default-rendering.md)). It has its own look and its own measures: a node grows to give its edges room, spacings are wider, a subgraph's title has a row of its own, and a decision is a flat diamond whose branches to the side leave from its side tips. On the ELK path, the default look changes the engine's inputs and adjusts the routes it returns for those branches.
 
 To draw the reference's geometry and look instead, choose `compat` per render ([0019](../decisions/0019-mermaid-geometry-with-compat.md)):
 
@@ -149,11 +149,28 @@ Error texts are ferrigura's own. Where a ported spec asserts Mermaid's exact tex
 
 ## Layout and rendering
 
+### Layout engine
+
+Flowcharts use ELK Layered unless the caller selects TALA for that render.
+The caller's choice takes precedence over the Mermaid document's `layout` setting.
+
+- In the CLI, run `ferrigura --layout-engine tala diagram.mmd`.
+- In Node.js, pass `{ layoutEngine: 'tala' }` to `renderer.render` as its second argument.
+- In Rust, enable the `tala` feature and call `renderer.render_with_engine(text, &options, LayoutEngine::Tala)`.
+
+The default CLI build and the published npm packages include TALA.
+The adapter in `flowchart/tala.rs` passes the measured graph to
+`ferrigura_tala::layout_with_presentation` for placement and routing. Both
+engines share label measurement and SVG painting. TALA requires the default
+look. A request with `compat`, an unsupported shape or a build without TALA
+returns a render error. See the [layout engine guide](../layout-engines.md)
+for supported shapes and examples.
+
 ### The pipeline
 
 ![The flowchart model goes through get_data, measure, elk_build, ferrigura-elk, elk_apply and paint, and comes out as SVG with style, defs and viewBox.](../images/flowchart-pipeline.svg)
 
-The steps follow the reference's `flowRenderer-v3-unified.ts`, `rendering-util/render.ts`, `layout-algorithms/common/index.ts` and `createGraph.ts`, one module per step, so that each step's output can be compared with the reference's:
+The ELK pipeline follows the reference's `flowRenderer-v3-unified.ts`, `rendering-util/render.ts`, `layout-algorithms/common/index.ts` and `createGraph.ts`, one module per step, so that each step's output can be compared with the reference's:
 
 1. **`get_data`** (`flowchart/data.rs`, `flowDb.ts` `getData`) fills the layout data (`unified/data.rs`, the types of `rendering-util/types.ts`).
 2. **`edges::prepare`** gives each edge its arrow types, classes, styles and curve (`applyElkEdgeRenderData`).
@@ -271,7 +288,7 @@ Terminal labels, `slideTerminalLabelsOffFrames` and the like are in `terminal.rs
 - **Fonts are bundled and embedded** ([0010](../decisions/0010-text-measurement-and-fonts.md)), so every text run is placed at an explicit `x`.
 - **Colors are custom properties with attribute fallbacks** ([0011](../decisions/0011-themes-as-css-variables.md)), and only the themes `redux-color` and `redux-dark-color` ship.
 - **`look: handDrawn`** is drawn with the classic geometry and plain elements.
-- **Layout.** ELK Layered only: `layout: dagre`, the other `elk.*` algorithms and a container's `algorithm` other than layered are laid out with Layered, with a warning ([0012](../decisions/0012-layout-engines-ported-exactly.md)).
+- **ELK algorithms.** On the ELK path, `layout: dagre`, the other `elk.*` algorithms and a container's `algorithm` other than layered are laid out with Layered, with a warning ([0012](../decisions/0012-layout-engines-ported-exactly.md)).
 - **Inherited shape names** such as `constructor` are rejected. Unpatched Mermaid accepts them, so the reference carries a patch that rejects them too ([0014](../decisions/0014-upstream-reference-at-a-pin.md)).
 - **Error messages** from the grammar are ferrigura's own ([0007](../decisions/0007-hand-written-parsers.md)).
 - **Image URLs** (`imageSquare` `href`) are validated at render time against `securityLevel`: unless `securityLevel` is `loose`, permitted URI schemes, relative URLs, and embedded raster `data:image/...` URIs stay verbatim while disallowed schemes and active `data:` payloads (such as `data:image/svg+xml` and `data:text/html`) are replaced with `about:blank`; Mermaid leaves `imageSquare`'s `href` to its post-render `DOMPurify.sanitize` pass ([0014](../decisions/0014-upstream-reference-at-a-pin.md)).

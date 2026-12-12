@@ -39,9 +39,10 @@ Options:
                           Register a face with weight 1..1000 and style normal or italic
       --font-fallback <FAMILY>
                           Add a registered fallback family, in order; repeat for more families
+      --now <MILLISECONDS> Fixed UTC time as integer milliseconds since the Unix epoch
       --id <ID>           The id of the SVG element, which scopes its styles
-      --scheme <SCHEME>   The colours: `light`, `dark`, or `auto` to follow the viewer's
-                          colour scheme. By default the configured theme decides.
+      --scheme <SCHEME>   The colors: `light`, `dark`, or `auto` to follow the viewer's
+                          color scheme. By default the configured theme decides.
       --layout-engine <ENGINE>
                           `elk` or `tala` (requires a TALA-enabled build)
       --compat            Draw Mermaid's geometry and look instead of ferrigura's own

@@ -42,7 +42,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                     "light" => ColorScheme::Light,
                     "dark" => ColorScheme::Dark,
                     "auto" => ColorScheme::Auto,
-                    other => return Err(format!("unknown colour scheme {other}").into()),
+                    other => return Err(format!("unknown color scheme {other}").into()),
                 });
             }
             other => return Err(format!("unknown argument {other}").into()),

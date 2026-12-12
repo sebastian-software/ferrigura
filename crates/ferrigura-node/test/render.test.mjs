@@ -72,7 +72,7 @@ void test('the id option names the diagram and scopes its styles', () => {
   assert.match(svg, /#pie-one \.pieCircle/);
 });
 
-void test('the auto colour scheme writes light-dark() values', () => {
+void test('the auto color scheme writes light-dark() values', () => {
   const svg = render(PIE, undefined, { id: 'pie-one', colorScheme: 'auto' });
   assert.match(svg, /svg:root{color-scheme:light dark;}#pie-one{[^}]*light-dark\(/);
   assert.doesNotMatch(svg, /prefers-color-scheme/);
@@ -83,11 +83,8 @@ void test('the configuration applies its theme variables', () => {
   assert.match(svg, /--pie1: #00ff00;/);
 });
 
-void test('a colour scheme that is not known is refused', () => {
-  assert.throws(
-    () => render(PIE, undefined, { colorScheme: 'blue' }),
-    /unknown colour scheme blue/
-  );
+void test('a color scheme that is not known is refused', () => {
+  assert.throws(() => render(PIE, undefined, { colorScheme: 'blue' }), /unknown color scheme blue/);
 });
 
 void test('text that is not a diagram throws', () => {
@@ -129,9 +126,9 @@ void test('a renderer serves many renders, and directives merge on top of its co
   assert.equal(first, render(DIRECTED, { themeVariables: { pie1: '#00ff00' } }));
 });
 
-void test('a renderer refuses a colour scheme that is not known, and text that is not a diagram', () => {
+void test('a renderer refuses a color scheme that is not known, and text that is not a diagram', () => {
   const renderer = new Renderer();
-  assert.throws(() => renderer.render(PIE, { colorScheme: 'blue' }), /unknown colour scheme blue/);
+  assert.throws(() => renderer.render(PIE, { colorScheme: 'blue' }), /unknown color scheme blue/);
   assert.throws(() => renderer.render('not a diagram\n'), /no diagram type detected/);
 });
 

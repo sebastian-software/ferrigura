@@ -1,6 +1,6 @@
 # 0004 One version, one release
 
-**Scope:** how the published packages are versioned and released: the twelve crates on crates.io and the npm packages `@ferrigura/core` and `@ferrigura/<platform>`. It does not cover the harness under `tools/` or the crate `ferrigura-node`, which are not published.
+**Scope:** how the published packages are versioned and released: the eleven crates on crates.io and the npm packages `@ferrigura/core` and `@ferrigura/<platform>`. It does not cover the harness under `tools/` or the crate `ferrigura-node`, which are not published.
 
 ## Decision
 

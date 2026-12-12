@@ -45,6 +45,7 @@ fn names_every_header_of_the_types_that_ferrigura_does_not_draw() {
         ("timeline\n  title T", "timeline"),
         ("journey\n  title T", "user journey"),
         ("gitGraph\n  commit", "Git graph"),
+        ("requirement\n  x", "requirement"),
         ("requirementDiagram\n  requirement r {}", "requirement"),
         ("block\n  A", "block"),
         ("block-beta\n  A", "block"),
@@ -303,4 +304,13 @@ fn parse_dispatches_on_the_detected_type() {
         assert_eq!((error.line, error.column), (1, 1));
         assert_eq!(error.message, "no diagram type detected");
     }
+}
+
+#[test]
+fn unknown_state_version_reports_the_whole_header() {
+    let error = parse("stateDiagram-v3\nA-->B").unwrap_err();
+    assert!(
+        error.to_string().contains("found 'stateDiagram-v3'"),
+        "{error}"
+    );
 }

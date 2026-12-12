@@ -60,8 +60,8 @@ Options:
                           Add a registered fallback family, in order; repeat for more families
       --now <MILLISECONDS> Fixed UTC time as integer milliseconds since the Unix epoch
       --id <ID>           The id of the SVG element, which scopes its styles
-      --scheme <SCHEME>   The colours: `light`, `dark`, or `auto` to follow the viewer's
-                          colour scheme. By default the configured theme decides.
+      --scheme <SCHEME>   The colors: `light`, `dark`, or `auto` to follow the viewer's
+                          color scheme. By default the configured theme decides.
       --layout-engine <ENGINE>
                           `elk` or `tala` (requires a TALA-enabled build)
       --compat            Draw Mermaid's geometry and look instead of ferrigura's own
@@ -398,7 +398,7 @@ fn scheme(name: &str) -> Result<ColorScheme, String> {
         "dark" => Ok(ColorScheme::Dark),
         "auto" => Ok(ColorScheme::Auto),
         other => Err(format!(
-            "unknown colour scheme {other}, expected light, dark or auto"
+            "unknown color scheme {other}, expected light, dark or auto"
         )),
     }
 }

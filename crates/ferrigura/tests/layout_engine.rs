@@ -189,3 +189,30 @@ fn tala_renders_more_than_thirty_two_edges() {
         33
     );
 }
+
+#[test]
+fn explicit_elk_overrides_mindmap_layout_for_one_render() {
+    let renderer = renderer();
+    let map = "mindmap\n  root\n    alpha\n    beta\n      child\n";
+    let elk = format!("---\nconfig:\n  layout: elk\n---\n{map}");
+    let tidy = format!("---\nconfig:\n  layout: tidy-tree\n---\n{map}");
+    for compat in [false, true] {
+        let options = RenderOptions {
+            id: Some("example".into()),
+            compat,
+            ..RenderOptions::default()
+        };
+        let expected = renderer.render_with(&elk, &options).unwrap();
+        for source in [map, &tidy, &elk] {
+            let previous = renderer.render_with(source, &options).unwrap();
+            let forced = renderer
+                .render_with_engine(source, &options, LayoutEngine::Elk)
+                .unwrap();
+            assert!(forced == expected, "explicit layout for {source}");
+            if source != elk {
+                assert!(previous != forced);
+            }
+            assert!(renderer.render_with(source, &options).unwrap() == previous);
+        }
+    }
+}

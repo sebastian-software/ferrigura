@@ -85,7 +85,7 @@ Quirks of the reference that are kept on purpose:
 
 - **cose-bilkent** (`ferrigura-cose`): the engine gives each node's center; each edge gets the three points (`start`, `mid`, `end`) of cytoscape's straight edge for a default 30 by 30 node style, so every endpoint lies on a circle of radius 15 around its node's center, whatever the node's real size. The edge is a `basis` curve through those points, with no clipping: the reference's copies of the nodes that `insertEdge` receives have no `intersect`. Nodes paint over the edges, which hides the overlap.
 - **Tidy tree** (`layout: tidy-tree`, `unified/tidy_tree.rs`): `@mermaid-js/layout-tidy-tree` 1.0.1 on `non-layered-tidy-tree-layout` 2.0.2. The root's children alternate between a left and a right tree, each laid out with its boxes turned, and every edge gets four points.
-- **ELK** (`elk` and `elk.*` names): the unified pipeline's ELK layout. No fixture sets one.
+- **ELK** (`elk` and `elk.*` names): the unified pipeline's ELK layout. An explicit `--layout-engine elk` or `layoutEngine: "elk"` selects ELK for that render even if the diagram specifies a different layout. No reference fixture sets an ELK layout.
 
 **Paint** (`mindmap/paint.rs`). The DOM order is the reference's: the four `point` markers (written, though no edge refers to them), the empty `g.subgraphs`, `g.edgePaths`, `g.edgeLabels` (an empty `g.edgeLabel` per edge, with its orphan `rect.background`), and `g.nodes`. An edge path is `basis` after `fixCorners`, its style attribute is `undefined;;;undefined`, and `data-points` is the base64 of the points as JSON.
 

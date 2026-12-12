@@ -538,7 +538,7 @@ fn color_scheme(name: &str) -> Result<ColorScheme> {
         "auto" => Ok(ColorScheme::Auto),
         other => Err(Error::new(
             Status::InvalidArg,
-            format!("unknown colour scheme {other}, expected light, dark or auto"),
+            format!("unknown color scheme {other}, expected light, dark or auto"),
         )),
     }
 }

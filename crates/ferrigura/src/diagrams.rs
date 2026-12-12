@@ -381,6 +381,11 @@ fn render_mindmap(prepared: &Prepared<'_>, options: &RenderOptions) -> Result<St
     let id = prepared.id.as_str();
     let mut section = Section::of(&prepared.view.config);
     section.design = prepared.design;
+    // Keep an explicit engine local to this render. The view is shared across calls.
+    let mut globals = std::borrow::Cow::Borrowed(&prepared.view.globals);
+    if prepared.engine == Some(crate::LayoutEngine::Elk) {
+        globals.to_mut().layout = "elk".to_owned();
+    }
     mindmap_render::render_with_animation(
         &Context {
             fonts: prepared.fonts,
@@ -390,7 +395,7 @@ fn render_mindmap(prepared: &Prepared<'_>, options: &RenderOptions) -> Result<St
                 unified: section,
                 look: prepared.design,
             },
-            globals: &prepared.view.globals,
+            globals: &globals,
             theme: prepared.theme(),
             id,
         },
