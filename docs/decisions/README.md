@@ -43,6 +43,7 @@ A new decision that is hard to reverse gets the next free number. Code comments 
 | [0024](./0024-a-fixed-list-of-diagram-types.md)   | ferrigura draws a fixed list of ten diagram types and names any other type in its error                               |
 | [0025](./0025-tala-pilot.md)                      | The TALA pilot compares measured flowcharts with ELK and keeps the Rust port in an isolated MPL-2.0 crate             |
 | [0026](./0026-experimental-tala-selection.md)     | TALA is an explicit layout choice with its own Rust feature and release notices                                       |
+| [0027](./0027-layout-stages.md)                  | The renderer owns layout stages around the ELK port                                                                  |
 
 ## Verification
 
