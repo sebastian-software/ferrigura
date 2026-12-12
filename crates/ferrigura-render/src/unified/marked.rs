@@ -51,6 +51,27 @@ pub(crate) enum Inline {
 
 /// `marked.lexer(src)`: the top-level tokens of a Markdown text.
 pub(crate) fn lex(src: &str) -> Vec<Block> {
+    if is_plain_paragraph(src) {
+        return vec![Block::Paragraph(vec![Inline::Text(src.to_owned())])];
+    }
+    lex_markdown(src)
+}
+
+/// A single unindented paragraph whose characters cannot open any block or inline syntax.
+fn is_plain_paragraph(src: &str) -> bool {
+    let text = src.trim_start_matches(' ');
+    !text.is_empty()
+        && src.len() - text.len() < 4
+        && text.chars().all(|character| {
+            character.is_alphanumeric()
+                || matches!(
+                    character,
+                    ' ' | '!' | '"' | '&' | '\'' | '(' | ',' | ':' | ';' | '?'
+                )
+        })
+}
+
+fn lex_markdown(src: &str) -> Vec<Block> {
     let src = src.replace("\r\n", "\n").replace('\r', "\n");
     let mut lexer = Lexer::new();
     let mut tokens = Vec::new();
@@ -2070,6 +2091,49 @@ mod tests {
                 Block::Other("- item".into())
             ]
         );
+    }
+
+    #[test]
+    fn plain_paragraph_fast_path_has_the_same_tokens_as_marked() {
+        for src in [
+            "has",
+            "wait for user input",
+            " Ready, set: go! ",
+            "   Ready & waiting",
+            "12",
+            "x 12",
+            "café 東京 ③",
+            "'Yes' or \"no\"?",
+            "amp &amp; semicolon;",
+            "what (why",
+        ] {
+            assert!(is_plain_paragraph(src), "{src:?}");
+            assert_eq!(lex(src), lex_markdown(src), "{src:?}");
+        }
+
+        for src in [
+            "",
+            "   ",
+            "    code",
+            "\tcode",
+            "text  \nline",
+            "text\rline",
+            "x\n---",
+            "# heading",
+            "1. list",
+            "1) list",
+            "www.example.com",
+            "https://example.com",
+            "user@example.com",
+            "**bold**",
+            "foo_bar",
+            "[x](url)",
+            "a <em>word</em>",
+            "\\!",
+        ] {
+            assert!(!is_plain_paragraph(src), "{src:?}");
+            assert_eq!(lex(src), lex_markdown(src), "{src:?}");
+        }
     }
 
     #[test]

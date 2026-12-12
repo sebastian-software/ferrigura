@@ -16,6 +16,8 @@ ELK's network simplex adds node dimensions and gaps in signed 32-bit integers. B
 
 In Markdown labels, ferrigura stops searching for the end of an inline link or image before the 65th opening parenthesis following `](`. This bounds repeated scans of overlapping destinations. If no link matches within that window, the lexer continues with its other inline rules.
 
+After breaking an oversized SVG label word, ferrigura tests each remaining line through the first grapheme that exceeds the width. This bounds repeated shaping of long suffixes. The reference also tests each suffix as a whole before breaking it. A suffix can fit in the reference and break in ferrigura when shaping or entity decoding makes the complete suffix narrower than an intermediate prefix.
+
 The optional draw animation is recorded in [0021](./0021-optional-svg-draw-animation.md).
 It leaves the static render unchanged. Its final geometry and pixels are checked
 against that render, while ordinary geometry runs compare static output with
