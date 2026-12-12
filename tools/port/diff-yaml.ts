@@ -12,7 +12,7 @@ import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { exceptions } from './exceptions.ts';
+import { exceptions, reportUnusedExceptions } from './exceptions.ts';
 import { referenceRoot } from './reference-root.ts';
 import { yamlCases } from './yaml-cases.ts';
 
@@ -215,14 +215,7 @@ for (const input of numbered) {
   console.log(`  js: ${JSON.stringify(jsOutput).slice(0, 600)}`);
   console.log(`  rs: ${JSON.stringify(rsOutput).slice(0, 600)}`);
 }
-for (const [text, exception] of named) {
-  if (!seenExceptions.has(text)) {
-    stale += 1;
-    console.log(`\n✗ yaml exception has no matching input`);
-    console.log(`  input: ${JSON.stringify(text.slice(0, 300))}`);
-    console.log(`  unused exception: ${exception.reason}`);
-  }
-}
+stale += reportUnusedExceptions('yaml', seenExceptions);
 
 console.log(
   `\nyaml: ${numbered.length} inputs, ${accepted} accepted by js-yaml, ` +

@@ -45,9 +45,23 @@ cargo build --quiet --release --example render
 base_bin="$root/target/snapshots/build-base/release/examples/render"
 head_bin="$root/target/release/examples/render"
 
-echo '{}' >"$work/none.json"
-echo '{"theme": "redux-dark-color"}' >"$work/dark.json"
-cp crates/ferrigura/tests/snapshots/override.json "$work/override.json"
+# Match the finite host text allowance in the snapshot test, including for the override config.
+node --input-type=module - "$work" <<'JS'
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const work = process.argv[2];
+const override = JSON.parse(readFileSync('crates/ferrigura/tests/snapshots/override.json', 'utf8'));
+for (const [name, config] of Object.entries({ none: {}, override, dark: { theme: 'redux-dark-color' } })) {
+  writeFileSync(join(work, `${name}.json`), JSON.stringify({ ...config, maxTextSize: 300_000 }));
+}
+JS
+
+# Older snapshot revisions pass the fixture text through as written.
+base_args=(--now "$now")
+if grep -q -e '--decode-fixture' "$work/base/crates/ferrigura/examples/render.rs"; then
+  base_args+=(--decode-fixture true)
+fi
 
 out="$root/target/snapshots"
 rm -rf "$out/base" "$out/head"
@@ -65,16 +79,17 @@ while IFS= read -r file; do
     fi
     for config in none override dark; do
       for scheme in none light dark auto; do
-        args=(--now "$now" --config "$work/$config.json" --compat "$compat")
+        args=(--config "$work/$config.json" --compat "$compat")
         if [ "$scheme" != none ]; then
           args+=(--scheme "$scheme")
         fi
         for side in base head; do
           mkdir -p "$out/$side/$file"
-          if [ "$side" = base ]; then bin="$base_bin" src="$work/base/$file"; else bin="$head_bin" src="$file"; fi
           target="$out/$side/$file/$prefix$config-$scheme.svg"
-          if [ -f "$src" ]; then
-            "$bin" "${args[@]}" <"$src" >"$target" 2>&1 || true
+          if [ "$side" = base ] && [ -f "$work/base/$file" ]; then
+            "$base_bin" "${base_args[@]}" "${args[@]}" <"$work/base/$file" >"$target" 2>&1 || true
+          elif [ "$side" = head ] && [ -f "$file" ]; then
+            "$head_bin" --now "$now" --decode-fixture true "${args[@]}" <"$file" >"$target" 2>&1 || true
           else
             echo "(no such file at $side)" >"$target"
           fi

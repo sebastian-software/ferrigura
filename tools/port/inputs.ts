@@ -8,9 +8,11 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 
+import { JSDOM } from 'jsdom';
 import ts from 'typescript';
 
 import { explicitCases, undetectedCases } from './cases.ts';
+import { decodeFixtureText } from './fixture-text.ts';
 import type { PortInput } from './reference.ts';
 import { referenceRoot, repositoryRoot } from './reference-root.ts';
 
@@ -110,13 +112,17 @@ function mermaidBlocks(source: string): string[] {
 
 export async function collectInputs(type: string): Promise<PortInput[]> {
   const candidates: { source: string; text: string }[] = [];
+  const document = new JSDOM().window.document;
 
   // The state fixtures are in two folders, and some state inputs sit in the platform's dev folder.
   // Those are kept by detector.
   for (const folder of fixtureFolders[type] ?? [`e2e/diagrams/${type}/`]) {
     const fixtures = await walk(repositoryRoot, folder, (path) => path.endsWith('.mmd'));
     for (const fixture of fixtures) {
-      const text = await readFile(join(repositoryRoot, fixture), 'utf8');
+      const text = decodeFixtureText(
+        await readFile(join(repositoryRoot, fixture), 'utf8'),
+        document
+      );
       if (type === 'state' && !looksLikeType(type, text)) continue;
       candidates.push({ source: fixture, text });
     }

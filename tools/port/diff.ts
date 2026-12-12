@@ -12,7 +12,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 import { collectInputs } from './inputs.ts';
-import { exceptions } from './exceptions.ts';
+import { exceptions, reportUnusedExceptions } from './exceptions.ts';
 import type { PortInput, PortOutput } from './reference.ts';
 
 /** The types whose canonical models are compared, each through its exporter `export-<type>.ts`. */
@@ -134,6 +134,7 @@ interface Difference {
 const named = new Map((exceptions[type] ?? []).map((entry) => [entry.text, entry.reason]));
 const differences: Difference[] = [];
 const stale: Difference[] = [];
+const seenExceptions = new Set<string>();
 const excepted: Difference[] = [];
 const notYet: { source: string; construct: string }[] = [];
 let accepted = 0;
@@ -154,7 +155,8 @@ for (const input of inputs as PortInput[]) {
     jsOutput.ok === rsOutput.ok &&
     (!jsOutput.ok || !rsOutput.ok || same(jsOutput.model, rsOutput.model));
   const difference = { source: input.source, text: input.text, js: jsOutput, rs: rsOutput };
-  if (named.has(input.text)) {
+  if (jsOutput !== undefined && rsOutput !== undefined && named.has(input.text)) {
+    seenExceptions.add(input.text);
     (agree ? stale : excepted).push(difference);
     continue;
   }
@@ -173,6 +175,8 @@ for (const difference of stale) {
   console.log(`  stale exception, now agrees: ${named.get(difference.text)}`);
 }
 
+const staleCount = stale.length + reportUnusedExceptions(type, seenExceptions);
+
 const notYetCounts = new Map<string, number>();
 for (const entry of notYet) {
   notYetCounts.set(entry.construct, (notYetCounts.get(entry.construct) ?? 0) + 1);
@@ -187,7 +191,7 @@ if (notYet.length > 0) {
 console.log(
   `\n${type}: ${inputs.length} inputs, ${accepted} accepted by the reference, ` +
     `${notYet.length} not yet ported, ${excepted.length} named exceptions, ` +
-    `${differences.length} differences, ${stale.length} stale exceptions`
+    `${differences.length} differences, ${staleCount} stale exceptions`
 );
 
 await writeFile(
@@ -200,13 +204,13 @@ await writeFile(
       notYet: notYet.length,
       excepted: excepted.length,
       differences: differences.length,
-      stale: stale.length,
+      stale: staleCount,
     },
     null,
     2
   )
 );
 
-if (differences.length > 0 || stale.length > 0) {
+if (differences.length > 0 || staleCount > 0) {
   process.exitCode = 1;
 }

@@ -14,7 +14,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 import { collectInputs } from './inputs.ts';
-import { exceptions } from './exceptions.ts';
+import { exceptions, reportUnusedExceptions } from './exceptions.ts';
 import type { PortInput, PortOutput } from './reference.ts';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -107,6 +107,7 @@ const named = new Map((exceptions['er-data'] ?? []).map((entry) => [entry.text, 
 let accepted = 0;
 let excepted = 0;
 const stale: string[] = [];
+const seenExceptions = new Set<string>();
 let differing = 0;
 const fieldCounts = new Map<string, number>();
 for (const input of erInputs as PortInput[]) {
@@ -127,6 +128,7 @@ for (const input of erInputs as PortInput[]) {
   }
 
   if (named.has(input.text)) {
+    seenExceptions.add(input.text);
     if (agree) stale.push(`${input.source}: ${named.get(input.text)}`);
     else excepted += 1;
     continue;
@@ -155,6 +157,9 @@ for (const entry of stale) {
   console.log(`\n✗ stale exception, now agrees: ${entry}`);
   differing += 1;
 }
+const unused = reportUnusedExceptions('er-data', seenExceptions);
+differing += unused;
+const staleCount = stale.length + unused;
 if (fieldCounts.size > 0) {
   console.log('\ndifferences by field (the first five of each input are printed above):');
   for (const [field, count] of [...fieldCounts].sort((a, b) => b[1] - a[1])) {
@@ -164,7 +169,7 @@ if (fieldCounts.size > 0) {
 
 console.log(
   `\ner-data: ${erInputs.length} inputs, ${accepted} accepted by the reference, ` +
-    `${excepted} named exceptions, ${differing} differences (${stale.length} stale exceptions)`
+    `${excepted} named exceptions, ${differing} differences (${staleCount} stale exceptions)`
 );
 
 await writeFile(
@@ -175,7 +180,7 @@ await writeFile(
       inputs: erInputs.length,
       accepted,
       excepted,
-      stale: stale.length,
+      stale: staleCount,
       differences: differing,
     },
     null,

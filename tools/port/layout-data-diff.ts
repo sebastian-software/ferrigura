@@ -16,7 +16,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { collectInputs } from './inputs.ts';
-import { exceptions } from './exceptions.ts';
+import { exceptions, reportUnusedExceptions } from './exceptions.ts';
 import type { PortInput, PortOutput } from './reference.ts';
 
 /** What one run compares: the input type, the exporter script, the Rust example and the name. */
@@ -124,6 +124,7 @@ export async function runLayoutDataDiff(options: LayoutDataRun): Promise<void> {
   let accepted = 0;
   let excepted = 0;
   const stale: string[] = [];
+  const seenExceptions = new Set<string>();
   let differing = 0;
   const fieldCounts = new Map<string, number>();
   for (const input of layoutInputs as PortInput[]) {
@@ -144,6 +145,7 @@ export async function runLayoutDataDiff(options: LayoutDataRun): Promise<void> {
     }
 
     if (named.has(input.text)) {
+      seenExceptions.add(input.text);
       if (agree) stale.push(`${input.source}: ${named.get(input.text)}`);
       else excepted += 1;
       continue;
@@ -172,6 +174,9 @@ export async function runLayoutDataDiff(options: LayoutDataRun): Promise<void> {
     console.log(`\n✗ stale exception, now agrees: ${entry}`);
     differing += 1;
   }
+  const unused = reportUnusedExceptions(options.name, seenExceptions);
+  differing += unused;
+  const staleCount = stale.length + unused;
   if (fieldCounts.size > 0) {
     console.log('\ndifferences by field (the first five of each input are printed above):');
     for (const [field, count] of [...fieldCounts].sort((a, b) => b[1] - a[1])) {
@@ -181,7 +186,7 @@ export async function runLayoutDataDiff(options: LayoutDataRun): Promise<void> {
 
   console.log(
     `\n${options.name}: ${layoutInputs.length} inputs, ${accepted} accepted by the reference, ` +
-      `${excepted} named exceptions, ${differing} differences (${stale.length} stale exceptions)`
+      `${excepted} named exceptions, ${differing} differences (${staleCount} stale exceptions)`
   );
 
   await writeFile(
@@ -192,7 +197,7 @@ export async function runLayoutDataDiff(options: LayoutDataRun): Promise<void> {
         inputs: layoutInputs.length,
         accepted,
         excepted,
-        stale: stale.length,
+        stale: staleCount,
         differences: differing,
       },
       null,

@@ -1,19 +1,22 @@
 //! Renders the diagram text on standard input to SVG on standard output.
 //!
 //! Usage: `cargo run -p ferrigura --example render -- [--config file.json] [--fonts
-//! local-fonts.json] [--id ID] [--scheme light|dark|auto] [--now MS] [--compat true|false]`
+//! local-fonts.json] [--id ID] [--scheme light|dark|auto] [--now MS] [--compat true|false]
+//! [--decode-fixture true|false]`
 //!
 //! `--config` is the `initialize` configuration as JSON; `--id` is the id of the SVG element, and
 //! `--scheme` the color scheme, and `--now` the current time in milliseconds since the epoch (the
 //! harness passes the clock it gives the reference). `--fonts` reads host-local font inputs for the harness: a JSON
 //! object with `fonts` (`family`, `path`, `weight`, `style`) and `fallbacks` family names. Paths
 //! are relative to that JSON file. Without font inputs the verified defaults apply.
+//! `--decode-fixture true` decodes HTML character references in an e2e fixture once.
 
 use std::error::Error;
 use std::io::{Read, Write};
 
 use ferrigura::{ColorScheme, FontStyle, FontWeight, RenderOptions, Renderer};
 use ferrigura_model::value::Value;
+use ferrigura_syntax::sanitize::decode_references;
 
 fn main() -> Result<(), Box<dyn Error>> {
     let mut text = String::new();
@@ -22,6 +25,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut config = Value::empty_object();
     let mut options = RenderOptions::default();
     let mut font_inputs = None;
+    let mut decode_fixture = false;
     let mut args = std::env::args().skip(1);
     while let Some(argument) = args.next() {
         let value = args
@@ -36,6 +40,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             "--fonts" => font_inputs = Some(std::path::PathBuf::from(value)),
             "--id" => options.id = Some(value),
             "--compat" => options.compat = value.parse()?,
+            "--decode-fixture" => decode_fixture = value.parse()?,
             "--now" => options.now = Some(value.parse()?),
             "--scheme" => {
                 options.color_scheme = Some(match value.as_str() {
@@ -47,6 +52,10 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
             other => return Err(format!("unknown argument {other}").into()),
         }
+    }
+
+    if decode_fixture && text.contains('&') {
+        text = decode_references(&text);
     }
 
     let mut builder = Renderer::builder(&config).with_all();

@@ -20,8 +20,10 @@ import { fileURLToPath } from 'node:url';
 import { JSON_SCHEMA, load } from 'js-yaml';
 import { chromium, type Page } from 'playwright';
 
+import { decodeFixtureText } from '../fixture-text.ts';
 import { faceCoverage, labelCoverage, unicodeRange } from '../fonts/bundled.ts';
 import { referenceRoot, requireReference } from '../reference-root.ts';
+import { shippedTheme } from '../shipped-theme.ts';
 import { ensureTidyTreeBundle, TIDY_TREE_DIR, TIDY_TREE_URL } from './tidy-tree-bundle.js';
 
 export const root = fileURLToPath(new URL('../../../', import.meta.url));
@@ -98,8 +100,7 @@ export const SHIPPED_THEMES: readonly string[] = ['redux-color', 'redux-dark-col
 export function forcedDirective(theme: unknown, extra: Record<string, unknown> = {}): string {
   const settings: Record<string, unknown> = { ...FORCED_SETTINGS, ...extra };
   if (theme === undefined || (typeof theme === 'string' && !SHIPPED_THEMES.includes(theme))) {
-    settings.theme =
-      typeof theme === 'string' && theme.endsWith('dark') ? 'redux-dark-color' : 'redux-color';
+    settings.theme = shippedTheme(theme);
   }
   return `%%{init: ${JSON.stringify(settings)}}%%`;
 }
@@ -112,14 +113,7 @@ export function forcedDirective(theme: unknown, extra: Record<string, unknown> =
  * and a shipped theme. Where the directives apply, they set the same values.
  */
 export function forcedSiteConfig(text: string): Record<string, unknown> {
-  const theme = effectiveSettings(text).theme;
-  const shipped =
-    typeof theme === 'string' && SHIPPED_THEMES.includes(theme)
-      ? theme
-      : typeof theme === 'string' && theme.endsWith('dark')
-        ? 'redux-dark-color'
-        : 'redux-color';
-  return { ...FORCED_SETTINGS, theme: shipped };
+  return { ...FORCED_SETTINGS, theme: shippedTheme(effectiveSettings(text).theme) };
 }
 
 export const FRONT_MATTER = /^---[\t ]*\r?\n[\S\s]*?\r?\n---[\t ]*(?:\r?\n|$)/;
@@ -875,19 +869,9 @@ export async function renderReference(
   )) as ReferenceRender;
 }
 
-/**
- * The fixture text as the e2e viewer hands it to the reference: `mermaid.run` reads the element's
- * HTML and decodes its entities with `entityDecode` (`mermaid.ts` 177-182, `utils.ts` 753-760), so a
- * fixture's `&lt;&lt;interface&gt;&gt;` is the annotation `<<interface>>`. This runs the same
- * decoding in the page; a text without entities comes back unchanged. The HTML round trip of
- * `innerHTML` is left out, as it would also break the texts whose `<` is not escaped.
- */
+/** Decodes the references in a fixture with Chromium's HTML text parser. */
 export function decodeFixtureEntities(page: Page, text: string): Promise<string> {
-  return page.evaluate((html) => {
-    const decoder = document.createElement('div');
-    decoder.innerHTML = escape(html).replace(/%26/g, '&').replace(/%23/g, '#').replace(/%3B/g, ';');
-    return unescape(decoder.textContent ?? '');
-  }, text);
+  return page.evaluate(decodeFixtureText, text);
 }
 
 /** The page's measurement of one SVG at scale 1. The page's own `measure` returns its shape. */
