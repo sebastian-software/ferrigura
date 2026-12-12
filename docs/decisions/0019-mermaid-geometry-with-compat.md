@@ -14,7 +14,7 @@ Font, fill and unintended-shadow corrections apply in both renderings. Edge-labe
 
 The default rendering gives ferrigura its own look. The `compat` rendering gives users and the differential harness a mode that follows Mermaid's geometry ([0015](./0015-differential-testing.md)). The same switch works for each supported diagram type.
 
-Mermaid's normal HTML-label path gives the paragraph inside an edge label its own background color. Its SVG path instead dims the background rectangle to half opacity, allowing the edge to show through the text. Ferrigura always uses SVG text, so full-opacity backgrounds give `compat` the line masking of Mermaid's HTML labels. The pinned reference carries the same paint-only correction in patches 11 and 12. See [the upstream styles](https://github.com/mermaid-js/mermaid/blob/e28fbd9ded0a07ba9569e51be4764c1ad4daa8f6/packages/mermaid/src/diagrams/flowchart/styles.ts).
+Mermaid's normal HTML-label path gives the paragraph inside an edge label its own background color. Its SVG path instead dims the background rectangle to half opacity, allowing the edge to show through the text. Ferrigura always uses SVG text, so full-opacity backgrounds give `compat` the line masking of Mermaid's HTML labels. The pinned reference carries the same paint-only correction in patches 11 and 12. See [the upstream styles](https://github.com/mermaid-js/mermaid/blob/9667c1be1b0735890aa3d2663b4bc3a9cd5be613/packages/mermaid/src/diagrams/flowchart/styles.ts).
 
 Weighed and not chosen: an option per type or per feature, which would let one page mix both drawings; and keeping a geometry between the two, the reference's look with some of ferrigura's measures, which would be a third rendering that neither matches the reference nor reads as designed.
 

@@ -82,7 +82,7 @@ for that build path.
 
 ## Know the supported scope
 
-Ferrigura ports Mermaid 12.2.0. Its
+Ferrigura ports Mermaid 12.4.1. Its
 [diagram reference](../../docs/diagrams/README.md) documents coverage and limits
 for each type. SVG is the output format; browser interactions, math labels,
 classic themes and some font coverage are outside the supported scope.

@@ -96,6 +96,18 @@ mod edges_when_parsing {
     mod edges_with_ids {
         use super::*;
 
+        #[test]
+        fn should_keep_the_shape_data_of_nodes_followed_by_spaces() {
+            let diagram =
+                parse("flowchart TD\nA@{shape: circle} e1@--> B@{shape: circle} e2@--> C")
+                    .expect("parses");
+            assert_eq!(vertex(&diagram, "A").shape.as_deref(), Some("circle"));
+            assert_eq!(vertex(&diagram, "B").shape.as_deref(), Some("circle"));
+            assert_eq!(diagram.edges.len(), 2);
+            assert_eq!(diagram.edges[0].id, "e1");
+            assert_eq!(diagram.edges[1].id, "e2");
+        }
+
         mod open_ended_edges_with_ids_and_labels {
             use super::*;
 

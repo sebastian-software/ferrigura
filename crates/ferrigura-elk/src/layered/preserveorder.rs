@@ -7,8 +7,8 @@
 //! The comparators that keep the input order of the ports and nodes of a layer, as
 //! `SortByInputModelProcessor` uses them. Each comparator remembers the orders it has
 //! established, so that a comparison which follows from earlier ones is answered without
-//! the edges. The result depends on the sequence of comparisons, so the callers sort with
-//! `java::sort`, the merge sort that GWT compiles `Collections.sort` to.
+//! the edges. The sequence of comparisons matters. The 0.9.3 port uses GWT merge sort.
+//! The 0.12 renderer uses insertion sort for nodes before and after the ports are sorted.
 //!
 //! Ports carry no model order here: the importer rejects ELK ports, which are the only ports
 //! `ElkGraphImporter` numbers. The branches that compare port orders therefore fall through,
@@ -222,7 +222,8 @@ impl ModelOrderPortComparator {
     pub fn compare(&mut self, graph: &LGraph, first: usize, second: usize) -> Ordering {
         let (mut p1, mut p2) = (first, second);
         // The WEST ports sort descending, so the pair is exchanged there.
-        if self.port_model_order
+        if !crate::elkjs_0_12::active()
+            && self.port_model_order
             && graph.ports[p1].side == PortSide::WEST
             && graph.ports[p2].side == PortSide::WEST
         {
@@ -240,6 +241,15 @@ impl ModelOrderPortComparator {
                 self.relations.record(p1, p2);
             }
             return result;
+        }
+        if crate::elkjs_0_12::active() {
+            let order = self.compare_edges_0_12(graph, p1, p2);
+            if order == Ordering::Greater {
+                self.relations.record(p1, p2);
+            } else {
+                self.relations.record(p2, p1);
+            }
+            return order;
         }
         let in1 = &graph.ports[p1].incoming;
         let in2 = &graph.ports[p2].incoming;
@@ -336,6 +346,79 @@ impl ModelOrderPortComparator {
         } else {
             // Ports without edges on both sides carry no model order (see the module note).
             self.relations.record(p2, p1);
+            Ordering::Less
+        }
+    }
+
+    /// elkjs 0.12.0, ModelOrderPortComparator.compare. Ports run clockwise around
+    /// the node, so the direction of comparison depends on side and edge direction.
+    fn compare_edges_0_12(&self, graph: &LGraph, p1: usize, p2: usize) -> Ordering {
+        let first = &graph.ports[p1];
+        let second = &graph.ports[p2];
+        if let (Some(&e1), Some(&e2)) = (first.incoming.first(), second.incoming.first()) {
+            let source1 = graph.edges[e1].source;
+            let source2 = graph.edges[e2].source;
+            let node1 = &graph.nodes[graph.ports[source1].node];
+            let node2 = &graph.nodes[graph.ports[source2].node];
+            let reverse = matches!(
+                first.side,
+                PortSide::WEST | PortSide::NORTH | PortSide::SOUTH
+            );
+            let (items, key1, key2, reverse) =
+                if graph.ports[source1].node == graph.ports[source2].node {
+                    (&node1.ports, source1, source2, reverse)
+                } else {
+                    let same_layer = node1.node_type == NodeType::LONG_EDGE
+                        && node2.node_type == NodeType::LONG_EDGE
+                        && node1.layer == node2.layer
+                        && node1.layer == graph.nodes[first.node].layer;
+                    let layer = if same_layer { node1.layer } else { None };
+                    (
+                        layer.map_or(&self.previous_layer, |index| &graph.layers[index]),
+                        graph.ports[source1].node,
+                        graph.ports[source2].node,
+                        reverse || (same_layer && first.side == PortSide::EAST),
+                    )
+                };
+            if let Some(&key) = items.iter().find(|&&id| id == key1 || id == key2) {
+                return if (key == key1) != reverse {
+                    Ordering::Less
+                } else {
+                    Ordering::Greater
+                };
+            }
+        }
+        if let (Some(&e1), Some(&e2)) = (first.outgoing.first(), second.outgoing.first()) {
+            let target1 = long_edge_target_node(graph, p1);
+            let target2 = long_edge_target_node(graph, p2);
+            let compare = |a: i64, b: i64| {
+                let reverse = matches!(first.side, PortSide::WEST | PortSide::SOUTH);
+                if (a > b) != reverse {
+                    Ordering::Greater
+                } else {
+                    Ordering::Less
+                }
+            };
+            if self.strategy == OrderingStrategy::PREFER_NODES
+                && let (Some(t1), Some(t2)) = (target1, target2)
+                && let (Some(a), Some(b)) = (node_order(graph, t1), node_order(graph, t2))
+            {
+                return compare(a, b);
+            }
+            // Each port takes its own edge order, even when both share one target.
+            let order = |target: Option<usize>, edge| {
+                if target1 != target2
+                    && let Some(&value) = target.and_then(|t| self.target_node_model_order.get(&t))
+                {
+                    return value;
+                }
+                edge_order(graph, edge)
+            };
+            return compare(order(target1, e1), order(target2, e2));
+        }
+        if !first.incoming.is_empty() && !second.outgoing.is_empty() {
+            Ordering::Greater
+        } else {
             Ordering::Less
         }
     }
@@ -451,14 +534,19 @@ impl ModelOrderNodeComparator {
 }
 
 /// The port of a node that connects to another layer, as `ModelOrderNodeComparator` finds it:
-/// the last port whose first incoming edge comes from a node in a different layer.
+/// elkjs 0.12 takes the first port from the preceding layer. The 0.9.3 corpus uses
+/// the last port whose first incoming edge comes from a different layer.
 fn previous_layer_source(graph: &LGraph, node: usize) -> Option<usize> {
     let mut source = None;
     for &port in &graph.nodes[node].ports {
         if let Some(&edge) = graph.ports[port].incoming.first() {
             let source_port = graph.edges[edge].source;
             let source_layer = graph.nodes[graph.ports[source_port].node].layer;
-            if source_layer != graph.nodes[node].layer {
+            if crate::elkjs_0_12::active() {
+                if source_layer.is_some_and(|layer| Some(layer + 1) == graph.nodes[node].layer) {
+                    return Some(source_port);
+                }
+            } else if source_layer != graph.nodes[node].layer {
                 source = Some(source_port);
             }
         }

@@ -1,4 +1,4 @@
-//! Ported from ELK (Eclipse Layout Kernel), commit 9bc93474e, Copyright (c) Kiel University and others.
+//! Ported from ELK (Eclipse Layout Kernel), commits 9bc93474e and 323312916, Copyright (c) Kiel University and others.
 //! SPDX-License-Identifier: EPL-2.0
 //! Source: plugins/org.eclipse.elk.alg.layered/src/org/eclipse/elk/alg/layered/intermediate/loops/SelfHyperLoopLabels.java
 //!
@@ -40,6 +40,8 @@ pub struct SelfHyperLoopLabels {
     pub alignment: Option<Alignment>,
     /// `getAlignmentReferenceSLPort()`: the index of the port in `SelfLoopHolder::sl_ports`.
     pub alignment_reference: Option<usize>,
+    /// ELK 0.12's `SelfLoopEdge.isInline()`. This port has one edge per hyper loop.
+    pub(super) inline: bool,
     /// `layoutDirection.isHorizontal()`: the labels are stacked vertically.
     horizontal: bool,
     /// `labelLabelSpacing`: the space between two labels.
@@ -63,6 +65,10 @@ impl SelfHyperLoopLabels {
     /// `addLLabels`: adds the labels, and grows the block by each one.
     pub fn add_labels(&mut self, graph: &LGraph, labels: &[LabelId]) {
         for &label in labels {
+            self.inline |= crate::elkjs_0_12::active()
+                && graph.labels[label]
+                    .properties
+                    .bool_of(options::EDGE_LABELS_INLINE);
             self.labels.push(label);
             self.update_size(graph.labels[label].size);
         }

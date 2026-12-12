@@ -250,6 +250,8 @@ jobs:
             pnpm -C tools/port port:geometry "$type" || status=1
           done
           exit $status
+      - name: Check documented geometry coverage against these runs
+        run: pnpm -C tools/port port:status --check-geometry
 
   native-matrix:
     runs-on: ubuntu-latest

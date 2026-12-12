@@ -1,13 +1,13 @@
 # Mermaid
 
-[Mermaid](https://mermaid.js.org/) is the original: the TypeScript library that defines the syntax and draws it in a browser, MIT-licensed, by the mermaid-js project (npm package `mermaid`, 12.2.0 as of 2026-10-24, 23 direct dependencies). ferrigura is ported from Mermaid 12.2.0 and checked against upstream Mermaid at a pinned commit, with a few patches for Mermaid's bugs ([0014](../decisions/0014-upstream-reference-at-a-pin.md)).
+[Mermaid](https://mermaid.js.org/) is the original: the TypeScript library that defines the syntax and draws it in a browser, MIT-licensed, by the mermaid-js project (npm package `mermaid`). ferrigura checks its compatibility mode against Mermaid 12.4.1 at a pinned commit, with a few patches for Mermaid's bugs ([0014](../decisions/0014-upstream-reference-at-a-pin.md)).
 
 ## What ferrigura keeps
 
-ferrigura aims at Mermaid's output, not a look of its own:
+The following checks use ferrigura’s compatibility mode.
 
 - **The syntax and the models.** Each type's parser and DB are ported with their quirks, and `pnpm -C tools/port port:diff <type>` compares the model with the reference's on every collected input; every ported type has no difference.
-- **The geometry.** `pnpm -C tools/port port:geometry <type>` renders each fixture with both and pairs every element: boxes, origins, path samples and text agree within 0.05 px on every comparable fixture. The comparison forces SVG labels, the bundled font and the strict security level on both sides, and a theme ferrigura ships. The [side-by-side page](https://ferrigura.dev/comparisons/side-by-side/) shows ten everyday diagrams drawn by both with these settings, colors included.
+- **The geometry.** `pnpm -C tools/port port:geometry <type>` renders each fixture with both and pairs every element: boxes, origins, path samples and text agree within 0.05 px on every comparable fixture. The comparison forces SVG labels, the bundled font and the strict security level on both sides, and a theme ferrigura ships. The [side-by-side page](https://ferrigura.dev/comparisons/side-by-side/) shows nine everyday diagrams drawn by both with these settings, colors included.
 - **The layouts.** Mermaid's engines are ported rather than replaced: ELK Layered (the default layout since Mermaid 12.0) in `ferrigura-elk`, cose-bilkent in `ferrigura-cose`, the tidy tree, and each type's own renderer with its d3 pieces. They match the JavaScript engines exactly on captured inputs.
 - **The browser's arithmetic where it shows.** Chromium's text rounding, its `Math` functions (`ferrigura-jsmath`) and its path bounds (`ferrigura-path`) are reproduced, because a force layout turns a one-unit difference into tens of pixels.
 - **Even the bugs the output depends on**, such as an attribute the reference writes as `undefined;;;undefined`. Where the reference crashes, ferrigura names an exception and draws (a mindmap with `layout: elk`).

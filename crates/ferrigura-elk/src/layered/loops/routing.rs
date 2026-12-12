@@ -1,4 +1,4 @@
-//! Ported from ELK (Eclipse Layout Kernel), commit 9bc93474e, Copyright (c) Kiel University and others.
+//! Ported from ELK (Eclipse Layout Kernel), commits 9bc93474e and 323312916, Copyright (c) Kiel University and others.
 //! SPDX-License-Identifier: EPL-2.0
 //! Source: plugins/org.eclipse.elk.alg.layered/src/org/eclipse/elk/alg/layered/intermediate/loops/routing/RoutingDirector.java
 //!   and intermediate/loops/routing/LabelPlacer.java
@@ -383,10 +383,18 @@ fn assign_side_and_alignment(
                 } else if sequenced && side == PortSide::SOUTH {
                     southern.push(hyper);
                 } else {
+                    // A simple one-sided loop and a corner loop have no full side
+                    // on which to center an inline label (LabelPlacer).
+                    if let Some(labels) = &mut holder.hyper_loops[hyper].labels {
+                        labels.inline = false;
+                    }
                     assign_one_sided_simple(graph, holder, hyper, side)?;
                 }
             }
             Some(SelfLoopType::TWO_SIDES_CORNER) => {
+                if let Some(labels) = &mut holder.hyper_loops[hyper].labels {
+                    labels.inline = false;
+                }
                 assign_two_sides_corner(graph, holder, hyper)?;
             }
             Some(SelfLoopType::TWO_SIDES_OPPOSING | SelfLoopType::THREE_SIDES) => {
@@ -556,10 +564,18 @@ fn assign_two_sides_opposing_and_three(
             "a self loop without its leftmost and rightmost ports".to_string(),
         ));
     };
+    let inline = holder.hyper_loops[hyper]
+        .labels
+        .as_ref()
+        .is_some_and(|labels| labels.inline);
     if !occupied.contains(&PortSide::NORTH) {
         assign_side(holder, hyper, PortSide::SOUTH, Alignment::CENTER, None);
     } else if !occupied.contains(&PortSide::SOUTH) {
         assign_side(holder, hyper, PortSide::NORTH, Alignment::CENTER, None);
+    } else if inline && !occupied.contains(&PortSide::WEST) {
+        assign_side(holder, hyper, PortSide::EAST, Alignment::CENTER, None);
+    } else if inline && !occupied.contains(&PortSide::EAST) {
+        assign_side(holder, hyper, PortSide::WEST, Alignment::CENTER, None);
     } else if !occupied.contains(&PortSide::WEST) {
         assign_side(
             holder,

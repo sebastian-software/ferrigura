@@ -57,6 +57,10 @@ pub struct FlowchartDiagram {
     pub default_interpolate: Option<String>,
 }
 
+/// Placement keys that `getData` forwards to layout for vertices and expanded subgraphs.
+pub const GRID_LAYOUT_METADATA_KEYS: [&str; 4] =
+    ["row", "column", "horizontalAlign", "verticalAlign"];
+
 /// A vertex (node) of the flowchart.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -94,6 +98,9 @@ pub struct FlowVertex {
     pub asset_width: Option<f64>,
     /// Asset height from the shape data (`h`).
     pub asset_height: Option<f64>,
+    /// Placement metadata for `getData`, omitted from the canonical vertex JSON.
+    #[serde(skip)]
+    pub layout_metadata: BTreeMap<String, Value>,
     /// The DB's `vertexCounter` when the vertex was created: the `<n>` of its DOM id
     /// `flowchart-<id>-<n>` (`flowDb.ts` `addVertex`, see `docs/diagrams/flowchart.md#model`).
     /// It is rendering state, not input, so it is left out of the canonical JSON.

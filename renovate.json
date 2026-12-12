@@ -55,7 +55,7 @@
       "allowedVersions": "<7"
     },
     {
-      "description": "The harness reads YAML as the reference does, and Mermaid 12.2.0 reads it with js-yaml 4; js-yaml 5 parses differently (port-diff yaml). Raise the limit when the pinned Mermaid moves to js-yaml 5.",
+      "description": "The harness reads YAML as the reference does, and Mermaid 12.4.1 reads it with js-yaml 4; js-yaml 5 parses differently (port-diff yaml). Raise the limit when the pinned Mermaid moves to js-yaml 5.",
       "matchPackageNames": ["js-yaml", "@types/js-yaml"],
       "allowedVersions": "<5"
     },

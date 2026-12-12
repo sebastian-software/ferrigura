@@ -536,14 +536,83 @@ fn deep_merge_inner(target: &mut Value, source: &Value, depth: usize) {
     }
 }
 
+/// Sanitize the node-ID dictionary in `grid.placements` as Mermaid's `gridPlacement.ts` does.
+/// IDs are user-defined. Only coordinates and alignment names survive inside a placement.
+///
+/// # Errors
+///
+/// Returns an error when a row or column is not a JavaScript safe integer.
+pub fn sanitize_grid_placements(dict: &mut Value) -> Result<(), String> {
+    if let Value::Array(items) = dict {
+        drop_iterative(Value::Array(std::mem::take(items)));
+        return Ok(());
+    }
+    let Value::Object(entries) = dict else {
+        return Ok(());
+    };
+    let mut invalid = None;
+    entries.retain(|id, value| {
+        let repeated = value.is_array();
+        let placements = match value {
+            Value::Array(items) => items.as_mut_slice(),
+            item => std::slice::from_mut(item),
+        };
+        if matches!(id.as_str(), "__proto__" | "constructor" | "prototype")
+            || placements.is_empty()
+            || !placements.iter().all(Value::is_object)
+        {
+            for item in placements {
+                drop_iterative(std::mem::take(item));
+            }
+            return false;
+        }
+        for (index, item) in placements.iter_mut().enumerate() {
+            let Value::Object(fields) = item else {
+                continue;
+            };
+            fields.retain(|key, field| {
+                let keep = match key.as_str() {
+                    "row" | "column" => {
+                        let safe = field.as_f64().is_some_and(|n| {
+                            n.fract() == 0.0 && n.abs() <= 9_007_199_254_740_991.0
+                        });
+                        if !safe && invalid.is_none() {
+                            let name = if repeated {
+                                format!("{id}[{index}]")
+                            } else {
+                                id.clone()
+                            };
+                            invalid = Some(format!(
+                                "invalid {key} for grid placement {name:?}: expected a safe integer"
+                            ));
+                        }
+                        safe
+                    }
+                    "horizontalAlign" => {
+                        matches!(field.as_str(), Some("left" | "center" | "right"))
+                    }
+                    "verticalAlign" => matches!(field.as_str(), Some("top" | "center" | "bottom")),
+                    _ => false,
+                };
+                if !keep {
+                    drop_iterative(std::mem::take(field));
+                }
+                keep
+            });
+        }
+        true
+    });
+    invalid.map_or(Ok(()), Err)
+}
+
 /// Removes what a directive may not set, as `sanitizeDirective` does: keys that are not configuration
 /// keys, prototype keys, `null` values, unbalanced CSS in `themeCSS` and `fontFamily`, and
 /// `themeVariables` values with characters that no color or font name uses.
 pub fn sanitize_directive(args: &mut Value) {
-    sanitize_directive_inner(args, 0);
+    sanitize_directive_inner(args, 0, None);
 }
 
-fn sanitize_directive_inner(args: &mut Value, depth: usize) {
+fn sanitize_directive_inner(args: &mut Value, depth: usize, parent: Option<&str>) {
     if depth >= MAX_DEPTH {
         match args {
             Value::Array(items) => drop_iterative(Value::Array(std::mem::take(items))),
@@ -555,7 +624,7 @@ fn sanitize_directive_inner(args: &mut Value, depth: usize) {
     match args {
         Value::Array(items) => {
             for item in items {
-                sanitize_directive_inner(item, depth + 1);
+                sanitize_directive_inner(item, depth + 1, parent);
             }
         }
         Value::Object(map) => {
@@ -578,10 +647,16 @@ fn sanitize_directive_inner(args: &mut Value, depth: usize) {
                 let Some(value) = map.get_mut(&key) else {
                     continue;
                 };
+                if parent == Some("grid") && key == "placements" {
+                    // The text reader reports invalid coordinates. Infallible model callers
+                    // still get the filtered dictionary with any invalid fields removed.
+                    let _ = sanitize_grid_placements(value);
+                    continue;
+                }
                 if value.is_object() {
                     match dictionary_pattern(&key) {
                         Some(pattern) => sanitize_dictionary(value, pattern),
-                        None => sanitize_directive_inner(value, depth + 1),
+                        None => sanitize_directive_inner(value, depth + 1, Some(&key)),
                     }
                     continue;
                 }
@@ -880,6 +955,32 @@ mod tests {
         });
         sanitize_directive(&mut directive);
         assert_eq!(directive, json!({ "theme": "forest" }));
+    }
+
+    #[test]
+    fn grid_placements_keep_node_ids_and_only_valid_fields() {
+        let mut directive = json!({"grid": {"placements": {
+            "Service": [
+                {"row": -1, "column": 0, "horizontalAlign": "right", "other": 1},
+                {"row": 2, "verticalAlign": "bottom", "horizontalAlign": "invalid"}
+            ],
+            "A": {"column": 1, "verticalAlign": "left"},
+            "B": [],
+            "C": [{"row": 2}, 1],
+            "constructor": {"column": 9},
+            "prototype": {"column": 10}
+        }}});
+        sanitize_directive(&mut directive);
+        assert_eq!(
+            directive,
+            json!({"grid": {"placements": {
+                "Service": [
+                    {"row": -1, "column": 0, "horizontalAlign": "right"},
+                    {"row": 2, "verticalAlign": "bottom"}
+                ],
+                "A": {"column": 1}
+            }}})
+        );
     }
 
     #[test]

@@ -102,7 +102,7 @@ A vertex has:
 - `props` from `[|key:value|text]`;
 - `icon`, `form`, `pos`, `img`, `constraint`, `assetWidth` and `assetHeight` from the shape data (`w` and `h` are read as JavaScript's `Number` reads them).
 
-An edge has `id`, `isUserDefinedId`, `start`, `end` (a vertex or a subgraph id), `type` (`arrow_open`, `arrow_point`, `arrow_cross`, `arrow_circle`, the `double_` forms, or `INVALID`), `stroke` (`normal`, `thick`, `dotted`, `invisible`, or `INVALID`), `length` (at most 10, `null` for an `INVALID` link), `text`, `labelType`, `classes`, `style`, `interpolate`, and `animate` and `animation` from the edge's shape data. A subgraph has `id`, `title`, `labelType`, `nodes` (vertex and subgraph ids), `dir`, `classes` and `metadata` (the `@{ … }` keys as written). A class has `id` and `styles`, split as the DB splits them and not trimmed.
+An edge has `id`, `isUserDefinedId`, `start`, `end` (a vertex or a subgraph id), `type` (`arrow_open`, `arrow_point`, `arrow_cross`, `arrow_circle`, the `double_` forms, or `INVALID`), `stroke` (`normal`, `thick`, `dotted`, `invisible`, or `INVALID`), `length` (at most 10, `null` for an `INVALID` link), `text`, `labelType`, `classes`, `style`, `interpolate`, and `animate` and `animation` from the edge's shape data. A subgraph has `id`, `title`, `labelType`, `nodes` (vertex and subgraph ids), `dir`, `classes` and `metadata` (the `@{ … }` keys after filtering). A class has `id` and `styles`, split as the DB splits them and not trimmed.
 
 What the model keeps from the DB's quirks, so that the differential run sees them:
 
@@ -128,7 +128,7 @@ The parser is hand-written in `crates/ferrigura-syntax/src/flowchart/` ([0007](.
 
 **Parser.** `grammar.rs` is recursive descent over the tokens, one function per production of the grammar, and it calls the DB where the grammar's actions run, in the same order. That order matters: a vertex is created when its node reduces, which happens after the next token is read, and a link when the following node has been read, and edge ids and `linkStyle` indices depend on it. `db.rs` follows the reference's methods one by one. Every lookup the reference does by scanning an array is a map, so the parse stays linear.
 
-**Shape data.** The text of `@{ … }` is read with ferrigura's port of js-yaml (`yaml.rs`), after the reference's wrapping: a single line becomes `{\n…\n}`, a multi-line text is used as it is. A quoted string in shape data turns each line break and the blanks after it into `<br/>`. A `shape` is valid when it is lowercase, has no `_`, and is a key of the shape registry (`shapes.rs`, generated from the keys of `shapes.ts`). Inherited names such as `constructor` are not shapes; the reference accepts them and a patch removes that ([`06-flowchart-reject-inherited-names-as-shapes-and-de-duplicate-.patch`](../../tools/reference/patches/06-flowchart-reject-inherited-names-as-shapes-and-de-duplicate-.patch)).
+**Shape data.** The text of `@{ … }` is read with ferrigura's port of js-yaml (`yaml.rs`), after the reference's wrapping: a single line becomes `{\n…\n}`, a multi-line text is used as it is. The parser removes `__proto__`, `prototype` and `constructor` keys at every level and the reserved `laneRole`, `laneIndex` and `drawnExtent` fields at the top level. A quoted string in shape data turns each line break and the blanks after it into `<br/>`. A `shape` is valid when it is lowercase, has no `_`, and is a key of the shape registry (`shapes.rs`, generated from the keys of `shapes.ts`). Inherited names such as `constructor` are not shapes; the reference accepts them and a patch removes that ([`06-flowchart-reject-inherited-names-as-shapes-and-de-duplicate-.patch`](../../tools/reference/patches/06-flowchart-reject-inherited-names-as-shapes-and-de-duplicate-.patch)).
 
 Quirks of the grammar that ferrigura keeps on purpose:
 
@@ -142,7 +142,7 @@ Quirks of the grammar that ferrigura keeps on purpose:
 - **Edge length.** The length of a link is the number of its dashes minus two, capped at 10, and ELK never reads it.
 - **`linkStyle` index.** An index out of range is an error with the reference's text; `linkStyle` before the first edge is an error too.
 - **Edge limit.** More than `maxEdges` edges is an error from `addSingleLink`, after the edge's id is computed.
-- **`@` and shape data.** `e1@-->B` is a link id, and `e1@{ animate: true }` is shape data on an edge id. A `^` in unquoted shape data is a lexical error.
+- **`@` and shape data.** `e1@-->B` is a link id, and `e1@{ animate: true }` is shape data on an edge id. Spaces and tabs may separate a node from its shape data on the same line. A named edge can follow it, as in `A @{ shape: circle } e1@--> B`. A `^` in unquoted shape data is a lexical error.
 - **Dead grammar.** `TESTSTR`, `PCT`, `UNIT`, the lexer states `vertex` and `href`, and the `double_arrow` branch of `destructLink` are never reached, and ferrigura has no code for them.
 
 Error texts are ferrigura's own. Where a ported spec asserts Mermaid's exact text, it asserts that the parse fails, and where. The DB's own messages (an unknown shape, the edge limit, the `linkStyle` index) keep the reference's wording.
@@ -185,11 +185,13 @@ The other unified diagrams build their own layout data and call the same `measur
 
 ### Layout data
 
-`get_data` (`flowchart/data.rs`) ports `getData`, lines 1119 to 1347 of `flowDb.ts`.
+`get_data` (`flowchart/data.rs`) ports `getData` in `flowDb.ts`.
 
 - **Order.** The subgraph nodes come first, in reverse closing order, then the vertices in creation order. Edges follow in creation order. All subgraph nodes precede every vertex, whatever the source order.
 - **Shapes.** A vertex's shape is the one it names; a vertex with no shape is `squareRect`, and an unknown name is an error. The shape table of the reference decides the rest (`getTypeFromVertex`).
 - **Subgraphs.** `parentId` is the innermost container. A subgraph's direction is its own statement, or the diagram's direction when `flowchart.inheritDir` is set; the reference applies that when the subgraph is added, ferrigura when the layout data is made, because the model keeps only the statement. `view: collapsed` makes a `collapsedGroup`, hides the members and every subgraph inside, and redirects the edges that touch hidden nodes to the outermost collapsed ancestor. `colorIndex` walks all subgraphs, hidden ones included.
+- **Containment cycles.** The renderer assigns parents in reverse closing order and skips any assignment that would make a subgraph its own ancestor. Collapsing a subgraph hides only its accepted descendants.
+- **Layout metadata.** Vertices and expanded subgraphs pass `row`, `column`, `horizontalAlign` and `verticalAlign` to the layout data. Expanded subgraphs also pass `algorithm`. The placement fields stay out of the canonical vertex JSON. They do not enable a grid layout.
 - **Padding.** The padding is `flowchart.padding || 8`, which also replaces a configured `0`; a subgraph's padding is the constant 8.
 - **Edges.** Each edge carries `thickness` and `pattern` (there is no `stroke` field), the classes `edge-thickness-normal edge-pattern-solid flowchart-link` (repeated tokens included), its styles, and a curve from `interpolate` or `flowchart.curve`. A user class name never reaches the edge's classes; it reaches only the compiled styles.
 - **Look.** `look` is read from the globals. A flowchart that sets none is `neo` with the theme `redux-color`: these are the flowchart section's defaults, which the resolved configuration puts on the top level.
@@ -248,6 +250,8 @@ Other cluster kinds share the table: the state diagram's composite, note and div
 
 `ferrigura-elk` is ELK's Java Layered algorithm ([0012](../decisions/0012-layout-engines-ported-exactly.md)). Two modules turn the layout data into its input and its result back into positions, ports of `elk/render.ts` (the file is about 3,000 lines).
 
+`compat` and an explicitly configured placement use the port and node ordering of elkjs 0.12. The default's own axis placement uses the order of elkjs 0.9.3. Changing the port order changes which edges meet both nodes in the middle and can therefore run straight.
+
 **`elk_build.rs`** builds the elkjs graph.
 
 The graph builder follows the reference first. By default, `flowchart/policy.rs` then gives the graph the measures of the [default look](#default-look): the root's base spacing, the group padding, the port pitch and center alignment, the layer-to-turn spacing and the network simplex placement, and labels that hold a layer for siblings. `compat` leaves the complete input unchanged.
@@ -256,6 +260,8 @@ The graph builder follows the reference first. By default, `flowchart/policy.rs`
 - Every edge is put in the root's `edges` array, and elkjs moves each into the lowest common ancestor of its ends, so the sections of its result are relative to that container.
 - A subgraph keeps `SEPARATE_CHILDREN`, and so its own `elk.direction`, only when no edge crosses its boundary. `configure_cross_hierarchy_edges` otherwise gives the ends of such an edge, and their ancestors up to the common ancestor, `INCLUDE_CHILDREN`, which makes the group's direction inert. A `SEPARATE_CHILDREN` group with a crossing edge makes ELK fail, which is why the policy exists.
 - **Feedback edges.** With `orientFeedbackEdges` (the default), an edge that closes a cycle through a subgraph that ELK lays out as one node is reversed before the layout (`elk_tree.rs`); `elk_apply` undoes it.
+- **Port alignment.** In `compat`, the builder asks ELK to center ports when three or more arrowheads on one side would overlap. The nearest enclosing direction selects the side, and even an unmarked edge uses a port. The default rendering centers all leaf ports.
+- **Nested edges.** After feedback reversal, an edge to a member goes before an edge to its enclosing subgraph if the two have the same opposite end. The same rule applies to edges leaving a member.
 - **Cyclic entry.** With `keepEntryNodeOnTop`, the first source of a cyclic container is pinned to the first layer.
 - An empty subgraph reaches ELK as a compound node with no children and no size; ELK gives it 0 by 0.
 - **Root options** come from the `elk` section and the preset (`elk.preset`): layering, node placement, alignment and cycle breaking, `mergeEdges`, `considerModelOrder`, spacing 40, ports surrounding 12, subgraph padding 24.

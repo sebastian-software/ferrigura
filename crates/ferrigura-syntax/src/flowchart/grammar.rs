@@ -404,45 +404,15 @@ impl Parser<'_> {
     /// its node reduces, and each link after the node that follows it; the returned ids are in the
     /// grammar's order, in which each chain step puts its nodes in front.
     fn vertex_statement(&mut self) -> Result<Vec<String>, FlowchartError> {
-        let (group, pending) = self.node_group()?;
-        let mut had_pending = pending.is_some();
-        if let Some(shape) = pending {
-            self.add_shape_data(&group, &shape)?;
-        }
-        let mut chunks = vec![group.clone()];
-        let mut previous = group;
-        loop {
-            // `spaceList` may end a vertex statement, so blanks may come before the next link, but
-            // not after shape data: `vertexStatement: node shapeData` takes no blanks.
-            let save = self.pos;
-            if !had_pending {
-                while self.kind() == Kind::Space {
-                    self.take();
-                }
-            }
-            if !matches!(self.kind(), Kind::Link | Kind::StartLink | Kind::LinkId) {
-                self.pos = save;
-                break;
-            }
+        let mut previous = self.node_group()?;
+        let mut chunks = vec![previous.clone()];
+        while matches!(self.kind(), Kind::Link | Kind::StartLink | Kind::LinkId) {
             let link = self.link()?;
-            let (group, pending) = self.node_group()?;
-            had_pending = pending.is_some();
-            if let Some(shape) = pending {
-                self.add_shape_data(&group, &shape)?;
-            }
+            let group = self.node_group()?;
             let added = self.db.add_link(&previous, &group, &link);
             self.db(added)?;
             chunks.push(group.clone());
             previous = group;
-        }
-        // `spaceList` at the end of the statement; none may follow shape data.
-        if self.kind() == Kind::Space {
-            if had_pending {
-                return self.syntax("expected the end of the statement after shape data");
-            }
-            while self.kind() == Kind::Space {
-                self.take();
-            }
         }
         Ok(chunks.into_iter().rev().flatten().collect())
     }
@@ -465,35 +435,36 @@ impl Parser<'_> {
         text
     }
 
-    /// `node`: styled vertices joined by `&`. Shape data after a vertex belongs to the group when an
-    /// `&` follows it, and is returned as pending when the statement continues or ends there.
-    fn node_group(&mut self) -> Result<(Vec<String>, Option<String>), FlowchartError> {
-        let first = self.styled_vertex()?;
-        let mut group = vec![first];
+    /// `node` and `withShape`: styled vertices joined by `&`, with optional shape data.
+    /// Before an `&`, the grammar applies the metadata after reading the next vertex.
+    fn node_group(&mut self) -> Result<Vec<String>, FlowchartError> {
+        let mut group = vec![self.styled_vertex()?];
         loop {
+            if self.kind() == Kind::Space && self.kind_at(1) == Kind::ShapeData {
+                self.take();
+            }
             let shape = (self.kind() == Kind::ShapeData).then(|| self.shape_data());
-            let after_shape = self.pos;
-            let mut spaces = 0;
+            let spaced = self.kind() == Kind::Space;
             while self.kind() == Kind::Space {
                 self.take();
-                spaces += 1;
             }
-            if self.kind() == Kind::Amp && spaces > 0 {
+            let next = if spaced && self.kind() == Kind::Amp {
                 self.take();
                 self.expect(Kind::Space, "a space after '&'")?;
                 while self.kind() == Kind::Space {
                     self.take();
                 }
-                let next = self.styled_vertex()?;
-                if let Some(shape) = shape {
-                    self.add_shape_data(&group, &shape)?;
-                }
-                group.push(next);
-                continue;
+                Some(self.styled_vertex()?)
+            } else {
+                None
+            };
+            if let Some(shape) = shape {
+                self.add_shape_data(&group, &shape)?;
             }
-            // Not a continuation: the statement takes the shape data; the blanks stay unread.
-            self.pos = after_shape;
-            return Ok((group, shape));
+            let Some(next) = next else {
+                return Ok(group);
+            };
+            group.push(next);
         }
     }
 

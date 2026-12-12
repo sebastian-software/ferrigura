@@ -56,6 +56,26 @@ mod when_parsing_directions {
     }
 
     #[test]
+    fn should_allow_a_space_before_shape_data_in_an_amp_chain() {
+        let diagram =
+            parse("flowchart TB\nD @{ shape: rounded } & E\t@{ shape: circle }").expect("parses");
+        assert_eq!(vertex(&diagram, "D").shape.as_deref(), Some("rounded"));
+        assert_eq!(vertex(&diagram, "E").shape.as_deref(), Some("circle"));
+    }
+
+    #[test]
+    fn should_allow_a_space_between_an_edge_endpoint_and_its_shape_data() {
+        let diagram = parse("flowchart TB\nA --> B @{ shape: circle }").expect("parses");
+        assert_eq!(diagram.edges.len(), 1);
+        assert_eq!(vertex(&diagram, "B").shape.as_deref(), Some("circle"));
+    }
+
+    #[test]
+    fn should_reject_a_newline_between_a_node_id_and_its_shape_data() {
+        syntax_error("flowchart TB\nD\n@{ shape: rounded }");
+    }
+
+    #[test]
     fn should_handle_basic_shape_data_statements_with() {
         let diagram = parse("flowchart TB\n      D@{ shape: rounded } & E").expect("parses");
 

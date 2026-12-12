@@ -5,7 +5,7 @@
 //! parsers are written by hand on one lexer base.
 //!
 //! The crate parses the ten diagram types that ferrigura draws ([`DiagramType::ALL`],
-//! `docs/diagrams/README.md`). It also knows the headers of Mermaid 12.2.0's other diagram types,
+//! `docs/diagrams/README.md`). It also knows the headers of Mermaid 12.4.1's other diagram types,
 //! so that a text of one of them is told apart from a text without a header
 //! ([`detect_unsupported`]).
 

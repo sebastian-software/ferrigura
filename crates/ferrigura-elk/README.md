@@ -4,9 +4,19 @@
 
 This [Ferrigura](https://github.com/sebastian-software/ferrigura) implementation crate exposes an experimental API. The [`ferrigura` facade](https://crates.io/crates/ferrigura) provides the [supported Rust API](https://github.com/sebastian-software/ferrigura/blob/main/docs/decisions/0022-stable-public-api.md).
 
-## The source pin
+## Source pins and layout entry points
 
-The port has to give what elkjs computes, so it follows the version elkjs was built from, not the latest ELK. Mermaid loads `elkjs/lib/elk.bundled.js` and depends on `elkjs@^0.9.3`.
+Mermaid 12.4.1 loads `elkjs/lib/elk.bundled.js` from elkjs 0.12.0. The renderer
+calls `elkjs_0_12::layout` or `elkjs_0_12::layout_owned`
+to apply the corresponding ELK changes, including port ordering and inline
+self-loop labels, from `eclipse/elk` commit `323312916048544e4e594eab3303cdb0d01e2929`.
+The choice is local to the synchronous layout call on its thread. It adds no
+options to the graph and leaves the serialized input unchanged.
+
+The crate-level `layout` and `layout_owned` functions and `placement::layout_with`
+use elkjs 0.9.3 behavior for the captured corpus and the default renderer's
+custom placement. The source pin for that corpus is
+in the following table.
 
 | Item    | Value                                                                                                                                          |
 | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |

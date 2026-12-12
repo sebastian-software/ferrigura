@@ -66,8 +66,7 @@ pub struct ElkInput {
 ///
 /// The reference's `buildElkGraphFromLayoutData`, with the steps in the same order: the root
 /// options, the subgraph tree, the vertices, the edges, the subgraph options, the cross-hierarchy
-/// policy, the feedback edges (when `orientFeedbackEdges`) and the entry constraint (when
-/// `keepEntryNodeOnTop`).
+/// policy, feedback reversal, port alignment, nested edge order and the entry constraint.
 #[must_use]
 pub fn build(data: &LayoutData, config: &Config<'_>) -> ElkInput {
     let section = &config.section;
@@ -100,6 +99,20 @@ pub fn build(data: &LayoutData, config: &Config<'_>) -> ElkInput {
     configure_cross_hierarchy_edges(&edges, &mut arena, &index, &state.parent_by_id);
     if section.elk.orient_feedback_edges {
         reverse_subgraph_feedback_edges(&mut edges, &state.parent_by_id, &mut state.reversed_edges);
+    }
+    // The default rendering centers all leaf ports in `relax` below.
+    if section.design.is_none() {
+        spread_crowded_arrowheads(data, &mut arena, &index, &state);
+    }
+    // Only edges touching a subgraph border can cause a move. Skip the
+    // pairwise scan for diagrams whose edges connect leaves exclusively.
+    if !state.children_by_id.is_empty()
+        && edges.iter().any(|edge| {
+            state.children_by_id.contains_key(first_end(&edge.sources))
+                || state.children_by_id.contains_key(first_end(&edge.targets))
+        })
+    {
+        order_nested_edge_ends(&mut edges, &state.parent_by_id);
     }
     if section.elk.keep_entry_node_on_top {
         apply_cyclic_entry_constraint(data, &mut arena, &index);
@@ -1195,6 +1208,117 @@ fn reverse_subgraph_feedback_edges(
     }
 }
 
+/// An edge without a marker still takes one of the side's implicit ports
+/// (`spreadArrowheads.ts`). Entering and leaving edges use opposite sides.
+#[derive(Clone, Copy, Default)]
+struct Side {
+    ports: usize,
+    markers: usize,
+    extent: f64,
+}
+
+impl Side {
+    fn add(&mut self, arrow: &str, start: bool, margin: bool) {
+        self.ports += 1;
+        if matches!(arrow, "" | "none") {
+            return;
+        }
+        self.markers += 1;
+        self.extent = self.extent.max(match (arrow, margin) {
+            ("arrow_point", true) if start => 14.0,
+            ("arrow_point", true) => 12.8,
+            ("arrow_circle", true) => 14.0,
+            ("arrow_cross", true) => 12.0,
+            ("arrow_circle" | "arrow_cross", false) => 11.0,
+            _ => 8.0,
+        });
+    }
+
+    fn crowded(self, length: f64) -> bool {
+        // ELK's implicit ports sit 2 px inside the 12 px PORTS_SURROUNDING margin.
+        let gap = (length - 2.0 * (12.0 - 2.0)) / (self.ports + 1) as f64;
+        self.markers >= 3 && gap < self.extent
+    }
+}
+
+/// `spreadCrowdedArrowheads`: use the nearest enclosing direction to choose the side length.
+fn spread_crowded_arrowheads(
+    data: &LayoutData,
+    arena: &mut [Work],
+    index: &HashMap<String, usize>,
+    state: &ElkState,
+) {
+    let mut sides = vec![[Side::default(); 2]; arena.len()];
+    for edge in &data.edges {
+        if edge.start == edge.end {
+            continue;
+        }
+        let reversed = state.reversed_edges.contains(&edge.id);
+        let margin = super::edges::draws_margin_markers(edge);
+        if let Some(&node) = index.get(&edge.start) {
+            sides[node][usize::from(reversed)].add(&edge.arrow_type_start, true, margin);
+        }
+        if let Some(&node) = index.get(&edge.end) {
+            sides[node][usize::from(!reversed)].add(&edge.arrow_type_end, false, margin);
+        }
+    }
+    for node in &data.nodes {
+        let Some(&pos) = index.get(&node.id) else {
+            continue;
+        };
+        let pair = sides[pos];
+        if node.is_group || pair.iter().all(|side| side.markers < 3) {
+            continue;
+        }
+        let direction =
+            std::iter::successors(node.parent_id.as_ref(), |id| state.parent_by_id.get(*id))
+                .take(state.parent_by_id.len())
+                .find_map(|id| {
+                    arena[*index.get(id)?]
+                        .dir
+                        .as_deref()
+                        .filter(|dir| !dir.is_empty())
+                })
+                .unwrap_or(&data.direction);
+        let length = if matches!(direction, "LR" | "RL") {
+            node.height
+        } else {
+            node.width
+        };
+        if length.is_some_and(|length| pair.iter().any(|side| side.crowded(length))) {
+            set(
+                arena[pos].layout_options.get_or_insert_default(),
+                "elk.portAlignment.default",
+                text("CENTER"),
+            );
+        }
+    }
+}
+
+/// `orderNestedEdgeEnds`: insert the edge to a member before the first edge to its
+/// container with the same opposite end. The order here is after feedback reversal.
+fn order_nested_edge_ends(edges: &mut [JsonEdge], parents: &HashMap<String, String>) {
+    let inside = |child: &str, container: &str| {
+        std::iter::successors(parents.get(child), |id| parents.get(*id))
+            .take(parents.len())
+            .any(|id| id == container)
+    };
+    for from in 1..edges.len() {
+        let source = first_end(&edges[from].sources);
+        let target = first_end(&edges[from].targets);
+        if !parents.contains_key(source) && !parents.contains_key(target) {
+            continue;
+        }
+        if let Some(to) = edges[..from].iter().position(|earlier| {
+            let start = first_end(&earlier.sources);
+            let end = first_end(&earlier.targets);
+            target == end && inside(source, start) || source == start && inside(target, end)
+        }) {
+            edges[to..=from].rotate_right(1);
+        }
+    }
+}
+
 /// Pins the entry node of each cyclic container to the first layer (`applyCyclicEntryConstraint`).
 fn apply_cyclic_entry_constraint(
     data: &LayoutData,
@@ -1340,6 +1464,90 @@ mod tests {
             return Some(graph);
         }
         graph.children.iter().find_map(|child| find(child, id))
+    }
+
+    #[test]
+    fn port_alignment_counts_arrows_and_open_ends_on_the_enclosing_direction() {
+        let mut data = LayoutData {
+            direction: "TB".into(),
+            nodes: vec![
+                Node {
+                    dir: Some("LR".into()),
+                    ..subgraph("group", None, None)
+                },
+                Node {
+                    width: Some(152.0),
+                    height: Some(72.0),
+                    ..node("hub", Some("group"))
+                },
+            ],
+            ..Default::default()
+        };
+        let spread = |data: &LayoutData| {
+            let graph = build(data, &MermaidConfig::default()).graph;
+            find(&graph, "hub")
+                .unwrap()
+                .layout_options
+                .as_ref()
+                .and_then(|options| text_of(options, "elk.portAlignment.default"))
+                .as_deref()
+                == Some("CENTER")
+        };
+        for source in ["a", "b", "c", "d"] {
+            data.nodes.push(node(source, Some("group")));
+            data.edges.push(Edge {
+                look: "neo".into(),
+                arrow_type_end: "arrow_point".into(),
+                ..edge(source, source, "hub")
+            });
+        }
+        let mut open = data.edges.pop().unwrap();
+        // 52 / 4 = 13 px leaves room for three neo end markers at 12.8 px.
+        assert!(!spread(&data));
+        open.arrow_type_end = "none".into();
+        data.edges.push(open);
+        assert!(spread(&data));
+        for edge in &mut data.edges {
+            edge.animate = Some(true);
+        }
+        assert!(!spread(&data));
+        data.nodes[1].height = Some(48.0);
+        assert!(spread(&data));
+        data.edges[0].arrow_type_end = "none".into();
+        assert!(!spread(&data));
+    }
+
+    #[test]
+    fn nested_ends_precede_border_edges_only_when_the_opposite_end_matches() {
+        let parents = HashMap::from([
+            ("inner".into(), "outer".into()),
+            ("child".into(), "inner".into()),
+        ]);
+        let data = LayoutData {
+            edges: vec![
+                edge("other", "x", "outer"),
+                edge("to-border", "a", "outer"),
+                edge("from-border", "outer", "b"),
+                edge("from-child", "child", "b"),
+                edge("to-child", "a", "child"),
+            ],
+            ..Default::default()
+        };
+        let mut edges = add_edges(&data);
+        order_nested_edge_ends(&mut edges, &parents);
+        assert_eq!(
+            edges
+                .iter()
+                .map(|edge| edge.id.as_str())
+                .collect::<Vec<_>>(),
+            [
+                "other",
+                "to-child",
+                "to-border",
+                "from-child",
+                "from-border"
+            ]
+        );
     }
 
     mod resolve_container_algorithm {
