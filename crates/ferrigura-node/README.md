@@ -51,7 +51,7 @@ Returns the SVG document of a diagram as a string.
 - `text` is the diagram text.
 - `config` is the configuration that `mermaid.initialize` takes, as an object. Without it, the defaults apply. Front matter and `%%{init}%%` directives in `text` apply on top of it, as in Mermaid.
 - `options` is an object with these optional fields:
-  - `id`: the id of the SVG element, which scopes its styles. It must start with an ASCII letter and contain only ASCII letters, digits, `-` and `_`. By default it is derived from the text and the configuration, so the same input gives the same id.
+  - `id`: the id of the SVG element, which scopes its styles. It must start with an ASCII letter and contain only ASCII letters, digits, `-` and `_`. By default it is derived from the text, configuration, and render options, so the same input gives the same id.
   - `compat`: `false` (default) draws every diagram type in ferrigura's own look: hairline outlines, color by a node's role, rounded corners and soft shadows, with roomier nodes, spacing and group padding. `true` draws Mermaid's geometry and look. Font and readability fixes apply in both.
   - `noEmbedFonts: true` omits font data while keeping text measurements. Use it when the host page provides the same faces under their registered family names.
   - `now` fixes the clock in UTC milliseconds since the Unix epoch. Use an integer within ±8640000000000000.

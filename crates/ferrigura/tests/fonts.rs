@@ -351,6 +351,7 @@ fn name_only_changes_only_the_stylesheet_across_diagram_types() {
         for compat in [false, true] {
             let mut options = RenderOptions {
                 compat,
+                id: Some("example".to_owned()),
                 now: Some(0),
                 ..RenderOptions::default()
             };
@@ -509,6 +510,10 @@ fn font_sources_match_used_designs_and_keep_geometry() {
         .font_fallbacks(["Symbols"])
         .build();
     let text = "flowchart LR\n A[\"A → B\"]";
+    let embedded_options = RenderOptions {
+        id: Some("example".to_owned()),
+        ..RenderOptions::default()
+    };
     let options = RenderOptions {
         no_embed_fonts: true,
         font_sources: vec![
@@ -524,10 +529,10 @@ fn font_sources_match_used_designs_and_keep_geometry() {
             },
             font_source("Symbols", "https://example.invalid/symbols.woff2"),
         ],
-        ..RenderOptions::default()
+        ..embedded_options.clone()
     };
     let svg = renderer.render_with(text, &options).unwrap();
-    let embedded = renderer.render(text).unwrap();
+    let embedded = renderer.render_with(text, &embedded_options).unwrap();
     assert_eq!(without_stylesheet(&embedded), without_stylesheet(&svg));
     roxmltree::Document::parse(&svg).unwrap();
     assert_eq!(svg.matches("@font-face{").count(), 2);

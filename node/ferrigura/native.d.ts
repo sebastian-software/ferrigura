@@ -117,8 +117,8 @@ export interface RenderOptionsInput {
   /** Explicit layout engine: `elk` or experimental `tala` on a TALA-enabled build. */
   layoutEngine?: string
   /**
-   * The id of the SVG element, which scopes its styles. By default it is derived from the text and
-   * the configuration, so the same input gives the same id.
+   * The id of the SVG element, which scopes its styles. By default it is derived from the text,
+   * configuration, and render options, including the requested layout engine.
    */
   id?: string
   /**

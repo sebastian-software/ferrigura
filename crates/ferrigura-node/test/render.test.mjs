@@ -72,7 +72,7 @@ void test('the default rendering and compat are chosen per render', () => {
 
 void test('TALA selection follows the addon build feature', () => {
   const flow = 'flowchart TB\n A[Worker] -->|retry| A\n';
-  const options = { layoutEngine: 'tala' };
+  const options = { id: 'example', layoutEngine: 'tala' };
   if (!tala) {
     assert.throws(() => render(flow, undefined, options), /enable the tala Cargo feature/);
     return;
@@ -82,7 +82,7 @@ void test('TALA selection follows the addon build feature', () => {
   assert.match(svg, /^<svg /);
   assert.match(svg, />retry<\/tspan>/);
   assert.equal(new Renderer().render(flow, options), svg);
-  assert.notEqual(render(flow, undefined, { layoutEngine: 'elk' }), svg);
+  assert.notEqual(render(flow, undefined, { ...options, layoutEngine: 'elk' }), svg);
   assert.throws(
     () => render(flow, undefined, { ...options, compat: true }),
     /cannot be used with compatibility mode/

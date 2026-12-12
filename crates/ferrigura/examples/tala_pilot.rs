@@ -4,7 +4,9 @@ use std::error::Error;
 use std::io::{self, Write as _};
 use std::time::Instant;
 
-use ferrigura::{LayoutEngine, RenderOptions, Renderer, Value, render_with, with_flowchart_probe};
+use ferrigura::{
+    LayoutEngine, RenderOptions, Renderer, Value, with_flowchart_engine_probe, with_flowchart_probe,
+};
 use ferrigura_render::flowchart::pilot;
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -27,12 +29,16 @@ fn main() -> Result<(), Box<dyn Error>> {
             let graph = with_flowchart_probe(&source, &config, &options, pilot::measured_graph)?;
             serde_json::to_writer(&mut output, &graph)?;
         }
-        ("elk", []) => output.write_all(render_with(&source, &config, &options)?.as_bytes())?,
-        ("tala", []) => {
+        ("elk" | "tala", []) => {
+            let engine = if operation == "elk" {
+                LayoutEngine::Elk
+            } else {
+                LayoutEngine::Tala
+            };
             let svg = Renderer::builder(&config)
                 .with_all()
                 .build()
-                .render_with_engine(&source, &options, LayoutEngine::Tala)?;
+                .render_with_engine(&source, &options, engine)?;
             output.write_all(svg.as_bytes())?;
         }
         ("elk-geometry", []) => {
@@ -41,17 +47,25 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         ("paint", [file]) => {
             let capture = serde_json::from_reader(std::fs::File::open(file)?)?;
-            let svg = with_flowchart_probe(&source, &config, &options, |context| {
-                pilot::paint_captured(context, capture)
-            })?;
+            let svg = with_flowchart_engine_probe(
+                &source,
+                &config,
+                &options,
+                Some(LayoutEngine::Tala),
+                |context| pilot::paint_captured(context, capture),
+            )?;
             output.write_all(svg.as_bytes())?;
         }
         #[cfg(feature = "tala")]
         ("paint-source", [file]) => {
             let capture = serde_json::from_reader(std::fs::File::open(file)?)?;
-            let svg = with_flowchart_probe(&source, &config, &options, |context| {
-                pilot::paint_source_layout(context, capture)
-            })?;
+            let svg = with_flowchart_engine_probe(
+                &source,
+                &config,
+                &options,
+                Some(LayoutEngine::Tala),
+                |context| pilot::paint_source_layout(context, capture),
+            )?;
             output.write_all(svg.as_bytes())?;
         }
         ("benchmark", [engine, stage, warmup, samples]) => {
