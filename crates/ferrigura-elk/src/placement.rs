@@ -139,6 +139,7 @@ impl Layers {
     /// The places at which the weighted lengths of the steps of the edges are least, with the
     /// order and the least distances of the nodes kept: the network simplex method on the graph
     /// that ELK's own placement builds, with the caller's weight for each edge of [`Self::edges`].
+    /// If this optional refinement fails, keep the current positions.
     #[must_use]
     pub fn solve(&self, weights: &[f64]) -> Vec<f64> {
         let mut network = NGraph::new();
@@ -169,10 +170,14 @@ impl Layers {
         }
         network.make_connected();
         let limit = self.thoroughness.wrapping_mul(network.nodes().len() as i32);
-        NetworkSimplex::for_graph(&mut network)
+        if NetworkSimplex::for_graph(&mut network)
             .with_iteration_limit(limit)
             .with_balancing(false)
-            .execute();
+            .execute()
+            .is_err()
+        {
+            return self.nodes.iter().map(|node| node.place).collect();
+        }
         rep.iter()
             .map(|&node| {
                 if node == usize::MAX {

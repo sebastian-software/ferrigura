@@ -945,3 +945,46 @@ fn issue_421_repeated_markdown_link_starts_stay_bounded() {
         }
     }
 }
+
+#[test]
+fn issue_422_oversized_layout_inputs_are_bounded_before_elk() {
+    use ferrigura::{LayoutEngine, RenderOptions};
+    let renderer = Renderer::new(&Value::empty_object());
+    for diagram in [
+        "flowchart TD\nA --> B\nsubgraph S\nC\nend\n",
+        "classDiagram\nAnimal --> Dog\nclass Cat\n",
+        "stateDiagram-v2\nA --> B\nC\n",
+    ] {
+        let input = |font: &str| {
+            format!("---\nconfig:\n  themeVariables:\n    fontSize: {font}px\n---\n{diagram}")
+        };
+        for compat in [false, true] {
+            let options = RenderOptions {
+                compat,
+                id: Some("bounded".into()),
+                ..Default::default()
+            };
+            let expected = renderer.render_with(&input("4096"), &options).unwrap();
+            let svg = renderer
+                .render_with_engine(&input("3000000000"), &options, LayoutEngine::Elk)
+                .unwrap();
+            assert_eq!(svg, expected, "{diagram}");
+            finite_geometry(&svg, diagram);
+        }
+    }
+    let render = |size| {
+        let config = Value::from(
+            serde_json::json!({"flowchart": {"minNodeWidth": size, "nodeSpacing": size}}),
+        );
+        Renderer::new(&config)
+            .render_with(
+                "flowchart LR\nA --> B\nA --> C",
+                &RenderOptions {
+                    id: Some("bounded-node".into()),
+                    ..Default::default()
+                },
+            )
+            .unwrap()
+    };
+    assert_eq!(render(3_000_000_000u64), render(65_536));
+}
