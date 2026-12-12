@@ -1,6 +1,6 @@
 //! The base style sheet of every diagram: the rules of `packages/mermaid/src/styles.ts` that do not
 //! depend on the diagram type (the font and text color, the edge animation and thickness, the
-//! markers, the `neo` look of the nodes, and `:root`'s font variable). The reference compiles them
+//! markers, the `neo` look of the nodes, and the font variable). The reference compiles them
 //! with the diagram's id as the scope; here every color is a custom property declared on the id
 //! (`docs/decisions/0011-themes-as-css-variables.md`), and the rules refer to it with `var(…)`.
 //!
@@ -24,8 +24,8 @@ const BASE_RULES_CAPACITY: usize = 4 * 1024;
 /// The `<style>` text of the base rules for the diagram with the id `svg_id`, with the embedded
 /// `@font-face` rules first. The font family is `font_family` as CSS reads it (quoted when it is a
 /// name), and `font_size` is the CSS size. The colors are custom properties on the id, one block
-/// per scheme of `theme`; the stroke width, the drop shadow and the font that `:root` names come from
-/// the light (or only) scheme. The result is escaped for an XML `<style>` element.
+/// per scheme of `theme`; the stroke width, the drop shadow and the diagram's font variable come
+/// from the light (or only) scheme. The result is escaped for an XML `<style>` element.
 ///
 /// `own_rules` is the diagram's own raw CSS (`""` for none), placed after the base rules of `p` and
 /// before the `neo` look rules, as the reference's `getStyles` places a diagram's `styles.js`
@@ -79,7 +79,7 @@ pub(crate) fn base_style_sheet_with_capacity(
         _ => Cow::Borrowed("none"),
     };
     let shadow = css_declaration_value(&shadow_raw, "none");
-    // `:root` names the configured family (mermaidAPI.ts), not the embedded subset of this diagram.
+    // The font variable names the configured family (mermaidAPI.ts), not the embedded subset.
     let root_font_raw: Cow<'_, str> = match tokens.font_family.text() {
         Some(value) => Cow::Owned(value),
         None => Cow::Borrowed(font_family),
@@ -125,7 +125,7 @@ pub(crate) fn base_style_sheet_with_capacity(
 {id} [data-look=\"neo\"].node circle .state-start{{fill:#000000;}}\
 {id} [data-look=\"neo\"].icon-shape .icon{{fill:var(--nodeBorder);filter:{shadow};}}\
 {id} [data-look=\"neo\"].icon-shape .icon-neo path{{stroke:var(--nodeBorder);filter:{shadow};}}\
-:root{{--mermaid-font-family:{root_font};}}"
+{id}{{--mermaid-font-family:{root_font};}}"
     );
     escape_css_tail_in_place(&mut css, rules_start);
     css
@@ -228,10 +228,10 @@ mod tests {
         assert!(css.contains("--nodeBorder:5;"));
         assert!(css.contains(".edge-thickness-normal{stroke-width:3px;}"));
         assert!(css.contains("filter:url(#ferrigura-test-drop-shadow) drop-shadow(1px 1px #000);"));
-        assert!(css.contains(":root{--mermaid-font-family:Georgia, serif;}"));
+        assert!(css.contains("#ferrigura-test{--mermaid-font-family:Georgia, serif;}"));
     }
 
-    /// A theme without the values gives the defaults, and `:root` names the configured family.
+    /// A theme without the values gives the defaults.
     #[test]
     fn the_sheet_falls_back_without_the_values() {
         let tokens = ThemeTokens::from_value(&Value::empty_object());
@@ -244,6 +244,6 @@ mod tests {
         ));
         assert!(css.contains(".edge-thickness-normal{stroke-width:1px;}"));
         assert!(css.contains("filter:none;"));
-        assert!(css.contains(":root{--mermaid-font-family:\"Recursive\", sans;}"));
+        assert!(css.contains("#ferrigura-test{--mermaid-font-family:\"Recursive\", sans;}"));
     }
 }
