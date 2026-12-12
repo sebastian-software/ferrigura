@@ -104,7 +104,7 @@ limit or cancellation inside `render`; services can apply their own process limi
 
 Check the addon with just the sequence plugin, then build and load the native
 library in Node.js with and without TALA. The Node.js tests use
-`FERRIGURA_TEST_TALA`. The [npm package build](#the-nodejs-packages) has its own switch.
+`FERRIGURA_TEST_TALA`. The npm package build uses `FERRIGURA_PACKAGE_TALA`.
 
 ```bash
 cargo test -p ferrigura-node --no-default-features --features sequence
