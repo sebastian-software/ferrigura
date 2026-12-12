@@ -27,13 +27,19 @@ mise trust && mise install --locked
 
 ## The checks
 
-What CI runs ([0005](./decisions/0005-quality-gates.md)). A push to `main` runs every job. A pull request runs the jobs that a Linux or Windows runner can; the geometry comparison and the macOS addon build need a macOS runner, which queues for an hour, so they run on the merge, or on the pull request once it carries the label `ci:macos`.
+[The CI workflow](../.github/workflows/ci.yml) is the source of truth for the
+complete job matrix, commands and runner settings. The commands below cover
+common local checks from the repository root. A push to `main` runs every job.
+Pull requests need the `ci:macos` label for geometry comparisons and macOS
+addon builds ([0005](./decisions/0005-quality-gates.md)).
 
 Renovate adds `ci:macos` to minor and patch updates of development dependencies in
 `tools/port/package.json` and `node/package.json` so the harness and native build
 tools run through the macOS checks before automerge.
 
-The Rust job sets `CARGO_PROFILE_TEST_DEBUG=line-tables-only` and
+### Rust and feature combinations
+
+The `rust` job sets `CARGO_PROFILE_TEST_DEBUG=line-tables-only` and
 `CARGO_INCREMENTAL=0` to keep test artifacts within hosted runners' disk space.
 Backtraces retain file names and line numbers; local build profiles are unchanged.
 
@@ -50,16 +56,34 @@ RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace
 ```
 
 ```bash
-cargo test --workspace
+cargo test --workspace --no-fail-fast
 ```
 
 The CLI enables TALA by default. CI also checks the facade separately so Cargo
-uses the facade's own defaults, then tests the layout engine with TALA enabled.
+uses the facade's own defaults. It tests the facade with TALA enabled and
+the CLI with TALA disabled.
 
 ```bash
 cargo clippy --locked -p ferrigura --all-targets -- -D warnings
 cargo test --locked -p ferrigura
 cargo test --locked -p ferrigura --features tala --test layout_engine
+cargo test --locked -p ferrigura-cli --no-default-features --test cli
+```
+
+The `minimum-rust` job reads the facade's `rust-version` from Cargo metadata.
+With that toolchain it builds the facade and CLI, runs the facade doctests
+and TALA layout tests, renders a self-loop with `--layout-engine tala` and
+checks the TALA notice in `--licenses`.
+
+For the TALA package check, run `cargo package --locked -p ferrigura-tala`.
+CI opens the resulting `.crate` archive in `target/package/` and checks for
+`LICENSE`, `LICENSE-GO`, `LICENSE-CSSCOLORPARSER`, `NOTICE.md`, `build.rs` and
+`src/lib.rs`.
+
+On x86 with FMA support, CI also exercises the fused multiply-add path.
+
+```bash
+RUSTFLAGS="-C target-feature=+fma" cargo test --release -p ferrigura-jsmath acos_fast_matches_fixed_point
 ```
 
 The normal robustness test uses one small corpus seed per registered diagram type, three
@@ -76,11 +100,19 @@ The parent kills and reaps a child on timeout. This is a bounded regression chec
 limit or cancellation inside `render`; services can apply their own process limits
 ([architecture](./ARCHITECTURE.md#limits)).
 
-The addon crate with one diagram type, so that its features keep compiling:
+### Node.js addon
+
+Check the addon with just the sequence plugin, then build and load the native
+library in Node.js with and without TALA. The Node.js tests use
+`FERRIGURA_TEST_TALA`. The [npm package build](#the-nodejs-packages) has its own switch.
 
 ```bash
 cargo test -p ferrigura-node --no-default-features --features sequence
+node --test crates/ferrigura-node/test/render.test.mjs
+FERRIGURA_TEST_TALA=1 node --test crates/ferrigura-node/test/render.test.mjs
 ```
+
+### Harness and documentation
 
 ```bash
 pnpm -C tools/port run lint
@@ -94,17 +126,33 @@ pnpm -C tools/port test
 mise run readme:check
 ```
 
-On an aarch64 machine (CI uses a Linux arm64 runner), the output of the whole corpus is pinned by hashes:
+The pie parser job checks header rules against the reference with
+`pnpm -C tools/port port:check-header`. The macOS geometry job adds these
+Chromium checks to the [per-diagram comparisons](#checking-a-change-against-the-reference).
+
+```bash
+pnpm -C tools/port exec tsx text/registered-fonts.ts
+pnpm -C tools/port run test:placeholder-coverage
+pnpm -C tools/port run test:custom-font-renderers
+pnpm -C tools/port run test:font-alias-browser
+pnpm -C tools/port port:scope-pie
+```
+
+### Snapshots and platform checks
+
+The Linux arm64 job checks the corpus hashes and runs the TALA and JavaScript math tests. Run these on aarch64 to reproduce the job.
 
 ```bash
 cargo test --release --test snapshots
+cargo test --locked -p ferrigura-tala
+cargo test --release -p ferrigura-jsmath
 ```
 
 Each file has two hashes: the default rendering's and `compat`'s. `tools/snapshots/diff.sh` renders both for every changed file. When this job fails, its log shows the diff of the manifest that the runner produces, and the `snapshot-manifest` artifact holds the two manifests. Someone on another architecture takes the new manifest from there.
 
 The native matrix also captures the replay test's representative SVGs and publishes a report comparing each target with Linux arm64. The report records ordered elements, labels, embedded font styles and data hashes, and numeric geometry differences without applying a cross-target tolerance. A pull request includes macOS when it has the `ci:macos` label; a main or manually dispatched run includes all seven targets. The individual `native-replay-*` artifacts contain the captured SVGs.
 
-A release build links with fat LTO in one codegen unit and takes minutes where a debug build takes seconds; iterate with the dev profile and reserve `--release` for the snapshots and the artifacts.
+A release build links with fat LTO in one codegen unit and can take minutes. Iterate with the dev profile and use `--release` for snapshots, the math checks and release artifacts.
 
 ## Checking a change against the reference
 
