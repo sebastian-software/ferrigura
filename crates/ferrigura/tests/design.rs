@@ -2122,6 +2122,26 @@ fn an_attribute_row_has_its_name_type_keys_and_comment_in_columns() {
 }
 
 #[test]
+fn an_entity_box_measures_its_styled_font_size() {
+    let renderer = Renderer::new(&Value::empty_object());
+    let diagram = "erDiagram\n  CUSTOMER {\n    string name\n  }\n";
+    for (style, width) in [
+        ("", "120"),
+        ("  style CUSTOMER font-size:24px\n", "166.71875"),
+        (
+            "  classDef large font-size:24px\n  class CUSTOMER large\n",
+            "166.71875",
+        ),
+    ] {
+        let svg = renderer
+            .render_with(&format!("{diagram}{style}"), &default(None))
+            .unwrap();
+        let customer = entity(&svg, "CUSTOMER");
+        assert_eq!(attribute_of_class(&customer, "outline", "width"), [width]);
+    }
+}
+
+#[test]
 fn a_relation_is_dashed_unless_identifying_and_its_markers_stand_on_straight_ends() {
     let renderer = Renderer::new(&Value::empty_object());
     let svg = renderer.render_with(ENTITIES, &default(None)).unwrap();

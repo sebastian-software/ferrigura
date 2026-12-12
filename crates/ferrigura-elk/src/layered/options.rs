@@ -60,6 +60,7 @@ pub const GENERATE_POSITION_AND_LAYER_IDS: OptionId =
     OptionId::of("org.eclipse.elk.layered.generatePositionAndLayerIds");
 pub const HIERARCHY_HANDLING: OptionId = OptionId::of("org.eclipse.elk.hierarchyHandling");
 pub const DIRECTION: OptionId = OptionId::of("org.eclipse.elk.direction");
+pub const ASPECT_RATIO: OptionId = OptionId::of("org.eclipse.elk.aspectRatio");
 pub const RANDOM_SEED: OptionId = OptionId::of("org.eclipse.elk.randomSeed");
 pub const THOROUGHNESS: OptionId = OptionId::of("org.eclipse.elk.layered.thoroughness");
 pub const SEPARATE_CONNECTED_COMPONENTS: OptionId =

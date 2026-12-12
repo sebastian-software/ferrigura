@@ -43,13 +43,6 @@ pub fn prepare(graph: &mut LGraph) -> Result<(), LayoutError> {
             "graph feature {feature:?}"
         )));
     }
-    if !graph.properties.has(options::DIRECTION)
-        || graph.properties.enum_of::<Direction>(options::DIRECTION) == Some(Direction::UNDEFINED)
-    {
-        return Err(LayoutError::Unsupported(
-            "a graph without a direction (LGraphUtil.getDirection is not ported)".to_string(),
-        ));
-    }
     configure_graph_properties(graph);
     copy_original_port_constraints(graph);
     graph.random = Some(random_source(graph)?);
