@@ -184,9 +184,8 @@ const CYCLIC: &str = "a collection that contains itself has no tree";
 const EXPANSION_LIMIT: &str = "YAML alias expansion exceeded size limit";
 const EXPANSION_DEPTH_LIMIT: &str = "YAML alias expansion exceeded nesting limit";
 
-/// Returns `true` when `message` is one of this module's alias-expansion limit or cyclic-anchor
-/// errors, so callers can surface these rejections directly instead of treating them as an
-/// unrecognized diagram header.
+/// Returns `true` when `message` is an alias-expansion limit or cyclic-anchor error, including
+/// a front matter error that wraps it.
 #[must_use]
 pub fn is_limit_or_cycle_error(message: &str) -> bool {
     let core = message

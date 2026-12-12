@@ -216,13 +216,15 @@ fn malformed_source_and_options_keep_error_precedence() {
         id: Some("invalid id".to_owned()),
         ..RenderOptions::default()
     };
-    let invalid_yaml = "---\nconfig: [\n---\npie\n\"a\": 1";
-    assert!(
-        renderer
-            .render_with(invalid_yaml, &options)
-            .unwrap_err()
-            .to_string()
-            .contains("no diagram type detected")
+    let invalid_yaml = "---\ntitle: My: diagram\n---\nflowchart LR\nA --> B\n";
+    let error = renderer.render_with(invalid_yaml, &options).unwrap_err();
+    let ferrigura::Error::Parse(error) = error else {
+        panic!("expected a positioned parse error, got {error}");
+    };
+    assert_eq!((error.line, error.column), (2, 10));
+    assert_eq!(
+        error.message,
+        "invalid front matter: bad indentation of a mapping entry"
     );
     let valid = "---\ntitle: Test\n---\npie\n\"a\": 1";
     assert!(

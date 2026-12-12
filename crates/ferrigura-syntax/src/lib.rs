@@ -243,21 +243,12 @@ pub fn detect_unsupported(text: &str) -> Option<&'static str> {
     with_header(&prepared, unsupported::name)
 }
 
-/// Preprocesses `text` and detects its diagram type, surfacing YAML
-/// alias-expansion limit and cyclic-anchor errors from front matter directly instead of folding them
-/// into an unrecognized diagram header.
+/// Preprocesses `text` and detects its diagram type.
+///
+/// # Errors
+/// Returns a positioned error for invalid YAML front matter or an unrecognized diagram header.
 pub fn prepare_and_detect(text: &str) -> Result<(preprocess::Prepared, DiagramType), ParseError> {
-    let source = match preprocess::prepare(text) {
-        Ok(source) => source,
-        Err(error) if yaml::is_limit_or_cycle_error(&error.message) => return Err(error),
-        Err(_) => {
-            return Err(ParseError {
-                line: 1,
-                column: 1,
-                message: "no diagram type detected".to_owned(),
-            });
-        }
-    };
+    let source = preprocess::prepare(text)?;
     let Some(kind) = detect_prepared(&source) else {
         return Err(ParseError {
             line: 1,

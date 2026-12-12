@@ -252,14 +252,31 @@ impl SiteConfig {
     /// [`user_theme_variables`] gives them.
     #[must_use]
     pub fn user_theme_variables(&self, directive: &Value) -> Value {
-        theme_overrides(Some(&self.settings), directive)
+        let mut overrides = self
+            .settings
+            .get("themeVariables")
+            .cloned()
+            .unwrap_or_else(Value::empty_object);
+        if directive.get("themeVariables").is_none() && directive.get("fontFamily").is_none() {
+            return overrides;
+        }
+        let directive = self.sanitized_directive(directive);
+        if let Some(directive_overrides) = directive.get("themeVariables") {
+            assign_with_depth(&mut overrides, directive_overrides, 2);
+        }
+        overrides
     }
 
-    fn prepare_directive(&self, directive: &Value) -> (Value, Value) {
+    fn sanitized_directive(&self, directive: &Value) -> Value {
         let mut directive = directive.clone_bounded(MAX_DEPTH);
         sanitize_directive(&mut directive);
         add_font_family_variable(&mut directive);
         sanitize(&mut directive, &self.secure);
+        directive
+    }
+
+    fn prepare_directive(&self, directive: &Value) -> (Value, Value) {
+        let directive = self.sanitized_directive(directive);
         let mut sum = Value::empty_object();
         assign_with_depth(&mut sum, &directive, 2);
         (directive, sum)
@@ -322,25 +339,7 @@ fn theme_name(config: &Value, fallback: &str) -> String {
 /// scheme can be rendered with another shipped theme and the same overrides.
 #[must_use]
 pub fn user_theme_variables(site: Option<&Value>, directive: &Value) -> Value {
-    theme_overrides(site, directive)
-}
-
-/// The overrides of [`user_theme_variables`]: the `initialize` overrides with the directive's on top.
-fn theme_overrides(site: Option<&Value>, directive: &Value) -> Value {
-    let mut overrides = site
-        .and_then(|site| site.get("themeVariables"))
-        .map(|value| value.clone_bounded(MAX_DEPTH))
-        .unwrap_or_else(Value::empty_object);
-    if directive.get("themeVariables").is_none() && directive.get("fontFamily").is_none() {
-        return overrides;
-    }
-    let mut directive = directive.clone_bounded(MAX_DEPTH);
-    sanitize_directive(&mut directive);
-    add_font_family_variable(&mut directive);
-    if let Some(directive_overrides) = directive.get("themeVariables") {
-        assign_with_depth(&mut overrides, directive_overrides, 2);
-    }
-    overrides
+    SiteConfig::new(site).user_theme_variables(directive)
 }
 
 /// JavaScript's truthiness of a configuration value.
@@ -731,13 +730,20 @@ fn sanitize(options: &mut Value, secure: &[String]) {
 }
 
 fn sanitize_inner(options: &mut Value, secure: &[String], depth: usize) {
-    let Value::Object(map) = options else {
-        return;
-    };
     if depth >= MAX_DEPTH {
-        drop_iterative(Value::Object(std::mem::take(map)));
+        drop_iterative(std::mem::take(options));
         return;
     }
+    let map = match options {
+        Value::Array(items) => {
+            for item in items {
+                sanitize_inner(item, secure, depth + 1);
+            }
+            return;
+        }
+        Value::Object(map) => map,
+        _ => return,
+    };
     if let Some(removed) = map.remove("secure") {
         drop_iterative(removed);
     }
@@ -765,7 +771,7 @@ fn sanitize_inner(options: &mut Value, secure: &[String], depth: usize) {
         );
         if markup {
             map.remove(&key);
-        } else if let Some(child @ Value::Object(_)) = map.get_mut(&key) {
+        } else if let Some(child @ (Value::Object(_) | Value::Array(_))) = map.get_mut(&key) {
             sanitize_inner(child, secure, depth + 1);
         }
     }
@@ -1010,6 +1016,24 @@ mod tests {
         );
         let config = effective(None, None, &json!({ "securityLevel": "loose" }));
         assert_eq!(config["securityLevel"], json!("strict"));
+    }
+
+    #[test]
+    fn font_family_is_filtered_from_arrays_of_theme_overrides() {
+        let site = json!({
+            "secure": ["fontFamily"],
+            "themeVariables": { "fontFamily": "Alpha" },
+        });
+        let directive = json!({
+            "themeVariables": [{ "fontFamily": "Beta", "lineColor": "#123456" }],
+        });
+        let resolved = SiteConfig::new(Some(&site));
+        let overrides = json!({ "fontFamily": "Alpha", "lineColor": "#123456" });
+        assert_eq!(resolved.user_theme_variables(&directive), overrides);
+        assert_eq!(user_theme_variables(Some(&site), &directive), overrides);
+        let config = resolved.effective(None, &directive);
+        assert_eq!(config["themeVariables"]["fontFamily"], json!("Alpha"));
+        assert_eq!(config["themeVariables"]["lineColor"], json!("#123456"));
     }
 
     #[test]

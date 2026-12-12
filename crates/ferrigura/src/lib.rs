@@ -1750,6 +1750,13 @@ mod view_tests {
         Value::from(value)
     }
 
+    const SANS: &[u8] = include_bytes!(
+        "../../ferrigura-text/tests/fixtures/defaults/fonts/LexicaUltralegible-Regular.ttf"
+    );
+    const MONO: &[u8] = include_bytes!(
+        "../../ferrigura-text/tests/fixtures/defaults/fonts/AtkinsonHyperlegibleMono-Regular.ttf"
+    );
+
     /// Two resolutions are the same view, or fail with the same message.
     fn assert_same(
         shared: &Result<View, String>,
@@ -1952,13 +1959,6 @@ mod view_tests {
 
     #[test]
     fn directive_cache_reuses_scheme_and_design_tokens_with_pinned_parity() {
-        const SANS: &[u8] = include_bytes!(
-            "../../ferrigura-text/tests/fixtures/defaults/fonts/LexicaUltralegible-Regular.ttf"
-        );
-        const MONO: &[u8] = include_bytes!(
-            "../../ferrigura-text/tests/fixtures/defaults/fonts/AtkinsonHyperlegibleMono-Regular.ttf"
-        );
-
         let sites: Vec<(Value, bool)> = vec![
             (Value::empty_object(), false),
             (
@@ -2087,28 +2087,64 @@ mod view_tests {
     #[test]
     fn secure_keys_and_front_matter_directive_precedence_are_preserved() {
         let site = json(serde_json::json!({
-            "secure": ["fontSize", "theme"],
+            "secure": ["fontSize", "theme", "themeVariables"],
             "theme": "redux-color",
             "fontSize": 16,
+            "themeVariables": { "lineColor": "#2468ac" },
         }));
         let shared = Renderer::new(&site);
+        let font_site = json(serde_json::json!({ "secure": ["fontFamily"] }));
+        let font_renderer = Renderer::builder(&font_site)
+            .with(diagrams::flowchart())
+            .font("Alpha", SANS.to_vec())
+            .unwrap()
+            .font("Beta", MONO.to_vec())
+            .unwrap()
+            .build();
+        let plain = "flowchart LR\n  Alpha --> Beta\n";
+        let blocked_theme = [
+            "---\nconfig:\n  theme: dark\n  fontSize: 40\n  themeVariables:\n    lineColor: '#123456'\n---\n",
+            "%%{init: {'theme': 'dark', 'fontSize': 40, 'secure': [], 'themeVariables': {'lineColor': '#123456'}}}%%\n",
+        ];
+        let blocked_fonts = [
+            "---\nconfig:\n  fontFamily: Beta\n---\n",
+            "%%{init: {'fontFamily': 'Beta'}}%%\n",
+            "%%{init: {'themeVariables': {'fontFamily': 'Beta'}}}%%\n",
+        ];
+        for compat in [false, true] {
+            for color_scheme in [
+                None,
+                Some(ColorScheme::Light),
+                Some(ColorScheme::Dark),
+                Some(ColorScheme::Auto),
+            ] {
+                let options = RenderOptions {
+                    compat,
+                    color_scheme,
+                    id: Some("sec".into()),
+                    ..RenderOptions::default()
+                };
+                for (renderer, prefixes) in [
+                    (&shared, blocked_theme.as_slice()),
+                    (&font_renderer, blocked_fonts.as_slice()),
+                ] {
+                    let expected = renderer.render_with(plain, &options).unwrap();
+                    for prefix in prefixes {
+                        let actual = renderer
+                            .render_with(&format!("{prefix}{plain}"), &options)
+                            .unwrap();
+                        assert!(
+                            actual == expected,
+                            "{options:?} with {prefix:?} changed the render"
+                        );
+                    }
+                }
+            }
+        }
         let options = RenderOptions {
             id: Some("sec".into()),
             ..RenderOptions::default()
         };
-
-        // Secure keys cannot be overridden by front matter or init directives.
-        let blocked =
-            "%%{init: {'theme': 'dark', 'fontSize': 40, 'secure': []}}%%\npie\n  \"A\" : 1\n";
-        let plain = "pie\n  \"A\" : 1\n";
-        assert_eq!(
-            shared.render_with(blocked, &options).unwrap(),
-            shared.render_with(plain, &options).unwrap()
-        );
-        assert_eq!(
-            shared.render_with(blocked, &options).unwrap(),
-            Renderer::new(&site).render_with(blocked, &options).unwrap()
-        );
 
         // Front matter + init directive precedence matches fresh renders across repeated hits.
         let combined = "---\nconfig:\n  theme: dark\n  pie:\n    textPosition: 0.9\n---\n%%{init: {'theme': 'redux-color'}}%%\npie\n  \"A\" : 1\n  \"B\" : 2\n";
