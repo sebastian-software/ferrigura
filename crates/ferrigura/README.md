@@ -113,8 +113,8 @@ The constructors of `ferrigura::diagrams` are named after the types (`flowchart`
 | `id`           | `Option<String>`      | The id of the SVG element, which scopes its styles. It must start with an ASCII letter and contain only ASCII letters, digits, `-` and `_`. By default it is derived from the text and the configuration, so the same input gives the same id.                    |
 | `color_scheme` | `Option<ColorScheme>` | `Light`, `Dark` or `Auto`. `Auto` writes each color that differs as `light-dark(light, dark)`: inline in a page the diagram follows the page's `color-scheme`, and as a standalone file it follows the viewer's. `None` keeps the colors of the configured theme. |
 | `now`          | `Option<i64>`         | The current time in milliseconds since the epoch, for the dates that depend on it: the today marker of a gantt chart and the dates without a day. `None` reads the system clock.                                                                                  |
-| `compat`       | `bool`                | `false` (default) draws ferrigura's own look and measures for every type. `true` draws Mermaid's geometry and look for every type.                                                                                                                               |
-| `animation`    | `Option<Animation>`   | Optional draw animation for flowchart, Gantt, mind map, pie, and XY chart. `None` (default) preserves static output; `Some(Animation::default())` draws one line at a time. Unsupported diagram types return an option error.                          |
+| `compat`       | `bool`                | `false` (default) draws ferrigura's own look and measures for every type. `true` draws Mermaid's geometry and look for every type.                                                                                                                                |
+| `animation`    | `Option<Animation>`   | Optional draw animation for flowchart, Gantt, mind map, pie, and XY chart. `None` (default) preserves static output; `Some(Animation::default())` draws one line at a time. Unsupported diagram types return an option error.                                     |
 
 ```rust
 # fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -165,7 +165,7 @@ The output embeds CSS and masks without JavaScript. Nodes fade in over 80 ms;
 subgraph frames and the title stay visible. The complete drawing is shown when
 the viewer requests reduced motion. Flowchart, Gantt, mind map, pie (including
 donut), and XY chart support this option. For charts, `Flow` starts
-independent elements together. See [draw animation](../../docs/animation.md)
+independent elements together. See [draw animation](https://github.com/sebastian-software/ferrigura/blob/main/docs/animation.md)
 for the behavior of each type.
 
 ## Errors
@@ -211,7 +211,7 @@ Two themes ship: `redux-color` (light) and `redux-dark-color` (dark), which are 
 
 ## Diagram types
 
-ferrigura draws ten Mermaid diagram types. The [diagram reference](../../docs/diagrams/README.md) documents the settings, test coverage and known gaps for each type.
+ferrigura draws ten Mermaid diagram types. The [diagram reference](https://github.com/sebastian-software/ferrigura/blob/main/docs/diagrams/README.md) documents the settings, test coverage and known gaps for each type.
 
 | Group  | Diagram        | Header                            |
 | ------ | -------------- | --------------------------------- |
@@ -249,9 +249,9 @@ Layouts: flowcharts, class, state and ER diagrams use ELK Layered. Mindmaps use 
 
 The geometry of the output (node and label boxes, edge paths and the viewBox) is compared with Mermaid 12.2.0 run in Chromium, on macOS. It agrees within 0.05 px on every fixture that the comparison covers. The comparison leaves out a fixture only for a stated reason, such as `look: handDrawn`, a layout algorithm other than ELK Layered, or a character that no registered fixture face covers.
 
-Repeatable SVG output on a given build and target depends on the same text, configuration, render options and fonts. Set `RenderOptions::now` for a gantt chart that depends on the clock. The [reproducibility checks](../../docs/decisions/0018-deterministic-output.md) pin whole-corpus bytes on Linux arm64 and compare a sample of SVGs across native targets.
+Repeatable SVG output on a given build and target depends on the same text, configuration, render options and fonts. Set `RenderOptions::now` for a gantt chart that depends on the clock. The [reproducibility checks](https://github.com/sebastian-software/ferrigura/blob/main/docs/decisions/0018-deterministic-output.md) pin whole-corpus bytes on Linux arm64 and compare a sample of SVGs across native targets.
 
-Registered primary and fallback faces can extend glyph coverage beyond the compatible defaults. An uncovered character is measured with the primary face’s missing glyph, while an SVG viewer may substitute a system font with different metrics. Matching layout requires coverage; coverage alone does not establish complete shaping or bidirectional layout for every writing system. See [font inputs](../../docs/fonts.md) for the contract.
+Registered primary and fallback faces can extend glyph coverage beyond the compatible defaults. An uncovered character is measured with the primary face’s missing glyph, while an SVG viewer may substitute a system font with different metrics. Matching layout requires coverage; coverage alone does not establish complete shaping or bidirectional layout for every writing system. See [font inputs](https://github.com/sebastian-software/ferrigura/blob/main/docs/fonts.md) for the contract.
 
 ## Not supported yet
 
@@ -275,7 +275,7 @@ Other projects render Mermaid's syntax too. Which one fits depends on where the 
 
 ## Licenses
 
-Ferrigura’s core is MIT-licensed, as Mermaid is. Ferrigura ports Mermaid 12.2.0 and retains its license in the repository’s `LICENSE` file. The ELK Layered port is licensed under EPL-2.0, and the TALA port is licensed under MPL-2.0. See the [layout engine guide](../../docs/layout-engines.md) for the covered source and selection examples. Other ported code and bundled fonts are listed in each crate’s `NOTICE.md`: `ferrigura-cose`, `ferrigura-jsmath`, `ferrigura-path`, `ferrigura-render` (marked) and `ferrigura-text`.
+Ferrigura’s core is MIT-licensed, as Mermaid is. Ferrigura ports Mermaid 12.2.0 and retains its license in the repository’s `LICENSE` file. The ELK Layered port is licensed under EPL-2.0, and the TALA port is licensed under MPL-2.0. See the [layout engine guide](https://github.com/sebastian-software/ferrigura/blob/main/docs/layout-engines.md) for the covered source and selection examples. Other ported code and bundled fonts are listed in each crate’s `NOTICE.md`: `ferrigura-cose`, `ferrigura-jsmath`, `ferrigura-path`, `ferrigura-render` (marked) and `ferrigura-text`.
 
 The bundled fonts are under the SIL Open Font License 1.1: Lexica Ultralegible, Atkinson Hyperlegible Mono, Noto Sans Math (the arrows) and Noto Sans Symbols 2. The emoji font is a cut of Twemoji Mozilla 0.7.0, whose code is under Apache-2.0. Its art is under the Creative Commons Attribution 4.0 license. The emoji art comes from Twemoji (<https://twitter.github.io/twemoji>), used and redistributed under that license. The font holds only the 1,185 emoji with emoji presentation that the source covers, and its hinting is dropped. The file `crates/ferrigura-text/NOTICE.md` has the details.
 

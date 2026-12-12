@@ -13,11 +13,11 @@ also bound their work and output geometry.
 
 Use `ferrigura::Renderer::render_with_engine` for Mermaid input or
 `ferrigura_tala::layout` for an already measured graph.
-[Layout engine guide](../../docs/layout-engines.md)
+[Layout engine guide](https://github.com/sebastian-software/ferrigura/blob/main/docs/layout-engines.md)
 
 The Go reference and stage replay instructions are in the
-[development harness](../../tools/tala-pilot/README.md). The source pin,
-attribution, and file map are in [NOTICE.md](./NOTICE.md).
-The TALA port uses [MPL-2.0](./LICENSE). Its Go-compatible random source uses
-[BSD-3-Clause](./LICENSE-GO). The authored CSS alpha parser includes code under
-the [MIT license](./LICENSE-CSSCOLORPARSER).
+[development harness](https://github.com/sebastian-software/ferrigura/blob/main/tools/tala-pilot/README.md). The source pin,
+attribution, and file map are in [NOTICE.md](https://github.com/sebastian-software/ferrigura/blob/main/crates/ferrigura-tala/NOTICE.md).
+The TALA port uses [MPL-2.0](https://github.com/sebastian-software/ferrigura/blob/main/crates/ferrigura-tala/LICENSE). Its Go-compatible random source uses
+[BSD-3-Clause](https://github.com/sebastian-software/ferrigura/blob/main/crates/ferrigura-tala/LICENSE-GO). The authored CSS alpha parser includes code under
+the [MIT license](https://github.com/sebastian-software/ferrigura/blob/main/crates/ferrigura-tala/LICENSE-CSSCOLORPARSER).

@@ -3,7 +3,7 @@
 `ferrigura-node` is the Node.js addon of [ferrigura](https://github.com/sebastian-software/ferrigura). It is a native addon built with napi-rs, so it renders Mermaid diagram text to SVG in the Node.js process, without a browser. It is for Node.js only: there is no WebAssembly build.
 
 Install the npm facade with `npm install @ferrigura/core`; npm selects the native
-package for your platform. See [the npm package reference](../../node/ferrigura/README.md)
+package for your platform. See [the npm package reference](https://github.com/sebastian-software/ferrigura/blob/main/node/ferrigura/README.md)
 for supported platforms and the JavaScript API. The raw addon workflow below is
 for binding development.
 
