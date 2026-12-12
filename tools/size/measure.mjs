@@ -5,7 +5,7 @@
 //
 // The addon crate has one cargo feature per diagram type (docs/decisions/0020-diagram-types-as-plugins.md).
 // The script builds it under the `release-node` profile, the one the npm packages ship, once with each
-// type alone, once with a few common sets, and once with every type, and builds the command-line tool
+// type alone, once with a few common sets, and once with every type plus TALA, and builds the command-line tool
 // too. The smallest single-type build is the core: configuration, theme, font handling, SVG
 // output, the Node binding and the renderer of that type. What another type adds is its build's
 // size minus the core.
@@ -66,7 +66,7 @@ const sets = [
   { label: 'Sequence diagrams', features: ['sequence'] },
   { label: 'Flowcharts', features: ['flowchart'] },
   { label: 'Five common types', features: ['flowchart', 'sequence', 'class', 'state', 'er'] },
-  { label: 'Every type', features: ['all'] },
+  { label: 'Every type + TALA', features: ['all', 'tala'] },
 ];
 const builds = [
   ...types.map((type) => ({ key: type, features: [type] })),
@@ -86,6 +86,7 @@ async function worker(slot) {
     const dir = await cargo(
       [
         'build',
+        '--locked',
         '--profile',
         'release-node',
         '-p',
@@ -101,7 +102,7 @@ async function worker(slot) {
   }
 }
 await Promise.all(Array.from({ length: jobs }, (_, slot) => worker(`slot-${slot}`)));
-const cliDir = await cargo(['build', '--release', '-p', 'ferrigura-cli'], 'slot-0');
+const cliDir = await cargo(['build', '--locked', '--release', '-p', 'ferrigura-cli'], 'slot-0');
 
 const coreType = types.reduce((smallest, type) =>
   results.get(type).bytes < results.get(smallest).bytes ? type : smallest

@@ -7,6 +7,7 @@
 Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/): `type(scope): summary`, with a body that says why when the summary does not.
 
 - `feat` and `fix` are only for changes that the published packages show: the crates' API or output, the command-line tool, the npm packages. release-please turns exactly these into a release and its changelog ([0004](./0004-one-version-one-release.md)).
+- For a port in progress, use `chore` for intermediate work and `refactor` for changes that preserve behavior. Use `feat` when the port becomes available to users. Reserve `fix` for bugs in shipped behavior.
 - Everything else takes the type that names it: `docs`, `test`, `refactor` (no change in behavior), `perf`, `ci`, `build`, and `chore` for the harness, the tooling and dependency updates of the harness and of CI.
 - A breaking change is marked with `!` after the type or a `BREAKING CHANGE:` footer.
 - The scope is the diagram type (`flowchart`, `gantt`), the crate without its prefix (`elk`, `text`), or the area (`node`, `harness`, `reference`, `deps`).

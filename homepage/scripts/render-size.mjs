@@ -79,10 +79,10 @@ xychart-beta horizontal
     id: 'share',
     title: 'Core and diagram types in the full addon',
     description:
-      'The published addon, which draws every type, split into the core and what the nine other types add together, in MB.',
+      'The published addon, which draws every type, split into the core and what the nine other types and TALA add together, in MB.',
     source: `pie showData
   "Core" : ${MB(size.core.bytes)}
-  "Diagram types" : ${MB(size.sets.at(-1).bytes - size.core.bytes)}
+  "Other types + TALA" : ${MB(size.sets.at(-1).bytes - size.core.bytes)}
 `,
   },
 ];
