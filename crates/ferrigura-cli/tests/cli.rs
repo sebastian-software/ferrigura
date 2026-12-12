@@ -669,6 +669,49 @@ fn invalid_font_arguments_are_usage_errors() {
 }
 
 #[test]
+fn fallback_flags_without_faces_keep_the_default_fonts() {
+    let ordinary = run(&[], PIE);
+    let fallback_only = run(&["--font-fallback", "Unregistered"], PIE);
+    assert!(ordinary.status.success(), "{}", stderr(&ordinary));
+    assert!(fallback_only.status.success(), "{}", stderr(&fallback_only));
+    assert_eq!(ordinary.stdout, fallback_only.stdout);
+}
+
+#[test]
+fn inferred_font_families_may_contain_css_list_punctuation() {
+    let path = font_file("LexicaUltralegible-Regular.ttf");
+    for family in ["A, B", "A\"B", "A'B", "A\\B", " A "] {
+        let output = run(&["--font", &format!("{family}={path}")], PIE);
+        assert!(output.status.success(), "{family:?}: {}", stderr(&output));
+        assert!(stdout(&output).contains("data:font/"));
+    }
+}
+
+#[test]
+fn missing_maxp_fails_at_registration() {
+    let path = font_file("LexicaUltralegible-Regular.ttf");
+    let mut bytes = fs::read(path).unwrap();
+    let count = u16::from_be_bytes(bytes[4..6].try_into().unwrap()) as usize;
+    let record = bytes[12..12 + count * 16]
+        .as_chunks_mut::<16>()
+        .0
+        .iter_mut()
+        .find(|record| &record[..4] == b"maxp")
+        .unwrap();
+    record[..4].copy_from_slice(b"maxq");
+    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("missing-maxp.ttf");
+    fs::write(&path, bytes).unwrap();
+    let output = run(&["--font", &format!("Fixture={}", path.display())], PIE);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        stderr(&output).contains("cannot register font"),
+        "{}",
+        stderr(&output)
+    );
+    assert!(output.stdout.is_empty());
+}
+
+#[test]
 fn registration_failure_does_not_touch_output() {
     let output_file = scratch("font-error-existing.svg", "preserved");
     let missing = format!(

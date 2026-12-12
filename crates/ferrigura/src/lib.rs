@@ -685,6 +685,13 @@ impl RendererBuilder {
                 self.config = Value::empty_object();
             }
             if let Value::Object(config) = &mut self.config {
+                // A registration names one family. Preserve its punctuation when placing it
+                // into a configuration field that accepts a list of families.
+                let family = if family.trim() != family || family.contains(['"', '\'', ',', '\\']) {
+                    format!("\"{}\"", family.replace('\\', "\\\\").replace('"', "\\\""))
+                } else {
+                    family
+                };
                 config
                     .entry("fontFamily".into())
                     .or_insert_with(|| Value::String(family.clone()));
@@ -740,7 +747,8 @@ impl RendererBuilder {
 
     /// Sets the fallback family names after each requested CSS family list.
     ///
-    /// All files remain host inputs; this does not load fonts by name.
+    /// Names may be set before registering faces. Unregistered names are skipped, and a builder
+    /// with no registered faces uses the default fonts.
     #[must_use]
     pub fn font_fallbacks(mut self, families: impl IntoIterator<Item = impl Into<String>>) -> Self {
         let families: Vec<String> = families.into_iter().map(Into::into).collect();
@@ -759,7 +767,8 @@ impl RendererBuilder {
     /// every plugin; a program that renders one diagram at a time with the same configuration uses
     /// it so that the configuration is not resolved again. The order of registration does not matter.
     #[must_use]
-    pub fn shared(self) -> Arc<Renderer> {
+    pub fn shared(mut self) -> Arc<Renderer> {
+        self.fonts = self.fonts.take().filter(|fonts| !fonts.is_empty());
         let font_fingerprint = self.fonts.as_ref().map(FontRegistry::fingerprint);
         let font_bytes = self
             .fonts
@@ -811,7 +820,8 @@ impl RendererBuilder {
     /// Resolves the configuration and makes the renderer. This does not fail; see [`Renderer::new`].
     #[must_use]
     pub fn build(mut self) -> Renderer {
-        let font_fingerprint = self.fonts.as_ref().map(FontRegistry::fingerprint);
+        let fonts = self.fonts.take().filter(|fonts| !fonts.is_empty());
+        let font_fingerprint = fonts.as_ref().map(FontRegistry::fingerprint);
         ferrigura_model::config::bound_layout_sizes(&mut self.config);
         let site = SiteConfig::new(Some(&self.config));
         let limits = parse_limits(site.settings());
@@ -825,7 +835,7 @@ impl RendererBuilder {
             configuration
         };
         let plugins = std::mem::take(&mut self.plugins);
-        let fonts = self.fonts.take().map(Arc::new);
+        let fonts = fonts.map(Arc::new);
         Renderer {
             limits,
             light_tokens: OnceLock::new(),
@@ -1606,17 +1616,19 @@ mod font_input_tests {
     }
 
     #[test]
-    fn empty_fallback_options_keep_the_compatible_default_renderer() {
-        let ordinary = Renderer::new(&Value::empty_object());
-        let empty = Renderer::builder(&Value::empty_object())
-            .with_all()
-            .font_fallbacks(std::iter::empty::<String>())
-            .build();
-        assert!(empty.fonts.is_none());
-        assert_eq!(
-            ordinary.render("pie\n \"A\": 1").unwrap(),
-            empty.render("pie\n \"A\": 1").unwrap()
-        );
+    fn fallback_options_without_faces_keep_the_default_renderer() {
+        let config = Value::empty_object();
+        let builder = || Renderer::builder(&config).with_all();
+        let text = "pie\n \"A\": 1";
+        let ordinary = builder().build().render(text).unwrap();
+        for families in [vec![], vec!["Unregistered"]] {
+            let renderer = builder().font_fallbacks(families.clone()).build();
+            let shared = builder().font_fallbacks(families).shared();
+            assert!(renderer.fonts.is_none());
+            assert!(shared.fonts.is_none());
+            assert_eq!(renderer.render(text).unwrap(), ordinary);
+            assert_eq!(shared.render(text).unwrap(), ordinary);
+        }
     }
 
     #[test]

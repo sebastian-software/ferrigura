@@ -47,8 +47,8 @@ Rust accepts owned bytes or explicit local files through `Renderer::builder`; th
 paths and passes bytes to the native addon. Mermaid configuration and diagram directives only
 select family aliases; they cannot read files or download fonts.
 
-Without host font inputs, the verified defaults and output remain. Empty input arrays
-also retain these defaults. When fonts are supplied, the registry contains only those faces:
+Without registered faces, rendering uses the verified defaults. Fallback names alone also use
+these defaults. When fonts are supplied, the registry contains only those faces:
 register every requested primary or code alias and the desired symbol/emoji coverage. There is no
 implicit system discovery or default fallback in supplied-font mode.
 
@@ -58,7 +58,9 @@ The first registered family is the primary if no global family was configured. E
 `themeVariables.fontFamily` takes precedence as it does for other rendering. CSS family lists
 choose the first registered alias; later registered names and the explicit fallback chain supply
 per-character fallback. Unknown names in a list are skipped, but an entirely unresolved primary
-list fails even when a fallback font exists. Matching ignores ASCII case.
+list fails even when a fallback font exists. Matching ignores ASCII case. Supply one literal family
+name per registration. Ferrigura quotes an inferred primary family when punctuation or surrounding
+whitespace would change its meaning in a CSS family list. Empty names and NUL are rejected.
 
 `font` and `font_file` register weight 400, normal style. Their `font_face` and `font_file_face`
 variants accept `FontWeight` and `FontStyle`. Numeric weights range from 1 to 1000. Resolution picks
@@ -131,8 +133,9 @@ coverage. Shaping and bidirectional layout need separate validation. The method 
 completed diagram or automatically warn from Rust rendering, the CLI, or Node. For defaults, this supplied-font registry preflight is not a complete check of the
 default fallback chain.
 
-Invalid font data, unsupported OpenType-SVG and unsupported legacy kerning formats return typed
-text errors. Local registration does not support WOFF/WOFF2 or system font discovery.
+Invalid font data, including a missing or unreadable OpenType maximum profile table, returns a
+typed text error at registration. Unsupported OpenType-SVG and legacy kerning formats also return
+typed text errors. Local registration does not support WOFF/WOFF2 or system font discovery.
 
 ## Open font catalog
 

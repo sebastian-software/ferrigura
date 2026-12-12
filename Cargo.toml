@@ -201,7 +201,7 @@ opt-level = 3
 [profile.release.package.write-fonts]
 opt-level = 3
 
-# The Node addon turns a panic into a JavaScript exception, so it must unwind.
+# N-API entry points catch unwinding Rust panics and throw JavaScript errors.
 [profile.release-node]
 inherits = "release"
 panic = "unwind"
