@@ -169,3 +169,60 @@ fn named_cases_are_unsupported() {
         );
     }
 }
+
+#[test]
+fn inline_self_loop_uses_the_label_center_in_elkjs_0_12() {
+    // Same ELK input, measured independently with elkjs 0.12.0. The regular
+    // differential suite still checks the original elkjs 0.9.3 output.
+    let case = load("state-diagram-v2__v2-a-compound-state-should-be-able-to-link-to-itself__0");
+    let input: JsonNode = serde_json::from_value(case["input"].clone()).unwrap();
+    let output = ferrigura_elk::elkjs_0_12::layout(&input, false)
+        .unwrap()
+        .graph;
+    assert_eq!(
+        (output.width, output.height),
+        (Some(257.578125), Some(321.0))
+    );
+    let edge = &output.edges[1];
+    let label = &edge.labels[0];
+    assert_eq!((label.x, label.y), (Some(216.0), Some(224.0)));
+    let bends = &edge.sections[0].bend_points;
+    assert_eq!(bends[1].x, 230.7890625);
+    assert_eq!(bends[2].x, 230.7890625);
+}
+
+#[test]
+fn edges_from_a_member_and_its_group_keep_declaration_order_in_0_12() {
+    let graph: JsonNode = serde_json::from_value(serde_json::json!({
+        "id": "root",
+        "layoutOptions": {
+            "elk.algorithm": "elk.layered",
+            "elk.direction": "DOWN",
+            "elk.hierarchyHandling": "INCLUDE_CHILDREN",
+            "elk.layered.considerModelOrder.strategy": "NODES_AND_EDGES"
+        },
+        "children": [
+            {"id": "group", "children": [{"id": "member", "width": 80, "height": 40}]},
+            {"id": "sink", "width": 80, "height": 40}
+        ],
+        "edges": [
+            {"id": "leaf", "sources": ["member"], "targets": ["sink"]},
+            {"id": "border", "sources": ["group"], "targets": ["sink"]}
+        ]
+    }))
+    .unwrap();
+    let member_first = |layout: ferrigura_elk::Layout| {
+        let end_x = |i: usize| {
+            layout.graph.edges[i].sections[0]
+                .end_point
+                .as_ref()
+                .unwrap()
+                .x
+        };
+        end_x(0) < end_x(1)
+    };
+    assert!(member_first(
+        ferrigura_elk::elkjs_0_12::layout(&graph, false).unwrap()
+    ));
+    assert!(!member_first(ferrigura_elk::layout(&graph, false).unwrap()));
+}

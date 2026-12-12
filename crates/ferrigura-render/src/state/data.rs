@@ -535,6 +535,18 @@ impl Fetcher<'_> {
             }
             data.node.css_compiled_styles = compiled;
         }
+        if let Some(parent) = &data.node.parent_id
+            && crate::unified::data::would_create_containment_cycle(id, parent, |key| {
+                self.nodes
+                    .iter()
+                    .find(|entry| entry.node.id == key)?
+                    .node
+                    .parent_id
+                    .as_deref()
+            })
+        {
+            data.node.parent_id = None;
+        }
         match self.nodes.iter_mut().find(|node| node.node.id == id) {
             Some(existing) => {
                 let parent_id = data
@@ -543,6 +555,17 @@ impl Fetcher<'_> {
                     .take()
                     .or(existing.node.parent_id.take());
                 let position = data.node.position.take().or(existing.node.position.take());
+                // Object.assign preserves fields omitted by generated note and group nodes.
+                if data.node.shape == "note" || data.node.shape == SHAPE_NOTEGROUP {
+                    data.node.rx = existing.node.rx;
+                    data.node.ry = existing.node.ry;
+                    data.node.dir = existing.node.dir.take();
+                    data.node.color_index = existing.node.color_index;
+                    data.node.center_label = existing.node.center_label;
+                    if data.node.shape == SHAPE_NOTEGROUP {
+                        data.node.label_type = existing.node.label_type;
+                    }
+                }
                 existing.node = Node {
                     parent_id,
                     position,

@@ -397,7 +397,7 @@ pub fn lay_out(measured: &mut Measured, config: &Config<'_>) -> Result<ElkStages
     let layout = if own_placement(config) {
         ferrigura_elk::placement::layout_with(&elk.graph, false, crate::flowchart::placement::Axes)
     } else {
-        ferrigura_elk::layout(&elk.graph, false)
+        ferrigura_elk::elkjs_0_12::layout(&elk.graph, false)
     }
     .map_err(|error| RenderError::Layout(error.to_string()))?;
     apply_layout(measured, config, &layout.graph, &elk.state);
@@ -417,7 +417,7 @@ pub(crate) fn lay_out_for_render(
     }
     validate_hierarchy(&measured.data)?;
     let elk = elk_build::build(&measured.data, config);
-    let layout = ferrigura_elk::layout_owned(elk.graph, false)
+    let layout = ferrigura_elk::elkjs_0_12::layout_owned(elk.graph, false)
         .map_err(|error| RenderError::Layout(error.to_string()))?;
     apply_layout(measured, config, &layout.graph, &elk.state);
     Ok(())
@@ -583,7 +583,7 @@ fn lay_out_once(
     let mut layout = if own_placement(config) {
         ferrigura_elk::placement::layout_with(&elk.graph, false, crate::flowchart::placement::Axes)
     } else {
-        ferrigura_elk::layout_owned(elk.graph, false)
+        ferrigura_elk::elkjs_0_12::layout_owned(elk.graph, false)
     }
     .map_err(|error| RenderError::Layout(error.to_string()))?;
     let mut state = elk.state;
@@ -596,7 +596,8 @@ fn lay_out_once(
 
 /// Whether the layout runs with the default rendering's own node placement, on the layers and the
 /// order ELK decided (`crate::flowchart::placement`): in the default rendering, unless the
-/// configuration names a placement strategy, which is the user's choice.
+/// configuration names a placement strategy, which is the user's choice. The axes
+/// use the 0.9.3 port order: the center ports determine which edges can run straight.
 fn own_placement(config: &Config<'_>) -> bool {
     config.section.design.is_some() && config.section.elk.node_placement_strategy.is_none()
 }

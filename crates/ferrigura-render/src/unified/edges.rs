@@ -585,6 +585,17 @@ pub(crate) fn finish_path(painted: Painted, svg: Option<String>) -> EdgePath {
     }
 }
 
+/// The neo look draws margin markers except on animated edges (`edgeMarker.ts`).
+pub(super) fn draws_margin_markers(edge: &Edge) -> bool {
+    edge.look == "neo"
+        && edge.animate != Some(true)
+        && edge.animation.as_deref().is_none_or(str::is_empty)
+        && !edge
+            .css_compiled_styles
+            .iter()
+            .any(|style| style.contains("animation"))
+}
+
 /// `insertEdge`'s path, before the line hops: the `d`, the style with the neo dash array, the
 /// classes and the markers.
 fn paint_edge(
@@ -611,12 +622,7 @@ fn paint_edge(
             .unwrap_or_default()
     };
     let class_styles = edge.css_compiled_styles.join(";");
-    let animated = edge.animate == Some(true)
-        || edge
-            .animation
-            .as_deref()
-            .is_some_and(|animation| !animation.is_empty())
-        || class_styles.contains("animation");
+    let margin = draws_margin_markers(edge);
 
     let styles: String = edge.style.iter().map(|style| format!("{style};")).collect();
     let path_style = format!(
@@ -642,7 +648,7 @@ fn paint_edge(
     }
 
     let mut style = path_style.clone();
-    if edge.look == "neo" && !animated {
+    if margin {
         let length = geometry.length();
         let start_offset = marker_offset2(&edge.arrow_type_start).unwrap_or(0.0);
         let end_offset = marker_offset2(&edge.arrow_type_end).unwrap_or(0.0);
@@ -659,7 +665,6 @@ fn paint_edge(
         style = format!("stroke-dasharray: {dash}; stroke-dashoffset: 0;{path_style}");
     }
 
-    let margin = !animated && edge.look == "neo";
     let colour = stroke_color(&path_style).filter(|colour| !colour.trim().is_empty());
     let mut markers_out = String::new();
     let mut marker = |arrow: &str, start: bool, markers_out: &mut String| -> Option<String> {

@@ -155,6 +155,7 @@ pub(super) fn curly_brace_left(input: &ShapeInput<'_>) -> Part {
     rect.push(Point::new(-w / 2.0, h / 2.0 + radius));
     rect.push(Point::new(w / 2.0, h / 2.0 + radius));
 
+    let bbox = label.bbox;
     finish(
         input,
         label,
@@ -162,7 +163,7 @@ pub(super) fn curly_brace_left(input: &ShapeInput<'_>) -> Part {
         &curve,
         &rect,
         radius,
-        Point::new(-w / 2.0 + radius, -h / 2.0 + node.padding / 2.0),
+        Point::new(-w / 2.0 + radius, -bbox.height / 2.0),
     )
 }
 
@@ -230,6 +231,7 @@ pub(super) fn curly_brace_right(input: &ShapeInput<'_>) -> Part {
     rect.push(Point::new(w / 2.0, h / 2.0 + radius));
     rect.push(Point::new(-w / 2.0, h / 2.0 + radius));
 
+    let bbox = label.bbox;
     finish(
         input,
         label,
@@ -237,7 +239,7 @@ pub(super) fn curly_brace_right(input: &ShapeInput<'_>) -> Part {
         &curve,
         &rect,
         -radius,
-        Point::new(-w / 2.0 + node.padding / 2.0, -h / 2.0 + node.padding / 2.0),
+        Point::new(-bbox.width / 2.0, -bbox.height / 2.0),
     )
 }
 
@@ -418,8 +420,8 @@ pub(super) fn curly_braces(input: &ShapeInput<'_>) -> Part {
         .union(rect_outline.bbox)
         .translate(shift, 0.0);
     let label_offset = Point::new(
-        -w / 2.0 + node.padding / 2.0 - label.bbox.x,
-        -h / 2.0 + node.padding / 2.0 - label.bbox.y,
+        -label.bbox.width / 2.0 - label.bbox.x,
+        -label.bbox.height / 2.0 - label.bbox.y,
     );
     Part {
         svg,

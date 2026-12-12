@@ -16,7 +16,7 @@ The first run takes about half a minute; later runs reuse the build while the pi
 
 ## The patches
 
-| Patch | What it fixes in upstream Mermaid 12.2.0                                                                                                                 |
+| Patch | What it fixes in upstream Mermaid 12.4.1                                                                                                                 |
 | ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 01    | `topAxis` in a gantt chart failed to parse (`yy.TopAxis` does not exist)                                                                                 |
 | 03    | The `wardley-beta` configuration section never applied its `theme`, `look` and `layout`                                                                  |

@@ -646,8 +646,8 @@ fn deeply_nested_markdown_does_not_overflow() {
 }
 
 #[test]
-fn container_cycles_fail_before_layout_in_both_renderings() {
-    use ferrigura::{Error, RenderOptions};
+fn container_cycles_are_resolved_before_layout_in_both_renderings() {
+    use ferrigura::RenderOptions;
 
     let renderer = Renderer::new(&Value::empty_object());
     let cases = [
@@ -655,7 +655,7 @@ fn container_cycles_fail_before_layout_in_both_renderings() {
         "flowchart TD\nsubgraph A\nB --> C\nend\nsubgraph B\nA --> D\nend\n",
         "stateDiagram-v2\nstate A {\nB --> C\n}\nstate B {\nA --> D\n}\n",
         "stateDiagram-v2\nstate A {\nnote left of A : m\n}\n",
-        "erDiagram\nsubgraph A\nA ||--o{ B : x\nend\n",
+        "erDiagram\nsubgraph A\nA\nB\nend\n",
     ];
     for compat in [false, true] {
         let options = RenderOptions {
@@ -663,12 +663,16 @@ fn container_cycles_fail_before_layout_in_both_renderings() {
             ..RenderOptions::default()
         };
         for source in cases {
-            let error = renderer.render_with(source, &options).expect_err(source);
-            assert!(
-                matches!(&error, Error::Layout(message) if message.contains("own ancestor")),
-                "{source:?}, compat={compat}: {error}"
-            );
+            let svg = renderer.render_with(source, &options).expect(source);
+            finite_geometry(&svg, source);
         }
+        // A subgraph shadows an entity with the same name. An edge to that absent
+        // entity must still return a layout error rather than follow a parent cycle.
+        let dangling = "erDiagram\nsubgraph A\nA ||--o{ B : x\nend\n";
+        assert!(matches!(
+            renderer.render_with(dangling, &options),
+            Err(ferrigura::Error::Layout(message)) if message.contains("outside the graph")
+        ));
         // Cyclic edges between sibling nodes are valid.
         renderer
             .render_with("flowchart TD\nA --> B\nB --> A\n", &options)

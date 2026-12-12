@@ -1,5 +1,5 @@
 /**
- * Configuration options and theme variables that upstream Mermaid 12.2.0 defines but that no code
+ * Configuration options and theme variables that upstream Mermaid 12.4.1 defines but that no code
  * reads, its own included. ferrigura leaves them out (docs/decisions/0014-upstream-reference-at-a-pin.md), so
  * the configuration and theme runs leave them out on both sides: one rule instead of an exception
  * per input.

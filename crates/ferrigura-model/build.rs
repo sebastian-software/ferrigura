@@ -1,6 +1,6 @@
 //! Generates the configuration types of `ferrigura-model` from Mermaid's configuration schema.
 //!
-//! `schema/config.schema.yaml` is the single source: Mermaid 12.2.0's configuration schema
+//! `schema/config.schema.yaml` is the single source: Mermaid 12.4.1's configuration schema
 //! (`packages/mermaid/src/schemas/config.schema.yaml`) without the options that no code reads,
 //! copied into the crate so that it builds from its own package on crates.io. The differential configuration run checks its key set against the reference's
 //! (`tools/port/diff-config.ts`). This script turns its

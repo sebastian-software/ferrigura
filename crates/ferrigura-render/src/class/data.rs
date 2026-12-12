@@ -101,6 +101,40 @@ pub fn get_data(
         });
     }
 
+    // Mermaid gives a namespace a separate layout ID when a leaf shares its name.
+    // Keep the original label and the IDs used by edges between classes.
+    let groups = nodes.iter().take_while(|node| node.is_group).count();
+    let leaves: std::collections::HashSet<_> =
+        nodes[groups..].iter().map(|n| n.id.as_str()).collect();
+    let mut taken: std::collections::HashSet<_> =
+        diagram.namespaces.iter().map(|ns| ns.id.clone()).collect();
+    let mut renamed = std::collections::HashMap::new();
+    for ns in &diagram.namespaces {
+        if leaves.contains(ns.id.as_str()) {
+            let base = format!("{}-namespace", ns.id);
+            let mut id = base.clone();
+            let mut suffix = 1;
+            while leaves.contains(id.as_str()) || !taken.insert(id.clone()) {
+                id = format!("{base}-{suffix}");
+                suffix += 1;
+            }
+            renamed.insert(ns.id.as_str(), id);
+        }
+    }
+    for node in &mut nodes {
+        if node.is_group
+            && let Some(id) = renamed.get(node.id.as_str())
+        {
+            node.id.clone_from(id);
+            node.dom_id.clone_from(id);
+        }
+        if let Some(parent) = &mut node.parent_id
+            && let Some(id) = renamed.get(parent.as_str())
+        {
+            parent.clone_from(id);
+        }
+    }
+
     for (index, relation) in diagram.relations.iter().enumerate() {
         edges.push(relation_edge(relation, index + 1, &look));
     }

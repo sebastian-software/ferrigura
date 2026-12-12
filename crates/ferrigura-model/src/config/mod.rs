@@ -22,7 +22,7 @@ mod lenient;
 pub use generated::*;
 pub use layers::{
     ResolvedThemeVariables, SiteConfig, assign_with_depth, deep_merge, effective,
-    sanitize_directive, user_theme_variables,
+    sanitize_directive, sanitize_grid_placements, user_theme_variables,
 };
 pub use lenient::{ConfigWarning, Outcome};
 

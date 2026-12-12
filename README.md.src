@@ -10,7 +10,7 @@
 
 <!-- mdtheme:badges:end -->
 
-ferrigura renders [Mermaid](https://github.com/mermaid-js/mermaid) diagram text to SVG in Rust, without a browser. It draws ten diagram types from Mermaid 12.2.0. Text of another Mermaid type gives an error that names the type. The [diagram reference](./docs/diagrams/README.md) lists the supported types, their coverage and known gaps. The default rendering uses ferrigura's own look. The [`compat` option](./docs/decisions/0019-mermaid-geometry-with-compat.md) matches the reference geometry within 0.05 px on the fixtures compared in Chromium.
+ferrigura renders [Mermaid](https://github.com/mermaid-js/mermaid) diagram text to SVG in Rust, without a browser. It draws ten diagram types from Mermaid 12.4.1. Text of another Mermaid type gives an error that names the type. The [diagram reference](./docs/diagrams/README.md) lists the supported types, their coverage and known gaps. The default rendering uses ferrigura's own look. The [`compat` option](./docs/decisions/0019-mermaid-geometry-with-compat.md) matches the reference geometry within 0.05 px on the fixtures compared in Chromium.
 
 For repeatable renders on a given build and target, keep the text, configuration, render options and fonts fixed. Set `now` for gantt charts that read the clock. [Output reproducibility](./docs/decisions/0018-deterministic-output.md) describes the Linux arm64 snapshots and the smaller set of SVGs compared across native targets.
 

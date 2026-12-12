@@ -20,6 +20,27 @@ use serde::Serialize;
 
 use super::geom::Point;
 
+/// Whether adding this parent would make the child its own ancestor
+/// (Mermaid's common/containment.ts). The walk also stops on a preexisting cycle.
+pub(crate) fn would_create_containment_cycle<'a>(
+    child: &str,
+    parent: &'a str,
+    parent_of: impl Fn(&str) -> Option<&'a str>,
+) -> bool {
+    let mut seen = std::collections::HashSet::new();
+    let mut current = Some(parent);
+    while let Some(id) = current {
+        if id == child {
+            return true;
+        }
+        if !seen.insert(id) {
+            break;
+        }
+        current = parent_of(id);
+    }
+    false
+}
+
 /// The fields that only an entity of an ER diagram carries (`EntityNode` in
 /// `diagrams/er/erTypes.ts`): the alias and the attributes, which its `erBox` shape draws. They are
 /// flattened into the node, as the reference's entity object has them next to the node's fields.

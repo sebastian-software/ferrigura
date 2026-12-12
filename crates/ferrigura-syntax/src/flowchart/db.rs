@@ -11,7 +11,8 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use ferrigura_model::flowchart::{
-    FlowClass, FlowEdge, FlowSubgraph, FlowTooltip, FlowVertex, FlowchartDiagram, LabelType,
+    FlowClass, FlowEdge, FlowSubgraph, FlowTooltip, FlowVertex, FlowchartDiagram,
+    GRID_LAYOUT_METADATA_KEYS, LabelType,
 };
 
 use ferrigura_model::value::Value;
@@ -234,6 +235,7 @@ impl Db {
                     constraint: None,
                     asset_width: None,
                     asset_height: None,
+                    layout_metadata: BTreeMap::new(),
                     dom_counter: self.vertex_counter,
                 });
                 let index = self.vertices.len() - 1;
@@ -580,7 +582,38 @@ fn parse_shape_data(metadata: &str) -> Result<Option<Yaml>, DbError> {
     } else {
         format!("{{\n{metadata}\n}}")
     };
-    crate::yaml::load(&text).map_err(|error| DbError(error.message))
+    let mut doc = crate::yaml::load(&text).map_err(|error| DbError(error.message))?;
+    if let Some(value) = &mut doc {
+        strip_prototype_keys(value);
+        if let Yaml::Mapping(pairs) = value {
+            // These top-level fields belong to the renderer's own lane model.
+            pairs.retain(|(key, _)| {
+                !matches!(key.as_str(), "laneRole" | "laneIndex" | "drawnExtent")
+            });
+        }
+    }
+    Ok(doc)
+}
+
+/// Mermaid's `stripPrototypeKeys` applies to nested metadata too. The YAML loader
+/// bounds the depth of the expanded value.
+fn strip_prototype_keys(value: &mut Yaml) {
+    match value {
+        Yaml::Mapping(pairs) => {
+            pairs.retain(|(key, _)| {
+                !matches!(key.as_str(), "__proto__" | "constructor" | "prototype")
+            });
+            for (_, child) in pairs {
+                strip_prototype_keys(child);
+            }
+        }
+        Yaml::Sequence(items) => {
+            for item in items {
+                strip_prototype_keys(item);
+            }
+        }
+        _ => {}
+    }
 }
 
 fn mapping(doc: &Yaml) -> Option<&[(String, Yaml)]> {
@@ -658,6 +691,13 @@ fn apply_vertex_data(vertex: &mut FlowVertex, doc: &Yaml) -> Result<(), DbError>
     let Some(pairs) = mapping(doc) else {
         return Ok(());
     };
+    for (key, value) in pairs {
+        if GRID_LAYOUT_METADATA_KEYS.contains(&key.as_str()) {
+            vertex
+                .layout_metadata
+                .insert(key.clone(), Value::from(value));
+        }
+    }
     if let Some(shape) = field(pairs, "shape").filter(|value| truthy(value)) {
         let Yaml::String(name) = shape else {
             return Err(DbError(format!("No such shape: {}.", shape.js_string())));
