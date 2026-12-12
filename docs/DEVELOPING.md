@@ -208,7 +208,7 @@ Then `pnpm test`, `pnpm typecheck`, `pnpm lint`, `pnpm format:check` and `pnpm p
 
 ## Releases
 
-release-please opens a release pull request from the commit messages on `main`; merging it tags `v<version>` and publishes the crates and npm packages ([0004](./decisions/0004-one-version-one-release.md)). Nothing else is needed for a release. To retry a failed publish, run `publish.yml` by hand with the release's tag.
+release-please opens a release pull request from the commit messages on `main`; merging it tags `v<version>` and publishes the crates and npm packages ([0004](./decisions/0004-one-version-one-release.md)). Nothing else is needed for a release. Both registries require a successful CI push run on `main` for the tag’s exact commit. To retry a failed publish, select the release tag as the workflow ref and pass it as the `tag` input.
 
 ## The website
 
