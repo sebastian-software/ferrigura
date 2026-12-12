@@ -719,7 +719,7 @@ fn protected_catalog_reuses_warm_cache_without_token_or_network() {
     let store = dir.join("sha256");
     fs::create_dir_all(&store).unwrap();
     let manifest = fs::read(format!(
-        "{}/../../tools/font-catalog/catalog.json",
+        "{}/../../node/ferrigura/test/fixtures/catalog-default.json",
         env!("CARGO_MANIFEST_DIR")
     ))
     .unwrap();

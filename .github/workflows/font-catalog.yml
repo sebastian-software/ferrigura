@@ -3,6 +3,7 @@ name: Font catalog
 on:
   pull_request:
     paths:
+      - 'docs/fonts.md'
       - 'tools/font-catalog/**'
       - 'tools/port/fonts/catalog-browser.mjs'
       - '.github/workflows/font-catalog.yml'
@@ -28,6 +29,8 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: tools/port/.node-version
+      - name: Check the font table in docs/fonts.md
+        run: node tools/font-catalog/docs.mjs --check
       - run: pnpm -C tools/port install --frozen-lockfile
       - run: pnpm -C tools/port exec playwright install --with-deps chromium
       - run: |

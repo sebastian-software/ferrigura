@@ -69,11 +69,7 @@ export async function sharedStoragePassword(key, fetchImpl = fetch) {
 export async function readCatalog(input) {
   const bytes = input ?? (await readFile(catalogFile));
   const catalog = JSON.parse(bytes);
-  if (
-    catalog.schemaVersion !== 1 ||
-    !Array.isArray(catalog.families) ||
-    catalog.families.length !== 5
-  )
+  if (catalog.schemaVersion !== 1 || !Array.isArray(catalog.families))
     throw new Error('Invalid catalog');
   const sources = new Map([
     [
@@ -87,7 +83,17 @@ export async function readCatalog(input) {
     ['Noto Sans Math', ['notofonts/math', '00e9941d95b2a355399a66f3990ffde6e4985676']],
     ['Noto Sans Symbols 2', ['notofonts/symbols', '25b00f0d3f40873a005287514ba2a48558655314']],
     ['Inter', ['rsms/inter', 'e3a3d4c57d5ecc01453a575621882a384c1995a3']],
+    ['Open Sans', ['googlefonts/opensans', '6cbc400d4855abee59d85c4ed871d510399bce7b']],
+    ['Lato', ['google/fonts', '97b86ff6f36da243cc5de16185f9e82eebec2970']],
+    ['Source Sans 3', ['adobe-fonts/source-sans', '87b37a2daaed80fcb8e8ccb0085c4d72ddade12e']],
+    ['Noto Sans', ['notofonts/noto-fonts', 'ffebf8c1ee449e544955a7e813c54f9b73848eac']],
+    ['JetBrains Mono', ['JetBrains/JetBrainsMono', 'cd5227bd1f61dff3bbd6c814ceaf7ffd95e947d9']],
+    [
+      'Source Code Pro',
+      ['adobe-fonts/source-code-pro', '803b7e23ec97ae58b6232ea76519a76d428ba268'],
+    ],
   ]);
+  if (catalog.families.length !== sources.size) throw new Error('Invalid catalog');
   const entries = new Map([
     [
       'Lexica Ultralegible',
@@ -106,6 +112,18 @@ export async function readCatalog(input) {
       'Inter',
       /^(?:LICENSE\.txt|extras\/(?:ttf|woff-hinted)\/Inter-(?:Regular|Italic|Bold|BoldItalic)\.(?:ttf|woff2))$/,
     ],
+    ['Open Sans', /^(?:OFL\.txt|fonts\/ttf\/OpenSans-(?:Regular|Italic|Bold|BoldItalic)\.ttf)$/],
+    ['Lato', /^(?:ofl\/lato\/OFL\.txt|ofl\/lato\/Lato-(?:Regular|Italic|Bold|BoldItalic)\.ttf)$/],
+    ['Source Sans 3', /^(?:LICENSE\.md|TTF\/SourceSans3-(?:Regular|It|Bold|BoldIt)\.ttf)$/],
+    [
+      'Noto Sans',
+      /^(?:LICENSE|hinted\/ttf\/NotoSans\/NotoSans-(?:Regular|Italic|Bold|BoldItalic)\.ttf)$/,
+    ],
+    [
+      'JetBrains Mono',
+      /^(?:OFL\.txt|fonts\/ttf\/JetBrainsMono-(?:Regular|Italic|Bold|BoldItalic)\.ttf)$/,
+    ],
+    ['Source Code Pro', /^(?:LICENSE\.md|TTF\/SourceCodePro-(?:Regular|It|Bold|BoldIt)\.ttf)$/],
   ]);
   const seenFamilies = new Set();
   const paths = new Set();
@@ -207,7 +225,11 @@ export async function prepare(directory, fetchImpl = fetch) {
     for (const asset of assets) {
       const family = asset.family;
       let data;
-      if (family.archive) {
+      if (asset.encoding) {
+        // The paired renderer file has already passed the length and digest checks.
+        const face = family.faces.find((item) => item.web.path === asset.path);
+        data = objects.get(face.renderer.path);
+      } else if (family.archive) {
         if (!archives.has(family.source)) {
           const response = await fetchImpl(family.archive.url, {
             redirect: 'follow',
