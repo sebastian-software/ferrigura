@@ -80,10 +80,11 @@ With that toolchain it builds the facade and CLI, runs the facade doctests
 and TALA layout tests, renders a self-loop with `--layout-engine tala` and
 checks the TALA notice in `--licenses`.
 
-For the TALA package check, run `cargo package --locked -p ferrigura-tala`.
+For the TALA package check, run `cargo package --locked --all-features -p ferrigura-tala`.
 CI opens the resulting `.crate` archive in `target/package/` and checks for
 `LICENSE`, `LICENSE-GO`, `LICENSE-CSSCOLORPARSER`, `NOTICE.md`, `build.rs` and
-`src/lib.rs`.
+`src/lib.rs`. The archive includes the Rust sources and the graph required by
+`oracle-probes`. CI checks that test-only fixtures stay out of the package.
 
 On x86 with FMA support, CI also exercises the fused multiply-add path.
 

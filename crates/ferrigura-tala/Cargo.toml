@@ -3,7 +3,13 @@ name = "ferrigura-tala"
 version = "0.11.0"
 description = "Native Rust port of the D2 TALA layout engine"
 readme = "README.md"
-include = ["/src/**", "/build.rs", "/Cargo.toml", "/README.md", "/LICENSE", "/LICENSE-GO", "/LICENSE-CSSCOLORPARSER", "/NOTICE.md"]
+include = [
+    "/src/**/*.rs",
+    # The oracle-probes feature reads this graph at compile time.
+    "/src/layout_graph/source_hierarchy/testdata/simple-container-input.json",
+    "/build.rs", "/Cargo.toml", "/README.md",
+    "/LICENSE", "/LICENSE-GO", "/LICENSE-CSSCOLORPARSER", "/NOTICE.md",
+]
 edition.workspace = true
 rust-version.workspace = true
 license = "MPL-2.0 AND BSD-3-Clause AND MIT"
