@@ -332,7 +332,7 @@ impl FontRegistry {
         // Explicit fallbacks do not silently satisfy an unregistered primary family list.
         let primary = requested_faces.next().ok_or_else(|| {
             TextError::Registration(format!(
-                "no registered font matches {families:?}; register a font with FontRegistry::register or register_file"
+                "no registered font matches {families:?}. Register a matching font or choose a registered family."
             ))
         })?;
         let mut resolved = (*primary).clone();

@@ -409,7 +409,8 @@ impl Renderer {
             Some(id) => return Err(RenderError::Options(format!("invalid id {id:?}"))),
             None => derived_id(text, &self.configuration),
         };
-        let directive = config::read_prepared(&source, Some(plugin.kind()))?;
+        let mut directive = config::read_prepared(&source, Some(plugin.kind()))?;
+        ferrigura_model::config::bound_layout_sizes(&mut directive);
         let scheme = options.color_scheme;
         if is_empty_object(&directive) {
             let view = self.view(plugin)?;
@@ -732,6 +733,7 @@ impl RendererBuilder {
     #[must_use]
     pub fn build(mut self) -> Renderer {
         let font_fingerprint = self.fonts.as_ref().map(FontRegistry::fingerprint);
+        ferrigura_model::config::bound_layout_sizes(&mut self.config);
         let site = SiteConfig::new(Some(&self.config));
         let limits = parse_limits(site.settings());
         let overrides = site.user_theme_variables(&Value::empty_object());

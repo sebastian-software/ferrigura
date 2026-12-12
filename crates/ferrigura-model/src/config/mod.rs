@@ -30,6 +30,65 @@ use std::sync::LazyLock;
 
 use crate::value::Value;
 
+/// Bound a site or diagram configuration before theme tokens, CSS and layout read it. ELK measures
+/// separations in signed 32-bit integers, including sums of many nodes and their labels.
+pub fn bound_layout_sizes(config: &mut Value) {
+    const MAX_FONT: f64 = 4096.0;
+    const MAX_DISTANCE: f64 = 65536.0;
+
+    fn bound(value: Option<&mut Value>, limit: f64) {
+        match value {
+            Some(Value::Number(size)) => *size = size.clamp(0.0, limit),
+            Some(Value::String(text)) => {
+                if let Some(size) = lenient::js_number(text)
+                    && (size < 0.0 || size > limit)
+                {
+                    *text = size.clamp(0.0, limit).to_string();
+                }
+            }
+            _ => {}
+        }
+    }
+
+    bound(config.get_mut("fontSize"), MAX_FONT);
+    if let Some(font) = config
+        .get_mut("themeVariables")
+        .and_then(|theme| theme.get_mut("fontSize"))
+    {
+        // Theme tokens also accept CSS lengths such as `14px`.
+        if let Value::String(text) = font {
+            let px = text.trim().strip_suffix("px").unwrap_or(text.trim());
+            if let Some(size) = px
+                .parse::<f64>()
+                .ok()
+                .or_else(|| crate::theme::tokens::leading_integer(text))
+                && !(0.0..=MAX_FONT).contains(&size)
+            {
+                *text = format!("{}px", size.clamp(0.0, MAX_FONT));
+            }
+        } else {
+            bound(Some(font), MAX_FONT);
+        }
+    }
+    for key in ["flowchart", "state", "class", "er", "mindmap"] {
+        let Some(section) = config.get_mut(key) else {
+            continue;
+        };
+        bound(section.get_mut("fontSize"), MAX_FONT);
+        for key in [
+            "minNodeWidth",
+            "minEntityWidth",
+            "wrappingWidth",
+            "padding",
+            "entityPadding",
+            "nodeSpacing",
+            "rankSpacing",
+        ] {
+            bound(section.get_mut(key), MAX_DISTANCE);
+        }
+    }
+}
+
 /// The reference's defaults that its schema does not hold, as a JSON object. See `ts_defaults.json`.
 const TS_DEFAULTS: &str = include_str!("ts_defaults.json");
 

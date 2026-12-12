@@ -133,69 +133,76 @@ impl Input {
 }
 
 fn main() -> ExitCode {
-    match parse_args(std::env::args().skip(1)) {
-        Ok(Command::Help) => {
-            print!("{USAGE}");
-            ExitCode::SUCCESS
-        }
-        Ok(Command::Version) => {
-            println!("ferrigura {}", env!("CARGO_PKG_VERSION"));
-            ExitCode::SUCCESS
-        }
-        Ok(Command::Licenses) => {
-            print_layout_licenses();
-            ExitCode::SUCCESS
-        }
-        Ok(Command::FontFetch(args)) => match font_catalog::fetch(args.into_iter()) {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(message) => {
-                eprintln!("ferrigura: {message}");
-                ExitCode::FAILURE
-            }
-        },
-        Ok(Command::Render(job)) => match run(&job) {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(message) => {
-                eprintln!("ferrigura: {message}");
-                ExitCode::FAILURE
-            }
-        },
+    let result = match parse_args(std::env::args_os().skip(1)) {
+        Ok(Command::Help) => write!(io::stdout().lock(), "{USAGE}").map_err(stdout_error),
+        Ok(Command::Version) => writeln!(
+            io::stdout().lock(),
+            "ferrigura {}",
+            env!("CARGO_PKG_VERSION")
+        )
+        .map_err(stdout_error),
+        Ok(Command::Licenses) => write_layout_licenses(io::stdout().lock()).map_err(stdout_error),
+        Ok(Command::FontFetch(args)) => font_catalog::fetch(args.into_iter()),
+        Ok(Command::Render(job)) => run(&job),
         Err(message) => {
-            eprintln!("ferrigura: {message}\nTry 'ferrigura --help' for more information.");
-            ExitCode::from(2)
+            let _ = writeln!(
+                io::stderr().lock(),
+                "ferrigura: {message}\nTry 'ferrigura --help' for more information."
+            );
+            return ExitCode::from(2);
+        }
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(message) => {
+            let _ = writeln!(io::stderr().lock(), "ferrigura: {message}");
+            ExitCode::FAILURE
         }
     }
 }
 
-fn print_layout_licenses() {
-    println!("ELK Layered (EPL-2.0)\n");
-    println!("{}", ferrigura_elk::SOURCE_NOTICE);
-    println!("{}", ferrigura_elk::LICENSE_TEXT);
+fn stdout_error(error: io::Error) -> String {
+    format!("cannot write standard output: {error}")
+}
+
+fn write_layout_licenses(mut out: impl Write) -> io::Result<()> {
+    writeln!(out, "ELK Layered (EPL-2.0)\n")?;
+    writeln!(out, "{}", ferrigura_elk::SOURCE_NOTICE)?;
+    writeln!(out, "{}", ferrigura_elk::LICENSE_TEXT)?;
     #[cfg(feature = "tala")]
     {
-        println!("TALA (MPL-2.0)\n");
+        writeln!(out, "TALA (MPL-2.0)\n")?;
         if let Some(revision) = ferrigura_tala::SOURCE_REVISION {
-            println!(
+            writeln!(
+                out,
                 "Corresponding Rust source: https://github.com/sebastian-software/ferrigura/tree/{revision}/crates/ferrigura-tala\n"
-            );
+            )?;
         } else {
-            println!(
+            writeln!(
+                out,
                 "TALA Rust source repository: https://github.com/sebastian-software/ferrigura\n"
-            );
+            )?;
         }
-        println!("{}", ferrigura_tala::SOURCE_NOTICE);
-        println!("{}", ferrigura_tala::LICENSE_TEXT);
-        println!("Go-compatible random source (BSD-3-Clause)\n");
-        println!("{}", ferrigura_tala::GO_LICENSE_TEXT);
-        println!("CSS color parser (MIT)\n");
-        println!("{}", ferrigura_tala::CSS_COLOR_PARSER_LICENSE_TEXT);
+        writeln!(out, "{}", ferrigura_tala::SOURCE_NOTICE)?;
+        writeln!(out, "{}", ferrigura_tala::LICENSE_TEXT)?;
+        writeln!(out, "Go-compatible random source (BSD-3-Clause)\n")?;
+        writeln!(out, "{}", ferrigura_tala::GO_LICENSE_TEXT)?;
+        writeln!(out, "CSS color parser (MIT)\n")?;
+        writeln!(out, "{}", ferrigura_tala::CSS_COLOR_PARSER_LICENSE_TEXT)?;
     }
+    Ok(())
 }
 
 /// Reads the command line. Information options end the parse where they occur.
-fn parse_args<I: IntoIterator<Item = String>>(args: I) -> Result<Command, String> {
+fn parse_args<I: IntoIterator<Item = OsString>>(args: I) -> Result<Command, String> {
     let mut job = Job::default();
-    let values: Vec<String> = args.into_iter().collect();
+    let values = args
+        .into_iter()
+        .map(|arg| {
+            arg.into_string()
+                .map_err(|_| "command-line arguments must be valid UTF-8".to_owned())
+        })
+        .collect::<Result<Vec<_>, _>>()?;
     if values.first().is_some_and(|arg| arg == "fonts")
         && values.get(1).is_some_and(|arg| arg == "fetch")
     {
@@ -557,7 +564,7 @@ fn write_svg(
     stdout
         .write_all(svg.as_bytes())
         .and_then(|()| stdout.write_all(b"\n"))
-        .map_err(|error| format!("cannot write standard output: {error}"))
+        .map_err(stdout_error)
 }
 
 fn write_svg_file(path: &Path, svg: &str) -> Result<(), String> {
@@ -680,8 +687,8 @@ fn read_config(path: &Path) -> Result<Value, String> {
 mod tests {
     use super::*;
 
-    fn args(list: &[&str]) -> Vec<String> {
-        list.iter().map(|argument| (*argument).to_owned()).collect()
+    fn args(list: &[&str]) -> Vec<OsString> {
+        list.iter().map(OsString::from).collect()
     }
 
     fn job(list: &[&str]) -> Job {

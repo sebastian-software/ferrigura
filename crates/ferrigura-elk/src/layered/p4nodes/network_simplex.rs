@@ -163,7 +163,7 @@ pub fn place(
     NetworkSimplex::for_graph(&mut placer.ng)
         .with_iteration_limit(iter_limit)
         .with_balancing(false)
-        .execute_with_monitor(progress, sub);
+        .execute_with_monitor(progress, sub)?;
 
     // nodes that may resize where space permits: their size edges were collected before
     if !placer.flexible_where_space.is_empty() {
@@ -181,7 +181,7 @@ pub fn place(
         NetworkSimplex::for_graph(&mut placer.ng)
             .with_iteration_limit(iter_limit)
             .with_balancing(false)
-            .execute_with_monitor(progress, sub);
+            .execute_with_monitor(progress, sub)?;
 
         progress.done(pm);
     }
