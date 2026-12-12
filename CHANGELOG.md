@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.12.0](https://github.com/sebastian-software/ferrigura/compare/v0.11.0...v0.12.0) (2026-12-12)
+
+
+### ⚠ BREAKING CHANGES
+
+* **fonts:** Rust callers using defaults need a local font directory or a populated cache. RenderOptions literals must include the new fields or use Default.
+
+### Features
+
+* **fonts:** load verified defaults on demand and support external SVG fonts ([#478](https://github.com/sebastian-software/ferrigura/issues/478)) ([8c92258](https://github.com/sebastian-software/ferrigura/commit/8c92258ce0e49e0ca67908e2712b913fbe4eed71))
+* **fonts:** offer six additional catalog families in the CLI and Node.js ([#476](https://github.com/sebastian-software/ferrigura/issues/476)) ([778289f](https://github.com/sebastian-software/ferrigura/commit/778289fcecdf01b957e8c05318dd5442ab16c931))
+
+
+### Bug Fixes
+
+* align parsing and layout with Mermaid 12.4.1 ([#473](https://github.com/sebastian-software/ferrigura/issues/473)) ([5edcca6](https://github.com/sebastian-software/ferrigura/commit/5edcca6e00e84da05197e84c1589ae7c8031a91a))
+* bound container traversal and Markdown link scanning ([#470](https://github.com/sebastian-software/ferrigura/issues/470)) ([e6938d4](https://github.com/sebastian-software/ferrigura/commit/e6938d46d97c19af4644aa72eecac1a294b1c377))
+* **deps:** update rust crate harfrust to v0.16.2 ([#102](https://github.com/sebastian-software/ferrigura/issues/102)) ([a7cc895](https://github.com/sebastian-software/ferrigura/commit/a7cc895a84037eed79e4a5f1bbcc3fca2dd4cf64))
+* **deps:** update rust crates ([#411](https://github.com/sebastian-software/ferrigura/issues/411)) ([523c4cf](https://github.com/sebastian-software/ferrigura/commit/523c4cfe81b1b577ab744ed9260bcd02d6634ddb))
+* **deps:** update rust napi to v3.17.0 ([#413](https://github.com/sebastian-software/ferrigura/issues/413)) ([ae7e961](https://github.com/sebastian-software/ferrigura/commit/ae7e9617ae79f42694706663e03df380622f8eba))
+* **fonts:** validate font inputs and catch panics at the Node boundary ([#482](https://github.com/sebastian-software/ferrigura/issues/482)) ([d4afefd](https://github.com/sebastian-software/ferrigura/commit/d4afefd5e54055758f89942b1a7099f97c6b9704))
+* **gantt:** handle Unicode section names and strengthen regression checks ([#467](https://github.com/sebastian-software/ferrigura/issues/467)) ([4bbc769](https://github.com/sebastian-software/ferrigura/commit/4bbc769119f60e08f02221ed7f909d2cb83e01df))
+* handle extreme layout sizes, CLI failures and text errors ([#472](https://github.com/sebastian-software/ferrigura/issues/472)) ([a270b25](https://github.com/sebastian-software/ferrigura/commit/a270b258643bc0ec7859cadcac9d1ee6c627c0ce))
+* honor the mindmap engine and report unsupported headers accurately ([#474](https://github.com/sebastian-software/ferrigura/issues/474)) ([1c685d8](https://github.com/sebastian-software/ferrigura/commit/1c685d8d9c445c6158f5e4061e590e69243834fa))
+* keep empty Gantt charts and sequence blocks free of NaN coordinates ([#469](https://github.com/sebastian-software/ferrigura/issues/469)) ([bac64a0](https://github.com/sebastian-software/ferrigura/commit/bac64a009cb84e47665b2a4b4c2600706333b5cc))
+* **svg:** scope font variables and omit unused sequence icons ([#481](https://github.com/sebastian-software/ferrigura/issues/481)) ([651ab76](https://github.com/sebastian-software/ferrigura/commit/651ab7648d6cacc9e0344b80191653b6024ba75d))
+* **tala:** exclude test data from the crate and reuse Rust builds in CI ([#480](https://github.com/sebastian-software/ferrigura/issues/480)) ([dc173cd](https://github.com/sebastian-software/ferrigura/commit/dc173cd4d11b5ef6133dd736547db02e2bc6d3c8))
+
 ## [0.11.0](https://github.com/sebastian-software/ferrigura/compare/v0.10.0...v0.11.0) (2026-11-29)
 
 
