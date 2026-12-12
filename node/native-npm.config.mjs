@@ -1,4 +1,5 @@
 import { NATIVE_TARGETS } from 'ferramenta-native/targets';
+import { globSync } from 'node:fs';
 import path from 'node:path';
 import { talaSmoke, verifyReleaseNotices } from './scripts/verify-release-notices.mjs';
 const root = import.meta.dirname;
@@ -43,6 +44,6 @@ export default {
         label: `native-npm ${id}`,
       })),
     },
-    cargoFiles: ['Cargo.toml', 'crates/ferrigura-node/Cargo.toml'],
+    cargoFiles: ['Cargo.toml', ...globSync('crates/*/Cargo.toml', { cwd: path.dirname(root) })],
   },
 };
