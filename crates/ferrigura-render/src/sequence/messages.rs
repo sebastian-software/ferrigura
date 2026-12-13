@@ -560,6 +560,15 @@ impl Renderer<'_> {
             .with("y2", number(line_start_y))
             .with("stroke-width", "0")
             .with("marker-start", format!("url(#{}-sequencenumber)", self.id));
+        let face = self
+            .conf
+            .message_font
+            .fonts
+            .face(
+                ferrigura_text::FontWeight::Normal,
+                ferrigura_text::FontStyle::Normal,
+            )
+            .ok();
         let text = Element::new("text")
             .with("x", number(autonumber_x))
             .with("y", number(line_start_y + 4.0))
@@ -576,7 +585,7 @@ impl Renderer<'_> {
             .with("font-size", font_size)
             .with("text-anchor", "middle")
             .with("class", "sequenceNumber")
-            .text(number(model.sequence_index));
+            .sequence_label(&number(model.sequence_index), face.as_ref());
         (marker_line, text)
     }
 

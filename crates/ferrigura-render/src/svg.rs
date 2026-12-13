@@ -32,6 +32,18 @@ pub fn escape(text: &str) -> String {
     out
 }
 
+/// Writes a visible label with the same face and fallback cascade used for measurement.
+pub(crate) fn label_text(text: &str, face: &ferrigura_text::Face) -> String {
+    crate::missing_glyphs::label_markup(text, face, || escape(text))
+}
+
+/// Writes a visible label whose XML spelling can differ from its decoded text.
+pub(crate) fn label_markup(raw: &str, face: &ferrigura_text::Face) -> String {
+    let xml = entity_markup(raw);
+    let plain = ferrigura_syntax::sanitize::decode_references(&xml);
+    crate::missing_glyphs::label_markup(&plain, face, || xml)
+}
+
 /// Appends the text to `out`, escaped as [`escape`] escapes it. The runs between the characters
 /// that need a replacement are copied whole.
 pub fn escape_into(out: &mut String, text: &str) {

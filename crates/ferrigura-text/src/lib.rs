@@ -28,6 +28,7 @@ pub mod fonts;
 mod kern;
 pub mod measure;
 pub mod metrics;
+mod missing;
 pub mod registry;
 pub mod wrap;
 
@@ -43,6 +44,8 @@ pub use measure::{
     Run, fallback_faces, fallback_runs, layout_width, measure, measure_data, measure_line,
 };
 pub use metrics::{FontMetrics, TextBox, font_metrics, text_box};
+#[doc(hidden)]
+pub use missing::{NOTDEF_MARKER, missing_glyph_positions, notdef_font_css};
 pub use registry::{FontRegistry, MissingGlyph};
 pub use wrap::{
     Word, fit_line, fit_line_keeping_words, measure_words, split_line_keeping_words,

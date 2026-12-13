@@ -15,6 +15,8 @@ enum Content {
     Empty,
     /// Text, escaped on output.
     Text(String),
+    /// Sequence label, whose entity placeholders are decoded in the final SVG pass.
+    SequenceLabel(String, crate::fonts::FontFace),
     /// Text the caller has escaped already, written as it is (a `<style>` element).
     Raw(String),
 }
@@ -82,6 +84,18 @@ impl Element {
         self
     }
 
+    pub(crate) fn sequence_label(
+        mut self,
+        text: &str,
+        face: Option<&crate::fonts::FontFace>,
+    ) -> Self {
+        self.content = match face {
+            Some(face) => Content::SequenceLabel(text.to_owned(), face.clone()),
+            None => Content::Text(text.to_owned()),
+        };
+        self
+    }
+
     /// Sets text that is written as it is. The caller escapes it for XML, as a `<style>` element
     /// takes its rules.
     #[must_use]
@@ -113,7 +127,7 @@ impl Element {
     pub fn collect_text(&self, out: &mut String) {
         match &self.content {
             Content::Empty | Content::Raw(_) => {}
-            Content::Text(text) => out.push_str(text),
+            Content::Text(text) | Content::SequenceLabel(text, _) => out.push_str(text),
         }
         for child in &self.children {
             child.collect_text(out);
@@ -171,6 +185,13 @@ impl Element {
         match &self.content {
             Content::Empty => {}
             Content::Text(text) => escape_into(out, text),
+            Content::SequenceLabel(text, face) => {
+                let xml = crate::svg::entity_markup(text);
+                let plain = ferrigura_syntax::sanitize::decode_references(&xml);
+                out.push_str(&crate::missing_glyphs::label_markup(&plain, face, || {
+                    crate::svg::escape(text)
+                }));
+            }
             Content::Raw(text) => out.push_str(text),
         }
         for child in &self.children {

@@ -39,14 +39,14 @@ fails even when the fallback chain contains a font. Weights use the nearest regi
 the requested style, with equal distances choosing the lighter weight; missing italic uses the
 upright design. No synthetic weight or slant is applied.
 
-An uncovered character is measured with the primary face's missing glyph. SVG viewers may draw a
-system fallback instead, with different metrics. `missing_glyphs` returns one diagnostic per
-character with its Unicode value and family name. Register full coverage and check these
-diagnostics when matching viewer layout is required. Registration rejects OpenType-SVG, invalid data, and legacy `kern` formats other than OpenType format 0. WOFF, WOFF2, system font
+An uncovered character is measured with the primary face's missing glyph. `missing_glyphs`
+returns one diagnostic per character with its Unicode value and family name. Ferrigura's diagram
+renderer draws that glyph in embedded SVG and exposes the original label to assistive technology.
+In name-only SVG the viewer may draw a system fallback with different metrics. Registration
+rejects OpenType-SVG, invalid data, and legacy `kern` formats other than OpenType format 0. WOFF, WOFF2, system font
 discovery, and downloads are not inputs. Subsets preserve OpenType layout, legacy kerning, and
-color tables, and receive deterministic names derived from their bytes, weights, and styles. CFF
-and CFF2 OpenType fonts embed complete: the subsetter cannot serialize their outlines, so their
-embedded data is larger than a TrueType subset. An embedding rejects different font files with
+color tables, and receive deterministic names derived from their bytes, weights, and styles.
+TrueType, CFF, and CFF2 outlines are subset to the glyphs required by the text. An embedding rejects different font files with
 the same family, weight, and style in one SVG, including handles retained across a registry
 replacement. The old and new handles remain valid in separate renders.
 

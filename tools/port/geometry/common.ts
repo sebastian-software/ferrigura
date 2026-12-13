@@ -368,7 +368,8 @@ export function renderFerrigura(
   text: string,
   id: string,
   now?: number,
-  compat = true
+  compat = true,
+  noEmbedFonts = false
 ): { svg: string } | { error: string } {
   // The site configuration goes through a file of this process, so parallel runs do not share it.
   const configPath = join(workDir, `site-config-${process.pid}.json`);
@@ -379,6 +380,7 @@ export function renderFerrigura(
   writeFileSync(fontsPath, JSON.stringify(fixtureFonts()));
   args.push('--fonts', fontsPath);
   args.push('--compat', String(compat));
+  if (noEmbedFonts) args.push('--no-embed-fonts', 'true');
   if (now !== undefined) args.push('--now', String(Math.trunc(now)));
   const result = spawnSync(renderBinary, args, {
     input: text,

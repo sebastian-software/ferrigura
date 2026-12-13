@@ -112,7 +112,7 @@ and `renderer.render` take only per-render SVG options. Missing files, invalid
 font bytes, unsupported metadata, and ambiguous sources throw before rendering.
 Front matter and init directives can select registered names, but cannot supply
 font files or URLs. When embedding fonts, Ferrigura subsets TrueType faces to
-the glyphs in use. CFF/CFF2 faces embed in full and can produce larger SVGs.
+the glyphs in use, including those from CFF and CFF2 faces.
 
 ## Resolve catalog fonts
 

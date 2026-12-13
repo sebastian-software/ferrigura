@@ -413,11 +413,6 @@ fn estimated_font_bytes(faces: &[OwnedFaceKey]) -> usize {
             seen.push(ptr);
             total = total.saturating_add(face.data.capacity());
         }
-        // CFF/CFF2 fonts embed whole with a precomputed base64 payload (~4/3x).
-        if face.data.starts_with(b"OTTO") {
-            let b64 = face.data.len().saturating_mul(4) / 3 + 4;
-            total = total.saturating_add(b64);
-        }
     }
     total
 }

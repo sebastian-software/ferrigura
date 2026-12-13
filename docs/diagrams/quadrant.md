@@ -77,6 +77,7 @@ replace `quadrantPadding` while the host's text padding and the front matter's c
 
 - `pnpm -C tools/port port:diff quadrantChart` compares the canonical models on every fixture, spec string, documentation example and case of `cases.ts`. `export-quadrantChart.ts` runs the reference's parser and DB and reads the builder's state through a device of the loader, without changing the reference's source. `port:diff config` compares the `quadrantChart` section.
 - `pnpm -C tools/port port:geometry quadrantChart` compares the geometry of the fixtures and of the probes in `tools/port/geometry/probes/quadrantChart/`: points on the edges, coordinates outside the chart or unreadable, long texts, classes and point styles, many points, delimiters, entities, theme colors in CSS forms, the dark theme, sizes, accessible texts, empty texts, a chart smaller than its axes, and borders in `hsl()`.
+- The fixture fonts lack U+27F6 (`⟶`), which the parser adds for an empty axis end. Comparisons with this arrow use name-only output in the shared browser page so both SVGs get the same viewer fallback. The host font alias browser check covers the embedded missing glyph and the original accessible axis label.
 - The Rust specs: `ferrigura-syntax/tests/quadrant_chart_parser_spec.rs` and `quadrant_chart_db_spec.rs` port the reference's two specs, and `ferrigura-render/tests/quadrant_chart_render.rs` pins the quirks of the output (below).
 
 ## Learnings

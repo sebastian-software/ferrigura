@@ -286,7 +286,7 @@ pub fn render_with_animation(
             attribute("fill", &tokens.pie_section_text_color),
             number(cx - width / 2.0),
             number(cy),
-            escape(text)
+            crate::svg::label_text(text, &sans)
         );
         if let Some(drawing) = &mut drawing {
             let timing = sector_times[arc.index].unwrap();
@@ -310,7 +310,7 @@ pub fn render_with_animation(
         attribute("fill", &tokens.pie_title_text_color),
         number(title_x),
         number(-(HEIGHT - 50.0) / 2.0),
-        escape(title)
+        crate::svg::label_text(title, &sans)
     ));
 
     let legend_end = sector_times
@@ -330,7 +330,7 @@ pub fn render_with_animation(
             attribute("fill", &tokens.pie_legend_text_color),
             number(LEGEND_RECT_SIZE + LEGEND_SPACING),
             number(LEGEND_RECT_SIZE - LEGEND_SPACING),
-            escape(label),
+            crate::svg::label_text(label, &sans),
         );
         if let Some(drawing) = &mut drawing {
             // Entries for omitted, sub-percent sectors remain available after the drawing.

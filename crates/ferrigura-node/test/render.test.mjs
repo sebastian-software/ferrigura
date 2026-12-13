@@ -273,6 +273,21 @@ void test('host byte arrays register owned faces and default to weight 400 norma
     /data:font\//
   );
 });
+void test('registered OpenType faces embed subsets on repeated renders', () => {
+  for (const file of ['SourceCodePro-Regular.otf', 'FerriguraCff2Fixture-Regular.otf']) {
+    const data = readFileSync(join(root, 'crates/ferrigura-text/tests/fixtures', file));
+    const fonts = { fonts: [{ family: 'OpenType', data }] };
+    const text = 'flowchart LR\n  A[Hello] --> B[World]';
+    const svg = render(text, undefined, undefined, fonts);
+    const encoded = svg.match(/data:font\/otf;base64,([^)]*)/)?.[1];
+    assert.ok(encoded, file);
+    const subset = Buffer.from(encoded, 'base64');
+    assert.equal(subset.toString('ascii', 0, 4), 'OTTO');
+    assert.ok(subset.length < data.length, file);
+    assert.equal(render(text, undefined, undefined, fonts), svg);
+  }
+});
+
 void test('font registration errors are eager and numeric metadata stays bounded', () => {
   assert.throws(
     () => new Renderer(undefined, { fonts: [{ family: 'Broken', data: Buffer.from('invalid') }] }),

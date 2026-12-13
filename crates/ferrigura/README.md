@@ -257,13 +257,13 @@ assert!(error.to_string().starts_with("ferrigura does not draw sankey diagrams; 
 ## How the output differs from Mermaid
 
 - Labels are SVG `text` and `tspan` elements, not HTML in `foreignObject`. Markdown in labels (bold, italic, code and line breaks) is written as styled text runs. `htmlLabels` is accepted, and labels are drawn as SVG text either way.
-- Text is measured with the host-registered designs and explicit fallback chain. The default families are Lexica Ultralegible (regular, italic, bold and bold italic) and Atkinson Hyperlegible Mono for code. By default, the SVG embeds the selected faces in `@font-face` data URIs: TrueType outlines are subset, while CFF and CFF2 faces embed complete.
+- Text is measured with the host-registered designs and explicit fallback chain. The default families are Lexica Ultralegible (regular, italic, bold and bold italic) and Atkinson Hyperlegible Mono for code. By default, the SVG embeds the selected faces in `@font-face` data URIs: the embedder subsets TrueType, CFF, and CFF2 outlines.
 - Supplied-font renders use registered fallback faces. The default font package supplies three fallbacks for symbols and emoji, covering the arrows (U+2190 to U+21FF), the text-default symbols of U+2600 to U+27BF that the symbol face covers, and the emoji with emoji presentation.
 - Colors are CSS custom properties, declared on the diagram's own id. Each element also carries its concrete color as a presentation attribute, for viewers that do not read custom properties.
 - Each diagram's styles are scoped to its id, so several SVG diagrams can share one page. Give each repeated instance of the same text, configuration, and options its own explicit id when inlining them together.
 - The renderer does not execute JavaScript or implement click callbacks. With `securityLevel: loose`, link and image URLs can pass through without sanitization. The `sandbox` setting can change link targets but does not isolate the SVG in a browser.
 - The output is SVG only.
-- The library does not print warnings. The low-level registry exposes uncovered-character diagnostics through `FontRegistry::missing_glyphs`; layout fallbacks remain silent.
+- `Renderer::render_with_warnings` returns uncovered-character diagnostics with the SVG. Embedded SVG draws the primary face's missing glyph and preserves the original label in accessibility metadata. Name-only SVG leaves fallback to the viewer.
 
 Flowcharts, class, state and ER diagrams use ELK Layered by default. With the `tala` feature, you can select TALA for flowcharts. Mindmaps use ferrigura's tree layout by default and cose-bilkent in `compat`. Both modes respect an explicit `layout: tidy-tree` or `layout: elk`.
 

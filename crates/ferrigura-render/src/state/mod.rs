@@ -188,7 +188,7 @@ pub fn render(input: &Context<'_, StateDiagram, Section<'_>>) -> Result<String, 
             "<text text-anchor=\"start\" x=\"{}\" y=\"{}\" class=\"statediagramTitleText\"{title_font}>{}</text>",
             number(x),
             number(baseline),
-            escape(title)
+            crate::svg::label_text(title, &sans)
         );
     }
 

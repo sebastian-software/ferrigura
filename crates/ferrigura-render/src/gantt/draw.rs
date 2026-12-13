@@ -303,6 +303,7 @@ impl Chart<'_> {
             values: bottom_values,
             format: axis_format,
             text_fill: &text_fill,
+            face: &self.regular,
         };
         out.push_str(&bottom.group(&format!(
             "translate({}, {})",
@@ -323,6 +324,7 @@ impl Chart<'_> {
                 values: top_values,
                 format: axis_format,
                 text_fill: &text_fill,
+                face: &self.regular,
             };
             out.push_str(&top.group(&format!("translate({}, {})", number(sp), number(tp))));
             for &value in &top.values {
@@ -801,16 +803,21 @@ impl Chart<'_> {
             FontStyle::Normal
         };
         texts.push(&text.plain, style);
-        let custom_style =
+        let (custom_style, face) =
             if self.regular.css_reference().is_some() && class_tokens.contains(&"clickable") {
                 let face = self.fonts.face(ferrigura_text::FontWeight::Bold, style)?;
                 let css = face
                     .css_reference()
                     .map_or_else(String::new, |css| format!(" style=\"font-family:{css};\""));
-                texts.custom_runs.push((text.plain.clone(), face));
-                css
+                texts.custom_runs.push((text.plain.clone(), face.clone()));
+                (css, face)
+            } else if style == FontStyle::Italic {
+                (
+                    String::new(),
+                    self.fonts.face(ferrigura_text::FontWeight::Normal, style)?,
+                )
             } else {
-                String::new()
+                (String::new(), self.regular.clone())
             };
         Ok(format!(
             "<text id=\"{}-{}-text\" font-size=\"{}\" x=\"{}\" y=\"{}\" class=\"{}\"{}{}>{}</text>",
@@ -822,7 +829,7 @@ impl Chart<'_> {
             escape(&class),
             fill,
             custom_style,
-            text.xml,
+            crate::missing_glyphs::label_markup(&text.plain, &face, || text.xml),
         ))
     }
 
@@ -913,7 +920,9 @@ impl Chart<'_> {
                 let dy_attribute = if row_index > 0 { " dy=\"1em\"" } else { "" };
                 spans.push_str(&format!(
                     "<tspan alignment-baseline=\"central\" x=\"10\"{dy_attribute}>{}</tspan>",
-                    row_label.xml
+                    crate::missing_glyphs::label_markup(&row_label.plain, &self.regular, || {
+                        row_label.xml
+                    })
                 ));
                 texts.push(&row_label.plain, FontStyle::Normal);
             }
@@ -968,7 +977,7 @@ impl Chart<'_> {
             "<text x=\"{}\" y=\"{}\" class=\"titleText\"{fill}>{}</text>",
             number(self.w / 2.0),
             number(self.conf.title_top_margin as f64),
-            title.xml,
+            crate::missing_glyphs::label_markup(&title.plain, &self.regular, || title.xml),
         ));
     }
 }

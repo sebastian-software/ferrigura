@@ -13,7 +13,7 @@ use std::sync::{Arc, OnceLock, PoisonError, RwLock};
 use read_fonts::types::Tag;
 use read_fonts::{FontRef, TableProvider};
 
-use crate::embed::{EmbeddedSubset, Fnv1a};
+use crate::embed::Fnv1a;
 use crate::fonts::{FaceMeta, FontData, SharedFaceMeta};
 use crate::measure::ShapePlans;
 use crate::{Face, FontFamily, FontStyle, FontWeight, TextError};
@@ -211,7 +211,6 @@ impl FontRegistry {
         // The subsetter requires a readable maximum profile table.
         font.maxp().map_err(|_| TextError::InvalidFont)?;
         crate::kern::validate(&font)?;
-        let embed_whole = crate::embed::requires_whole_font(&font);
         let data_fingerprint = crate::embed::fnv1a(data.as_slice());
         let bytes = self
             .faces
@@ -221,7 +220,7 @@ impl FontRegistry {
                     && existing.data() == data.as_slice()
                 {
                     match &existing.data {
-                        FontData::Registered { bytes, .. } => Some(Arc::clone(bytes)),
+                        FontData::Registered(bytes) => Some(Arc::clone(bytes)),
                         FontData::Default(_) => None,
                     }
                 } else {
@@ -229,13 +228,6 @@ impl FontRegistry {
                 }
             })
             .unwrap_or_else(|| Arc::clone(&data));
-        let whole_embed = embed_whole.then(|| {
-            Arc::new(EmbeddedSubset::new(
-                Arc::clone(&bytes),
-                weight.css_value(),
-                style,
-            ))
-        });
         let data_len = bytes.len();
         let mut face = Face {
             family: FontFamily::Registered,
@@ -246,11 +238,7 @@ impl FontRegistry {
             font: OnceLock::new(),
             plans: ShapePlans::new(),
             meta: SharedFaceMeta::new(),
-            data: FontData::Registered {
-                bytes,
-                embed_whole,
-                whole_embed,
-            },
+            data: FontData::Registered(bytes),
             fallbacks: Vec::new(),
             variable: OnceLock::new(),
             data_fingerprint: Some(data_fingerprint),
@@ -497,25 +485,18 @@ impl FontRegistry {
         read_font_file(path)
     }
 
-    /// Estimates the unique retained heap bytes of registered font payloads (including cached
-    /// whole-font base64 strings for CFF faces) so renderer caches can enforce a byte budget.
+    /// Estimates unique retained font bytes for renderer cache budgeting.
     #[must_use]
     #[doc(hidden)]
     pub fn cached_font_bytes(&self) -> usize {
         let mut seen_bytes = Vec::new();
         let mut total = 0usize;
         for face in &self.faces {
-            if let FontData::Registered {
-                bytes, whole_embed, ..
-            } = &face.data
-            {
+            if let FontData::Registered(bytes) = &face.data {
                 let ptr = Arc::as_ptr(bytes) as usize;
                 if !seen_bytes.contains(&ptr) {
                     seen_bytes.push(ptr);
                     total = total.saturating_add(bytes.capacity());
-                }
-                if let Some(embed) = whole_embed {
-                    total = total.saturating_add(embed.base64.as_ref().map_or(0, String::capacity));
                 }
             }
         }
@@ -555,15 +536,16 @@ impl FontRegistry {
     }
 
     /// Reports each uncovered character once, in text order, with the primary family name.
+    /// Control characters, joiners and variation selectors are omitted.
     ///
     /// Measurement retains uncovered characters in the primary face and uses its `.notdef`
-    /// glyph. A viewer may draw a system fallback instead. This explicit diagnostic lets a host
+    /// glyph. Name-only SVG allows viewer fallback. This explicit diagnostic lets a host
     /// surface warnings without process-global logging or callbacks during layout.
     #[must_use]
     pub fn missing_glyphs(face: &Face, text: &str) -> Vec<MissingGlyph> {
         let mut missing = Vec::new();
         for character in text.chars() {
-            if !character.is_control()
+            if crate::missing::missing_glyph_candidate(character)
                 && !face.covers(character)
                 && !face
                     .registered_fallbacks()

@@ -280,7 +280,7 @@ Atkinson Hyperlegible Mono for a second physical primary. Default-output compati
 covered separately by the unchanged corpus and animation snapshots.
 
 From `tools/port`, run `node --import tsx text/registered-fonts.ts` to compare real embedded
-TrueType, CFF, variable default-instance, mixed-design and fallback-only metrics with Chromium.
+TrueType, CFF, CFF2, variable default-instance, mixed-design, and fallback-only metrics with Chromium.
 It checks advances, ink extents and line metrics and writes `target/geometry/registered-fonts`.
 Run `pnpm run test:custom-font-renderers` for the custom renderers (sequence, gantt, XY chart, quadrant chart) with two supplied primary
 files; it checks loaded, computed font families and design roles and writes

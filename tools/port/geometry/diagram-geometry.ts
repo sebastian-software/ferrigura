@@ -64,6 +64,8 @@
 import { readFile, mkdir, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { labelCoverage } from '../fonts/bundled.ts';
+
 import {
   buildRenderExample,
   decodeFixtureEntities,
@@ -365,7 +367,18 @@ async function main(): Promise<void> {
           geometry: await measureSvg<MeasuredSvg>(page, second.svg),
         };
       } else {
-        const rendered = renderFerrigura(text, id, clock.now);
+        // The quadrant parser expands an empty axis end to a long arrow. The fixture fonts
+        // omit it, so compare both diagrams in the page's fonts with the same viewer fallback.
+        const nameOnly =
+          options.type === 'quadrantChart' &&
+          reference.svg.includes('\u27F6') &&
+          !labelCoverage().has(0x27f6);
+        if (nameOnly) {
+          const warning = 'name-only SVG uses the reference viewer fallback for U+27F6 (⟶)';
+          result.warnings.push(warning);
+          console.log(`! ${file}  ${warning}`);
+        }
+        const rendered = renderFerrigura(text, id, clock.now, true, nameOnly);
         if ('error' in rendered) {
           result.class = 'not rendered';
           result.reason = rendered.error;

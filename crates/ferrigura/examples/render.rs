@@ -2,6 +2,7 @@
 //!
 //! Usage: `cargo run -p ferrigura --example render -- [--config file.json] [--fonts
 //! local-fonts.json] [--id ID] [--scheme light|dark|auto] [--now MS] [--compat true|false]
+//! [--no-embed-fonts true|false]
 //! [--decode-fixture true|false]`
 //!
 //! `--config` is the `initialize` configuration as JSON; `--id` is the id of the SVG element, and
@@ -40,6 +41,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             "--fonts" => font_inputs = Some(std::path::PathBuf::from(value)),
             "--id" => options.id = Some(value),
             "--compat" => options.compat = value.parse()?,
+            "--no-embed-fonts" => options.no_embed_fonts = value.parse()?,
             "--decode-fixture" => decode_fixture = value.parse()?,
             "--now" => options.now = Some(value.parse()?),
             "--scheme" => {

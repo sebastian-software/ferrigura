@@ -6,7 +6,7 @@
 
 **Only text is measured; every other size is calculated.** Measuring needs the exact font the viewer sees, so ferrigura verifies the default package and embeds the glyphs a diagram uses as a subset in the SVG by default.
 
-- **Registered faces:** the text and renderer APIs accept explicit local TTF or OTF bytes or paths through `FontRegistry`. Each resolved `Arc<Face>` owns its bytes and explicit fallback chain. Family lists resolve against registered names. Weights select the nearest design in the requested style, with upright fallback for missing italic. Missing characters are measured with the primary face’s missing glyph and are observable through `FontRegistry::missing_glyphs`. Viewers may substitute a system font, so deterministic layout requires registered coverage.
+- **Registered faces:** the text and renderer APIs accept explicit local TTF or OTF bytes or paths through `FontRegistry`. Each resolved `Arc<Face>` owns its bytes and explicit fallback chain. Family lists resolve against registered names. Weights select the nearest design in the requested style, with upright fallback for missing italic. Missing characters are measured with the primary face’s missing glyph. Embedded SVG draws it using a display-only font with a single private-use mapping. The renderer retains the source text in an accessible label. In name-only output the viewer may substitute a system font.
 - **Compatible defaults when no fonts are supplied:** Lexica Ultralegible (regular, italic, bold, bold italic; based on Atkinson Hyperlegible) for text and Atkinson Hyperlegible Mono for code, under the SIL Open Font License. For what they lack: Noto Sans Math for the arrows (U+2190–21FF, its arrows block only), Noto Sans Symbols 2 for the symbols of U+2600–27BF, and a cut of Twemoji Mozilla for the color emoji with emoji presentation.
 - **Fallback:** as a browser does with a `font-family` list, a run is split where a face lacks a character and the next face has it; each part is shaped and measured in its own face, and the text names every family it uses, so the viewer draws what was measured. The text registry accepts further fonts with an explicit fallback chain and returns diagnostics for missing glyphs.
 - **Measurement:** `harfrust` (HarfBuzz's Rust port) for shaping and `read-fonts` for metrics, with kerning and ligatures, rounding ascent and descent to whole pixels as browsers do.
@@ -23,8 +23,8 @@ guidance. Renders using verified defaults retain the default face for each text 
 
 Each supplied design has a distinct embedded family, and `font-synthesis: none` prevents the
 viewer inventing a weight or slant that was not measured. Variable faces are fixed to all their
-default axes with an `@font-face` descriptor. CFF and CFF2 faces embed complete because the
-subsetter cannot serialize their outlines; their metrics and ink bounds still use the real font.
+default axes with an `@font-face` descriptor. TrueType, CFF, and CFF2 faces embed the
+outlines needed for the label text. Measurement and ink bounds use the registered face.
 
 The CLI and Node.js load a pinned package from the CDN on first use and share its verified
 disk cache with Rust. A separate npm font package would duplicate this cache for one host. This keeps font files out of the binaries and gives all three hosts
@@ -51,8 +51,9 @@ Weighed and not chosen: converting text to paths (exact, but not selectable or a
   A keycap such as 1️⃣ can take more space on screen than the measured digit.
 - CJK, kana, Arabic and the emoji and symbols the default faces lack need registered fallback fonts.
   Coverage does not by itself establish shaping or bidirectional layout. The Rust host can preflight
-  known labels with `FontRegistry::missing_glyphs`; rendering, the CLI and Node do not emit
-  missing-glyph warnings ([font inputs](../fonts.md)).
+  known labels with `FontRegistry::missing_glyphs` or receive warnings about visible labels from
+  `Renderer::render_with_warnings`. The CLI writes these warnings to standard error. See
+  [font inputs](../fonts.md).
 - The reference loads the same font files as web fonts for the geometry comparison ([0015](./0015-differential-testing.md)).
 
 ## Related
