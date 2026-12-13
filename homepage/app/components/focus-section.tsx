@@ -2,8 +2,7 @@ import { ArdoLink as Link } from 'ardo/runtime';
 import {
   MonoCard,
   MonoCards,
-  MonoPassage,
-  MonoSection,
+  MonoChapter,
   MonoVerdict,
   MonoWide,
 } from 'ferramenta-family/monografie';
@@ -73,25 +72,21 @@ function Basis() {
 export function Focus() {
   const share = Math.round((100 * usage.ofTheTen) / usage.diagrams);
   return (
-    <MonoSection
+    <MonoChapter
       id="types"
-      title="Ten supported diagram types."
-      standfirst="The ten types Ferrigura draws account for most of the diagrams in its sample of public GitHub repositories."
+      label="02 / Coverage"
+      title={
+        <>
+          Why these <em>{coverage.types.length}</em> types?
+        </>
+      }
+      lead={
+        <>
+          In a sample of public GitHub repositories, these ten types covered about {share}% of the
+          Mermaid diagrams we could identify. Flowcharts alone made up nearly three quarters.*
+        </>
+      }
     >
-      <MonoPassage
-        note={{
-          figure: `~${share}%*`,
-          children: 'of the sampled Mermaid diagrams are of the ten types Ferrigura draws',
-        }}
-      >
-        <p>
-          Mermaid began with the flowchart and has kept growing. It now knows more than thirty
-          diagram types, some of them everywhere and some still marked beta. What people write is
-          far less spread out. In public repositories on GitHub, about three of four Mermaid
-          diagrams are flowcharts, and nine more types cover nearly all of the rest.
-        </p>
-      </MonoPassage>
-      <p>Ferrigura draws those ten. They come in three groups.</p>
       <Groups />
       <p>
         Ferrigura compares parsing and drawing fixtures for each type with Mermaid{' '}
@@ -106,6 +101,6 @@ export function Focus() {
         <Link to="/architecture/decisions/0024-a-fixed-list-of-diagram-types/">Why ten types</Link>
       </p>
       <Basis />
-    </MonoSection>
+    </MonoChapter>
   );
 }

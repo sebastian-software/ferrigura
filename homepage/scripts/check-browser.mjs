@@ -67,6 +67,7 @@ try {
   }
 
   await verifyExample(page, origin);
+  await verifyMagazine(page);
   await verifyLayouts(page, origin);
   await verifyCompareSlider(page, origin);
   await verifySliderTouch(browser, origin);
@@ -100,6 +101,10 @@ async function verifyExample(page, origin) {
   const example = page.locator('#example');
   const choice = example.getByRole('group', { name: 'Diagram type', exact: true });
   for (const [id, label] of [
+    ['class', 'Class'],
+    ['gantt', 'Gantt'],
+    ['pie', 'Pie'],
+    ['quadrant', 'Quadrant'],
     ['sequence', 'Sequence'],
     ['er', 'Entity relationship'],
     ['state', 'State'],
@@ -116,6 +121,7 @@ async function verifyExample(page, origin) {
     );
     assert((await example.locator('svg text').count()) > 0, 'Diagram labels must remain SVG text');
     assert.equal(await example.locator('foreignObject').count(), 0);
+    await verifySourceColors(example, label);
     const file = await example
       .getByRole('link', { name: 'Open the SVG file' })
       .getAttribute('href');
@@ -127,6 +133,40 @@ async function verifyExample(page, origin) {
     );
   }
 }
+async function verifySourceColors(example, label) {
+  const colors = await example
+    .locator('.fgr-source span[style]')
+    .evaluateAll((spans) => new Set(spans.map((span) => getComputedStyle(span).color)).size);
+  assert(colors > 1, `Missing syntax colors for ${label}`);
+}
+async function verifyMagazine(page) {
+  const sources = await page.locator('.mono-photograph').evaluateAll(async (photos) =>
+    Promise.all(
+      photos.map(async (photo) => {
+        photo.loading = 'eager';
+        await photo.decode();
+        return photo.currentSrc;
+      })
+    )
+  );
+  assert.equal(sources.length, 6);
+  assert.equal(new Set(sources).size, 6);
+  await page.locator('.mono-enlarge').click();
+  await page.locator('dialog[open]').waitFor();
+  await page.keyboard.press('Escape');
+  const views = page.getByRole('group', { name: 'Diagram view' });
+  for (const name of ['Source', 'SVG', 'Both']) {
+    await views.getByRole('button', { name, exact: true }).click();
+    assert.equal(await page.locator('#example .fgr-drawing').count(), name === 'Source' ? 0 : 1);
+    assert.equal(await page.locator('#example .fgr-source').count(), name === 'SVG' ? 0 : 1);
+  }
+  await page.locator('#install').getByRole('button', { name: 'CLI' }).click();
+  assert.equal(
+    await page.locator('#install .mono-command code').textContent(),
+    'cargo install --locked ferrigura-cli'
+  );
+}
+
 async function verifyLayouts(page, origin) {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(new URL('/', origin).href, { waitUntil: 'load' });

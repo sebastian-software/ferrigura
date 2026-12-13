@@ -27,7 +27,7 @@
   },
   "dependencies": {
     "ardo": "^6.9.0",
-    "ferramenta-family": "3.0.0",
+    "ferramenta-family": "github:sebastian-software/ferramenta#59d466c692997f816592c9aa4fa934d2f0cc8217&path:/packages/family",
     "react-compare-slider": "^4.0.0"
   },
   "devDependencies": {

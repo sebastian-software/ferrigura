@@ -3,6 +3,7 @@ import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { posix } from 'node:path';
 import { format } from 'oxfmt';
 
+import { highlightedSources } from './highlight-sources.mjs';
 import { documents, pages } from './site-pages.mjs';
 
 const repository = new URL('../../', import.meta.url);
@@ -52,6 +53,7 @@ const nodeVersion = /^>=\s*(\S+)$/.exec(npmManifest.engines?.node ?? '')?.[1];
 if (!nodeVersion) throw new Error('The npm package has no minimum Node.js version.');
 await writeData('site.json', { version, rustVersion, nodeVersion });
 await writeData('coverage.json', await readCoverage());
+await writeData('source-code.json', await highlightedSources());
 const imageDirectory = new URL('../public/docs-images/', import.meta.url);
 await rm(imageDirectory, { recursive: true, force: true });
 await mkdir(imageDirectory, { recursive: true });

@@ -1,0 +1,5 @@
+{
+  "javascript": "import { Renderer }\n  from '@ferrigura/core';\n\nconst renderer = new Renderer();\nconst svg = renderer.render(text, {\n  colorScheme: 'auto',\n});",
+  "rust": "use ferrigura::{Renderer, Value};\n\nlet config = Value::empty_object();\nlet renderer = Renderer::new(&config);\nlet svg = renderer.render(text)?;",
+  "shellscript": "ferrigura --scheme auto \\\n  --output-dir build/diagrams \\\n  docs/*.mmd"
+}

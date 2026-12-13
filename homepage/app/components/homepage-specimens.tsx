@@ -3,6 +3,7 @@ import {
   MonoCaption,
   MonoCard,
   MonoCards,
+  MonoCompare,
   MonoCredit,
   MonoFacing,
   MonoProofs,
@@ -18,6 +19,8 @@ import samples from '../data/diagram-samples.json';
 import firstDrawing from '../data/diagrams/flowchart.svg?raw';
 import schemeDark from '../data/diagrams/scheme-dark.svg?raw';
 import schemeLight from '../data/diagrams/scheme-light.svg?raw';
+import snippets from '../data/runtime-examples.json';
+import syntax from '../data/source-code.json';
 import { nodeVersion, rustVersion } from '../version';
 import { grouped, renderingSource } from './homepage-data';
 
@@ -78,17 +81,19 @@ export function Drawing({
 }
 
 export function Source({ children, label }: { children: string; label: string }) {
+  const example = syntax.find((entry) => entry.text === children);
+  if (!example) throw new Error(`Missing highlighted source for ${label}`);
   return (
-    // A long line scrolls inside the sheet; the keyboard can reach it.
-    // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- A scrollable region needs focus.
+    // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Long source lines scroll horizontally.
     <pre className="fgr-source" tabIndex={0} aria-label={label}>
-      {children.replace(/\n$/, '')}
+      {/* oxlint-disable-next-line react/no-danger -- Only Ardo output from repository samples. */}
+      <code dangerouslySetInnerHTML={{ __html: example.html }} />
     </pre>
   );
 }
 
 /** The gallery: one diagram of each of the ten types, the text facing its drawing. */
-export function DiagramGallery() {
+function useGallery() {
   const [selected, setSelected] = useState(first.id);
   const [loaded, setLoaded] = useState<Record<string, string>>({ [first.file]: firstDrawing });
   const sample = samples.samples.find(({ id }) => id === selected) ?? first;
@@ -107,6 +112,11 @@ export function DiagramGallery() {
       setSelected(id);
     });
   };
+  return { selected, sample, svg, choose };
+}
+
+export function DiagramGallery() {
+  const { selected, sample, svg, choose } = useGallery();
   return (
     <figure className="mono-wide fgr-gallery">
       <MonoSegmented
@@ -115,17 +125,26 @@ export function DiagramGallery() {
         options={samples.samples.map(({ id, label }) => ({ value: id, label }))}
         onChange={choose}
       />
-      <MonoFacing>
-        <MonoSheet label="As written" meta={`${sample.id}.mmd`}>
-          <Source label={`${sample.label} diagram text`}>{sample.source}</Source>
-        </MonoSheet>
-        <MonoSheet label="As drawn by Ferrigura" meta={sample.file}>
-          <Drawing svg={svg} label={sample.description} />
-          <p className="fgr-open">
-            <a href={urlOf(sample.file)}>Open the SVG file</a>
-          </p>
-        </MonoSheet>
-      </MonoFacing>
+      <MonoCompare
+        label="Diagram view"
+        before={{
+          label: 'Source',
+          meta: `${sample.id}.mmd`,
+          content: <Source label={`${sample.label} diagram text`}>{sample.source}</Source>,
+        }}
+        after={{
+          label: 'SVG',
+          meta: sample.file,
+          content: (
+            <>
+              <Drawing svg={svg} label={sample.description} />
+              <p className="fgr-open">
+                <a href={urlOf(sample.file)}>Open the SVG file</a>
+              </p>
+            </>
+          ),
+        }}
+      />
       <MonoCaption>
         {credit}, rendered with <code>{"renderer.render(text, { colorScheme: 'light' })"}</code>.
         The page switches between files rendered ahead of time; no renderer runs in your browser.
@@ -256,39 +275,27 @@ export function StartCards() {
     <MonoWide className="fgr-start">
       <MonoCards>
         <MonoCard title="Node.js package" api="npm install @ferrigura/core">
-          <Source label="Node.js example">{`import { Renderer }
-  from '@ferrigura/core';
-
-const renderer = new Renderer();
-const svg = renderer.render(text, {
-  colorScheme: 'auto',
-});`}</Source>
+          <Source label="Node.js example">{snippets.javascript}</Source>
           <MonoVerdict>
             Node.js {nodeVersion} or newer, on macOS (Apple silicon), Linux and Windows.
           </MonoVerdict>
         </MonoCard>
         <MonoCard title="Rust crate" api="cargo add ferrigura">
-          <Source label="Rust example">{`use ferrigura::{Renderer, Value};
-
-let config = Value::empty_object();
-let renderer = Renderer::new(&config);
-let svg = renderer.render(text)?;`}</Source>
+          <Source label="Rust example">{snippets.rust}</Source>
           <MonoVerdict>
             Rust {rustVersion} or newer. A renderer can serve several threads at once.
           </MonoVerdict>
         </MonoCard>
         <MonoCard title="Command line" api="cargo install --locked ferrigura-cli">
-          <Source label="Command-line example">{`ferrigura --scheme auto \\
-  --output-dir build/diagrams \\
-  docs/*.mmd`}</Source>
+          <Source label="Command-line example">{snippets.shellscript}</Source>
           <MonoVerdict>
             Reads files or standard input; several files go through one renderer.
           </MonoVerdict>
         </MonoCard>
       </MonoCards>
       <MonoCredit>
-        The drawings on this page came from the Node.js package; the crate and the command line run
-        the same engine.
+        The gallery shows SVG files drawn by Ferrigura. Each example above uses the same rendering
+        engine.
       </MonoCredit>
     </MonoWide>
   );
