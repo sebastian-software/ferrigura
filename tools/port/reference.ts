@@ -72,6 +72,7 @@ export interface PortInput {
   id: number;
   source: string;
   text: string;
+  site?: Record<string, unknown>;
 }
 
 /** One output of an exporter: the canonical model, or the reason the reference rejected the input. */

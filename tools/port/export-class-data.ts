@@ -24,7 +24,12 @@
  *
  * Usage: `tsx tools/port/export-class-data.ts inputs.json outputs.json`
  */
-import { provideDomForSanitizing, registerDetectors, type Reference } from './reference.ts';
+import {
+  provideDomForSanitizing,
+  registerDetectors,
+  type PortInput,
+  type Reference,
+} from './reference.ts';
 import { runExporter } from './exporter.ts';
 import { shippedTheme } from './shipped-theme.ts';
 
@@ -68,7 +73,7 @@ interface Modules {
 async function loadModules(reference: Reference): Promise<Modules> {
   provideDomForSanitizing();
   await registerDetectors(reference);
-  const [config, detectType, preprocess, encode, parser, classDb] = await Promise.all([
+  const [config, detectType, preprocess, encode, parser, classDb, common] = await Promise.all([
     reference.load<Modules['config']>('/packages/mermaid/src/config.ts'),
     reference.load<Modules['detectType']>('/packages/mermaid/src/diagram-api/detectType.ts'),
     reference.load<Modules['preprocess']>('/packages/mermaid/src/preprocess.ts'),
@@ -77,7 +82,12 @@ async function loadModules(reference: Reference): Promise<Modules> {
       '/packages/mermaid/src/diagrams/class/parser/classDiagram.jison'
     ),
     reference.load<Modules['classDb']>('/packages/mermaid/src/diagrams/class/classDb.ts'),
+    reference.load<{ removeScript(text: string): string }>(
+      '/packages/mermaid/src/diagrams/common/common.ts'
+    ),
   ]);
+  // Install the reference's anchor hooks before comparing any case that skips the first pass.
+  common.removeScript('');
   return { config, detectType, preprocess, encode, parser, classDb };
 }
 
@@ -191,12 +201,12 @@ function edgeModel(edge: Json): Json {
  * The configuration of a render for the text, then the parse and `getData()`. The scope is left
  * again afterwards, as `mermaidAPI` does at the end of a render.
  */
-function layoutOf(text: string, modules: Modules): Json {
+function layoutOf(input: PortInput, modules: Modules): Json {
   const { config, detectType, preprocess, encode, parser, classDb } = modules;
 
-  config.setSiteConfig({});
+  config.setSiteConfig(input.site ?? {});
   config.reset();
-  const processed = preprocess.preprocessDiagram(text);
+  const processed = preprocess.preprocessDiagram(input.text);
   let diagramType: string | undefined;
   try {
     diagramType = detectType.detectType(processed.code.cleaned, config.getConfig());
@@ -232,4 +242,4 @@ function layoutOf(text: string, modules: Modules): Json {
   }
 }
 
-await runExporter(loadModules, (input, modules) => layoutOf(input.text, modules));
+await runExporter(loadModules, layoutOf);

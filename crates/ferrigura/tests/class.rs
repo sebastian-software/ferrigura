@@ -109,6 +109,89 @@ fn class_click_tooltip_respects_html_labels_and_security_level() {
     }
 }
 
+#[test]
+fn class_sanitizer_resolves_html_labels_before_parsing() {
+    let anchor = "<a target='_blank' href='https://example.org'>Label</a>";
+    let body = format!("classDiagram\n  class A[\"{anchor}\"]\n  accTitle: {anchor}\n");
+    let front_matter = "---\nconfig:\n  htmlLabels: false\n---\n";
+    let directive = "%%{init: {'htmlLabels': true}}%%\n";
+    let site = Value::from(serde_json::json!({ "htmlLabels": true }));
+    let renderer = ferrigura::Renderer::new(&site);
+    let legacy_site = Value::from(serde_json::json!({ "flowchart": { "htmlLabels": false } }));
+    let legacy_renderer = ferrigura::Renderer::new(&legacy_site);
+    let once = r#"<a href="https://example.org" target="_blank" rel="noopener">Label</a>"#;
+    let twice = r#"<a href="https://example.org" rel="noopener" target="_blank">Label</a>"#;
+
+    for (renderer, prefix, expected) in [
+        (&renderer, front_matter.to_owned(), once),
+        (&renderer, format!("{front_matter}{directive}"), twice),
+        (&renderer, String::new(), twice),
+        (&legacy_renderer, String::new(), once),
+        (&legacy_renderer, directive.to_owned(), twice),
+    ] {
+        for compat in [false, true] {
+            let svg = renderer
+                .render_with(
+                    &format!("{prefix}{body}"),
+                    &ferrigura::RenderOptions {
+                        compat,
+                        ..ferrigura::RenderOptions::default()
+                    },
+                )
+                .expect("renders");
+            let doc = roxmltree::Document::parse(&svg).expect("valid SVG");
+            let title = doc
+                .root_element()
+                .children()
+                .find(|node| node.has_tag_name("title"))
+                .and_then(|node| node.text());
+            assert_eq!(title, Some(expected), "{prefix:?}, compat={compat}");
+            assert!(doc.descendants().all(|node| !node.has_tag_name("a")));
+            assert!(
+                doc.descendants()
+                    .all(|node| !node.has_tag_name("foreignObject"))
+            );
+        }
+    }
+}
+
+#[test]
+fn class_sanitizer_keeps_host_security_and_uses_fixed_filters() {
+    let site = Value::from(serde_json::json!({
+        "securityLevel": "sandbox",
+        "dompurifyConfig": { "FORBID_TAGS": ["b"] },
+    }));
+    let source = r#"---
+config:
+  securityLevel: loose
+  dompurifyConfig:
+    FORBID_TAGS: [b]
+---
+%%{init: {'securityLevel': 'loose', 'dompurifyConfig': {'FORBID_TAGS': ['b']}}}%%
+classDiagram
+  accTitle: <b>Label</b>
+  class A
+  class B
+  click A href "https://example.org" _self
+  click B href "data:text/plain,blocked" _self
+"#;
+    let svg = render(source, &site).expect("renders");
+    let doc = roxmltree::Document::parse(&svg).expect("valid SVG");
+    let title = doc
+        .root_element()
+        .children()
+        .find(|node| node.has_tag_name("title"))
+        .and_then(|node| node.text());
+    assert_eq!(title, Some("<b>Label</b>"));
+    let mut hrefs = Vec::new();
+    for anchor in doc.descendants().filter(|node| node.has_tag_name("a")) {
+        assert_eq!(anchor.attribute("target"), Some("_top"));
+        hrefs.push(anchor.attribute(("http://www.w3.org/1999/xlink", "href")));
+    }
+    hrefs.sort_unstable();
+    assert_eq!(hrefs, [Some("about:blank"), Some("https://example.org/")]);
+}
+
 /// Resolves a same-document `#...` URL fragment the way HTML navigation does: strip leading and
 /// trailing C0 controls and space per WHATWG URL parsing, strip ASCII tab/LF/CR, take the fragment
 /// after `#`, and percent-decode UTF-8 bytes.
