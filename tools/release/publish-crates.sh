@@ -253,7 +253,7 @@ echo "ferrigura ${version} is on crates.io: https://crates.io/crates/ferrigura/$
 echo
 echo "So that the workflow publishes the next release (docs/decisions/0004-one-version-one-release.md):"
 echo "1. Enable Trusted Publishing for each crate, under \"Trusted Publishing\" in its settings:"
-echo "   GitHub, owner ${REPOSITORY%/*}, repository ${REPOSITORY#*/}, workflow publish.yml, no environment."
+echo "   GitHub, owner ${REPOSITORY%/*}, repository ${REPOSITORY#*/}, workflow publish.yml, environment npm-release."
 for crate in $crates; do
   echo "   https://crates.io/crates/${crate}/settings"
 done

@@ -1,9 +1,9 @@
 # Publishes ferrigura's crates (docs/decisions/0004-one-version-one-release.md) with the
 # maintained shared action in sebastian-software/project-infra.
 #
-# One product, one release signal: release-please keeps one release pull request for the
-# workspace; merging it creates the tag and the GitHub release, and publish-crates publishes from
-# the verified commit. For retries, dispatch on the exact tag and pass the same tag as input.
+# release-please creates a tag and a GitHub release on main. Dispatch the same workflow on
+# that tag so both registries use the protected npm-release environment. For retries, dispatch
+# on the exact tag and pass the same tag as input.
 #
 # publish-crates runs only when the repository variable PUBLISH_ENABLED is 'true'. The first
 # release is published by hand with tools/release/publish-crates.sh, because crates.io's Trusted
@@ -43,11 +43,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
+      actions: write
       contents: write
       pull-requests: write
-    outputs:
-      releases_created: ${{ steps.release.outputs.releases_created }}
-      tag_name: ${{ steps.release.outputs.tag_name }}
     steps:
       - id: release
         uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a # v5.0.2
@@ -57,9 +55,16 @@ jobs:
           # The organization's token, so that CI runs on the release pull request: events created
           # with the built-in GITHUB_TOKEN start no workflow.
           token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
+      - name: Start publication on the release tag
+        if: steps.release.outputs.releases_created == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag_name }}
+        run: gh workflow run publish.yml --repo "$GITHUB_REPOSITORY" --ref "$RELEASE_TAG" -f tag="$RELEASE_TAG"
 
   publish-crates:
     name: publish to crates.io
+    environment: npm-release
     needs: npm-release-source
     if: ${{ !cancelled() && needs.npm-release-source.result == 'success' && vars.PUBLISH_ENABLED == 'true' }}
     runs-on: ubuntu-latest
@@ -134,19 +139,13 @@ jobs:
       contents: read
       actions: read
     timeout-minutes: 195
-    needs: release-please
-    if: >-
-      ${{ !cancelled() && (
-        (github.event_name == 'push' && needs.release-please.outputs.releases_created == 'true') ||
-        github.event_name == 'workflow_dispatch'
-      ) }}
+    if: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-latest
     outputs:
       sha: ${{ steps.source.outputs.release_sha }}
       tag: ${{ steps.source.outputs.release_tag }}
     steps:
-      - name: Require the exact tag for manual retries
-        if: github.event_name == 'workflow_dispatch'
+      - name: Require the exact release tag
         env:
           RELEASE_TAG: ${{ inputs.tag }}
         run: |
@@ -154,7 +153,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
+          fetch-depth: 0
           persist-credentials: false
+      - name: Require a published release from main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git merge-base --is-ancestor HEAD origin/main
+          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft' | grep -Fx false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with:
           package_json_file: node/package.json
@@ -165,7 +171,7 @@ jobs:
       - id: source
         working-directory: node
         env:
-          RELEASE_TAG: ${{ inputs.tag || needs.release-please.outputs.tag_name }}
+          RELEASE_TAG: ${{ inputs.tag }}
           GITHUB_TOKEN: ${{ github.token }}
         run: pnpm exec ferramenta-native source resolve
       - working-directory: node
@@ -178,7 +184,6 @@ jobs:
   npm-matrix:
     timeout-minutes: 15
     needs: npm-release-source
-    # Manual retries skip release-please. Check each direct prerequisite explicitly.
     if: ${{ !cancelled() && needs.npm-release-source.result == 'success' }}
     runs-on: ubuntu-latest
     outputs:
