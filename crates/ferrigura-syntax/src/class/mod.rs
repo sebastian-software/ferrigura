@@ -17,10 +17,12 @@ pub use member::parse_generic_types;
 pub use crate::url::SecurityLevel;
 
 use ferrigura_model::class::{ClassDiagram, ClassMember};
+use ferrigura_model::value::Value;
 
 use crate::error::ParseError;
 use crate::flowchart::clean_comments;
 use crate::preprocess::{encode_entities, prepare, remap_encoded_error, remove_directives};
+use crate::text::js_trim;
 
 /// The options of the parser, which change how the DB sanitizes its texts. The defaults are the
 /// reference's defaults: `htmlLabels` is on and `securityLevel` is `strict`.
@@ -38,6 +40,50 @@ impl Default for Options {
             html_labels: true,
             security_level: SecurityLevel::Strict,
         }
+    }
+}
+
+impl Options {
+    /// Reads the parser settings from the merged site and diagram configuration.
+    #[must_use]
+    pub fn from_config(effective: &Value) -> Self {
+        let html_labels = effective
+            .get("htmlLabels")
+            .filter(|value| !value.is_null())
+            .or_else(|| {
+                effective
+                    .get("flowchart")
+                    .and_then(|flowchart| flowchart.get("htmlLabels"))
+                    .filter(|value| !value.is_null())
+            });
+        let security_level = effective
+            .get("securityLevel")
+            .and_then(Value::as_str)
+            .map_or_else(SecurityLevel::default, SecurityLevel::from_config);
+        Self {
+            html_labels: html_labels.is_none_or(evaluate_html_labels),
+            security_level,
+        }
+    }
+}
+
+/// Mermaid's `evaluate()` compares the trimmed, lowercased JavaScript string with three false
+/// values. Arrays with more than one item stringify with a comma, and null array items are empty.
+fn evaluate_html_labels(mut value: &Value) -> bool {
+    while let Value::Array(items) = value {
+        let [item] = items.as_slice() else {
+            return true;
+        };
+        value = item;
+    }
+    match value {
+        Value::Bool(flag) => *flag,
+        Value::Number(number) => *number != 0.0,
+        Value::String(text) => !matches!(
+            js_trim(text).to_ascii_lowercase().as_str(),
+            "false" | "null" | "0"
+        ),
+        _ => true,
     }
 }
 

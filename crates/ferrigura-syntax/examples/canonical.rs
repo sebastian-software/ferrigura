@@ -13,6 +13,7 @@ use ferrigura_model::config::effective;
 use ferrigura_model::value::Value as Config;
 use ferrigura_syntax::flowchart::{self, FlowchartError};
 use ferrigura_syntax::gantt;
+use ferrigura_syntax::preprocess;
 use ferrigura_syntax::sequence::{self, Options};
 use ferrigura_syntax::{
     DiagramType, ParseError, class, config, detect, er, mindmap, pie, quadrant_chart, state,
@@ -34,6 +35,20 @@ fn flowchart_outcome(text: &str) -> Outcome {
     match flowchart::parse(text) {
         Ok(model) => Outcome::Model(serde_json::to_value(model).unwrap_or_default()),
         Err(FlowchartError::Syntax(error)) => Outcome::Rejected(error),
+    }
+}
+
+fn class_outcome(text: &str, site: Option<&Value>) -> Outcome {
+    let parse = || {
+        let prepared = preprocess::prepare(text)?;
+        let directive = config::read_prepared(&prepared, Some(DiagramType::Class))?;
+        let site = site.cloned().map(Config::from);
+        let resolved = effective(site.as_ref(), Some("class"), &directive);
+        class::parse_prepared(&prepared, class::Options::from_config(&resolved))
+    };
+    match parse() {
+        Ok(model) => Outcome::Model(serde_json::to_value(model).unwrap_or_default()),
+        Err(error) => Outcome::Rejected(error),
     }
 }
 
@@ -114,10 +129,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 Ok(model) => Outcome::Model(serde_json::to_value(model).unwrap_or_default()),
                 Err(error) => Outcome::Rejected(error),
             },
-            "class" => match class::parse(text) {
-                Ok(model) => Outcome::Model(serde_json::to_value(model).unwrap_or_default()),
-                Err(error) => Outcome::Rejected(error),
-            },
+            "class" => class_outcome(text, item.get("site")),
             "sequence" => sequence_outcome(text),
             "state" if detect(text) != Some(DiagramType::State) => Outcome::Rejected(ParseError {
                 line: 1,

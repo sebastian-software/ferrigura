@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import type { PortInput } from './reference.ts';
 import { referenceRoot } from './reference-root.ts';
 
 /**
@@ -60,10 +61,30 @@ export const undetectedCases: Record<string, string[]> = {
   ],
 };
 
-export const explicitCases: Record<string, string[]> = {
+const classLabel = `<a target='_blank' href='https://example.org'>A</a>`;
+const classSanitizerProbe = `classDiagram
+  class A["${classLabel}"]
+  accTitle: ${classLabel}
+  click A href "https://example.org" "x=y" _self`;
+
+export const explicitCases: Record<string, (string | Omit<PortInput, 'id' | 'source'>)[]> = {
   class: [
-    // An anchor with a `target` in a label: the hooks of `sanitizeText` reach it.
-    "classDiagram\nclass Animal[\"<a target='_blank' href='x'>an</a>\"]",
+    // The target and rel attribute order records whether the anchor hooks ran once or twice.
+    classSanitizerProbe,
+    `---\ntitle: '${classLabel.replaceAll("'", "''")}'\nconfig:\n  htmlLabels: false\n---\n${classSanitizerProbe}`,
+    {
+      text: classSanitizerProbe,
+      site: { flowchart: { htmlLabels: false } },
+    },
+    {
+      text: `---\nconfig:\n  htmlLabels: false\n---\n%%{init: {'htmlLabels': true}}%%\n${classSanitizerProbe}`,
+      site: { flowchart: { htmlLabels: false } },
+    },
+    ...['antiscript', 'loose', 'sandbox', 'custom'].map((securityLevel) => ({
+      text: classSanitizerProbe,
+      site: { securityLevel },
+    })),
+    `%%{init: {'securityLevel': 'sandbox'}}%%\n${classSanitizerProbe}`,
   ],
   // The P2 types whose parsers are not ported yet: each gets its cases with its parser task.
   mindmap: [

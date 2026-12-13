@@ -261,7 +261,7 @@ assert!(error.to_string().starts_with("ferrigura does not draw sankey diagrams; 
 - Supplied-font renders use registered fallback faces. The default font package supplies three fallbacks for symbols and emoji, covering the arrows (U+2190 to U+21FF), the text-default symbols of U+2600 to U+27BF that the symbol face covers, and the emoji with emoji presentation.
 - Colors are CSS custom properties, declared on the diagram's own id. Each element also carries its concrete color as a presentation attribute, for viewers that do not read custom properties.
 - Each diagram's styles are scoped to its id, so several SVG diagrams can share one page. Give each repeated instance of the same text, configuration, and options its own explicit id when inlining them together.
-- There is no browser and no JavaScript at run time. Interactive parts of Mermaid, such as click callbacks and the `loose` and `sandbox` security levels, have no meaning here.
+- The renderer does not execute JavaScript or implement click callbacks. With `securityLevel: loose`, link and image URLs can pass through without sanitization. The `sandbox` setting can change link targets but does not isolate the SVG in a browser.
 - The output is SVG only.
 - The library does not print warnings. The low-level registry exposes uncovered-character diagnostics through `FontRegistry::missing_glyphs`; layout fallbacks remain silent.
 
@@ -298,6 +298,25 @@ Other projects render Mermaid's syntax too. Which one fits depends on where the 
 Ferrigura’s core is MIT-licensed, as Mermaid is. Ferrigura ports Mermaid 12.4.1 and retains its license in the repository’s `LICENSE` file. The ELK Layered port is licensed under EPL-2.0, and the TALA port is licensed under MPL-2.0. See the [layout engine guide](https://github.com/sebastian-software/ferrigura/blob/main/docs/layout-engines.md) for the covered source and selection examples. The `NOTICE.md` files in `ferrigura-cose`, `ferrigura-jsmath`, `ferrigura-path` and `ferrigura-render` credit other ported code.
 
 Lexica Ultralegible, Atkinson Hyperlegible Mono, Noto Sans Math (the arrows) and Noto Sans Symbols 2 use the SIL Open Font License 1.1. The emoji font is a cut of Twemoji Mozilla 0.7.0, whose code is under Apache-2.0. Its art is under the Creative Commons Attribution 4.0 license. The emoji art comes from Twemoji (<https://twitter.github.io/twemoji>), used and redistributed under that license. The font holds only the 1,185 emoji with emoji presentation that the source covers, and its hinting is dropped. The separate default font package includes the licenses and attribution.
+
+## Embedding untrusted diagrams
+
+Keep the host's default `securityLevel: strict` and keep `securityLevel` in the protected `secure` keys.
+Never use `loose` for untrusted input. Even under `strict`, SVG can contain clickable links that open
+a new tab, remote images, and CSS references such as `url(...)`. A browser displaying the result can
+request resources that the renderer never fetched.
+
+For a static preview, use an [`<img>` element](https://developer.mozilla.org/en-US/docs/Web/SVG/Guides/SVG_as_an_image).
+Links inside the image are inactive and external resources may be unavailable. Those restrictions
+do not apply when someone opens the SVG as a document. Serve untrusted SVG files from an isolated
+origin. If you inline the SVG, sanitize it for the embedding page, including link
+destinations, image sources, and CSS. Restrict resource origins with a Content Security Policy,
+including [`img-src`](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/img-src)
+for images.
+
+Rendering is synchronous. Run untrusted renders in a separate process with a memory limit and
+a deadline so the host can terminate an expensive render. The input limits below do not bound
+rendering time or memory.
 
 ## Input limits
 

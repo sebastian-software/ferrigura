@@ -61,7 +61,7 @@ The text goes through the shared preparation (front matter, directives), whole-l
 
 **Grammar** (`class/grammar.rs`). Recursive descent over the tokens; each DB call is made where Jison's reduction makes it. `class/db.rs` is the DB with its setters, `class/member.rs` is `ClassMember` and `parseGenericTypes`, and `src/url.rs` is `sanitizeUrl` of `@braintree/sanitize-url` and `formatUrl`.
 
-**Sanitizing.** Every DB text goes through `sanitizeText`, which depends on `htmlLabels` and `securityLevel` (`Options` in `class/mod.rs`): DOMPurify for `strict`, `antiscript` and `sandbox`, nothing for `loose` before DOMPurify, and an escaping step for other levels. The reference runs DOMPurify twice for `strict` (script removal, then a `style` filter); one pass of `sanitize.rs` with `FORBID_TAGS: ['style']` gives the same result on every checked input.
+**Sanitizing.** The class parser reads settings after the site configuration, front matter and `init` directives are merged. Top-level `htmlLabels` takes precedence over `flowchart.htmlLabels` and defaults to `true`. With it enabled, `strict`, `antiscript`, and `sandbox` run the script-removal pass before the final pass. An unrecognized `securityLevel` string uses Mermaid's escaping step before the final pass. `loose` and `htmlLabels: false` go directly to the final pass. The final pass always uses the built-in filters, which remove `style` elements. The sanitizer runs the anchor hooks in every pass so their behavior is consistent across renders.
 
 Quirks of the reference's grammar that are kept on purpose, because a fix would show as a difference:
 
@@ -94,7 +94,7 @@ Quirks of the reference's grammar that are kept on purpose, because a fix would 
 
 **Style sheet** (`class/style.rs`, `styles.js` and the shared rules). Colors are custom properties on the diagram id ([0011](../decisions/0011-themes-as-css-variables.md)). In `redux-color` and `redux-dark-color` every class box is painted from the 12-slot palette by its `data-color-id`, and a `classDef` overrides it.
 
-**Links.** A class with a link is wrapped in `<a xlink:href target>`; a tooltip is the `title` attribute; `clickable` is added to the class.
+**Links.** A class with a link is wrapped in `<a xlink:href target>`. Its tooltip is the `title` attribute and the class gains `clickable`. The effective `securityLevel` controls URL validation. `loose` skips it, and `sandbox` sets the target to `_top`. Diagram input can change `securityLevel` only if the host removes it from `secure`.
 
 ## Differences from Mermaid
 
@@ -106,7 +106,6 @@ Quirks of the reference's grammar that are kept on purpose, because a fix would 
 
 ## Known gaps
 
-- The facade forwards `securityLevel` and effective `htmlLabels` (`htmlLabels` falling back to `flowchart.htmlLabels`, then `true`) from the resolved configuration to the class DB. The other branches of `sanitizeText` are written from the source and are not in a differential run; `dompurifyConfig` is not supported.
 - The ported specs leave out the callback tests, the reference's `it.skip` and the JavaScript own-property test.
 - Fixtures with `look: handDrawn` and with scripts the default faces do not cover are not compared in the geometry run.
 

@@ -48,10 +48,12 @@
 //! table parts), the adoption agency for misnested formatting elements, foster parenting, the
 //! breakout of `<b>` and other HTML tags out of `<svg>`, the case adjustment of SVG and MathML
 //! element and attribute names, the DOM-clobbering check of `id` and `name`, the mXSS checks,
-//! `dompurifyConfig`, and the `loose` and `htmlLabels: false` paths of `sanitizeMore`, which run one
-//! pass and reach the anchor hooks only when an earlier strict call in the process has installed
-//! them. The named character references are the full HTML5 table (`entities.rs`). The corpora in
-//! the tests hold the reference's output for the cases the subset covers: `DOMPURIFY_CORPUS` for
+//! and `dompurifyConfig`. The anchor hooks run in every pass so their behavior is consistent
+//! across diagrams, including a class parse with `loose` or `htmlLabels: false`. The reference
+//! installs those hooks on its first script-removal pass. SVG `fe*` filter primitives are dropped
+//! from label text because the parser folds names to lowercase before checking the allowlist.
+//! The named character references are the full HTML5 table (`entities.rs`). The corpora in the
+//! tests hold the reference's output for the cases the subset covers: `DOMPURIFY_CORPUS` for
 //! the cases without an anchor, `HOOKED_CORPUS` for the anchors.
 
 use std::collections::HashSet;
@@ -118,7 +120,12 @@ const BODY: Parent<'static> = Parent {
 /// `{ FORBID_TAGS: ['style'] }` on that output. Text without `<` is returned as it is.
 #[must_use]
 pub fn sanitize_text(text: &str) -> String {
-    dompurify(&dompurify(text, false), true)
+    sanitize_text_once(&dompurify(text, false))
+}
+
+/// The final pass of `sanitizeText` with the fixed `FORBID_TAGS: ['style']` setting.
+pub(crate) fn sanitize_text_once(text: &str) -> String {
+    dompurify(text, true)
 }
 
 /// One DOMPurify pass over `text` on the subset: `forbid_style` is the `FORBID_TAGS: ['style']` of
