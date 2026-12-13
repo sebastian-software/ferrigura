@@ -21,8 +21,8 @@ export default {
       'default-fonts.mjs',
       'native.d.ts',
     ],
-    // The facade includes the layout engine licenses and source notices.
-    maxUnpackedSize: 200_000,
+    // The facade includes the full native dependency and layout engine notices.
+    maxUnpackedSize: 250_000,
     // Each platform package, a few megabytes above its addon under the release profile and below
     // the 0.4.0 packages, built without LTO and unstripped (docs/decisions/0016-npm-packages-via-napi.md).
     // A Windows DLL keeps its symbols in a separate PDB, so stripping does not shrink it, and x86-64

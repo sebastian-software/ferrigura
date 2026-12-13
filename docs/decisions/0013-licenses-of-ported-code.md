@@ -1,6 +1,6 @@
 # 0013 Licenses of ported code
 
-**Scope:** the licenses under which ferrigura's crates and npm packages are published, and how code and fonts ported or bundled from other sources are credited. It does not cover the licenses of ferrigura's dependencies, which Cargo and npm record.
+**Scope:** the licenses under which ferrigura's crates and npm packages are published, and how ported code, bundled dependencies and fonts are credited.
 
 ## Decision
 
@@ -19,7 +19,7 @@ ferrigura is MIT-licensed, as Mermaid is: it ports Mermaid, and Mermaid's copyri
 - The default font package is separate from the crates and npm binaries. It carries the font licenses and attribution for the OFL-1.1 faces and Twemoji (CC-BY-4.0 artwork and Apache-2.0 code).
 - A crate that ports or bundles anything carries a `NOTICE.md` that names each part, where it lives in the crate, its source and version, and its license, with the license texts beside it (`LICENSE-*`).
 - Code under a license that is not compatible with MIT for redistribution in one crate lives in a crate of its own under that license: ELK's EPL-2.0 is the case, and a port is a derivative work.
-- The npm packages carry the notices of everything their binary contains (`node/scripts/write-notices.mjs` writes `NOTICE.md`, and `pnpm -C node lint` checks it).
+- The npm packages carry a distribution SPDX expression and a `NOTICE.md` with the workspace notices, the source revisions for the ELK and TALA ports, and the original license texts for the locked Cargo dependencies across the native target matrix. CI checks the dependency notices with cargo-about and checks the packed notices against the build.
 
 ## Why
 

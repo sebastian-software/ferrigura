@@ -37,6 +37,7 @@ export const talaSmoke = `
     assert.equal(includesTala, process.env.FERRIGURA_PACKAGE_TALA === '1');
   }
   assert(notice.includes('## crates/ferrigura-elk/LICENSE'));
+  assert(notice.includes('## Third-party Cargo dependencies'));
   const diagram = 'flowchart TB\\n  Queue[Retry queue] -->|retry job| Queue\\n';
   const renderTala = () => render(diagram, { htmlLabels: false }, { layoutEngine: 'tala' });
   if (includesTala) {
@@ -58,7 +59,8 @@ export async function verifyReleaseNotices({ name, version }, { directory, insta
   const expected = await readFile(new URL('../ferrigura/NOTICE.md', import.meta.url), 'utf8');
   assert.equal(await readFile(join(installed, 'NOTICE.md'), 'utf8'), expected);
   const manifest = JSON.parse(await readFile(join(installed, 'package.json'), 'utf8'));
-  assert.equal(manifest.license, 'SEE LICENSE IN NOTICE.md');
+  const source = JSON.parse(await readFile(new URL('../ferrigura/package.json', import.meta.url)));
+  assert.equal(manifest.license, source.license);
   for (const [sidecar, release] of Object.entries(manifest.optionalDependencies)) {
     assert.equal(release, version);
     const report = JSON.parse(

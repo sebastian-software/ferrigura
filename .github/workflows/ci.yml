@@ -82,6 +82,23 @@ jobs:
       # The toolchain comes from rust-toolchain.toml; the runner's rustup installs it on first use.
       - run: cargo fmt --all --check
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Install Cargo dependency checks
+        working-directory: ${{ runner.temp }}
+        run: |
+          mkdir -p ferrigura-cargo-tools
+          install_tool() {
+            local tool="$1" version="$2" checksum="$3"
+            local package="$tool-$version-x86_64-unknown-linux-musl"
+            curl --fail --silent --show-error --location --retry 3 \
+              "https://github.com/EmbarkStudios/$tool/releases/download/$version/$package.tar.gz" \
+              --output "$package.tar.gz"
+            printf '%s  %s\n' "$checksum" "$package.tar.gz" | sha256sum --check
+            tar -xzf "$package.tar.gz" -C ferrigura-cargo-tools --strip-components=1 "$package/$tool"
+          }
+          install_tool cargo-deny 0.19.9 f1f8eedc2a3ac297c540873f93785d4104b102c0079506b2a6b3221b7ec956af
+          install_tool cargo-about 0.9.3 3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4
+          printf '%s\n' "$PWD/ferrigura-cargo-tools" >> "$GITHUB_PATH"
+      - run: cargo deny --locked --workspace check advisories licenses bans
       - run: cargo clippy --all-targets -- -D warnings
       - run: RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace
       - run: cargo test --workspace --no-fail-fast
@@ -107,6 +124,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: tools/port/.node-version
+      - run: node node/scripts/write-dependency-notices.mjs --check
       - name: Node addon
         run: node --test crates/ferrigura-node/test/render.test.mjs
       - name: Node addon with TALA

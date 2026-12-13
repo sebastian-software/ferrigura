@@ -1,0 +1,63 @@
+# Prefer MIT where a crate offers a choice. Keep the original text for each license used.
+accepted = [
+  "MIT",
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "EPL-2.0",
+  "ISC",
+  "MPL-2.0",
+  "Unicode-3.0",
+  "Zlib",
+]
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+
+# Ferroni packages its Oniguruma and vscode-oniguruma notices in one file.
+[ferroni.clarify]
+license = "BSD-2-Clause AND MIT"
+files = [
+  { path = "LICENSE", license = "BSD-2-Clause", end = "SUCH DAMAGE.", checksum = "2e57b2f4920100a0fa2b2259917bc04bec4ca567ad514604ab2f3a8a42853405" },
+  { path = "LICENSE", license = "MIT", start = "Portions of", checksum = "0b512aeac715d343ca1f8ea61a586f48831d8ada8c42e616dc8cc101b66c0700" },
+]
+
+# Napi-rs publishes the common license at the root of its source repository.
+# Cargo-about reads the commit recorded in each crate's .cargo_vcs_info.json.
+[napi.clarify]
+license = "MIT"
+git = [
+  { path = "LICENSE", checksum = "3f1ce66533302df3a32edbfdfc0b78f0dd34659e4c1f5817162e5ea3c2297215" },
+]
+
+[napi-derive.clarify]
+license = "MIT"
+git = [
+  { path = "LICENSE", checksum = "3f1ce66533302df3a32edbfdfc0b78f0dd34659e4c1f5817162e5ea3c2297215" },
+]
+
+[napi-derive-backend.clarify]
+license = "MIT"
+git = [
+  { path = "LICENSE", checksum = "3f1ce66533302df3a32edbfdfc0b78f0dd34659e4c1f5817162e5ea3c2297215" },
+]
+
+[napi-sys.clarify]
+license = "MIT"
+git = [
+  { path = "LICENSE", checksum = "3f1ce66533302df3a32edbfdfc0b78f0dd34659e4c1f5817162e5ea3c2297215" },
+]
+
+# The Rust port's copyright attribution to Ulf Adams is in its source headers.
+[ryu-js.clarify]
+license = "Apache-2.0 OR BSL-1.0"
+files = [
+  { path = "LICENSE-APACHE", license = "Apache-2.0", checksum = "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a" },
+  { path = "src/d2s.rs", license = "Apache-2.0", end = "// KIND, either express or implied.", checksum = "bde180a17e6bbe8dbe625507d77ff3cb8cf6407572c0feabd748d7a9edc2368d" },
+]
+
+[windows-link.clarify]
+license = "MIT OR Apache-2.0"
+files = [
+  { path = "license-mit", license = "MIT", checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383" },
+]
