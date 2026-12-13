@@ -101,6 +101,10 @@ jobs:
       - run: cargo deny --locked --workspace check advisories licenses bans
       - run: cargo clippy --all-targets -- -D warnings
       - run: RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace
+      - name: Check public Rust error types
+        run: python3 tools/api/check-rust-errors.py target/doc
+      - name: Run the Rust consumer example
+        run: cargo run --locked -p ferrigura --example public-api
       - run: cargo test --workspace --no-fail-fast
       # Test the facade alone so the CLI's default features cannot enable TALA.
       - run: cargo clippy --locked -p ferrigura --all-targets -- -D warnings

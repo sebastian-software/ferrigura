@@ -106,6 +106,23 @@ The parent kills and reaps a child on timeout. This is a bounded regression chec
 limit or cancellation inside `render`; services can apply their own process limits
 ([architecture](./ARCHITECTURE.md#limits)).
 
+### Public API
+
+The [1.x contract](./decisions/0022-stable-public-api.md) lists the supported
+Rust, TypeScript, CLI, and configuration surfaces. Run the facade example and
+compare the documented Rust error declarations with the contract.
+
+```bash
+cargo run --locked -p ferrigura --example public-api
+RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace
+python3 tools/api/check-rust-errors.py target/doc
+```
+
+The error declaration check uses the stable toolchain's generated documentation.
+Review changes to the declaration file for source compatibility and keep
+third-party types out of the error payloads. The packed Node.js check
+compiles TypeScript examples against the installed npm facade and font catalog export.
+
 ### Node.js addon
 
 Check the addon with just the sequence plugin, then build and load the native

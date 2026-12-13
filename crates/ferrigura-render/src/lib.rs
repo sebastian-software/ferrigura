@@ -36,6 +36,7 @@ use ferrigura_text::TextError;
 
 /// An error while rendering a diagram.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum RenderError {
     /// The text is not a diagram this crate renders, or it does not parse.
     Parse(ParseError),

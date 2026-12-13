@@ -4,9 +4,8 @@ use std::error::Error;
 use std::io::{self, Write as _};
 use std::time::Instant;
 
-use ferrigura::{
-    LayoutEngine, RenderOptions, Renderer, Value, with_flowchart_engine_probe, with_flowchart_probe,
-};
+use ferrigura::probes::{with_flowchart_engine_probe, with_flowchart_probe};
+use ferrigura::{LayoutEngine, RenderOptions, Renderer, Value};
 use ferrigura_render::flowchart::pilot;
 
 fn main() -> Result<(), Box<dyn Error>> {

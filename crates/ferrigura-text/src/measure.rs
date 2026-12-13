@@ -440,7 +440,7 @@ pub(crate) fn shape_run(
         &mut buffer,
         ShapeOptions::new().plan(plan.as_deref()),
     )
-    .map_err(TextError::Shape)?;
+    .map_err(|error| TextError::Shape(format!("{error:?}")))?;
     let mut pen: i64 = 0;
     let mut glyphs = Vec::with_capacity(buffer.len());
     for (info, position) in buffer.glyph_infos().iter().zip(buffer.glyph_positions()) {

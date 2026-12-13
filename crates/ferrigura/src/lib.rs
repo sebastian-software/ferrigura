@@ -13,21 +13,25 @@ use ferrigura_model::theme::{Theme, ThemeTokens};
 use ferrigura_render::RenderError;
 use ferrigura_render::context::{Context, Globals, ThemeView};
 use ferrigura_render::design::{self, Tone};
+#[cfg(feature = "tala")]
 use ferrigura_render::flowchart;
 use ferrigura_render::unified::Section;
-use ferrigura_syntax::{ParseError, config, detect_prepared, preprocess};
+use ferrigura_syntax::{config, preprocess};
 
 pub mod diagrams;
+#[doc(hidden)]
+pub mod probes;
 
 use diagrams::Plugin;
 
 pub use ferrigura_text::{
-    FontRegistry, FontSource, FontStyle, FontWeight, defaults as default_fonts,
+    FontRegistry, FontSource, FontStyle, FontWeight, TextError, defaults as default_fonts,
 };
 
 pub use ferrigura_render::animation::{Animation, AnimationOrder};
 /// The diagram types, as the detector names them: what a [`diagrams::Plugin`] draws.
 pub use ferrigura_syntax::DiagramType;
+pub use ferrigura_syntax::ParseError;
 
 pub use ferrigura_model::config::{ConfigWarning, Outcome as ConfigWarningOutcome};
 /// The configuration and the values of Mermaid's `initialize` object, front matter and directives.
@@ -1342,75 +1346,6 @@ fn sequence_wrap(effective: &Value) -> bool {
                 .and_then(|section| section.get("wrap")),
             Some(Value::Bool(true))
         )
-}
-
-/// The graph a flowchart hands to ELK and the graph ELK returns, as elkjs JSON:
-/// `{"elkInput": …, "elkOutput": …}`. For the differential comparison with the reference
-/// (`tools/port/geometry/flowchart-geometry.ts`); not part of the interface.
-///
-/// # Errors
-///
-/// Returns the errors of [`render_with`] for a flowchart, and an error for any other diagram.
-#[doc(hidden)]
-pub fn flowchart_elk_stages(
-    text: &str,
-    config: &Value,
-    options: &RenderOptions,
-) -> Result<serde_json::Value, RenderError> {
-    let stages = with_flowchart_probe(text, config, options, flowchart::elk_stages)?;
-    Ok(serde_json::json!({
-        "elkInput": stages.input,
-        "elkOutput": stages.output,
-    }))
-}
-
-/// The flowchart equivalent of a renderer invocation for development-only geometry probes.
-///
-/// # Errors
-/// Returns the errors of [`render_with`] for a flowchart, and an error for any other diagram.
-#[doc(hidden)]
-pub fn with_flowchart_probe<T>(
-    text: &str,
-    config: &Value,
-    options: &RenderOptions,
-    step: impl FnOnce(&Context<'_, FlowchartDiagram, Section<'_>>) -> Result<T, RenderError>,
-) -> Result<T, RenderError> {
-    with_flowchart_engine_probe(text, config, options, None, step)
-}
-
-/// Paint a captured layout with the same SVG ID as its native engine.
-///
-/// # Errors
-/// Returns the same errors as [`with_flowchart_probe`].
-#[doc(hidden)]
-pub fn with_flowchart_engine_probe<T>(
-    text: &str,
-    config: &Value,
-    options: &RenderOptions,
-    engine: Option<LayoutEngine>,
-    step: impl FnOnce(&Context<'_, FlowchartDiagram, Section<'_>>) -> Result<T, RenderError>,
-) -> Result<T, RenderError> {
-    let renderer = Renderer::builder(config).with_all().shared();
-    let max_edges = renderer.limits(text)?;
-    let Some(source) = preprocess::prepare(text)
-        .ok()
-        .filter(|source| detect_prepared(source) == Some(DiagramType::Flowchart))
-    else {
-        return Err(RenderError::Parse(ParseError {
-            line: 1,
-            column: 1,
-            message: "not a flowchart".to_owned(),
-        }));
-    };
-    let prepared = renderer.prepare(
-        text,
-        source,
-        options,
-        diagrams::flowchart(),
-        max_edges,
-        engine,
-    )?;
-    with_flowchart(&prepared, step)
 }
 
 /// Parses a flowchart and hands it, with its sections, globals and theme, to `step`.
