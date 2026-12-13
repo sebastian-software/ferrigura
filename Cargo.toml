@@ -34,6 +34,10 @@ path = "crates/ferrigura/examples/tala_pilot.rs"
 name = "render"
 path = "crates/ferrigura/examples/render.rs"
 
+[[example]]
+name = "public-api"
+path = "crates/ferrigura/examples/public-api.rs"
+
 [[test]]
 name = "accessibility"
 path = "crates/ferrigura/tests/accessibility.rs"

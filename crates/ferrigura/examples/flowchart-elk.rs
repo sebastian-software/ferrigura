@@ -7,8 +7,8 @@
 use std::error::Error;
 use std::io::{Read, Write};
 
-use ferrigura::{RenderOptions, flowchart_elk_stages};
-use ferrigura_model::value::Value;
+use ferrigura::probes::flowchart_elk_stages;
+use ferrigura::{RenderOptions, Value};
 
 fn main() -> Result<(), Box<dyn Error>> {
     if let Some(dir) = option_env!("FERRIGURA_FONT_DIR") {

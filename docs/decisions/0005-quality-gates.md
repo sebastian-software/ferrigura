@@ -7,6 +7,7 @@
 Every push to `main` runs the whole suite, and a change lands only with it green. Nothing is switched off to make it green.
 
 - **Rust:** `cargo fmt --all --check`, `cargo clippy --all-targets -- -D warnings`, `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace` and `cargo test --workspace`. The workspace denies `unsafe_code`.
+- **Public API:** the Rust consumer example and rustdoc error declaration check, plus TypeScript consumer examples against the installed npm tarball ([0022](./0022-stable-public-api.md)).
 - **Rust dependencies:** `cargo deny --locked --workspace check advisories licenses bans` checks all workspace features against RustSec and `deny.toml`.
 - **Harness and repository formatting:** `pnpm -C tools/port run lint` (tsc, oxlint, oxfmt over the repository's Markdown, JSON, YAML and TypeScript) and `pnpm -C tools/port test`.
 - **Differential runs:** `pnpm -C tools/port port:diff <type>` for every model type and data run, and `pnpm -C tools/port port:geometry <type>` for every diagram type, against the reference ([0014](./0014-upstream-reference-at-a-pin.md), [0015](./0015-differential-testing.md)). A run fails on a difference that no exception covers, on a pending exception without an issue, and on an exception that covers nothing any more.

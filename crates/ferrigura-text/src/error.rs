@@ -21,8 +21,8 @@ pub enum TextError {
     },
     /// The font has no line metrics, so no text box can be derived from it.
     MissingLineMetrics,
-    /// The shaper rejected the text.
-    Shape(harfrust::ShapeError),
+    /// The shaper rejected the text. The message is for diagnostics.
+    Shape(String),
     /// Subsetting the font failed; the message comes from `skera`.
     Subset(String),
     /// A word holds a newline, so the line cannot be wrapped; the reference throws for it.
@@ -69,7 +69,7 @@ impl fmt::Display for TextError {
             }
             Self::InvalidFont => write!(f, "the font data does not parse"),
             Self::MissingLineMetrics => write!(f, "the font has no line metrics"),
-            Self::Shape(error) => write!(f, "shaping failed: {error:?}"),
+            Self::Shape(message) => write!(f, "shaping failed: {message}"),
             Self::Subset(message) => write!(f, "subsetting failed: {message}"),
             Self::NewlineInLine => write!(
                 f,

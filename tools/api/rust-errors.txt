@@ -1,0 +1,35 @@
+#[non_exhaustive]
+pub enum Error {
+    Parse(ferrigura::ParseError),
+    Config(alloc::string::String),
+    Options(alloc::string::String),
+    Text(ferrigura::TextError),
+    Layout(alloc::string::String),
+    Unsupported(alloc::string::String),
+}
+
+pub struct ParseError {
+    pub line: usize,
+    pub column: usize,
+    pub message: alloc::string::String,
+}
+
+#[non_exhaustive]
+pub enum TextError {
+    InvalidFont,
+    Registration(alloc::string::String),
+    MissingGlyph {
+        sequence: alloc::string::String,
+        family: alloc::string::String,
+        byte_offset: usize,
+    },
+    MissingLineMetrics,
+    Shape(alloc::string::String),
+    Subset(alloc::string::String),
+    NewlineInLine,
+    Label {
+        label: alloc::string::String,
+        position: core::option::Option<(usize, usize)>,
+        source: alloc::boxed::Box<ferrigura::TextError>,
+    },
+}
