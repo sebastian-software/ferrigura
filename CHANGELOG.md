@@ -1,5 +1,53 @@
 # Changelog
 
+## [0.12.0](https://github.com/sebastian-software/ferrigura/compare/v0.11.0...v0.12.0) (2026-12-13)
+
+
+### ⚠ BREAKING CHANGES
+
+* **fonts:** Rust callers using defaults need a local font directory or a populated cache. RenderOptions literals must include the new fields or use Default.
+
+### Features
+
+* **fonts:** load verified defaults on demand and support external SVG fonts ([#478](https://github.com/sebastian-software/ferrigura/issues/478)) ([8c92258](https://github.com/sebastian-software/ferrigura/commit/8c92258ce0e49e0ca67908e2712b913fbe4eed71))
+* **fonts:** offer six additional catalog families in the CLI and Node.js ([#476](https://github.com/sebastian-software/ferrigura/issues/476)) ([778289f](https://github.com/sebastian-software/ferrigura/commit/778289fcecdf01b957e8c05318dd5442ab16c931))
+* **theme:** support a shared accent color for diagram roles ([#508](https://github.com/sebastian-software/ferrigura/issues/508)) ([b207baa](https://github.com/sebastian-software/ferrigura/commit/b207baa8b589a2b8c82bf3b8e08ee312feb944ec)), closes [#278](https://github.com/sebastian-software/ferrigura/issues/278)
+
+
+### Bug Fixes
+
+* align parsing and layout with Mermaid 12.4.1 ([#473](https://github.com/sebastian-software/ferrigura/issues/473)) ([5edcca6](https://github.com/sebastian-software/ferrigura/commit/5edcca6e00e84da05197e84c1589ae7c8031a91a))
+* bound container traversal and Markdown link scanning ([#470](https://github.com/sebastian-software/ferrigura/issues/470)) ([e6938d4](https://github.com/sebastian-software/ferrigura/commit/e6938d46d97c19af4644aa72eecac1a294b1c377))
+* **class:** sanitize labels with the effective host and diagram settings ([#500](https://github.com/sebastian-software/ferrigura/issues/500)) ([afb6c5a](https://github.com/sebastian-software/ferrigura/commit/afb6c5ad5100615c6e479d7c7d83bd03bddf7aba)), closes [#30](https://github.com/sebastian-software/ferrigura/issues/30)
+* **config:** honor locked theme settings and report YAML error positions ([#484](https://github.com/sebastian-software/ferrigura/issues/484)) ([8ac7342](https://github.com/sebastian-software/ferrigura/commit/8ac7342f27cd0bbc9fbddb46e12316cbe51d74e8)), closes [#427](https://github.com/sebastian-software/ferrigura/issues/427) [#429](https://github.com/sebastian-software/ferrigura/issues/429)
+* **config:** honor XY chart site options and expose Boolean warnings ([#494](https://github.com/sebastian-software/ferrigura/issues/494)) ([524a34c](https://github.com/sebastian-software/ferrigura/commit/524a34cde59f9fbd7b068e97d3b48cf548a60dfc)), closes [#428](https://github.com/sebastian-software/ferrigura/issues/428) [#445](https://github.com/sebastian-software/ferrigura/issues/445)
+* **deps:** update rust crate harfrust to v0.16.2 ([#102](https://github.com/sebastian-software/ferrigura/issues/102)) ([a7cc895](https://github.com/sebastian-software/ferrigura/commit/a7cc895a84037eed79e4a5f1bbcc3fca2dd4cf64))
+* **deps:** update Rust crate indexmap to v2.15.0 ([#498](https://github.com/sebastian-software/ferrigura/issues/498)) ([da74ab1](https://github.com/sebastian-software/ferrigura/commit/da74ab17a01fa9b8043d99c0030af5d45d3712ce))
+* **deps:** update rust crates ([#411](https://github.com/sebastian-software/ferrigura/issues/411)) ([523c4cf](https://github.com/sebastian-software/ferrigura/commit/523c4cfe81b1b577ab744ed9260bcd02d6634ddb))
+* **deps:** update rust napi to v3.17.0 ([#413](https://github.com/sebastian-software/ferrigura/issues/413)) ([ae7e961](https://github.com/sebastian-software/ferrigura/commit/ae7e9617ae79f42694706663e03df380622f8eba))
+* **fonts:** validate font inputs and catch panics at the Node boundary ([#482](https://github.com/sebastian-software/ferrigura/issues/482)) ([d4afefd](https://github.com/sebastian-software/ferrigura/commit/d4afefd5e54055758f89942b1a7099f97c6b9704))
+* **gantt:** handle Unicode section names and strengthen regression checks ([#467](https://github.com/sebastian-software/ferrigura/issues/467)) ([4bbc769](https://github.com/sebastian-software/ferrigura/commit/4bbc769119f60e08f02221ed7f909d2cb83e01df))
+* **gantt:** match legacy dates and verify documented diagram limits ([#503](https://github.com/sebastian-software/ferrigura/issues/503)) ([b9c45f7](https://github.com/sebastian-software/ferrigura/commit/b9c45f75964d5c9b2e0d060f70ca7e817c77ce4a))
+* handle extreme layout sizes, CLI failures and text errors ([#472](https://github.com/sebastian-software/ferrigura/issues/472)) ([a270b25](https://github.com/sebastian-software/ferrigura/commit/a270b258643bc0ec7859cadcac9d1ee6c627c0ce))
+* honor the mindmap engine and report unsupported headers accurately ([#474](https://github.com/sebastian-software/ferrigura/issues/474)) ([1c685d8](https://github.com/sebastian-software/ferrigura/commit/1c685d8d9c445c6158f5e4061e590e69243834fa))
+* keep empty Gantt charts and sequence blocks free of NaN coordinates ([#469](https://github.com/sebastian-software/ferrigura/issues/469)) ([bac64a0](https://github.com/sebastian-software/ferrigura/commit/bac64a009cb84e47665b2a4b4c2600706333b5cc))
+* **labels:** split HTML blocks at line breaks before wrapping ([#496](https://github.com/sebastian-software/ferrigura/issues/496)) ([1e58fb9](https://github.com/sebastian-software/ferrigura/commit/1e58fb933f13a8a80ab7b91d9fbc918a4ae5ca78))
+* **layout:** apply documented fallbacks for unsupported ELK options ([#495](https://github.com/sebastian-software/ferrigura/issues/495)) ([96a0bec](https://github.com/sebastian-software/ferrigura/commit/96a0bec993ae0527235bbabfe8fbe878524b2b53)), closes [#426](https://github.com/sebastian-software/ferrigura/issues/426) [#451](https://github.com/sebastian-software/ferrigura/issues/451)
+* **layout:** bound placement work on large layered graphs ([#507](https://github.com/sebastian-software/ferrigura/issues/507)) ([3c9a4d4](https://github.com/sebastian-software/ferrigura/commit/3c9a4d4dc28a226e885886a8e1d12ba182709886)), closes [#424](https://github.com/sebastian-software/ferrigura/issues/424)
+* **layout:** resolve nested flowchart defaults and measure styled ER text ([#483](https://github.com/sebastian-software/ferrigura/issues/483)) ([ac58c25](https://github.com/sebastian-software/ferrigura/commit/ac58c2519279576962f9706e54583300bcca16a3))
+* **parser:** report original entity positions in eight diagram types ([#492](https://github.com/sebastian-software/ferrigura/issues/492)) ([b8013cc](https://github.com/sebastian-software/ferrigura/commit/b8013cce533378aa1db6b9aa3db0f2ef634378c8)), closes [#443](https://github.com/sebastian-software/ferrigura/issues/443)
+* **state:** keep composite titles visible over class fills ([#489](https://github.com/sebastian-software/ferrigura/issues/489)) ([25c1a45](https://github.com/sebastian-software/ferrigura/commit/25c1a459785e897211b6025f5aadc2f61e453d2e)), closes [#279](https://github.com/sebastian-software/ferrigura/issues/279) [#280](https://github.com/sebastian-software/ferrigura/issues/280)
+* **svg:** distinguish render options in generated IDs ([#485](https://github.com/sebastian-software/ferrigura/issues/485)) ([c06f121](https://github.com/sebastian-software/ferrigura/commit/c06f12136b7e22eaab2f94c0c41ad9e4ef62f444))
+* **svg:** scope font variables and omit unused sequence icons ([#481](https://github.com/sebastian-software/ferrigura/issues/481)) ([651ab76](https://github.com/sebastian-software/ferrigura/commit/651ab7648d6cacc9e0344b80191653b6024ba75d))
+* **tala:** exclude test data from the crate and reuse Rust builds in CI ([#480](https://github.com/sebastian-software/ferrigura/issues/480)) ([dc173cd](https://github.com/sebastian-software/ferrigura/commit/dc173cd4d11b5ef6133dd736547db02e2bc6d3c8))
+* **tala:** render cyclic shapes and chains beyond 32 nodes ([#509](https://github.com/sebastian-software/ferrigura/issues/509)) ([c8457d3](https://github.com/sebastian-software/ferrigura/commit/c8457d30d4225967ae3f51907fc3873398ed3b29)), closes [#425](https://github.com/sebastian-software/ferrigura/issues/425)
+
+
+### Performance Improvements
+
+* **tala:** optimize the layout engine for speed in release builds ([#501](https://github.com/sebastian-software/ferrigura/issues/501)) ([2605926](https://github.com/sebastian-software/ferrigura/commit/2605926c57239272f938fbd762f2cfbb29f10eb4)), closes [#453](https://github.com/sebastian-software/ferrigura/issues/453)
+* **text:** avoid repeated suffix shaping and skip Markdown setup for plain labels ([#493](https://github.com/sebastian-software/ferrigura/issues/493)) ([92887de](https://github.com/sebastian-software/ferrigura/commit/92887de0462814901e4926aa44ca08185eb501a2)), closes [#447](https://github.com/sebastian-software/ferrigura/issues/447) [#448](https://github.com/sebastian-software/ferrigura/issues/448)
+
 ## [0.11.0](https://github.com/sebastian-software/ferrigura/compare/v0.10.0...v0.11.0) (2026-11-29)
 
 

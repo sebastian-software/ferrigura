@@ -1,6 +1,6 @@
 {
   "name": "@ferrigura/linux-arm64-gnu",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "private": false,
   "description": "Native aarch64-unknown-linux-gnu binary for ferrigura",
   "license": "Apache-2.0 AND (Apache-2.0 WITH LLVM-exception) AND BSD-2-Clause AND BSD-3-Clause AND EPL-2.0 AND ISC AND MIT AND MPL-2.0 AND Unicode-3.0 AND Zlib",
