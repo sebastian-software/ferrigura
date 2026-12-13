@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.1](https://github.com/sebastian-software/ferrigura/compare/v0.12.0...v0.12.1) (2026-12-13)
+
+### Packaging
+
+* Publish the 0.12.0 changes from an approved release tag for both crates.io and npm ([#465](https://github.com/sebastian-software/ferrigura/pull/465)). Rendering and APIs are unchanged from 0.12.0.
+* Upgrading from 0.11.0? See the [0.12.0 migration notes](https://github.com/sebastian-software/ferrigura/releases/tag/v0.12.0) for the new Rust font requirements and `RenderOptions` fields.
+
 ## [0.12.0](https://github.com/sebastian-software/ferrigura/compare/v0.11.0...v0.12.0) (2026-12-13)
 
 
