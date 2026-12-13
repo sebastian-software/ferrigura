@@ -267,7 +267,7 @@ assert!(error.to_string().starts_with("ferrigura does not draw sankey diagrams; 
 
 Flowcharts, class, state and ER diagrams use ELK Layered by default. With the `tala` feature, you can select TALA for flowcharts. Mindmaps use ferrigura's tree layout by default and cose-bilkent in `compat`. Both modes respect an explicit `layout: tidy-tree` or `layout: elk`.
 
-The geometry of the output (node and label boxes, edge paths and the viewBox) is compared with Mermaid 12.4.1 run in Chromium, on macOS. It agrees within 0.05 px on every fixture that the comparison covers. The comparison leaves out a fixture only for a stated reason, such as `look: handDrawn`, a layout algorithm other than ELK Layered, or a character that no registered fixture face covers.
+The geometry of the `compat` output (node and label boxes, edge paths and the viewBox) is compared with Mermaid 12.4.1 run in Chromium, on macOS. It agrees within 0.05 px on every fixture that the comparison covers. The [coverage table](https://github.com/sebastian-software/ferrigura/blob/main/docs/diagrams/README.md) lists the inputs compared and the exclusions by type. The comparison leaves out a fixture only for a stated reason, such as `look: handDrawn`, a layout algorithm other than ELK Layered, or a character that no registered fixture face covers.
 
 Repeatable SVG output on a given build and target depends on the same text, configuration, render options and fonts. Set `RenderOptions::now` for a gantt chart that depends on the clock. The [reproducibility checks](https://github.com/sebastian-software/ferrigura/blob/main/docs/decisions/0018-deterministic-output.md) pin whole-corpus bytes on Linux arm64 and compare a sample of SVGs across native targets.
 
@@ -278,7 +278,7 @@ Registered primary and fallback faces can extend glyph coverage beyond the compa
 - `look: handDrawn`. Shapes take the `classic` geometry as plain SVG elements, without the hand-drawn strokes.
 - Math in labels (`$$...$$`, KaTeX). It is not typeset.
 - Mermaid's classic themes (`default`, `dark`, `forest` and `neutral`). A theme name that is not one of the two shipped themes gives one of them, as described above.
-- Images and icon packs. In flowcharts an image is not read, so an image shape needs `assetWidth` and `assetHeight`. Icon packs are not supported.
+- Automatic image sizing and icon packs. A flowchart image can reference a URL when you supply `assetWidth` and `assetHeight`. The renderer does not fetch it. Icons use a fallback shape.
 - ELK layout algorithms other than `elk.layered`. A diagram that names another one is laid out with `elk.layered`.
 
 ## Alternatives
