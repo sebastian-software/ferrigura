@@ -309,7 +309,7 @@ Terminal labels, `slideTerminalLabelsOffFrames` and the like are in `terminal.rs
 
 ## Known gaps
 
-- **Large graphs.** The default placement can take substantially longer than `compat` on densely connected graphs. [#424](https://github.com/sebastian-software/ferrigura/issues/424) describes the benchmark and placement cost.
+- **Large graphs.** When a layered graph has more than 2,048 nodes and edge segments combined, the default uses Brandes and Koepf placement. Long edges and labels add intermediate nodes, so even a graph with fewer source nodes can reach this threshold. The [axis alignment rules](../decisions/0023-the-default-rendering.md) do not apply to that graph.
 - **Images are not read.** An image shape needs `assetWidth` and `assetHeight`; without them the shape cannot be sized.
 - **No icon packs.** Every icon is the reference's fallback icon.
 - **Math in labels** is out of scope ([0009](../decisions/0009-svg-text-labels.md)).
