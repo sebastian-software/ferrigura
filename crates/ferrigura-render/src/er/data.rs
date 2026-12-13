@@ -38,7 +38,11 @@ pub fn get_data(diagram: &ErDiagram, globals: &Globals) -> LayoutData {
     let mut parent: HashMap<&str, &str> = HashMap::new();
     for subgraph in diagram.subgraphs.iter().rev() {
         for member in &subgraph.nodes {
-            parent.insert(member.as_str(), subgraph.id.as_str());
+            if !crate::unified::data::would_create_containment_cycle(member, &subgraph.id, |id| {
+                parent.get(id).copied()
+            }) {
+                parent.insert(member.as_str(), subgraph.id.as_str());
+            }
         }
     }
     let subgraph_ids: HashSet<&str> = diagram

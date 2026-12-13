@@ -1,6 +1,9 @@
-//! The bundled font registry: every choice maps to its own face, and the data is a TrueType file.
+//! The default font registry: every choice maps to its own face, and the data is a TrueType file.
 
-use ferrigura_text::{Face, FontFamily, FontStyle, FontWeight, face, fonts::FACES};
+mod support;
+
+use ferrigura_text::{Face, FontFamily, FontStyle, FontWeight, fonts::FACES};
+use support::{default_face, load_default_fixtures};
 
 const FAMILIES: [FontFamily; 2] = [FontFamily::Sans, FontFamily::Mono];
 const WEIGHTS: [FontWeight; 2] = [FontWeight::Normal, FontWeight::Bold];
@@ -11,7 +14,7 @@ fn every_choice_names_its_own_face() {
     for family in FAMILIES {
         for weight in WEIGHTS {
             for style in STYLES {
-                let found: &Face = face(family, weight, style);
+                let found: &Face = default_face(family, weight, style);
                 assert_eq!(found.family(), family);
                 assert_eq!(found.weight(), weight);
                 assert_eq!(found.style(), style);
@@ -29,31 +32,32 @@ fn the_registry_holds_eleven_distinct_faces() {
 }
 
 #[test]
-fn file_names_match_the_bundled_fonts() {
+fn file_names_match_the_default_fonts() {
     assert_eq!(
-        face(FontFamily::Sans, FontWeight::Normal, FontStyle::Normal).file_name(),
+        default_face(FontFamily::Sans, FontWeight::Normal, FontStyle::Normal).file_name(),
         "LexicaUltralegible-Regular.ttf"
     );
     assert_eq!(
-        face(FontFamily::Sans, FontWeight::Normal, FontStyle::Italic).file_name(),
+        default_face(FontFamily::Sans, FontWeight::Normal, FontStyle::Italic).file_name(),
         "LexicaUltralegible-Italic.ttf"
     );
     assert_eq!(
-        face(FontFamily::Sans, FontWeight::Bold, FontStyle::Normal).file_name(),
+        default_face(FontFamily::Sans, FontWeight::Bold, FontStyle::Normal).file_name(),
         "LexicaUltralegible-Bold.ttf"
     );
     assert_eq!(
-        face(FontFamily::Sans, FontWeight::Bold, FontStyle::Italic).file_name(),
+        default_face(FontFamily::Sans, FontWeight::Bold, FontStyle::Italic).file_name(),
         "LexicaUltralegible-BoldItalic.ttf"
     );
     assert_eq!(
-        face(FontFamily::Mono, FontWeight::Normal, FontStyle::Normal).file_name(),
+        default_face(FontFamily::Mono, FontWeight::Normal, FontStyle::Normal).file_name(),
         "AtkinsonHyperlegibleMono-Regular.ttf"
     );
 }
 
 #[test]
 fn every_face_is_a_truetype_file() {
+    load_default_fixtures();
     for found in FACES {
         let data = found.data();
         assert!(data.len() > 1000, "{} is too small", found.file_name());
@@ -76,11 +80,24 @@ fn css_names_follow_the_choice() {
 }
 
 #[test]
-fn the_license_texts_are_bundled() {
-    assert!(include_str!("../fonts/OFL-Lexica.txt").contains("SIL OPEN FONT LICENSE"));
-    assert!(include_str!("../fonts/OFL-AtkinsonMono.txt").contains("SIL OPEN FONT LICENSE"));
-    assert!(include_str!("../fonts/OFL-NotoSansMath.txt").contains("SIL OPEN FONT LICENSE"));
-    assert!(include_str!("../fonts/OFL-NotoSansSymbols2.txt").contains("SIL OPEN FONT LICENSE"));
-    assert!(include_str!("../fonts/LICENSE-TwemojiMozilla.md").contains("CC BY 4.0"));
-    assert!(include_str!("../NOTICE.md").contains("Twemoji"));
+fn the_fixtures_include_the_license_texts() {
+    assert!(
+        include_str!("fixtures/defaults/fonts/OFL-Lexica.txt").contains("SIL OPEN FONT LICENSE")
+    );
+    assert!(
+        include_str!("fixtures/defaults/fonts/OFL-AtkinsonMono.txt")
+            .contains("SIL OPEN FONT LICENSE")
+    );
+    assert!(
+        include_str!("fixtures/defaults/fonts/OFL-NotoSansMath.txt")
+            .contains("SIL OPEN FONT LICENSE")
+    );
+    assert!(
+        include_str!("fixtures/defaults/fonts/OFL-NotoSansSymbols2.txt")
+            .contains("SIL OPEN FONT LICENSE")
+    );
+    assert!(
+        include_str!("fixtures/defaults/fonts/LICENSE-TwemojiMozilla.md").contains("CC BY 4.0")
+    );
+    assert!(include_str!("fixtures/defaults/NOTICE.md").contains("Twemoji"));
 }

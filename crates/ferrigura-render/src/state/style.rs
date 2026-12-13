@@ -79,6 +79,26 @@ pub fn style_sheet(
     families: &[EmbeddedFamily],
     design: Option<Tone>,
 ) -> String {
+    diagram_style_sheet(
+        svg_id,
+        theme,
+        globals,
+        classes,
+        families,
+        design,
+        &std::collections::HashSet::new(),
+    )
+}
+
+pub(super) fn diagram_style_sheet(
+    svg_id: &str,
+    theme: ThemeView<'_>,
+    globals: &Globals,
+    classes: &[ClassDef],
+    families: &[EmbeddedFamily],
+    design: Option<Tone>,
+    composites: &std::collections::HashSet<&str>,
+) -> String {
     let tokens = theme.light;
     let id = format!("#{svg_id}");
     let font: Cow<'_, str> = match families.first() {
@@ -177,11 +197,39 @@ pub fn style_sheet(
         {
             continue;
         }
-        let _ = write!(css, "{id} .{} > *{{", class.id);
+        let composite = design.is_some() && composites.contains(class.id.as_str());
+        if composite {
+            // The body starts inside the title row. Only the outer frame takes the
+            // composite's fill and stroke. Ordinary states keep the direct-child rule.
+            let name = &class.id;
+            let _ = write!(
+                css,
+                "{id} .{name}:where(:not(.statediagram-cluster)) > *,{id} .{name}.statediagram-cluster > g > rect.outer{{"
+            );
+        } else {
+            let _ = write!(css, "{id} .{} > *{{", class.id);
+        }
         for style in &class.styles {
             let _ = write!(css, "{style} !important;");
         }
         css.push('}');
+        if composite
+            && !class.text_styles.is_empty()
+            && !class
+                .text_styles
+                .iter()
+                .any(|style| style.contains(['{', '}']))
+        {
+            let _ = write!(
+                css,
+                "{id} .{}.statediagram-cluster > .cluster-label text{{",
+                class.id
+            );
+            for style in &class.text_styles {
+                let _ = write!(css, "{style} !important;");
+            }
+            css.push('}');
+        }
     }
 
     assemble_stylesheet(svg_id, families, css, false)
@@ -646,7 +694,7 @@ fn write_custom_properties(
                 if let Some(color) = tokens.title_color.text() {
                     let _ = write!(out, "--titleColor:{color};");
                 }
-                out.push_str(design::declarations(tone));
+                design::write_declarations(out, tone, Some(tokens));
             }
             None => {
                 let _ = write!(out, "--floodColor:{flood};");

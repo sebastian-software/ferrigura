@@ -21,6 +21,11 @@ flowchart TD
   review -->|Changes| draft
 ```
 
+The CLI and Node.js fetch the default fonts on first use and verify their
+SHA-256 before caching them. To run offline, set `FERRIGURA_OFFLINE=1` and use
+a populated cache, set `FERRIGURA_FONT_DIR` to the directory of verified defaults,
+or [register your own fonts](../../docs/fonts.md).
+
 Render it to SVG:
 
 ```sh
@@ -29,10 +34,17 @@ ferrigura --id review --scheme light -o review.svg review.mmd
 
 The SVG contains its labels as text and embeds subsets of the fonts it uses.
 Open the file in an SVG viewer, include it in a page, or keep it as a build
-artifact. The [CLI reference](../../crates/ferrigura-cli/README.md) covers stdin,
+artifact. For inline SVG on a page that supplies the same fonts, you can omit
+the font data with `--no-embed-fonts`, Rust's `RenderOptions::no_embed_fonts`,
+or Node's `noEmbedFonts`. The [CLI reference](../../crates/ferrigura-cli/README.md) covers stdin,
 batch output, configuration and exit codes.
 
 ## Use the Rust library
+
+Rust reads fonts locally. The example uses the defaults cached by the CLI
+command above. Run both as the same user, or set `FERRIGURA_FONT_CACHE` to the
+same cache directory for both. You can also [register local font files](../../crates/ferrigura/README.md#supplying-local-fonts)
+without installing the CLI.
 
 ```sh
 cargo add ferrigura
@@ -70,8 +82,9 @@ const svg = diagrams.render('flowchart LR\n  A[Draft] --> B[Published]\n', {
 });
 ```
 
-npm installs the native binary for your platform; keep optional dependencies
-enabled. The [package reference](../../node/ferrigura/README.md) covers supported
+Keep optional dependencies enabled so npm can install the native binary for your
+platform. The first call waits for any download. To avoid blocking a server
+on first use, populate the font cache during deployment. The [package reference](../../node/ferrigura/README.md) covers supported
 platforms, configuration and render options. Use the
 [addon instructions](../../crates/ferrigura-node/README.md) for binding development.
 
@@ -82,10 +95,13 @@ for that build path.
 
 ## Know the supported scope
 
-Ferrigura ports Mermaid 12.2.0. Its
+Ferrigura ports Mermaid 12.4.1. Its
 [diagram reference](../../docs/diagrams/README.md) documents coverage and limits
-for each type. SVG is the output format; browser interactions, math labels,
-classic themes and some font coverage are outside the supported scope.
+for each of the ten supported types. Geometry comparisons cover the `compat`
+rendering on the listed fixtures. The default rendering uses Ferrigura's styling. Its placement
+rules vary by diagram type. SVG links can be clickable, but the renderer does not run
+callbacks. Flowchart images need explicit dimensions. Math typesetting and
+classic themes are unsupported. Register fallback fonts for missing glyphs.
 
 Read [how output differs from Mermaid](../../crates/ferrigura/README.md#how-the-output-differs-from-mermaid)
 before replacing an existing renderer. For reproducible gantt output, supply

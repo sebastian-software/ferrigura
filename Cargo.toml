@@ -4,7 +4,7 @@
 [package]
 name = "ferrigura"
 description = "Render Mermaid diagram text to SVG, without a browser"
-version = "0.11.0"
+version = "0.12.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -35,8 +35,20 @@ name = "render"
 path = "crates/ferrigura/examples/render.rs"
 
 [[test]]
+name = "accessibility"
+path = "crates/ferrigura/tests/accessibility.rs"
+
+[[test]]
+name = "integration_targets"
+path = "crates/ferrigura/tests/integration_targets.rs"
+
+[[test]]
 name = "custom_font_renderers"
 path = "crates/ferrigura/tests/custom_font_renderers.rs"
+
+[[test]]
+name = "html_labels"
+path = "crates/ferrigura/tests/html_labels.rs"
 
 [[test]]
 name = "layout_engine"
@@ -99,11 +111,12 @@ tala = ["ferrigura-render/tala"]
 experimental-tala = ["tala"]
 
 [dependencies]
-ferrigura-text = { path = "crates/ferrigura-text", version = "0.11.0" }
-ferrigura-model = { path = "crates/ferrigura-model", version = "0.11.0" }
-ferrigura-render = { path = "crates/ferrigura-render", version = "0.11.0" }
-ferrigura-syntax = { path = "crates/ferrigura-syntax", version = "0.11.0" }
+ferrigura-text = { path = "crates/ferrigura-text", version = "0.12.0" }
+ferrigura-model = { path = "crates/ferrigura-model", version = "0.12.0" }
+ferrigura-render = { path = "crates/ferrigura-render", version = "0.12.0" }
+ferrigura-syntax = { path = "crates/ferrigura-syntax", version = "0.12.0" }
 serde_json.workspace = true
+url = "2.5.9"
 
 [dev-dependencies]
 roxmltree = "0.21"
@@ -150,10 +163,10 @@ opt-level = 3
 # quarter off the published artifacts and nothing off the render time. `opt-level = "s"` is for the crates whose
 # code runs once per diagram: the parsers, the model, the renderers, the regex engine, the facade.
 # The layout engines, the browser arithmetic and the text stack below run in the inner loops and stay
-# at 3: with every crate at "s" the corpus renders 78 percent slower, with this split as fast as at 3
-# throughout (docs/LEARNINGS.md, "The build"). A crate moves between the two groups only with a benchmark of the
-# corpus. The profile does not move the output; `cargo test --release --test snapshots` renders the
-# corpus under it.
+# at 3. With every crate at "s", the default-engine corpus renders 78 percent slower. This split
+# matches the speed of a build with every crate at 3 (docs/LEARNINGS.md, "The build"). A crate moves
+# between the two groups only with a benchmark of the corpus. The release snapshot test checks
+# the output under this profile.
 [profile.release]
 lto = "fat"
 codegen-units = 1
@@ -174,6 +187,9 @@ opt-level = 3
 [profile.release.package.ferrigura-path]
 opt-level = 3
 
+[profile.release.package.ferrigura-tala]
+opt-level = 3
+
 [profile.release.package.ferrigura-text]
 opt-level = 3
 
@@ -192,7 +208,7 @@ opt-level = 3
 [profile.release.package.write-fonts]
 opt-level = 3
 
-# The Node addon turns a panic into a JavaScript exception, so it must unwind.
+# N-API entry points catch unwinding Rust panics and throw JavaScript errors.
 [profile.release-node]
 inherits = "release"
 panic = "unwind"

@@ -16,7 +16,9 @@ use std::fmt;
 use ferrigura_model::flowchart::FlowchartDiagram;
 
 use crate::error::ParseError;
-use crate::preprocess::{cleanup_comments, encode_entities, prepare, remove_directives};
+use crate::preprocess::{
+    cleanup_comments, encode_entities, prepare, remap_encoded_error, remove_directives,
+};
 use crate::text::is_js_space;
 pub use crate::url::SecurityLevel;
 
@@ -79,14 +81,18 @@ pub fn parse_with_security(
 /// entity encoding and no trailing line break. [`parse`] is the diagram text, as `Diagram.fromText`
 /// gives it to the parser, and it is the entry point for everything else.
 pub fn parse_grammar(text: &str) -> Result<FlowchartDiagram, FlowchartError> {
+    let (text, shifts) = close_braces(text);
     grammar::parse_text(
-        &close_braces(text),
+        &text,
         0,
         String::new(),
         Options::default(),
         SecurityLevel::Strict,
     )
     .map(|(diagram, _)| diagram)
+    .map_err(|FlowchartError::Syntax(error)| {
+        FlowchartError::Syntax(remap_brace_error(&shifts, 0, error))
+    })
 }
 
 /// The comment removal of the reference (`cleanupComments`): the lines that start with `%%`
@@ -124,30 +130,75 @@ pub fn parse_prepared_with_warnings_and_security(
     // text; the parser's own wrapper then closes the braces.
     let without_directives = remove_directives(&prepared.text);
     let cleaned = cleanup_comments(&without_directives);
-    let text = close_braces(&(encode_entities(&cleaned) + "\n"));
+    let (text, shifts) = close_braces(&(encode_entities(&cleaned) + "\n"));
     let title = prepared.title.clone().unwrap_or_default();
-    grammar::parse_text(&text, prepared.line_offset, title, options, security_level)
+    grammar::parse_text(&text, prepared.line_offset, title, options, security_level).map_err(
+        |FlowchartError::Syntax(error)| {
+            let error = remap_brace_error(&shifts, prepared.line_offset, error);
+            FlowchartError::Syntax(remap_encoded_error(&cleaned, prepared.line_offset, error))
+        },
+    )
+}
+
+struct BraceShift {
+    line: usize,
+    newline_column: usize,
+    skipped_columns: usize,
+    skipped_lines: usize,
 }
 
 /// `}\s*\n` becomes `}\n`: the blanks after a closing brace are dropped up to the last line
-/// break before the next text, as the parser wrapper of the reference does.
-pub(crate) fn close_braces(text: &str) -> String {
+/// break before the next text, as the parser wrapper of the reference does. Record the positions
+/// of the shortened line endings so parser errors can be mapped back to the original lines.
+fn close_braces(text: &str) -> (String, Vec<BraceShift>) {
     let mut out = String::with_capacity(text.len());
+    let mut shifts = Vec::new();
     let mut rest = text;
+    let mut line = 1;
     while let Some(index) = rest.find('}') {
-        out.push_str(&rest[..=index]);
+        let through_brace = &rest[..=index];
+        out.push_str(through_brace);
+        line += through_brace.matches('\n').count();
         let after = &rest[index + 1..];
         let spaces = after.len() - after.trim_start_matches(is_js_space).len();
         match after[..spaces].rfind('\n') {
             Some(newline) => {
+                if newline > 0 {
+                    let skipped = &after[..newline];
+                    let trailing = skipped.split('\n').next().unwrap_or_default();
+                    let line_text = out.rsplit('\n').next().unwrap_or_default();
+                    shifts.push(BraceShift {
+                        line,
+                        newline_column: line_text.chars().count() + 1,
+                        skipped_columns: trailing.chars().count(),
+                        skipped_lines: skipped.matches('\n').count(),
+                    });
+                }
                 out.push('\n');
+                line += 1;
                 rest = &after[newline + 1..];
             }
             None => rest = after,
         }
     }
     out.push_str(rest);
-    out
+    (out, shifts)
+}
+
+fn remap_brace_error(
+    shifts: &[BraceShift],
+    line_offset: usize,
+    mut error: ParseError,
+) -> ParseError {
+    let line = error.line - line_offset;
+    for shift in shifts.iter().take_while(|shift| shift.line <= line) {
+        if shift.line < line {
+            error.line += shift.skipped_lines;
+        } else if error.column == shift.newline_column {
+            error.column += shift.skipped_columns;
+        }
+    }
+    error
 }
 
 /// Parses an already prepared source.

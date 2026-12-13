@@ -1,6 +1,6 @@
 //! Generates the configuration types of `ferrigura-model` from Mermaid's configuration schema.
 //!
-//! `schema/config.schema.yaml` is the single source: Mermaid 12.2.0's configuration schema
+//! `schema/config.schema.yaml` is the single source: Mermaid 12.4.1's configuration schema
 //! (`packages/mermaid/src/schemas/config.schema.yaml`) without the options that no code reads,
 //! copied into the crate so that it builds from its own package on crates.io. The differential configuration run checks its key set against the reference's
 //! (`tools/port/diff-config.ts`). This script turns its
@@ -145,7 +145,7 @@ fn main() {
 
     let source =
         fs::read_to_string(SCHEMA).unwrap_or_else(|error| panic!("cannot read {SCHEMA}: {error}"));
-    let schema: Value = serde_yaml_ng::from_str(&source)
+    let schema: Value = serde_saphyr::from_str(&source)
         .unwrap_or_else(|error| panic!("cannot parse {SCHEMA}: {error}"));
 
     let mut generator = Generator {

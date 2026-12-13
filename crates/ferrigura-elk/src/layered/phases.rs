@@ -111,6 +111,9 @@ impl PhaseStep {
             return crate::layered::p4nodes::bk::place(graph, progress, monitor);
         }
         if self == PhaseStep::NodePlacement(NodePlacementStrategy::NETWORK_SIMPLEX) {
+            if crate::placement::use_brandes_koepf(graph) {
+                return crate::layered::p4nodes::bk::place(graph, progress, monitor);
+            }
             crate::layered::p4nodes::network_simplex::place(graph, progress, monitor)?;
             // The caller's placement, where the layout has one (`crate::placement`).
             crate::placement::run(graph);

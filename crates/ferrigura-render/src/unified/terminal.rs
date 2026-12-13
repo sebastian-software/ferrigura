@@ -35,7 +35,7 @@ const FRAME_CLEARANCE: f64 = 2.0;
 ///
 /// # Errors
 ///
-/// Returns an error if a bundled font cannot be read.
+/// Returns an error if a default font cannot be read.
 pub fn measure(
     edge: &Edge,
     fonts: &crate::fonts::FontContext,

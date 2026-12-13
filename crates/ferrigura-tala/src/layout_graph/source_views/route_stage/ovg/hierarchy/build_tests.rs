@@ -217,10 +217,10 @@ fn hierarchy_ovg_work_limit_stops_after_real_construction() {
 }
 
 #[test]
+#[ignore = "parity: needs TALA_SOURCE_OVG_HIERARCHY_BUILD_INPUTS from the pinned Go oracle"]
 fn source_ovg_hierarchy_build_matches_pinned_go() {
-    let Some(path) = std::env::var_os("TALA_SOURCE_OVG_HIERARCHY_BUILD_INPUTS") else {
-        return;
-    };
+    let path = std::env::var_os("TALA_SOURCE_OVG_HIERARCHY_BUILD_INPUTS")
+        .expect("set TALA_SOURCE_OVG_HIERARCHY_BUILD_INPUTS");
     let data = std::fs::read(path).unwrap();
     let inputs = serde_json::from_slice::<Vec<Fixture>>(&data).unwrap();
     for fixture in inputs {

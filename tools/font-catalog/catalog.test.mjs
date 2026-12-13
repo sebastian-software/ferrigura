@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readdir, readFile } from 'node:fs/promises';
 import {
+  defaultFonts,
   hash,
   prepare,
   readCatalog,
@@ -58,9 +60,21 @@ test('management errors never include the response body', async () => {
 
 test('catalog paths encode the full pinned hash', async () => {
   const { assets, manifestPath, bytes } = await readCatalog();
-  assert.equal(assets.length, 33);
+  assert.equal(assets.length, 87);
   assert(manifestPath.includes(hash(bytes)));
   for (const asset of assets) assert(asset.path.includes(asset.sha256));
+});
+
+test('label and code families pair regular and bold designs in both styles', async () => {
+  const { families } = await readCatalog();
+  for (const { family, faces } of families) {
+    if (family === 'Noto Sans Math' || family === 'Noto Sans Symbols 2') continue;
+    assert.deepEqual(
+      faces.map(({ weight, style }) => `${weight}:${style}`).sort(),
+      ['400:italic', '400:normal', '700:italic', '700:normal'],
+      family
+    );
+  }
 });
 
 test('catalog rejects duplicate families, duplicate designs and unsafe archive paths', async () => {
@@ -76,6 +90,66 @@ test('catalog rejects duplicate families, duplicate designs and unsafe archive p
   traversal.families[2].faces[0].renderer.sourcePath = '../outside.ttf';
   traversal.families[2].faces[0].web.sourcePath = '../outside.ttf';
   await assert.rejects(parse(traversal), /Invalid asset/);
+});
+
+test('default bundle preserves every font and notice in deterministic order', async () => {
+  const { path, bytes } = await defaultFonts();
+  assert.equal(bytes.length, 1_879_137);
+  assert.equal(hash(bytes), '3073d66c335c01cfb2cb140ee0a74a5f5d39e04651e089623a46e1c04e874ad2');
+  assert.equal(path, `fonts/defaults/1.0.0/${hash(bytes)}.json`);
+  const { schemaVersion, fonts, notices } = JSON.parse(bytes);
+  assert.equal(schemaVersion, 1);
+  const root = new URL('../../crates/ferrigura-text/tests/fixtures/defaults/', import.meta.url);
+  const names = (await readdir(new URL('fonts/', root))).sort();
+  assert.equal(fonts.length, 11);
+  assert.deepEqual(
+    fonts.map(({ fileName }) => fileName),
+    names.filter((name) => name.endsWith('.ttf'))
+  );
+  for (const { fileName, data } of fonts) {
+    assert.deepEqual(
+      Buffer.from(data, 'base64'),
+      await readFile(new URL(`fonts/${fileName}`, root))
+    );
+  }
+  assert.deepEqual(Object.keys(notices), [
+    'NOTICE.md',
+    ...names.filter((name) => /\.(md|txt)$/.test(name)).map((name) => `fonts/${name}`),
+  ]);
+  for (const [file, text] of Object.entries(notices)) {
+    assert.equal(text, (await readFile(new URL(file, root), 'utf8')).replace(/\r\n?/g, '\n'));
+  }
+});
+
+test('only the pinned default bundle can be published and read back as JSON', async () => {
+  const { path, bytes } = await defaultFonts();
+  const objects = new Map([[path, bytes]]);
+  let stored;
+  const fetchImpl = async (url, options) => {
+    assert(url.endsWith(`/ferrigura/${path}`));
+    if (options.method === 'PUT') {
+      assert.equal(options.headers['Content-Type'], 'application/json');
+      assert.equal(stored, undefined);
+      stored = Buffer.from(options.body);
+      return new Response(null, { status: 201 });
+    }
+    return stored
+      ? new Response(stored, { headers: { 'content-type': 'application/json' } })
+      : new Response(null, { status: 404 });
+  };
+  await uploadImmutable({ ...config, objects, fetchImpl });
+  await uploadImmutable({ ...config, objects, fetchImpl });
+  await verifyPublic('https://assets.example.org/ferrigura', objects, fetchImpl);
+  for (const invalid of [path, `fonts/defaults/1.0.0/${hash(payload)}.json`]) {
+    await assert.rejects(
+      uploadImmutable({
+        ...config,
+        objects: new Map([[invalid, payload]]),
+        fetchImpl,
+      }),
+      /Invalid immutable object/
+    );
+  }
 });
 
 test('preparation refuses source bytes that do not match the pinned hash', async () => {

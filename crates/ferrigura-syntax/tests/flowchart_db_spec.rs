@@ -196,6 +196,18 @@ mod flow_db_collapsible_subgraphs {
     }
 
     #[test]
+    fn strips_prototype_keys_recursively_and_internal_keys_only_at_the_top_level() {
+        let diagram = parse(
+            "flowchart TB\nsubgraph S\n A\nend\nS@{\n  laneRole: ignored\n  constructor: ignored\n  note:\n    - prototype: ignored\n      __proto__: ignored\n      laneRole: kept\n}",
+        ).expect("parses");
+        let metadata = &subgraph(&diagram, "S").metadata;
+        assert_eq!(metadata.len(), 1);
+        let note = &metadata["note"].as_array().unwrap()[0];
+        assert_eq!(note.as_object().unwrap().len(), 1);
+        assert_eq!(note.get("laneRole"), Some(&Value::from("kept")));
+    }
+
+    #[test]
     fn forwards_subgraph_metadata_to_the_group_node_so_layouts_can_read_it() {
         let diagram =
             parse("flowchart TB\nsubgraph sub1 [My Group]\nA\nB\nend\nsub1@{ algorithm: elk.box }")

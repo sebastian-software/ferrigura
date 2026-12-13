@@ -80,7 +80,7 @@ const stagePrefix = 'TALA_SOURCE_OVG_STAGE_WORK ';
 const stageReceipts = (lines) =>
   lines
     .map((line) =>
-      line.indexOf(stagePrefix) < 0
+      !line.includes(stagePrefix)
         ? null
         : line.slice(line.indexOf(stagePrefix) + stagePrefix.length)
     )
@@ -109,6 +109,7 @@ try {
       'source_ovg_node_add_edge_appends_only_to_the_receiving_endpoint',
       'source_ovg_batches_against_current_stage_room',
       '--nocapture',
+      '--include-ignored',
       '--test-threads=1',
     ],
     {

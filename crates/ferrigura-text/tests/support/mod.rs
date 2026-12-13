@@ -2,8 +2,9 @@
 
 #![allow(dead_code)]
 
-use ferrigura_text::{Face, FontRegistry, FontStyle, FontWeight};
+use ferrigura_text::{Face, FontFamily, FontRegistry, FontStyle, FontWeight};
 use serde_json::Value;
+use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
 /// The largest difference allowed between a width or box measured here and in Chromium.
@@ -37,6 +38,22 @@ pub fn entries(reference: &Value, section: &str) -> Vec<Value> {
         .clone()
 }
 
+const FONT_FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/defaults/fonts");
+
+/// The verified defaults for compatibility tests that pin default subset names and behavior.
+pub fn load_default_fixtures() {
+    static LOADED: OnceLock<()> = OnceLock::new();
+    LOADED.get_or_init(|| {
+        ferrigura_text::defaults::load_directory(Path::new(FONT_FIXTURES))
+            .expect("verified default font fixtures load");
+    });
+}
+
+pub fn default_face(family: FontFamily, weight: FontWeight, style: FontStyle) -> &'static Face {
+    load_default_fixtures();
+    ferrigura_text::face(family, weight, style)
+}
+
 /// The explicitly registered fixture face for a style name, such as `sans-bolditalic`.
 pub fn face_for(style: &str) -> &'static Face {
     static FACES: OnceLock<Vec<(String, Arc<Face>)>> = OnceLock::new();
@@ -61,10 +78,7 @@ pub fn face_for(style: &str) -> &'static Face {
                 registry
                     .register_file(
                         family,
-                        format!(
-                            "{}/fonts/{prefix}-{file_style}.ttf",
-                            env!("CARGO_MANIFEST_DIR")
-                        ),
+                        Path::new(FONT_FIXTURES).join(format!("{prefix}-{file_style}.ttf")),
                         weight,
                         style,
                     )
@@ -80,7 +94,7 @@ pub fn face_for(style: &str) -> &'static Face {
             registry
                 .register_file(
                     family,
-                    format!("{}/fonts/{file}", env!("CARGO_MANIFEST_DIR")),
+                    Path::new(FONT_FIXTURES).join(file),
                     FontWeight::Normal,
                     FontStyle::Normal,
                 )

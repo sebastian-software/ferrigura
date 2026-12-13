@@ -45,6 +45,7 @@ fn names_every_header_of_the_types_that_ferrigura_does_not_draw() {
         ("timeline\n  title T", "timeline"),
         ("journey\n  title T", "user journey"),
         ("gitGraph\n  commit", "Git graph"),
+        ("requirement\n  x", "requirement"),
         ("requirementDiagram\n  requirement r {}", "requirement"),
         ("block\n  A", "block"),
         ("block-beta\n  A", "block"),
@@ -71,6 +72,8 @@ fn names_every_header_of_the_types_that_ferrigura_does_not_draw() {
         ("ISHIKAWA\n  Cause", "ishikawa"),
         ("Ishikawa-Beta\n  Cause", "ishikawa"),
         ("eventmodeling\n  tf 01 cmd", "event modeling"),
+        ("agentflow\n  node a", "agentflow"),
+        ("agentflow;node a", "agentflow"),
         ("agentflow-beta\n  node a", "agentflow"),
         ("cynefin-beta\n  title T", "cynefin"),
         ("cynefin-beta:\n  title T", "cynefin"),
@@ -166,7 +169,7 @@ fn the_detectors_without_a_word_boundary_take_any_suffix() {
 
 #[test]
 fn the_word_boundary_headers_reject_a_word_character_after_the_keyword() {
-    // `ishikawa(-beta)?\b`, `agentflow-beta\b` and `swimlane-beta\b`: an ASCII letter, a digit or `_`
+    // `ishikawa(-beta)?\b` and `swimlane-beta\b`: an ASCII letter, a digit or `_`
     // after the keyword continues the word, while a hyphen or the end of the text does not.
     for text in [
         "ishikawa_x\n  Cause",
@@ -179,7 +182,9 @@ fn the_word_boundary_headers_reject_a_word_character_after_the_keyword() {
     ] {
         assert_eq!(detect_unsupported(text), None, "{text:?}");
     }
-    assert_eq!(detect_unsupported("agentflow-beta-x\n"), Some("agentflow"));
+    assert_eq!(detect_unsupported("agentflow-beta-x\n"), None);
+    assert_eq!(detect_unsupported("agentflow:"), None);
+    assert_eq!(detect_unsupported("agentflow"), Some("agentflow"));
     assert_eq!(detect_unsupported("agentflow-beta"), Some("agentflow"));
     assert_eq!(detect_unsupported("swimlane-beta-x\n"), Some("swimlane"));
     assert_eq!(detect_unsupported("swimlane-beta"), Some("swimlane"));
@@ -303,4 +308,13 @@ fn parse_dispatches_on_the_detected_type() {
         assert_eq!((error.line, error.column), (1, 1));
         assert_eq!(error.message, "no diagram type detected");
     }
+}
+
+#[test]
+fn unknown_state_version_reports_the_whole_header() {
+    let error = parse("stateDiagram-v3\nA-->B").unwrap_err();
+    assert!(
+        error.to_string().contains("found 'stateDiagram-v3'"),
+        "{error}"
+    );
 }

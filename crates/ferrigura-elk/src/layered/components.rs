@@ -27,8 +27,6 @@ use crate::layered::options;
 
 /// `LayeredOptions.SEPARATE_CONNECTED_COMPONENTS`'s id, read through the options module.
 const SEPARATE_CONNECTED_COMPONENTS: OptionId = options::SEPARATE_CONNECTED_COMPONENTS;
-/// `CoreOptions.ASPECT_RATIO` (`org.eclipse.elk.aspectRatio`); its layered default is 1.6.
-const ASPECT_RATIO: OptionId = OptionId::of("org.eclipse.elk.aspectRatio");
 /// `CoreOptions.SPACING_COMPONENT_COMPONENT`, with its default of 20.
 const SPACING_COMPONENT_COMPONENT: OptionId =
     OptionId::of("org.eclipse.elk.spacing.componentComponent");
@@ -307,7 +305,7 @@ fn combine_rows(components: Vec<LGraph>, target: &mut LGraph) -> Result<(), Layo
         total_area += graph.size.x * graph.size.y;
     }
     // `(float) Math.sqrt(totalArea) * ASPECT_RATIO`: the square root is a float before the product.
-    let aspect_ratio = target.properties.double_with_default(ASPECT_RATIO);
+    let aspect_ratio = target.properties.double_with_default(options::ASPECT_RATIO);
     max_row_width = max_row_width.max(f64::from(total_area.sqrt() as f32) * aspect_ratio);
     let component_spacing = target
         .properties

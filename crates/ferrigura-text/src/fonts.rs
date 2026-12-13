@@ -1,7 +1,7 @@
-//! Font faces and the compatibility selector for bundled fonts.
+//! Font faces and the compatibility selector for default fonts.
 //!
-//! Each (family, weight, style) choice names one face. The font files are compiled into the
-//! crate, so measurement and embedding never depend on fonts installed on the viewer's system.
+//! Each (family, weight, style) choice names one face. The default files come from the verified
+//! runtime cache or a local directory. No system font discovery is involved.
 
 use std::borrow::Cow;
 use std::fmt;
@@ -17,7 +17,7 @@ use crate::embed::{EmbeddedSubset, Fnv1a, parse_variation_defaults};
 use crate::error::TextError;
 use crate::measure::ShapePlans;
 
-/// The bundled family selector, or the marker for a host-registered family.
+/// The default family selector, or the marker for a host-registered family.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum FontFamily {
     /// Lexica Ultralegible, the default text font, based on Atkinson Hyperlegible.
@@ -100,7 +100,7 @@ impl FontStyle {
 
 #[derive(Clone)]
 pub(crate) enum FontData {
-    Bundled(&'static [u8]),
+    Default(usize),
     Registered {
         bytes: Arc<Vec<u8>>,
         embed_whole: bool,
@@ -195,7 +195,7 @@ fn table_range(font: &FontRef<'_>, tag: Tag, data_len: usize) -> Option<Range<us
     (end <= data_len).then_some(start..end)
 }
 
-/// Shared lazy metadata for a [`Face`], const-constructible for bundled static faces and shared
+/// Shared lazy metadata for a [`Face`], const-constructible for default static faces and shared
 /// across clones of registered faces.
 pub(crate) struct SharedFaceMeta(OnceLock<Arc<OnceLock<Option<FaceMeta>>>>);
 
@@ -257,7 +257,7 @@ impl Face {
         &self.family_name
     }
 
-    /// The supplied file's deterministic identity. Bundled compatibility faces return `None`.
+    /// The supplied file's deterministic identity. Default faces return `None`.
     /// This is a render identity, not a cryptographic digest.
     #[must_use]
     pub fn data_fingerprint(&self) -> Option<u64> {
@@ -268,7 +268,7 @@ impl Face {
     ///
     /// Embedded family names depend on the text subset. This reference lets a renderer place
     /// text before subsetting and bind its measured face within the final SVG's scoped styles.
-    /// Bundled compatibility faces return `None`.
+    /// Default faces return `None`.
     #[must_use]
     pub fn css_variable(&self) -> Option<&str> {
         if self.family != FontFamily::Registered {
@@ -302,18 +302,24 @@ impl Face {
 
     /// Cached table and vertical-metrics metadata, parsed once from the font bytes.
     pub(crate) fn meta(&self) -> Result<&FaceMeta, TextError> {
+        let font = self.font()?;
         self.meta
             .shared()
-            .get_or_init(|| FaceMeta::parse(self.data(), self.font().ok()))
+            .get_or_init(|| FaceMeta::parse(self.data(), Some(font)))
             .as_ref()
             .ok_or(TextError::InvalidFont)
     }
 
     /// The parsed font, read from the data on first use.
     pub(crate) fn font(&self) -> Result<&Font, TextError> {
+        // A missing cache may be populated later. Never memoize a failed load.
+        let default = match &self.data {
+            FontData::Default(index) => Some(crate::defaults::bytes(*index)?),
+            FontData::Registered { .. } => None,
+        };
         self.font
             .get_or_init(|| match &self.data {
-                FontData::Bundled(data) => Font::new(*data, 0),
+                FontData::Default(_) => Font::new(default?, 0),
                 FontData::Registered { bytes: data, .. } => {
                     Font::new(data.clone() as Arc<dyn AsRef<[u8]> + Send + Sync>, 0)
                 }
@@ -348,17 +354,18 @@ impl Face {
         self.style
     }
 
-    /// The file name the font was bundled from, such as `LexicaUltralegible-Bold.ttf`.
+    /// The file name of the font, such as `LexicaUltralegible-Bold.ttf`.
     #[must_use]
     pub fn file_name(&self) -> &str {
         &self.file_name
     }
 
-    /// The complete TrueType or OpenType file.
+    /// The complete TrueType or OpenType file, or an empty slice for unavailable defaults.
+    /// Call [`crate::defaults::ensure_local`] first to report loading errors.
     #[must_use]
     pub fn data(&self) -> &[u8] {
         match &self.data {
-            FontData::Bundled(data) => data,
+            FontData::Default(index) => crate::defaults::bytes(*index).unwrap_or_default(),
             FontData::Registered { bytes: data, .. } => data,
         }
     }
@@ -378,7 +385,7 @@ static UNRESOLVED_REGISTERED: Face = Face {
     font: OnceLock::new(),
     plans: ShapePlans::new(),
     meta: SharedFaceMeta::new(),
-    data: FontData::Bundled(&[]),
+    data: FontData::Default(usize::MAX),
 };
 
 static LEXICA_REGULAR: Face = Face {
@@ -393,7 +400,7 @@ static LEXICA_REGULAR: Face = Face {
     font: OnceLock::new(),
     plans: ShapePlans::new(),
     meta: SharedFaceMeta::new(),
-    data: FontData::Bundled(include_bytes!("../fonts/LexicaUltralegible-Regular.ttf")),
+    data: FontData::Default(0),
 };
 
 static LEXICA_ITALIC: Face = Face {
@@ -408,7 +415,7 @@ static LEXICA_ITALIC: Face = Face {
     font: OnceLock::new(),
     plans: ShapePlans::new(),
     meta: SharedFaceMeta::new(),
-    data: FontData::Bundled(include_bytes!("../fonts/LexicaUltralegible-Italic.ttf")),
+    data: FontData::Default(1),
 };
 
 static LEXICA_BOLD: Face = Face {
@@ -423,7 +430,7 @@ static LEXICA_BOLD: Face = Face {
     font: OnceLock::new(),
     plans: ShapePlans::new(),
     meta: SharedFaceMeta::new(),
-    data: FontData::Bundled(include_bytes!("../fonts/LexicaUltralegible-Bold.ttf")),
+    data: FontData::Default(2),
 };
 
 static LEXICA_BOLD_ITALIC: Face = Face {
@@ -438,7 +445,7 @@ static LEXICA_BOLD_ITALIC: Face = Face {
     font: OnceLock::new(),
     plans: ShapePlans::new(),
     meta: SharedFaceMeta::new(),
-    data: FontData::Bundled(include_bytes!("../fonts/LexicaUltralegible-BoldItalic.ttf")),
+    data: FontData::Default(3),
 };
 
 static ATKINSON_MONO_REGULAR: Face = Face {
@@ -453,9 +460,7 @@ static ATKINSON_MONO_REGULAR: Face = Face {
     font: OnceLock::new(),
     plans: ShapePlans::new(),
     meta: SharedFaceMeta::new(),
-    data: FontData::Bundled(include_bytes!(
-        "../fonts/AtkinsonHyperlegibleMono-Regular.ttf"
-    )),
+    data: FontData::Default(4),
 };
 
 static ATKINSON_MONO_ITALIC: Face = Face {
@@ -470,9 +475,7 @@ static ATKINSON_MONO_ITALIC: Face = Face {
     font: OnceLock::new(),
     plans: ShapePlans::new(),
     meta: SharedFaceMeta::new(),
-    data: FontData::Bundled(include_bytes!(
-        "../fonts/AtkinsonHyperlegibleMono-Italic.ttf"
-    )),
+    data: FontData::Default(5),
 };
 
 static ATKINSON_MONO_BOLD: Face = Face {
@@ -487,7 +490,7 @@ static ATKINSON_MONO_BOLD: Face = Face {
     font: OnceLock::new(),
     plans: ShapePlans::new(),
     meta: SharedFaceMeta::new(),
-    data: FontData::Bundled(include_bytes!("../fonts/AtkinsonHyperlegibleMono-Bold.ttf")),
+    data: FontData::Default(6),
 };
 
 static ATKINSON_MONO_BOLD_ITALIC: Face = Face {
@@ -502,9 +505,7 @@ static ATKINSON_MONO_BOLD_ITALIC: Face = Face {
     font: OnceLock::new(),
     plans: ShapePlans::new(),
     meta: SharedFaceMeta::new(),
-    data: FontData::Bundled(include_bytes!(
-        "../fonts/AtkinsonHyperlegibleMono-BoldItalic.ttf"
-    )),
+    data: FontData::Default(7),
 };
 
 /// The arrows block of Noto Sans Math 3.000 (U+2190-21FF). It has one style, so every weight and
@@ -522,7 +523,7 @@ static NOTO_MATH_ARROWS: Face = Face {
     font: OnceLock::new(),
     plans: ShapePlans::new(),
     meta: SharedFaceMeta::new(),
-    data: FontData::Bundled(include_bytes!("../fonts/NotoSansMath-Regular-Arrows.ttf")),
+    data: FontData::Default(8),
 };
 
 /// Noto Sans Symbols 2 cut to the text-default code points of U+2600-27BF. Like the arrows, one
@@ -539,9 +540,7 @@ static NOTO_SANS_SYMBOLS2_TEXT: Face = Face {
     font: OnceLock::new(),
     plans: ShapePlans::new(),
     meta: SharedFaceMeta::new(),
-    data: FontData::Bundled(include_bytes!(
-        "../fonts/NotoSansSymbols2-Regular-TextSymbols.ttf"
-    )),
+    data: FontData::Default(9),
 };
 
 /// Twemoji Mozilla 0.7.0 (COLRv0) cut to the emoji-presentation code points it covers. Its color
@@ -558,10 +557,10 @@ static TWEMOJI_EMOJI: Face = Face {
     font: OnceLock::new(),
     plans: ShapePlans::new(),
     meta: SharedFaceMeta::new(),
-    data: FontData::Bundled(include_bytes!("../fonts/TwemojiMozilla-COLRv0-Emoji.ttf")),
+    data: FontData::Default(10),
 };
 
-/// Every bundled face: the four Lexica Ultralegible styles, the four Atkinson Hyperlegible Mono
+/// Every default face: the four Lexica Ultralegible styles, the four Atkinson Hyperlegible Mono
 /// styles, then the arrows, the text symbols and the emoji.
 pub static FACES: [&Face; 11] = [
     &LEXICA_REGULAR,
@@ -577,9 +576,9 @@ pub static FACES: [&Face; 11] = [
     &TWEMOJI_EMOJI,
 ];
 
-/// The bundled face for one (family, weight, style) choice.
+/// The default face for one (family, weight, style) choice.
 ///
-/// Every bundled combination has a face. `Registered` is not a bundled family: use
+/// Every default combination has a face. `Registered` is not a default family: use
 /// [`crate::FontRegistry::resolve`] to obtain it; this selector returns an invalid face for that
 /// marker, whose measurement reports [`TextError::InvalidFont`].
 /// The fallback families have one face for all their choices, as
@@ -604,7 +603,7 @@ pub fn face(family: FontFamily, weight: FontWeight, style: FontStyle) -> &'stati
         (FontFamily::TextSymbols, _, _) => &NOTO_SANS_SYMBOLS2_TEXT,
         (FontFamily::Emoji, _, _) => &TWEMOJI_EMOJI,
         // Registered faces are resolved by FontRegistry; this compatibility helper only
-        // selects bundled faces.
+        // selects default faces.
         (FontFamily::Registered, _, _) => &UNRESOLVED_REGISTERED,
         (FontFamily::Sans, FontWeight::Number(_), _) => &LEXICA_REGULAR,
         (FontFamily::Mono, FontWeight::Number(_), _) => &ATKINSON_MONO_REGULAR,

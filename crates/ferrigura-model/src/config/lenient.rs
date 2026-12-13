@@ -7,6 +7,7 @@
 //!
 //! - A string that JavaScript's `Number()` reads as a finite number is read as that number, where
 //!   the schema asks for a number or an integer. An integer must be whole, so `'100.5'` is not one.
+//! - Boolean options accept only boolean values. Strings and numbers fall back to the default.
 //! - Any other value of the wrong type is replaced by the option's default, the value that
 //!   [`defaults`](super::defaults) gives it. An option without a default is left unset.
 //! - An item of an array that has the wrong type is dropped.
@@ -86,6 +87,7 @@ impl FieldType {
 /// A value of the configuration that does not have the type its option needs, and what was done
 /// with it. [`typed_with_warnings`](super::typed_with_warnings) returns them.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct ConfigWarning {
     /// The option, by its keys from the top of the configuration: `flowchart.rankSpacing`. An item
     /// of an array is written as its index in brackets after the array's path.
@@ -100,6 +102,7 @@ pub struct ConfigWarning {
 
 /// What the reading did with a value of the wrong type.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum Outcome {
     /// A string that JavaScript reads as this number; the number is used.
     Read(f64),

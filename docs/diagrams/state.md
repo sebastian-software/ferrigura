@@ -2,6 +2,10 @@
 
 A state diagram draws states, the transitions between them, composite states with concurrent regions, forks, joins, choices and notes. It starts with `stateDiagram` or `stateDiagram-v2`; both headers are one diagram type with one configuration section, `state`. ferrigura parses it with a hand-written scanner and recursive-descent parser in `ferrigura-syntax` (`src/state/`), draws it with the unified renderer in `ferrigura-render` (`src/state/`, with the state shapes and cluster kinds under `src/unified/`) and lays it out with ELK Layered. The shared machinery is in [flowchart.md](./flowchart.md); this page covers what is specific to states.
 
+In both renderings, inline HTML such as `<b>`, `<i>`, and `<sub>` can appear as literal text
+with extra spaces in flowchart nodes, edges, subgraph titles, and state descriptions. Use Markdown
+for emphasis in Markdown labels. A `<br>` inside an HTML block starts a new line.
+
 ## Default look
 
 By default, ferrigura draws a state diagram in its own look ([0023](../decisions/0023-the-default-rendering.md)); `compat` draws the reference's ([flowchart](./flowchart.md#default-look)). A state diagram is laid out by the flowchart's pipeline and engine, so the measures carry over unchanged: a node grows to give the edges of its busiest side room, the edges of a side meet it as a bundle around its middle, spacings are wider, the default's own node placement puts chains on one line, and an edge label sits in a gap of its edge. Edges, outlines, shadows and arrowheads are the flowchart's. The parts that only a state diagram has are drawn so:
@@ -21,7 +25,11 @@ By default, ferrigura draws a state diagram in its own look ([0023](../decisions
 | Long word            | A word in a state's label or a transition label is never broken inside: a line that holds a word wider than the wrapping width stays one line, and the state grows as wide as the word needs, with its usual padding. The label still wraps between words. A word wider than 4 times the wrapping width (`WHOLE_WORD_LIMIT`, a pasted URL) is broken as the reference breaks it |
 | Transition to itself | The flowchart's self-loop, on the side without a note                                                                                                                                                                                                                                                                                                                           |
 
+A composite state's `classDef` sets the fill and stroke on its outer frame. Its `color` sets the title text. The inner rectangle stays transparent so the title remains visible.
+
 The default lays values for the state's own tokens under the user's `themeVariables`, in the light and the dark set: `stateBorder`, `stateLabelColor`, `transitionLabelColor`, `labelBackgroundColor`, `compositeBackground`, `compositeTitleBackground`, `altBackground`, `noteBkgColor`, `noteBorderColor` and `noteTextColor`; `transitionColor` and `stateBkg` follow `lineColor` and `mainBkg` as the theme derives them. The state rules keep reading these tokens, so a user's value for any of them wins, and a `classDef` keeps the last word over the roles. Both sets are held to the contrast ratios of the flowchart's.
+
+Set `themeVariables.accentColor` to an opaque hex color to change the start dot and the end state's ring and dot. Each tone uses the [shared accent contrast check and fallback](../decisions/0023-the-default-rendering.md#decision).
 
 The regions of a composite stand side by side across their flow, in one row however many there are: stacked along the flow, they would read as one after the other. Where the states of every region run from left to right or back, the regions stand in one column. `compat` leaves the choice to ELK, which starts a new row when the row grows wider than 1.6 times the square root of the regions' area, so that two regions stand side by side or one above the other depending on a few points of their size, and three stand two and one.
 
@@ -94,12 +102,16 @@ Quirks of the reference that are kept on purpose:
 
 ## Known gaps
 
-- The unified edge drawing takes the `flowchart` section's `curve` for state diagrams; the reference reads a `curve` at the top level of its configuration, which no configuration sets. The two agree unless a user sets `flowchart.curve` for a state diagram.
 - Fixtures with `look: handDrawn` are not compared in the geometry run.
 
 In `compat`, edge-label backgrounds use the shared full-opacity correction, preserving explicit theme color transparency; the default masks the transitions under their labels instead. Reference patch 12 applies the same paint-only correction without changing layout ([0019](../decisions/0019-mermaid-geometry-with-compat.md)).
 
 ## Checking it
+
+ELK sets a transition's curve to `linear` or `rounded` during routing. For an edge without an
+explicit curve, both the SVG renderer and Mermaid's `resolveEdgeCurveType` fall back to
+`flowchart.curve`. The [curve probe](../../tools/port/geometry/probes/state/p01-flowchart-curve.mmd)
+compares branching and returning transitions with `flowchart.curve: stepAfter` in Chromium.
 
 - `pnpm -C tools/port port:diff state` compares the canonical models on both fixture folders (`state-diagram`, `state-diagram-v2`), the state inputs of `e2e/platform/dev-diagrams`, the specs and the docs; the reference's detector runs first.
 - `pnpm -C tools/port port:diff state-data` compares `getData` (`export-state-data.ts`, the `state_data` example), with the random region ids numbered in creation order; `pnpm -C tools/port port:diff config` compares the `state` section.

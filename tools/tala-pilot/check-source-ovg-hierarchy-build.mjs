@@ -27,7 +27,7 @@ try {
   writeFileSync(input, JSON.stringify(cases.map(({ input }) => input)));
   const output = execFileSync(
     resolve(nativeTests),
-    ['source_ovg_hierarchy_build_matches_pinned_go', '--nocapture'],
+    ['source_ovg_hierarchy_build_matches_pinned_go', '--nocapture', '--ignored'],
     {
       encoding: 'utf8',
       env: { ...process.env, TALA_SOURCE_OVG_HIERARCHY_BUILD_INPUTS: input },

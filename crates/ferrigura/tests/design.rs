@@ -831,6 +831,74 @@ fn the_color_scheme_chooses_the_tone() {
 }
 
 #[test]
+fn an_accent_colors_the_roles_that_share_it() {
+    let renderer = Renderer::new(&Value::empty_object());
+    for (diagram, declarations) in [
+        (
+            FLOW,
+            &[
+                "--terminalBkg:#267D73;",
+                "--terminalBorder:#267D73;",
+                "--terminalText:#FFFFFF;",
+                "--decisionBorder:#B7791F;",
+                "--dataBorder:#2E957B;",
+            ][..],
+        ),
+        (
+            STATES,
+            &[
+                "--terminalBkg:#267D73;",
+                "--terminalBorder:#267D73;",
+                "path[fill=\"none\"]{fill:none;stroke:var(--terminalBorder);}",
+                "g path{fill:var(--terminalBkg);stroke:var(--terminalBkg);}",
+            ],
+        ),
+        (
+            CLASSES,
+            &[
+                "--interfaceBkg:#EEF5F4;",
+                "--interfaceBorder:#267D73;",
+                "--enumerationBorder:#3F8F79;",
+            ],
+        ),
+        (
+            "sequenceDiagram\n  actor Client\n  participant API\n  Client->>API: Send\n",
+            &["--terminalBorder:#267D73;", "stroke:var(--terminalBorder);"],
+        ),
+    ] {
+        let text =
+            format!("---\nconfig:\n  themeVariables:\n    accentColor: '#267D73'\n---\n{diagram}");
+        let svg = renderer.render_with(&text, &default(None)).unwrap();
+        for declaration in declarations {
+            assert!(style_sheet(&svg).contains(declaration), "{declaration}");
+        }
+        let compatible = renderer.render_with(&text, &compat(None)).unwrap();
+        assert_eq!(
+            compatible,
+            renderer.render_with(diagram, &compat(None)).unwrap()
+        );
+    }
+}
+
+#[test]
+fn an_accent_uses_the_built_in_color_for_a_tone_where_it_fails() {
+    let config = Value::from(serde_json::json!({ "themeVariables": { "accentColor": "#ddd" } }));
+    let renderer = Renderer::new(&config);
+    let svg = renderer
+        .render_with(FLOW, &default(Some(ColorScheme::Auto)))
+        .unwrap();
+    assert!(style_sheet(&svg).contains("--terminalBkg:light-dark(#2F54D6,#ddd);"));
+    assert!(style_sheet(&svg).contains("--terminalText:light-dark(#FFFFFF,#12141A);"));
+
+    let malformed =
+        format!("%%{{init: {{\"themeVariables\": {{\"accentColor\": \"#1234\"}}}}}}%%\n{FLOW}");
+    let svg = renderer
+        .render_with(&malformed, &default(Some(ColorScheme::Auto)))
+        .unwrap();
+    assert!(style_sheet(&svg).contains("--terminalBkg:light-dark(#2F54D6,#4263EB);"));
+}
+
+#[test]
 fn a_configured_dark_theme_chooses_the_dark_tone() {
     let config = Value::from(serde_json::json!({ "theme": "redux-dark-color" }));
     let renderer = Renderer::new(&config);
@@ -930,6 +998,34 @@ fn each_transition_into_an_end_state_meets_one_of_its_own() {
     );
     let default = renderer.render_with(STATES, &compat(None)).unwrap();
     assert_eq!(nodes(&default).matches("-state-root_end-").count(), 1);
+}
+
+#[test]
+fn a_composite_class_colors_the_frame_and_title_separately() {
+    let source = "stateDiagram-v2\nclassDef pinned fill:#111827,stroke:#F59E0B,color:#F9FAFB\nstate Split {\n[*] --> Left\n--\n[*] --> Right\n}\nclass Split pinned\n";
+    let renderer = Renderer::new(&Value::empty_object());
+    let svg = renderer.render_with(source, &default(None)).unwrap();
+    let sheet = style_sheet(&svg);
+    assert!(svg.contains(">Split</tspan>"));
+    assert!(
+        sheet.contains(
+            ".pinned.statediagram-cluster &gt; g &gt; rect.outer{fill:#111827 !important;"
+        )
+    );
+    assert!(sheet.contains(
+        ".pinned.statediagram-cluster &gt; .cluster-label text{fill:#F9FAFB !important;"
+    ));
+    assert!(sheet.contains(".pinned:where(:not(.statediagram-cluster)) &gt; *,"));
+    let compat = renderer
+        .render_with(
+            source,
+            &RenderOptions {
+                compat: true,
+                ..default(None)
+            },
+        )
+        .unwrap();
+    assert!(style_sheet(&compat).contains(".pinned &gt; *{fill:#111827 !important;"));
 }
 
 #[test]
@@ -2122,6 +2218,26 @@ fn an_attribute_row_has_its_name_type_keys_and_comment_in_columns() {
 }
 
 #[test]
+fn an_entity_box_measures_its_styled_font_size() {
+    let renderer = Renderer::new(&Value::empty_object());
+    let diagram = "erDiagram\n  CUSTOMER {\n    string name\n  }\n";
+    for (style, width) in [
+        ("", "120"),
+        ("  style CUSTOMER font-size:24px\n", "166.71875"),
+        (
+            "  classDef large font-size:24px\n  class CUSTOMER large\n",
+            "166.71875",
+        ),
+    ] {
+        let svg = renderer
+            .render_with(&format!("{diagram}{style}"), &default(None))
+            .unwrap();
+        let customer = entity(&svg, "CUSTOMER");
+        assert_eq!(attribute_of_class(&customer, "outline", "width"), [width]);
+    }
+}
+
+#[test]
 fn a_relation_is_dashed_unless_identifying_and_its_markers_stand_on_straight_ends() {
     let renderer = Renderer::new(&Value::empty_object());
     let svg = renderer.render_with(ENTITIES, &default(None)).unwrap();
@@ -2291,14 +2407,50 @@ fn an_xy_charts_plots_take_the_series_palette() {
 }
 
 #[test]
+fn an_xy_chart_reads_its_orientation_from_the_site() {
+    let site = Value::from(serde_json::json!({"xyChart": {"chartOrientation": "horizontal"}}));
+    let horizontal = XY.replacen("xychart", "xychart horizontal", 1);
+    let vertical = XY.replacen("xychart", "xychart vertical", 1);
+    let from_diagram =
+        format!("---\nconfig: {{ xyChart: {{ chartOrientation: vertical }} }}\n---\n{XY}");
+    let empty = Value::empty_object();
+    assert_eq!(
+        both_renders(XY, &site, None),
+        both_renders(&horizontal, &empty, None)
+    );
+    let expected_vertical = both_renders(XY, &empty, None);
+    assert_ne!(both_renders(XY, &site, None), expected_vertical);
+    assert_eq!(both_renders(&vertical, &site, None), expected_vertical);
+    assert_eq!(both_renders(&from_diagram, &site, None), expected_vertical);
+}
+
+#[test]
 fn a_users_palette_and_xy_colors_win_in_an_xy_chart() {
     // The text's palette wins, as in `compat`.
     let text = format!(
         "---\nconfig:\n  themeVariables:\n    xyChart:\n      plotColorPalette: \"#111111, #222222\"\n---\n{XY}"
     );
-    let (svg, _) = both_renders(&text, &Value::empty_object(), None);
-    assert!(svg.contains("fill=\"#111111\""), "the text's palette");
-    assert!(!svg.contains(SERIES_LIGHT[0]), "no series color");
+    let palette = Value::from(serde_json::json!({
+        "themeVariables": {"xyChart": {"plotColorPalette": "#334455,#556677"}}
+    }));
+    let (designed, compat) = both_renders(XY, &palette, None);
+    for svg in [designed, compat] {
+        assert!(svg.contains("fill=\"#334455\""), "the site's bar color");
+        assert!(svg.contains("stroke=\"#556677\""), "the site's line color");
+    }
+    let (designed, compat) = both_renders(&text, &palette, None);
+    for svg in [designed, compat] {
+        assert!(svg.contains("fill=\"#111111\""), "the text's bar color");
+        assert!(svg.contains("stroke=\"#222222\""), "the text's line color");
+    }
+    let protected = Value::from(serde_json::json!({
+        "secure": ["themeVariables"],
+        "themeVariables": {"xyChart": {"plotColorPalette": "#334455,#556677"}}
+    }));
+    assert_eq!(
+        both_renders(&text, &protected, None),
+        both_renders(XY, &palette, None)
+    );
     // A site's title color keeps the default's palette: the group is merged key by key.
     let config =
         Value::from(serde_json::json!({"themeVariables": {"xyChart": {"titleColor": "#123456"}}}));
@@ -2391,6 +2543,41 @@ fn a_mindmaps_branches_take_the_series_palette() {
     let config = Value::from(serde_json::json!({"themeVariables": {"cScale1": "#abcdef"}}));
     let (svg, _) = both_renders(MINDMAP, &config, None);
     assert!(style_sheet(&svg).contains("#d .section-0 polygon{fill:#abcdef;"));
+}
+
+#[test]
+fn a_mindmap_root_shares_the_terminal_accent() {
+    let scheme = Some(ColorScheme::Auto);
+    let config = Value::from(serde_json::json!({ "themeVariables": { "accentColor": "#ddd" } }));
+    let (svg, compatible) = both_renders(MINDMAP, &config, scheme);
+    let sheet = style_sheet(&svg);
+    assert!(sheet.contains(
+        "#d .section-root polygon{fill:light-dark(#2F54D6,#ddd);stroke:light-dark(#2F54D6,#ddd);}"
+    ));
+    assert!(sheet.contains("#d .section-root text{fill:light-dark(#FFFFFF,#12141A);}"));
+    assert!(sheet.contains(&format!(
+        "#d .section-edge-0{{stroke:light-dark({},{});}}",
+        SERIES_LIGHT[1], SERIES_DARK[1]
+    )));
+    let (_, plain) = both_renders(MINDMAP, &Value::empty_object(), scheme);
+    assert_eq!(compatible, plain);
+
+    let renderer = Renderer::new(&config);
+    for (variable, value, fill, text) in [
+        ("git0", "#734596", "#734596", "#12141A"),
+        ("gitBranchLabel0", "#332044", "#ddd", "#332044"),
+    ] {
+        let diagram =
+            format!("---\nconfig:\n  themeVariables:\n    {variable}: '{value}'\n---\n{MINDMAP}");
+        let svg = renderer
+            .render_with(&diagram, &default(Some(ColorScheme::Dark)))
+            .unwrap();
+        let sheet = style_sheet(&svg);
+        assert!(sheet.contains(&format!(
+            "#d .section-root polygon{{fill:{fill};stroke:{fill};}}"
+        )));
+        assert!(sheet.contains(&format!("#d .section-root text{{fill:{text};}}")));
+    }
 }
 
 /// A mindmap whose root has four branches, the first with three leaves.
@@ -2583,6 +2770,7 @@ fn a_sequence_diagram_draws_in_the_design_mode() {
     assert_eq!(drawing.matches("data-role=\"decision\"").count(), 1);
     // The default's own arrowhead, round participant boxes and one rounded outline per frame.
     assert!(svg.contains("M 0 0 L 10 4.5 L 0 9 L 2.25 4.5 z"));
+    assert!(!svg.contains("<symbol "));
     assert!(svg.contains("class=\"actor actor-top\""));
     assert!(svg.contains(" rx=\"8\""));
     assert!(svg.contains("<rect x=") && svg.contains("class=\"loopLine\""));
@@ -2595,6 +2783,7 @@ fn a_sequence_diagram_draws_in_the_design_mode() {
     assert!(sheet.contains("stroke-width:1.25px"));
 
     let plain = renderer.render_with(SEQUENCE, &compat(None)).unwrap();
+    assert_eq!(plain.matches("<symbol ").count(), 3);
     assert!(!plain.contains("data-role"));
     assert!(!plain.contains("M 0 0 L 10 4.5 L 0 9 L 2.25 4.5 z"));
 }

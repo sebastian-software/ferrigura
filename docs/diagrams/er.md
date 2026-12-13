@@ -34,7 +34,7 @@ An entity takes no role: the syntax has no weak or associative entity to mark, a
 
 The neo look, the ER diagram's default, writes a dash array on every relation's path; the default's rule for a dashed relation is `!important`, so its 5 and 4 win. An ER relation has no style of its own in the syntax, so no user style is overruled.
 
-The default lays its colors under the user's `themeVariables`, as for the flowchart, and adds `background` to the properties an ER diagram declares, for the ring. An entity's own `style` and the `classDef` styles it carries are written on its outline and its texts, so they keep the last word.
+The default lays its colors under the user's `themeVariables`, as for the flowchart, and adds `background` to the properties an ER diagram declares, for the ring. An entity's own `style` and the `classDef` styles it carries are written on its outline and its texts. A font size in pixels from these styles applies to the entity name and every attribute cell when sizing the box and drawing its text.
 
 ## Model
 
@@ -96,7 +96,7 @@ Quirks of the reference that are kept on purpose:
 
 ## Known gaps
 
-- Fixtures with `look: handDrawn` and those with glyphs the bundled faces do not cover (see [0010](../decisions/0010-text-measurement-and-fonts.md)) are not compared in the geometry run.
+- Fixtures with `look: handDrawn` and those with glyphs the default faces do not cover (see [0010](../decisions/0010-text-measurement-and-fonts.md)) are not compared in the geometry run.
 - The ported specs leave out the reference's `it.skip` (the lexer cannot handle non-English letters) and two tests with empty bodies.
 
 ## Checking it

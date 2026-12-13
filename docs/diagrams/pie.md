@@ -55,7 +55,7 @@ The parser reads the tokens of the shared lexer (`lexer.rs`) with a cursor: `pie
 - **Legend.** `pie.legendPosition` is `right` (the default), `left`, `top`, `bottom` or `center`. The legend is laid out by the box of its widest entry, and the root grows to hold it. With `showData` an entry reads `label [value]`.
 - **Highlight.** `pie.highlightSlice` names a slice to enlarge, or is `hover` to enlarge the slice under the pointer.
 - **Colors.** A slice takes the theme color `pie1` to `pie12` for its position among all sections, wrapping after twelve. Every color is a CSS custom property declared on the diagram's id, and the element carries the same color as a presentation attribute ([0011](../decisions/0011-themes-as-css-variables.md)). `colorScheme: auto` writes the colors that differ as `light-dark()` values.
-- **Text.** The slice labels, the legend and the title are SVG text in the bundled face, with the glyphs used embedded as a subset ([0009](../decisions/0009-svg-text-labels.md), [0010](../decisions/0010-text-measurement-and-fonts.md)). Every run has an explicit `x`; the title is anchored at its start, at `-advance / 2`.
+- **Text.** The slice labels, the legend and the title are SVG text in the resolved face, embedded by default ([0009](../decisions/0009-svg-text-labels.md), [0010](../decisions/0010-text-measurement-and-fonts.md)). Every run has an explicit `x`; the title is anchored at its start, at `-advance / 2`.
 - **Root.** The viewBox starts at the smaller of 0 and the left edge of the title, and is as wide as the larger of the drawing and the title. With `useMaxWidth` the root has `width="100%"` and a `max-width`. `accTitle` and `accDescr` become `<title>` and `<desc>`, and the root refers to them with `aria-labelledby` and `aria-describedby` (`a11y.rs`).
 
 ## Differences from Mermaid
@@ -69,7 +69,7 @@ The parser reads the tokens of the shared lexer (`lexer.rs`) with a cursor: `pie
 ## Known gaps
 
 - A pie without sections has no meaningful geometry in the reference (its legend width is `-Infinity`); ferrigura keeps it at zero. No fixture covers it.
-- Scripts the bundled faces do not cover (CJK, kana, Arabic) need a registered fallback font ([0010](../decisions/0010-text-measurement-and-fonts.md)).
+- Scripts the default faces do not cover (CJK, kana, Arabic) need a registered fallback font ([0010](../decisions/0010-text-measurement-and-fonts.md)).
 
 ## Checking it
 
@@ -84,6 +84,6 @@ The parser reads the tokens of the shared lexer (`lexer.rs`) with a cursor: `pie
 
 - **A width off the 1/64 px grid changes the text.** Chromium lays text out in units of 1/64 px. A root width that is not on that grid makes it scale the drawing by a fraction and lay the text out at the scaled size, which moves widths by a few hundredths of a pixel. `layout_unit` snaps the width.
 - **The reference writes path numbers with three decimals** (d3-path). An angle can therefore be off by up to 2.7e-6 rad on the outer radius, and the geometry run compares angles at 1e-5 rad.
-- **Both sides must measure after the embedded faces have loaded.** The geometry page loads the bundled face as a web font and waits for `document.fonts.ready`.
+- **Both sides must measure after the embedded faces have loaded.** The geometry page loads the fixture face as a web font and waits for `document.fonts.ready`.
 - **The legend and the title are measured as boxes, placed by advances.** The reference reads the legend through `getBoundingClientRect`, so its width is the box of the glyphs, and the title's width in the viewBox is a box too, while the title is placed by its advance. Both come from `ferrigura-text` (`measure_box`, `layout_width`).
 - **The color slot is the position among all sections.** A slice that is too small to be drawn still advances the colors of the slices after it.

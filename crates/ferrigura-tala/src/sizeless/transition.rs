@@ -8,7 +8,9 @@
 
 use std::collections::HashMap;
 
-use super::{PhaseState, compaction::Axis, order_ranks, ordered_nears, run_with_nears};
+use super::{
+    PhaseState, compaction::Axis, initial_sized_bodies, order_ranks, ordered_nears, run_with_nears,
+};
 use crate::geometry::Box;
 use crate::layout_graph::geometry::LoopExtents;
 use crate::layout_graph::geometry::NODE_GAP;
@@ -111,30 +113,9 @@ pub(super) fn initial_transition(
     phase: PhaseState,
     separate_loop_corners: bool,
 ) -> Result<Transition, Error> {
-    initial_transition_with_incidence(graph, ranks, phase, separate_loop_corners, None)
-}
-
-pub(super) fn initial_transition_with_incidence(
-    graph: &Graph,
-    ranks: Vec<usize>,
-    phase: PhaseState,
-    separate_loop_corners: bool,
-    incidence: Option<&[Vec<SourceAdjacentGap>]>,
-) -> Result<Transition, Error> {
-    let nodes = graph
-        .nodes
-        .iter()
-        .zip(&phase.grid.nodes)
-        .map(|(node, location)| NodeGeometry {
-            id: node.id.clone(),
-            x: f64::from(location.x),
-            y: f64::from(location.y),
-            width: node.width,
-            height: node.height,
-        })
-        .collect::<Vec<_>>();
+    let nodes = initial_sized_bodies(graph, &phase.grid);
     let loops = loop_reservations(graph, &nodes, separate_loop_corners);
-    let gaps = edge_gaps_with_incidence(graph, &loops, incidence)?;
+    let gaps = edge_gaps(graph, &loops)?;
     Ok(Transition {
         nodes,
         gaps,
@@ -142,11 +123,6 @@ pub(super) fn initial_transition_with_incidence(
         phase,
         ranks,
     })
-}
-
-pub(crate) struct SourceAdjacentGap {
-    pub(crate) node: usize,
-    pub(crate) minimum: [f64; 2],
 }
 
 #[derive(Clone, Copy, Default)]
@@ -203,18 +179,9 @@ pub(super) fn loop_reservations(
         .collect()
 }
 
-#[cfg(any(test, feature = "oracle-probes"))]
 pub(super) fn edge_gaps(
     graph: &Graph,
     loop_reserves: &[LoopExtents],
-) -> Result<Vec<Vec<Spacing>>, Error> {
-    edge_gaps_with_incidence(graph, loop_reserves, None)
-}
-
-fn edge_gaps_with_incidence(
-    graph: &Graph,
-    loop_reserves: &[LoopExtents],
-    incidence: Option<&[Vec<SourceAdjacentGap>]>,
 ) -> Result<Vec<Vec<Spacing>>, Error> {
     let size = graph.nodes.len();
     let mut gaps = vec![vec![Spacing::default(); size]; size];
@@ -223,20 +190,6 @@ fn edge_gaps_with_incidence(
             gaps[a][b].loops = [reserve_a, reserve_b];
         }
     }
-    if let Some(incidence) = incidence {
-        if incidence.len() != size {
-            return Err(Error::InvalidGraph);
-        }
-        for (gaps, row) in gaps.iter_mut().zip(incidence) {
-            for neighbor in row {
-                gaps.get_mut(neighbor.node)
-                    .ok_or(Error::InvalidGraph)?
-                    .include_edge(neighbor.minimum);
-            }
-        }
-        return Ok(gaps);
-    }
-
     let indices: HashMap<_, _> = graph
         .nodes
         .iter()

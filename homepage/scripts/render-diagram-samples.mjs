@@ -351,7 +351,7 @@ try {
   const first = samples[0];
   const svg = svgs.get(first.file);
   const fonts = [...svg.matchAll(/url\(data:font\/[a-z0-9]+;base64,([A-Za-z0-9+/=]+)\)/g)];
-  // The decision node's label: each word placed at the width the bundled font gives it.
+  // The decision node's label: each word placed at the width the default font gives it.
   const node = svg.slice(svg.indexOf('-flowchart-auth-'));
   const label = /<g class="label"[^>]*>[\s\S]*?<\/text><\/g><\/g>/.exec(node)?.[0];
   assert(label, 'The flowchart has no label for its decision node');

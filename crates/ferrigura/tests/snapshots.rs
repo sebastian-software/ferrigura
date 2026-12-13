@@ -24,12 +24,15 @@
 //! it runs in release builds only.
 
 use std::fmt::Write as _;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use ferrigura::{Animation, AnimationOrder, ColorScheme, RenderOptions, Renderer};
 use ferrigura_model::value::Value;
+
+#[path = "support/corpus.rs"]
+mod corpus;
 
 /// The clock of the gantt dates, fixed as in the corpus comparisons.
 const NOW: i64 = 1_791_000_000_000;
@@ -44,12 +47,19 @@ const CORPUS: [&str; 3] = [
 /// The manifest, from the repository root: one line per corpus file, its path and its hash.
 const MANIFEST: &str = "crates/ferrigura/tests/snapshots/svg.tsv";
 
+fn load_default_font_fixtures() {
+    let fonts = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("crates/ferrigura-text/tests/fixtures/defaults/fonts");
+    ferrigura::default_fonts::load_directory(&fonts).expect("verified default font fixtures load");
+}
+
 #[test]
 #[cfg_attr(
     any(debug_assertions, not(target_arch = "aarch64")),
     ignore = "aarch64 release builds only: cargo test --release --test snapshots"
 )]
 fn the_draw_animation_is_pinned() {
+    load_default_font_fixtures();
     let renderer = Renderer::new(&Value::empty_object());
     let cases = [
         (
@@ -155,20 +165,6 @@ fn configurations(root: &Path) -> Vec<(&'static str, Value)> {
     ]
 }
 
-/// Appends every `.mmd` file below `folder` to `files`.
-fn collect(folder: &Path, files: &mut Vec<PathBuf>) {
-    let entries = std::fs::read_dir(folder)
-        .unwrap_or_else(|error| panic!("{} cannot be read: {error}", folder.display()));
-    for entry in entries {
-        let path = entry.expect("a folder entry").path();
-        if path.is_dir() {
-            collect(&path, files);
-        } else if path.extension().is_some_and(|extension| extension == "mmd") {
-            files.push(path);
-        }
-    }
-}
-
 /// FNV-1a over 64 bits: stable across platforms and Rust versions, and enough to see a change.
 fn fnv1a(hash: u64, bytes: &[u8]) -> u64 {
     bytes.iter().fold(hash, |hash, &byte| {
@@ -186,6 +182,7 @@ enum Mode {
 /// The twelve renders of one text in one mode, labeled `<configuration>-<scheme>`: the SVG, or the
 /// error.
 fn renders(
+    name: &str,
     text: &str,
     renderers: &[(&'static str, Renderer, String)],
     mode: Mode,
@@ -207,10 +204,9 @@ fn renders(
                 compat: mode == Mode::Compat,
                 ..RenderOptions::default()
             };
-            let result = match renderer.render_with(text, &options) {
-                Ok(svg) => svg,
-                Err(error) => format!("error: {error}"),
-            };
+            let result = renderer.render_with(text, &options);
+            corpus::check_output(name, &result);
+            let result = result.unwrap_or_else(|error| format!("error: {error}"));
             out.push((format!("{config}-{scheme}"), result));
         }
     }
@@ -236,10 +232,11 @@ fn hash(renders: &[(String, String)]) -> String {
     ignore = "aarch64 release builds only: cargo test --release --test snapshots"
 )]
 fn the_output_of_the_corpus_is_unchanged() {
+    load_default_font_fixtures();
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut files = Vec::new();
     for folder in CORPUS {
-        collect(&root.join(folder), &mut files);
+        corpus::collect(&root.join(folder), &mut files);
     }
     files.sort();
     // These checked-in corpus files are trusted and include large performance fixtures. A finite
@@ -268,9 +265,7 @@ fn the_output_of_the_corpus_is_unchanged() {
                     let Some(path) = files.get(index) else {
                         break;
                     };
-                    let text = std::fs::read_to_string(path).unwrap_or_else(|error| {
-                        panic!("{} cannot be read: {error}", path.display())
-                    });
+                    let text = corpus::read(path);
                     let name = path
                         .strip_prefix(root)
                         .expect("a corpus file in the repository")
@@ -280,8 +275,8 @@ fn the_output_of_the_corpus_is_unchanged() {
                     // silently bless a change in Mermaid's geometry.
                     let hash = format!(
                         "{}\t{}",
-                        hash(&renders(&text, &renderers, Mode::Default)),
-                        hash(&renders(&text, &renderers, Mode::Compat))
+                        hash(&renders(&name, &text, &renderers, Mode::Default)),
+                        hash(&renders(&name, &text, &renderers, Mode::Compat))
                     );
                     hashes.lock().expect("hashes").push((name, hash));
                 }
@@ -332,13 +327,13 @@ fn the_output_of_the_corpus_is_unchanged() {
         .filter(|(name, hash)| old.get(*name) != Some(hash))
         .map(|(name, _)| *name)
     {
-        let text = std::fs::read_to_string(root.join(name)).expect("a corpus file");
+        let text = corpus::read(&root.join(name));
         let folder = head.join(name);
         std::fs::create_dir_all(&folder).expect("the review folder");
-        for (label, result) in renders(&text, &renderers, Mode::Default) {
+        for (label, result) in renders(name, &text, &renderers, Mode::Default) {
             std::fs::write(folder.join(format!("{label}.svg")), result).expect("a review render");
         }
-        for (label, result) in renders(&text, &renderers, Mode::Compat) {
+        for (label, result) in renders(name, &text, &renderers, Mode::Compat) {
             std::fs::write(folder.join(format!("compat-{label}.svg")), result)
                 .expect("a review render");
         }

@@ -2,7 +2,12 @@
 //! fallback (decision 0011), the scope of the styles to the diagram's id, the color schemes, and
 //! the accessible title and description.
 
-use ferrigura::{ColorScheme, RenderOptions, render, render_with};
+use std::collections::HashSet;
+
+use ferrigura::{
+    Animation, AnimationOrder, ColorScheme, ConfigWarningOutcome, FontSource, FontStyle,
+    RenderOptions, Renderer, render, render_with,
+};
 use ferrigura_model::value::Value;
 
 /// The light theme's variables that the tests check, as the shipped light theme writes them.
@@ -13,10 +18,46 @@ const DARK_TITLE: &str = "#ccc";
 
 const PIE: &str = "pie title Sports in Sweden\n  \"Bandy\" : 40\n  \"Ice-Hockey\" : 80\n";
 
+#[test]
+fn a_host_can_read_boolean_configuration_warnings() {
+    const SEQUENCE: &str = "sequenceDiagram\nA->>B: x";
+    let site = Value::from(serde_json::json!({"sequence": {"showSequenceNumbers": 1}}));
+    let renderer = Renderer::new(&site);
+    let front_matter =
+        format!("---\nconfig: {{ sequence: {{ showSequenceNumbers: yes }} }}\n---\n{SEQUENCE}");
+    let directive = format!(
+        r#"%%{{init: {{"sequence": {{"showSequenceNumbers": "true"}}}}}}%%
+{SEQUENCE}"#
+    );
+    for (text, found) in [
+        (SEQUENCE, Value::Number(1.0)),
+        (front_matter.as_str(), Value::from("yes")),
+        (directive.as_str(), Value::from("true")),
+    ] {
+        let warnings = renderer.config_warnings(text).unwrap();
+        let [warning] = warnings.as_slice() else {
+            panic!("expected one configuration warning, got {warnings:?}");
+        };
+        assert_eq!(warning.path, "sequence.showSequenceNumbers");
+        assert_eq!(warning.expected, "boolean");
+        assert_eq!(warning.found, found);
+        assert_eq!(
+            warning.outcome,
+            ConfigWarningOutcome::Replaced(Some(Value::Bool(false)))
+        );
+    }
+    let corrected =
+        format!("---\nconfig: {{ sequence: {{ showSequenceNumbers: true }} }}\n---\n{SEQUENCE}");
+    assert!(renderer.config_warnings(&corrected).unwrap().is_empty());
+    assert!(renderer.config_warnings(PIE).unwrap().is_empty());
+}
+
 /// The text drawn in `compat`, whose colors are the shipped themes'.
 fn svg_with(text: &str, scheme: Option<ColorScheme>, id: Option<&str>) -> String {
     let options = RenderOptions {
         compat: true,
+        no_embed_fonts: false,
+        font_sources: Vec::new(),
         animation: None,
         id: id.map(str::to_owned),
         color_scheme: scheme,
@@ -179,6 +220,30 @@ fn every_selector_starts_with_the_diagram_id() {
 }
 
 #[test]
+fn the_mermaid_font_family_is_scoped_to_the_svg() {
+    let diagrams = [
+        "erDiagram\n  BOOK",
+        "mindmap\n  root",
+        "quadrantChart\n  A: [0.2, 0.3]",
+        "sequenceDiagram\n  A->>B: Hello",
+        "xychart\n  bar [1, 2]",
+    ];
+    for compat in [false, true] {
+        let options = RenderOptions {
+            id: Some("example".to_owned()),
+            compat,
+            ..RenderOptions::default()
+        };
+        for diagram in diagrams {
+            let svg = render_with(diagram, &Value::empty_object(), &options).unwrap();
+            let css = style_of(&svg);
+            assert!(css.contains("#example{--mermaid-font-family:"), "{diagram}");
+            assert!(!css.contains(":root{--mermaid-font-family:"), "{diagram}");
+        }
+    }
+}
+
+#[test]
 fn two_diagrams_with_different_ids_share_no_selector() {
     let first = svg_with(PIE, None, Some("pie-one"));
     let second = svg_with("pie\n  \"x\" : 1\n", None, Some("pie-two"));
@@ -195,11 +260,103 @@ fn the_default_id_comes_from_the_text_and_the_configuration() {
     let first = render(PIE, &Value::empty_object()).expect("renders");
     let again = render(PIE, &Value::empty_object()).expect("renders");
     let other = render("pie\n  \"x\" : 1\n", &Value::empty_object()).expect("renders");
+    let other_config = Value::from(serde_json::json!({ "theme": "redux-dark-color" }));
+    let themed = render(PIE, &other_config).expect("renders");
     assert_eq!(id_of(&first), id_of(&again));
     assert_ne!(id_of(&first), id_of(&other));
-    let id = id_of(&first);
-    assert!(id.starts_with("ferrigura-"), "{id}");
-    assert_eq!(id.len(), "ferrigura-".len() + 16, "{id}");
+    assert_ne!(id_of(&first), id_of(&themed));
+    let flow = render("flowchart LR\n A --> B\n", &Value::empty_object()).expect("renders");
+    assert_eq!(id_of(&flow), "ferrigura-b47b686cae9bdd65");
+}
+
+#[test]
+fn derived_ids_scope_the_same_text_rendered_in_different_schemes() {
+    let light = svg_with(PIE, Some(ColorScheme::Light), None);
+    let dark = svg_with(PIE, Some(ColorScheme::Dark), None);
+    let light_id = id_of(&light);
+    let dark_id = id_of(&dark);
+    assert_ne!(light_id, dark_id);
+    for (svg, own, other) in [(&light, &light_id, &dark_id), (&dark, &dark_id, &light_id)] {
+        let css = style_of(svg);
+        assert!(css.contains(&format!("#{own}{{")));
+        assert!(!css.contains(&format!("#{other}")));
+    }
+}
+
+#[test]
+fn derived_ids_distinguish_look_animation_and_font_output() {
+    let renderer = Renderer::new(&Value::empty_object());
+    let animation = Animation::default();
+    let mut flow_animation = animation;
+    flow_animation.order = AnimationOrder::Flow;
+    let source = FontSource {
+        family: "Lexica Ultralegible".into(),
+        weight: 400,
+        style: FontStyle::Normal,
+        url: "https://example.invalid/first.woff2".into(),
+    };
+    let mut ids = HashSet::new();
+    for options in [
+        RenderOptions::default(),
+        RenderOptions {
+            compat: true,
+            ..RenderOptions::default()
+        },
+        RenderOptions {
+            animation: Some(animation),
+            ..RenderOptions::default()
+        },
+        RenderOptions {
+            animation: Some(Animation::new(2.0).unwrap()),
+            ..RenderOptions::default()
+        },
+        RenderOptions {
+            animation: Some(flow_animation),
+            ..RenderOptions::default()
+        },
+        RenderOptions {
+            no_embed_fonts: true,
+            ..RenderOptions::default()
+        },
+        RenderOptions {
+            no_embed_fonts: true,
+            font_sources: vec![source.clone()],
+            ..RenderOptions::default()
+        },
+        RenderOptions {
+            no_embed_fonts: true,
+            font_sources: vec![FontSource {
+                url: "https://example.invalid/second.woff2".into(),
+                ..source
+            }],
+            ..RenderOptions::default()
+        },
+    ] {
+        let svg = renderer.render_with(PIE, &options).unwrap();
+        assert!(ids.insert(id_of(&svg)), "{options:?}");
+    }
+}
+
+#[test]
+fn derived_ids_distinguish_fixed_gantt_times() {
+    let renderer = Renderer::new(&Value::empty_object());
+    let text = "gantt\n dateFormat YYYY-MM-DD\n Build :2026-01-01, 4d\n";
+    let at = |now| {
+        renderer
+            .render_with(
+                text,
+                &RenderOptions {
+                    now: Some(now),
+                    ..RenderOptions::default()
+                },
+            )
+            .unwrap()
+    };
+    let january_first = 1_767_225_600_000;
+    let january_second = january_first + 86_400_000;
+    let first = at(january_first);
+    assert_eq!(first, at(january_first));
+    assert_ne!(id_of(&first), id_of(&at(january_second)));
 }
 
 #[test]
@@ -207,6 +364,8 @@ fn an_id_that_is_not_a_css_identifier_is_refused() {
     for bad in ["1pie", "my pie", "a.b", "", "x{}"] {
         let options = RenderOptions {
             compat: false,
+            no_embed_fonts: false,
+            font_sources: Vec::new(),
             animation: None,
             id: Some(bad.to_owned()),
             color_scheme: None,

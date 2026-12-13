@@ -4,13 +4,15 @@
 //! Ported from `packages/mermaid/src/preprocess.ts` (`processFrontmatter`, `processDirectives`,
 //! `preprocessDiagram`), `utils.ts` (`detectDirective`, `detectInit`) and
 //! `diagram-api/frontmatter.ts`. The result is `config` of `preprocessDiagram`: the front matter
-//! configuration merged with the directives, not yet sanitized. The sanitizing and the layers of
+//! configuration merged with the directives, with grid placement coordinates checked. The layers of
 //! the configuration are in `ferrigura_model::config::effective`.
 
 use std::borrow::Cow;
 use std::collections::BTreeMap as Map;
 
-use ferrigura_model::config::{assign_with_depth, deep_merge, sanitize_directive};
+use ferrigura_model::config::{
+    assign_with_depth, deep_merge, sanitize_directive, sanitize_grid_placements,
+};
 use ferrigura_model::value::Value;
 
 use crate::text::{is_js_space, is_line_term, is_word};
@@ -48,7 +50,22 @@ pub fn read_prepared(
     let mut merged = Value::Object(Map::new());
     deep_merge(&mut merged, &front_matter);
     deep_merge(&mut merged, &directive);
+    check_grid(&mut merged)?;
     Ok(merged)
+}
+
+fn check_grid(config: &mut Value) -> Result<(), ParseError> {
+    if let Some(placements) = config
+        .get_mut("grid")
+        .and_then(|grid| grid.get_mut("placements"))
+    {
+        sanitize_grid_placements(placements).map_err(|message| ParseError {
+            line: 1,
+            column: 1,
+            message,
+        })?;
+    }
+    Ok(())
 }
 
 /// The `config` block of the front matter, with the legacy `displayMode` placed in `gantt`, as
@@ -102,6 +119,11 @@ fn detect_init_from(
                     .map(|directive| directive.args.clone())
                     .collect(),
             );
+            if let Value::Array(items) = &mut args {
+                for item in items {
+                    check_grid(item)?;
+                }
+            }
             sanitize_directive(&mut args);
             let mut merged = Value::Object(Map::new());
             assign_with_depth(&mut merged, &args, 2);
@@ -336,6 +358,20 @@ mod tests {
         ($($tokens:tt)*) => {
             Value::from(serde_json::json!($($tokens)*))
         };
+    }
+
+    #[test]
+    fn grid_coordinates_must_be_safe_integers() {
+        let front =
+            "---\nconfig:\n  grid:\n    placements:\n      A: { row: 0.5 }\n---\nflowchart TB\nA";
+        let init = r#"%%{init: {"grid": {"placements": {"A": [{"column": 0}, {"column": 9007199254740992}]}}}}%%
+flowchart TB
+A"#;
+        assert!(read(front).unwrap_err().message.contains("invalid row"));
+        let err = read(init).unwrap_err();
+        assert!(err.message.contains("invalid column"));
+        assert!(err.message.contains("A[1]"));
+        assert!(read(&init.replace("9007199254740992", "-9007199254740991")).is_ok());
     }
 
     #[test]

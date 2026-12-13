@@ -1,0 +1,17 @@
+flowchart LR
+  subgraph Campus
+    direction LR
+    A --> X
+    A --> Y
+    B --> X
+    B --> Y
+    X --> Y
+    Y --> X
+
+    Branch --> Y
+    First --> Branch
+    Second --> Branch
+    Leaf1 --> First
+    Leaf2 --> Second
+  end
+  Outside["Outside"]

@@ -7,17 +7,16 @@ use std::collections::BTreeMap;
 
 use base64::Engine;
 use ferrigura_text::{
-    Face, FontFamily, FontStyle, FontWeight, Run, embed_runs, face, measure, measure_data,
-    subset_face,
+    Face, FontFamily, FontStyle, FontWeight, Run, embed_runs, measure, measure_data, subset_face,
 };
-use support::{chromium, entries, face_for, size_of, style_of, text_of};
+use support::{chromium, default_face, entries, face_for, size_of, style_of, text_of};
 
 fn regular() -> &'static Face {
-    face(FontFamily::Sans, FontWeight::Normal, FontStyle::Normal)
+    default_face(FontFamily::Sans, FontWeight::Normal, FontStyle::Normal)
 }
 
 fn bold() -> &'static Face {
-    face(FontFamily::Sans, FontWeight::Bold, FontStyle::Normal)
+    default_face(FontFamily::Sans, FontWeight::Bold, FontStyle::Normal)
 }
 
 #[test]
@@ -144,7 +143,7 @@ fn each_family_gets_its_own_name() {
         },
         Run {
             text: "code",
-            face: face(FontFamily::Mono, FontWeight::Normal, FontStyle::Normal),
+            face: default_face(FontFamily::Mono, FontWeight::Normal, FontStyle::Normal),
         },
     ];
     let families = embed_runs(&runs).expect("embeds");

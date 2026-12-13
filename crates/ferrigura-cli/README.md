@@ -33,15 +33,19 @@ Arguments:
 
 Options:
   -c, --config <FILE>     The configuration as a JSON object, what `initialize` takes
+      --no-embed-fonts    Omit font data from the SVG while keeping text measurements
+      --font-source <FAMILY:WEIGHT:STYLE=URL>
+                          Name an HTTPS face in the SVG with --no-embed-fonts
       --font-lock <FILE>  Register the verified faces from a local font lock
       --font <FAMILY=FILE> Register a local font as weight 400, normal; repeat for more families
       --font-face <FAMILY:WEIGHT:STYLE=FILE>
                           Register a face with weight 1..1000 and style normal or italic
       --font-fallback <FAMILY>
                           Add a registered fallback family, in order; repeat for more families
+      --now <MILLISECONDS> Fixed UTC time as integer milliseconds since the Unix epoch
       --id <ID>           The id of the SVG element, which scopes its styles
-      --scheme <SCHEME>   The colours: `light`, `dark`, or `auto` to follow the viewer's
-                          colour scheme. By default the configured theme decides.
+      --scheme <SCHEME>   The colors: `light`, `dark`, or `auto` to follow the viewer's
+                          color scheme. By default the configured theme decides.
       --layout-engine <ENGINE>
                           `elk` or `tala` (requires a TALA-enabled build)
       --compat            Draw Mermaid's geometry and look instead of ferrigura's own
@@ -60,16 +64,36 @@ Options:
 
 Without a `FILE`, the diagram text is read from standard input. `-` also means standard input.
 
+## Font embedding
+
+Without `--font`, `--font-face` or `--font-lock`, the CLI downloads the default
+fonts on first use and reuses the cached files. Set `FERRIGURA_FONT_CACHE` to choose
+the cache root. Set `FERRIGURA_OFFLINE=1` to prevent automatic downloads.
+Offline renders need a populated cache, the default faces in
+`FERRIGURA_FONT_DIR`, or explicitly supplied fonts.
+
+The SVG embeds its fonts by default. When the host page provides the same
+fonts under the same family names, omit the font data with
+`ferrigura --no-embed-fonts diagram.mmd > diagram.svg`. The CLI still needs
+the faces to measure text and lay out the diagram. Add
+`--font-source "Project Mono:400:normal=https://example.org/mono.woff2"`
+to reference a matching web font. Repeat for other designs. Only the SVG viewer
+can request those URLs.
+
 ## Custom fonts
 
 The host can fetch explicitly selected catalog families before rendering:
 
 ```sh
-ferrigura fonts fetch "Lexica Ultralegible" "Noto Sans Math" --fallback "Noto Sans Math"
+ferrigura fonts fetch "Source Sans 3" "JetBrains Mono" --alias "monospace=JetBrains Mono"
 ferrigura --font-lock ferrigura-fonts.lock.json diagram.mmd > diagram.svg
 ```
 
-Fetching verifies the pinned catalog and every face with SHA-256, stores them in
+See the [font catalog](https://github.com/sebastian-software/ferrigura/blob/main/docs/fonts.md#open-font-catalog)
+for families and styles. Fetch once online for each catalog version before using `--offline`.
+Existing locks still work with their cached files.
+
+Fetching verifies the pinned catalog and every selected face with SHA-256, stores them in
 `.ferrigura-font-cache/sha256/`, and writes a local lock with absolute cache paths.
 The first family is the default; other selected families become fallbacks only when
 named with repeatable `--fallback` options, in order. Family names match without ASCII
@@ -112,10 +136,9 @@ read or output is created; an unreadable or invalid file exits with status 1.
 Malformed font flags exit with status 2.
 
 Mermaid configuration, front matter, and init directives can select registered
-family names, but cannot register paths or URLs. SVG output continues to embed
-its used font data. TrueType faces are subset to used glyphs; CFF/CFF2 faces
-currently embed the complete face and can produce larger SVGs. Without these
-flags, bundled defaults are unchanged.
+family names, but cannot register paths or URLs. When embedding fonts, the CLI
+subsets TrueType faces to the glyphs in use. CFF/CFF2 faces embed in full and
+can produce larger SVGs.
 
 ## Examples
 
@@ -164,12 +187,12 @@ optional when a speed or order is supplied. Invalid speed or order values are
 usage errors. Flowchart, Gantt, mind map, pie (including donut), and XY chart
 support this option; other diagram types return a render error. For
 charts, `flow` starts independent elements together. See
-[draw animation](../../docs/animation.md) for each type's behavior.
+[draw animation](https://github.com/sebastian-software/ferrigura/blob/main/docs/animation.md) for each type's behavior.
 
 The SVG contains CSS and masks without JavaScript. Reduced motion shows the
 complete diagram. Without animation options, output remains unchanged.
 
-By default, every diagram type is drawn in ferrigura's own look ([flowchart](../../docs/diagrams/flowchart.md#default-look), [state diagram](../../docs/diagrams/state.md#default-look), [class diagram](../../docs/diagrams/class.md#default-look), [ER diagram](../../docs/diagrams/er.md#default-look), [mindmap](../../docs/diagrams/mindmap.md#default-look), [pie](../../docs/diagrams/pie.md#default-look), [XY chart](../../docs/diagrams/xychart.md#default-look), [quadrant chart](../../docs/diagrams/quadrant.md#default-look), [gantt](../../docs/diagrams/gantt.md#default-look), [sequence diagram](../../docs/diagrams/sequence.md#default-look)): hairline outlines, color by a node's role, one calm palette for a series, rounded corners and soft shadows, with roomier nodes and spacing. `--compat` draws Mermaid's geometry and look for every type instead. Font and readability fixes apply in both.
+By default, every diagram type is drawn in ferrigura's own look ([flowchart](https://github.com/sebastian-software/ferrigura/blob/main/docs/diagrams/flowchart.md#default-look), [state diagram](https://github.com/sebastian-software/ferrigura/blob/main/docs/diagrams/state.md#default-look), [class diagram](https://github.com/sebastian-software/ferrigura/blob/main/docs/diagrams/class.md#default-look), [ER diagram](https://github.com/sebastian-software/ferrigura/blob/main/docs/diagrams/er.md#default-look), [mindmap](https://github.com/sebastian-software/ferrigura/blob/main/docs/diagrams/mindmap.md#default-look), [pie](https://github.com/sebastian-software/ferrigura/blob/main/docs/diagrams/pie.md#default-look), [XY chart](https://github.com/sebastian-software/ferrigura/blob/main/docs/diagrams/xychart.md#default-look), [quadrant chart](https://github.com/sebastian-software/ferrigura/blob/main/docs/diagrams/quadrant.md#default-look), [gantt](https://github.com/sebastian-software/ferrigura/blob/main/docs/diagrams/gantt.md#default-look), [sequence diagram](https://github.com/sebastian-software/ferrigura/blob/main/docs/diagrams/sequence.md#default-look)): hairline outlines, color by a node's role, one calm palette for a series, rounded corners and soft shadows, with roomier nodes and spacing. `--compat` draws Mermaid's geometry and look for every type instead. Font and readability fixes apply in both.
 
 `--layout-engine elk` selects ELK Layered for the diagram types that use it.
 Select `--layout-engine tala` for flowcharts in Ferrigura's default look.
@@ -193,11 +216,11 @@ and the corresponding TALA source.
 
 ## Exit codes
 
-| Code | Meaning                                                                                                                             |
-| ---: | ----------------------------------------------------------------------------------------------------------------------------------- |
-|    0 | Success, and also `--help` and `--version`.                                                                                         |
-|    1 | A diagram or the configuration does not render, or a file cannot be read or written.                                                |
-|    2 | The command line does not parse: an unknown option, an option without its value, an unknown color scheme, or options that conflict. |
+| Code | Meaning                                                                                         |
+| ---: | ----------------------------------------------------------------------------------------------- |
+|    0 | Success, and also `--help` and `--version`.                                                     |
+|    1 | Rendering, reading input, or writing output fails. This includes a closed standard output pipe. |
+|    2 | An argument is not valid UTF-8, an option or value is unknown or missing, or options conflict.  |
 
 Use `--now 1704067200000` to fix the clock for reproducible Gantt output.
 The value is an integer number of UTC milliseconds since the Unix epoch within

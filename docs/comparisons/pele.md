@@ -10,7 +10,7 @@ The API is synchronous. `render(source, options)` returns the SVG as a string wi
 
 ## Why it is fast
 
-Pele reports 0.05 to 0.3 ms per diagram, against 6 to 82 ms for Mermaid.js, and 230 kB against 1.6 MB gzipped (its own figures). Measured here (the [overview](./README.md) has the method, in the run of 2026-11-23): 0.05 ms in the median over 215 fixtures in Node, 0.15 ms at the 90th percentile, against 8.65 ms for Mermaid in Chromium and 0.15 ms for ferrigura's Node addon; `pele.js` with every diagram type is 702 kB, 261 kB gzipped. The sources show where the time goes, or rather does not:
+Pele reports 0.05 to 0.3 ms per diagram, against 6 to 82 ms for Mermaid.js, and 230 kB against 1.6 MB gzipped (its own figures). In the [105-input benchmark](./README.md#render-time), Pele 1.9.0 in Node took 0.07 ms per diagram at the median and 0.21 ms at the 90th percentile. `pele.js` with every diagram type is 702 kB, 261 kB gzipped. The sources show where the time goes, or rather does not:
 
 - **No DOM while rendering.** The SVG is built as a string (`src/svg/builder.ts`). Mermaid inserts every label into the page and measures it with `getBBox()` or `getComputedTextLength()`, which makes the browser lay out the page each time; that is the largest cost Pele avoids.
 - **Cheap text measurement.** A browser measures with the 2D canvas's `measureText`, which needs no layout. Elsewhere, a built-in table of Arial advances for the 95 printable ASCII characters estimates the width, with a fixed width for wide (CJK) and other characters (`src/text/measurer.ts`). An app can pass its own measurer.
@@ -19,17 +19,17 @@ Pele reports 0.05 to 0.3 ms per diagram, against 6 to 82 ms for Mermaid.js, and 
 
 ## How it differs from ferrigura
 
-| Topic            | Pele                                                                                  | ferrigura                                                                                                         |
-| ---------------- | ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Goal             | Mermaid's syntax, its own drawing                                                     | Mermaid's drawing: the same geometry within 0.05 px on every comparable fixture                                   |
-| Layout           | Its own layered, compound and lane layouts                                            | Mermaid's engines, ported: ELK Layered, cose-bilkent, the tidy tree, and each type's own renderer                 |
-| Text measurement | Canvas in a browser, an Arial width table elsewhere; depends on the fonts of the host | The bundled faces, shaped with HarfRust and rounded as Chromium rounds; the same on every host                    |
-| Fonts            | The page's fonts (`--pele-font`); `mount()` measures again when they change           | Lexica Ultralegible and Atkinson Hyperlegible Mono, embedded as a subset, so every viewer draws what was measured |
-| Colors           | CSS custom properties, eight series colors                                            | CSS custom properties with presentation attributes as a fallback (decision 0011); Mermaid's redux themes          |
-| Small screens    | Adapts the layout: `maxWidth`, and a vertical layout below 640 px (`autoDirection`)   | Scales the diagram, as Mermaid does                                                                               |
-| Runs in          | Any JavaScript runtime, browser or server, no DOM                                     | Rust: a library, a CLI and a native Node addon; no browser and no WebAssembly (decision 0006)                     |
-| Diagram types    | All 33 of Mermaid 12.1.0                                                              | 10 of the 33 of Mermaid 12.2.0                                                                                    |
-| Security         | Escapes text, filters links, images and styles, limits source, output and edges       | DOMPurify's rules on the texts, as the reference runs them; no scripts or callbacks                               |
+| Topic            | Pele                                                                                  | ferrigura                                                                                                |
+| ---------------- | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Goal             | Mermaid's syntax, its own drawing                                                     | Mermaid's drawing: the same geometry within 0.05 px on every comparable fixture                          |
+| Layout           | Its own layered, compound and lane layouts                                            | Mermaid's engines, ported: ELK Layered, cose-bilkent, the tidy tree, and each type's own renderer        |
+| Text measurement | Canvas in a browser, an Arial width table elsewhere; depends on the fonts of the host | Registered or verified default faces, shaped with HarfRust and rounded as Chromium rounds                |
+| Fonts            | The page's fonts (`--pele-font`); `mount()` measures again when they change           | Lexica Ultralegible and Atkinson Hyperlegible Mono by default, or local fonts supplied by the host       |
+| Colors           | CSS custom properties, eight series colors                                            | CSS custom properties with presentation attributes as a fallback (decision 0011); Mermaid's redux themes |
+| Small screens    | Adapts the layout: `maxWidth`, and a vertical layout below 640 px (`autoDirection`)   | Scales the diagram, as Mermaid does                                                                      |
+| Runs in          | Any JavaScript runtime, browser or server, no DOM                                     | Rust: a library, a CLI and a native Node addon; no browser and no WebAssembly (decision 0006)            |
+| Diagram types    | All 33 of Mermaid 12.1.0                                                              | 10 of the 33 of Mermaid 12.4.1                                                                           |
+| Security         | Escapes text, filters links, images and styles, limits source, output and edges       | DOMPurify's rules on the texts, as the reference runs them; no scripts or callbacks                      |
 
 ## What ferrigura can learn from it
 

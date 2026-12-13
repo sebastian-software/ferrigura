@@ -15,10 +15,12 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use ferrigura::{
-    Animation, ColorScheme, FontStyle, FontWeight, LayoutEngine, RenderOptions, Renderer,
+    Animation, ColorScheme, FontSource, FontStyle, FontWeight, LayoutEngine, RenderOptions,
+    Renderer,
 };
 use ferrigura_model::value::Value;
 
+mod default_fonts;
 mod font_catalog;
 mod protected;
 
@@ -52,6 +54,9 @@ Arguments:
 
 Options:
   -c, --config <FILE>     The configuration as a JSON object, what `initialize` takes
+      --no-embed-fonts    Omit font data from the SVG while keeping text measurements
+      --font-source <FAMILY:WEIGHT:STYLE=URL>
+                          Name an HTTPS face in the SVG with --no-embed-fonts
       --font-lock <FILE>  Register the verified faces from a local font lock
       --font <FAMILY=FILE> Register a local font as weight 400, normal; repeat for more families
       --font-face <FAMILY:WEIGHT:STYLE=FILE>
@@ -60,8 +65,8 @@ Options:
                           Add a registered fallback family, in order; repeat for more families
       --now <MILLISECONDS> Fixed UTC time as integer milliseconds since the Unix epoch
       --id <ID>           The id of the SVG element, which scopes its styles
-      --scheme <SCHEME>   The colours: `light`, `dark`, or `auto` to follow the viewer's
-                          colour scheme. By default the configured theme decides.
+      --scheme <SCHEME>   The colors: `light`, `dark`, or `auto` to follow the viewer's
+                          color scheme. By default the configured theme decides.
       --layout-engine <ENGINE>
                           `elk` or `tala` (requires a TALA-enabled build)
       --compat            Draw Mermaid's geometry and look instead of ferrigura's own
@@ -101,6 +106,8 @@ struct Job {
     now: Option<i64>,
     scheme: Option<ColorScheme>,
     compat: bool,
+    no_embed_fonts: bool,
+    font_sources: Vec<FontSource>,
     layout_engine: Option<LayoutEngine>,
     animation: Option<Animation>,
     output: Option<PathBuf>,
@@ -133,69 +140,76 @@ impl Input {
 }
 
 fn main() -> ExitCode {
-    match parse_args(std::env::args().skip(1)) {
-        Ok(Command::Help) => {
-            print!("{USAGE}");
-            ExitCode::SUCCESS
-        }
-        Ok(Command::Version) => {
-            println!("ferrigura {}", env!("CARGO_PKG_VERSION"));
-            ExitCode::SUCCESS
-        }
-        Ok(Command::Licenses) => {
-            print_layout_licenses();
-            ExitCode::SUCCESS
-        }
-        Ok(Command::FontFetch(args)) => match font_catalog::fetch(args.into_iter()) {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(message) => {
-                eprintln!("ferrigura: {message}");
-                ExitCode::FAILURE
-            }
-        },
-        Ok(Command::Render(job)) => match run(&job) {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(message) => {
-                eprintln!("ferrigura: {message}");
-                ExitCode::FAILURE
-            }
-        },
+    let result = match parse_args(std::env::args_os().skip(1)) {
+        Ok(Command::Help) => write!(io::stdout().lock(), "{USAGE}").map_err(stdout_error),
+        Ok(Command::Version) => writeln!(
+            io::stdout().lock(),
+            "ferrigura {}",
+            env!("CARGO_PKG_VERSION")
+        )
+        .map_err(stdout_error),
+        Ok(Command::Licenses) => write_layout_licenses(io::stdout().lock()).map_err(stdout_error),
+        Ok(Command::FontFetch(args)) => font_catalog::fetch(args.into_iter()),
+        Ok(Command::Render(job)) => run(&job),
         Err(message) => {
-            eprintln!("ferrigura: {message}\nTry 'ferrigura --help' for more information.");
-            ExitCode::from(2)
+            let _ = writeln!(
+                io::stderr().lock(),
+                "ferrigura: {message}\nTry 'ferrigura --help' for more information."
+            );
+            return ExitCode::from(2);
+        }
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(message) => {
+            let _ = writeln!(io::stderr().lock(), "ferrigura: {message}");
+            ExitCode::FAILURE
         }
     }
 }
 
-fn print_layout_licenses() {
-    println!("ELK Layered (EPL-2.0)\n");
-    println!("{}", ferrigura_elk::SOURCE_NOTICE);
-    println!("{}", ferrigura_elk::LICENSE_TEXT);
+fn stdout_error(error: io::Error) -> String {
+    format!("cannot write standard output: {error}")
+}
+
+fn write_layout_licenses(mut out: impl Write) -> io::Result<()> {
+    writeln!(out, "ELK Layered (EPL-2.0)\n")?;
+    writeln!(out, "{}", ferrigura_elk::SOURCE_NOTICE)?;
+    writeln!(out, "{}", ferrigura_elk::LICENSE_TEXT)?;
     #[cfg(feature = "tala")]
     {
-        println!("TALA (MPL-2.0)\n");
+        writeln!(out, "TALA (MPL-2.0)\n")?;
         if let Some(revision) = ferrigura_tala::SOURCE_REVISION {
-            println!(
+            writeln!(
+                out,
                 "Corresponding Rust source: https://github.com/sebastian-software/ferrigura/tree/{revision}/crates/ferrigura-tala\n"
-            );
+            )?;
         } else {
-            println!(
+            writeln!(
+                out,
                 "TALA Rust source repository: https://github.com/sebastian-software/ferrigura\n"
-            );
+            )?;
         }
-        println!("{}", ferrigura_tala::SOURCE_NOTICE);
-        println!("{}", ferrigura_tala::LICENSE_TEXT);
-        println!("Go-compatible random source (BSD-3-Clause)\n");
-        println!("{}", ferrigura_tala::GO_LICENSE_TEXT);
-        println!("CSS color parser (MIT)\n");
-        println!("{}", ferrigura_tala::CSS_COLOR_PARSER_LICENSE_TEXT);
+        writeln!(out, "{}", ferrigura_tala::SOURCE_NOTICE)?;
+        writeln!(out, "{}", ferrigura_tala::LICENSE_TEXT)?;
+        writeln!(out, "Go-compatible random source (BSD-3-Clause)\n")?;
+        writeln!(out, "{}", ferrigura_tala::GO_LICENSE_TEXT)?;
+        writeln!(out, "CSS color parser (MIT)\n")?;
+        writeln!(out, "{}", ferrigura_tala::CSS_COLOR_PARSER_LICENSE_TEXT)?;
     }
+    Ok(())
 }
 
 /// Reads the command line. Information options end the parse where they occur.
-fn parse_args<I: IntoIterator<Item = String>>(args: I) -> Result<Command, String> {
+fn parse_args<I: IntoIterator<Item = OsString>>(args: I) -> Result<Command, String> {
     let mut job = Job::default();
-    let values: Vec<String> = args.into_iter().collect();
+    let values = args
+        .into_iter()
+        .map(|arg| {
+            arg.into_string()
+                .map_err(|_| "command-line arguments must be valid UTF-8".to_owned())
+        })
+        .collect::<Result<Vec<_>, _>>()?;
     if values.first().is_some_and(|arg| arg == "fonts")
         && values.get(1).is_some_and(|arg| arg == "fetch")
     {
@@ -212,6 +226,19 @@ fn parse_args<I: IntoIterator<Item = String>>(args: I) -> Result<Command, String
             "--font" | "--font-face" => {
                 let raw = value(&mut args, &argument)?;
                 job.fonts.push(font_input(&raw, argument == "--font-face")?);
+            }
+            "--font-source" => {
+                let raw = value(&mut args, &argument)?;
+                let (specification, url) = raw
+                    .split_once('=')
+                    .ok_or("--font-source needs FAMILY:WEIGHT:STYLE=URL")?;
+                let (family, weight, style) = face_specification(specification)?;
+                job.font_sources.push(FontSource {
+                    family: family.to_owned(),
+                    weight,
+                    style,
+                    url: url.to_owned(),
+                });
             }
             "--font-fallback" => {
                 let family = value(&mut args, &argument)?;
@@ -238,6 +265,7 @@ fn parse_args<I: IntoIterator<Item = String>>(args: I) -> Result<Command, String
                 job.layout_engine = Some(layout_engine(&value(&mut args, &argument)?)?);
             }
             "--compat" => job.compat = true,
+            "--no-embed-fonts" => job.no_embed_fonts = true,
             "--animate" => {
                 job.animation.get_or_insert_default();
             }
@@ -341,6 +369,26 @@ fn value(args: &mut impl Iterator<Item = String>, option: &str) -> Result<String
     args.next().ok_or_else(|| format!("{option} needs a value"))
 }
 
+fn face_specification(specification: &str) -> Result<(&str, u16, FontStyle), String> {
+    let (family_weight, style) = specification
+        .rsplit_once(':')
+        .ok_or_else(|| "expected FAMILY:WEIGHT:STYLE".to_owned())?;
+    let (family, weight) = family_weight
+        .rsplit_once(':')
+        .ok_or_else(|| "expected FAMILY:WEIGHT:STYLE".to_owned())?;
+    let weight = weight
+        .parse::<u16>()
+        .ok()
+        .filter(|weight| (1..=1000).contains(weight))
+        .ok_or_else(|| "font weight must be an integer from 1 through 1000".to_owned())?;
+    let style = match style {
+        "normal" => FontStyle::Normal,
+        "italic" => FontStyle::Italic,
+        _ => return Err("font style must be normal or italic".to_owned()),
+    };
+    Ok((family, weight, style))
+}
+
 fn font_input(raw: &str, explicit_face: bool) -> Result<FontInput, String> {
     let (specification, path) = raw
         .split_once('=')
@@ -349,22 +397,7 @@ fn font_input(raw: &str, explicit_face: bool) -> Result<FontInput, String> {
         return Err("a font needs a file path".to_owned());
     }
     let (family, weight, style) = if explicit_face {
-        let (family_weight, style) = specification
-            .rsplit_once(':')
-            .ok_or_else(|| "--font-face needs FAMILY:WEIGHT:STYLE=FILE".to_owned())?;
-        let (family, weight) = family_weight
-            .rsplit_once(':')
-            .ok_or_else(|| "--font-face needs FAMILY:WEIGHT:STYLE=FILE".to_owned())?;
-        let weight = weight
-            .parse::<u16>()
-            .ok()
-            .filter(|weight| (1..=1000).contains(weight))
-            .ok_or_else(|| "font weight must be an integer from 1 through 1000".to_owned())?;
-        let style = match style {
-            "normal" => FontStyle::Normal,
-            "italic" => FontStyle::Italic,
-            _ => return Err("font style must be normal or italic".to_owned()),
-        };
+        let (family, weight, style) = face_specification(specification)?;
         let weight = match weight {
             400 => FontWeight::Normal,
             700 => FontWeight::Bold,
@@ -391,7 +424,7 @@ fn scheme(name: &str) -> Result<ColorScheme, String> {
         "dark" => Ok(ColorScheme::Dark),
         "auto" => Ok(ColorScheme::Auto),
         other => Err(format!(
-            "unknown colour scheme {other}, expected light, dark or auto"
+            "unknown color scheme {other}, expected light, dark or auto"
         )),
     }
 }
@@ -445,6 +478,8 @@ fn run(job: &Job) -> Result<(), String> {
         id: job.id.clone(),
         color_scheme: job.scheme,
         compat: job.compat,
+        no_embed_fonts: job.no_embed_fonts,
+        font_sources: job.font_sources.clone(),
         animation: job.animation,
         now: job.now,
     };
@@ -505,6 +540,9 @@ fn render_input(
         Input::Stdin => read_stdin(limit)?,
         Input::File(path) => read_text_file(path, limit)?,
     };
+    if job.fonts.is_empty() && job.font_lock.is_none() {
+        default_fonts::ensure()?;
+    }
     let svg = match job.layout_engine {
         Some(engine) => renderer.render_with_engine(&text, options, engine),
         None => renderer.render_with(&text, options),
@@ -557,7 +595,7 @@ fn write_svg(
     stdout
         .write_all(svg.as_bytes())
         .and_then(|()| stdout.write_all(b"\n"))
-        .map_err(|error| format!("cannot write standard output: {error}"))
+        .map_err(stdout_error)
 }
 
 fn write_svg_file(path: &Path, svg: &str) -> Result<(), String> {
@@ -680,8 +718,8 @@ fn read_config(path: &Path) -> Result<Value, String> {
 mod tests {
     use super::*;
 
-    fn args(list: &[&str]) -> Vec<String> {
-        list.iter().map(|argument| (*argument).to_owned()).collect()
+    fn args(list: &[&str]) -> Vec<OsString> {
+        list.iter().map(OsString::from).collect()
     }
 
     fn job(list: &[&str]) -> Job {

@@ -30,21 +30,19 @@ pub fn find_common_ancestor(
     if id1 == id2 {
         return parent(id1).unwrap_or(ROOT).to_owned();
     }
-    let mut visited: Vec<&str> = Vec::new();
-    let mut current = Some(id1);
-    while let Some(id) = current {
+    // A valid path visits at most one node per parent entry plus the top-level node.
+    // Keep the walks bounded even when called without the pipeline's hierarchy check.
+    let mut visited = Vec::new();
+    for id in std::iter::successors(Some(id1), |id| parent(id)).take(parent_by_id.len() + 1) {
         visited.push(id);
         if id == id2 {
             return id.to_owned();
         }
-        current = parent(id);
     }
-    let mut current = Some(id2);
-    while let Some(id) = current {
+    for id in std::iter::successors(Some(id2), |id| parent(id)).take(parent_by_id.len() + 1) {
         if visited.contains(&id) {
             return id.to_owned();
         }
-        current = parent(id);
     }
     ROOT.to_owned()
 }
@@ -52,17 +50,14 @@ pub fn find_common_ancestor(
 /// The child of `ancestor_id` on the path from `id` up to it, or `id` itself when it is a child.
 fn child_on_path(id: &str, ancestor_id: &str, parent_by_id: &HashMap<String, String>) -> String {
     let mut current = id;
-    loop {
-        let up = parent_by_id.get(current).map_or(ROOT, String::as_str);
-        if up == ancestor_id {
-            return current.to_owned();
-        }
+    for _ in 0..=parent_by_id.len() {
         match parent_by_id.get(current) {
-            Some(parent) => current = parent,
-            // Not below `ancestor_id`: the reference would walk off the tree here.
-            None => return current.to_owned(),
+            Some(parent) if parent != ancestor_id => current = parent,
+            _ => return current.to_owned(),
         }
     }
+    // A cycle cannot establish that the node belongs to a child of this ancestor.
+    id.to_owned()
 }
 
 /// An edge of one level of the subgraph tree: its index in the graph, and the children of the
@@ -276,6 +271,14 @@ mod tests {
 
     mod find_common_ancestor {
         use super::*;
+
+        #[test]
+        fn malformed_parent_cycles_do_not_escape_the_walk_limit() {
+            let parents = tree(&[("A", "B"), ("B", "A"), ("C", "C")]);
+            assert_eq!(find_common_ancestor("A", "X", &parents), ROOT);
+            assert_eq!(find_common_ancestor("X", "C", &parents), ROOT);
+            assert_eq!(child_on_path("A", ROOT, &parents), "A");
+        }
 
         #[test]
         fn returns_the_parent_of_a_node_with_itself_as_both_ends() {

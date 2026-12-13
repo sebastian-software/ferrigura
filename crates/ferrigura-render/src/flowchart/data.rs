@@ -5,11 +5,14 @@
 
 use std::collections::{HashMap, HashSet};
 
-use ferrigura_model::flowchart::{FlowClass, FlowSubgraph, FlowVertex, FlowchartDiagram};
+use ferrigura_model::flowchart::{
+    FlowClass, FlowSubgraph, FlowVertex, FlowchartDiagram, GRID_LAYOUT_METADATA_KEYS,
+};
 use ferrigura_model::value::Value;
 
 use crate::context::Globals;
 use crate::unified::Section;
+use crate::unified::data::would_create_containment_cycle;
 
 pub use crate::unified::data::{Edge, LayoutData, Node};
 
@@ -92,12 +95,16 @@ impl<'a> Structure<'a> {
             .map(|subgraph| (subgraph.id.as_str(), subgraph))
             .collect();
 
-        // `subGraphParent`: a member that is a subgraph id belongs to the subgraph that lists it,
-        // and a later listing in closing order overwrites an earlier one.
+        // Build both parent maps in reverse closing order. If two groups list each other,
+        // the one that closes last keeps its members.
         let mut parent: HashMap<&'a str, &'a str> = HashMap::new();
-        for subgraph in subgraphs {
+        for subgraph in subgraphs.iter().rev() {
             for child in &subgraph.nodes {
-                if by_id.contains_key(child.as_str()) {
+                if by_id.contains_key(child.as_str())
+                    && !would_create_containment_cycle(child, &subgraph.id, |id| {
+                        parent.get(id).copied()
+                    })
+                {
                     parent.insert(child.as_str(), subgraph.id.as_str());
                 }
             }
@@ -118,7 +125,11 @@ impl<'a> Structure<'a> {
                 ancestor_of.insert(subgraph.id.as_str(), ancestor);
             }
             for child in &subgraph.nodes {
-                if child.as_str() == ancestor {
+                // A rejected containment link cannot hide an expanded ancestor.
+                if child.as_str() == ancestor
+                    || (by_id.contains_key(child.as_str())
+                        && parent.get(child.as_str()).copied() != Some(subgraph.id.as_str()))
+                {
                     continue;
                 }
                 hidden.insert(child.as_str());
@@ -139,7 +150,11 @@ impl<'a> Structure<'a> {
                 has_members.insert(subgraph.id.as_str());
             }
             for member in &subgraph.nodes {
-                member_parent.insert(member.as_str(), subgraph.id.as_str());
+                if !would_create_containment_cycle(member, &subgraph.id, |id| {
+                    member_parent.get(id).copied()
+                }) {
+                    member_parent.insert(member.as_str(), subgraph.id.as_str());
+                }
             }
         }
 
@@ -282,7 +297,16 @@ fn subgraph_nodes(
             Node {
                 shape: String::from("rect"),
                 is_group: true,
-                metadata: subgraph.metadata.clone(),
+                metadata: GRID_LAYOUT_METADATA_KEYS
+                    .into_iter()
+                    .chain(["algorithm"])
+                    .filter_map(|key| {
+                        subgraph
+                            .metadata
+                            .get(key)
+                            .map(|value| (key.to_owned(), value.clone()))
+                    })
+                    .collect(),
                 ..base
             }
         });
@@ -364,6 +388,7 @@ fn vertex_nodes(
             asset_width: vertex.asset_width,
             asset_height: vertex.asset_height,
             constraint: vertex.constraint.clone(),
+            metadata: vertex.layout_metadata.clone(),
             ..Node::default()
         };
         positions.insert(vertex.id.clone(), nodes.len());

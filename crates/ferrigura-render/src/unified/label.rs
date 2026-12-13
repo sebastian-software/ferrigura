@@ -19,7 +19,7 @@ use ferrigura_text::{
 };
 
 use super::geom::{BBox, Point};
-use super::markdown::{MarkdownWordType, br_tag_length, markdown_to_lines, non_markdown_to_lines};
+use super::markdown::{MarkdownWordType, br_tag_length, lines_for_wrapping, non_markdown_to_lines};
 use crate::RenderError;
 use crate::common::decode_entities;
 use crate::fonts::FontFace;
@@ -324,7 +324,7 @@ fn translate_attribute(translate: Option<Point>) -> String {
 ///
 /// # Errors
 ///
-/// Returns an error if a bundled font cannot be read.
+/// Returns an error if a default font cannot be read.
 pub fn layout(spec: &LabelSpec<'_>) -> Result<LabelLayout, RenderError> {
     layout_inheriting(spec, None)
 }
@@ -335,7 +335,7 @@ pub fn layout(spec: &LabelSpec<'_>) -> Result<LabelLayout, RenderError> {
 ///
 /// # Errors
 ///
-/// Returns an error if a bundled font cannot be read.
+/// Returns an error if a default font cannot be read.
 pub fn layout_inheriting(
     spec: &LabelSpec<'_>,
     inherited: Option<FontWeight>,
@@ -348,7 +348,7 @@ pub fn layout_inheriting(
 ///
 /// # Errors
 ///
-/// Returns an error if a bundled font cannot be read.
+/// Returns an error if a default font cannot be read.
 pub fn layout_in_style(
     spec: &LabelSpec<'_>,
     inherited: Option<FontWeight>,
@@ -363,7 +363,7 @@ pub fn layout_in_style(
 ///
 /// # Errors
 ///
-/// Returns an error if a bundled font cannot be read.
+/// Returns an error if a default font cannot be read.
 pub fn layout_keeping_words(spec: &LabelSpec<'_>) -> Result<LabelLayout, RenderError> {
     layout_with(spec, None, FontStyle::Normal, true)
 }
@@ -371,6 +371,22 @@ pub fn layout_keeping_words(spec: &LabelSpec<'_>) -> Result<LabelLayout, RenderE
 /// The layout of a label; `keep_words` is the default rendering's rule for a word wider than the
 /// wrapping width.
 fn layout_with(
+    spec: &LabelSpec<'_>,
+    inherited: Option<FontWeight>,
+    style: FontStyle,
+    keep_words: bool,
+) -> Result<LabelLayout, RenderError> {
+    measure_label(spec, inherited, style, keep_words).map_err(|error| match error {
+        RenderError::Text(source) => RenderError::Text(ferrigura_text::TextError::Label {
+            label: spec.text.to_owned(),
+            position: None,
+            source: Box::new(source),
+        }),
+        other => other,
+    })
+}
+
+fn measure_label(
     spec: &LabelSpec<'_>,
     inherited: Option<FontWeight>,
     style: FontStyle,
@@ -389,7 +405,7 @@ fn layout_with(
     // `createText`: `<br>` tags are normalized, then the entity placeholders are decoded.
     let text = decode_entities(&normalize_breaks(spec.text));
     let lines = match spec.label_type {
-        LabelType::Markdown => markdown_to_lines(&text),
+        LabelType::Markdown => lines_for_wrapping(&text),
         LabelType::Text | LabelType::String => non_markdown_to_lines(&text),
     };
 

@@ -38,6 +38,8 @@ A cardinality stands beside its end, outside a pair of edges that meet one side,
 
 The default lays its colors under the user's `themeVariables`, as for the flowchart, and the class rules keep reading them: `classText` follows `textColor` as the theme derives it. The role colors are custom properties of the default, held to the contrast ratios of the flowchart's in both sets, the muted text on a role's tint included. A class's own `style` and the `classDef` styles it carries are written on its outline, its dividers and its rows, so they keep the last word over the roles; as in `compat`, a `classDef` reaches only the classes that carry its name when it is defined.
 
+Set `themeVariables.accentColor` to an opaque hex color to change the outline, dividers and fill tint of interfaces and abstract classes. Each tone uses the [shared accent contrast check and fallback](../decisions/0023-the-default-rendering.md#decision).
+
 ## Model
 
 `ferrigura_model::class::ClassDiagram` is the Diagram DB after parsing (`classDb.ts`), with the DB's names in camelCase. A field the DB leaves `undefined` is `null`.
@@ -61,7 +63,7 @@ The text goes through the shared preparation (front matter, directives), whole-l
 
 **Grammar** (`class/grammar.rs`). Recursive descent over the tokens; each DB call is made where Jison's reduction makes it. `class/db.rs` is the DB with its setters, `class/member.rs` is `ClassMember` and `parseGenericTypes`, and `src/url.rs` is `sanitizeUrl` of `@braintree/sanitize-url` and `formatUrl`.
 
-**Sanitizing.** Every DB text goes through `sanitizeText`, which depends on `htmlLabels` and `securityLevel` (`Options` in `class/mod.rs`): DOMPurify for `strict`, `antiscript` and `sandbox`, nothing for `loose` before DOMPurify, and an escaping step for other levels. The reference runs DOMPurify twice for `strict` (script removal, then a `style` filter); one pass of `sanitize.rs` with `FORBID_TAGS: ['style']` gives the same result on every checked input.
+**Sanitizing.** The class parser reads settings after the site configuration, front matter and `init` directives are merged. Top-level `htmlLabels` takes precedence over `flowchart.htmlLabels` and defaults to `true`. With it enabled, `strict`, `antiscript`, and `sandbox` run the script-removal pass before the final pass. An unrecognized `securityLevel` string uses Mermaid's escaping step before the final pass. `loose` and `htmlLabels: false` go directly to the final pass. The final pass always uses the built-in filters, which remove `style` elements. The sanitizer runs the anchor hooks in every pass so their behavior is consistent across renders.
 
 Quirks of the reference's grammar that are kept on purpose, because a fix would show as a difference:
 
@@ -84,7 +86,7 @@ Quirks of the reference's grammar that are kept on purpose, because a fix would 
 
 `class/mod.rs` is `classRenderer-v3-unified.ts`: it builds the layout data with `class/data.rs`, sets the diagram type that names the markers, and runs the unified pipeline (measure, ELK layout and post-processing, paint). The root is `<svg class="classDiagram">` with the five relation markers, the title as `classDiagramTitleText`, and a viewBox padded by 8.
 
-**Layout data** (`class/data.rs`, `getData` of `classDb.ts`). Nodes come in this order: namespaces (group nodes of shape `rect`, padding 16), classes (shape `classBox`), notes (shape `note`, padding 6, a Markdown label), interfaces (an invisible `rect`, `opacity: 0`). Edges: a dotted `edgeNote<index>` from each note to its class, then one edge per relation with the id `id_<id1>_<id2>_<n>`, Markdown label, the two markers from `type1` and `type2`, the cardinalities as `startLabelRight` and `endLabelLeft`, and the pattern `dashed` for `..`. With `hierarchicalNamespaces: false`, only declared namespaces are drawn and a class sits in its nearest declared ancestor. Only classes take a color slot (`colorIndex`), so namespaces and notes do not shift the palette.
+**Layout data** (`class/data.rs`, `getData` of `classDb.ts`). Nodes come in this order: namespaces (group nodes of shape `rect`, padding 16), classes (shape `classBox`), notes (shape `note`, padding 6, a Markdown label), interfaces (an invisible `rect`, `opacity: 0`). Edges: a dotted `edgeNote<index>` from each note to its class, then one edge per relation with the id `id_<id1>_<id2>_<n>`, Markdown label, the two markers from `type1` and `type2`, the cardinalities as `startLabelRight` and `endLabelLeft`, and the pattern `dashed` for `..`. With `hierarchicalNamespaces: false`, only declared namespaces are drawn and a class sits in its nearest declared ancestor. Only classes take a color slot (`colorIndex`), so namespaces and notes do not shift the palette. The layout-data comparison gives both renderers the shipped theme fallback, including the theme-derived note styles.
 
 **The class box** (`unified/shapes/class_box.rs`, `classBox.ts` with `shapeUtil.ts`'s `textHelper` and `addText`). A box is up to four text groups (annotation, name, members, methods), two dividers and an outline. Each row is Markdown laid out as SVG text; the name is bold, the first annotation is written `«name»`, a static member is underlined and an abstract one italic. Every size the reference reads from a `getBBox` is rounded to float32, as the browser returns it, and an empty box is left out of a union as `getBBox` leaves it. The padding is 12 (the box's `class.padding ?? 12`). The default draws its own box (`unified/shapes/class_design.rs`), its markers (`design_class_markers` in `unified/markers.rs`), its inheritance tree (`class/tree.rs`) and its cardinalities (`place_beside_ends` in `unified/terminal.rs`); see [Default look](#default-look).
 
@@ -94,7 +96,7 @@ Quirks of the reference's grammar that are kept on purpose, because a fix would 
 
 **Style sheet** (`class/style.rs`, `styles.js` and the shared rules). Colors are custom properties on the diagram id ([0011](../decisions/0011-themes-as-css-variables.md)). In `redux-color` and `redux-dark-color` every class box is painted from the 12-slot palette by its `data-color-id`, and a `classDef` overrides it.
 
-**Links.** A class with a link is wrapped in `<a xlink:href target>`; a tooltip is the `title` attribute; `clickable` is added to the class.
+**Links.** A class with a link is wrapped in `<a xlink:href target>`. Its tooltip is the `title` attribute and the class gains `clickable`. The effective `securityLevel` controls URL validation. `loose` skips it, and `sandbox` sets the target to `_top`. Diagram input can change `securityLevel` only if the host removes it from `secure`.
 
 ## Differences from Mermaid
 
@@ -106,9 +108,8 @@ Quirks of the reference's grammar that are kept on purpose, because a fix would 
 
 ## Known gaps
 
-- The facade forwards `securityLevel` and effective `htmlLabels` (`htmlLabels` falling back to `flowchart.htmlLabels`, then `true`) from the resolved configuration to the class DB. The other branches of `sanitizeText` are written from the source and are not in a differential run; `dompurifyConfig` is not supported.
 - The ported specs leave out the callback tests, the reference's `it.skip` and the JavaScript own-property test.
-- Fixtures with `look: handDrawn` and with scripts the bundled faces do not cover are not compared in the geometry run.
+- Fixtures with `look: handDrawn` and with scripts the default faces do not cover are not compared in the geometry run.
 
 ## Checking it
 
@@ -125,7 +126,7 @@ Quirks of the reference's grammar that are kept on purpose, because a fix would 
 - **The empty-group quirks of the class box are kept.** With no members and no methods the box is drawn with an extra empty compartment and `P/2` (6 px) is taken off the heights of the annotation, name and members groups, which can leave a negative height that the reference's `|| 0` does not clamp. An empty members group has a height of at least `P/2`, so a methods group sits at `annotation + name + 54` below an empty members compartment. The second divider is placed from the members' height, not from the box that `textHelper` measured.
 - **Rows that contain `<` or `>` show the raw text.** The reference's `&gt` test fires for every row whose sanitized text has an entity, and then replaces the first text child with the unsanitized text, trimmed. The sanitized form only decides width and line count.
 - **Row wrapping width is the text's width plus 50**, so a row practically never wraps. The reference measures that width in the DOM and rounds it.
-- **The e2e fixtures decode entities before parsing.** Many class fixtures write `&lt;&lt;interface&gt;&gt;`; the viewer decodes them, and the harness does the same (`entityDecode`), which makes them annotations again. Written as entities inside a class body, they are members.
+- **The e2e fixtures decode entities before parsing.** Many class fixtures write `&lt;&lt;interface&gt;&gt;`; the viewer decodes them with `entityDecode`. The differential, geometry, and Rust corpus tests decode the fixture text too, so both renderings treat them as annotations. Written as entities inside a class body, they are members.
 - **`getBBox` of translated groups decides sizes.** The class box moves its groups after creating them and then reads the union, so the arithmetic must follow the same order and the same float32 rounding.
 - **The cardinality labels are many small geometric rules with exact comparisons**, so a float32 step in a box moves a label to the other side; the passes keep the reference's order.
 - **Both headers are one diagram type.** `classDiagram-v2` is detected as `classDiagram`, so it shares the `class` section, the root class and the marker ids.

@@ -31,7 +31,7 @@ diff --git a/packages/mermaid/src/config.spec.ts b/packages/mermaid/src/config.s
 index b0c1ce62a..58ec4d44b 100644
 --- a/packages/mermaid/src/config.spec.ts
 +++ b/packages/mermaid/src/config.spec.ts
-@@ -82,16 +82,21 @@ describe('when working with site config', () => {
+@@ -82,14 +82,19 @@ describe('when working with site config', () => {
  
    it('should retain railroad directives after sanitization', () => {
      configApi.saveConfigFromInitialize({});
@@ -60,8 +60,6 @@ index b0c1ce62a..58ec4d44b 100644
 -    expect(currentConfig.railroad?.fontFamily).toBe('Courier New');
 +    expect(configApi.getConfig().railroad).toMatchObject(railroad);
    });
-   it('should set reset config properly', () => {
-     const config_0 = { fontFamily: 'foo-font', fontSize: 150 };
 diff --git a/packages/mermaid/src/diagrams/railroad/styles.spec.ts b/packages/mermaid/src/diagrams/railroad/styles.spec.ts
 index 732f4402d..bc7b47bea 100644
 --- a/packages/mermaid/src/diagrams/railroad/styles.spec.ts

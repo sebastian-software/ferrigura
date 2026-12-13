@@ -1,16 +1,18 @@
 /**
  * Collects the inputs of the differential run for one diagram type from the places the reference
  * already tests: the e2e fixtures, the string literals of the spec files and the mermaid blocks of
- * the docs. Identical texts are kept once, with the first place they were found in. The fixtures and
- * the cases come from this repository; the specs and the docs from the reference's checkout
- * (`reference-root.ts`), named by their path in it.
+ * the docs. Identical texts with the same site settings are kept once, with their first source.
+ * The fixtures and cases come from this repository. Specs and docs are named by their path in the
+ * reference checkout (`reference-root.ts`).
  */
 import { readdir, readFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 
+import { JSDOM } from 'jsdom';
 import ts from 'typescript';
 
 import { explicitCases, undetectedCases } from './cases.ts';
+import { decodeFixtureText } from './fixture-text.ts';
 import type { PortInput } from './reference.ts';
 import { referenceRoot, repositoryRoot } from './reference-root.ts';
 
@@ -109,14 +111,18 @@ function mermaidBlocks(source: string): string[] {
 }
 
 export async function collectInputs(type: string): Promise<PortInput[]> {
-  const candidates: { source: string; text: string }[] = [];
+  const candidates: Omit<PortInput, 'id'>[] = [];
+  const document = new JSDOM().window.document;
 
   // The state fixtures are in two folders, and some state inputs sit in the platform's dev folder.
   // Those are kept by detector.
   for (const folder of fixtureFolders[type] ?? [`e2e/diagrams/${type}/`]) {
     const fixtures = await walk(repositoryRoot, folder, (path) => path.endsWith('.mmd'));
     for (const fixture of fixtures) {
-      const text = await readFile(join(repositoryRoot, fixture), 'utf8');
+      const text = decodeFixtureText(
+        await readFile(join(repositoryRoot, fixture), 'utf8'),
+        document
+      );
       if (type === 'state' && !looksLikeType(type, text)) continue;
       candidates.push({ source: fixture, text });
     }
@@ -145,16 +151,20 @@ export async function collectInputs(type: string): Promise<PortInput[]> {
     }
   }
 
-  for (const text of [...(explicitCases[type] ?? []), ...(undetectedCases[type] ?? [])]) {
-    candidates.push({ source: 'tools/port/cases.ts', text });
+  for (const probe of [...(explicitCases[type] ?? []), ...(undetectedCases[type] ?? [])]) {
+    candidates.push({
+      source: 'tools/port/cases.ts',
+      ...(typeof probe === 'string' ? { text: probe } : probe),
+    });
   }
 
   const seen = new Set<string>();
   const inputs: PortInput[] = [];
   for (const candidate of candidates) {
-    if (seen.has(candidate.text)) continue;
-    seen.add(candidate.text);
-    inputs.push({ id: inputs.length, source: candidate.source, text: candidate.text });
+    const key = JSON.stringify([candidate.text, candidate.site]);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    inputs.push({ id: inputs.length, ...candidate });
   }
   return inputs;
 }

@@ -2,15 +2,17 @@
 //! packing and its checks, with the spec's test names. The spec measures widths in characters, as
 //! the functions here are given a `fits` closure that counts graphemes.
 
+mod support;
+
 use ferrigura_text::{
-    FontFamily, FontStyle, FontWeight, TextError, Word, face, split_line_to_fit_width,
-    split_line_to_words, split_text_to_chars,
+    TextError, Word, split_line_to_fit_width, split_line_to_words, split_text_to_chars,
 };
+use support::face_for;
 
 type Lines = Vec<Vec<String>>;
 
 fn normal() -> &'static ferrigura_text::Face {
-    face(FontFamily::Sans, FontWeight::Normal, FontStyle::Normal)
+    face_for("sans-regular")
 }
 
 /// `getLineFromString` of the spec: the word segments of a string, each a normal word.

@@ -27,15 +27,23 @@
 //! enters, and the layers come out to the bit. Other weights take Java's way.
 //!
 //! Java semantics kept: `int` arithmetic wraps, `double` operations keep their operand order,
-//! and the `else if` in `minimalSpan` is reproduced as written. Where Java throws for misuse,
-//! this port panics: the `IllegalArgumentException` and `IllegalStateException` cases, and the
-//! `NullPointerException` of a disconnected graph that has edges (call
-//! [`NGraph::make_connected`] first). `NGraph.writeDebugGraph` is not ported, since it writes an
+//! and the `else if` in `minimalSpan` is reproduced as written. The solver returns [`LayoutError`]
+//! when it cannot construct or exchange tree edges. Call [`NGraph::make_connected`] first
+//! for disconnected graphs. `NGraph.writeDebugGraph` is not ported, since it writes an
 //! ELK graph file for debugging.
 
 use std::collections::{BTreeSet, VecDeque};
 
+use crate::LayoutError;
 use crate::core::util::progress::{Monitor, ProgressMonitor};
+
+fn no_leaving_edge() -> LayoutError {
+    LayoutError::Format("network simplex: no edge leaves the tree".into())
+}
+
+fn no_entering_edge() -> LayoutError {
+    LayoutError::Format("network simplex: no entering edge for a negative cut value".into())
+}
 
 /// `REMOVE_SUBTREES_THRESH`: graphs with fewer nodes keep their leaves.
 const REMOVE_SUBTREES_THRESH: usize = 40;
@@ -570,19 +578,23 @@ impl<'a> NetworkSimplex<'a> {
     }
 
     /// Java `execute()`: determines the optimal layering, with a monitor nobody reads.
-    pub fn execute(&mut self) {
+    pub fn execute(&mut self) -> Result<(), LayoutError> {
         let (mut progress, monitor) = ProgressMonitor::new(false);
-        self.execute_with_monitor(&mut progress, monitor);
+        self.execute_with_monitor(&mut progress, monitor)
     }
 
     /// Java `execute(IElkProgressMonitor)`: determines the optimal layering. `monitor` is the
     /// task of `progress` that this run reports to.
-    pub fn execute_with_monitor(&mut self, progress: &mut ProgressMonitor, monitor: Monitor) {
+    pub fn execute_with_monitor(
+        &mut self,
+        progress: &mut ProgressMonitor,
+        monitor: Monitor,
+    ) -> Result<(), LayoutError> {
         progress.begin(monitor, "Network simplex", 1.0);
 
         if self.graph.node_order.is_empty() {
             progress.done(monitor);
-            return;
+            return Ok(());
         }
 
         // reset any old layering
@@ -598,8 +610,24 @@ impl<'a> NetworkSimplex<'a> {
 
         // init all the data structures we use
         self.initialize();
+        let result = self.optimize();
+        // Restore the caller's graph even if there was no feasible tree.
+        if remove_subtrees {
+            self.reattach_subtrees();
+        }
+        if result.is_ok()
+            && let Some(mut filling) = self.normalize()
+        {
+            self.balance_filling(&mut filling);
+        }
+        self.dispose();
+        progress.done(monitor);
+        result
+    }
+
+    fn optimize(&mut self) -> Result<(), LayoutError> {
         // determine an initial feasible layering
-        self.feasible_tree();
+        self.feasible_tree()?;
         // improve the initial layering until it is optimal
         let mut e = self.leave_edge();
         let mut iter: i32 = 0;
@@ -608,11 +636,9 @@ impl<'a> NetworkSimplex<'a> {
                 break;
             }
             if self.exact {
-                self.pivot(leave);
+                self.pivot(leave)?;
             } else {
-                let enter = self
-                    .enter_edge(leave)
-                    .expect("network simplex: no entering edge for a negative cut value");
+                let enter = self.enter_edge(leave).ok_or_else(no_entering_edge)?;
                 self.exchange(leave, enter);
             }
             e = self.leave_edge();
@@ -627,19 +653,7 @@ impl<'a> NetworkSimplex<'a> {
             }
         }
 
-        // re-attach leafs
-        if remove_subtrees {
-            self.reattach_subtrees();
-        }
-
-        // normalize and, if desired, balance
-        if let Some(mut filling) = self.normalize() {
-            self.balance_filling(&mut filling);
-        }
-
-        // release the created resources
-        self.dispose();
-        progress.done(monitor);
+        Ok(())
     }
 
     /// Java `removeSubtrees()`: removes leafs until no leafs are left.
@@ -785,7 +799,7 @@ impl<'a> NetworkSimplex<'a> {
 
     /// Java `feasibleTree()`: an initial feasible spanning tree whose edges are all tight, with
     /// the cut values of its edges.
-    fn feasible_tree(&mut self) {
+    fn feasible_tree(&mut self) -> Result<(), LayoutError> {
         // determine initial layering
         let sources = self.sources.clone();
         self.layering_topological_numbering(sources);
@@ -794,13 +808,11 @@ impl<'a> NetworkSimplex<'a> {
             self.edge_visited.fill(false);
             let root = self.graph.node_order[0];
             if self.exact {
-                self.grow_tight_tree(root);
+                self.grow_tight_tree(root)?;
             }
             while self.tight_tree_dfs(root) < self.graph.node_order.len() {
                 // some nodes are still not part of the tree
-                let e = self
-                    .minimal_slack()
-                    .expect("network simplex: no edge leaves the tree; the graph is not connected");
+                let e = self.minimal_slack().ok_or_else(no_leaving_edge)?;
                 let target = self.graph.edges[e].target;
                 let mut slack = self.slack(e);
                 if self.graph.nodes[target].tree_node {
@@ -831,6 +843,7 @@ impl<'a> NetworkSimplex<'a> {
                 }
             }
         }
+        Ok(())
     }
 
     /// Java `layeringTopologicalNumbering(initialRootNodes)`: a layering in which every node is
@@ -876,7 +889,7 @@ impl<'a> NetworkSimplex<'a> {
     ///
     /// Java's loop then finds the whole tree and ends; [`Self::tight_tree_dfs`] marks the
     /// tree's edges as visited for it.
-    fn grow_tight_tree(&mut self, root: usize) {
+    fn grow_tight_tree(&mut self, root: usize) -> Result<(), LayoutError> {
         use std::cmp::Reverse;
         use std::collections::{BTreeMap, BinaryHeap};
 
@@ -988,9 +1001,7 @@ impl<'a> NetworkSimplex<'a> {
                 (Some(out), Some(into)) if into < out => (into, false),
                 (Some(out), _) => (out, true),
                 (None, Some(into)) => (into, false),
-                (None, None) => {
-                    panic!("network simplex: no edge leaves the tree; the graph is not connected")
-                }
+                (None, None) => return Err(no_leaving_edge()),
             };
             let e = self.edges[least.1];
             let target = self.graph.edges[e].target;
@@ -1077,6 +1088,7 @@ impl<'a> NetworkSimplex<'a> {
         }
         // Java's last round searches the whole tree, which marks every tree edge as visited.
         self.edge_visited.fill(false);
+        Ok(())
     }
 
     /// Java `minimalSpan(node)`: the length of the shortest incoming edge (first) and outgoing
@@ -1447,7 +1459,7 @@ impl<'a> NetworkSimplex<'a> {
     /// The tree edges on the cycle that the entering edge closes change their cut value by the
     /// cut value of `leave`, the entering edge takes its negation, and the smaller component
     /// moves. The tree is kept as the parent edge of each node, so nothing is numbered anew.
-    fn pivot(&mut self, leave: usize) {
+    fn pivot(&mut self, leave: usize) -> Result<(), LayoutError> {
         let small_is_tail = self.split(leave);
         let in_tail = |this: &Self, node: usize| this.in_small(node) == small_is_tail;
 
@@ -1465,8 +1477,7 @@ impl<'a> NetworkSimplex<'a> {
                 }
             }
         }
-        let (_, _, enter) =
-            best.expect("network simplex: no entering edge for a negative cut value");
+        let (_, _, enter) = best.ok_or_else(no_entering_edge)?;
 
         let leave_id = self.graph.edges[leave].internal_id;
         let enter_id = self.graph.edges[enter].internal_id;
@@ -1494,7 +1505,9 @@ impl<'a> NetworkSimplex<'a> {
         self.walked[self.graph.nodes[enter_target].internal_id] = marks[1];
         let mut turn = 0;
         let (reached, lowest) = loop {
-            let last = *paths[turn].last().expect("a walk starts at a node");
+            let last = *paths[turn]
+                .last()
+                .ok_or_else(|| LayoutError::Format("network simplex: missing start node".into()))?;
             let edge = self.parent_edge[self.graph.nodes[last].internal_id];
             // A walk at the root waits for the other one to reach its path.
             if edge != NONE {
@@ -1513,7 +1526,9 @@ impl<'a> NetworkSimplex<'a> {
         let at = other
             .iter()
             .position(|&node| node == lowest)
-            .expect("the other walk passed the lowest common node");
+            .ok_or_else(|| {
+                LayoutError::Format("network simplex: missing common ancestor".into())
+            })?;
         other.truncate(at);
         // An edge of the path counts `enter` as running with it where `enter` leaves the part of
         // the tree below the edge at the edge's source.
@@ -1551,7 +1566,7 @@ impl<'a> NetworkSimplex<'a> {
         let turn = paths[side]
             .iter()
             .position(|&node| node == below)
-            .expect("the walk from the end below `leave` passes its child");
+            .ok_or_else(|| LayoutError::Format("network simplex: missing pivot child".into()))?;
         for &node in &paths[side][turn + 1..] {
             let id = id_of(self, node);
             self.size[id] -= moved;
@@ -1610,6 +1625,7 @@ impl<'a> NetworkSimplex<'a> {
             let layer = &mut self.graph.nodes[self.small[index]].layer;
             *layer = layer.wrapping_add(shift);
         }
+        Ok(())
     }
 
     /// Adds `change` to the cut value of a tree edge, and keeps [`Self::negative`] in step.
@@ -1786,7 +1802,7 @@ mod tests {
         add_edge(&mut graph, a, b, 1, 1.0);
         add_edge(&mut graph, b, c, 1, 1.0);
 
-        NetworkSimplex::for_graph(&mut graph).execute();
+        NetworkSimplex::for_graph(&mut graph).execute().unwrap();
 
         assert_eq!(layers(&graph, &[a, b, c]), vec![0, 1, 2]);
     }
@@ -1801,7 +1817,7 @@ mod tests {
         add_edge(&mut graph, a, b, 2, 1.0);
         add_edge(&mut graph, b, c, 3, 1.0);
 
-        NetworkSimplex::for_graph(&mut graph).execute();
+        NetworkSimplex::for_graph(&mut graph).execute().unwrap();
 
         assert_eq!(layers(&graph, &[a, b, c]), vec![0, 2, 5]);
         assert_feasible(&graph);
@@ -1821,7 +1837,7 @@ mod tests {
         add_edge(&mut graph, b, d, 1, 1.0);
         add_edge(&mut graph, c, d, 1, 1.0);
 
-        NetworkSimplex::for_graph(&mut graph).execute();
+        NetworkSimplex::for_graph(&mut graph).execute().unwrap();
 
         assert_eq!(layers(&graph, &[a, b, c, d]), vec![0, 1, 1, 2]);
     }
@@ -1840,7 +1856,7 @@ mod tests {
         add_edge(&mut graph, b, d, 1, 1.0);
         add_edge(&mut graph, c, d, 2, 1.0);
 
-        NetworkSimplex::for_graph(&mut graph).execute();
+        NetworkSimplex::for_graph(&mut graph).execute().unwrap();
 
         assert_feasible(&graph);
         assert!((total_weighted_length(&graph) - 6.0).abs() < 1e-9);
@@ -1871,7 +1887,7 @@ mod tests {
         // With weight 3 the total is 4t - 2x, which is minimal at t=3 and x=2, and both are
         // forced. The initial layering has x=1, so one exchange moves it.
         let (mut graph, nodes) = build(3.0);
-        NetworkSimplex::for_graph(&mut graph).execute();
+        NetworkSimplex::for_graph(&mut graph).execute().unwrap();
         assert_eq!(layers(&graph, &nodes), vec![0, 1, 2, 3, 2]);
         assert!((total_weighted_length(&graph) - 8.0).abs() < 1e-9);
 
@@ -1879,13 +1895,14 @@ mod tests {
         let (mut graph, nodes) = build(3.0);
         NetworkSimplex::for_graph(&mut graph)
             .with_iteration_limit(0)
-            .execute();
+            .execute()
+            .unwrap();
         assert_eq!(layers(&graph, &nodes), vec![0, 1, 2, 3, 1]);
 
         // With weight 1 the cut value of s -> x is 0, so no exchange happens and x stays at 1.
         // Both x=1 and x=2 are optimal here, with total weight 6.
         let (mut graph, nodes) = build(1.0);
-        NetworkSimplex::for_graph(&mut graph).execute();
+        NetworkSimplex::for_graph(&mut graph).execute().unwrap();
         assert_eq!(layers(&graph, &nodes), vec![0, 1, 2, 3, 1]);
         assert!((total_weighted_length(&graph) - 6.0).abs() < 1e-9);
     }
@@ -1900,7 +1917,7 @@ mod tests {
             add_edge(&mut graph, pair[0], pair[1], 1, 1.0);
         }
 
-        NetworkSimplex::for_graph(&mut graph).execute();
+        NetworkSimplex::for_graph(&mut graph).execute().unwrap();
 
         let expected: Vec<i32> = (0..50).collect();
         assert_eq!(layers(&graph, &nodes), expected);
@@ -1924,7 +1941,8 @@ mod tests {
 
         NetworkSimplex::for_graph(&mut graph)
             .with_balancing(true)
-            .execute();
+            .execute()
+            .unwrap();
 
         assert_feasible(&graph);
         assert!((total_weighted_length(&graph) - 6.0).abs() < 1e-9);
@@ -2069,12 +2087,14 @@ mod tests {
             NetworkSimplex::for_graph(&mut graph)
                 .with_balancing(balance)
                 .with_iteration_limit(limit)
-                .execute();
+                .execute()
+                .unwrap();
             NetworkSimplex::for_graph(&mut java)
                 .with_balancing(balance)
                 .with_iteration_limit(limit)
                 .java_only()
-                .execute();
+                .execute()
+                .unwrap();
             let all: Vec<usize> = (0..graph.nodes.len()).collect();
             assert_eq!(layers(&graph, &all), layers(&java, &all), "round {round}");
             assert_eq!(graph.node_order, java.node_order, "round {round}");
@@ -2097,8 +2117,26 @@ mod tests {
         add_edge(&mut graph, top[n - 1], bottom[n - 1], 1, 1.0);
 
         assert_eq!(graph.make_connected(), None);
-        NetworkSimplex::for_graph(&mut graph).execute();
+        NetworkSimplex::for_graph(&mut graph).execute().unwrap();
         assert_feasible(&graph);
+    }
+
+    #[test]
+    fn disconnected_components_return_a_layout_error_in_both_solvers() {
+        for weight in [1.0, 0.5] {
+            let mut graph = NGraph::new();
+            let a = graph.add_node(NNode::new());
+            let b = graph.add_node(NNode::new());
+            graph.add_node(NNode::new());
+            add_edge(&mut graph, a, b, 1, weight);
+            assert_eq!(
+                NetworkSimplex::for_graph(&mut graph).execute(),
+                Err(no_leaving_edge())
+            );
+            graph.make_connected();
+            NetworkSimplex::for_graph(&mut graph).execute().unwrap();
+            assert_feasible(&graph);
+        }
     }
 
     #[test]
@@ -2110,7 +2148,8 @@ mod tests {
             add_edge(&mut graph, a, b, 1_000_000_000, 1.0);
             NetworkSimplex::for_graph(&mut graph)
                 .with_balancing(balance)
-                .execute();
+                .execute()
+                .unwrap();
             assert_eq!(layers(&graph, &[a, b]), vec![0, 1_000_000_000]);
         }
     }

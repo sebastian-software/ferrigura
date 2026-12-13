@@ -584,7 +584,38 @@ fn sort_by_input_model(
         )
         .unwrap_or(crate::core::data::enums::LongEdgeOrderingStrategy::DUMMY_NODE_OVER);
     for layer_index in 0..graph.layers.len() {
-        // The first layer is its own previous layer, as in the Java.
+        // elkjs 0.12 sorts twice. The first pass establishes the order that
+        // the port comparator sees; the second uses the resulting port order.
+        let sort_nodes = |graph: &mut LGraph| {
+            let previous_layer = graph.layers[layer_index.saturating_sub(1)].clone();
+            let mut comparator = crate::layered::preserveorder::ModelOrderNodeComparator::new(
+                previous_layer,
+                strategy,
+                long_edge_strategy,
+            );
+            let mut members = graph.layers[layer_index].clone();
+            if crate::elkjs_0_12::active() {
+                // SortByInputModelProcessor.insertionSort compares left to right.
+                // The comparator remembers past comparisons, so their order matters.
+                for i in 1..members.len() {
+                    let mut j = i;
+                    while j > 0
+                        && comparator
+                            .compare(graph, members[j - 1], members[j])
+                            .is_gt()
+                    {
+                        members.swap(j - 1, j);
+                        j -= 1;
+                    }
+                }
+            } else {
+                crate::java::sort::sort_by(&mut members, |&a, &b| comparator.compare(graph, a, b));
+            }
+            graph.layers[layer_index] = members;
+        };
+        if crate::elkjs_0_12::active() {
+            sort_nodes(graph);
+        }
         let previous_layer = graph.layers[layer_index.saturating_sub(1)].clone();
         for node in graph.layers[layer_index].clone() {
             let constraints = graph.nodes[node]
@@ -624,17 +655,7 @@ fn sort_by_input_model(
                 }
             }
         }
-        let mut comparator = crate::layered::preserveorder::ModelOrderNodeComparator::new(
-            previous_layer,
-            strategy,
-            long_edge_strategy,
-        );
-        let mut members = graph.layers[layer_index].clone();
-        {
-            let view: &LGraph = &*graph;
-            crate::java::sort::sort_by(&mut members, |&a, &b| comparator.compare(view, a, b));
-        }
-        graph.layers[layer_index] = members;
+        sort_nodes(graph);
         if progress.is_logging_enabled() {
             let names: Vec<String> = graph.layers[layer_index]
                 .iter()

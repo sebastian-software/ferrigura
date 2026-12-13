@@ -1,4 +1,4 @@
-//! Ported from ELK (Eclipse Layout Kernel), commit 9bc93474e, Copyright (c) Kiel University and others.
+//! Ported from ELK (Eclipse Layout Kernel), commits 9bc93474e and 323312916, Copyright (c) Kiel University and others.
 //! SPDX-License-Identifier: EPL-2.0
 //! Source: plugins/org.eclipse.elk.alg.layered/src/org/eclipse/elk/alg/layered/intermediate/loops/routing/OrthogonalSelfLoopRouter.java
 //!   and intermediate/loops/routing/AbstractSelfLoopRouter.java
@@ -67,7 +67,12 @@ pub fn route_self_loops(
         // The labels, placed beside their routing slot (the routing made room for them).
         let loop_slots = holder.hyper_loops[hyper].routing_slot;
         if let Some(labels) = holder.hyper_loops[hyper].labels.as_mut() {
-            place_labels(labels, loop_slots, &positions, spacings.edge_label)?;
+            let distance = if labels.inline {
+                0.0
+            } else {
+                spacings.edge_label
+            };
+            place_labels(labels, loop_slots, &positions, distance)?;
             update_margins_for_labels(node_size, &mut new_margins, labels);
         }
     }
@@ -313,10 +318,26 @@ fn corner_bend_points(
             base_vector(current, hyper.routing_slot[current as usize], positions)?;
         let next_component = base_vector(next, hyper.routing_slot[next as usize], positions)?;
         // One component has its x set, the other its y; their sum is the corner.
-        points.push(KVector {
+        let mut corner = KVector {
             x: current_component.x + next_component.x,
             y: current_component.y + next_component.y,
-        });
+        };
+        // `adjustVectorForLabelSide`: the two corners on the label side pass
+        // through its center. The outer bends at the ports remain unchanged.
+        if let Some(labels) = &hyper.labels
+            && labels.inline
+            && let Some(side) = labels.side
+            && (side == current || side == next)
+        {
+            match side {
+                PortSide::NORTH => corner.y -= labels.size.y / 2.0,
+                PortSide::SOUTH => corner.y += labels.size.y / 2.0,
+                PortSide::WEST => corner.x -= labels.size.x / 2.0,
+                PortSide::EAST => corner.x += labels.size.x / 2.0,
+                PortSide::UNDEFINED => {}
+            }
+        }
+        points.push(corner);
         current = next;
     }
     Ok(())

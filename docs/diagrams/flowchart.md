@@ -1,12 +1,16 @@
 # Flowchart
 
-A flowchart draws nodes of many shapes, the edges between them and subgraphs that group them. It starts with `graph`, `flowchart` or `flowchart-elk` and a direction. ferrigura parses it with the hand-written parser of `ferrigura-syntax` (`flowchart/`), keeps it in the canonical model of `ferrigura-model` (`flowchart.rs`), and draws it with the unified renderer of `ferrigura-render` (`flowchart/` for the diagram, `unified/` for the machinery it shares with class, state and ER diagrams). ELK Layered (`ferrigura-elk`) places the nodes.
+A flowchart draws nodes of many shapes, the edges between them and subgraphs that group them. It starts with `graph`, `flowchart` or `flowchart-elk` and a direction. ferrigura parses it with the hand-written parser of `ferrigura-syntax` (`flowchart/`), keeps it in the canonical model of `ferrigura-model` (`flowchart.rs`), and draws it with the unified renderer of `ferrigura-render` (`flowchart/` for the diagram, `unified/` for the machinery it shares with class, state and ER diagrams). ELK Layered (`ferrigura-elk`) places the nodes by default. You can also [select TALA](#layout-engine).
 
 This page is also the reference for the unified renderer. Other diagram types link to its sections for shapes, labels, edges, clusters and the ELK glue.
 
+In both renderings, inline HTML such as `<b>`, `<i>`, and `<sub>` can appear as literal text
+with extra spaces in flowchart nodes, edges, subgraph titles, and state descriptions. Use Markdown
+for emphasis in Markdown labels. A `<br>` inside an HTML block starts a new line.
+
 ## Default look
 
-A flowchart is drawn in ferrigura's own look by default ([0023](../decisions/0023-the-default-rendering.md)). It has its own look and its own measures: a node grows to give its edges room, spacings are wider, a subgraph's title has a row of its own, and a decision is a flat diamond whose branches to the side leave from its side tips. The layout engine is the one `compat` runs; the default changes what the engine is given and, for those branches, the routes it returns.
+A flowchart is drawn in ferrigura's own look by default ([0023](../decisions/0023-the-default-rendering.md)). It has its own look and its own measures: a node grows to give its edges room, spacings are wider, a subgraph's title has a row of its own, and a decision is a flat diamond whose branches to the side leave from its side tips. On the ELK path, the default look changes the engine's inputs and adjusts the routes it returns for those branches.
 
 To draw the reference's geometry and look instead, choose `compat` per render ([0019](../decisions/0019-mermaid-geometry-with-compat.md)):
 
@@ -27,20 +31,20 @@ It is a render option, not a front-matter or init configuration key. `compat` ke
 | Node size                      | A node grows along the side its edges meet until its busiest side has 20 for each edge and 24 at both ends; shapes that take no size of their own stay as they are                                                                                                                                                                                                                                                                                               |
 | Edges on a side                | 20 apart, as a bundle around the middle of the side (ELK's `portAlignment` `CENTER` and `spacing.portPort`); `compat` spreads them over the side. The edges of a subgraph meet the middle of its side too: the default's placement moves the bundle that ELK keeps at the start of the side                                                                                                                                                                      |
 | Spacing                        | The root's base value is 48 where `compat` has 40; in every graph a layer stands 30 from the first turn of the edges beside it, the room of a right-angle turn on the radius 10, where the base value gives 24                                                                                                                                                                                                                                                   |
-| Node placement                 | The default's own, on ELK's layers and order: chains, also through a subgraph's frame, and the middle edge of a fan stand on one axis and run straight, a node between two equals stands in their middle, and an even bundle moves by half a step so that its axis edge leaves from the middle; a configured `elk.nodePlacementStrategy` stays, without it                                                                                                       |
+| Node placement                 | The default's own, on ELK's layers and order: chains, also through a subgraph's frame, and the middle edge of a fan stand on one axis and run straight, a node between two equals stands in their middle, and an even bundle moves by half a step so that its axis edge leaves from the middle; an explicit `elk.nodePlacementStrategy` bypasses this step and uses the ELK fallbacks below                                                                      |
 | Shadow                         | 1 px down, blurred by 1.5                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | Edge corner                    | Radius 10 on a rounded edge; a line hop uses it too; points on a straight part of the route are left out, so that one shortly before a corner does not tighten its turn, and the part at an end counts from the node, so that an arrowhead does not either                                                                                                                                                                                                       |
 | Arrowhead                      | The `point` arrowhead of the neo look is 10 long and 9 wide with a notch at the back; circles and crosses are `compat`'s                                                                                                                                                                                                                                                                                                                                         |
 | Thick edge                     | 3 px                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | Edge label                     | The title's muted color in a gap of its edge: the edges are masked in the label's box (5 wider on each side than the text's, corner radius 6), and the label has no background; the layout reserves the box's width and 6 at both ends; a subgraph's frame keeps the boxes of its inner labels inside, and a box still on the frame slides along its edge until it is 6 clear                                                                                    |
 | Long word                      | A word in a node label, an edge label or a Markdown group title is never broken inside: a line that holds a word wider than the wrapping width stays one line, and the node grows as wide as the word needs, with its usual padding. The label still wraps between words. A word wider than 4 times the wrapping width (`WHOLE_WORD_LIMIT`, a pasted URL) is broken as `compat` breaks it. No break point is added at a hyphen, a slash or a camel-case boundary |
-| Stadium, circle, double circle | Role `terminal`: filled with the accent color, with light text                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Stadium, circle, double circle | Role `terminal`: filled with the accent color, with contrasting text                                                                                                                                                                                                                                                                                                                                                                                             |
 | Diamond                        | Role `decision`: a warm tint with its own outline and text color; a flat rhombus `2 h + 26` high for a label `h` high, as wide as the label with 16 on each side needs to fit, and at least 152                                                                                                                                                                                                                                                                  |
 | Branch of a decision           | A branch to a node beside the decision in the next layer leaves from the side tip, runs across and turns once into the target, where the layout's route turns twice; it keeps the layout's route when the new one would pass a node, a label or a group frame, or move its label off the edge                                                                                                                                                                    |
 | Self-loop                      | One loop on a free side, the right from top to bottom and the top from left to right, a second one opposite; its ends 20 apart around the middle of the side, 32 out, its label 4 beside it and centered on it; the node keeps its size                                                                                                                                                                                                                          |
 | Cylinder                       | Role `data`: a green tint with its own outline and text color                                                                                                                                                                                                                                                                                                                                                                                                    |
 
-A node with a role carries `data-role` on its group, which the style sheet matches. The default's rules come before the `classDef` rules, so a class or a `style` statement of the diagram overrides a role's colors. The user's `themeVariables` override the default's colors key by key: `mainBkg`, `nodeBorder`, `lineColor`, `textColor`, `nodeTextColor`, `titleColor`, `clusterBkg`, `clusterBorder`, `edgeLabelBackground` and `background`. The role colors are fixed.
+A node with a role carries `data-role` on its group, which the style sheet matches. The default's rules come before the `classDef` rules, so a class or a `style` statement of the diagram overrides a role's colors. The user's `themeVariables` override the default's colors key by key: `mainBkg`, `nodeBorder`, `lineColor`, `textColor`, `nodeTextColor`, `titleColor`, `clusterBkg`, `clusterBorder`, `edgeLabelBackground` and `background`. Set `themeVariables.accentColor` to an opaque hex color to change terminal fills and outlines. The terminal text follows the [contrast check and per-tone fallback](../decisions/0023-the-default-rendering.md#decision).
 
 With `colorScheme: auto` the SVG carries the light and the dark set as `light-dark()` values, as `compat` does. Without a color scheme, a configured theme whose name ends in `dark` selects the dark set.
 
@@ -102,7 +106,7 @@ A vertex has:
 - `props` from `[|key:value|text]`;
 - `icon`, `form`, `pos`, `img`, `constraint`, `assetWidth` and `assetHeight` from the shape data (`w` and `h` are read as JavaScript's `Number` reads them).
 
-An edge has `id`, `isUserDefinedId`, `start`, `end` (a vertex or a subgraph id), `type` (`arrow_open`, `arrow_point`, `arrow_cross`, `arrow_circle`, the `double_` forms, or `INVALID`), `stroke` (`normal`, `thick`, `dotted`, `invisible`, or `INVALID`), `length` (at most 10, `null` for an `INVALID` link), `text`, `labelType`, `classes`, `style`, `interpolate`, and `animate` and `animation` from the edge's shape data. A subgraph has `id`, `title`, `labelType`, `nodes` (vertex and subgraph ids), `dir`, `classes` and `metadata` (the `@{ … }` keys as written). A class has `id` and `styles`, split as the DB splits them and not trimmed.
+An edge has `id`, `isUserDefinedId`, `start`, `end` (a vertex or a subgraph id), `type` (`arrow_open`, `arrow_point`, `arrow_cross`, `arrow_circle`, the `double_` forms, or `INVALID`), `stroke` (`normal`, `thick`, `dotted`, `invisible`, or `INVALID`), `length` (at most 10, `null` for an `INVALID` link), `text`, `labelType`, `classes`, `style`, `interpolate`, and `animate` and `animation` from the edge's shape data. A subgraph has `id`, `title`, `labelType`, `nodes` (vertex and subgraph ids), `dir`, `classes` and `metadata` (the `@{ … }` keys after filtering). A class has `id` and `styles`, split as the DB splits them and not trimmed.
 
 What the model keeps from the DB's quirks, so that the differential run sees them:
 
@@ -128,7 +132,7 @@ The parser is hand-written in `crates/ferrigura-syntax/src/flowchart/` ([0007](.
 
 **Parser.** `grammar.rs` is recursive descent over the tokens, one function per production of the grammar, and it calls the DB where the grammar's actions run, in the same order. That order matters: a vertex is created when its node reduces, which happens after the next token is read, and a link when the following node has been read, and edge ids and `linkStyle` indices depend on it. `db.rs` follows the reference's methods one by one. Every lookup the reference does by scanning an array is a map, so the parse stays linear.
 
-**Shape data.** The text of `@{ … }` is read with ferrigura's port of js-yaml (`yaml.rs`), after the reference's wrapping: a single line becomes `{\n…\n}`, a multi-line text is used as it is. A quoted string in shape data turns each line break and the blanks after it into `<br/>`. A `shape` is valid when it is lowercase, has no `_`, and is a key of the shape registry (`shapes.rs`, generated from the keys of `shapes.ts`). Inherited names such as `constructor` are not shapes; the reference accepts them and a patch removes that ([`06-flowchart-reject-inherited-names-as-shapes-and-de-duplicate-.patch`](../../tools/reference/patches/06-flowchart-reject-inherited-names-as-shapes-and-de-duplicate-.patch)).
+**Shape data.** The text of `@{ … }` is read with ferrigura's port of js-yaml (`yaml.rs`), after the reference's wrapping: a single line becomes `{\n…\n}`, a multi-line text is used as it is. The parser removes `__proto__`, `prototype` and `constructor` keys at every level and the reserved `laneRole`, `laneIndex` and `drawnExtent` fields at the top level. A quoted string in shape data turns each line break and the blanks after it into `<br/>`. A `shape` is valid when it is lowercase, has no `_`, and is a key of the shape registry (`shapes.rs`, generated from the keys of `shapes.ts`). Inherited names such as `constructor` are not shapes; the reference accepts them and a patch removes that ([`06-flowchart-reject-inherited-names-as-shapes-and-de-duplicate-.patch`](../../tools/reference/patches/06-flowchart-reject-inherited-names-as-shapes-and-de-duplicate-.patch)).
 
 Quirks of the grammar that ferrigura keeps on purpose:
 
@@ -142,18 +146,37 @@ Quirks of the grammar that ferrigura keeps on purpose:
 - **Edge length.** The length of a link is the number of its dashes minus two, capped at 10, and ELK never reads it.
 - **`linkStyle` index.** An index out of range is an error with the reference's text; `linkStyle` before the first edge is an error too.
 - **Edge limit.** More than `maxEdges` edges is an error from `addSingleLink`, after the edge's id is computed.
-- **`@` and shape data.** `e1@-->B` is a link id, and `e1@{ animate: true }` is shape data on an edge id. A `^` in unquoted shape data is a lexical error.
+- **`@` and shape data.** `e1@-->B` is a link id, and `e1@{ animate: true }` is shape data on an edge id. Spaces and tabs may separate a node from its shape data on the same line. A named edge can follow it, as in `A @{ shape: circle } e1@--> B`. A `^` in unquoted shape data is a lexical error.
 - **Dead grammar.** `TESTSTR`, `PCT`, `UNIT`, the lexer states `vertex` and `href`, and the `double_arrow` branch of `destructLink` are never reached, and ferrigura has no code for them.
 
 Error texts are ferrigura's own. Where a ported spec asserts Mermaid's exact text, it asserts that the parse fails, and where. The DB's own messages (an unknown shape, the edge limit, the `linkStyle` index) keep the reference's wording.
 
 ## Layout and rendering
 
+### Layout engine
+
+Flowcharts use ELK Layered unless the caller selects TALA for that render.
+The caller's choice takes precedence over the Mermaid document's `layout` setting.
+
+- In the CLI, run `ferrigura --layout-engine tala diagram.mmd`.
+- In Node.js, pass `{ layoutEngine: 'tala' }` to `renderer.render` as its second argument.
+- In Rust, enable the `tala` feature and call `renderer.render_with_engine(text, &options, LayoutEngine::Tala)`.
+
+The default CLI build and the published npm packages include TALA.
+The adapter in `flowchart/tala.rs` passes the measured graph to
+`ferrigura_tala::layout_with_presentation` for placement and routing. Both
+engines share label measurement and SVG painting. When TALA grows a node to
+make room for connectors, Ferrigura sizes its outline to the returned box and
+keeps its measured label at the original text size. Edges at a resized
+stadium meet its painted outline. TALA requires the default look. A request with `compat`, an unsupported shape or a build without TALA
+returns a render error. See the [layout engine guide](../layout-engines.md)
+for supported shapes and examples.
+
 ### The pipeline
 
 ![The flowchart model goes through get_data, measure, elk_build, ferrigura-elk, elk_apply and paint, and comes out as SVG with style, defs and viewBox.](../images/flowchart-pipeline.svg)
 
-The steps follow the reference's `flowRenderer-v3-unified.ts`, `rendering-util/render.ts`, `layout-algorithms/common/index.ts` and `createGraph.ts`, one module per step, so that each step's output can be compared with the reference's:
+The ELK pipeline follows the reference's `flowRenderer-v3-unified.ts`, `rendering-util/render.ts`, `layout-algorithms/common/index.ts` and `createGraph.ts`, one module per step, so that each step's output can be compared with the reference's:
 
 1. **`get_data`** (`flowchart/data.rs`, `flowDb.ts` `getData`) fills the layout data (`unified/data.rs`, the types of `rendering-util/types.ts`).
 2. **`edges::prepare`** gives each edge its arrow types, classes, styles and curve (`applyElkEdgeRenderData`).
@@ -168,11 +191,13 @@ The other unified diagrams build their own layout data and call the same `measur
 
 ### Layout data
 
-`get_data` (`flowchart/data.rs`) ports `getData`, lines 1119 to 1347 of `flowDb.ts`.
+`get_data` (`flowchart/data.rs`) ports `getData` in `flowDb.ts`.
 
 - **Order.** The subgraph nodes come first, in reverse closing order, then the vertices in creation order. Edges follow in creation order. All subgraph nodes precede every vertex, whatever the source order.
 - **Shapes.** A vertex's shape is the one it names; a vertex with no shape is `squareRect`, and an unknown name is an error. The shape table of the reference decides the rest (`getTypeFromVertex`).
 - **Subgraphs.** `parentId` is the innermost container. A subgraph's direction is its own statement, or the diagram's direction when `flowchart.inheritDir` is set; the reference applies that when the subgraph is added, ferrigura when the layout data is made, because the model keeps only the statement. `view: collapsed` makes a `collapsedGroup`, hides the members and every subgraph inside, and redirects the edges that touch hidden nodes to the outermost collapsed ancestor. `colorIndex` walks all subgraphs, hidden ones included.
+- **Containment cycles.** The renderer assigns parents in reverse closing order and skips any assignment that would make a subgraph its own ancestor. Collapsing a subgraph hides only its accepted descendants.
+- **Layout metadata.** Vertices and expanded subgraphs pass `row`, `column`, `horizontalAlign` and `verticalAlign` to the layout data. Expanded subgraphs also pass `algorithm`. The placement fields stay out of the canonical vertex JSON. They do not enable a grid layout.
 - **Padding.** The padding is `flowchart.padding || 8`, which also replaces a configured `0`; a subgraph's padding is the constant 8.
 - **Edges.** Each edge carries `thickness` and `pattern` (there is no `stroke` field), the classes `edge-thickness-normal edge-pattern-solid flowchart-link` (repeated tokens included), its styles, and a curve from `interpolate` or `flowchart.curve`. A user class name never reaches the edge's classes; it reaches only the compiled styles.
 - **Look.** `look` is read from the globals. A flowchart that sets none is `neo` with the theme `redux-color`: these are the flowchart section's defaults, which the resolved configuration puts on the top level.
@@ -231,16 +256,21 @@ Other cluster kinds share the table: the state diagram's composite, note and div
 
 `ferrigura-elk` is ELK's Java Layered algorithm ([0012](../decisions/0012-layout-engines-ported-exactly.md)). Two modules turn the layout data into its input and its result back into positions, ports of `elk/render.ts` (the file is about 3,000 lines).
 
+`compat` and an explicitly configured placement use the port and node ordering of elkjs 0.12. The default's own axis placement uses the order of elkjs 0.9.3. Changing the port order changes which edges meet both nodes in the middle and can therefore run straight.
+
 **`elk_build.rs`** builds the elkjs graph.
 
 The graph builder follows the reference first. By default, `flowchart/policy.rs` then gives the graph the measures of the [default look](#default-look): the root's base spacing, the group padding, the port pitch and center alignment, the layer-to-turn spacing and the network simplex placement, and labels that hold a layer for siblings. `compat` leaves the complete input unchanged.
 
 - A leaf's size is the measured size of its shape; ELK never sees a leaf's label. A subgraph gets its measured title as a label with `H_CENTER V_TOP, INSIDE` placement, the height less 2, and a width floor of `label width + padding`. A plain title is measured unwrapped, a Markdown title wrapped at 120.
 - Every edge is put in the root's `edges` array, and elkjs moves each into the lowest common ancestor of its ends, so the sections of its result are relative to that container.
-- A subgraph keeps `SEPARATE_CHILDREN`, and so its own `elk.direction`, only when no edge crosses its boundary. `configure_cross_hierarchy_edges` otherwise gives the ends of such an edge, and their ancestors up to the common ancestor, `INCLUDE_CHILDREN`, which makes the group's direction inert. A `SEPARATE_CHILDREN` group with a crossing edge makes ELK fail, which is why the policy exists.
+- A subgraph keeps `SEPARATE_CHILDREN`, and so its own `elk.direction`, only when no edge crosses its boundary. A nested subgraph can inherit `SEPARATE_CHILDREN` without specifying a direction or algorithm. ELK uses Layered by default and takes the direction from the level's aspect ratio: right at 1 or above and down below 1. `configure_cross_hierarchy_edges` gives the ends of a crossing edge, and their ancestors up to the common ancestor, `INCLUDE_CHILDREN`, which makes the group's direction inert. A `SEPARATE_CHILDREN` group with a crossing edge makes ELK fail, which is why the policy exists.
 - **Feedback edges.** With `orientFeedbackEdges` (the default), an edge that closes a cycle through a subgraph that ELK lays out as one node is reversed before the layout (`elk_tree.rs`); `elk_apply` undoes it.
+- **Port alignment.** In `compat`, the builder asks ELK to center ports when three or more arrowheads on one side would overlap. The nearest enclosing direction selects the side, and even an unmarked edge uses a port. The default rendering centers all leaf ports.
+- **Nested edges.** After feedback reversal, an edge to a member goes before an edge to its enclosing subgraph if the two have the same opposite end. The same rule applies to edges leaving a member.
 - **Cyclic entry.** With `keepEntryNodeOnTop`, the first source of a cyclic container is pinned to the first layer.
 - An empty subgraph reaches ELK as a compound node with no children and no size; ELK gives it 0 by 0.
+- **ELK strategy gaps.** In both renderings, the root and its subgraphs use `DEPTH_FIRST` for `cycleBreakingStrategy: MODEL_ORDER`, `GREEDY_MODEL_ORDER` or `INTERACTIVE`. This makes `preset: modelOrder` behave like `depthFirst` unless a supported cycle breaker overrides it. `nodePlacementStrategy: SIMPLE` and `LINEAR_SEGMENTS` use `BRANDES_KOEPF`. `forceNodeModelOrder: true` falls back to `false`. Other options still apply.
 - **Root options** come from the `elk` section and the preset (`elk.preset`): layering, node placement, alignment and cycle breaking, `mergeEdges`, `considerModelOrder`, spacing 40, ports surrounding 12, subgraph padding 24.
 - **Algorithms.** Only `elk.layered` runs ([0012](../decisions/0012-layout-engines-ported-exactly.md)). The root always uses it, and `layout: dagre` and the other names are laid out with it as well. A root name that ELK offers but ferrigura does not run, and a container's `algorithm` other than `elk.layered`, are recorded in `ElkState::warnings`, and a container then falls back to the diagram's algorithm, as it does for an unknown name in the reference. `flowchart.nodeSpacing` and `flowchart.rankSpacing` are not read by ELK in the reference, nor here.
 
@@ -268,10 +298,10 @@ Terminal labels, `slideTerminalLabelsOffFrames` and the like are in `terminal.rs
 
 - **The default rendering is ferrigura's own** ([0023](../decisions/0023-the-default-rendering.md)); `compat: true` draws the reference's geometry, with edge-label backgrounds at full opacity ([0019](../decisions/0019-mermaid-geometry-with-compat.md)).
 - **Labels are SVG text, not HTML** ([0009](../decisions/0009-svg-text-labels.md)). `htmlLabels: true` is drawn as SVG text too, and the geometry runs compare against the reference with `htmlLabels: false`.
-- **Fonts are bundled and embedded** ([0010](../decisions/0010-text-measurement-and-fonts.md)), so every text run is placed at an explicit `x`.
+- **Fonts are embedded by default** ([0010](../decisions/0010-text-measurement-and-fonts.md)). Every text run has an explicit `x` in both output modes.
 - **Colors are custom properties with attribute fallbacks** ([0011](../decisions/0011-themes-as-css-variables.md)), and only the themes `redux-color` and `redux-dark-color` ship.
 - **`look: handDrawn`** is drawn with the classic geometry and plain elements.
-- **Layout.** ELK Layered only: `layout: dagre`, the other `elk.*` algorithms and a container's `algorithm` other than layered are laid out with Layered, with a warning ([0012](../decisions/0012-layout-engines-ported-exactly.md)).
+- **ELK algorithms.** On the ELK path, `layout: dagre`, the other `elk.*` algorithms and a container's `algorithm` other than layered are laid out with Layered, with a warning ([0012](../decisions/0012-layout-engines-ported-exactly.md)).
 - **Inherited shape names** such as `constructor` are rejected. Unpatched Mermaid accepts them, so the reference carries a patch that rejects them too ([0014](../decisions/0014-upstream-reference-at-a-pin.md)).
 - **Error messages** from the grammar are ferrigura's own ([0007](../decisions/0007-hand-written-parsers.md)).
 - **Image URLs** (`imageSquare` `href`) are validated at render time against `securityLevel`: unless `securityLevel` is `loose`, permitted URI schemes, relative URLs, and embedded raster `data:image/...` URIs stay verbatim while disallowed schemes and active `data:` payloads (such as `data:image/svg+xml` and `data:text/html`) are replaced with `about:blank`; Mermaid leaves `imageSquare`'s `href` to its post-render `DOMPurify.sanitize` pass ([0014](../decisions/0014-upstream-reference-at-a-pin.md)).
@@ -279,10 +309,11 @@ Terminal labels, `slideTerminalLabelsOffFrames` and the like are in `terminal.rs
 
 ## Known gaps
 
+- **Large graphs.** When a layered graph has more than 2,048 nodes and edge segments combined, the default uses Brandes and Koepf placement. Long edges and labels add intermediate nodes, so even a graph with fewer source nodes can reach this threshold. The [axis alignment rules](../decisions/0023-the-default-rendering.md) do not apply to that graph.
 - **Images are not read.** An image shape needs `assetWidth` and `assetHeight`; without them the shape cannot be sized.
 - **No icon packs.** Every icon is the reference's fallback icon.
 - **Math in labels** is out of scope ([0009](../decisions/0009-svg-text-labels.md)).
-- **Scripts the bundled faces lack** (CJK, kana, Arabic, some emoji and symbols) need registered fallback fonts ([0010](../decisions/0010-text-measurement-and-fonts.md)); the geometry run excludes fixtures that use them.
+- **Scripts the default faces lack** (CJK, kana, Arabic, some emoji and symbols) need registered fallback fonts ([0010](../decisions/0010-text-measurement-and-fonts.md)); the geometry run excludes fixtures that use them.
 - **The sanitizer** covers the DOMPurify behavior that node, edge and subgraph texts reach; its deviations are listed in `sanitize.rs`.
 - **Chromium on Linux** is not compared; the geometry runs on macOS ([0015](../decisions/0015-differential-testing.md)).
 - **The sloped rectangle's height** follows a rule measured in Chromium and not derived from its source (`sloped_outline_height_f32`).
@@ -291,7 +322,7 @@ Terminal labels, `slideTerminalLabelsOffFrames` and the like are in `terminal.rs
 
 - `pnpm -C tools/port port:diff flowchart` compares the canonical models on every input: the fixtures, the string literals of the reference's specs, its documentation blocks and the cases of `cases.ts`. `port:diff yaml` covers the shape data, `port:diff markdown` the Markdown reader, `port:diff config` the flowchart section of the configuration.
 - `pnpm -C tools/port port:diff flowchart-data` compares the layout data with `getData()`.
-- `pnpm -C tools/port port:geometry-flowchart` renders the fixtures with the reference and with ferrigura's `compat` and compares them in Chromium to 0.05 px: viewBox, node boxes and centers, label boxes, cluster frames, edge paths sampled along their length, markers. `--capture` stores the reference's SVG and every ELK call under `target/geometry/flowchart/`; the run also compares ferrigura's ELK input with the reference's (ids, order, sizes within 0.05, options exactly). `pnpm -C tools/port port:geometry flowchart` runs the generic rule over the same fixtures. Excluded by rule, each with its reason: `look: handDrawn`, a layout that is not layered, and text the bundled faces do not cover.
+- `pnpm -C tools/port port:geometry-flowchart` renders the fixtures with the reference and with ferrigura's `compat` and compares them in Chromium to 0.05 px: viewBox, node boxes and centers, label boxes, cluster frames, edge paths sampled along their length, markers. `--capture` stores the reference's SVG and every ELK call under `target/geometry/flowchart/`; the run also compares ferrigura's ELK input with the reference's (ids, order, sizes within 0.05, options exactly). `pnpm -C tools/port port:geometry flowchart` runs the generic rule over the same fixtures. Excluded by rule, each with its reason: `look: handDrawn`, a layout that is not layered, and text the default faces do not cover.
 - The Rust specs are ported one to one: the parser specs in `crates/ferrigura-syntax/tests/flowchart_*_spec.rs`, the DB and layout data in `crates/ferrigura-render/tests/flowchart_*_spec.rs`, and `flowchart_line_jump_spec.rs` for the line hops.
 - Module tests against recordings of the reference: `flowchart_shapes.rs` (`pnpm -C tools/port exec tsx geometry/shape-probe.ts`), `flowchart_styles.rs` (`port:styles-flowchart`), `flowchart_edges.rs` (`port:edge-paths`), `flowchart_elk_apply.rs` (`geometry/flowchart-elk-fixtures.ts --capture`), `elk_build_reference.rs`, `labels_chromium.rs`.
 

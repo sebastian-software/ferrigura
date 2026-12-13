@@ -1,4 +1,4 @@
-//! Cuts a font file to the code points it is given, as the bundled faces are cut (see
+//! Cuts a font file to the code points it is given, as the default faces are cut (see
 //! `tools/port/fonts/cut-faces.ts`, which runs this).
 //!
 //! Usage: `cargo run -p ferrigura-text --example cut_font -- <source.ttf> <output.ttf>`, with the

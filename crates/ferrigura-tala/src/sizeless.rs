@@ -10,6 +10,9 @@
 use std::cmp::Ordering;
 use std::collections::HashMap;
 
+#[cfg(any(test, feature = "oracle-probes"))]
+use crate::Layout;
+use crate::NodeGeometry;
 pub(crate) use crate::geometry::placement_precision_compare as precision_compare;
 use crate::go_rand::GoRand;
 use crate::initialize::{
@@ -18,8 +21,6 @@ use crate::initialize::{
 };
 use crate::layout_graph::Arrangement;
 use crate::{Error, Graph};
-#[cfg(any(test, feature = "oracle-probes"))]
-use crate::{Layout, NodeGeometry};
 
 mod compaction;
 #[cfg(any(test, feature = "oracle-probes"))]
@@ -36,7 +37,6 @@ mod sized_candidates;
 mod sized_cost;
 
 mod transition;
-pub(crate) use transition::SourceAdjacentGap;
 
 #[cfg(any(test, feature = "oracle-probes"))]
 pub(crate) use self::direct::{direct_flat_component_for_trial, directed_mirror_axes};
@@ -241,6 +241,22 @@ fn geometry_order_ranks(node_count: usize, order: &[usize]) -> Result<Vec<usize>
         }
     }
     Ok(by_node)
+}
+
+// Both placement paths start with the measured bodies at the final unit-grid coordinates.
+fn initial_sized_bodies(graph: &Graph, grid: &Grid) -> Vec<NodeGeometry> {
+    graph
+        .nodes
+        .iter()
+        .zip(&grid.nodes)
+        .map(|(node, location)| NodeGeometry {
+            id: node.id.clone(),
+            x: f64::from(location.x),
+            y: f64::from(location.y),
+            width: node.width,
+            height: node.height,
+        })
+        .collect()
 }
 
 struct PhaseState {

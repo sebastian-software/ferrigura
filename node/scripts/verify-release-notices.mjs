@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+// The installed consumer runs in a temporary directory outside the checkout.
+const fonts = fileURLToPath(
+  new URL('../../crates/ferrigura-text/tests/fixtures/defaults/fonts/', import.meta.url)
+);
 
 // Run from a clean installation: the package notice is also the contract for
 // which optional engine the installed addon can select.
@@ -11,12 +17,18 @@ export const talaSmoke = `
   import manifest from '@ferrigura/core/package.json' with { type: 'json' };
 
   writeSync(2, 'Loaded the packaged native addon.\\n');
+  process.env.FERRIGURA_FONT_DIR ??= ${JSON.stringify(fonts)};
+  process.env.FERRIGURA_OFFLINE = '1';
   const example = 'flowchart TD; A-->B';
   const renderer = new Renderer();
   assert(manifest.version);
   for (const svg of [render(example), renderer.render(example), renderer.render(example)]) {
     assert.match(svg, /<svg/);
+    assert(svg.includes('data:font/'));
   }
+  const external = renderer.render(example, { noEmbedFonts: true });
+  assert.match(external, /<svg/);
+  assert(!external.includes('data:font/') && !external.includes('@font-face'));
 
   const manifestUrl = import.meta.resolve('@ferrigura/core/package.json');
   const notice = readFileSync(new URL('NOTICE.md', manifestUrl), 'utf8');
@@ -25,6 +37,7 @@ export const talaSmoke = `
     assert.equal(includesTala, process.env.FERRIGURA_PACKAGE_TALA === '1');
   }
   assert(notice.includes('## crates/ferrigura-elk/LICENSE'));
+  assert(notice.includes('## Third-party Cargo dependencies'));
   const diagram = 'flowchart TB\\n  Queue[Retry queue] -->|retry job| Queue\\n';
   const renderTala = () => render(diagram, { htmlLabels: false }, { layoutEngine: 'tala' });
   if (includesTala) {
@@ -46,7 +59,8 @@ export async function verifyReleaseNotices({ name, version }, { directory, insta
   const expected = await readFile(new URL('../ferrigura/NOTICE.md', import.meta.url), 'utf8');
   assert.equal(await readFile(join(installed, 'NOTICE.md'), 'utf8'), expected);
   const manifest = JSON.parse(await readFile(join(installed, 'package.json'), 'utf8'));
-  assert.equal(manifest.license, 'SEE LICENSE IN NOTICE.md');
+  const source = JSON.parse(await readFile(new URL('../ferrigura/package.json', import.meta.url)));
+  assert.equal(manifest.license, source.license);
   for (const [sidecar, release] of Object.entries(manifest.optionalDependencies)) {
     assert.equal(release, version);
     const report = JSON.parse(

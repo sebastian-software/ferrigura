@@ -1,4 +1,5 @@
 import { NATIVE_TARGETS } from 'ferramenta-native/targets';
+import { globSync } from 'node:fs';
 import path from 'node:path';
 import { talaSmoke, verifyReleaseNotices } from './scripts/verify-release-notices.mjs';
 const root = import.meta.dirname;
@@ -13,9 +14,15 @@ export default {
   licenses: ['LICENSE', 'NOTICE.md'],
   workspaceProtocol: true,
   pack: {
-    required: ['index.mjs', 'index.d.mts', 'native-runtime.mjs'],
-    // The facade includes both layout engine licenses and the bundled font notices.
-    maxUnpackedSize: 200_000,
+    required: [
+      'index.mjs',
+      'index.d.mts',
+      'native-runtime.mjs',
+      'default-fonts.mjs',
+      'native.d.ts',
+    ],
+    // The facade includes the full native dependency and layout engine notices.
+    maxUnpackedSize: 250_000,
     // Each platform package, a few megabytes above its addon under the release profile and below
     // the 0.4.0 packages, built without LTO and unstripped (docs/decisions/0016-npm-packages-via-napi.md).
     // A Windows DLL keeps its symbols in a separate PDB, so stripping does not shrink it, and x86-64
@@ -37,6 +44,6 @@ export default {
         label: `native-npm ${id}`,
       })),
     },
-    cargoFiles: ['Cargo.toml', 'crates/ferrigura-node/Cargo.toml'],
+    cargoFiles: ['Cargo.toml', ...globSync('crates/*/Cargo.toml', { cwd: path.dirname(root) })],
   },
 };

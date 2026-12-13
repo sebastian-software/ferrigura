@@ -84,10 +84,14 @@ try {
   }
   const cases = join(scratch, 'cases.json');
   await writeFile(cases, JSON.stringify(rows.map(({ input }) => input)));
-  const rust = spawnSync(resolve(native), ['source_root_polish_matches_pinned_go', '--nocapture'], {
-    ...options,
-    env: { ...process.env, TALA_ROOT_POLISH_INPUT: cases },
-  });
+  const rust = spawnSync(
+    resolve(native),
+    ['source_root_polish_matches_pinned_go', '--nocapture', '--ignored'],
+    {
+      ...options,
+      env: { ...process.env, TALA_ROOT_POLISH_INPUT: cases },
+    }
+  );
   if (rust.error) throw rust.error;
   assert.equal(rust.status, 0, rust.stderr);
   const outputs = rust.stdout

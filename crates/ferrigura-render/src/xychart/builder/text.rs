@@ -26,7 +26,7 @@ pub struct TextBox {
 ///
 /// # Errors
 ///
-/// Returns an error if the bundled font cannot be read.
+/// Returns an error if the default font cannot be read.
 pub fn max_dimension<S: AsRef<str>>(
     fonts: &crate::fonts::FontContext,
     texts: &[S],
@@ -47,7 +47,7 @@ pub fn max_dimension<S: AsRef<str>>(
 ///
 /// # Errors
 ///
-/// Returns an error if the bundled font cannot be read.
+/// Returns an error if the default font cannot be read.
 pub fn measure(
     fonts: &crate::fonts::FontContext,
     text: &str,

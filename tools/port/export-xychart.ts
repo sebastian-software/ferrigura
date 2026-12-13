@@ -17,6 +17,7 @@
  */
 import { provideDomForSanitizing, registerDetectors, type Reference } from './reference.ts';
 import { runExporter } from './exporter.ts';
+import { shippedTheme } from './shipped-theme.ts';
 
 type Point = [string, number | undefined];
 
@@ -73,15 +74,6 @@ interface Modules {
   /** The Jison parser of `xychart.jison`, whose `yy` is the DB. */
   grammar: { parser: { yy: unknown; parse(text: string): unknown } };
   db: { default: XyChartDb };
-}
-
-/** The themes ferrigura ships. Any other theme name, and no theme, resolves to one of them. */
-const SHIPPED_THEMES = ['redux-color', 'redux-dark-color'];
-
-/** The shipped theme a configured theme resolves to: names ending in `dark` take the dark one. */
-function shippedTheme(theme: unknown): string {
-  if (typeof theme === 'string' && SHIPPED_THEMES.includes(theme)) return theme;
-  return typeof theme === 'string' && theme.endsWith('dark') ? 'redux-dark-color' : 'redux-color';
 }
 
 async function loadModules(reference: Reference): Promise<Modules> {

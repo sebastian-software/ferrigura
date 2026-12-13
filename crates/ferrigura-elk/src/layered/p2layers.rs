@@ -42,7 +42,7 @@ pub fn network_simplex_layering(
             .with_iteration_limit(iteration_limit)
             .with_previous_layering(previous_layering.clone())
             .with_balancing(true)
-            .execute_with_monitor(progress, sub);
+            .execute_with_monitor(progress, sub)?;
         for &solver_node in solver_graph.nodes() {
             let node = solver_graph.node(solver_node);
             let layer = usize::try_from(node.layer).map_err(|_| {

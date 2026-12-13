@@ -5,14 +5,15 @@
 //! `RecursiveGraphLayoutEngine`: runs the algorithm of each level of the graph. The children of a
 //! level are laid out before the level, so that each child's size is known to the level above.
 //!
-//! A level is laid out by the layered algorithm. A child whose hierarchy handling is
+//! A level is laid out by the layered algorithm, which is also the default when no algorithm is
+//! specified. A child whose hierarchy handling is
 //! `SEPARATE_CHILDREN` is a level of its own. Under a level whose hierarchy handling is
 //! `INCLUDE_CHILDREN`, the other descendants join the level's compound layout, with their children.
 //! The hierarchy handling `INHERIT` takes the value of the parent, and the root's value is
 //! `SEPARATE_CHILDREN`.
 //!
-//! Not ported: the layout algorithm resolver (each level must name `elk.layered`), inside self
-//! loops, topdown layout and the scaling factors.
+//! Not ported: resolving other layout algorithms, inside self loops, topdown layout and the
+//! scaling factors.
 
 use std::collections::VecDeque;
 
@@ -189,10 +190,10 @@ fn resolve_hierarchy(
     resolved
 }
 
-/// The algorithm of a level, which must be the layered one. The resolver that picks other
-/// algorithms is not ported.
+/// A level may explicitly name Layered or use the resolver's default of Layered.
 fn require_layered(properties: &PropertyHolder) -> Result<(), LayoutError> {
     match properties.value_or_default(options::ALGORITHM) {
+        None => Ok(()),
         Some(OptionValue::Algorithm(name))
             if name == "elk.layered" || name == "org.eclipse.elk.layered" =>
         {
@@ -201,8 +202,8 @@ fn require_layered(properties: &PropertyHolder) -> Result<(), LayoutError> {
         Some(OptionValue::Algorithm(name)) => {
             Err(LayoutError::Unsupported(format!("algorithm {name}")))
         }
-        _ => Err(LayoutError::Unsupported(
-            "a level without elk.algorithm (LayoutAlgorithmResolver is not ported yet)".to_string(),
+        Some(_) => Err(LayoutError::Format(
+            "an invalid elk.algorithm value".to_string(),
         )),
     }
 }

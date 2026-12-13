@@ -264,6 +264,16 @@ fn label_of(edge: &Edge) -> Option<Label> {
     })
 }
 
+fn overlaps(a: Option<Label>, b: Option<Label>) -> bool {
+    let (Some(a), Some(b)) = (a, b) else {
+        return false;
+    };
+    a.centre.x - a.width / 2.0 < b.centre.x + b.width / 2.0
+        && b.centre.x - b.width / 2.0 < a.centre.x + a.width / 2.0
+        && a.centre.y - a.height / 2.0 < b.centre.y + b.height / 2.0
+        && b.centre.y - b.height / 2.0 < a.centre.y + a.height / 2.0
+}
+
 /// Whether a route runs through a label's box (`covers`).
 fn covers(route: &[Point], label: Option<Label>) -> bool {
     let Some(label) = label else {
@@ -311,10 +321,12 @@ pub fn straighten_edge_terminals(edges: &mut [Edge]) -> Vec<(usize, Vec<Straight
         // Net counts, as for crossings: label-over-edge pairs in either direction.
         let mut covered_before = 0;
         let mut covered_after = 0;
+        let mut collides = false;
         for other in 0..routes.len() {
             if other == index || routes[other].len() < 2 {
                 continue;
             }
+            collides |= overlaps(candidate_label, labels[other]) && !overlaps(label, labels[other]);
             before += crossing_count(&original, &routes[other]);
             after += crossing_count(&candidate, &routes[other]);
             covered_before += usize::from(covers(&routes[other], label))
@@ -322,7 +334,7 @@ pub fn straighten_edge_terminals(edges: &mut [Edge]) -> Vec<(usize, Vec<Straight
             covered_after += usize::from(covers(&routes[other], candidate_label))
                 + usize::from(covers(&candidate, labels[other]));
         }
-        if after > before || covered_after > covered_before {
+        if after > before || covered_after > covered_before || collides {
             continue;
         }
 

@@ -6,26 +6,60 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
+process.env.FERRIGURA_FONT_DIR ??= join(
+  root,
+  'crates/ferrigura-text/tests/fixtures/defaults/fonts'
+);
 const tala = process.env.FERRIGURA_TEST_TALA === '1';
-const build = ['build', '--locked', '-q', '-p', 'ferrigura-node'];
+const { target_directory: target, build_directory: buildDir = target } = JSON.parse(
+  execFileSync('cargo', ['metadata', '--locked', '--no-deps', '--format-version', '1'], {
+    cwd: root,
+    encoding: 'utf8',
+  })
+);
+// Keep the instrumented addon out of the ordinary build output while reusing compiled dependencies.
+const addonTarget = join(target, tala ? 'node-test-tala' : 'node-test');
+const build = ['rustc', '--locked', '-q', '-p', 'ferrigura-node', '--target-dir', addonTarget];
 if (tala) build.push('--features', 'tala');
-execFileSync('cargo', build, { cwd: root, stdio: 'inherit' });
+build.push('--', '--cfg', 'ferrigura_node_test_panics');
+execFileSync('cargo', build, {
+  cwd: root,
+  env: { ...process.env, CARGO_BUILD_BUILD_DIR: buildDir },
+  stdio: 'inherit',
+});
 
 const library =
   {
     darwin: 'libferrigura_node.dylib',
     win32: 'ferrigura_node.dll',
   }[process.platform] ?? 'libferrigura_node.so';
+const addonPath = join(addonTarget, 'debug', library);
 const addon = { exports: {} };
-process.dlopen(addon, join(root, 'target/debug', library));
-const { render, Renderer } = addon.exports;
+process.dlopen(addon, addonPath);
+const { ensureDefaultFonts, render, Renderer } = addon.exports;
 
 const PIE = 'pie title Pets\n  "Dogs" : 386\n  "Cats" : 85\n';
+
+void test('native entry points throw JavaScript errors for Rust panics and remain usable', () => {
+  const renderer = new Renderer();
+  const trigger = 'ferrigura test panic';
+  const isPanic = (error) => error instanceof Error && error.message === trigger;
+  assert.throws(() => ensureDefaultFonts(Buffer.from(trigger)), isPanic);
+  assert.throws(() => render(trigger), isPanic);
+  assert.throws(() => new Renderer(trigger), isPanic);
+  assert.throws(() => renderer.render(trigger), isPanic);
+  assert.equal(ensureDefaultFonts(), null);
+  const svg = render(PIE);
+  assert.match(svg, /^<svg /);
+  assert.equal(new Renderer().render(PIE), svg);
+  assert.equal(renderer.render(PIE), svg);
+});
 
 void test('the default rendering and compat are chosen per render', () => {
   const text = 'flowchart TD\n A[Draft] --> B{Review}\n B -->|Changes| A\n B --> C[Publish]\n';
@@ -38,7 +72,7 @@ void test('the default rendering and compat are chosen per render', () => {
 
 void test('TALA selection follows the addon build feature', () => {
   const flow = 'flowchart TB\n A[Worker] -->|retry| A\n';
-  const options = { layoutEngine: 'tala' };
+  const options = { id: 'example', layoutEngine: 'tala' };
   if (!tala) {
     assert.throws(() => render(flow, undefined, options), /enable the tala Cargo feature/);
     return;
@@ -48,7 +82,7 @@ void test('TALA selection follows the addon build feature', () => {
   assert.match(svg, /^<svg /);
   assert.match(svg, />retry<\/tspan>/);
   assert.equal(new Renderer().render(flow, options), svg);
-  assert.notEqual(render(flow, undefined, { layoutEngine: 'elk' }), svg);
+  assert.notEqual(render(flow, undefined, { ...options, layoutEngine: 'elk' }), svg);
   assert.throws(
     () => render(flow, undefined, { ...options, compat: true }),
     /cannot be used with compatibility mode/
@@ -72,7 +106,7 @@ void test('the id option names the diagram and scopes its styles', () => {
   assert.match(svg, /#pie-one \.pieCircle/);
 });
 
-void test('the auto colour scheme writes light-dark() values', () => {
+void test('the auto color scheme writes light-dark() values', () => {
   const svg = render(PIE, undefined, { id: 'pie-one', colorScheme: 'auto' });
   assert.match(svg, /svg:root{color-scheme:light dark;}#pie-one{[^}]*light-dark\(/);
   assert.doesNotMatch(svg, /prefers-color-scheme/);
@@ -83,11 +117,8 @@ void test('the configuration applies its theme variables', () => {
   assert.match(svg, /--pie1: #00ff00;/);
 });
 
-void test('a colour scheme that is not known is refused', () => {
-  assert.throws(
-    () => render(PIE, undefined, { colorScheme: 'blue' }),
-    /unknown colour scheme blue/
-  );
+void test('a color scheme that is not known is refused', () => {
+  assert.throws(() => render(PIE, undefined, { colorScheme: 'blue' }), /unknown color scheme blue/);
 });
 
 void test('text that is not a diagram throws', () => {
@@ -129,9 +160,9 @@ void test('a renderer serves many renders, and directives merge on top of its co
   assert.equal(first, render(DIRECTED, { themeVariables: { pie1: '#00ff00' } }));
 });
 
-void test('a renderer refuses a colour scheme that is not known, and text that is not a diagram', () => {
+void test('a renderer refuses a color scheme that is not known, and text that is not a diagram', () => {
   const renderer = new Renderer();
-  assert.throws(() => renderer.render(PIE, { colorScheme: 'blue' }), /unknown colour scheme blue/);
+  assert.throws(() => renderer.render(PIE, { colorScheme: 'blue' }), /unknown color scheme blue/);
   assert.throws(() => renderer.render('not a diagram\n'), /no diagram type detected/);
 });
 
@@ -149,9 +180,65 @@ void test('compat selects Mermaid geometry for flowcharts and sequence participa
 });
 
 const FONT_DATA = readFileSync(
-  join(root, 'crates/ferrigura-text/fonts/AtkinsonHyperlegibleMono-Regular.ttf')
+  join(
+    root,
+    'crates/ferrigura-text/tests/fixtures/defaults/fonts/AtkinsonHyperlegibleMono-Regular.ttf'
+  )
 );
 const FONT_TEXT = 'flowchart LR\n A[Wide WWW narrow iii]\n';
+void test('an offline cache miss is deferred until a render needs defaults', (t) => {
+  // Start without any process-wide default faces registered by previous tests.
+  const cache = mkdtempSync(join(tmpdir(), 'ferrigura-offline-'));
+  t.after(() => rmSync(cache, { recursive: true, force: true }));
+  const env = { ...process.env, FERRIGURA_FONT_CACHE: cache, FERRIGURA_OFFLINE: '1' };
+  delete env.FERRIGURA_FONT_DIR;
+  const exercise = () => {
+    const assert = require('node:assert/strict');
+    const addon = { exports: {} };
+    process.dlopen(addon, process.argv[1]);
+    const { Renderer, render } = addon.exports;
+    const text = 'flowchart LR\n A[Hello]';
+    for (const fonts of [undefined, {}, { fonts: [] }]) {
+      const renderer = new Renderer(undefined, fonts);
+      assert.throws(
+        () => renderer.render(text, { noEmbedFonts: true }),
+        /default fonts unavailable/i
+      );
+      assert.throws(() => render(text, undefined, undefined, fonts), /default fonts unavailable/i);
+    }
+    const data = require('node:fs').readFileSync(process.argv[2]);
+    const supplied = { fonts: [{ family: 'Fixture', data }] };
+    assert.match(new Renderer(undefined, supplied).render(text), /data:font\//);
+    assert.match(render(text, undefined, undefined, supplied), /data:font\//);
+  };
+  execFileSync(
+    process.execPath,
+    [
+      '-e',
+      `(${exercise})()`,
+      addonPath,
+      join(
+        root,
+        'crates/ferrigura-text/tests/fixtures/defaults/fonts/LexicaUltralegible-Regular.ttf'
+      ),
+    ],
+    { env }
+  );
+});
+
+void test('noEmbedFonts keeps measured geometry and applies to one render', () => {
+  const renderer = new Renderer();
+  const embedded = renderer.render(FONT_TEXT);
+  const external = renderer.render(FONT_TEXT, { noEmbedFonts: true });
+  assert.match(embedded, /data:font\//);
+  assert.doesNotMatch(external, /@font-face|data:font\//);
+  assert.match(external, />Wide<\/tspan>/);
+  assert.equal(external.match(/viewBox="[^"]+"/)[0], embedded.match(/viewBox="[^"]+"/)[0]);
+  assert.equal(render(FONT_TEXT, undefined, { noEmbedFonts: true }), external);
+  assert.equal(renderer.render(FONT_TEXT), embedded);
+  assert.equal(render(FONT_TEXT, undefined, { noEmbedFonts: false }), embedded);
+});
+
 void test('host byte arrays register owned faces and default to weight 400 normal', () => {
   const bytes = new Uint8Array(FONT_DATA);
   const fonts = { fonts: [{ family: 'Project Mono', data: bytes }] };
@@ -211,10 +298,40 @@ void test('font registration errors are eager and numeric metadata stays bounded
   );
 });
 
-void test('empty host font options preserve bundled defaults', () => {
+void test('inferred font families may contain CSS list punctuation', () => {
+  for (const family of ['A, B', 'A"B', "A'B", 'A\\B', ' A ']) {
+    const fonts = { fonts: [{ family, data: FONT_DATA }] };
+    const svg = render(FONT_TEXT, undefined, undefined, fonts);
+    assert.match(svg, /data:font\//);
+    assert.equal(new Renderer(undefined, fonts).render(FONT_TEXT), svg);
+  }
+});
+
+void test('a missing maximum profile fails at registration', () => {
+  const missingMaxp = Buffer.from(FONT_DATA);
+  const tableCount = missingMaxp.readUInt16BE(4);
+  const records = Array.from({ length: tableCount }, (_, index) => 12 + index * 16);
+  const maxp = records.find(
+    (offset) => missingMaxp.toString('ascii', offset, offset + 4) === 'maxp'
+  );
+  assert.notEqual(maxp, undefined);
+  missingMaxp.write('maxq', maxp, 4, 'ascii');
+
+  const fonts = { fonts: [{ family: 'Missing Maxp', data: missingMaxp }] };
+  assert.throws(() => new Renderer(undefined, fonts), /font data does not parse/);
+  assert.throws(() => render(FONT_TEXT, undefined, undefined, fonts), /font data does not parse/);
+});
+
+void test('host font options without faces use the default fonts', () => {
   const text = 'pie\n"Defaults" : 1\n';
   const baseline = render(text);
-  for (const fonts of [{}, { fonts: [] }, { fallbacks: [] }, { fonts: [], fallbacks: [] }]) {
+  for (const fonts of [
+    {},
+    { fonts: [] },
+    { fallbacks: [] },
+    { fallbacks: ['Unregistered'] },
+    { fonts: [], fallbacks: ['Unregistered'] },
+  ]) {
     assert.equal(render(text, undefined, undefined, fonts), baseline);
     assert.equal(new Renderer(undefined, fonts).render(text), baseline);
   }
@@ -224,7 +341,7 @@ void test('fixed Gantt clock agrees with the CLI', () => {
   const text = 'gantt\n dateFormat HH:mm\n section Work\n Task :a, 00:00, 30d\n';
   const now = 1705276800000;
   execFileSync('cargo', ['build', '-q', '-p', 'ferrigura-cli'], { cwd: root, stdio: 'inherit' });
-  const cli = execFileSync(join(root, 'target/debug/ferrigura'), ['--now', String(now)], {
+  const cli = execFileSync(join(target, 'debug', 'ferrigura'), ['--now', String(now)], {
     input: text,
     encoding: 'utf8',
   });

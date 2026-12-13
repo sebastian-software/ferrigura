@@ -30,6 +30,12 @@ export async function createSourceRenderer(config = {}) {
       if (options.id !== undefined) args.push('--id', options.id);
       if (options.colorScheme !== undefined) args.push('--scheme', options.colorScheme);
       return execFileSync(binary, args, {
+        env: {
+          ...process.env,
+          FERRIGURA_FONT_DIR: fileURLToPath(
+            new URL('crates/ferrigura-text/tests/fixtures/defaults/fonts/', repository)
+          ),
+        },
         cwd: repository,
         input: source,
         encoding: 'utf8',

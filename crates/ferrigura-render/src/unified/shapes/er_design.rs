@@ -60,6 +60,7 @@ const COLUMNS: [&str; 4] = [
 /// Lays out one line of plain text at `size`.
 fn line(
     input: &ShapeInput<'_>,
+    styles: &[String],
     text: &str,
     size: f64,
     anchor: Anchor,
@@ -79,7 +80,7 @@ fn line(
         anchor,
         wrap_in_style: true,
         add_background: false,
-        styles: &[],
+        styles,
         font_size: size,
         title: false,
     };
@@ -89,6 +90,7 @@ fn line(
 /// The cells of an attribute row in the order of [`COLUMNS`]; an empty text has no cell.
 fn cells(
     input: &ShapeInput<'_>,
+    styles: &[String],
     attribute: &ErAttribute,
     size: f64,
 ) -> Result<[Option<LabelLayout>; 4], RenderError> {
@@ -96,7 +98,7 @@ fn cells(
         if text.is_empty() {
             Ok(None)
         } else {
-            line(input, text, size, Anchor::Start, weight).map(Some)
+            line(input, styles, text, size, Anchor::Start, weight).map(Some)
         }
     };
     Ok([
@@ -160,11 +162,18 @@ pub(super) fn er_box(input: &ShapeInput<'_>) -> Result<ShapeOutput, RenderError>
     };
     let styles = util::styles2string(node);
     let text_style = util::node_text_style(&styles.label);
+    let declarations: Vec<String> = styles
+        .label
+        .split(';')
+        .filter(|declaration| !declaration.is_empty())
+        .map(str::to_owned)
+        .collect();
     let font_size =
         util::theme_number(&input.config.theme.font_size).unwrap_or(input.config.globals.font_size);
 
     let name = line(
         input,
+        &declarations,
         label,
         font_size,
         Anchor::Middle,
@@ -172,7 +181,7 @@ pub(super) fn er_box(input: &ShapeInput<'_>) -> Result<ShapeOutput, RenderError>
     )?;
     let mut rows = Vec::with_capacity(fields.attributes.len());
     for attribute in &fields.attributes {
-        let cells = cells(input, attribute, font_size)?;
+        let cells = cells(input, &declarations, attribute, font_size)?;
         let (mut ascent, mut descent) = (0.0_f64, 0.0_f64);
         for cell in cells.iter().flatten() {
             ascent = ascent.max(baseline(cell) - cell.bbox.y);

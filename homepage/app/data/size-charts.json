@@ -1,26 +1,26 @@
 {
   "renderedWith": { "@ferrigura/core": "0.4.0" },
-  "platform": "linux-x64",
+  "platform": "darwin-arm64",
   "charts": [
     {
       "id": "types",
       "title": "What each diagram type adds",
-      "description": "The addon with one diagram type, less the core (5.7 MB), in kB. Types that share a layout engine each count it here; together they carry it once.",
-      "source": "%%{init: {\"xyChart\": {\"height\": 274, \"width\": 720}, \"themeVariables\": {\"xyChart\": {\"plotColorPalette\": \"#b5512e\"}}}}%%\nxychart-beta horizontal\n  x-axis [\"Class\", \"State\", \"Flowchart\", \"Entity relationship\", \"Mindmap\", \"Gantt\", \"Sequence\", \"XY chart\", \"Pie\"]\n  y-axis \"kB added to the core\" 0 --> 4000\n  bar [3917, 3792, 3771, 3693, 3622, 1565, 1521, 1063, 722]\n",
+      "description": "The addon with one diagram type, less the core (4.2 MB), in kB. Types that share a layout engine each count it here; together they carry it once.",
+      "source": "%%{init: {\"xyChart\": {\"height\": 274, \"width\": 720}, \"themeVariables\": {\"xyChart\": {\"plotColorPalette\": \"#b5512e\"}}}}%%\nxychart-beta horizontal\n  x-axis [\"Flowchart\", \"Class\", \"State\", \"Entity relationship\", \"Mindmap\", \"Sequence\", \"Gantt\", \"XY chart\", \"Pie\"]\n  y-axis \"kB added to the core\" 0 --> 3000\n  bar [2913, 2880, 2864, 2764, 2731, 1158, 1076, 927, 794]\n",
       "file": "types.svg"
     },
     {
       "id": "sets",
       "title": "The addon by the types it draws",
       "description": "Builds of the addon with the cargo features of a few type sets, in MB, stripped. The core is the build with the quadrant chart alone.",
-      "source": "%%{init: {\"xyChart\": {\"height\": 300, \"width\": 720}, \"themeVariables\": {\"xyChart\": {\"plotColorPalette\": \"#b5512e\"}}}}%%\nxychart-beta horizontal\n  x-axis [\"Core\", \"Sequence diagrams\", \"Flowcharts\", \"Five common types\", \"Every type\"]\n  y-axis \"MB\" 0 --> 13\n  bar [5.7, 7.2, 9.5, 10.5, 11.2]\n",
+      "source": "%%{init: {\"xyChart\": {\"height\": 300, \"width\": 720}, \"themeVariables\": {\"xyChart\": {\"plotColorPalette\": \"#b5512e\"}}}}%%\nxychart-beta horizontal\n  x-axis [\"Core\", \"Sequence diagrams\", \"Flowcharts\", \"Five common types\", \"Every type + TALA\"]\n  y-axis \"MB\" 0 --> 13\n  bar [4.2, 5.3, 7.1, 7.8, 11.1]\n",
       "file": "sets.svg"
     },
     {
       "id": "share",
       "title": "Core and diagram types in the full addon",
-      "description": "The published addon, which draws every type, split into the core and what the nine other types add together, in MB.",
-      "source": "pie showData\n  \"Core\" : 5.7\n  \"Diagram types\" : 5.4\n",
+      "description": "The published addon, which draws every type, split into the core and what the nine other types and TALA add together, in MB.",
+      "source": "pie showData\n  \"Core\" : 4.2\n  \"Other types + TALA\" : 6.9\n",
       "file": "share.svg"
     }
   ]

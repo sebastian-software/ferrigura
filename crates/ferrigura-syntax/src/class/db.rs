@@ -14,7 +14,7 @@ use ferrigura_model::class::{
 
 use super::member::{Member, parse_member};
 use super::{Options, SecurityLevel};
-use crate::sanitize::sanitize_text;
+use crate::sanitize::{sanitize_text, sanitize_text_once};
 use crate::text::{is_js_space, js_trim};
 use crate::url::format_url;
 
@@ -160,28 +160,19 @@ impl ClassDb {
 
     /// `sanitizeText(text, config)` of `common.ts`, with the configuration of the parse.
     fn sanitize(&self, text: &str) -> String {
-        if text.is_empty() {
-            return String::new();
-        }
-        sanitize_text(&self.sanitize_more(text))
-    }
-
-    /// `sanitizeMore` of `common.ts`: only with `htmlLabels`; the strict levels leave the text to
-    /// the DOM step that follows, `loose` changes nothing, and any other level turns the markup
-    /// into escaped text, with the line breaks kept as `<br/>`.
-    fn sanitize_more(&self, text: &str) -> String {
         if !self.options.html_labels {
-            return text.to_owned();
+            return sanitize_text_once(text);
         }
         match self.options.security_level {
             SecurityLevel::Strict | SecurityLevel::Antiscript | SecurityLevel::Sandbox => {
-                text.to_owned()
+                sanitize_text(text)
             }
-            SecurityLevel::Loose => text.to_owned(),
+            SecurityLevel::Loose => sanitize_text_once(text),
             SecurityLevel::Other => {
                 let breaks = break_to_placeholder(text);
                 let escaped = breaks.replace('<', "&lt;").replace('>', "&gt;");
-                escaped.replace('=', "&equals;").replace("#br#", "<br/>")
+                let escaped = escaped.replace('=', "&equals;").replace("#br#", "<br/>");
+                sanitize_text_once(&escaped)
             }
         }
     }

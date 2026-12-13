@@ -1,7 +1,7 @@
 //! ELK Layered, ported from the Eclipse Layout Kernel Java sources.
 //!
-//! The port follows the elkjs 0.9.3 build, which GWT compiled from ELK commit
-//! `9bc93474e` (see the README of the crate). Java
+//! The corpus follows the elkjs 0.9.3 build of ELK commit `9bc93474e`.
+//! [`elkjs_0_12`] selects the behavior of the Mermaid reference. Java
 //! semantics that GWT emulates differently from the JVM are reproduced where
 //! they affect results: `java.util.Random`, the merge sort used by
 //! `Collections.sort`, and 32-bit integer arithmetic.
@@ -18,6 +18,7 @@ pub const SOURCE_NOTICE: &str = include_str!("../NOTICE.md");
 
 pub mod common;
 pub mod core;
+pub mod elkjs_0_12;
 pub mod error;
 pub mod graph;
 pub mod java;

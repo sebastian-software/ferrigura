@@ -27,11 +27,28 @@ pub enum TextError {
     Subset(String),
     /// A word holds a newline, so the line cannot be wrapped; the reference throws for it.
     NewlineInLine,
+    /// Measurement of a diagram label failed.
+    Label {
+        /// Label text before Markdown processing.
+        label: String,
+        /// Possible one-based line and character column from a unique text match, not a parser span.
+        position: Option<(usize, usize)>,
+        /// The underlying text error.
+        source: Box<TextError>,
+    },
 }
 
 impl fmt::Display for TextError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Label {
+                position, source, ..
+            } => {
+                if let Some((line, column)) = position {
+                    write!(f, "possible label at {line}:{column}: ")?;
+                }
+                source.fmt(f)
+            }
             Self::Registration(message) => f.write_str(message),
             Self::MissingGlyph {
                 sequence,
@@ -62,4 +79,11 @@ impl fmt::Display for TextError {
     }
 }
 
-impl std::error::Error for TextError {}
+impl std::error::Error for TextError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Label { source, .. } => Some(source.as_ref()),
+            _ => None,
+        }
+    }
+}

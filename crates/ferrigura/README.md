@@ -1,6 +1,6 @@
 # ferrigura
 
-ferrigura renders Mermaid diagram text to SVG in Rust, without a browser. It is a port of Mermaid 12.2.0, checked against Mermaid run in Chromium. By default it draws every type in its own look: hairline outlines, color by a node's role, rounded corners and soft shadows, one calm palette for a series, and roomier measures. `RenderOptions { compat: true, ..Default::default() }` draws Mermaid's geometry and look instead, the rendering the checks against Mermaid run on; font and readability fixes apply in both.
+ferrigura renders Mermaid diagram text to SVG in Rust, without a browser. It is a port of Mermaid 12.4.1, checked against Mermaid run in Chromium. By default it draws every type in its own look: hairline outlines, color by a node's role, rounded corners and soft shadows, one calm palette for a series, and roomier measures. `RenderOptions { compat: true, ..Default::default() }` draws Mermaid's geometry and look instead, the rendering the checks against Mermaid run on; font and readability fixes apply in both.
 
 The repository is [sebastian-software/ferrigura](https://github.com/sebastian-software/ferrigura).
 
@@ -17,6 +17,22 @@ cargo add ferrigura serde_json
 `ferrigura::Value` is the type of the configuration. `serde_json` is needed only for the examples that build a configuration from JSON. The minimum Rust version is 1.95.
 
 ## Quick start
+
+The Rust library reads fonts locally. To use the defaults, render once with the CLI.
+The CLI downloads the pinned font package on a cache miss, verifies it and saves it
+for the same user. Run these commands before the Rust examples if the cache is empty.
+
+```sh
+cargo install --locked ferrigura-cli
+printf 'pie\n  "Dogs" : 386\n' | ferrigura > pets.svg
+```
+
+Set `FERRIGURA_FONT_CACHE` to share a specific cache directory across processes.
+For offline builds, you can point `FERRIGURA_FONT_DIR` at the eleven verified default
+TTF files or pass the directory to `ferrigura::default_fonts::load_directory`.
+You can also [register local fonts](#supplying-local-fonts) without installing the CLI.
+A host that manages its own downloads can call `ferrigura::default_fonts::ensure_with`
+before rendering. Its callback supplies the pinned JSON bytes on a cache miss.
 
 ```rust
 # fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -75,7 +91,7 @@ let svg = renderer.render("flowchart LR\n A[Hello →]")?;
 accept `FontWeight` and `FontStyle`; weights from 1 through 1000 use `FontWeight::Number`.
 Registration errors are returned immediately. Registered designs and their fallback chain belong
 to this renderer; a missing configured primary name fails with registration guidance. Empty font
-options preserve the compatible bundled defaults.
+options select the verified defaults.
 
 Implicit per-type families inherit the primary; explicit per-type settings and label
 `font-family` declarations resolve registered aliases. Code roles require an explicit `monospace`
@@ -108,13 +124,15 @@ The constructors of `ferrigura::diagrams` are named after the types (`flowchart`
 
 `render_with` and `Renderer::render_with` take a `RenderOptions` as well. It holds what is not Mermaid configuration:
 
-| Field          | Type                  | Meaning                                                                                                                                                                                                                                                           |
-| -------------- | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`           | `Option<String>`      | The id of the SVG element, which scopes its styles. It must start with an ASCII letter and contain only ASCII letters, digits, `-` and `_`. By default it is derived from the text and the configuration, so the same input gives the same id.                    |
-| `color_scheme` | `Option<ColorScheme>` | `Light`, `Dark` or `Auto`. `Auto` writes each color that differs as `light-dark(light, dark)`: inline in a page the diagram follows the page's `color-scheme`, and as a standalone file it follows the viewer's. `None` keeps the colors of the configured theme. |
-| `now`          | `Option<i64>`         | The current time in milliseconds since the epoch, for the dates that depend on it: the today marker of a gantt chart and the dates without a day. `None` reads the system clock.                                                                                  |
-| `compat`       | `bool`                | `false` (default) draws ferrigura's own look and measures for every type. `true` draws Mermaid's geometry and look for every type.                                                                                                                               |
-| `animation`    | `Option<Animation>`   | Optional draw animation for flowchart, Gantt, mind map, pie, and XY chart. `None` (default) preserves static output; `Some(Animation::default())` draws one line at a time. Unsupported diagram types return an option error.                          |
+| Field            | Type                  | Meaning                                                                                                                                                                                                                                                           |
+| ---------------- | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`             | `Option<String>`      | The id of the SVG element, which scopes its styles. It must start with an ASCII letter and contain only ASCII letters, digits, `-` and `_`. By default it is derived from the text, configuration, and render options, including the requested layout engine.     |
+| `color_scheme`   | `Option<ColorScheme>` | `Light`, `Dark` or `Auto`. `Auto` writes each color that differs as `light-dark(light, dark)`: inline in a page the diagram follows the page's `color-scheme`, and as a standalone file it follows the viewer's. `None` keeps the colors of the configured theme. |
+| `now`            | `Option<i64>`         | The current time in milliseconds since the epoch, for the dates that depend on it: the today marker of a gantt chart and the dates without a day. `None` reads the system clock.                                                                                  |
+| `compat`         | `bool`                | `false` (default) draws ferrigura's own look and measures for every type. `true` draws Mermaid's geometry and look for every type.                                                                                                                                |
+| `no_embed_fonts` | `bool`                | `false` (default) embeds fonts for standalone SVG. Set `true` for inline SVG when the page loads the same faces under their registered names. Measurement still requires the font files.                                                                          |
+| `font_sources`   | `Vec<FontSource>`     | Optional HTTPS sources for used faces when `no_embed_fonts` is true. Each entry matches a family, weight and style. Only the viewer requests these files.                                                                                                         |
+| `animation`      | `Option<Animation>`   | Optional draw animation for flowchart, Gantt, mind map, pie, and XY chart. `None` (default) preserves static output; `Some(Animation::default())` draws one line at a time. Unsupported diagram types return an option error.                                     |
 
 ```rust
 # fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -165,12 +183,12 @@ The output embeds CSS and masks without JavaScript. Nodes fade in over 80 ms;
 subgraph frames and the title stay visible. The complete drawing is shown when
 the viewer requests reduced motion. Flowchart, Gantt, mind map, pie (including
 donut), and XY chart support this option. For charts, `Flow` starts
-independent elements together. See [draw animation](../../docs/animation.md)
+independent elements together. See [draw animation](https://github.com/sebastian-software/ferrigura/blob/main/docs/animation.md)
 for the behavior of each type.
 
 ## Errors
 
-The functions return `ferrigura::Error`, which implements `std::error::Error`. An error is returned for text that is not a diagram or does not parse, for a configuration value of the wrong type, for an option that is not valid (such as an `id` that is not a CSS identifier), and for font registration, resolution, reading or measurement that fails. In supplied-font mode, an unresolved family list returns an error naming the family and explaining registration. Without host font inputs, the bundled compatibility defaults remain.
+The functions return `ferrigura::Error`, which implements `std::error::Error`. Errors cover diagram detection and parsing, invalid configuration such as a host limit, invalid render options such as a malformed `id`, and font registration, resolution, reading, or measurement. In supplied-font mode, an unresolved family list returns an error naming the family and explaining registration. If no fonts are registered and the verified defaults are unavailable, rendering returns a font error.
 
 ## Configuration
 
@@ -207,11 +225,13 @@ assert!(svg.contains("#00ff00"));
 # }
 ```
 
-Two themes ship: `redux-color` (light) and `redux-dark-color` (dark), which are Mermaid's current defaults. The `theme` setting takes either name. Any other name gives one of the two: a name that ends in `dark` gives the dark theme, and any other name gives the light one. `themeVariables` override the color values of the theme.
+Two themes ship: `redux-color` (light) and `redux-dark-color` (dark), which are Mermaid's current defaults. The `theme` setting takes either name. The Mermaid aliases `dark`, `neo-dark` and `redux-dark` also select the dark theme. Other recognized names select the light theme. An unrecognized name such as `mydark` leaves the inherited theme in place. `themeVariables` override the color values of the theme.
+
+Use literal `true` and `false` for boolean options. A value such as `yes`, `"true"`, or `1` falls back to the option's default when the renderer reads it. Call `Renderer::config_warnings(text)` to check the merged configuration for a diagram. Each warning gives the option path, expected type, value found, and how the renderer handled it.
 
 ## Diagram types
 
-ferrigura draws ten Mermaid diagram types. The [diagram reference](../../docs/diagrams/README.md) documents the settings, test coverage and known gaps for each type.
+ferrigura draws ten Mermaid diagram types. The [diagram reference](https://github.com/sebastian-software/ferrigura/blob/main/docs/diagrams/README.md) documents the settings, test coverage and known gaps for each type.
 
 | Group  | Diagram        | Header                            |
 | ------ | -------------- | --------------------------------- |
@@ -237,28 +257,28 @@ assert!(error.to_string().starts_with("ferrigura does not draw sankey diagrams; 
 ## How the output differs from Mermaid
 
 - Labels are SVG `text` and `tspan` elements, not HTML in `foreignObject`. Markdown in labels (bold, italic, code and line breaks) is written as styled text runs. `htmlLabels` is accepted, and labels are drawn as SVG text either way.
-- Text is measured with the host-registered designs and explicit fallback chain. Without host font inputs, the compatible defaults remain Lexica Ultralegible (regular, italic, bold and bold italic) and Atkinson Hyperlegible Mono for code. The SVG embeds the selected faces in `@font-face` data URIs: TrueType outlines are subset, while CFF and CFF2 faces embed complete.
-- Supplied-font renders use registered fallback faces. The no-input compatibility path keeps its bundled symbol fallbacks: the arrows (U+2190 to U+21FF), the text-default symbols of U+2600 to U+27BF that the symbol face covers, and the emoji with emoji presentation.
+- Text is measured with the host-registered designs and explicit fallback chain. The default families are Lexica Ultralegible (regular, italic, bold and bold italic) and Atkinson Hyperlegible Mono for code. By default, the SVG embeds the selected faces in `@font-face` data URIs: TrueType outlines are subset, while CFF and CFF2 faces embed complete.
+- Supplied-font renders use registered fallback faces. The default font package supplies three fallbacks for symbols and emoji, covering the arrows (U+2190 to U+21FF), the text-default symbols of U+2600 to U+27BF that the symbol face covers, and the emoji with emoji presentation.
 - Colors are CSS custom properties, declared on the diagram's own id. Each element also carries its concrete color as a presentation attribute, for viewers that do not read custom properties.
-- Each diagram's styles are scoped to its id, so several SVG diagrams can share one page.
-- There is no browser and no JavaScript at run time. Interactive parts of Mermaid, such as click callbacks and the `loose` and `sandbox` security levels, have no meaning here.
+- Each diagram's styles are scoped to its id, so several SVG diagrams can share one page. Give each repeated instance of the same text, configuration, and options its own explicit id when inlining them together.
+- The renderer does not execute JavaScript or implement click callbacks. With `securityLevel: loose`, link and image URLs can pass through without sanitization. The `sandbox` setting can change link targets but does not isolate the SVG in a browser.
 - The output is SVG only.
 - The library does not print warnings. The low-level registry exposes uncovered-character diagnostics through `FontRegistry::missing_glyphs`; layout fallbacks remain silent.
 
-Layouts: flowcharts, class, state and ER diagrams use ELK Layered. Mindmaps use cose-bilkent by default, and Mermaid's tidy tree with `layout: tidy-tree`.
+Flowcharts, class, state and ER diagrams use ELK Layered by default. With the `tala` feature, you can select TALA for flowcharts. Mindmaps use ferrigura's tree layout by default and cose-bilkent in `compat`. Both modes respect an explicit `layout: tidy-tree` or `layout: elk`.
 
-The geometry of the output (node and label boxes, edge paths and the viewBox) is compared with Mermaid 12.2.0 run in Chromium, on macOS. It agrees within 0.05 px on every fixture that the comparison covers. The comparison leaves out a fixture only for a stated reason, such as `look: handDrawn`, a layout algorithm other than ELK Layered, or a character that no registered fixture face covers.
+The geometry of the `compat` output (node and label boxes, edge paths and the viewBox) is compared with Mermaid 12.4.1 run in Chromium, on macOS. It agrees within 0.05 px on every fixture that the comparison covers. The [coverage table](https://github.com/sebastian-software/ferrigura/blob/main/docs/diagrams/README.md) lists the inputs compared and the exclusions by type. The comparison leaves out a fixture only for a stated reason, such as `look: handDrawn`, a layout algorithm other than ELK Layered, or a character that no registered fixture face covers.
 
-Repeatable SVG output on a given build and target depends on the same text, configuration, render options and fonts. Set `RenderOptions::now` for a gantt chart that depends on the clock. The [reproducibility checks](../../docs/decisions/0018-deterministic-output.md) pin whole-corpus bytes on Linux arm64 and compare a sample of SVGs across native targets.
+Repeatable SVG output on a given build and target depends on the same text, configuration, render options and fonts. Set `RenderOptions::now` for a gantt chart that depends on the clock. The [reproducibility checks](https://github.com/sebastian-software/ferrigura/blob/main/docs/decisions/0018-deterministic-output.md) pin whole-corpus bytes on Linux arm64 and compare a sample of SVGs across native targets.
 
-Registered primary and fallback faces can extend glyph coverage beyond the compatible defaults. An uncovered character is measured with the primary face’s missing glyph, while an SVG viewer may substitute a system font with different metrics. Matching layout requires coverage; coverage alone does not establish complete shaping or bidirectional layout for every writing system. See [font inputs](../../docs/fonts.md) for the contract.
+Registered primary and fallback faces can extend glyph coverage beyond the compatible defaults. An uncovered character is measured with the primary face’s missing glyph, while an SVG viewer may substitute a system font with different metrics. Matching layout requires coverage; coverage alone does not establish complete shaping or bidirectional layout for every writing system. See [font inputs](https://github.com/sebastian-software/ferrigura/blob/main/docs/fonts.md) for the contract.
 
 ## Not supported yet
 
 - `look: handDrawn`. Shapes take the `classic` geometry as plain SVG elements, without the hand-drawn strokes.
 - Math in labels (`$$...$$`, KaTeX). It is not typeset.
 - Mermaid's classic themes (`default`, `dark`, `forest` and `neutral`). A theme name that is not one of the two shipped themes gives one of them, as described above.
-- Images and icon packs. In flowcharts an image is not read, so an image shape needs `assetWidth` and `assetHeight`. Icon packs are not supported.
+- Automatic image sizing and icon packs. A flowchart image can reference a URL when you supply `assetWidth` and `assetHeight`. The renderer does not fetch it. Icons use a fallback shape.
 - ELK layout algorithms other than `elk.layered`. A diagram that names another one is laid out with `elk.layered`.
 
 ## Alternatives
@@ -275,9 +295,28 @@ Other projects render Mermaid's syntax too. Which one fits depends on where the 
 
 ## Licenses
 
-Ferrigura’s core is MIT-licensed, as Mermaid is. Ferrigura ports Mermaid 12.2.0 and retains its license in the repository’s `LICENSE` file. The ELK Layered port is licensed under EPL-2.0, and the TALA port is licensed under MPL-2.0. See the [layout engine guide](../../docs/layout-engines.md) for the covered source and selection examples. Other ported code and bundled fonts are listed in each crate’s `NOTICE.md`: `ferrigura-cose`, `ferrigura-jsmath`, `ferrigura-path`, `ferrigura-render` (marked) and `ferrigura-text`.
+Ferrigura’s core is MIT-licensed, as Mermaid is. Ferrigura ports Mermaid 12.4.1 and retains its license in the repository’s `LICENSE` file. The ELK Layered port is licensed under EPL-2.0, and the TALA port is licensed under MPL-2.0. See the [layout engine guide](https://github.com/sebastian-software/ferrigura/blob/main/docs/layout-engines.md) for the covered source and selection examples. The `NOTICE.md` files in `ferrigura-cose`, `ferrigura-jsmath`, `ferrigura-path` and `ferrigura-render` credit other ported code.
 
-The bundled fonts are under the SIL Open Font License 1.1: Lexica Ultralegible, Atkinson Hyperlegible Mono, Noto Sans Math (the arrows) and Noto Sans Symbols 2. The emoji font is a cut of Twemoji Mozilla 0.7.0, whose code is under Apache-2.0. Its art is under the Creative Commons Attribution 4.0 license. The emoji art comes from Twemoji (<https://twitter.github.io/twemoji>), used and redistributed under that license. The font holds only the 1,185 emoji with emoji presentation that the source covers, and its hinting is dropped. The file `crates/ferrigura-text/NOTICE.md` has the details.
+Lexica Ultralegible, Atkinson Hyperlegible Mono, Noto Sans Math (the arrows) and Noto Sans Symbols 2 use the SIL Open Font License 1.1. The emoji font is a cut of Twemoji Mozilla 0.7.0, whose code is under Apache-2.0. Its art is under the Creative Commons Attribution 4.0 license. The emoji art comes from Twemoji (<https://twitter.github.io/twemoji>), used and redistributed under that license. The font holds only the 1,185 emoji with emoji presentation that the source covers, and its hinting is dropped. The separate default font package includes the licenses and attribution.
+
+## Embedding untrusted diagrams
+
+Keep the host's default `securityLevel: strict` and keep `securityLevel` in the protected `secure` keys.
+Never use `loose` for untrusted input. Even under `strict`, SVG can contain clickable links that open
+a new tab, remote images, and CSS references such as `url(...)`. A browser displaying the result can
+request resources that the renderer never fetched.
+
+For a static preview, use an [`<img>` element](https://developer.mozilla.org/en-US/docs/Web/SVG/Guides/SVG_as_an_image).
+Links inside the image are inactive and external resources may be unavailable. Those restrictions
+do not apply when someone opens the SVG as a document. Serve untrusted SVG files from an isolated
+origin. If you inline the SVG, sanitize it for the embedding page, including link
+destinations, image sources, and CSS. Restrict resource origins with a Content Security Policy,
+including [`img-src`](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/img-src)
+for images.
+
+Rendering is synchronous. Run untrusted renders in a separate process with a memory limit and
+a deadline so the host can terminate an expensive render. The input limits below do not bound
+rendering time or memory.
 
 ## Input limits
 

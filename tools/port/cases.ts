@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import type { PortInput } from './reference.ts';
 import { referenceRoot } from './reference-root.ts';
 
 /**
@@ -60,10 +61,30 @@ export const undetectedCases: Record<string, string[]> = {
   ],
 };
 
-export const explicitCases: Record<string, string[]> = {
+const classLabel = `<a target='_blank' href='https://example.org'>A</a>`;
+const classSanitizerProbe = `classDiagram
+  class A["${classLabel}"]
+  accTitle: ${classLabel}
+  click A href "https://example.org" "x=y" _self`;
+
+export const explicitCases: Record<string, (string | Omit<PortInput, 'id' | 'source'>)[]> = {
   class: [
-    // An anchor with a `target` in a label: the hooks of `sanitizeText` reach it.
-    "classDiagram\nclass Animal[\"<a target='_blank' href='x'>an</a>\"]",
+    // The target and rel attribute order records whether the anchor hooks ran once or twice.
+    classSanitizerProbe,
+    `---\ntitle: '${classLabel.replaceAll("'", "''")}'\nconfig:\n  htmlLabels: false\n---\n${classSanitizerProbe}`,
+    {
+      text: classSanitizerProbe,
+      site: { flowchart: { htmlLabels: false } },
+    },
+    {
+      text: `---\nconfig:\n  htmlLabels: false\n---\n%%{init: {'htmlLabels': true}}%%\n${classSanitizerProbe}`,
+      site: { flowchart: { htmlLabels: false } },
+    },
+    ...['antiscript', 'loose', 'sandbox', 'custom'].map((securityLevel) => ({
+      text: classSanitizerProbe,
+      site: { securityLevel },
+    })),
+    `%%{init: {'securityLevel': 'sandbox'}}%%\n${classSanitizerProbe}`,
   ],
   // The P2 types whose parsers are not ported yet: each gets its cases with its parser task.
   mindmap: [
@@ -938,6 +959,14 @@ export const explicitCases: Record<string, string[]> = {
     'gantt\nA :a1, 2014-02-30, 1d',
     'gantt\ndateFormat YYYY-MM-DD\nA :a1, 2014-01-06, 2014-01-08\nB :2014-01-02, 3d',
     'gantt\nA :a1, 2014/01/06, 1d',
+    'gantt\ndateFormat YYYY-MM-DD\nWork: Jan 1 2014, 1d',
+    'gantt\ndateFormat YYYY-MM-DD\nWork: 2014/1, 1d',
+    'gantt\ndateFormat YYYY-MM-DD\nWork: 1/6, 1d',
+    'gantt\ndateFormat YYYY-MM-DD\nWork: 1.5, 1d',
+    'gantt\ndateFormat YYYY-MM-DD\nWork: 1-6, 1d',
+    'gantt\ndateFormat YYYY-MM-DD\nWork: +002014-01-01, 1d',
+    'gantt\ndateFormat YYYY-MM-DD\nWork: -000001-01-01, 1d',
+    'gantt\ndateFormat YYYY-MM-DD\nWork: 2.32, 1d',
     'gantt\nA :a1, 2014-01-06T10:00, 1d',
     'gantt\nA :a1, 2014-01-06, 1d\nB :after a1 b2, 2d',
     'gantt\n%% comment\nA :a1, 2014-01-06, 1d',

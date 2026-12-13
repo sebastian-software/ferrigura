@@ -14,42 +14,36 @@ use std::error::Error;
 use std::io::Read;
 use std::{fs, io};
 
-use ferrigura_model::config::{MermaidConfig, effective, typed};
+use ferrigura_model::config::{effective, typed};
 use ferrigura_model::theme::ThemeTokens;
 use ferrigura_model::value::Value;
 use ferrigura_render::class::data::get_data;
 use ferrigura_render::context::Globals;
 use ferrigura_render::unified::Section;
-use ferrigura_syntax::{DiagramType, class, config, detect};
+use ferrigura_syntax::{DiagramType, class, config, detect_prepared, preprocess};
 use serde_json::{Value as Json, json};
 
-/// The effective configuration of the text, and the theme variables it is drawn with: the configured
-/// theme's, as the facade gives them to the renderer (`prepare`, `ferrigura/src/lib.rs`).
-fn configuration(text: &str) -> Result<(MermaidConfig, Value), String> {
-    let directive = config::read(text).map_err(|error| error.message)?;
-    let scope = detect(text).map(DiagramType::config_key);
-    let effective_config = effective(None, scope, &directive);
+/// The layout data of the text as JSON, or the reason it does not parse.
+fn layout(text: &str, site: Option<&Value>) -> Result<Json, String> {
+    let prepared = preprocess::prepare(text).map_err(|error| error.to_string())?;
+    let kind = detect_prepared(&prepared);
+    let directive = config::read_prepared(&prepared, kind).map_err(|error| error.to_string())?;
+    let effective_config = effective(site, kind.map(DiagramType::config_key), &directive);
+    let diagram = class::parse_prepared(&prepared, class::Options::from_config(&effective_config))
+        .map_err(|error| error.to_string())?;
     let config = typed(&effective_config).map_err(|error| error.to_string())?;
     let theme = effective_config
         .get("themeVariables")
-        .cloned()
-        .unwrap_or_else(Value::empty_object);
-    Ok((config, theme))
-}
-
-/// The layout data of the text as JSON, or the reason it does not parse.
-fn layout(text: &str) -> Result<Json, String> {
-    let diagram = class::parse(text).map_err(|error| error.to_string())?;
-    let (config, theme) = configuration(text)?;
-    let tokens = ThemeTokens::from_value(&theme);
+        .unwrap_or(&Value::Null);
+    let tokens = ThemeTokens::from_value(theme);
     let globals = Globals::of(&config);
     serde_json::to_value(get_data(&diagram, &Section::of(&config), &globals, &tokens))
         .map_err(|error| error.to_string())
 }
 
 /// The outcome of one text as the differential run reads it.
-fn outcome(text: &str) -> (bool, Json) {
-    match layout(text) {
+fn outcome(text: &str, site: Option<&Value>) -> (bool, Json) {
+    match layout(text, site) {
         Ok(model) => (true, model),
         Err(error) => (false, Json::String(error)),
     }
@@ -61,7 +55,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         [_] => {
             let mut text = String::new();
             io::stdin().read_to_string(&mut text)?;
-            let line = match outcome(&text) {
+            let line = match outcome(&text, None) {
                 (true, model) => json!({ "ok": true, "model": model }),
                 (false, error) => json!({ "ok": false, "error": error }),
             };
@@ -74,7 +68,8 @@ fn main() -> Result<(), Box<dyn Error>> {
             for item in items {
                 let id = item["id"].clone();
                 let text = item["text"].as_str().ok_or("each input needs a text")?;
-                results.push(match outcome(text) {
+                let site = item.get("site").cloned().map(Value::from);
+                results.push(match outcome(text, site.as_ref()) {
                     (true, model) => json!({ "id": id, "ok": true, "model": model }),
                     (false, error) => json!({ "id": id, "ok": false, "error": error }),
                 });

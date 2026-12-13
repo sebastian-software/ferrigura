@@ -4,9 +4,19 @@
 
 This [Ferrigura](https://github.com/sebastian-software/ferrigura) implementation crate exposes an experimental API. The [`ferrigura` facade](https://crates.io/crates/ferrigura) provides the [supported Rust API](https://github.com/sebastian-software/ferrigura/blob/main/docs/decisions/0022-stable-public-api.md).
 
-## The source pin
+## Source pins and layout entry points
 
-The port has to give what elkjs computes, so it follows the version elkjs was built from, not the latest ELK. Mermaid loads `elkjs/lib/elk.bundled.js` and depends on `elkjs@^0.9.3`.
+Mermaid 12.4.1 loads `elkjs/lib/elk.bundled.js` from elkjs 0.12.0. The renderer
+calls `elkjs_0_12::layout` or `elkjs_0_12::layout_owned`
+to apply the corresponding ELK changes, including port ordering and inline
+self-loop labels, from `eclipse/elk` commit `323312916048544e4e594eab3303cdb0d01e2929`.
+The choice is local to the synchronous layout call on its thread. It adds no
+options to the graph and leaves the serialized input unchanged.
+
+The crate-level `layout` and `layout_owned` functions and `placement::layout_with`
+use elkjs 0.9.3 behavior for the captured corpus and the default renderer's
+custom placement. The source pin for that corpus is
+in the following table.
 
 | Item    | Value                                                                                                                                          |
 | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -32,7 +42,8 @@ The JSON contract (what goes in, what comes out, how `layoutOptions` keys are re
 
 Only the paths Mermaid can reach. A value is in scope if a Mermaid user can make Mermaid pass it to elkjs: through the `elk` section of the configuration (its presets `default`, `legacy`, `modelOrder` and `depthFirst` and the strategy keys) or through the live option keys of `rendering-util/layout-algorithms/elk/render.ts`. The option catalog in Mermaid is commented out line by line, so it adds nothing. Options Mermaid does not set keep ELK's defaults, and the port keeps those defaults too.
 
-- **Phases.** Cycle breaking (depth first, greedy, and the model-order variants), layering (network simplex and the other layerers), crossing minimization (layer sweep with barycenters, the two-sided greedy switch and the model order), node placement (Brandes and Köpf with all alignments, and network simplex) and orthogonal edge routing, with the intermediate processors each of them adds; node, edge, center and end labels; self loops with one edge; the layer constraints `FIRST` and `LAST`; separately handled connected components; nested graphs laid out level by level and compound layouts (`INCLUDE_CHILDREN`) with edges across the hierarchy; ports on the east and west sides.
+- **Phases.** Cycle breaking (depth first and greedy), layering (network simplex and the other layerers), crossing minimization (layer sweep with barycenters, the two-sided greedy switch and the model order), node placement (Brandes and Köpf with all alignments, and network simplex) and orthogonal edge routing, with the intermediate processors each of them adds; node, edge, center and end labels; self loops with one edge; the layer constraints `FIRST` and `LAST`; separately handled connected components; nested graphs laid out level by level and compound layouts (`INCLUDE_CHILDREN`) with edges across the hierarchy; ports on the east and west sides.
+- **Renderer fallbacks.** The port lacks `MODEL_ORDER`, `GREEDY_MODEL_ORDER` and `INTERACTIVE` cycle breaking, `SIMPLE` and `LINEAR_SEGMENTS` placement, and forced node order. The renderer uses `DEPTH_FIRST`, `BRANDES_KOEPF` and `forceNodeModelOrder: false` respectively. This also covers the cycle breaker in `preset: modelOrder`. The port itself keeps reporting unsupported phases.
 - **Which processors run** depends on the graph. The phase classes add processors conditionally (the orthogonal router adds its hyperedge, self-loop, north-south port and label processors only when the graph has such parts), and `AlgorithmAssembler` orders them by slot and ordinal; the processor trace of elkjs is the check that the order is right.
 - **Not ported**, each reported as `LayoutError::Unsupported` with its name: other algorithms than `elk.layered` (`elk.box`, `elk.rectpacking` and the rest: the unified renderer lays out with Layered when a diagram asks for another name, [0012](https://github.com/sebastian-software/ferrigura/blob/main/docs/decisions/0012-layout-engines-ported-exactly.md)); hyperedges (a port with several edges, which Mermaid never creates, since its edges name nodes); polyline and spline routing; the one-sided greedy switch; port labels, an explicit port anchor and ports without a side; north and south external port dummies, a fixed order of eastern and western external ports, in-layer constraints, inside self loops and the greedy switch in a compound layout, none of which Mermaid's option set reaches.
 - Nested graphs take the direction of the top graph; a nested `elk.direction` is ignored, as in Java.

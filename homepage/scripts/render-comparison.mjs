@@ -4,7 +4,7 @@
 // fixes on main are visible without waiting for the next npm release.
 // Write on macOS, where the geometry checks run. Other platforms check only
 // Ferrigura's deterministic output, with the existing numeric tolerance.
-// Both sides get SVG labels, the bundled face and the redux-color theme.
+// Both sides get SVG labels, the default face and the redux-color theme.
 // Ferrigura draws in `compat`, Mermaid's geometry; shared edge-label backgrounds stay opaque.
 import assert from 'node:assert/strict';
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -21,7 +21,7 @@ const check = process.argv.includes('--check');
 const repository = new URL('../../', import.meta.url);
 const target = new URL('../app/data/comparison.json', import.meta.url);
 const svgDirectory = new URL('../app/data/comparison/', import.meta.url);
-const fontDirectory = new URL('crates/ferrigura-text/fonts/', repository);
+const fontDirectory = new URL('crates/ferrigura-text/tests/fixtures/defaults/fonts/', repository);
 const recorded = check ? JSON.parse(await readFile(target, 'utf8')) : undefined;
 const pin = await readFile(new URL('tools/reference/pin', repository), 'utf8');
 const pinnedMermaid = /^release mermaid@(\S+)$/m.exec(pin)?.[1];
@@ -34,7 +34,7 @@ const platform = `${process.platform}-${process.arch}`;
 
 /**
  * The configuration both sides get, as the geometry check gives it: SVG
- * labels, Ferrigura's bundled face and the redux-color theme Ferrigura ships.
+ * labels, Ferrigura's default face and the redux-color theme Ferrigura ships.
  */
 const diagramConfig = {
   theme: 'redux-color',
@@ -401,7 +401,7 @@ async function renderOnFreshPage(page, id, source) {
 
 /**
  * A Chromium page with Mermaid initialized with `mermaidConfig` and the
- * bundled faces loaded, under every family name Mermaid measures with, all
+ * default faces loaded, under every family name Mermaid measures with, all
  * served from 127.0.0.1. As in the geometry check,
  * Chromium runs with `--font-render-hinting=none`, in UTC, at a 1200 px
  * viewport, and Math.random is seeded, so the mindmap's layout starts the
@@ -460,7 +460,7 @@ function pageHtml() {
   ];
   // Mermaid measures some text in the families it names itself, which each
   // machine resolves to its own fonts. As in the geometry check (MAPPED_FAMILIES
-  // in tools/port/geometry/common.ts), they all name the bundled face here.
+  // in tools/port/geometry/common.ts), they all name the default face here.
   const families = [
     'Lexica Ultralegible',
     'trebuchet ms',

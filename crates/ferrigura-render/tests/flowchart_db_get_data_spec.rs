@@ -69,6 +69,39 @@ mod flow_db_get_data {
     }
 }
 
+mod flow_db_containment_cycles {
+    use super::*;
+
+    #[test]
+    fn does_not_let_two_subgraphs_contain_each_other() {
+        let data = layout("flowchart TD\nsubgraph A\n B\nend\nsubgraph B\n A\nend");
+        assert_eq!(node(&data, "A").unwrap().parent_id.as_deref(), Some("B"));
+        assert_eq!(node(&data, "B").unwrap().parent_id, None);
+    }
+
+    #[test]
+    fn does_not_hide_an_expanded_ancestor_when_a_collapsed_descendant_references_it() {
+        let data = layout(
+            "flowchart TD\nsubgraph A\n a1\n subgraph B\n A\n b1\n end\nend\nB@{ view: collapsed }",
+        );
+        assert!(node(&data, "A").unwrap().is_group);
+        assert_eq!(node(&data, "B").unwrap().parent_id.as_deref(), Some("A"));
+        assert_eq!(node(&data, "B").unwrap().shape, "collapsedGroup");
+        assert!(node(&data, "a1").is_some());
+        assert!(node(&data, "b1").is_none());
+    }
+
+    #[test]
+    fn keeps_one_collapsed_subgraph_visible_when_two_collapsed_subgraphs_contain_each_other() {
+        let data = layout(
+            "flowchart TD\nsubgraph C\n D\n x\nend\nsubgraph D\n C\n y\nend\nC@{ view: collapsed }\nD@{ view: collapsed }\nx --> y",
+        );
+        assert_eq!(node_ids(&data), ["D"]);
+        assert_eq!(node(&data, "D").unwrap().shape, "collapsedGroup");
+        assert!(data.edges.is_empty());
+    }
+}
+
 mod flow_db_collapsible_subgraphs {
     use super::*;
 
@@ -87,6 +120,23 @@ mod flow_db_collapsible_subgraphs {
                 .iter()
                 .any(|edge| edge.start == "C" && edge.end == "A")
         );
+    }
+
+    #[test]
+    fn forwards_only_placement_metadata_and_the_container_algorithm() {
+        let data = layout(
+            "flowchart TB\nsubgraph group\n A @{ row: 1, column: 2, algorithm: ignored, note: private }\nend\nA@{ row: 3, horizontalAlign: left, verticalAlign: top }\ngroup@{ algorithm: elk.box, row: 4, view: expanded }",
+        );
+        let vertex = &node(&data, "A").unwrap().metadata;
+        assert_eq!(vertex.len(), 4);
+        assert_eq!(vertex["row"], Value::Number(3.0));
+        assert_eq!(vertex["column"], Value::Number(2.0));
+        assert_eq!(vertex["horizontalAlign"], Value::from("left"));
+        assert_eq!(vertex["verticalAlign"], Value::from("top"));
+        let group = &node(&data, "group").unwrap().metadata;
+        assert_eq!(group.len(), 2);
+        assert_eq!(group["row"], Value::Number(4.0));
+        assert_eq!(group["algorithm"], Value::from("elk.box"));
     }
 
     #[test]

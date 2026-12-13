@@ -20,7 +20,7 @@ import { fileURLToPath } from 'node:url';
 
 import { configCases } from './config-cases.ts';
 import { undetectedCases } from './cases.ts';
-import { exceptions } from './exceptions.ts';
+import { exceptions, reportUnusedExceptions } from './exceptions.ts';
 import { INERT_KEYS, withoutInertOptions } from './inert-options.ts';
 import { collectInputs, looksLikeType } from './inputs.ts';
 
@@ -263,6 +263,7 @@ let unshippedThemes = 0;
 const named = new Map((exceptions.config ?? []).map((entry) => [entry.text, entry.reason]));
 let excepted = 0;
 const stale: string[] = [];
+const seenExceptions = new Set<string>();
 const groupCounts = new Map<string, number>();
 for (const input of inputs) {
   groupCounts.set(input.group, (groupCounts.get(input.group) ?? 0) + 1);
@@ -294,14 +295,13 @@ for (const input of inputs) {
     rsOutput !== undefined &&
     jsOutput.ok === rsOutput.ok &&
     (!jsOutput.ok || (scopeAgrees && same(jsConfig, rsConfig)));
-  if (agree && scopeIsExpected) {
-    if (named.has(input.text)) stale.push(input.text);
+  if (jsOutput !== undefined && rsOutput !== undefined && named.has(input.text)) {
+    seenExceptions.add(input.text);
+    if (agree && scopeIsExpected) stale.push(input.text);
+    else excepted += 1;
     continue;
   }
-  if (named.has(input.text)) {
-    excepted += 1;
-    continue;
-  }
+  if (agree && scopeIsExpected) continue;
   differences += 1;
   console.log(`\n✗ ${input.source}`);
   console.log(`  input: ${JSON.stringify(input.text.slice(0, 300))}`);
@@ -316,13 +316,15 @@ for (const input of inputs) {
   console.log(`  rs: ${JSON.stringify(rsOutput).slice(0, 1200)}`);
 }
 
+const staleCount = stale.length + reportUnusedExceptions('config', seenExceptions);
+
 const groups = [...groupCounts]
   .map(([group, count]) => `${group} ${acceptedByGroup.get(group) ?? 0}/${count}`)
   .join(', ');
 console.log(
   `\nconfig: ${inputs.length} inputs (accepted by the reference per group: ${groups}), ` +
     `${accepted} accepted, ${excepted} named exceptions, ${differences} differences ` +
-    `(${stale.length} stale exceptions); ` +
+    `(${staleCount} stale exceptions); ` +
     `configKeys: ${missingInRust.length + extraInRust.length} differences; ` +
     `${unshippedThemes} inputs with a theme ferrigura does not ship compared without theme variables`
 );
@@ -334,6 +336,8 @@ await writeFile(
       type: 'config',
       inputs: inputs.length,
       accepted,
+      excepted,
+      stale: staleCount,
       differences,
       configKeyDifferences: missingInRust.length + extraInRust.length,
     },
@@ -346,6 +350,6 @@ for (const text of stale) {
   console.log(`\n✗ stale exception, now agrees: ${JSON.stringify(text)}`);
 }
 
-if (differences > 0 || stale.length > 0 || missingInRust.length > 0 || extraInRust.length > 0) {
+if (differences > 0 || staleCount > 0 || missingInRust.length > 0 || extraInRust.length > 0) {
   process.exit(1);
 }

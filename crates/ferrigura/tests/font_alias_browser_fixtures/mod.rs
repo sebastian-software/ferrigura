@@ -4,7 +4,10 @@ use ferrigura::{FontStyle, FontWeight, RenderOptions, Renderer, Value};
 #[test]
 #[ignore = "exports fixtures for the host font alias browser comparison"]
 fn export_font_alias_browser_fixtures() {
-    let font_dir = format!("{}/crates/ferrigura-text/fonts", env!("CARGO_MANIFEST_DIR"));
+    let font_dir = format!(
+        "{}/crates/ferrigura-text/tests/fixtures/defaults/fonts",
+        env!("CARGO_MANIFEST_DIR")
+    );
     let config = Value::from(serde_json::json!({
         "fontFamily": "Fixture",
         "sequence": { "messageFontWeight": 550 }

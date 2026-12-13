@@ -15,17 +15,19 @@ type Header = (&'static str, fn(&str) -> bool);
 
 /// The header of each type that ferrigura does not draw.
 const HEADERS: &[Header] = &[
-    // `requirement/requirementDetector.ts`: `/^\s*requirementDiagram/`.
-    ("requirement", |rest| rest.starts_with("requirementDiagram")),
+    // `requirement/requirementDetector.ts`: `/^\s*requirement(Diagram)?/`.
+    ("requirement", |rest| rest.starts_with("requirement")),
     // `block/blockDetector.ts`: `/^\s*block(-beta)?(?![\w-])/` (patch 08 of tools/reference).
     ("block", |rest| has_keyword_alone(rest, "block")),
     // `usecase/usecaseDetector.ts`: `/^\s*usecase-beta(?:\s|$)/`.
     ("use case", |rest| {
         keyword_followed_by(rest, "usecase-beta", text::is_js_space)
     }),
-    // `agentflow/afDetector.ts`: `/^\s*agentflow-beta\b/`.
+    // `agentflow/afDetector.ts`: `/^\s*agentflow(?:-beta)?(?=\s|;|$)/`.
     ("agentflow", |rest| {
-        has_keyword_at_word_boundary(rest, "agentflow-beta")
+        ["agentflow", "agentflow-beta"]
+            .into_iter()
+            .any(|keyword| keyword_followed_by(rest, keyword, |c| c == ';' || text::is_js_space(c)))
     }),
     // `swimlanes/detector.ts`: `/^\s*swimlane-beta\b/`.
     ("swimlane", |rest| {
@@ -102,7 +104,7 @@ fn is_ishikawa_header(text: &str) -> bool {
         && !matches!(text.as_bytes().get(8), Some(&byte) if byte.is_ascii_alphanumeric() || byte == b'_')
 }
 
-/// `^\s*<keyword>\b`, the header test of the agentflow and swimlane detectors: the keyword ends at a
+/// `^\s*<keyword>\b`, the header test of the swimlane detector: the keyword ends at a
 /// word boundary, so an ASCII letter, a digit or `_` after it is not taken, while a hyphen, a space
 /// or a non-ASCII character is.
 fn has_keyword_at_word_boundary(text: &str, keyword: &str) -> bool {

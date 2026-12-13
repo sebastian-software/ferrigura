@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -69,11 +69,7 @@ export async function sharedStoragePassword(key, fetchImpl = fetch) {
 export async function readCatalog(input) {
   const bytes = input ?? (await readFile(catalogFile));
   const catalog = JSON.parse(bytes);
-  if (
-    catalog.schemaVersion !== 1 ||
-    !Array.isArray(catalog.families) ||
-    catalog.families.length !== 5
-  )
+  if (catalog.schemaVersion !== 1 || !Array.isArray(catalog.families))
     throw new Error('Invalid catalog');
   const sources = new Map([
     [
@@ -87,7 +83,17 @@ export async function readCatalog(input) {
     ['Noto Sans Math', ['notofonts/math', '00e9941d95b2a355399a66f3990ffde6e4985676']],
     ['Noto Sans Symbols 2', ['notofonts/symbols', '25b00f0d3f40873a005287514ba2a48558655314']],
     ['Inter', ['rsms/inter', 'e3a3d4c57d5ecc01453a575621882a384c1995a3']],
+    ['Open Sans', ['googlefonts/opensans', '6cbc400d4855abee59d85c4ed871d510399bce7b']],
+    ['Lato', ['google/fonts', '97b86ff6f36da243cc5de16185f9e82eebec2970']],
+    ['Source Sans 3', ['adobe-fonts/source-sans', '87b37a2daaed80fcb8e8ccb0085c4d72ddade12e']],
+    ['Noto Sans', ['notofonts/noto-fonts', 'ffebf8c1ee449e544955a7e813c54f9b73848eac']],
+    ['JetBrains Mono', ['JetBrains/JetBrainsMono', 'cd5227bd1f61dff3bbd6c814ceaf7ffd95e947d9']],
+    [
+      'Source Code Pro',
+      ['adobe-fonts/source-code-pro', '803b7e23ec97ae58b6232ea76519a76d428ba268'],
+    ],
   ]);
+  if (catalog.families.length !== sources.size) throw new Error('Invalid catalog');
   const entries = new Map([
     [
       'Lexica Ultralegible',
@@ -106,6 +112,18 @@ export async function readCatalog(input) {
       'Inter',
       /^(?:LICENSE\.txt|extras\/(?:ttf|woff-hinted)\/Inter-(?:Regular|Italic|Bold|BoldItalic)\.(?:ttf|woff2))$/,
     ],
+    ['Open Sans', /^(?:OFL\.txt|fonts\/ttf\/OpenSans-(?:Regular|Italic|Bold|BoldItalic)\.ttf)$/],
+    ['Lato', /^(?:ofl\/lato\/OFL\.txt|ofl\/lato\/Lato-(?:Regular|Italic|Bold|BoldItalic)\.ttf)$/],
+    ['Source Sans 3', /^(?:LICENSE\.md|TTF\/SourceSans3-(?:Regular|It|Bold|BoldIt)\.ttf)$/],
+    [
+      'Noto Sans',
+      /^(?:LICENSE|hinted\/ttf\/NotoSans\/NotoSans-(?:Regular|Italic|Bold|BoldItalic)\.ttf)$/,
+    ],
+    [
+      'JetBrains Mono',
+      /^(?:OFL\.txt|fonts\/ttf\/JetBrainsMono-(?:Regular|Italic|Bold|BoldItalic)\.ttf)$/,
+    ],
+    ['Source Code Pro', /^(?:LICENSE\.md|TTF\/SourceCodePro-(?:Regular|It|Bold|BoldIt)\.ttf)$/],
   ]);
   const seenFamilies = new Set();
   const paths = new Set();
@@ -198,16 +216,51 @@ async function bounded(response, limit) {
   return Buffer.concat(chunks);
 }
 
+const DEFAULTS_SHA256 = '3073d66c335c01cfb2cb140ee0a74a5f5d39e04651e089623a46e1c04e874ad2';
+const DEFAULTS_PATH = `fonts/defaults/1.0.0/${DEFAULTS_SHA256}.json`;
+
+// These are the renderer's exact cuts, including the symbol and emoji fallbacks.
+// The catalog's full upstream faces are not interchangeable with them.
+export async function defaultFonts() {
+  const root = new URL('../../crates/ferrigura-text/tests/fixtures/defaults/', import.meta.url);
+  const names = (await readdir(new URL('fonts/', root))).sort();
+  const fonts = [];
+  const notices = {};
+  async function addNotice(path) {
+    const text = await readFile(new URL(path, root), 'utf8');
+    notices[path] = text.replace(/\r\n?/g, '\n');
+  }
+  await addNotice('NOTICE.md');
+  for (const fileName of names) {
+    const path = `fonts/${fileName}`;
+    if (fileName.endsWith('.ttf')) {
+      const data = await readFile(new URL(path, root), 'base64');
+      fonts.push({ fileName, data });
+    } else if (/\.(md|txt)$/.test(fileName)) {
+      await addNotice(path);
+    }
+  }
+  const bytes = Buffer.from(JSON.stringify({ schemaVersion: 1, fonts, notices }) + '\n');
+  if (bytes.length !== 1_879_137 || hash(bytes) !== DEFAULTS_SHA256)
+    throw new Error('Default font bundle integrity mismatch');
+  return { path: DEFAULTS_PATH, bytes };
+}
+
 export async function prepare(directory, fetchImpl = fetch) {
   const { assets, bytes, manifestPath } = await readCatalog();
-  const objects = new Map();
+  const defaults = await defaultFonts();
+  const objects = new Map([[defaults.path, defaults.bytes]]);
   const archives = new Map();
   const scratch = await mkdtemp(join(tmpdir(), 'ferrigura-font-catalog-'));
   try {
     for (const asset of assets) {
       const family = asset.family;
       let data;
-      if (family.archive) {
+      if (asset.encoding) {
+        // The paired renderer file has already passed the length and digest checks.
+        const face = family.faces.find((item) => item.web.path === asset.path);
+        data = objects.get(face.renderer.path);
+      } else if (family.archive) {
         if (!archives.has(family.source)) {
           const response = await fetchImpl(family.archive.url, {
             redirect: 'follow',
@@ -273,6 +326,7 @@ export async function uploadImmutable({ accessKey, objects, fetchImpl = fetch })
     const basename = path.split('/').at(-1);
     if (
       !(
+        path === DEFAULTS_PATH ||
         PATH.test(path) ||
         /^catalogs\/(?:fonts|lexica-ultralegible)\/1\.0\.0\/[0-9a-f]{64}\.json$/.test(path)
       ) ||

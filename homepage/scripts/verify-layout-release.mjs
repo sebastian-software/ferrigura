@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 const { values } = parseArgs({
@@ -21,7 +22,17 @@ assert(
 
 const binary = resolve(values.cli);
 const run = (args, input) =>
-  execFileSync(binary, args, { encoding: 'utf8', input, maxBuffer: 16 * 1024 * 1024 });
+  execFileSync(binary, args, {
+    env: {
+      ...process.env,
+      FERRIGURA_FONT_DIR: fileURLToPath(
+        new URL('../../crates/ferrigura-text/tests/fixtures/defaults/fonts/', import.meta.url)
+      ),
+    },
+    encoding: 'utf8',
+    input,
+    maxBuffer: 16 * 1024 * 1024,
+  });
 assert.equal(run(['--version']).trimEnd(), `ferrigura ${values.version}`);
 const licenses = run(['--licenses']).split(/\r?\n/);
 assert(licenses.includes('ELK Layered (EPL-2.0)'));

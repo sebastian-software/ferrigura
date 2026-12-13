@@ -154,9 +154,11 @@ impl<'a> Renderer<'a> {
         let max_widths = self.max_message_width_per_actor()?;
         self.conf.height = self.calculate_actor_margins(&max_widths)?;
 
-        // The icons and the arrowheads are appended to the root before the messages.
-        for element in markers::icons(self.id) {
-            self.append(element);
+        // Keep the reference's unused icon definitions in compat's DOM.
+        if self.design.is_none() {
+            for element in markers::icons(self.id) {
+                self.append(element);
+            }
         }
         let has_boxes = !self.layout.boxes.is_empty();
         let has_box_titles = self.layout.boxes.iter().any(|sequence_box| {
@@ -260,9 +262,10 @@ impl<'a> Renderer<'a> {
                 }
                 LineType::RectEnd => {
                     let block = self.end_block()?;
-                    let stop = stop_y(&block);
-                    backgrounds.push(block);
-                    self.bounds.bump(stop - self.bounds.vertical_pos);
+                    if let Some(stop) = block.extent.stopy {
+                        backgrounds.push(block);
+                        self.bounds.bump(stop - self.bounds.vertical_pos);
+                    }
                 }
                 LineType::AltElse | LineType::CriticalOption => {
                     self.adjust_loop_height_for_wrap(
@@ -437,12 +440,13 @@ impl<'a> Renderer<'a> {
     }
 
     /// The end of a block (`endLoop`, `drawLoop`, `bump`): drawn with its label, then the row
-    /// moves past its bottom edge.
+    /// moves past its bottom edge. A block without content has no bottom edge or frame.
     fn close_block(&mut self, end_id: &str, label: &str) -> Result<(), RenderError> {
         let mut block = self.end_block()?;
-        self.draw_loop(&mut block, label, end_id)?;
-        let stop = stop_y(&block);
-        self.bounds.bump(stop - self.bounds.vertical_pos);
+        if let Some(stop) = block.extent.stopy {
+            self.draw_loop(&mut block, label, end_id)?;
+            self.bounds.bump(stop - self.bounds.vertical_pos);
+        }
         Ok(())
     }
 
@@ -778,17 +782,12 @@ fn is_truthy(value: f64) -> bool {
     value != 0.0 && !value.is_nan()
 }
 
-/// The bottom edge of a block, `NaN` when it has none (as the reference's `undefined`).
-fn stop_y(block: &Block) -> f64 {
-    block.extent.stopy.unwrap_or(f64::NAN)
-}
-
 /// Renders the diagram to an SVG document. The context carries the sequence section of the
 /// configuration as its section, and the theme's tokens.
 ///
 /// # Errors
 ///
-/// Returns an error if a bundled font cannot be read, or if the layout meets a state the reference
+/// Returns an error if a default font cannot be read, or if the layout meets a state the reference
 /// reports as an error (an activation that ends with none open, for example).
 pub fn render(
     input: &Context<'_, SequenceDiagram, SequenceDiagramConfig>,

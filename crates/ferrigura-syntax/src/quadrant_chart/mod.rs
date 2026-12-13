@@ -12,7 +12,9 @@ mod scanner;
 use ferrigura_model::quadrant_chart::QuadrantChartDiagram;
 
 use crate::error::{ParseError, Source};
-use crate::preprocess::{cleanup_comments, encode_entities, prepare, remove_directives};
+use crate::preprocess::{
+    cleanup_comments, encode_entities, prepare, remap_encoded_error, remove_directives,
+};
 use crate::text::js_trim;
 
 use db::QuadrantDb;
@@ -48,7 +50,9 @@ pub fn parse_prepared(
         source,
         db: &mut db,
     };
-    grammar.start()?;
+    grammar
+        .start()
+        .map_err(|error| remap_encoded_error(&cleaned, prepared.line_offset, error))?;
     Ok(db.into_model())
 }
 

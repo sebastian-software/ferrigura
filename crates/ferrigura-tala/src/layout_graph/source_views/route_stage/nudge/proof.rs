@@ -38,10 +38,9 @@ struct Observation {
 }
 
 #[test]
+#[ignore = "parity: needs TALA_SOURCE_NUDGE_INPUT from the pinned Go oracle"]
 fn source_nudge_matches_pinned_go() {
-    let Some(path) = std::env::var_os("TALA_SOURCE_NUDGE_INPUT") else {
-        return;
-    };
+    let path = std::env::var_os("TALA_SOURCE_NUDGE_INPUT").expect("set TALA_SOURCE_NUDGE_INPUT");
     let input = std::fs::read(path).unwrap();
     let cases: Vec<SourceNudgeScenario> = serde_json::from_slice(&input).unwrap();
     for case in cases {

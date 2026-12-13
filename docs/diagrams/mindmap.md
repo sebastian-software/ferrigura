@@ -23,10 +23,12 @@ By default, ferrigura draws a mindmap in its own look ([0023](../decisions/0023-
 | Element | Default                                                                                                                                                                                                                 |
 | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Branch  | Each section takes a color of the series palette, the first branch the second color (teal), and wraps after the eighth: its nodes take the color's tint as fill and the color as a 1.25 px outline, with the text color |
-| Root    | The flowchart's terminal blue, filled, with white text                                                                                                                                                                  |
+| Root    | The flowchart's terminal accent as fill and outline, with contrasting text                                                                                                                                              |
 | Edges   | The branch's color, 2.5 px from the root, 1.75 one level down, then 1.5, where the reference tapers from 11                                                                                                             |
 
 `colorScheme: auto` writes the colors that differ as `light-dark()` values. The neo look's rules are not written by default.
+
+Set `themeVariables.accentColor` to an opaque hex color to change the root's colors through the [shared accent contrast check and per-tone fallback](../decisions/0023-the-default-rendering.md#decision). The branch colors stay on the series palette. An explicit `git0` or `gitBranchLabel0` takes precedence for the root's fill and outline or its text, respectively.
 
 ## Draw animation
 
@@ -85,7 +87,7 @@ Quirks of the reference that are kept on purpose:
 
 - **cose-bilkent** (`ferrigura-cose`): the engine gives each node's center; each edge gets the three points (`start`, `mid`, `end`) of cytoscape's straight edge for a default 30 by 30 node style, so every endpoint lies on a circle of radius 15 around its node's center, whatever the node's real size. The edge is a `basis` curve through those points, with no clipping: the reference's copies of the nodes that `insertEdge` receives have no `intersect`. Nodes paint over the edges, which hides the overlap.
 - **Tidy tree** (`layout: tidy-tree`, `unified/tidy_tree.rs`): `@mermaid-js/layout-tidy-tree` 1.0.1 on `non-layered-tidy-tree-layout` 2.0.2. The root's children alternate between a left and a right tree, each laid out with its boxes turned, and every edge gets four points.
-- **ELK** (`elk` and `elk.*` names): the unified pipeline's ELK layout. No fixture sets one.
+- **ELK** (`elk` and `elk.*` names): the unified pipeline's ELK layout. An explicit `--layout-engine elk` or `layoutEngine: "elk"` selects ELK for that render even if the diagram specifies a different layout. No reference fixture sets an ELK layout.
 
 **Paint** (`mindmap/paint.rs`). The DOM order is the reference's: the four `point` markers (written, though no edge refers to them), the empty `g.subgraphs`, `g.edgePaths`, `g.edgeLabels` (an empty `g.edgeLabel` per edge, with its orphan `rect.background`), and `g.nodes`. An edge path is `basis` after `fixCorners`, its style attribute is `undefined;;;undefined`, and `data-points` is the base64 of the points as JSON.
 

@@ -5,7 +5,8 @@
  * For each input the configuration is set up as `mermaidAPI` sets it before a render: the
  * configuration is reset, the text goes through `preprocessDiagram`, its diagram type is detected,
  * the diagram scope is set (so `look` resolves to `neo`) and the directives are added. The class
- * parser then fills the DB, and `getData()` is read out with the names and the shape of the Rust
+ * parser then fills the DB. The reference uses the same shipped theme as ferrigura (`getData()`
+ * includes theme-derived note styles). Its data is read out with the names and shape of the Rust
  * `LayoutData` (`crates/ferrigura-render/src/class/data.rs`):
  *
  * - an `undefined` field is `null`, an undefined list is `[]` and undefined metadata is `{}`; the
@@ -23,8 +24,14 @@
  *
  * Usage: `tsx tools/port/export-class-data.ts inputs.json outputs.json`
  */
-import { provideDomForSanitizing, registerDetectors, type Reference } from './reference.ts';
+import {
+  provideDomForSanitizing,
+  registerDetectors,
+  type PortInput,
+  type Reference,
+} from './reference.ts';
 import { runExporter } from './exporter.ts';
+import { shippedTheme } from './shipped-theme.ts';
 
 type Json = Record<string, unknown>;
 
@@ -66,7 +73,7 @@ interface Modules {
 async function loadModules(reference: Reference): Promise<Modules> {
   provideDomForSanitizing();
   await registerDetectors(reference);
-  const [config, detectType, preprocess, encode, parser, classDb] = await Promise.all([
+  const [config, detectType, preprocess, encode, parser, classDb, common] = await Promise.all([
     reference.load<Modules['config']>('/packages/mermaid/src/config.ts'),
     reference.load<Modules['detectType']>('/packages/mermaid/src/diagram-api/detectType.ts'),
     reference.load<Modules['preprocess']>('/packages/mermaid/src/preprocess.ts'),
@@ -75,7 +82,12 @@ async function loadModules(reference: Reference): Promise<Modules> {
       '/packages/mermaid/src/diagrams/class/parser/classDiagram.jison'
     ),
     reference.load<Modules['classDb']>('/packages/mermaid/src/diagrams/class/classDb.ts'),
+    reference.load<{ removeScript(text: string): string }>(
+      '/packages/mermaid/src/diagrams/common/common.ts'
+    ),
   ]);
+  // Install the reference's anchor hooks before comparing any case that skips the first pass.
+  common.removeScript('');
   return { config, detectType, preprocess, encode, parser, classDb };
 }
 
@@ -189,12 +201,12 @@ function edgeModel(edge: Json): Json {
  * The configuration of a render for the text, then the parse and `getData()`. The scope is left
  * again afterwards, as `mermaidAPI` does at the end of a render.
  */
-function layoutOf(text: string, modules: Modules): Json {
+function layoutOf(input: PortInput, modules: Modules): Json {
   const { config, detectType, preprocess, encode, parser, classDb } = modules;
 
-  config.setSiteConfig({});
+  config.setSiteConfig(input.site ?? {});
   config.reset();
-  const processed = preprocess.preprocessDiagram(text);
+  const processed = preprocess.preprocessDiagram(input.text);
   let diagramType: string | undefined;
   try {
     diagramType = detectType.detectType(processed.code.cleaned, config.getConfig());
@@ -202,8 +214,16 @@ function layoutOf(text: string, modules: Modules): Json {
     diagramType = undefined;
   }
   config.setDiagramConfigScope(diagramType);
-  config.addDirective(processed.config ?? {});
   try {
+    config.addDirective(processed.config ?? {});
+    const effectiveTheme = config.getConfig().theme;
+    const fallbackTheme = shippedTheme(effectiveTheme);
+    if (fallbackTheme !== effectiveTheme) {
+      // Resolve the original directive first so an invalid theme is ignored and the class theme
+      // can win. The second directive keeps the original theme variable overrides in the merge.
+      config.addDirective({ theme: fallbackTheme, class: { theme: fallbackTheme } });
+    }
+
     const db = new classDb.ClassDB();
     db.clear();
     parser.default.parser.yy = db;
@@ -222,4 +242,4 @@ function layoutOf(text: string, modules: Modules): Json {
   }
 }
 
-await runExporter(loadModules, (input, modules) => layoutOf(input.text, modules));
+await runExporter(loadModules, layoutOf);

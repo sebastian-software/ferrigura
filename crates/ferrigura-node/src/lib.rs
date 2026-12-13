@@ -24,6 +24,33 @@ use napi::bindgen_prelude::Uint8Array;
 use napi::{Error, Result, Status};
 use napi_derive::napi;
 
+/// Return the pinned digest on a cache miss. Only the JavaScript host downloads bytes.
+///
+/// # Errors
+/// Throws if local files or the supplied package fail verification.
+#[napi(catch_unwind)]
+pub fn ensure_default_fonts(package: Option<Uint8Array>) -> Result<Option<String>> {
+    use ferrigura::default_fonts::{SHA256, SIZE, ensure_with};
+    #[cfg(ferrigura_node_test_panics)]
+    panic_for_test(package.as_deref());
+    let mut missing = false;
+    let result = ensure_with(|| {
+        let Some(data) = package else {
+            missing = true;
+            return Err("default font cache miss".into());
+        };
+        if data.len() != SIZE {
+            return Err("invalid default package length".into());
+        }
+        Ok(data.to_vec())
+    });
+    if missing {
+        return Ok(Some(SHA256.to_owned()));
+    }
+    result.map_err(|e| Error::from_reason(e.to_string()))?;
+    Ok(None)
+}
+
 // A render makes many small allocations, which mimalloc serves faster than the system allocator. The
 // targets are the ones of the `mimalloc` dependency in Cargo.toml. The default features are off, so
 // mimalloc does not replace the process's malloc, which Node and V8 share.
@@ -53,8 +80,20 @@ pub struct FontInput {
 pub struct FontOptionsInput {
     /// Faces registered once before rendering. The first family is the default unless configured.
     pub fonts: Option<Vec<FontInput>>,
-    /// Registered fallback family names, in order. No files are discovered or downloaded.
+    /// Registered fallback family names, in order. Names never trigger a download.
     pub fallbacks: Option<Vec<String>>,
+}
+
+/// A font URL to reference in the SVG. The renderer never fetches it.
+#[napi(object)]
+pub struct FontSourceInput {
+    pub family: String,
+    /// Integer CSS weight from 1 through 1000. Defaults to 400.
+    pub weight: Option<f64>,
+    /// `normal` (default) or `italic`.
+    pub style: Option<String>,
+    /// Absolute HTTPS URL for the viewer to load.
+    pub url: String,
 }
 
 /// The options that are not Mermaid configuration.
@@ -65,10 +104,14 @@ pub struct RenderOptionsInput {
     /// Mermaid's geometry and look when true. False (default) draws every diagram type in
     /// ferrigura's own look and measures. Font and readability fixes always apply.
     pub compat: Option<bool>,
+    /// Omit font data from the SVG while keeping text measurements. Defaults to false.
+    pub no_embed_fonts: Option<bool>,
+    /// External sources for measured faces. Requires `noEmbedFonts: true`.
+    pub font_sources: Option<Vec<FontSourceInput>>,
     /// Explicit layout engine: `elk` or experimental `tala` on a TALA-enabled build.
     pub layout_engine: Option<String>,
-    /// The id of the SVG element, which scopes its styles. By default it is derived from the text and
-    /// the configuration, so the same input gives the same id.
+    /// The id of the SVG element, which scopes its styles. By default it is derived from the text,
+    /// configuration, and render options, including the requested layout engine.
     pub id: Option<String>,
     /// The colors: `light`, `dark`, or `auto` to follow the viewer's color scheme. By default the
     /// configured theme decides.
@@ -99,7 +142,7 @@ pub struct AnimationInput {
 /// Throws if the text is not a diagram that ferrigura renders or of a type this build leaves out, if it
 /// does not parse, if the configuration holds a value of the wrong type, or if the color scheme or the
 /// id is not valid.
-#[napi]
+#[napi(catch_unwind)]
 pub fn render(
     text: String,
     config: Option<serde_json::Value>,
@@ -110,7 +153,7 @@ pub fn render(
     let options = render_options(options)?;
     let (faces, fallbacks) = parse_fonts(fonts.as_ref())?;
     let renderer = cached_renderer(&config, &faces, &fallbacks)?;
-    options.render(&renderer, &text)
+    options.render(&renderer, &text, faces.is_empty())
 }
 
 /// A renderer that resolves its configuration once, for many renders.
@@ -124,6 +167,7 @@ pub fn render(
 #[napi]
 pub struct Renderer {
     inner: ferrigura::Renderer,
+    uses_default_fonts: bool,
 }
 
 #[napi]
@@ -134,13 +178,14 @@ impl Renderer {
     /// # Errors
     /// Throws immediately if `config` is not an object (when provided) or if supplied font bytes or
     /// face metadata are invalid.
-    #[napi(constructor)]
+    #[napi(constructor, catch_unwind)]
     pub fn new(config: Option<serde_json::Value>, fonts: Option<FontOptionsInput>) -> Result<Self> {
         let config = parse_config(config)?;
         let (faces, fallbacks) = parse_fonts(fonts.as_ref())?;
         let (builder, _) = build_with_fonts(builder(&config), &faces, &fallbacks)?;
         Ok(Self {
             inner: builder.build(),
+            uses_default_fonts: faces.is_empty(),
         })
     }
 
@@ -151,10 +196,10 @@ impl Renderer {
     /// Throws as `render` does: if the text is not a diagram that ferrigura renders, if it does not
     /// parse, if the configuration or the text holds a value of the wrong type, or if the color
     /// scheme or the id is not valid.
-    #[napi]
+    #[napi(catch_unwind)]
     pub fn render(&self, text: String, options: Option<RenderOptionsInput>) -> Result<String> {
         let options = render_options(options)?;
-        options.render(&self.inner, &text)
+        options.render(&self.inner, &text, self.uses_default_fonts)
     }
 }
 
@@ -162,6 +207,13 @@ impl Renderer {
 /// deserializer (so any JS getters run before `fonts` `Uint8Array` slices are extracted), rejecting
 /// non-object values while treating `undefined` and `null` as an empty object.
 fn parse_config(config: Option<serde_json::Value>) -> Result<Value> {
+    #[cfg(ferrigura_node_test_panics)]
+    panic_for_test(
+        config
+            .as_ref()
+            .and_then(serde_json::Value::as_str)
+            .map(str::as_bytes),
+    );
     match config {
         None | Some(serde_json::Value::Null) => Ok(Value::empty_object()),
         Some(value @ serde_json::Value::Object(_)) => Ok(Value::from(value)),
@@ -169,6 +221,14 @@ fn parse_config(config: Option<serde_json::Value>) -> Result<Value> {
             Status::InvalidArg,
             "configuration must be an object",
         )),
+    }
+}
+
+// The JS regression suite builds with this cfg to exercise unwinding without a known renderer bug.
+#[cfg(ferrigura_node_test_panics)]
+fn panic_for_test(input: Option<&[u8]>) {
+    if input == Some(b"ferrigura test panic") {
+        panic!("ferrigura test panic");
     }
 }
 
@@ -191,6 +251,27 @@ struct BorrowedFace<'a> {
     style: FontStyle,
 }
 
+fn font_descriptors(weight: Option<f64>, style: Option<&str>) -> Result<(u16, FontStyle)> {
+    let weight = weight.unwrap_or(400.0);
+    if !weight.is_finite() || weight.fract() != 0.0 || !(1.0..=1000.0).contains(&weight) {
+        return Err(Error::new(
+            Status::InvalidArg,
+            "font weight must be an integer from 1 through 1000",
+        ));
+    }
+    let style = match style.unwrap_or("normal") {
+        "normal" => FontStyle::Normal,
+        "italic" => FontStyle::Italic,
+        _ => {
+            return Err(Error::new(
+                Status::InvalidArg,
+                "font style must be normal or italic",
+            ));
+        }
+    };
+    Ok((weight as u16, style))
+}
+
 /// Validates host-supplied font metadata and borrows the byte slices without copying.
 fn parse_fonts(input: Option<&FontOptionsInput>) -> Result<(Vec<BorrowedFace<'_>>, Vec<String>)> {
     let Some(input) = input else {
@@ -200,27 +281,11 @@ fn parse_fonts(input: Option<&FontOptionsInput>) -> Result<(Vec<BorrowedFace<'_>
     if let Some(fonts) = &input.fonts {
         faces.reserve(fonts.len());
         for font in fonts {
-            let weight = font.weight.unwrap_or(400.0);
-            if !weight.is_finite() || weight.fract() != 0.0 || !(1.0..=1000.0).contains(&weight) {
-                return Err(Error::new(
-                    Status::InvalidArg,
-                    "font weight must be an integer from 1 through 1000",
-                ));
-            }
-            let weight = match weight as u16 {
+            let (weight, style) = font_descriptors(font.weight, font.style.as_deref())?;
+            let weight = match weight {
                 400 => FontWeight::Normal,
                 700 => FontWeight::Bold,
                 weight => FontWeight::Number(weight),
-            };
-            let style = match font.style.as_deref().unwrap_or("normal") {
-                "normal" => FontStyle::Normal,
-                "italic" => FontStyle::Italic,
-                _ => {
-                    return Err(Error::new(
-                        Status::InvalidArg,
-                        "font style must be normal or italic",
-                    ));
-                }
             };
             faces.push(BorrowedFace {
                 family: &font.family,
@@ -230,7 +295,11 @@ fn parse_fonts(input: Option<&FontOptionsInput>) -> Result<(Vec<BorrowedFace<'_>
             });
         }
     }
-    let fallbacks = input.fallbacks.clone().unwrap_or_default();
+    let fallbacks = if faces.is_empty() {
+        Vec::new()
+    } else {
+        input.fallbacks.clone().unwrap_or_default()
+    };
     Ok((faces, fallbacks))
 }
 
@@ -459,7 +528,18 @@ struct RenderSettings {
 }
 
 impl RenderSettings {
-    fn render(&self, renderer: &ferrigura::Renderer, text: &str) -> Result<String> {
+    fn render(
+        &self,
+        renderer: &ferrigura::Renderer,
+        text: &str,
+        uses_default_fonts: bool,
+    ) -> Result<String> {
+        #[cfg(ferrigura_node_test_panics)]
+        panic_for_test(Some(text.as_bytes()));
+        if uses_default_fonts {
+            ferrigura::default_fonts::ensure_local()
+                .map_err(|e| Error::from_reason(e.to_string()))?;
+        }
         match self.engine {
             Some(engine) => renderer.render_with_engine(text, &self.options, engine),
             None => renderer.render_with(text, &self.options),
@@ -497,6 +577,21 @@ fn render_options(input: Option<RenderOptionsInput>) -> Result<RenderSettings> {
                 })
                 .transpose()?,
             compat: input.compat.unwrap_or(false),
+            no_embed_fonts: input.no_embed_fonts.unwrap_or(false),
+            font_sources: input
+                .font_sources
+                .unwrap_or_default()
+                .into_iter()
+                .map(|source| {
+                    let (weight, style) = font_descriptors(source.weight, source.style.as_deref())?;
+                    Ok(ferrigura::FontSource {
+                        family: source.family,
+                        weight,
+                        style,
+                        url: source.url,
+                    })
+                })
+                .collect::<Result<_>>()?,
             id: input.id,
             color_scheme: input
                 .color_scheme
@@ -538,7 +633,7 @@ fn color_scheme(name: &str) -> Result<ColorScheme> {
         "auto" => Ok(ColorScheme::Auto),
         other => Err(Error::new(
             Status::InvalidArg,
-            format!("unknown colour scheme {other}, expected light, dark or auto"),
+            format!("unknown color scheme {other}, expected light, dark or auto"),
         )),
     }
 }
@@ -618,9 +713,12 @@ mod tests {
 
     use super::*;
 
-    const SANS: &[u8] = include_bytes!("../../ferrigura-text/fonts/LexicaUltralegible-Regular.ttf");
-    const MONO: &[u8] =
-        include_bytes!("../../ferrigura-text/fonts/AtkinsonHyperlegibleMono-Regular.ttf");
+    const SANS: &[u8] = include_bytes!(
+        "../../ferrigura-text/tests/fixtures/defaults/fonts/LexicaUltralegible-Regular.ttf"
+    );
+    const MONO: &[u8] = include_bytes!(
+        "../../ferrigura-text/tests/fixtures/defaults/fonts/AtkinsonHyperlegibleMono-Regular.ttf"
+    );
 
     /// Which features this build has, in the order of `plugins`.
     const FEATURES: [bool; 10] = [

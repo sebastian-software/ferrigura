@@ -932,7 +932,7 @@ impl Chart<'_> {
     }
 
     /// The today marker (`drawToday`, `ganttRenderer.js:856-876`): a line at `now`, unless the
-    /// marker is `off`.
+    /// marker is `off` or the chart has no time range.
     pub(super) fn today(&self, out: &mut String) {
         let marker = self.model.today_marker.as_str();
         if marker == "off" {
@@ -940,6 +940,9 @@ impl Chart<'_> {
         }
         let sp = self.conf.left_padding as f64;
         let x = self.scale.apply(self.now as f64) + sp;
+        if !x.is_finite() {
+            return;
+        }
         let title_top = self.conf.title_top_margin as f64;
         let style = if marker.is_empty() {
             String::new()

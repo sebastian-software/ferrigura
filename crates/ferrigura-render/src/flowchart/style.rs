@@ -372,7 +372,7 @@ fn write_design_block(css: &mut String, id: &str, tokens: &ThemeTokens, tone: To
     css.push_str(id);
     css.push('{');
     write_color_declarations(css, tokens);
-    css.push_str(design::declarations(tone));
+    design::write_declarations(css, tone, Some(tokens));
     css.push('}');
 }
 

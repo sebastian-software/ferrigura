@@ -5,7 +5,9 @@ use std::collections::HashMap;
 use std::hash::Hasher;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock, PoisonError};
 
-use ferrigura_model::config::{MermaidConfig, ResolvedThemeVariables, SiteConfig, typed_top};
+use ferrigura_model::config::{
+    MermaidConfig, ResolvedThemeVariables, SiteConfig, type_warnings, typed_top,
+};
 use ferrigura_model::flowchart::FlowchartDiagram;
 use ferrigura_model::theme::{Theme, ThemeTokens};
 use ferrigura_render::RenderError;
@@ -19,12 +21,15 @@ pub mod diagrams;
 
 use diagrams::Plugin;
 
-pub use ferrigura_text::{FontRegistry, FontStyle, FontWeight};
+pub use ferrigura_text::{
+    FontRegistry, FontSource, FontStyle, FontWeight, defaults as default_fonts,
+};
 
 pub use ferrigura_render::animation::{Animation, AnimationOrder};
 /// The diagram types, as the detector names them: what a [`diagrams::Plugin`] draws.
 pub use ferrigura_syntax::DiagramType;
 
+pub use ferrigura_model::config::{ConfigWarning, Outcome as ConfigWarningOutcome};
 /// The configuration and the values of Mermaid's `initialize` object, front matter and directives.
 pub use ferrigura_model::value::Value;
 pub use ferrigura_render::RenderError as Error;
@@ -66,20 +71,101 @@ pub struct RenderOptions {
     /// readability fixes apply in both renderings, and the user's `themeVariables` and `classDef`
     /// styles apply on top of both.
     pub compat: bool,
+    /// Omit font data and refer to the measured families by name. Use this for inline
+    /// SVG when the host page provides the same faces under their registered names.
+    /// Defaults to false, so standalone SVGs include their fonts.
+    pub no_embed_fonts: bool,
+    /// Optional HTTPS browser fonts for name-only output. Only matching used faces
+    /// receive an `@font-face` rule. Each family, weight and style may occur once.
+    pub font_sources: Vec<FontSource>,
     /// Optional one-time SVG draw animation for flowcharts, Gantt, mind maps, pie charts, and XY
     /// charts. `None` leaves the SVG unchanged.
     /// The default draws one line at a time, averaging 700 SVG units per second times its speed,
     /// with independent easing for each section. Other diagram types return an option error.
     pub animation: Option<Animation>,
     /// The id of the SVG element, which scopes its styles. It must start with an ASCII letter and
-    /// contain only ASCII letters, digits, `-` and `_`. By default the id is derived from the text
-    /// and the configuration, so the same input gives the same id.
+    /// contain only ASCII letters, digits, `-` and `_`. By default the id is derived from the text,
+    /// configuration, and render options, including the requested layout engine.
     pub id: Option<String>,
     /// The color scheme. `None` keeps the colors of the configured theme.
     pub color_scheme: Option<ColorScheme>,
     /// The current time, in milliseconds since the epoch, for the dates that depend on it (the
     /// gantt diagram's today marker and dates without a day). `None` reads the system clock.
     pub now: Option<i64>,
+}
+
+// The model keeps label text without spans. Report only a candidate, since escapes can transform labels.
+fn label_position(text: &str, label: &str) -> Option<(usize, usize)> {
+    let start = text.find(label)?;
+    if label.is_empty() || text.rfind(label)? != start {
+        return None;
+    }
+    let prefix = text[..start].replace("\r\n", "\n").replace('\r', "\n");
+    let line = prefix.matches('\n').count() + 1;
+    let before = prefix.rsplit('\n').next()?;
+    if before.trim_start().starts_with("%%") {
+        return None;
+    }
+    let column = before.chars().count() + 1;
+    Some((line, column))
+}
+
+fn validate_font_sources(options: &RenderOptions) -> Result<(), RenderError> {
+    if options.font_sources.is_empty() {
+        return Ok(());
+    }
+    if !options.no_embed_fonts {
+        return Err(RenderError::Options(
+            "font sources require no_embed_fonts".into(),
+        ));
+    }
+    let mut seen = std::collections::HashSet::new();
+    for source in &options.font_sources {
+        if source.family.trim().is_empty() || source.family.chars().any(char::is_control) {
+            return Err(RenderError::Options("invalid font source family".into()));
+        }
+        if !(1..=1000).contains(&source.weight) {
+            return Err(RenderError::Options(
+                "font source weight must be between 1 and 1000".into(),
+            ));
+        }
+        if !seen.insert((
+            source.family.to_ascii_lowercase(),
+            source.weight,
+            source.style,
+        )) {
+            return Err(RenderError::Options("duplicate font source design".into()));
+        }
+        if !valid_font_url(&source.url) {
+            return Err(RenderError::Options(
+                "font source URL must be absolute HTTPS without credentials or unsafe characters"
+                    .into(),
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn valid_font_url(raw: &str) -> bool {
+    let Some(rest) = raw.strip_prefix("https://") else {
+        return false;
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    if authority.is_empty()
+        || authority.contains('@')
+        || rest.split('%').skip(1).any(|escape| {
+            !escape
+                .get(..2)
+                .is_some_and(|pair| pair.bytes().all(|b| b.is_ascii_hexdigit()))
+        })
+        || !raw
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-._~:/?#[]@!$&*+,=%".contains(&b))
+    {
+        return false;
+    }
+    url::Url::parse(raw)
+        .is_ok_and(|url| url.has_host() && url.username().is_empty() && url.password().is_none())
 }
 
 /// A renderer, with the site configuration resolved once.
@@ -148,7 +234,7 @@ pub struct Renderer {
     directive_views: Mutex<Vec<DirectiveView>>,
     /// The diagram types this renderer draws, one plugin per kind.
     plugins: Vec<Plugin>,
-    /// Explicit host fonts; `None` preserves the bundled defaults.
+    /// Explicit host fonts; `None` preserves the verified defaults.
     fonts: Option<Arc<FontRegistry>>,
     subset_cache: Arc<ferrigura_text::SubsetCache>,
 }
@@ -157,8 +243,8 @@ impl Renderer {
     /// Resolves the configuration of a renderer that draws every diagram type. `config` is what
     /// the user would pass to `initialize`, as a [`Value`]; an empty object gives the defaults.
     ///
-    /// Making a renderer does not fail. A value of the wrong type is reported by the render that reads
-    /// it, as [`render`] reports it.
+    /// Making a renderer does not fail. Use [`Self::config_warnings`] to check for values that the
+    /// renderer coerces, replaces, or drops.
     #[must_use]
     pub fn new(config: &Value) -> Self {
         Self::builder(config).with_all().build()
@@ -198,6 +284,30 @@ impl Renderer {
         self.render_with(text, &RenderOptions::default())
     }
 
+    /// Reports values the typed configuration reader coerces, replaces, or drops. It checks the
+    /// diagram's effective configuration after merging site settings, front matter, and directives.
+    /// It checks the top-level options and the diagram type's sections.
+    ///
+    /// This reads the diagram header and configuration without parsing the diagram body, loading
+    /// fonts, or rendering SVG.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the input exceeds the host limit, its type or configuration cannot
+    /// be read, or its diagram type is unavailable in this renderer.
+    pub fn config_warnings(&self, text: &str) -> Result<Vec<ConfigWarning>, RenderError> {
+        self.limits(text)?;
+        let (source, kind) = detect_source(text)?;
+        let plugin = self.plugin(kind)?;
+        let directive = read_directive(&source, kind)?;
+        let view = if is_empty_object(&directive) {
+            self.view(plugin)?
+        } else {
+            self.directive_view(plugin, &directive)?.0
+        };
+        Ok(type_warnings(&view.effective))
+    }
+
     /// Renders a diagram with the options given. See [`render_with`].
     ///
     /// # Errors
@@ -235,11 +345,9 @@ impl Renderer {
         options: &RenderOptions,
         engine: Option<LayoutEngine>,
     ) -> Result<String, RenderError> {
+        validate_font_sources(options)?;
         let max_edges = self.limits(text)?;
-        let (source, kind) = ferrigura_syntax::prepare_and_detect(text).map_err(|error| {
-            ferrigura_syntax::detect_unsupported(text)
-                .map_or(RenderError::Parse(error), unsupported)
-        })?;
+        let (source, kind) = detect_source(text)?;
         let plugin = self.plugin(kind)?;
         if let Some(engine) = engine {
             validate_layout_engine(kind, options, engine)?;
@@ -258,14 +366,28 @@ impl Renderer {
                 "draw animation is not supported for this diagram type".to_owned(),
             ));
         }
-        let prepared = self.prepare(text, source, options, plugin, max_edges)?;
-        #[cfg(feature = "tala")]
-        if engine == Some(LayoutEngine::Tala) {
-            return with_flowchart(&prepared, |input| {
-                flowchart::render_with_tala(input, options.animation)
-            });
-        }
-        plugin.render(&prepared, options)
+        let prepared = self.prepare(text, source, options, plugin, max_edges, engine)?;
+        let sources = options
+            .no_embed_fonts
+            .then_some(options.font_sources.as_slice());
+        ferrigura_text::embed::with_font_output(sources, || {
+            #[cfg(feature = "tala")]
+            if engine == Some(LayoutEngine::Tala) {
+                return with_flowchart(&prepared, |input| {
+                    flowchart::render_with_tala(input, options.animation)
+                });
+            }
+            plugin.render(&prepared, options)
+        })
+        .map_err(|mut error| {
+            if let RenderError::Text(ferrigura_text::TextError::Label {
+                label, position, ..
+            }) = &mut error
+            {
+                *position = label_position(text, label);
+            }
+            error
+        })
     }
 
     /// Checks the text against `maxTextSize` and returns `maxEdges`.
@@ -403,19 +525,24 @@ impl Renderer {
         options: &RenderOptions,
         plugin: Plugin,
         max_edges: usize,
+        engine: Option<LayoutEngine>,
     ) -> Result<Prepared<'_>, RenderError> {
         let id = match &options.id {
             Some(id) if valid_id(id) => id.clone(),
             Some(id) => return Err(RenderError::Options(format!("invalid id {id:?}"))),
-            None => derived_id(text, &self.configuration),
+            None => derived_id(text, &self.configuration, options, engine),
         };
-        let directive = config::read_prepared(&source, Some(plugin.kind()))?;
+        if self.fonts.is_none() {
+            default_fonts::ensure_local()?;
+        }
+        let directive = read_directive(&source, plugin.kind())?;
         let scheme = options.color_scheme;
         if is_empty_object(&directive) {
             let view = self.view(plugin)?;
             let design = (!options.compat).then(|| design_tone(scheme, &view));
             let (light_tokens, dark_tokens) = self.resolve_tokens(scheme, design, None);
             return Ok(Prepared {
+                engine,
                 source,
                 directive,
                 id,
@@ -433,6 +560,7 @@ impl Renderer {
         let (light_tokens, dark_tokens) =
             self.resolve_tokens(scheme, design, Some((&directive, &directive_tokens)));
         Ok(Prepared {
+            engine,
             source,
             directive,
             id,
@@ -605,6 +733,13 @@ impl RendererBuilder {
                 self.config = Value::empty_object();
             }
             if let Value::Object(config) = &mut self.config {
+                // A registration names one family. Preserve its punctuation when placing it
+                // into a configuration field that accepts a list of families.
+                let family = if family.trim() != family || family.contains(['"', '\'', ',', '\\']) {
+                    format!("\"{}\"", family.replace('\\', "\\\\").replace('"', "\\\""))
+                } else {
+                    family
+                };
                 config
                     .entry("fontFamily".into())
                     .or_insert_with(|| Value::String(family.clone()));
@@ -660,7 +795,8 @@ impl RendererBuilder {
 
     /// Sets the fallback family names after each requested CSS family list.
     ///
-    /// All files remain host inputs; this does not load fonts by name.
+    /// Names may be set before registering faces. Unregistered names are skipped, and a builder
+    /// with no registered faces uses the default fonts.
     #[must_use]
     pub fn font_fallbacks(mut self, families: impl IntoIterator<Item = impl Into<String>>) -> Self {
         let families: Vec<String> = families.into_iter().map(Into::into).collect();
@@ -679,7 +815,8 @@ impl RendererBuilder {
     /// every plugin; a program that renders one diagram at a time with the same configuration uses
     /// it so that the configuration is not resolved again. The order of registration does not matter.
     #[must_use]
-    pub fn shared(self) -> Arc<Renderer> {
+    pub fn shared(mut self) -> Arc<Renderer> {
+        self.fonts = self.fonts.take().filter(|fonts| !fonts.is_empty());
         let font_fingerprint = self.fonts.as_ref().map(FontRegistry::fingerprint);
         let font_bytes = self
             .fonts
@@ -731,7 +868,9 @@ impl RendererBuilder {
     /// Resolves the configuration and makes the renderer. This does not fail; see [`Renderer::new`].
     #[must_use]
     pub fn build(mut self) -> Renderer {
-        let font_fingerprint = self.fonts.as_ref().map(FontRegistry::fingerprint);
+        let fonts = self.fonts.take().filter(|fonts| !fonts.is_empty());
+        let font_fingerprint = fonts.as_ref().map(FontRegistry::fingerprint);
+        ferrigura_model::config::bound_layout_sizes(&mut self.config);
         let site = SiteConfig::new(Some(&self.config));
         let limits = parse_limits(site.settings());
         let overrides = site.user_theme_variables(&Value::empty_object());
@@ -744,7 +883,7 @@ impl RendererBuilder {
             configuration
         };
         let plugins = std::mem::take(&mut self.plugins);
-        let fonts = self.fonts.take().map(Arc::new);
+        let fonts = fonts.map(Arc::new);
         Renderer {
             limits,
             light_tokens: OnceLock::new(),
@@ -842,8 +981,8 @@ fn canonical_value_json(value: &Value) -> String {
 ///
 /// # Errors
 ///
-/// Returns an error if the text is not a diagram that ferrigura renders, if it does not parse, if
-/// the configuration holds a value of the wrong type, or if a bundled font cannot be read. A text
+/// Returns an error if the diagram type is unavailable, the text does not parse, a host limit
+/// is invalid or exceeded, or a default font cannot be read. A text
 /// of a diagram type that ferrigura does not draw gives [`Error::Unsupported`], which names the type
 /// and the types ferrigura draws ([`DiagramType::ALL`]).
 pub fn render(text: &str, config: &Value) -> Result<String, RenderError> {
@@ -875,7 +1014,11 @@ fn validate_layout_engine(
         LayoutEngine::Elk
             if !matches!(
                 kind,
-                DiagramType::Flowchart | DiagramType::Class | DiagramType::State | DiagramType::Er
+                DiagramType::Flowchart
+                    | DiagramType::Class
+                    | DiagramType::State
+                    | DiagramType::Er
+                    | DiagramType::Mindmap
             ) =>
         {
             "ELK is not available for this diagram type"
@@ -1060,6 +1203,7 @@ fn inherit_font_roles(
 
 /// What a render needs besides its diagram: see [`Renderer::prepare`].
 struct Prepared<'a> {
+    engine: Option<LayoutEngine>,
     source: preprocess::Prepared,
     directive: Value,
     max_edges: usize,
@@ -1137,7 +1281,7 @@ fn compute_design_tokens(tone: Tone, overrides: &Value) -> Arc<ThemeTokens> {
         Tone::Light => Theme::ReduxColor,
         Tone::Dark => Theme::ReduxDarkColor,
     };
-    let mut variables = design::theme_variables(tone);
+    let mut variables = design::theme_variables_with_accent(tone, overrides.get("accentColor"));
     if let (Value::Object(variables), Value::Object(overrides)) = (&mut variables, overrides) {
         for (name, value) in overrides {
             // The `xyChart` group is merged key by key too, so that a user's title color keeps the
@@ -1174,6 +1318,18 @@ fn design_tone(scheme: Option<ColorScheme>, view: &View) -> Tone {
 /// Whether a value is an object without keys, which is what a text without directives gives.
 fn is_empty_object(value: &Value) -> bool {
     matches!(value, Value::Object(map) if map.is_empty())
+}
+
+fn detect_source(text: &str) -> Result<(preprocess::Prepared, DiagramType), RenderError> {
+    ferrigura_syntax::prepare_and_detect(text).map_err(|error| {
+        ferrigura_syntax::detect_unsupported(text).map_or(RenderError::Parse(error), unsupported)
+    })
+}
+
+fn read_directive(source: &preprocess::Prepared, kind: DiagramType) -> Result<Value, ParseError> {
+    let mut directive = config::read_prepared(source, Some(kind))?;
+    ferrigura_model::config::bound_layout_sizes(&mut directive);
+    Ok(directive)
 }
 
 /// `autoWrap()` of the sequence diagram after `init`: a truthy top-level `wrap` is copied into
@@ -1219,6 +1375,21 @@ pub fn with_flowchart_probe<T>(
     options: &RenderOptions,
     step: impl FnOnce(&Context<'_, FlowchartDiagram, Section<'_>>) -> Result<T, RenderError>,
 ) -> Result<T, RenderError> {
+    with_flowchart_engine_probe(text, config, options, None, step)
+}
+
+/// Paint a captured layout with the same SVG ID as its native engine.
+///
+/// # Errors
+/// Returns the same errors as [`with_flowchart_probe`].
+#[doc(hidden)]
+pub fn with_flowchart_engine_probe<T>(
+    text: &str,
+    config: &Value,
+    options: &RenderOptions,
+    engine: Option<LayoutEngine>,
+    step: impl FnOnce(&Context<'_, FlowchartDiagram, Section<'_>>) -> Result<T, RenderError>,
+) -> Result<T, RenderError> {
     let renderer = Renderer::builder(config).with_all().shared();
     let max_edges = renderer.limits(text)?;
     let Some(source) = preprocess::prepare(text)
@@ -1231,7 +1402,14 @@ pub fn with_flowchart_probe<T>(
             message: "not a flowchart".to_owned(),
         }));
     };
-    let prepared = renderer.prepare(text, source, options, diagrams::flowchart(), max_edges)?;
+    let prepared = renderer.prepare(
+        text,
+        source,
+        options,
+        diagrams::flowchart(),
+        max_edges,
+        engine,
+    )?;
     with_flowchart(&prepared, step)
 }
 
@@ -1307,7 +1485,7 @@ struct Shared {
     config: Value,
     /// The kinds the renderer draws, sorted, so that the order of registration does not matter.
     kinds: Vec<DiagramType>,
-    /// The fingerprint of supplied fonts, or `None` when using bundled defaults.
+    /// The fingerprint of supplied fonts, or `None` when using verified defaults.
     font_fingerprint: Option<u64>,
     /// Estimated retained bytes of supplied font data owned by `renderer`.
     font_bytes: usize,
@@ -1396,13 +1574,76 @@ fn valid_id(id: &str) -> bool {
         && chars.all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
-/// The id a diagram gets when none is given: `ferrigura-` and a 64-bit FNV-1a hash of the text and the
-/// configuration as it serializes, so the same input always gives the same id.
-fn derived_id(text: &str, configuration: &str) -> String {
+/// The id a diagram gets when none is given: `ferrigura-` and a 64-bit FNV-1a hash of the text,
+/// serialized configuration, and render options.
+fn derived_id(
+    text: &str,
+    configuration: &str,
+    options: &RenderOptions,
+    engine: Option<LayoutEngine>,
+) -> String {
     let mut hash = Fnv1a::new();
     hash.write(text.as_bytes());
     hash.write(&[0xff]);
     hash.write(configuration.as_bytes());
+
+    // Tag non-default options with a byte that cannot occur in UTF-8. Leaving the suffix empty
+    // preserves the ID for renders without options. Numbers use a fixed byte order.
+    let RenderOptions {
+        compat,
+        no_embed_fonts,
+        font_sources,
+        animation,
+        id: _,
+        color_scheme,
+        now,
+    } = options;
+    if *compat {
+        hash.write(b"\xffcompat");
+    }
+    if *no_embed_fonts {
+        hash.write(b"\xffno_embed_fonts");
+    }
+    for source in font_sources {
+        let FontSource {
+            family,
+            weight,
+            style,
+            url,
+        } = source;
+        hash.write(b"\xfffont_source");
+        hash.write(family.as_bytes());
+        hash.write(&[0xff]);
+        hash.write(&weight.to_le_bytes());
+        hash.write(style.css_keyword().as_bytes());
+        hash.write(&[0xff]);
+        hash.write(url.as_bytes());
+    }
+    if let Some(animation) = animation {
+        hash.write(match animation.order {
+            AnimationOrder::Source => b"\xffanimation_source",
+            AnimationOrder::Flow => b"\xffanimation_flow",
+        });
+        hash.write(&animation.speed().to_le_bytes());
+    }
+    if let Some(scheme) = color_scheme {
+        hash.write(match scheme {
+            ColorScheme::Light => b"\xffscheme_light",
+            ColorScheme::Dark => b"\xffscheme_dark",
+            ColorScheme::Auto => b"\xffscheme_auto",
+        });
+    }
+    if let Some(now) = now {
+        hash.write(b"\xffnow");
+        hash.write(&now.to_le_bytes());
+    }
+    if let Some(engine) = engine {
+        hash.write(match engine {
+            LayoutEngine::Elk => b"\xffengine_elk",
+            LayoutEngine::Tala => b"\xffengine_tala",
+        });
+    }
+
     format!("ferrigura-{:016x}", hash.finish())
 }
 
@@ -1460,9 +1701,24 @@ mod tests {
 #[cfg(test)]
 mod font_input_tests {
     use super::*;
-    const SANS: &[u8] = include_bytes!("../../ferrigura-text/fonts/LexicaUltralegible-Regular.ttf");
-    const MONO: &[u8] =
-        include_bytes!("../../ferrigura-text/fonts/AtkinsonHyperlegibleMono-Regular.ttf");
+    const SANS: &[u8] = include_bytes!(
+        "../../ferrigura-text/tests/fixtures/defaults/fonts/LexicaUltralegible-Regular.ttf"
+    );
+    const MONO: &[u8] = include_bytes!(
+        "../../ferrigura-text/tests/fixtures/defaults/fonts/AtkinsonHyperlegibleMono-Regular.ttf"
+    );
+
+    #[test]
+    fn label_positions_count_characters_and_skip_ambiguous_matches() {
+        assert_eq!(label_position("title\r\nα🙂 Build", "Build"), Some((2, 4)));
+        assert_eq!(
+            label_position("flowchart TB\n %% Build step\n A", "Build step"),
+            None
+        );
+        assert_eq!(label_position("aaa", "aa"), None);
+        assert_eq!(label_position("A[Build]", "built"), None);
+        assert_eq!(label_position("A", ""), None);
+    }
 
     #[test]
     fn font_inputs_are_owned_and_validated_by_the_builder() {
@@ -1510,17 +1766,19 @@ mod font_input_tests {
     }
 
     #[test]
-    fn empty_fallback_options_keep_the_compatible_default_renderer() {
-        let ordinary = Renderer::new(&Value::empty_object());
-        let empty = Renderer::builder(&Value::empty_object())
-            .with_all()
-            .font_fallbacks(std::iter::empty::<String>())
-            .build();
-        assert!(empty.fonts.is_none());
-        assert_eq!(
-            ordinary.render("pie\n \"A\": 1").unwrap(),
-            empty.render("pie\n \"A\": 1").unwrap()
-        );
+    fn fallback_options_without_faces_keep_the_default_renderer() {
+        let config = Value::empty_object();
+        let builder = || Renderer::builder(&config).with_all();
+        let text = "pie\n \"A\": 1";
+        let ordinary = builder().build().render(text).unwrap();
+        for families in [vec![], vec!["Unregistered"]] {
+            let renderer = builder().font_fallbacks(families.clone()).build();
+            let shared = builder().font_fallbacks(families).shared();
+            assert!(renderer.fonts.is_none());
+            assert!(shared.fonts.is_none());
+            assert_eq!(renderer.render(text).unwrap(), ordinary);
+            assert_eq!(shared.render(text).unwrap(), ordinary);
+        }
     }
 
     #[test]
@@ -1641,6 +1899,13 @@ mod view_tests {
     fn json(value: serde_json::Value) -> Value {
         Value::from(value)
     }
+
+    const SANS: &[u8] = include_bytes!(
+        "../../ferrigura-text/tests/fixtures/defaults/fonts/LexicaUltralegible-Regular.ttf"
+    );
+    const MONO: &[u8] = include_bytes!(
+        "../../ferrigura-text/tests/fixtures/defaults/fonts/AtkinsonHyperlegibleMono-Regular.ttf"
+    );
 
     /// Two resolutions are the same view, or fail with the same message.
     fn assert_same(
@@ -1844,11 +2109,6 @@ mod view_tests {
 
     #[test]
     fn directive_cache_reuses_scheme_and_design_tokens_with_pinned_parity() {
-        const SANS: &[u8] =
-            include_bytes!("../../ferrigura-text/fonts/LexicaUltralegible-Regular.ttf");
-        const MONO: &[u8] =
-            include_bytes!("../../ferrigura-text/fonts/AtkinsonHyperlegibleMono-Regular.ttf");
-
         let sites: Vec<(Value, bool)> = vec![
             (Value::empty_object(), false),
             (
@@ -1977,28 +2237,64 @@ mod view_tests {
     #[test]
     fn secure_keys_and_front_matter_directive_precedence_are_preserved() {
         let site = json(serde_json::json!({
-            "secure": ["fontSize", "theme"],
+            "secure": ["fontSize", "theme", "themeVariables"],
             "theme": "redux-color",
             "fontSize": 16,
+            "themeVariables": { "lineColor": "#2468ac" },
         }));
         let shared = Renderer::new(&site);
+        let font_site = json(serde_json::json!({ "secure": ["fontFamily"] }));
+        let font_renderer = Renderer::builder(&font_site)
+            .with(diagrams::flowchart())
+            .font("Alpha", SANS.to_vec())
+            .unwrap()
+            .font("Beta", MONO.to_vec())
+            .unwrap()
+            .build();
+        let plain = "flowchart LR\n  Alpha --> Beta\n";
+        let blocked_theme = [
+            "---\nconfig:\n  theme: dark\n  fontSize: 40\n  themeVariables:\n    lineColor: '#123456'\n---\n",
+            "%%{init: {'theme': 'dark', 'fontSize': 40, 'secure': [], 'themeVariables': {'lineColor': '#123456'}}}%%\n",
+        ];
+        let blocked_fonts = [
+            "---\nconfig:\n  fontFamily: Beta\n---\n",
+            "%%{init: {'fontFamily': 'Beta'}}%%\n",
+            "%%{init: {'themeVariables': {'fontFamily': 'Beta'}}}%%\n",
+        ];
+        for compat in [false, true] {
+            for color_scheme in [
+                None,
+                Some(ColorScheme::Light),
+                Some(ColorScheme::Dark),
+                Some(ColorScheme::Auto),
+            ] {
+                let options = RenderOptions {
+                    compat,
+                    color_scheme,
+                    id: Some("sec".into()),
+                    ..RenderOptions::default()
+                };
+                for (renderer, prefixes) in [
+                    (&shared, blocked_theme.as_slice()),
+                    (&font_renderer, blocked_fonts.as_slice()),
+                ] {
+                    let expected = renderer.render_with(plain, &options).unwrap();
+                    for prefix in prefixes {
+                        let actual = renderer
+                            .render_with(&format!("{prefix}{plain}"), &options)
+                            .unwrap();
+                        assert!(
+                            actual == expected,
+                            "{options:?} with {prefix:?} changed the render"
+                        );
+                    }
+                }
+            }
+        }
         let options = RenderOptions {
             id: Some("sec".into()),
             ..RenderOptions::default()
         };
-
-        // Secure keys cannot be overridden by front matter or init directives.
-        let blocked =
-            "%%{init: {'theme': 'dark', 'fontSize': 40, 'secure': []}}%%\npie\n  \"A\" : 1\n";
-        let plain = "pie\n  \"A\" : 1\n";
-        assert_eq!(
-            shared.render_with(blocked, &options).unwrap(),
-            shared.render_with(plain, &options).unwrap()
-        );
-        assert_eq!(
-            shared.render_with(blocked, &options).unwrap(),
-            Renderer::new(&site).render_with(blocked, &options).unwrap()
-        );
 
         // Front matter + init directive precedence matches fresh renders across repeated hits.
         let combined = "---\nconfig:\n  theme: dark\n  pie:\n    textPosition: 0.9\n---\n%%{init: {'theme': 'redux-color'}}%%\npie\n  \"A\" : 1\n  \"B\" : 2\n";

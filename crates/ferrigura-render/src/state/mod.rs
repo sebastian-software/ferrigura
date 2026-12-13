@@ -136,7 +136,7 @@ fn composite_sizes(
 ///
 /// # Errors
 ///
-/// Returns an error if a bundled font cannot be read, a shape is unknown, or the layout fails.
+/// Returns an error if a default font cannot be read, a shape is unknown, or the layout fails.
 pub fn render(input: &Context<'_, StateDiagram, Section<'_>>) -> Result<String, RenderError> {
     let config = Config::of(input);
     let mut measured = measure(input, &config)?;
@@ -227,13 +227,22 @@ pub fn render(input: &Context<'_, StateDiagram, Section<'_>>) -> Result<String, 
     let accessible_attributes =
         a11y::root_attributes(id, "stateDiagram", &diagram.acc_title, &diagram.acc_descr);
     let design = input.section.design;
-    let style = style::style_sheet(
+    let mut composites = std::collections::HashSet::new();
+    if design.is_some() && !diagram.classes.is_empty() {
+        for node in &measured.data.nodes {
+            if node.shape == data::SHAPE_GROUP {
+                composites.extend(node.css_classes.split_ascii_whitespace());
+            }
+        }
+    }
+    let style = style::diagram_style_sheet(
         id,
         input.theme,
         input.globals,
         &diagram.classes,
         &families,
         design,
+        &composites,
     );
     let transition = input
         .theme

@@ -39,10 +39,10 @@ struct Observation {
 }
 
 #[test]
+#[ignore = "parity: needs TALA_SOURCE_REFINE_SELECTED_INPUT from the pinned Go oracle"]
 fn source_refine_selected_matches_pinned_go() {
-    let Some(path) = std::env::var_os("TALA_SOURCE_REFINE_SELECTED_INPUT") else {
-        return;
-    };
+    let path = std::env::var_os("TALA_SOURCE_REFINE_SELECTED_INPUT")
+        .expect("set TALA_SOURCE_REFINE_SELECTED_INPUT");
     let inputs = std::fs::read(path).unwrap();
     let scenarios: Vec<Scenario> = serde_json::from_slice(&inputs).unwrap();
     for scenario in scenarios {

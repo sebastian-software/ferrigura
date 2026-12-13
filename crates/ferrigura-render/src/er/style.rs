@@ -168,7 +168,7 @@ pub fn style_sheet(
 {id} [data-look=\"neo\"].node circle .state-start{{fill:#000000;}}\
 {id} [data-look=\"neo\"].icon-shape .icon{{fill:var(--nodeBorder);filter:{shadow};}}\
 {id} [data-look=\"neo\"].icon-shape .icon-neo path{{stroke:var(--nodeBorder);filter:{shadow};}}\
-:root{{--mermaid-font-family: {font};}}"
+{id}{{--mermaid-font-family: {font};}}"
     );
     if design.is_some() {
         write_design_rules(&mut css, &id);

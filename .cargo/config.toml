@@ -1,0 +1,4 @@
+# Cargo tests, examples, and probes use the exact default faces without network access.
+# This setting belongs to the checkout and does not ship with the crates.
+[env]
+FERRIGURA_FONT_DIR = { value = "crates/ferrigura-text/tests/fixtures/defaults/fonts", relative = true }

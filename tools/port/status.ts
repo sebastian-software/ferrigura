@@ -6,7 +6,7 @@
  * summary this checkout does not have keeps what the table says, so the script is safe to run where
  * the reference is not built.
  *
- * Usage: pnpm -C tools/port port:status
+ * Usage: pnpm -C tools/port port:status [--check-geometry]
  */
 import { spawnSync } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -85,7 +85,7 @@ const suites: Record<string, string[]> = {
     'render:state_data_note_spec',
     'render:state_data_style_spec',
   ],
-  mindmap: ['mindmap_spec', 'mindmap_colors_spec', 'mindmap_get_data_spec', 'mindmap_layout_spec'],
+  mindmap: ['mindmap_spec', 'mindmap_colors_spec', 'render:mindmap_get_data'],
   xychart: ['xychart_parser_spec', 'xychart_db_spec'],
   quadrantChart: ['quadrant_chart_parser_spec', 'quadrant_chart_db_spec'],
 };
@@ -108,9 +108,10 @@ function countSuite(suite: string): Counts {
   const summary = /test result: \w+\. (\d+) passed; (\d+) failed; (\d+) ignored/.exec(
     `${run.stdout}\n${run.stderr}`
   );
-  const passing = summary ? Number(summary[1]) : 0;
-  const failing = summary ? Number(summary[2]) : 0;
-  const ignored = summary ? Number(summary[3]) : 0;
+  if (!summary) throw new Error(`Cannot count ${suite}: ${run.stderr}`);
+  const passing = Number(summary[1]);
+  const failing = Number(summary[2]);
+  const ignored = Number(summary[3]);
   return { ported: passing + failing + ignored, ignored, passing };
 }
 
@@ -139,24 +140,28 @@ async function differentialCell(name: string): Promise<string | null> {
  * fails on are not compared.
  */
 async function geometryCell(type: string): Promise<string | null> {
+  const file = type === 'flowchart' || type === 'pie' ? type : `generic-${type}`;
+  let raw: string;
   try {
-    const { summary } = JSON.parse(
-      await readFile(`${root}target/geometry/generic-${type}-geometry.json`, 'utf8')
-    ) as {
-      summary: Record<
-        'within' | 'outside' | 'not rendered' | 'excluded' | 'reference failed',
-        number
-      >;
-    };
-    const compared = summary.within + summary.outside + summary['not rendered'];
-    const notCompared = summary.excluded + summary['reference failed'];
-    return (
-      `${summary.within} of ${compared} within tolerance` +
-      (notCompared > 0 ? ` (${notCompared} not compared)` : '')
-    );
-  } catch {
-    return null;
+    raw = await readFile(`${root}target/geometry/${file}-geometry.json`, 'utf8');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw error;
   }
+  // The dedicated pie runner reports one verdict per fixture and has no exclusions.
+  if (type === 'pie') {
+    const { results } = JSON.parse(raw) as { results: { ok: boolean }[] };
+    return `${results.filter((result) => result.ok).length} of ${results.length} within tolerance`;
+  }
+  const { summary } = JSON.parse(raw) as { summary: Record<string, number> };
+  const referenceFailed =
+    type === 'flowchart' ? summary.referenceFailed : summary['reference failed'];
+  const notCompared = summary.excluded + referenceFailed;
+  const compared = summary.fixtures - notCompared;
+  return (
+    `${summary.within} of ${compared} within tolerance` +
+    (notCompared > 0 ? ` (${notCompared} not compared)` : '')
+  );
 }
 
 /** The types whose layout data (`getData()`) has a differential run of its own, `<type>-data`. */
@@ -176,6 +181,28 @@ const pages: Record<string, string> = {
   quadrantChart: 'quadrant',
 };
 
+function isRow(line: string, type: string): boolean {
+  return line.startsWith('| [') && line.split('|')[1].trim().endsWith(`](./${pages[type]}.md)`);
+}
+
+const table = await readFile(tablePath, 'utf8');
+if (process.argv.includes('--check-geometry')) {
+  for (const type of Object.keys(suites)) {
+    const expected = await geometryCell(type);
+    const rows = table.split('\n').filter((line) => isRow(line, type));
+    const actual = rows.length === 1 ? rows[0].split('|')[7]?.trim() : undefined;
+    if (expected === null || expected !== actual) {
+      console.error(
+        `${type}: docs/diagrams/README.md has "${actual ?? 'missing or duplicate row'}", geometry run: "${expected ?? 'missing report'}"`
+      );
+      process.exitCode = 1;
+    }
+  }
+  if (process.exitCode)
+    console.error('Run all geometry checks and pnpm -C tools/port port:status.');
+  process.exit();
+}
+
 const counts: Record<string, Counts> = {};
 for (const [type, files] of Object.entries(suites)) {
   const total: Counts = { ported: 0, ignored: 0, passing: 0 };
@@ -188,7 +215,6 @@ for (const [type, files] of Object.entries(suites)) {
   counts[type] = total;
 }
 
-const table = await readFile(tablePath, 'utf8');
 const differential: Record<string, string | null> = {};
 const layoutData: Record<string, string | null> = {};
 const geometry: Record<string, string | null> = {};
@@ -218,13 +244,7 @@ const rewritten = table
   .split('\n')
   .map((line) => {
     for (const type of Object.keys(suites)) {
-      // The type's cell is a link to its page, padded to the width of the column.
-      if (
-        line.startsWith('| [') &&
-        new RegExp(`^\\| \\[[^\\]]+\\]\\(\\./${pages[type]}\\.md\\)\\s*\\|`).test(line)
-      ) {
-        return rewriteRow(line, type);
-      }
+      if (isRow(line, type)) return rewriteRow(line, type);
     }
     return line;
   })

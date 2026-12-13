@@ -3,9 +3,9 @@
 //!
 //! `tests/data/flowchart-elk-input.json` holds, per fixture, the reference's ELK input as it was
 //! captured in Chromium: the graph as `runElkLayout` receives it, after the reversal of feedback
-//! edges and the entry constraint, before elkjs runs (`render.ts`, `runElkLayout`). The graph
-//! carries the layout data the reference built it from (`parentId`, `labelBBox`, `dir`, `metadata`,
-//! `padding`, `shape`, the measured `width` and `height` of every node and edge label), so the
+//! edges, port alignment, nested edge ordering and the entry constraint, before elkjs runs.
+//! The graph carries the layout data the reference built it from (`parentId`, `labelBBox`, `dir`,
+//! `metadata`, `padding`, `shape`, the measured `width` and `height` of every node and edge label), so the
 //! layout data is rebuilt from it. The sizes are therefore the reference's measured sizes, and this
 //! test checks the graph construction alone, not the measurement.
 //!
@@ -50,6 +50,9 @@ struct Fixture {
     /// Why the fixture is not compared, when it is not.
     #[serde(default)]
     excluded: Option<String>,
+    /// Original declaration order when Mermaid moves a member edge before a border edge.
+    #[serde(default, rename = "edgeOrder")]
+    edge_order: Vec<String>,
     input: Graph,
 }
 
@@ -111,6 +114,16 @@ struct CapturedEdge {
     label: String,
     width: Option<f64>,
     height: Option<f64>,
+    #[serde(default)]
+    arrow_type_start: String,
+    #[serde(default)]
+    arrow_type_end: String,
+    #[serde(default)]
+    look: String,
+    animate: Option<bool>,
+    animation: Option<String>,
+    #[serde(default)]
+    css_compiled_styles: Vec<String>,
     sources: Vec<String>,
     targets: Vec<String>,
     #[serde(default)]
@@ -133,6 +146,12 @@ fn layout_data(graph: &Graph) -> LayoutData {
             start: edge.start.clone(),
             end: edge.end.clone(),
             label: edge.label.clone(),
+            arrow_type_start: edge.arrow_type_start.clone(),
+            arrow_type_end: edge.arrow_type_end.clone(),
+            look: edge.look.clone(),
+            animate: edge.animate,
+            animation: edge.animation.clone(),
+            css_compiled_styles: edge.css_compiled_styles.clone(),
             width: edge.width,
             height: edge.height,
             ..Edge::default()
@@ -466,7 +485,17 @@ fn the_reference_elk_inputs_are_rebuilt_exactly() {
             excluded.push(format!("{}: {reason}", fixture.name));
             continue;
         }
-        let data = layout_data(&fixture.input);
+        let mut data = layout_data(&fixture.input);
+        if !fixture.edge_order.is_empty() {
+            assert_eq!(fixture.edge_order.len(), data.edges.len());
+            data.edges.sort_by_key(|edge| {
+                fixture
+                    .edge_order
+                    .iter()
+                    .position(|id| id == &edge.id)
+                    .unwrap()
+            });
+        }
         let config = config_of(fixture);
         let globals = Globals::of(&config);
         let tokens = ThemeTokens::from_value(&Value::empty_object());

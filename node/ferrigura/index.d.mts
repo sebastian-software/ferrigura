@@ -8,9 +8,22 @@ export type Animation = {
   /** One line at a time in source order (default), or parallel branches. */
   order?: 'source' | 'flow';
 };
+/** A face the SVG viewer can load. Ferrigura measures the corresponding local face. */
+export type FontSource = {
+  family: string;
+  /** Integer CSS weight from 1 through 1000. Defaults to 400. */
+  weight?: number;
+  style?: 'normal' | 'italic';
+  /** Absolute HTTPS URL. Ferrigura never fetches this URL. */
+  url: string;
+};
 export type RenderOptions = {
   /** True draws Mermaid's geometry and look. False (default) draws ferrigura's own look and measures for every type. */
   compat?: boolean;
+  /** Omit font data from the SVG while keeping text measurements. Defaults to false. */
+  noEmbedFonts?: boolean;
+  /** Include external sources for used faces. Requires noEmbedFonts: true. */
+  fontSources?: readonly FontSource[];
   /** Explicit layout selection. Experimental TALA needs a TALA-enabled build. */
   layoutEngine?: 'elk' | 'tala';
   /** An empty object enables draw animation with the defaults. Omit to keep static output. */

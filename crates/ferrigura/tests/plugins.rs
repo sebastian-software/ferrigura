@@ -180,10 +180,11 @@ fn a_text_of_no_diagram_type_is_a_parse_error_whatever_is_registered() {
     let renderer = Renderer::builder(&Value::empty_object())
         .with(diagrams::pie())
         .build();
-    assert!(matches!(
-        renderer.render("not a diagram"),
-        Err(Error::Parse(_))
-    ));
+    let error = renderer.render("not a diagram").unwrap_err();
+    assert!(matches!(error, Error::Parse(_)));
+    let source = std::error::Error::source(&error).unwrap();
+    assert!(source.is::<ferrigura_syntax::ParseError>());
+    assert_eq!(error.to_string(), source.to_string());
 }
 
 #[test]

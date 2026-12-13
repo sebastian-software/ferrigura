@@ -252,14 +252,31 @@ impl SiteConfig {
     /// [`user_theme_variables`] gives them.
     #[must_use]
     pub fn user_theme_variables(&self, directive: &Value) -> Value {
-        theme_overrides(Some(&self.settings), directive)
+        let mut overrides = self
+            .settings
+            .get("themeVariables")
+            .cloned()
+            .unwrap_or_else(Value::empty_object);
+        if directive.get("themeVariables").is_none() && directive.get("fontFamily").is_none() {
+            return overrides;
+        }
+        let directive = self.sanitized_directive(directive);
+        if let Some(directive_overrides) = directive.get("themeVariables") {
+            assign_with_depth(&mut overrides, directive_overrides, 2);
+        }
+        overrides
     }
 
-    fn prepare_directive(&self, directive: &Value) -> (Value, Value) {
+    fn sanitized_directive(&self, directive: &Value) -> Value {
         let mut directive = directive.clone_bounded(MAX_DEPTH);
         sanitize_directive(&mut directive);
         add_font_family_variable(&mut directive);
         sanitize(&mut directive, &self.secure);
+        directive
+    }
+
+    fn prepare_directive(&self, directive: &Value) -> (Value, Value) {
+        let directive = self.sanitized_directive(directive);
         let mut sum = Value::empty_object();
         assign_with_depth(&mut sum, &directive, 2);
         (directive, sum)
@@ -322,25 +339,7 @@ fn theme_name(config: &Value, fallback: &str) -> String {
 /// scheme can be rendered with another shipped theme and the same overrides.
 #[must_use]
 pub fn user_theme_variables(site: Option<&Value>, directive: &Value) -> Value {
-    theme_overrides(site, directive)
-}
-
-/// The overrides of [`user_theme_variables`]: the `initialize` overrides with the directive's on top.
-fn theme_overrides(site: Option<&Value>, directive: &Value) -> Value {
-    let mut overrides = site
-        .and_then(|site| site.get("themeVariables"))
-        .map(|value| value.clone_bounded(MAX_DEPTH))
-        .unwrap_or_else(Value::empty_object);
-    if directive.get("themeVariables").is_none() && directive.get("fontFamily").is_none() {
-        return overrides;
-    }
-    let mut directive = directive.clone_bounded(MAX_DEPTH);
-    sanitize_directive(&mut directive);
-    add_font_family_variable(&mut directive);
-    if let Some(directive_overrides) = directive.get("themeVariables") {
-        assign_with_depth(&mut overrides, directive_overrides, 2);
-    }
-    overrides
+    SiteConfig::new(site).user_theme_variables(directive)
 }
 
 /// JavaScript's truthiness of a configuration value.
@@ -536,14 +535,83 @@ fn deep_merge_inner(target: &mut Value, source: &Value, depth: usize) {
     }
 }
 
+/// Sanitize the node-ID dictionary in `grid.placements` as Mermaid's `gridPlacement.ts` does.
+/// IDs are user-defined. Only coordinates and alignment names survive inside a placement.
+///
+/// # Errors
+///
+/// Returns an error when a row or column is not a JavaScript safe integer.
+pub fn sanitize_grid_placements(dict: &mut Value) -> Result<(), String> {
+    if let Value::Array(items) = dict {
+        drop_iterative(Value::Array(std::mem::take(items)));
+        return Ok(());
+    }
+    let Value::Object(entries) = dict else {
+        return Ok(());
+    };
+    let mut invalid = None;
+    entries.retain(|id, value| {
+        let repeated = value.is_array();
+        let placements = match value {
+            Value::Array(items) => items.as_mut_slice(),
+            item => std::slice::from_mut(item),
+        };
+        if matches!(id.as_str(), "__proto__" | "constructor" | "prototype")
+            || placements.is_empty()
+            || !placements.iter().all(Value::is_object)
+        {
+            for item in placements {
+                drop_iterative(std::mem::take(item));
+            }
+            return false;
+        }
+        for (index, item) in placements.iter_mut().enumerate() {
+            let Value::Object(fields) = item else {
+                continue;
+            };
+            fields.retain(|key, field| {
+                let keep = match key.as_str() {
+                    "row" | "column" => {
+                        let safe = field.as_f64().is_some_and(|n| {
+                            n.fract() == 0.0 && n.abs() <= 9_007_199_254_740_991.0
+                        });
+                        if !safe && invalid.is_none() {
+                            let name = if repeated {
+                                format!("{id}[{index}]")
+                            } else {
+                                id.clone()
+                            };
+                            invalid = Some(format!(
+                                "invalid {key} for grid placement {name:?}: expected a safe integer"
+                            ));
+                        }
+                        safe
+                    }
+                    "horizontalAlign" => {
+                        matches!(field.as_str(), Some("left" | "center" | "right"))
+                    }
+                    "verticalAlign" => matches!(field.as_str(), Some("top" | "center" | "bottom")),
+                    _ => false,
+                };
+                if !keep {
+                    drop_iterative(std::mem::take(field));
+                }
+                keep
+            });
+        }
+        true
+    });
+    invalid.map_or(Ok(()), Err)
+}
+
 /// Removes what a directive may not set, as `sanitizeDirective` does: keys that are not configuration
 /// keys, prototype keys, `null` values, unbalanced CSS in `themeCSS` and `fontFamily`, and
 /// `themeVariables` values with characters that no color or font name uses.
 pub fn sanitize_directive(args: &mut Value) {
-    sanitize_directive_inner(args, 0);
+    sanitize_directive_inner(args, 0, None);
 }
 
-fn sanitize_directive_inner(args: &mut Value, depth: usize) {
+fn sanitize_directive_inner(args: &mut Value, depth: usize, parent: Option<&str>) {
     if depth >= MAX_DEPTH {
         match args {
             Value::Array(items) => drop_iterative(Value::Array(std::mem::take(items))),
@@ -555,7 +623,7 @@ fn sanitize_directive_inner(args: &mut Value, depth: usize) {
     match args {
         Value::Array(items) => {
             for item in items {
-                sanitize_directive_inner(item, depth + 1);
+                sanitize_directive_inner(item, depth + 1, parent);
             }
         }
         Value::Object(map) => {
@@ -564,10 +632,12 @@ fn sanitize_directive_inner(args: &mut Value, depth: usize) {
                 let Some(value) = map.get(&key) else {
                     continue;
                 };
+                let known = CONFIG_KEYS.binary_search(&key.as_str()).is_ok()
+                    || (parent == Some("themeVariables") && key == "accentColor");
                 if key.starts_with("__")
                     || key.contains("proto")
                     || key.contains("constr")
-                    || CONFIG_KEYS.binary_search(&key.as_str()).is_err()
+                    || !known
                     || value.is_null()
                 {
                     if let Some(removed) = map.remove(&key) {
@@ -578,10 +648,16 @@ fn sanitize_directive_inner(args: &mut Value, depth: usize) {
                 let Some(value) = map.get_mut(&key) else {
                     continue;
                 };
+                if parent == Some("grid") && key == "placements" {
+                    // The text reader reports invalid coordinates. Infallible model callers
+                    // still get the filtered dictionary with any invalid fields removed.
+                    let _ = sanitize_grid_placements(value);
+                    continue;
+                }
                 if value.is_object() {
                     match dictionary_pattern(&key) {
                         Some(pattern) => sanitize_dictionary(value, pattern),
-                        None => sanitize_directive_inner(value, depth + 1),
+                        None => sanitize_directive_inner(value, depth + 1, Some(&key)),
                     }
                     continue;
                 }
@@ -656,13 +732,20 @@ fn sanitize(options: &mut Value, secure: &[String]) {
 }
 
 fn sanitize_inner(options: &mut Value, secure: &[String], depth: usize) {
-    let Value::Object(map) = options else {
-        return;
-    };
     if depth >= MAX_DEPTH {
-        drop_iterative(Value::Object(std::mem::take(map)));
+        drop_iterative(std::mem::take(options));
         return;
     }
+    let map = match options {
+        Value::Array(items) => {
+            for item in items {
+                sanitize_inner(item, secure, depth + 1);
+            }
+            return;
+        }
+        Value::Object(map) => map,
+        _ => return,
+    };
     if let Some(removed) = map.remove("secure") {
         drop_iterative(removed);
     }
@@ -690,7 +773,7 @@ fn sanitize_inner(options: &mut Value, secure: &[String], depth: usize) {
         );
         if markup {
             map.remove(&key);
-        } else if let Some(child @ Value::Object(_)) = map.get_mut(&key) {
+        } else if let Some(child @ (Value::Object(_) | Value::Array(_))) = map.get_mut(&key) {
             sanitize_inner(child, secure, depth + 1);
         }
     }
@@ -883,6 +966,32 @@ mod tests {
     }
 
     #[test]
+    fn grid_placements_keep_node_ids_and_only_valid_fields() {
+        let mut directive = json!({"grid": {"placements": {
+            "Service": [
+                {"row": -1, "column": 0, "horizontalAlign": "right", "other": 1},
+                {"row": 2, "verticalAlign": "bottom", "horizontalAlign": "invalid"}
+            ],
+            "A": {"column": 1, "verticalAlign": "left"},
+            "B": [],
+            "C": [{"row": 2}, 1],
+            "constructor": {"column": 9},
+            "prototype": {"column": 10}
+        }}});
+        sanitize_directive(&mut directive);
+        assert_eq!(
+            directive,
+            json!({"grid": {"placements": {
+                "Service": [
+                    {"row": -1, "column": 0, "horizontalAlign": "right"},
+                    {"row": 2, "verticalAlign": "bottom"}
+                ],
+                "A": {"column": 1}
+            }}})
+        );
+    }
+
+    #[test]
     fn directive_drops_unbalanced_css_and_odd_theme_variables() {
         let mut directive = json!({
             "fontFamily": "a { b",
@@ -909,6 +1018,24 @@ mod tests {
         );
         let config = effective(None, None, &json!({ "securityLevel": "loose" }));
         assert_eq!(config["securityLevel"], json!("strict"));
+    }
+
+    #[test]
+    fn font_family_is_filtered_from_arrays_of_theme_overrides() {
+        let site = json!({
+            "secure": ["fontFamily"],
+            "themeVariables": { "fontFamily": "Alpha" },
+        });
+        let directive = json!({
+            "themeVariables": [{ "fontFamily": "Beta", "lineColor": "#123456" }],
+        });
+        let resolved = SiteConfig::new(Some(&site));
+        let overrides = json!({ "fontFamily": "Alpha", "lineColor": "#123456" });
+        assert_eq!(resolved.user_theme_variables(&directive), overrides);
+        assert_eq!(user_theme_variables(Some(&site), &directive), overrides);
+        let config = resolved.effective(None, &directive);
+        assert_eq!(config["themeVariables"]["fontFamily"], json!("Alpha"));
+        assert_eq!(config["themeVariables"]["lineColor"], json!("#123456"));
     }
 
     #[test]

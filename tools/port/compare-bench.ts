@@ -8,9 +8,13 @@
  * addon is the release build:
  *
  * ```sh
- * npm install --prefix PACKAGES --ignore-scripts pele@1.6.0 mermaid@12.2.0
- * cargo build --release -p ferrigura-node
- * pnpm -C tools/port port:compare-bench PACKAGES OUT.json
+ * pnpm -C tools/port install --frozen-lockfile
+ * pnpm -C tools/port exec playwright install chromium
+ * packages=$(mktemp -d)
+ * npm install --prefix "$packages" --ignore-scripts pele@1.9.0 mermaid@12.2.0
+ * cargo build --locked --profile release-node -p ferrigura-node --features tala
+ * export FERRIGURA_FONT_DIR="$PWD/crates/ferrigura-text/tests/fixtures/defaults/fonts"
+ * pnpm -C tools/port port:compare-bench "$packages" "$packages/timings.json"
  * ```
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -114,7 +118,7 @@ function ferriguraAddon(): { render: Render; renderer: Render } {
       Renderer: new () => { render: Render };
     },
   };
-  process.dlopen(addon, join(root, 'target/release', library));
+  process.dlopen(addon, join(root, 'target/release-node', library));
   const renderer = new addon.exports.Renderer();
   return {
     render: addon.exports.render,
@@ -141,9 +145,9 @@ async function serve(): Promise<{ url: string; close: () => void }> {
     response.writeHead(200, { 'content-type': types[extname(path)] ?? 'application/octet-stream' });
     response.end(readFileSync(path));
   });
-  await new Promise<void>((done) => server.listen(0, done));
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
   const { port } = server.address() as AddressInfo;
-  return { url: `http://localhost:${port}/`, close: () => server.close() };
+  return { url: `http://127.0.0.1:${port}/`, close: () => server.close() };
 }
 
 /** The page side: Mermaid and Pele loaded from the server, with a timer for each. */

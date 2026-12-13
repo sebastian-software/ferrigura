@@ -31,7 +31,8 @@
  *
  * Output: the class of each fixture (within, outside, not rendered, excluded, reference failed),
  * the first problems, a summary per class and per fixture folder, and
- * `target/geometry/generic-<type>-geometry.json`. The specialized harnesses write their own files
+ * `target/geometry/generic-<type>-geometry.json` (`generic-<type>-mono-geometry.json` for the
+ * alternate fixture font). The specialized harnesses write their own files
  * (`pie-geometry.json`, `flowchart-geometry.json`), which this harness never touches.
  *
  * `--self` compares the reference with a second render of the same text, under the same key rule.
@@ -85,11 +86,15 @@ import {
   writeSideBySide,
   type FixtureClass,
   type FixtureResult,
+  type RenderClock,
 } from './common.js';
 import { placeholderCoverageWarnings, type FixtureFont } from './measurement-coverage.js';
 import { compareDiagrams, type DiagramGeometry } from './diagram-compare.js';
 
 const fixtureRoot = join(root, 'e2e/diagrams');
+
+// The snapshot clock fixes Gantt's today marker and inputs with incomplete dates.
+const clock: RenderClock = { now: 1_791_000_000_000, seed: 1 };
 
 /**
  * The probe inputs of a type, under `tools/port/geometry/probes/<type>`: texts that the e2e fixtures
@@ -285,6 +290,7 @@ async function fixturesOf(type: string): Promise<string[]> {
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
   const options = parseOptions(argv);
+  const fixtureFont = (process.env.FERRIGURA_GEOMETRY_FONT ?? 'lexica') as FixtureFont;
   // DUMP=<slug>[,<slug>...] writes target/geometry/dump-<slug>.json for each fixture named.
   const dumpSlugs = new Set((process.env.DUMP ?? '').split(',').filter(Boolean));
   if (!options.self) buildRenderExample();
@@ -319,10 +325,7 @@ async function main(): Promise<void> {
         reason: null,
         worstPercent: null,
         problems: [],
-        warnings: placeholderCoverageWarnings(
-          source,
-          (process.env.FERRIGURA_GEOMETRY_FONT ?? 'lexica') as FixtureFont
-        ),
+        warnings: placeholderCoverageWarnings(source, fixtureFont),
         roledescription: null,
         elements: 0,
         elkCalls: 0,
@@ -330,7 +333,6 @@ async function main(): Promise<void> {
       results.push(result);
       for (const warning of result.warnings) console.log(`! ${file}  ${warning}`);
 
-      const clock = { now: Date.now(), seed: 1 };
       const reference = await renderReference(page, id, text, clock);
       result.elkCalls = reference.elk.length;
       if (!reference.ok || reference.svg === null) {
@@ -405,6 +407,7 @@ async function main(): Promise<void> {
           fixture: file,
           id,
           text,
+          clock,
           reference: { svg: reference.svg, geometry: referenceGeometry, elk: reference.elk },
           other: other && { side: otherName, svg: other.svg, geometry: other.geometry },
         });
@@ -455,13 +458,13 @@ async function main(): Promise<void> {
     notRenderedBy: Object.fromEntries(notRenderedBy),
     byFolder,
   };
-  const outputName = options.self
-    ? `generic-${options.type}-self-geometry.json`
-    : `generic-${options.type}-geometry.json`;
+  const variant = options.self ? '-self' : fixtureFont === 'mono' ? '-mono' : '';
+  const outputName = `generic-${options.type}${variant}-geometry.json`;
   await writeJson(join(workDir, outputName), {
     type: options.type,
     mode,
     folders,
+    clock,
     tolerances: { pixels: PIXEL_TOLERANCE },
     summary,
     results,

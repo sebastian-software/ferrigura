@@ -3,7 +3,6 @@
 mod support;
 
 use ferrigura_text::metrics::{FontMetrics, font_metrics, text_box, text_box_from};
-use ferrigura_text::{FontFamily, FontStyle, FontWeight, face};
 use support::{chromium, entries, face_for, number, size_of, style_of};
 
 #[test]
@@ -96,18 +95,18 @@ fn a_tie_rounds_down_for_ascent_and_descent_alike() {
 #[test]
 fn the_size_is_floored_to_a_hundredth_before_the_box_is_taken() {
     // Chromium's box at 30.001 px is that of 30.00 px: an ascent of 28, where 28.5009 would round to 29.
-    let sans = face(FontFamily::Sans, FontWeight::Normal, FontStyle::Normal);
+    let sans = face_for("sans-regular");
     assert_eq!(text_box(sans, 30.001).expect("box derives").ascent, 28.0);
     assert_eq!(text_box(sans, 10.005).expect("box derives").ascent, 9.0);
     // At 30.999 px the mono ascent is 30.99 * 0.984 = 30.49, not 31 as the exact size gives.
-    let mono = face(FontFamily::Mono, FontWeight::Normal, FontStyle::Normal);
+    let mono = face_for("mono-regular");
     assert_eq!(text_box(mono, 30.999).expect("box derives").ascent, 30.0);
 }
 
 #[test]
 fn rounding_changes_the_box_for_some_sizes() {
     // The rounded box is not the unrounded one, so the rounding is observable.
-    let found = face(FontFamily::Sans, FontWeight::Normal, FontStyle::Normal);
+    let found = face_for("sans-regular");
     let unrounded = font_metrics(found, 16.0).expect("metrics read");
     let boxed = text_box(found, 16.0).expect("box derives");
     assert!(
@@ -119,7 +118,7 @@ fn rounding_changes_the_box_for_some_sizes() {
 
 #[test]
 fn the_box_grows_with_the_size() {
-    let found = face(FontFamily::Mono, FontWeight::Normal, FontStyle::Normal);
+    let found = face_for("mono-regular");
     let small = text_box(found, 14.0).expect("box derives");
     let large = text_box(found, 24.0).expect("box derives");
     assert!(large.height > small.height, "{small:?} {large:?}");

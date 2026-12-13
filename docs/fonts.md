@@ -1,4 +1,44 @@
-# Local font inputs
+# Fonts
+
+## Default fonts and offline use
+
+On the first render without supplied fonts, the CLI and Node.js synchronously fetch the
+[default package](https://assets.sebastian-software.com/ferrigura/fonts/defaults/1.0.0/3073d66c335c01cfb2cb140ee0a74a5f5d39e04651e089623a46e1c04e874ad2.json)
+from the Ferrigura CDN. It contains eleven designs and their license notices (1,879,137 bytes).
+Only the package URL is requested. Diagram text and configuration stay local. The host checks
+the size and SHA-256 before caching the file as `<sha256>.json`. A process reuses the loaded
+faces. If a cache entry fails verification, remove that file and render again online.
+
+- Set `FERRIGURA_FONT_CACHE` to share a directory across hosts. The default is `ferrigura`
+  under `LOCALAPPDATA` on Windows or `XDG_CACHE_HOME` on Unix, falling back to
+  `~/Library/Caches` on macOS and `~/.cache` elsewhere.
+- For offline deployments, render once with the CLI during setup, copy the cache to the
+  target and set `FERRIGURA_OFFLINE=1` to prevent automatic downloads. A cold cache then
+  returns an error. The same setup avoids blocking the Node.js event loop on a download.
+- Alternatively, set `FERRIGURA_FONT_DIR` to the directory containing all eleven original TTF
+  files. This takes precedence over the cache. File names and hashes must match the defaults.
+- Rust performs no network requests. Supply a populated cache, call
+  `ferrigura::default_fonts::load_directory`, or use `default_fonts::ensure_with` to provide
+  package bytes on a cache miss. Set paths before initializing the first default renderer.
+
+## SVG output
+
+By default each SVG includes the fonts its labels need. To omit font data, use
+`--no-embed-fonts` in the CLI, `{ noEmbedFonts: true }` in Node.js or
+`RenderOptions { no_embed_fonts: true, ..Default::default() }` in Rust. Ferrigura still
+loads and measures the same faces. The SVG references family names without fetching them.
+Supply matching family names, weights, styles and fallbacks in the viewing environment,
+for example with the catalog's WOFF2 files and page CSS for inline SVG. Other viewers
+may substitute fonts with different metrics. Keep embedding enabled for standalone files.
+
+For a viewer that supports external fonts, optionally specify an HTTPS URL for each
+used design in name-only mode. Pass `--font-source "Project Mono:400:normal=https://example.org/mono.woff2"`
+in the CLI, `fontSources` in Node.js or `RenderOptions.font_sources` in Rust. Each entry
+has a registered `family`, numeric `weight`, `style` and `url`. Ferrigura writes matching
+`@font-face` rules. Only the viewer requests these files, subject to its network and
+cross-origin policies. Use trusted sources.
+
+## Local font inputs
 
 Local primary and fallback font registration is supported for 1.0. Font files are host inputs.
 Rust accepts owned bytes or explicit local files through `Renderer::builder`; the CLI accepts repeated `--font FAMILY=FILE`,
@@ -7,10 +47,11 @@ Rust accepts owned bytes or explicit local files through `Renderer::builder`; th
 paths and passes bytes to the native addon. Mermaid configuration and diagram directives only
 select family aliases; they cannot read files or download fonts.
 
-Without host font inputs, the compatible bundled defaults and output remain. Empty input arrays
-also retain these defaults. When fonts are supplied, the registry contains only those faces:
+Without registered faces, rendering uses the verified defaults for each text role. A configured
+family list or fallback name leaves this selection in place. When fonts are supplied, the registry
+contains only those faces:
 register every requested primary or code alias and the desired symbol/emoji coverage. There is no
-implicit system discovery or bundled fallback in supplied-font mode.
+implicit system discovery or default fallback in supplied-font mode.
 
 ## Resolution and ownership
 
@@ -18,7 +59,9 @@ The first registered family is the primary if no global family was configured. E
 `themeVariables.fontFamily` takes precedence as it does for other rendering. CSS family lists
 choose the first registered alias; later registered names and the explicit fallback chain supply
 per-character fallback. Unknown names in a list are skipped, but an entirely unresolved primary
-list fails even when a fallback font exists. Matching ignores ASCII case.
+list fails even when a fallback font exists. Matching ignores ASCII case. Supply one literal family
+name per registration. Ferrigura quotes an inferred primary family when punctuation or surrounding
+whitespace would change its meaning in a CSS family list. Empty names and NUL are rejected.
 
 `font` and `font_file` register weight 400, normal style. Their `font_face` and `font_file_face`
 variants accept `FontWeight` and `FontStyle`. Numeric weights range from 1 to 1000. Resolution picks
@@ -47,6 +90,10 @@ the renderer's configuration and Markdown rules; registration metadata describes
 supplied design selected for them.
 
 ## Coverage and formats
+
+The default Twemoji subset omits the zero-width joiner (U+200D), emoji variation selector
+(U+FE0F), and combining keycap (U+20E3). A family such as 👨‍👩‍👧 can appear as separate people.
+A keycap such as 1️⃣ can take more space on screen than the measured digit.
 
 TrueType outlines are subset while preserving default layout features, legacy OpenType `kern`
 format 0 and color tables. CFF and CFF2 OpenType faces currently embed complete because the
@@ -88,13 +135,46 @@ is separate from the renderer, so keep their inputs in sync. Check the actual la
 font role, weight, and style the diagram uses: checking raw diagram source does not identify generated
 labels, internal measurement placeholders, or every resolved face. The method reports character
 coverage. Shaping and bidirectional layout need separate validation. The method does not inspect a
-completed diagram or automatically warn from Rust rendering, the CLI, or Node. For bundled defaults, this supplied-font registry preflight is not a complete check of the
-bundled fallback chain.
+completed diagram or automatically warn from Rust rendering, the CLI, or Node. For defaults, this supplied-font registry preflight is not a complete check of the
+default fallback chain.
 
-Invalid font data, unsupported OpenType-SVG and unsupported legacy kerning formats return typed
-text errors. WOFF/WOFF2, host font discovery, automatic downloads, and a no-embedding output mode
-are outside this API.
+Invalid font data, including a missing or unreadable OpenType maximum profile table, returns a
+typed text error at registration. Unsupported OpenType-SVG and legacy kerning formats also return
+typed text errors. Local registration does not support WOFF/WOFF2 or system font discovery.
 
-Hosts can explicitly prepare local font inputs from the pinned catalog. The CLI's `fonts fetch`
-command writes a verified local lock for `--font-lock`; see the [CLI guide](../crates/ferrigura-cli/README.md#custom-fonts).
-It fetches only when the host asks; diagram text and rendering do not initiate network requests.
+## Open font catalog
+
+For sans-serif labels, Lexica Ultralegible is ferrigura's default and its stand-in for Mermaid's
+Trebuchet MS, Verdana, Arial stack. For code, register a fixed-width family such as Atkinson
+Hyperlegible Mono under the alias `monospace`.
+
+Register the TTF files with the renderer. To use the same designs on a web page, load the paired
+WOFF2 files with CSS `@font-face`. The table lists the available CSS weights for each style.
+Family names link to the upstream sources. For Source Code Pro, the two versions refer to
+the upright and italic faces in that order. Resolve each manifest entry's `renderer.path` or
+`web.path` against `https://assets.sebastian-software.com/ferrigura/`.
+
+<!-- BEGIN font catalog -->
+
+[Catalog manifest](https://assets.sebastian-software.com/ferrigura/catalogs/fonts/1.0.0/513c8bc9995a760fba60887aac1e8306dea1196ca356eec17aa85f08f0c02758.json)
+
+| Family                                                                                                                                     | Version       | Upright  | Italic   | License                                           |
+| ------------------------------------------------------------------------------------------------------------------------------------------ | ------------- | -------- | -------- | ------------------------------------------------- |
+| [Lexica Ultralegible](https://github.com/jacobxperez/lexica-ultralegible/tree/198700e57554026460c7dfd547ac91d910b8b0f5)                    | 1.0.0         | 400, 700 | 400, 700 | [OFL-1.1](https://spdx.org/licenses/OFL-1.1.html) |
+| [Atkinson Hyperlegible Mono](https://github.com/googlefonts/atkinson-hyperlegible-next-mono/tree/154d50362016cc3e873eb21d242cd0772384c8f9) | 2.001         | 400, 700 | 400, 700 | [OFL-1.1](https://spdx.org/licenses/OFL-1.1.html) |
+| [Noto Sans Math](https://github.com/notofonts/math/tree/00e9941d95b2a355399a66f3990ffde6e4985676)                                          | 3.000         | 400      | —        | [OFL-1.1](https://spdx.org/licenses/OFL-1.1.html) |
+| [Noto Sans Symbols 2](https://github.com/notofonts/symbols/tree/25b00f0d3f40873a005287514ba2a48558655314)                                  | 2.008         | 400      | —        | [OFL-1.1](https://spdx.org/licenses/OFL-1.1.html) |
+| [Inter](https://github.com/rsms/inter/tree/e3a3d4c57d5ecc01453a575621882a384c1995a3)                                                       | 4.1           | 400, 700 | 400, 700 | [OFL-1.1](https://spdx.org/licenses/OFL-1.1.html) |
+| [Open Sans](https://github.com/googlefonts/opensans/tree/6cbc400d4855abee59d85c4ed871d510399bce7b)                                         | 3.003         | 400, 700 | 400, 700 | [OFL-1.1](https://spdx.org/licenses/OFL-1.1.html) |
+| [Lato](https://github.com/google/fonts/tree/97b86ff6f36da243cc5de16185f9e82eebec2970)                                                      | 2.015         | 400, 700 | 400, 700 | [OFL-1.1](https://spdx.org/licenses/OFL-1.1.html) |
+| [Source Sans 3](https://github.com/adobe-fonts/source-sans/tree/87b37a2daaed80fcb8e8ccb0085c4d72ddade12e)                                  | 3.052         | 400, 700 | 400, 700 | [OFL-1.1](https://spdx.org/licenses/OFL-1.1.html) |
+| [Noto Sans](https://github.com/notofonts/noto-fonts/tree/ffebf8c1ee449e544955a7e813c54f9b73848eac)                                         | 2.008         | 400, 700 | 400, 700 | [OFL-1.1](https://spdx.org/licenses/OFL-1.1.html) |
+| [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono/tree/cd5227bd1f61dff3bbd6c814ceaf7ffd95e947d9)                                 | 2.304         | 400, 700 | 400, 700 | [OFL-1.1](https://spdx.org/licenses/OFL-1.1.html) |
+| [Source Code Pro](https://github.com/adobe-fonts/source-code-pro/tree/803b7e23ec97ae58b6232ea76519a76d428ba268)                            | 2.042 / 1.062 | 400, 700 | 400, 700 | [OFL-1.1](https://spdx.org/licenses/OFL-1.1.html) |
+
+<!-- END font catalog -->
+
+The [CLI's `fonts fetch` command](../crates/ferrigura-cli/README.md#custom-fonts) writes a verified
+local lock for `--font-lock`. In Node, use [`resolveCatalogFonts`](../node/ferrigura/README.md#resolve-catalog-fonts).
+Both use a pinned catalog, so the families available depend on the installed version.
+Rendering with explicit fonts or a lockfile bypasses the default download.

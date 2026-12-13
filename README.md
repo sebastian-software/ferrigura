@@ -8,7 +8,7 @@
 [![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](./LICENSE)
 [![Node.js 22 (22.13.0 or later), 24, and 26](https://img.shields.io/badge/Node.js-22%20%7C%2024%20%7C%2026-339933?logo=nodedotjs&logoColor=white)](./node/ferrigura/README.md#platforms)
 
-ferrigura renders [Mermaid](https://github.com/mermaid-js/mermaid) diagram text to SVG in Rust, without a browser. It draws ten diagram types from Mermaid 12.2.0. Text of another Mermaid type gives an error that names the type. The [diagram reference](./docs/diagrams/README.md) lists the supported types, their coverage and known gaps. The default rendering uses ferrigura's own look. The [`compat` option](./docs/decisions/0019-mermaid-geometry-with-compat.md) matches the reference geometry within 0.05 px on the fixtures compared in Chromium.
+ferrigura renders [Mermaid](https://github.com/mermaid-js/mermaid) diagram text to SVG in Rust, without a browser. It draws ten diagram types from Mermaid 12.4.1. Text of another Mermaid type gives an error that names the type. The [diagram reference](./docs/diagrams/README.md) lists the supported types, their coverage and known gaps. The default rendering uses ferrigura's own look. The [`compat` option](./docs/decisions/0019-mermaid-geometry-with-compat.md) matches the reference geometry within 0.05 px on the fixtures compared in Chromium.
 
 For repeatable renders on a given build and target, keep the text, configuration, render options and fonts fixed. Set `now` for gantt charts that read the clock. [Output reproducibility](./docs/decisions/0018-deterministic-output.md) describes the Linux arm64 snapshots and the smaller set of SVGs compared across native targets.
 
@@ -28,6 +28,8 @@ cargo add ferrigura
 ```sh
 cargo install ferrigura-cli
 ```
+
+The CLI and Node.js download and verify the default fonts on first use, then reuse the local cache. Set `FERRIGURA_OFFLINE=1` to prevent automatic downloads. The Rust library reads local fonts only. Before rendering in Rust, [register your own fonts](./crates/ferrigura/README.md#supplying-local-fonts), populate the cache with a CLI render, or point `FERRIGURA_FONT_DIR` at the eleven verified default files. See [font inputs](./docs/fonts.md) for offline setup and SVG embedding options.
 
 ## Alternatives
 
@@ -59,7 +61,7 @@ ferrigura is checked against upstream Mermaid at a pinned commit: every parser c
 
 ## License and credits
 
-Ferrigura’s core is under the [MIT license](./LICENSE). The [ELK Layered port](./crates/ferrigura-elk/NOTICE.md) is under EPL-2.0, and the [TALA port](./crates/ferrigura-tala/NOTICE.md) is under MPL-2.0. See each crate’s `NOTICE.md` for the terms of bundled fonts and other ported code. ferrigura is a port of [Mermaid](https://github.com/mermaid-js/mermaid), which was created by Knut Sveidqvist and is maintained by the Mermaid contributors; its license and copyright notice stay with the port.
+Ferrigura’s core is under the [MIT license](./LICENSE). The [ELK Layered port](./crates/ferrigura-elk/NOTICE.md) is under EPL-2.0, and the [TALA port](./crates/ferrigura-tala/NOTICE.md) is under MPL-2.0. The default font package includes its own licenses and attribution. Each crate credits ported code in its `NOTICE.md`. ferrigura is a port of [Mermaid](https://github.com/mermaid-js/mermaid), which was created by Knut Sveidqvist and is maintained by the Mermaid contributors; its license and copyright notice stay with the port.
 
 ---
 

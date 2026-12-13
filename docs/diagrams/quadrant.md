@@ -59,7 +59,7 @@ Texts go through the DB's `sanitizeText`; `sanitize.rs` ports the DOMPurify pass
 
 `builder.rs` is `quadrantBuilder.ts`: `calculateSpace`, the axis labels, the quadrants, the points, the borders, the title, and `build`. The arithmetic keeps the reference's operand order because the last bit of a coordinate is part of the output. A point's position is the d3 linear scale over `[0, 1]` (`common::d3::LinearScale`), which computes `a * (1 - t) + b * t`, not `a + t * (b - a)`; the two forms differ in the last bits for hundreds of values.
 
-`mod.rs` is `quadrantRenderer.ts`. It writes the root, then five groups in `g.main` in this order: `quadrants`, `border`, `data-points`, `labels` and `title`, each created even when empty. The four quadrant rectangles come in the order 1 (top right), 2 (top left), 3 (bottom left), 4 (bottom right); there are six border lines (four external, then two internal); each axis text is a `g.label`. The text is drawn with the bundled sans face embedded as a subset ([0009](../decisions/0009-svg-text-labels.md), [0010](../decisions/0010-text-measurement-and-fonts.md)).
+`mod.rs` is `quadrantRenderer.ts`. It writes the root, then five groups in `g.main` in this order: `quadrants`, `border`, `data-points`, `labels` and `title`, each created even when empty. The four quadrant rectangles come in the order 1 (top right), 2 (top left), 3 (bottom left), 4 (bottom right); there are six border lines (four external, then two internal); each axis text is a `g.label`. The text is drawn with the resolved face, embedded by default ([0009](../decisions/0009-svg-text-labels.md), [0010](../decisions/0010-text-measurement-and-fonts.md)).
 
 ## Differences from Mermaid
 
@@ -68,9 +68,12 @@ Texts go through the DB's `sanitizeText`; `sanitize.rs` ports the DOMPurify pass
 
 ## Known gaps
 
-- The browser's style form of the color keywords and of `rgba()` in a border is not reproduced; no fixture uses them.
+- Border colors can have different CSS spelling. The renderer converts hex and HSL colors and preserves other forms such as named colors and `rgba()` as supplied. The [color probe](../../tools/port/geometry/probes/quadrantChart/p10-theme-colours-in-css-forms.mmd) includes a named border. Geometry checks positions, not CSS serialization. The [renderer tests](../../crates/ferrigura-render/src/quadrant_chart/mod.rs) check the serialized values.
 
 ## Checking it
+
+The [configuration comparison](../../tools/port/config-cases.ts) checks that a directive can
+replace `quadrantPadding` while the host's text padding and the front matter's chart width survive.
 
 - `pnpm -C tools/port port:diff quadrantChart` compares the canonical models on every fixture, spec string, documentation example and case of `cases.ts`. `export-quadrantChart.ts` runs the reference's parser and DB and reads the builder's state through a device of the loader, without changing the reference's source. `port:diff config` compares the `quadrantChart` section.
 - `pnpm -C tools/port port:geometry quadrantChart` compares the geometry of the fixtures and of the probes in `tools/port/geometry/probes/quadrantChart/`: points on the edges, coordinates outside the chart or unreadable, long texts, classes and point styles, many points, delimiters, entities, theme colors in CSS forms, the dark theme, sizes, accessible texts, empty texts, a chart smaller than its axes, and borders in `hsl()`.
@@ -90,4 +93,4 @@ Texts go through the DB's `sanitizeText`; `sanitize.rs` ports the DOMPurify pass
 
 ## Font inputs
 
-Chart labels, axes, points, and the title use the regular design of the resolved global `fontFamily`. With host-supplied fonts, each selected family list must contain a registered family; fallback uses only registered files. Diagram text only selects names and never loads files. Without host font inputs, the bundled compatibility output is unchanged ([font contract](../decisions/0010-text-measurement-and-fonts.md)).
+Chart labels, axes, points, and the title use the regular design of the resolved global `fontFamily`. With host-supplied fonts, each selected family list must contain a registered family; fallback uses only registered files. Diagram text only selects names and never loads files. Without explicit registration, the renderer uses the verified defaults ([font contract](../decisions/0010-text-measurement-and-fonts.md)).

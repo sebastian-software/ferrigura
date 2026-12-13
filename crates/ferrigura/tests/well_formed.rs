@@ -3,32 +3,21 @@
 //! parser lets through (an unbound `xlink` prefix, a quote that ends an attribute value early, an
 //! entity XML does not define).
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use ferrigura::{RenderOptions, render_with};
 use ferrigura_model::value::Value;
 
+#[path = "support/corpus.rs"]
+mod corpus;
+
 /// The clock of the gantt dates, as the corpus comparison fixes it.
 const NOW: i64 = 1_760_000_000_000;
 
 /// The folders of the corpus, from the repository root.
 const CORPUS: [&str; 2] = ["e2e/diagrams", "tools/port/geometry/probes"];
-
-/// Appends every `.mmd` file below `folder` to `files`.
-fn collect(folder: &Path, files: &mut Vec<PathBuf>) {
-    let entries = std::fs::read_dir(folder)
-        .unwrap_or_else(|error| panic!("{} cannot be read: {error}", folder.display()));
-    for entry in entries {
-        let path = entry.expect("a folder entry").path();
-        if path.is_dir() {
-            collect(&path, files);
-        } else if path.extension().is_some_and(|extension| extension == "mmd") {
-            files.push(path);
-        }
-    }
-}
 
 /// Links that no corpus input draws: a sequence actor's menu links and icon, and a gantt task's link.
 const LINKS: [&str; 3] = [
@@ -520,7 +509,7 @@ fn every_rendered_svg_is_well_formed_xml() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut files = Vec::new();
     for folder in CORPUS {
-        collect(&root.join(folder), &mut files);
+        corpus::collect(&root.join(folder), &mut files);
     }
     files.sort();
 
@@ -542,10 +531,13 @@ fn every_rendered_svg_is_well_formed_xml() {
                     let Some(path) = files.get(index) else {
                         break;
                     };
-                    let text = std::fs::read_to_string(path).unwrap_or_else(|error| {
-                        panic!("{} cannot be read: {error}", path.display())
-                    });
-                    let outcome = match render_with(&text, &config, &options) {
+                    let text = corpus::read(path);
+                    let name = path
+                        .strip_prefix(root)
+                        .expect("a corpus file in the repository");
+                    let result = render_with(&text, &config, &options);
+                    corpus::check_output(&name.to_string_lossy().replace('\\', "/"), &result);
+                    let outcome = match result {
                         Err(_) => Outcome::Refused,
                         Ok(svg) => Outcome::Rendered(
                             roxmltree::Document::parse(&svg)
@@ -573,8 +565,7 @@ fn every_rendered_svg_is_well_formed_xml() {
         }
     }
     println!("{rendered} of {} inputs rendered", files.len());
-    // The corpus holds about 1460 inputs, of which ferrigura renders about 1320: a walk that finds
-    // far fewer has lost a folder.
+    // A walk that finds far fewer inputs has lost a folder.
     assert!(rendered > 1200, "only {rendered} inputs rendered");
     assert!(
         failures.is_empty(),
@@ -671,5 +662,3 @@ pie
         );
     }
 }
-
-mod accessibility;

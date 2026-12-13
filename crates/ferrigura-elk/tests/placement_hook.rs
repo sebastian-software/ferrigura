@@ -119,6 +119,33 @@ fn a_placement_that_breaks_the_least_distances_is_dropped() {
 }
 
 #[test]
+fn the_caller_can_choose_brandes_koepf_before_refinement() {
+    struct UseBrandesKoepf;
+
+    impl Placement for UseBrandesKoepf {
+        fn use_brandes_koepf(&self, layered_nodes: usize, layered_edges: usize) -> bool {
+            assert_eq!(layered_nodes, FAN.len());
+            assert_eq!(layered_edges, FAN_EDGES.len());
+            true
+        }
+
+        fn place(&self, _: &mut Layers) {
+            panic!("the caller chose Brandes & Koepf");
+        }
+    }
+
+    let input = graph("NETWORK_SIMPLEX", &FAN, &FAN_EDGES);
+    let hooked = layout_with(&input, false, UseBrandesKoepf)
+        .expect("a layout")
+        .graph;
+    let bk = graph("BRANDES_KOEPF", &FAN, &FAN_EDGES);
+    let plain = ferrigura_elk::layout(&bk, false).expect("a layout").graph;
+    for node in FAN {
+        assert_eq!(left(&hooked, node), left(&plain, node), "{node}");
+    }
+}
+
+#[test]
 fn another_placement_strategy_is_left_alone() {
     /// Fails when it is run.
     struct Unused;

@@ -5,7 +5,7 @@
 //! parsers are written by hand on one lexer base.
 //!
 //! The crate parses the ten diagram types that ferrigura draws ([`DiagramType::ALL`],
-//! `docs/diagrams/README.md`). It also knows the headers of Mermaid 12.2.0's other diagram types,
+//! `docs/diagrams/README.md`). It also knows the headers of Mermaid 12.4.1's other diagram types,
 //! so that a text of one of them is told apart from a text without a header
 //! ([`detect_unsupported`]).
 
@@ -243,21 +243,12 @@ pub fn detect_unsupported(text: &str) -> Option<&'static str> {
     with_header(&prepared, unsupported::name)
 }
 
-/// Preprocesses `text` and detects its diagram type, surfacing YAML
-/// alias-expansion limit and cyclic-anchor errors from front matter directly instead of folding them
-/// into an unrecognized diagram header.
+/// Preprocesses `text` and detects its diagram type.
+///
+/// # Errors
+/// Returns a positioned error for invalid YAML front matter or an unrecognized diagram header.
 pub fn prepare_and_detect(text: &str) -> Result<(preprocess::Prepared, DiagramType), ParseError> {
-    let source = match preprocess::prepare(text) {
-        Ok(source) => source,
-        Err(error) if yaml::is_limit_or_cycle_error(&error.message) => return Err(error),
-        Err(_) => {
-            return Err(ParseError {
-                line: 1,
-                column: 1,
-                message: "no diagram type detected".to_owned(),
-            });
-        }
-    };
+    let source = preprocess::prepare(text)?;
     let Some(kind) = detect_prepared(&source) else {
         return Err(ParseError {
             line: 1,

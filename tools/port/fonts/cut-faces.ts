@@ -15,11 +15,11 @@
  * is done by `ferrigura-text`'s `cut_font` example, with the plan the crate's subsets use.
  *
  * Usage:
- *   pnpm -C tools/port port:cut-fonts -- <dir>          cut the faces into crates/ferrigura-text/fonts
+ *   pnpm -C tools/port port:cut-fonts -- <dir>          cut the faces into crates/ferrigura-text/tests/fixtures/defaults/fonts
  *   pnpm -C tools/port port:cut-fonts -- <dir> --check  cut again and compare with the bundled files
  *
  * `<dir>` holds the four source files at the paths above. The sources and their checksums are in
- * `crates/ferrigura-text/NOTICE.md`.
+ * `crates/ferrigura-text/tests/fixtures/defaults/NOTICE.md`.
  */
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -31,7 +31,7 @@ import { fileURLToPath } from 'node:url';
 import { readCmap } from './cmap.ts';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
-const fontDir = join(root, 'crates/ferrigura-text/fonts');
+const fontDir = join(root, 'crates/ferrigura-text/tests/fixtures/defaults/fonts');
 
 /** The sources, by their path in `<dir>`, with the SHA-256 each must have. */
 const SOURCES = {

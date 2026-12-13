@@ -1,0 +1,13 @@
+flowchart LR
+  subgraph Campus
+    direction LR
+    Intake --> Review
+    Review --> Publish
+    Publish --> Intake
+  end
+  Directory["Directory"]
+  Trunk --> Branch
+  Branch --> First
+  Branch --> Second
+  First --> Leaf1
+  Second --> Leaf2

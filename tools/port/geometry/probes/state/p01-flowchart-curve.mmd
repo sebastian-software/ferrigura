@@ -1,0 +1,12 @@
+---
+config:
+  flowchart:
+    curve: stepAfter
+---
+stateDiagram-v2
+  [*] --> Ready
+  Ready --> Running
+  Ready --> Failed
+  Running --> Done
+  Failed --> Ready: retry
+  Done --> [*]

@@ -294,7 +294,7 @@ impl Axis {
     ///
     /// # Errors
     ///
-    /// Returns an error if the bundled font cannot be read.
+    /// Returns an error if the default font cannot be read.
     pub fn calculate_space(&mut self, available: Dimension) -> Result<Dimension, RenderError> {
         if self.position == AxisPosition::Left {
             self.calculate_space_if_drawn_vertical(available)?;

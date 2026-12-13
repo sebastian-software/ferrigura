@@ -82,3 +82,14 @@ const withoutIssue = Object.entries(exceptions).flatMap(([run, entries]) =>
 if (withoutIssue.length > 0) {
   throw new Error(withoutIssue.join('\n'));
 }
+
+/** Reports exceptions that did not match a comparison and returns their count. */
+export function reportUnusedExceptions(run: string, seen: ReadonlySet<string>): number {
+  const unused = (exceptions[run] ?? []).filter(({ text }) => !seen.has(text));
+  for (const { text, reason } of unused) {
+    console.log(`\n✗ ${run} exception has no matching comparison`);
+    console.log(`  input: ${JSON.stringify(text.slice(0, 300))}`);
+    console.log(`  unused exception: ${reason}`);
+  }
+  return unused.length;
+}

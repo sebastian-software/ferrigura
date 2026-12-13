@@ -470,7 +470,7 @@ fn line_height(size: f64) -> f64 {
         ferrigura_text::FontStyle::Normal,
     );
     ferrigura_text::text_box(face, size)
-        .expect("the bundled font is read")
+        .expect("the default font is read")
         .height
 }
 

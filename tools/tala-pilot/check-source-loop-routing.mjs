@@ -27,7 +27,7 @@ try {
   writeFileSync(input, JSON.stringify(cases.map(({ input }) => input)));
   const output = execFileSync(
     resolve(nativeTests),
-    ['source_loop_routes_match_pinned_go', '--nocapture'],
+    ['source_loop_routes_match_pinned_go', '--nocapture', '--ignored'],
     {
       encoding: 'utf8',
       env: { ...process.env, TALA_SOURCE_LOOP_ROUTING_INPUT: input },

@@ -2,9 +2,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runBuild, stageAddon } from 'ferramenta-native/build';
 import config from '../native-npm.config.mjs';
-import { packageTala, talaSourceUrl, writeNotices } from './write-notices.mjs';
+import { packageTala, releaseNoticeRevision, writeNotices } from './write-notices.mjs';
 
-const talaSource = packageTala ? talaSourceUrl() : undefined;
+const revision = releaseNoticeRevision();
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const outputDir = path.join(root, 'target/node-addon', process.env.FERRIGURA_RUST_TARGET ?? 'host');
@@ -17,5 +17,5 @@ runBuild({
   target,
   features: packageTala ? 'tala' : undefined,
 });
-await writeNotices({ talaSource });
+await writeNotices({ revision });
 await stageAddon(config, { outputDir, target });

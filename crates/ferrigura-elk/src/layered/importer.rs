@@ -12,11 +12,11 @@
 use std::collections::{BTreeSet, HashMap, VecDeque};
 
 use crate::core::data::enums::{
-    ComponentOrderingStrategy, EdgeLabelPlacement, GraphProperties, HierarchyHandling,
+    ComponentOrderingStrategy, Direction, EdgeLabelPlacement, GraphProperties, HierarchyHandling,
     OrderingStrategy, PortConstraints, PortSide,
 };
 use crate::core::data::property::PropertyHolder;
-use crate::core::data::{OptionId, OptionValue};
+use crate::core::data::{JavaEnum, OptionId, OptionValue};
 use crate::core::math::KVector;
 use crate::error::LayoutError;
 use crate::graph::{ElkEdge, ElkNode, ElkPort};
@@ -97,6 +97,26 @@ fn create_graph(
         root_id: chain.to_string(),
         ..LGraph::default()
     };
+    // `LGraphUtil.getDirection`: without a direction, choose one from the target aspect ratio.
+    if graph
+        .properties
+        .enum_with_default::<Direction>(options::DIRECTION)
+        == Direction::UNDEFINED
+    {
+        let aspect_ratio = graph.properties.double_with_default(options::ASPECT_RATIO);
+        let direction = if aspect_ratio >= 1.0 {
+            Direction::RIGHT
+        } else {
+            Direction::DOWN
+        };
+        graph.properties.set(
+            options::DIRECTION,
+            Some(OptionValue::Enum {
+                class: "Direction",
+                name: direction.java_name(),
+            }),
+        );
+    }
     // `ElkGraphImporter`: the root's padding is the margin the drawing keeps inside the root node.
     graph.padding = match root.properties.value_or_default(options::PADDING) {
         Some(OptionValue::Padding(spacing)) => *spacing,
@@ -937,6 +957,29 @@ fn needs_model_order_based_on_parent(root: &ElkNode) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_level_without_a_direction_uses_its_aspect_ratio() {
+        let mut root = ElkNode::default();
+        for (aspect_ratio, explicit, expected) in [
+            (None, None, Direction::RIGHT),
+            (Some(1.0), None, Direction::RIGHT),
+            (Some(0.75), None, Direction::DOWN),
+            (Some(0.75), Some(Direction::LEFT), Direction::LEFT),
+        ] {
+            root.properties
+                .set(options::ASPECT_RATIO, aspect_ratio.map(OptionValue::Double));
+            root.properties.set(
+                options::DIRECTION,
+                explicit.map(|direction| OptionValue::Enum {
+                    class: "Direction",
+                    name: direction.java_name(),
+                }),
+            );
+            let graph = import_root(&root).unwrap();
+            assert_eq!(graph.properties.enum_of(options::DIRECTION), Some(expected));
+        }
+    }
 
     /// `elk.layered.edgeRouting.selfLoopDistribution` is a node option. Set on the root only, it is
     /// the root's value, and the child keeps its own, as Java's `copyProperties` gives it.

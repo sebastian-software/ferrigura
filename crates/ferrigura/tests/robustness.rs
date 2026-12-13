@@ -12,6 +12,7 @@ fn truncated_and_unicode_inputs_leave_the_renderer_usable() {
     let seeds = [
         "flowchart LR\nA[Grüße 🦀] --> B{Done}\n",
         "sequenceDiagram\nAlice->>Bob: こんにちは 🦀\n",
+        "gantt\ntodayMarker off\nsection Überblick\nTask :a, 2024-01-01, 1d\n",
         "pie title Café\n\"猫\": 2\n\"犬\": 3\n",
         "stateDiagram-v2\n[*] --> Ready\nReady --> [*]\n",
         "classDiagram\nclass Animal\nAnimal : +String name\n",
@@ -29,7 +30,7 @@ fn truncated_and_unicode_inputs_leave_the_renderer_usable() {
         for (end, _) in seed.char_indices().step_by(7).chain([(seed.len(), '\0')]) {
             let text = &seed[..end];
             if let Ok(svg) = renderer.render(text) {
-                finite_geometry(&svg, text, &format!("{text:?}"));
+                finite_geometry(&svg, &format!("{text:?}"));
             }
             assert_eq!(renderer.render(seed).unwrap(), baseline, "after {text:?}");
             assert_eq!(
@@ -41,7 +42,7 @@ fn truncated_and_unicode_inputs_leave_the_renderer_usable() {
     }
     for text in invalid {
         if let Ok(svg) = renderer.render(text) {
-            finite_geometry(&svg, text, &format!("{text:?}"));
+            finite_geometry(&svg, &format!("{text:?}"));
         }
         assert_eq!(
             renderer.render(CONTROL).unwrap(),
@@ -101,7 +102,7 @@ fn contains_non_finite(value: &str) -> bool {
 }
 
 /// Checks numeric geometry attributes, including path and transform lists, for non-finite values.
-fn finite_geometry(svg: &str, source: &str, context: &str) {
+fn finite_geometry(svg: &str, context: &str) {
     let doc = roxmltree::Document::parse(svg).unwrap_or_else(|e| panic!("{context}: {e}"));
     let mut non_finite = Vec::new();
     for node in doc.descendants().filter(roxmltree::Node::is_element) {
@@ -131,15 +132,44 @@ fn finite_geometry(svg: &str, source: &str, context: &str) {
             }
         }
     }
-    // The pinned reference also renders this title-only Gantt with these two NaN endpoints.
-    // Keep the exception tied to the complete input and the exact element and attributes.
-    let expected: &[(&str, &str, &str)] = if source == "gantt\n  title Te" {
-        &[("line", "x1", "NaN"), ("line", "x2", "NaN")]
-    } else {
-        &[]
-    };
-    non_finite.sort_unstable();
-    assert_eq!(non_finite, expected, "{context}: non-finite geometry");
+    assert!(
+        non_finite.is_empty(),
+        "{context}: non-finite geometry {non_finite:?}"
+    );
+}
+
+#[test]
+fn empty_blocks_and_time_ranges_have_finite_geometry() {
+    use ferrigura::RenderOptions;
+
+    // Unpatched Mermaid draws an unpositioned today line and propagates undefined
+    // block bounds to the following rows. Exercise both renderings at these cut points.
+    let renderer = Renderer::new(&Value::empty_object());
+    let seeds = [
+        "gantt",
+        "gantt\n  title Te",
+        "gantt\nsection Overview",
+        "sequenceDiagram\nA->>B: x\nloop l\nend",
+        "sequenceDiagram\nA->>B: x\nalt a\nelse b\nend",
+        "sequenceDiagram\nA->>B: x\nrect rgb(0,0,0)\nend",
+        "sequenceDiagram\nloop outer\nopt empty\nend\nA->>B: x\nend",
+    ];
+    for compat in [false, true] {
+        let options = RenderOptions {
+            compat,
+            ..RenderOptions::default()
+        };
+        for seed in seeds {
+            let svg = renderer.render_with(seed, &options).expect("seed renders");
+            finite_geometry(&svg, &format!("{seed:?}, compat={compat}"));
+            for (end, _) in seed.match_indices('\n') {
+                let prefix = &seed[..end];
+                if let Ok(svg) = renderer.render_with(prefix, &options) {
+                    finite_geometry(&svg, &format!("{prefix:?}, compat={compat}"));
+                }
+            }
+        }
+    }
 }
 
 /// A compact corpus fixture per registered kind. Paths are explicit so a new fixture cannot change
@@ -186,7 +216,7 @@ fn every_registered_kind_handles_bounded_truncations() {
         let baseline = renderer
             .render_with(source, &options)
             .unwrap_or_else(|e| panic!("{path}: {e}"));
-        finite_geometry(&baseline, source, path);
+        finite_geometry(&baseline, path);
         let offsets: Vec<usize> = source.char_indices().map(|(i, _)| i).collect();
         for index in [
             offsets.len() / 3,
@@ -195,7 +225,7 @@ fn every_registered_kind_handles_bounded_truncations() {
         ] {
             let text = &source[..offsets[index]];
             if let Ok(svg) = renderer.render_with(text, &options) {
-                finite_geometry(&svg, text, &format!("{path} at {}", offsets[index]));
+                finite_geometry(&svg, &format!("{path} at {}", offsets[index]));
             }
             assert_eq!(
                 renderer.render_with(source, &options).unwrap(),
@@ -269,13 +299,9 @@ fn geometry_check_detects_non_finite_numbers_in_numeric_attributes() {
         r#"<svg><path d="M0-1e309"/></svg>"#,
         r#"<svg><path d="M.2.3e309"/></svg>"#,
     ] {
-        assert!(std::panic::catch_unwind(|| finite_geometry(svg, "example", "example")).is_err());
+        assert!(std::panic::catch_unwind(|| finite_geometry(svg, "example")).is_err());
     }
-    finite_geometry(
-        r#"<svg><text>NaN is a label</text></svg>"#,
-        "example",
-        "example",
-    );
+    finite_geometry(r#"<svg><text>NaN is a label</text></svg>"#, "example");
 }
 
 #[test]
@@ -301,13 +327,13 @@ fn small_and_moderate_nesting_stays_isolated() {
             let baseline = renderer
                 .render(&source)
                 .unwrap_or_else(|e| panic!("{kind} depth {depth}: {e}"));
-            finite_geometry(&baseline, &source, &format!("{kind} depth {depth}"));
+            finite_geometry(&baseline, &format!("{kind} depth {depth}"));
             let truncated = source
                 .trim_end_matches('\n')
                 .rsplit_once('\n')
                 .map_or("", |(prefix, _)| prefix);
             if let Ok(svg) = renderer.render(truncated) {
-                finite_geometry(&svg, truncated, &format!("{kind} depth {depth} truncated"));
+                finite_geometry(&svg, &format!("{kind} depth {depth} truncated"));
             }
             assert_eq!(
                 renderer.render(&source).unwrap(),
@@ -524,7 +550,7 @@ fn deeply_nested_html_sanitizer_does_not_overflow() {
     let svg = renderer
         .render(&flow_html)
         .expect("deeply nested HTML label renders");
-    finite_geometry(&svg, &flow_html, "deep HTML label");
+    finite_geometry(&svg, "deep HTML label");
 }
 
 #[test]
@@ -615,7 +641,42 @@ fn deeply_nested_markdown_does_not_overflow() {
         let svg = renderer
             .render(source)
             .unwrap_or_else(|error| panic!("markdown case {index} failed: {error}"));
-        finite_geometry(&svg, source, &format!("markdown case {index}"));
+        finite_geometry(&svg, &format!("markdown case {index}"));
+    }
+}
+
+#[test]
+fn container_cycles_are_resolved_before_layout_in_both_renderings() {
+    use ferrigura::RenderOptions;
+
+    let renderer = Renderer::new(&Value::empty_object());
+    let cases = [
+        "classDiagram\nnamespace Orders {\nclass Orders\nclass Item\n}\nOrders --> Item\n",
+        "flowchart TD\nsubgraph A\nB --> C\nend\nsubgraph B\nA --> D\nend\n",
+        "stateDiagram-v2\nstate A {\nB --> C\n}\nstate B {\nA --> D\n}\n",
+        "stateDiagram-v2\nstate A {\nnote left of A : m\n}\n",
+        "erDiagram\nsubgraph A\nA\nB\nend\n",
+    ];
+    for compat in [false, true] {
+        let options = RenderOptions {
+            compat,
+            ..RenderOptions::default()
+        };
+        for source in cases {
+            let svg = renderer.render_with(source, &options).expect(source);
+            finite_geometry(&svg, source);
+        }
+        // A subgraph shadows an entity with the same name. An edge to that absent
+        // entity must still return a layout error rather than follow a parent cycle.
+        let dangling = "erDiagram\nsubgraph A\nA ||--o{ B : x\nend\n";
+        assert!(matches!(
+            renderer.render_with(dangling, &options),
+            Err(ferrigura::Error::Layout(message)) if message.contains("outside the graph")
+        ));
+        // Cyclic edges between sibling nodes are valid.
+        renderer
+            .render_with("flowchart TD\nA --> B\nB --> A\n", &options)
+            .expect("an ordinary edge cycle renders");
     }
 }
 
@@ -675,7 +736,7 @@ fn deep_elk_chain_does_not_overflow() {
             let elk_svg = renderer
                 .render(&elk_chain)
                 .expect("deep ELK chain renders cleanly");
-            finite_geometry(&elk_svg, &elk_chain, "deep ELK chain");
+            finite_geometry(&elk_svg, "deep ELK chain");
         })
         .expect("spawn thread");
     handle.join().expect("deep ELK chain did not overflow");
@@ -708,18 +769,14 @@ fn deeply_nested_config_value_does_not_overflow() {
     let deep_control = deep_renderer
         .render(CONTROL)
         .expect("control renders with deep config");
-    finite_geometry(&deep_control, CONTROL, "deep config control");
+    finite_geometry(&deep_control, "deep config control");
     let deep_flow = deep_renderer
         .render("flowchart LR\nA --> B\n")
         .expect("flowchart renders with deep config");
-    finite_geometry(
-        &deep_flow,
-        "flowchart LR\nA --> B\n",
-        "deep config flowchart",
-    );
+    finite_geometry(&deep_flow, "deep config flowchart");
     let shorthand_control =
         ferrigura::render(CONTROL, &deep_obj).expect("shorthand render handles deep config");
-    finite_geometry(&shorthand_control, CONTROL, "deep config shorthand");
+    finite_geometry(&shorthand_control, "deep config shorthand");
 
     // Host theme overrides with deeply nested arrays (e.g. THEME_COLOR_LIMIT) must not overflow
     // `theme::helpers::string_of`, and deep configs with different themes must get distinct IDs.
@@ -877,4 +934,61 @@ fn issue_254_quadratic_hotspots_stay_linear() {
     let _ = ferrigura_syntax::parse(&long_er);
 
     assert_eq!(renderer.render(CONTROL).expect("control renders"), control);
+}
+
+#[test]
+fn issue_421_repeated_markdown_link_starts_stay_bounded() {
+    let renderer = Renderer::new(&Value::empty_object());
+    for count in [400, 800, 1_600] {
+        for start in ["[a](", "[a](<"] {
+            let source = format!("flowchart LR\nA[\"`{}`\"]\n", start.repeat(count));
+            let svg = renderer
+                .render(&source)
+                .expect("malformed links remain text");
+            assert!(svg.contains("[a]("));
+        }
+    }
+}
+
+#[test]
+fn issue_422_oversized_layout_inputs_are_bounded_before_elk() {
+    use ferrigura::{LayoutEngine, RenderOptions};
+    let renderer = Renderer::new(&Value::empty_object());
+    for diagram in [
+        "flowchart TD\nA --> B\nsubgraph S\nC\nend\n",
+        "classDiagram\nAnimal --> Dog\nclass Cat\n",
+        "stateDiagram-v2\nA --> B\nC\n",
+    ] {
+        let input = |font: &str| {
+            format!("---\nconfig:\n  themeVariables:\n    fontSize: {font}px\n---\n{diagram}")
+        };
+        for compat in [false, true] {
+            let options = RenderOptions {
+                compat,
+                id: Some("bounded".into()),
+                ..Default::default()
+            };
+            let expected = renderer.render_with(&input("4096"), &options).unwrap();
+            let svg = renderer
+                .render_with_engine(&input("3000000000"), &options, LayoutEngine::Elk)
+                .unwrap();
+            assert_eq!(svg, expected, "{diagram}");
+            finite_geometry(&svg, diagram);
+        }
+    }
+    let render = |size| {
+        let config = Value::from(
+            serde_json::json!({"flowchart": {"minNodeWidth": size, "nodeSpacing": size}}),
+        );
+        Renderer::new(&config)
+            .render_with(
+                "flowchart LR\nA --> B\nA --> C",
+                &RenderOptions {
+                    id: Some("bounded-node".into()),
+                    ..Default::default()
+                },
+            )
+            .unwrap()
+    };
+    assert_eq!(render(3_000_000_000u64), render(65_536));
 }

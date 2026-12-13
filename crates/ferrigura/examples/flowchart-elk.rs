@@ -11,6 +11,9 @@ use ferrigura::{RenderOptions, flowchart_elk_stages};
 use ferrigura_model::value::Value;
 
 fn main() -> Result<(), Box<dyn Error>> {
+    if let Some(dir) = option_env!("FERRIGURA_FONT_DIR") {
+        ferrigura::default_fonts::load_directory(std::path::Path::new(dir))?;
+    }
     let mut text = String::new();
     std::io::stdin().read_to_string(&mut text)?;
 

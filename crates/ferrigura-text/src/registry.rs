@@ -10,8 +10,8 @@ use std::io::Read;
 use std::path::Path;
 use std::sync::{Arc, OnceLock, PoisonError, RwLock};
 
-use read_fonts::FontRef;
 use read_fonts::types::Tag;
+use read_fonts::{FontRef, TableProvider};
 
 use crate::embed::{EmbeddedSubset, Fnv1a};
 use crate::fonts::{FaceMeta, FontData, SharedFaceMeta};
@@ -155,7 +155,8 @@ impl FontRegistry {
     ///
     /// # Errors
     ///
-    /// Rejects empty names, weights outside 1..=1000, invalid font data, and OpenType-SVG fonts.
+    /// Rejects empty names, names containing NUL, weights outside 1..=1000, invalid font data,
+    /// and OpenType-SVG fonts.
     pub fn register(
         &mut self,
         family: impl Into<String>,
@@ -171,7 +172,8 @@ impl FontRegistry {
     ///
     /// # Errors
     ///
-    /// Rejects empty names, weights outside 1..=1000, invalid font data, and OpenType-SVG fonts.
+    /// Rejects empty names, names containing NUL, weights outside 1..=1000, invalid font data,
+    /// and OpenType-SVG fonts.
     pub fn register_shared(
         &mut self,
         family: impl Into<String>,
@@ -190,6 +192,11 @@ impl FontRegistry {
                 "the font family must not be empty".into(),
             ));
         }
+        if family.contains('\0') {
+            return Err(TextError::Registration(
+                "the font family must not contain NUL".into(),
+            ));
+        }
         if !(1..=1000).contains(&weight.css_value()) {
             return Err(TextError::Registration(
                 "font weight must be between 1 and 1000".into(),
@@ -201,6 +208,8 @@ impl FontRegistry {
                 "OpenType-SVG fonts are not supported".into(),
             ));
         }
+        // The subsetter requires a readable maximum profile table.
+        font.maxp().map_err(|_| TextError::InvalidFont)?;
         crate::kern::validate(&font)?;
         let embed_whole = crate::embed::requires_whole_font(&font);
         let data_fingerprint = crate::embed::fnv1a(data.as_slice());
@@ -213,7 +222,7 @@ impl FontRegistry {
                 {
                     match &existing.data {
                         FontData::Registered { bytes, .. } => Some(Arc::clone(bytes)),
-                        FontData::Bundled(_) => None,
+                        FontData::Default(_) => None,
                     }
                 } else {
                     None
@@ -332,7 +341,7 @@ impl FontRegistry {
         // Explicit fallbacks do not silently satisfy an unregistered primary family list.
         let primary = requested_faces.next().ok_or_else(|| {
             TextError::Registration(format!(
-                "no registered font matches {families:?}; register a font with FontRegistry::register or register_file"
+                "no registered font matches {families:?}. Register a matching font or choose a registered family."
             ))
         })?;
         let mut resolved = (*primary).clone();
@@ -594,15 +603,17 @@ impl std::fmt::Display for MissingGlyph {
     }
 }
 
-/// Splits a CSS family list, respecting quoted commas and escapes.
+/// Splits a CSS family list, preserving quoted and escaped whitespace.
 fn family_names(list: &str) -> Vec<String> {
     let mut names = Vec::new();
     let mut name = String::new();
+    let mut name_end = 0;
     let mut quote = None;
     let mut escaped = false;
     for character in list.chars() {
         if escaped {
             name.push(character);
+            name_end = name.len();
             escaped = false;
             continue;
         }
@@ -615,20 +626,26 @@ fn family_names(list: &str) -> Vec<String> {
                 quote = None;
             } else {
                 name.push(character);
+                name_end = name.len();
             }
         } else if character == '\'' || character == '"' {
             quote = Some(character);
         } else if character == ',' {
-            if !name.trim().is_empty() {
-                names.push(name.trim().to_owned());
+            if name_end > 0 {
+                name.truncate(name_end);
+                names.push(std::mem::take(&mut name));
+                name_end = 0;
             }
-            name.clear();
-        } else {
+        } else if !character.is_whitespace() {
+            name.push(character);
+            name_end = name.len();
+        } else if !name.is_empty() {
             name.push(character);
         }
     }
-    if !name.trim().is_empty() {
-        names.push(name.trim().to_owned());
+    if name_end > 0 {
+        name.truncate(name_end);
+        names.push(name);
     }
     names
 }
@@ -680,18 +697,19 @@ fn read_font_file(path: &Path) -> Result<Vec<u8>, TextError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{FontFamily, face};
+    use crate::defaults::fixture_face;
+    use crate::fonts::FontFamily;
 
     #[test]
     fn resolve_caches_hits_and_invalidates_on_registry_mutations() {
         let mut registry = FontRegistry::new();
-        let sans = face(FontFamily::Sans, FontWeight::Normal, FontStyle::Normal)
+        let sans = fixture_face(FontFamily::Sans, FontWeight::Normal, FontStyle::Normal)
             .data()
             .to_vec();
-        let bold = face(FontFamily::Sans, FontWeight::Bold, FontStyle::Normal)
+        let bold = fixture_face(FontFamily::Sans, FontWeight::Bold, FontStyle::Normal)
             .data()
             .to_vec();
-        let arrows = face(FontFamily::Arrows, FontWeight::Normal, FontStyle::Normal)
+        let arrows = fixture_face(FontFamily::Arrows, FontWeight::Normal, FontStyle::Normal)
             .data()
             .to_vec();
         registry
@@ -735,7 +753,7 @@ mod tests {
     #[test]
     fn resolve_cache_evicts_and_bounds_key_memory() {
         let mut registry = FontRegistry::new();
-        let sans = face(FontFamily::Sans, FontWeight::Normal, FontStyle::Normal)
+        let sans = fixture_face(FontFamily::Sans, FontWeight::Normal, FontStyle::Normal)
             .data()
             .to_vec();
         registry

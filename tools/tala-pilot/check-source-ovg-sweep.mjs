@@ -77,7 +77,7 @@ try {
     writeFileSync(examples, JSON.stringify(cases.map(({ input }) => input)));
     const output = execFileSync(
       resolve(nativeTests),
-      ['source_ovg_connection_sweep_matches_pinned_go', '--nocapture'],
+      ['source_ovg_connection_sweep_matches_pinned_go', '--nocapture', '--ignored'],
       {
         encoding: 'utf8',
         env: { ...process.env, TALA_SOURCE_OVG_SWEEP_INPUTS: examples },

@@ -76,10 +76,9 @@ struct EdgeObservation {
 }
 
 #[test]
+#[ignore = "parity: needs TALA_ROOT_POLISH_INPUT from the pinned Go oracle"]
 fn source_root_polish_matches_pinned_go() {
-    let Some(path) = std::env::var_os("TALA_ROOT_POLISH_INPUT") else {
-        return;
-    };
+    let path = std::env::var_os("TALA_ROOT_POLISH_INPUT").expect("set TALA_ROOT_POLISH_INPUT");
     let bytes = std::fs::read(path).unwrap();
     let rows: Vec<Scenario> = serde_json::from_slice(&bytes).unwrap();
     for row in rows {

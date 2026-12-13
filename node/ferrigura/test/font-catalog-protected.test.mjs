@@ -8,7 +8,7 @@ import { resolveCatalogFonts } from '../font-catalog.mjs';
 
 const ISSUER = 'https://downloads.ferrigura.dev/v1/downloads';
 const PROTECTED = 'https://protected-assets.ferrigura.dev';
-const DEFAULT_HASH = '33a0a2fac7f3c0f43e2b38ef79d482e3cc4c75fc3730e241c28a73bef79eeaa8';
+const DEFAULT_HASH = '513c8bc9995a760fba60887aac1e8306dea1196ca356eec17aa85f08f0c02758';
 const TOKEN = 'test-only-bearer';
 const SIGNATURE = 'test-only-signed-token';
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -38,7 +38,10 @@ async function setup(t) {
   objects.set(manifestPath, manifest);
   for (let i = 0; i < files.length; i++) {
     const bytes = await readFile(
-      new URL(`../../../crates/ferrigura-text/fonts/${files[i]}`, import.meta.url)
+      new URL(
+        `../../../crates/ferrigura-text/tests/fixtures/defaults/fonts/${files[i]}`,
+        import.meta.url
+      )
     );
     objects.set(`/ferrigura/${catalog.families[0].faces[i].renderer.path}`, bytes);
   }

@@ -1193,12 +1193,9 @@ pub fn separate_opposite_edge_labels(edges: &mut [Edge]) {
         let (a_x, b_x) = (edges[a].x.unwrap_or(0.0), edges[b].x.unwrap_or(0.0));
         let (a_y, b_y) = (edges[a].y.unwrap_or(0.0), edges[b].y.unwrap_or(0.0));
         let (a_w, b_w) = (edges[a].width.unwrap_or(0.0), edges[b].width.unwrap_or(0.0));
-        let max_height = edges[a]
-            .height
-            .unwrap_or(0.0)
-            .max(edges[b].height.unwrap_or(0.0));
-        // Labels drawn at meaningfully different heights do not compete for the same space.
-        if (a_y - b_y).abs() > max_height {
+        let half_heights = (edges[a].height.unwrap_or(0.0) + edges[b].height.unwrap_or(0.0)) / 2.0;
+        // Only labels that overlap vertically compete for horizontal space.
+        if (a_y - b_y).abs() >= half_heights {
             continue;
         }
         let required = a_w / 2.0 + b_w / 2.0 + OPPOSITE_LABEL_MIN_GAP;

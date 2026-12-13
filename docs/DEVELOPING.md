@@ -4,6 +4,11 @@ How to set up the repository, run the checks, and make the common kinds of chang
 
 ## Setup
 
+Cargo in this checkout sets `FERRIGURA_FONT_DIR` to `crates/ferrigura-text/tests/fixtures/defaults/fonts` for offline
+tests and examples. These files are fixtures and inputs to the CDN package. To test a cold
+download, run the built CLI directly outside Cargo with that variable unset and point
+`FERRIGURA_FONT_CACHE` at an empty directory. See [Fonts](./fonts.md).
+
 - **Rust:** the toolchain is pinned by `rust-toolchain.toml` (stable, with clippy and rustfmt); rustup installs it on first use.
 - **Node.js and pnpm:** the harness in `tools/port` needs Node.js 22.12 or newer and the pnpm version its `package.json` pins. With corepack (`corepack enable`), run pnpm from inside `tools/port`, where corepack finds that version; a pnpm installed on its own switches to it either way. The repository's root holds no JavaScript project, so every harness command runs with `-C tools/port` or from inside it.
 - **The reference:** `tools/reference/setup.sh` builds upstream Mermaid at the pin with its patches into `target/reference/<commit>`, in about half a minute the first time ([0014](./decisions/0014-upstream-reference-at-a-pin.md)). The harness takes it from there, or from `REFERENCE_ROOT`.
@@ -27,9 +32,19 @@ mise trust && mise install --locked
 
 ## The checks
 
-What CI runs ([0005](./decisions/0005-quality-gates.md)). A push to `main` runs every job. A pull request runs the jobs that a Linux or Windows runner can; the geometry comparison and the macOS addon build need a macOS runner, which queues for an hour, so they run on the merge, or on the pull request once it carries the label `ci:macos`.
+[The CI workflow](../.github/workflows/ci.yml) is the source of truth for the
+complete job matrix, commands and runner settings. The commands below cover
+common local checks from the repository root. A push to `main` runs every job.
+Pull requests need the `ci:macos` label for geometry comparisons and macOS
+addon builds ([0005](./decisions/0005-quality-gates.md)).
 
-The Rust job sets `CARGO_PROFILE_TEST_DEBUG=line-tables-only` and
+Renovate adds `ci:macos` to minor and patch updates of development dependencies in
+`tools/port/package.json` and `node/package.json` so the harness and native build
+tools run through the macOS checks before automerge.
+
+### Rust and feature combinations
+
+The `rust` job sets `CARGO_PROFILE_TEST_DEBUG=line-tables-only` and
 `CARGO_INCREMENTAL=0` to keep test artifacts within hosted runners' disk space.
 Backtraces retain file names and line numbers; local build profiles are unchanged.
 
@@ -46,7 +61,35 @@ RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace
 ```
 
 ```bash
-cargo test --workspace
+cargo test --workspace --no-fail-fast
+```
+
+The CLI enables TALA by default. CI also checks the facade separately so Cargo
+uses the facade's own defaults. It tests the facade with TALA enabled and
+the CLI with TALA disabled.
+
+```bash
+cargo clippy --locked -p ferrigura --all-targets -- -D warnings
+cargo test --locked -p ferrigura
+cargo test --locked -p ferrigura --features tala --test layout_engine
+cargo test --locked -p ferrigura-cli --no-default-features --test cli
+```
+
+The `minimum-rust` job reads the facade's `rust-version` from Cargo metadata.
+With that toolchain it builds the facade and CLI, runs the facade doctests
+and TALA layout tests, renders a self-loop with `--layout-engine tala` and
+checks the TALA notice in `--licenses`.
+
+For the TALA package check, run `cargo package --locked --all-features -p ferrigura-tala`.
+CI opens the resulting `.crate` archive in `target/package/` and checks for
+`LICENSE`, `LICENSE-GO`, `LICENSE-CSSCOLORPARSER`, `NOTICE.md`, `build.rs` and
+`src/lib.rs`. The archive includes the Rust sources and the graph required by
+`oracle-probes`. CI checks that test-only fixtures stay out of the package.
+
+On x86 with FMA support, CI also exercises the fused multiply-add path.
+
+```bash
+RUSTFLAGS="-C target-feature=+fma" cargo test --release -p ferrigura-jsmath acos_fast_matches_fixed_point
 ```
 
 The normal robustness test uses one small corpus seed per registered diagram type, three
@@ -63,11 +106,19 @@ The parent kills and reaps a child on timeout. This is a bounded regression chec
 limit or cancellation inside `render`; services can apply their own process limits
 ([architecture](./ARCHITECTURE.md#limits)).
 
-The addon crate with one diagram type, so that its features keep compiling:
+### Node.js addon
+
+Check the addon with just the sequence plugin, then build and load the native
+library in Node.js with and without TALA. The Node.js tests use
+`FERRIGURA_TEST_TALA`. The npm package build uses `FERRIGURA_PACKAGE_TALA`.
 
 ```bash
 cargo test -p ferrigura-node --no-default-features --features sequence
+node --test crates/ferrigura-node/test/render.test.mjs
+FERRIGURA_TEST_TALA=1 node --test crates/ferrigura-node/test/render.test.mjs
 ```
+
+### Harness and documentation
 
 ```bash
 pnpm -C tools/port run lint
@@ -81,23 +132,42 @@ pnpm -C tools/port test
 mise run readme:check
 ```
 
-On an aarch64 machine (CI uses a Linux arm64 runner), the output of the whole corpus is pinned by hashes:
+The pie parser job checks header rules against the reference with
+`pnpm -C tools/port port:check-header`. The macOS geometry job adds these
+Chromium checks to the [per-diagram comparisons](#checking-a-change-against-the-reference).
+It also runs a flowchart with plain and Markdown labels and a sequence diagram with
+Atkinson Hyperlegible Mono as the primary fixture font. Set `FERRIGURA_GEOMETRY_FONT=mono`
+for the alternate font. Its reports use `generic-<type>-mono-geometry.json`.
+
+```bash
+pnpm -C tools/port exec tsx text/registered-fonts.ts
+pnpm -C tools/port run test:placeholder-coverage
+pnpm -C tools/port run test:custom-font-renderers
+pnpm -C tools/port run test:font-alias-browser
+pnpm -C tools/port port:scope-pie
+```
+
+### Snapshots and platform checks
+
+The Linux arm64 job checks the corpus hashes and runs the TALA and JavaScript math tests. Run these on aarch64 to reproduce the job.
 
 ```bash
 cargo test --release --test snapshots
+cargo test --locked -p ferrigura-tala
+cargo test --release -p ferrigura-jsmath
 ```
 
-Each file has two hashes: the default rendering's and `compat`'s. `tools/snapshots/diff.sh` renders both for every changed file. When this job fails, its log shows the diff of the manifest that the runner produces, and the `snapshot-manifest` artifact holds the two manifests. Someone on another architecture takes the new manifest from there.
+Each file has two hashes: the default rendering's and `compat`'s. The corpus tests decode HTML character references in fixture text before rendering, as Mermaid's e2e viewer does. A render error must match an explicit fixture entry in `crates/ferrigura/tests/support/corpus.rs`. `tools/snapshots/diff.sh` renders both modes for every changed file with the snapshot test's `maxTextSize` of 300,000. When this job fails, its log shows the diff of the manifest that the runner produces, and the `snapshot-manifest` artifact holds the two manifests. Someone on another architecture takes the new manifest from there.
 
 The native matrix also captures the replay test's representative SVGs and publishes a report comparing each target with Linux arm64. The report records ordered elements, labels, embedded font styles and data hashes, and numeric geometry differences without applying a cross-target tolerance. A pull request includes macOS when it has the `ci:macos` label; a main or manually dispatched run includes all seven targets. The individual `native-replay-*` artifacts contain the captured SVGs.
 
-A release build links with fat LTO in one codegen unit and takes minutes where a debug build takes seconds; iterate with the dev profile and reserve `--release` for the snapshots and the artifacts.
+A release build links with fat LTO in one codegen unit and can take minutes. Iterate with the dev profile and use `--release` for snapshots, the math checks and release artifacts.
 
 ## Checking a change against the reference
 
 - **A parser change:** `pnpm -C tools/port port:diff <type>` compares the canonical models of ferrigura and the reference on every input of the type.
-- **Accessibility metadata:** `pnpm -C tools/port exec tsx geometry/accessibility.ts` compares roles, accessible texts and their ID references with the reference on one case per registered type, with and without metadata. It uses a fresh reference page per render because Mermaid shares some diagram state. The test in `crates/ferrigura/tests/accessibility.rs` also checks two distinct SVG IDs and repeated renderer use.
-- **A renderer change:** `pnpm -C tools/port port:geometry <type>` renders the fixtures and probes with the reference and with ferrigura's `compat` in Chromium and compares the geometry; `--filter <text>` narrows the fixtures and `--images <dir>` writes side-by-side PNGs.
+- **Accessibility metadata:** `pnpm -C tools/port exec tsx geometry/accessibility.ts` compares roles, accessible texts and their ID references with the reference on one case per registered type, with and without metadata. It uses a fresh reference page per render because Mermaid shares some diagram state. For flowcharts and pie charts, ferrigura exposes `<` and `&` as characters in the accessible description. The check verifies both that text and the literal entity references in Mermaid's output. The test in `crates/ferrigura/tests/accessibility.rs` also checks two distinct SVG IDs and repeated renderer use.
+- **A renderer change:** `pnpm -C tools/port port:geometry <type>` renders the fixtures and probes with the reference and with ferrigura's `compat` in Chromium and compares the geometry. The summary records the fixed clock and random seed used by the comparison. `--filter <text>` narrows the fixtures and `--images <dir>` writes side-by-side PNGs.
 - **Flowcharts:** `pnpm -C tools/port port:geometry-flowchart` checks `compat` against the reference, and its ELK input too ([0019](./decisions/0019-mermaid-geometry-with-compat.md)). The default rendering has no comparison with the reference: its own tests (`crates/ferrigura/tests/design.rs`) and the snapshots hold it ([0023](./decisions/0023-the-default-rendering.md)).
 - **A change to shared code** (text, the unified renderer, configuration) must not move the output of other types: run the snapshots, and `tools/snapshots/diff.sh` shows which renders moved.
 - **A change that moves the output on purpose** rewrites the snapshots in the same commit:
@@ -127,15 +197,30 @@ From `node/`:
 pnpm install --frozen-lockfile --ignore-scripts
 ```
 
+For a local addon without TALA, run `pnpm build`. To reproduce the published
+npm packages, enable TALA for the build and the checks that follow. The build
+links the notices to the exact source at `HEAD`, so `crates/ferrigura-elk/`
+and `crates/ferrigura-tala/` must have no uncommitted changes or untracked files.
+
 ```bash
+export FERRIGURA_PACKAGE_TALA=1
 pnpm build
 ```
 
 Then `pnpm test`, `pnpm typecheck`, `pnpm lint`, `pnpm format:check` and `pnpm pack:check`; the last installs the packed facade and the host's platform package into a fresh project, runs the consumer smoke test, and typechecks the public API examples against the installed package. A local run exercises only the host's binary; CI builds and checks all seven targets ([0016](./decisions/0016-npm-packages-via-napi.md)).
 
+When addon dependencies change, refresh the checked-in `node/ferrigura/NOTICE.md`
+from the repository root. CI regenerates the notice with `--check` and audits the
+full Cargo workspace with `cargo deny --locked --workspace check advisories licenses bans`.
+
+```bash
+cargo install cargo-about --locked --features cli --version 0.9.3
+node node/scripts/write-dependency-notices.mjs
+```
+
 ## Releases
 
-release-please opens a release pull request from the commit messages on `main`; merging it tags `v<version>` and publishes the crates and npm packages ([0004](./decisions/0004-one-version-one-release.md)). Nothing else is needed for a release. To retry a failed publish, run `publish.yml` by hand with the release's tag.
+release-please opens a release pull request from the commit messages on `main`; merging it tags `v<version>` and publishes the crates and npm packages ([0004](./decisions/0004-one-version-one-release.md)). Nothing else is needed for a release. Both registries require a successful CI push run on `main` for the tag’s exact commit. To retry a failed publish, select the release tag as the workflow ref and pass it as the `tag` input.
 
 ## The website
 

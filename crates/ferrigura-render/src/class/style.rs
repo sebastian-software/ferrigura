@@ -289,7 +289,7 @@ fn write_custom_properties(
                 }
             }
             out.push_str(design::declarations(tone));
-            out.push_str(design::class_declarations(tone));
+            design::write_class_declarations(out, tone, Some(tokens));
             out.push('}');
         };
         match theme.dark {

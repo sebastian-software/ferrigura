@@ -10,10 +10,10 @@ const MAX_CONTEXT_CACHE_ENTRIES: usize = 64;
 type FaceCacheKey = (bool, u16, FontStyle);
 type FaceCache = Arc<RwLock<HashMap<FaceCacheKey, FontFace>>>;
 
-/// A face owned by the render, or a compatibility reference to an existing bundled face.
+/// A face owned by the render, or a compatibility reference to an existing default face.
 #[derive(Debug, Clone)]
 pub enum FontFace {
-    /// A bundled compatibility face. This path preserves the default output and allocations.
+    /// A default face. This path preserves the default output and allocations.
     Bundled(&'static Face),
     /// A host-supplied face with owned font bytes and fallback faces.
     Registered(Arc<Face>),
@@ -83,7 +83,7 @@ impl PartialEq for FontContext {
 }
 
 impl FontContext {
-    /// A font context with the legacy bundled defaults, used by direct renderer callers.
+    /// A font context with the legacy verified defaults, used by direct renderer callers.
     #[must_use]
     pub fn bundled() -> Self {
         Self {
@@ -111,7 +111,7 @@ impl FontContext {
         self.resolve_cached(false, &self.family, FontFamily::Sans, weight, style)
     }
 
-    /// Resolves an explicit code family, or the bundled mono face without supplied fonts.
+    /// Resolves an explicit code family, or the default mono face without supplied fonts.
     ///
     /// # Errors
     /// Reports an unregistered code family. Register `monospace` when using that default name.
