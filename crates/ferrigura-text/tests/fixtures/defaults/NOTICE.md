@@ -39,13 +39,20 @@ A diagram's labels embed a subset of these faces (`embed_runs`) under a family n
 A subset is a cut of the bundled file and is under the same licence as the file. The embedded
 subsets hold the glyphs a diagram draws, not the whole file.
 
-## CFF test fixture
+## CFF and CFF2 test fixtures
 
 `tests/fixtures/SourceCodePro-Regular.otf` is Adobe's Source Code Pro Regular, from
 [adobe-fonts/source-code-pro](https://github.com/adobe-fonts/source-code-pro/tree/803b7e23ec97ae58b6232ea76519a76d428ba268),
 under the SIL Open Font License 1.1. The original license is
 `tests/fixtures/OFL-SourceCodePro.md`. This font is a test input and is not compiled into the
 library or included in its published package.
+
+`tests/fixtures/FerriguraCff2Fixture-Regular.otf` is a test-only derivative of
+the same Source Code Pro file under the same license. FontTools 4.61.1 converts
+its outlines with `cffLib.CFFToCFF2` and subsets to U+0020–U+007E, U+00E9,
+and U+2192. The font names identify the derivative as Ferrigura CFF2 Fixture.
+The fixture keeps the source timestamp and has SHA-256
+`1b0809afbf4e363f36727becc21775d9f99e2685fbbc3c5d70cb65b17dd22f96`.
 
 ## Variable-font test fixture
 

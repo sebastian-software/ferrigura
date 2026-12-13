@@ -23,8 +23,8 @@ guidance. Renders using verified defaults retain the default face for each text 
 
 Each supplied design has a distinct embedded family, and `font-synthesis: none` prevents the
 viewer inventing a weight or slant that was not measured. Variable faces are fixed to all their
-default axes with an `@font-face` descriptor. CFF and CFF2 faces embed complete because the
-subsetter cannot serialize their outlines; their metrics and ink bounds still use the real font.
+default axes with an `@font-face` descriptor. TrueType, CFF, and CFF2 faces embed the
+outlines needed for the label text. Measurement and ink bounds use the registered face.
 
 The CLI and Node.js load a pinned package from the CDN on first use and share its verified
 disk cache with Rust. A separate npm font package would duplicate this cache for one host. This keeps font files out of the binaries and gives all three hosts

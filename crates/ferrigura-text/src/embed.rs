@@ -4,7 +4,7 @@
 //! Each face is cut down with `skera` (Google's port of `hb-subset`) to the characters the diagram
 //! draws with it. The subsets keep the default layout features, so kerning and ligatures survive,
 //! keep the legacy `kern` table, and drop hinting. Each face becomes an `@font-face` rule with the
-//! subset as a base64 TTF data URL.
+//! subset as a base64 font data URL.
 //!
 //! A run whose characters the sans or mono face lacks and a fallback face has (the arrows, the text
 //! symbols, the emoji) is cut the way [`crate::fallback_runs`] cuts it, so each fallback face gets a
@@ -115,30 +115,21 @@ impl CacheKeyRef for LookupKey<'_> {
     }
 }
 
-/// A subset (or complete CFF font) paired with its precomputed single-face FNV-1a hash state and
+/// A subset paired with its precomputed single-face FNV-1a hash state and
 /// optional precomputed base64 payload so repeated renders skip both re-hashing and re-encoding.
 /// When a subset fits in the cache budget on its own but adding a cached base64 copy would exceed
 /// the budget, `base64` is left `None` so the subset bytes remain cached and are encoded on demand.
 #[derive(Debug)]
-pub(crate) struct EmbeddedSubset {
-    pub(crate) bytes: Arc<Vec<u8>>,
-    pub(crate) base64: Option<String>,
-    pub(crate) solo_weight: u16,
-    pub(crate) solo_style: FontStyle,
-    pub(crate) solo_hash: u64,
+struct EmbeddedSubset {
+    bytes: Vec<u8>,
+    base64: Option<String>,
+    solo_weight: u16,
+    solo_style: FontStyle,
+    solo_hash: u64,
 }
 
 impl EmbeddedSubset {
-    pub(crate) fn new(bytes: Arc<Vec<u8>>, weight: u16, style: FontStyle) -> Self {
-        Self::new_with_base64(bytes, weight, style, true)
-    }
-
-    pub(crate) fn new_with_base64(
-        bytes: Arc<Vec<u8>>,
-        weight: u16,
-        style: FontStyle,
-        include_base64: bool,
-    ) -> Self {
+    fn new(bytes: Vec<u8>, weight: u16, style: FontStyle, include_base64: bool) -> Self {
         let mut hasher = Fnv1a::new();
         hash_face_subset(&mut hasher, weight, style, bytes.as_slice());
         let base64 = include_base64
@@ -520,8 +511,7 @@ fn select_runs<'a, 'f>(runs: &[Run<'a, 'f>]) -> Result<SelectedRuns<'a, 'f>, Tex
 }
 
 /// The subset of `face` to the characters of `text`, with the default layout features, the legacy
-/// `kern` table and no hinting. CFF and CFF2 fonts are returned complete because the subsetter
-/// cannot serialize their outlines; embedding preserves their appearance and advances.
+/// `kern` table and no hinting.
 ///
 /// # Errors
 ///
@@ -569,28 +559,13 @@ fn family_order(family: FontFamily) -> u8 {
 const COLLAPSED_WHITE_SPACE: [char; 3] = ['\n', '\r', '\t'];
 
 fn cached_subset(face: &Face, characters: &[char]) -> Result<SubsetData, TextError> {
-    if let crate::fonts::FontData::Registered {
-        bytes: data,
-        embed_whole: true,
-        whole_embed,
-    } = &face.data
-    {
-        if let Some(entry) = whole_embed {
-            return Ok(SubsetData::Cached(Arc::clone(entry)));
-        }
-        return Ok(SubsetData::Cached(Arc::new(EmbeddedSubset::new(
-            data.clone(),
-            face.weight().css_value(),
-            face.style(),
-        ))));
-    }
     let cache = ACTIVE_CACHE.with(|active| active.borrow().clone());
     let Some(cache) = cache else {
         return subset_sorted_characters(face, characters).map(SubsetData::Uncached);
     };
     let (data_address, data_owner) = match &face.data {
         crate::fonts::FontData::Default(_) => (face.data().as_ptr() as usize, None),
-        crate::fonts::FontData::Registered { bytes: data, .. } => {
+        crate::fonts::FontData::Registered(data) => {
             (Arc::as_ptr(data) as usize, Some(Arc::downgrade(data)))
         }
     };
@@ -618,8 +593,8 @@ fn cached_subset(face: &Face, characters: &[char]) -> Result<SubsetData, TextErr
     }
     let estimated_base64 = base64::encoded_len(subset_bytes.len(), true).unwrap_or(usize::MAX);
     let include_base64 = base_charge.saturating_add(estimated_base64) <= CACHE_BUDGET;
-    let subset = Arc::new(EmbeddedSubset::new_with_base64(
-        Arc::new(subset_bytes),
+    let subset = Arc::new(EmbeddedSubset::new(
+        subset_bytes,
         face.weight().css_value(),
         face.style(),
         include_base64,
@@ -737,11 +712,6 @@ fn subset_data(
             "OpenType-SVG fonts are not supported".into(),
         ));
     }
-    // skera does not serialize CFF outlines. Keep the complete font instead of returning an
-    // invalid subset without outlines. This also preserves CFF subroutines and CFF2 variations.
-    if requires_whole_font(&font) {
-        return Ok(data.to_vec());
-    }
     // Every script and the default layout features, so kerning and ligatures are kept.
     let mut scripts = IntSet::empty();
     scripts.invert();
@@ -764,10 +734,6 @@ fn subset_data(
     );
     let subset = subset_font(&font, &plan).map_err(|error| TextError::Subset(error.to_string()))?;
     crate::kern::restore(&font, subset, &plan)
-}
-
-pub(crate) fn requires_whole_font(font: &FontRef<'_>) -> bool {
-    font.table_data(Tag::new(b"CFF ")).is_some() || font.table_data(Tag::new(b"CFF2")).is_some()
 }
 
 /// The family name of a set of subsets: the streaming 64-bit FNV-1a hash of each face's weight,
@@ -1067,42 +1033,6 @@ mod cache_tests {
     }
 
     #[test]
-    fn registered_cff_reuses_font_bytes_without_cache_entries() {
-        let mut registry = crate::FontRegistry::new();
-        let data = include_bytes!("../tests/fixtures/SourceCodePro-Regular.otf");
-        registry
-            .register("cff", data.to_vec(), FontWeight::Normal, FontStyle::Normal)
-            .unwrap();
-        let face = registry
-            .resolve("cff", FontWeight::Normal, FontStyle::Normal)
-            .unwrap();
-        let crate::fonts::FontData::Registered {
-            bytes: original,
-            embed_whole: true,
-            whole_embed: Some(precomputed),
-        } = &face.data
-        else {
-            panic!("expected CFF");
-        };
-        let cache = Arc::new(SubsetCache::default());
-        with_subset_cache(&cache, || {
-            for text in ["alpha", "beta", "gamma"] {
-                let mut characters: Vec<char> = text.chars().collect();
-                characters.sort_unstable();
-                characters.dedup();
-                let SubsetData::Cached(embedded) = cached_subset(&face, &characters).unwrap()
-                else {
-                    panic!("expected cached CFF payload");
-                };
-                assert!(Arc::ptr_eq(precomputed, &embedded));
-                assert!(Arc::ptr_eq(original, &embedded.bytes));
-                assert_eq!(embedded.bytes.as_slice(), subset_face(&face, text).unwrap());
-            }
-        });
-        assert!(cache.0.lock().unwrap().entries.is_empty());
-    }
-
-    #[test]
     fn streaming_fnv1a_matches_materialized_canonical_bytes() {
         let regular_bytes = subset_face(regular(), "Hello").unwrap();
         let bold_bytes = subset_face(bold(), "World").unwrap();
@@ -1126,14 +1056,16 @@ mod cache_tests {
         assert_eq!(family_hash(&uncached_single), expected_single);
 
         let cached_regular = Arc::new(EmbeddedSubset::new(
-            Arc::new(regular_bytes.clone()),
+            regular_bytes.clone(),
             regular().weight().css_value(),
             regular().style(),
+            true,
         ));
         let cached_bold = Arc::new(EmbeddedSubset::new(
-            Arc::new(bold_bytes.clone()),
+            bold_bytes.clone(),
             bold().weight().css_value(),
             bold().style(),
+            true,
         ));
         let cached_single = [(regular(), SubsetData::Cached(Arc::clone(&cached_regular)))];
         assert_eq!(family_hash(&cached_single), expected_single);
@@ -1171,19 +1103,14 @@ mod cache_tests {
 
     #[test]
     fn large_subset_without_cached_base64_still_renders_identical_rules() {
-        let bytes = Arc::new(b"0001large-subset-payload".to_vec());
-        let with_b64 = Arc::new(EmbeddedSubset::new_with_base64(
-            Arc::clone(&bytes),
+        let bytes = b"0001large-subset-payload".to_vec();
+        let with_b64 = Arc::new(EmbeddedSubset::new(
+            bytes.clone(),
             400,
             FontStyle::Normal,
             true,
         ));
-        let without_b64 = Arc::new(EmbeddedSubset::new_with_base64(
-            bytes,
-            400,
-            FontStyle::Normal,
-            false,
-        ));
+        let without_b64 = Arc::new(EmbeddedSubset::new(bytes, 400, FontStyle::Normal, false));
         assert!(with_b64.base64.is_some());
         assert!(without_b64.base64.is_none());
         assert_eq!(with_b64.solo_hash, without_b64.solo_hash);
@@ -1226,7 +1153,7 @@ mod cache_tests {
                 .resolve("primary", FontWeight::Normal, FontStyle::Normal)
                 .unwrap();
             let weak = match &primary.data {
-                crate::fonts::FontData::Registered { bytes: data, .. } => Arc::downgrade(data),
+                crate::fonts::FontData::Registered(data) => Arc::downgrade(data),
                 _ => unreachable!(),
             };
             for text in ["", "→", "Hello →"] {
