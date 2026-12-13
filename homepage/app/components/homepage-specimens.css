@@ -44,7 +44,15 @@
 .fgr-stacked > .mono-facing .mono-sheet + .mono-sheet {
   border-top: 1px solid var(--mono-hair);
 }
-.fgr-gallery > .mono-facing,
+.fgr-gallery > .mono-compare {
+  margin: 20px 0 16px;
+}
+.fgr-source code {
+  font: inherit;
+  background: transparent;
+  padding: 0;
+}
+
 .fgr-file > .mono-facing,
 .fgr-pair > .mono-facing {
   margin: 20px 0 16px;

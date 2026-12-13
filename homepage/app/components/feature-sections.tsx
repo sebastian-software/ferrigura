@@ -2,12 +2,14 @@ import { ArdoLink as Link } from 'ardo/runtime';
 import {
   MonoCard,
   MonoCards,
-  MonoPassage,
-  MonoSection,
+  MonoChapter,
+  MonoCredit,
+  MonoSpread,
   MonoVerdict,
   MonoWide,
 } from 'ferramenta-family/monografie';
-import { displayName, family } from 'ferramenta-family/registry';
+import { check } from 'ferramenta-family/photography/ferrigura';
+import { WORKSHOP } from 'ferramenta-family/registry';
 
 import coverage from '../data/coverage.json';
 import { grouped, tool } from './homepage-data';
@@ -18,35 +20,36 @@ import { CoverageProofs, StartCards } from './homepage-specimens';
 
 export function Checked() {
   return (
-    <MonoSection
+    <MonoChapter
       id="checked"
-      title="Checked against Mermaid itself."
-      standfirst={`Ferrigura checks parsing and geometry for each supported type against a pinned Mermaid ${coverage.mermaid} reference in Chromium.`}
+      label="08 / Evidence"
+      title="How close is close?"
+      photo={{ ...check, position: 'left' }}
+      lead={
+        <>
+          The renderer runs without a browser. The test lab uses Chromium to compare its output with
+          a pinned Mermaid {coverage.mermaid} reference. Here’s what the checks actually measure.
+        </>
+      }
     >
-      <MonoPassage
-        note={{
-          term: 'Reference',
-          children: `Mermaid ${coverage.mermaid}, built from a pinned commit and run in Chromium, the browser engine of Chrome.`,
-        }}
-      >
-        <p>The test harness runs Ferrigura beside the patched Mermaid reference.</p>
-      </MonoPassage>
-      <MonoPassage
-        note={{
-          side: 'right',
-          figure: grouped(coverage.parsed),
-          children: 'inputs read the way Mermaid reads them, or rejected by both',
-        }}
-      >
-        <p>
-          The first comparison is about reading. Fixtures, Mermaid&rsquo;s own test cases and the
-          examples from its documentation go through both parsers, and the structures they produce
-          are compared. The geometry check pairs boxes, positions, edge points and text in
-          comparable fixtures and checks them to within 0.05 pixels in Chromium with{' '}
-          <code>compat: true</code>. Snapshots on Linux arm64 pin Ferrigura&rsquo;s default drawing
-          and its compat output.
-        </p>
-      </MonoPassage>
+      <MonoSpread layout="balanced">
+        <div>
+          <h3>Reading the source</h3>
+          <p>
+            Across <em>{grouped(coverage.parsed)}</em> inputs, the parsers produced matching
+            structures or both rejected the input. The cases include Mermaid’s tests, documentation
+            examples and project fixtures.
+          </p>
+        </div>
+        <div>
+          <h3>Measuring the drawing</h3>
+          <p>
+            With <code>compat</code>, <em>{grouped(coverage.agreed)}</em> of{' '}
+            {grouped(coverage.compared)} comparable drawings matched within 0.05 pixels. The harness
+            checks boxes, positions, edge points and text.
+          </p>
+        </div>
+      </MonoSpread>
       <CoverageProofs />
       <p>
         {grouped(coverage.notCompared)} drawings are left out of the comparison, each for a stated
@@ -58,7 +61,7 @@ export function Checked() {
         To judge with your own eyes, nine everyday diagrams stand{' '}
         <Link to="/comparisons/side-by-side/">side by side with Mermaid&rsquo;s drawings</Link>.
       </p>
-    </MonoSection>
+    </MonoChapter>
   );
 }
 
@@ -76,7 +79,7 @@ const alternatives = [
     href: 'https://pele.run/',
     runs: 'TypeScript, any JavaScript runtime',
     fit: 'An independent renderer of Mermaid’s syntax, built for Obsidian, when speed matters most.',
-    differs: 'It draws a layout and style of its own rather than Mermaid’s, and faster.',
+    differs: 'It uses its own layout and visual style.',
   },
   {
     name: 'merman',
@@ -90,10 +93,12 @@ const alternatives = [
 
 export function Alternatives() {
   return (
-    <MonoSection
+    <MonoChapter
       id="alternatives"
+      label="09 / Alternatives"
+      tone="sheet"
       title="Other ways to draw Mermaid diagrams."
-      standfirst="Ferrigura is one of several renderers for Mermaid’s syntax. Which one fits depends on where the diagrams are drawn and how close to Mermaid they must look."
+      lead="Ferrigura is one of several renderers for Mermaid’s syntax. Which one fits depends on where the diagrams are drawn and how close to Mermaid they must look."
     >
       <p>
         Ferrigura draws its ten supported types to standalone SVG with embedded fonts. It offers its
@@ -117,57 +122,39 @@ export function Alternatives() {
         render times, and says what each does better.{' '}
         <Link to="/comparisons/overview/">Compare the renderers</Link>
       </p>
-    </MonoSection>
+    </MonoChapter>
   );
 }
 
 export function Runtimes() {
   return (
-    <MonoSection
+    <MonoChapter
       id="runtimes"
-      title="Three ways in, one engine."
-      standfirst="Render from Node.js, from a Rust program or from the shell. All three run the same engine."
+      label="10 / Runtimes"
+      title="Where will you draw?"
+      lead="A release script can render a directory of diagrams. A documentation generator can request a single SVG. Either way, the same Rust engine does the drawing."
     >
-      <MonoPassage
-        note={{
-          side: 'right',
-          term: 'Native addon',
-          children:
-            'A compiled binary for each platform that npm installs beside the package. No build step on your side.',
-        }}
-      >
-        <p>
-          The engine is written in Rust. The crate gives a Rust program the renderer directly. The
-          command-line tool renders files in a build script. The npm package brings the same engine
-          to Node.js as a native addon, with a small JavaScript API and no WebAssembly. The library
-          and the package render synchronously and return the SVG; the tool writes it to a file or
-          to standard output.
-        </p>
-      </MonoPassage>
+      <p>
+        The Rust library and Node.js native addon return SVG synchronously. The command line writes
+        to a file or standard output. Reuse a renderer for a batch to share the configuration across
+        diagrams.
+      </p>
       <StartCards />
-    </MonoSection>
+    </MonoChapter>
   );
 }
 
 export function Family() {
   const notes = tool.editorial?.notes ?? [];
-  const planned = family.filter((entry) => entry.plannedRunsOn?.includes(tool.name));
+
   return (
-    <MonoSection
+    <MonoChapter
       id="family"
-      title="Part of a workshop of engines."
-      standfirst="Ferrigura works on its own. These are the places where it meets the rest of the Ferramenta family."
+      label="11 / Ferramenta"
+      tone="sheet"
+      title="Diagrams for your documentation."
+      lead="Ardo can render Mermaid blocks while building a documentation site. Enable the optional integration or use Ferrigura on its own wherever you need an SVG."
     >
-      <p>
-        Each Ferramenta engine has one job and its own interface, and none needs another beside it.
-        {planned.length > 0 && (
-          <>
-            {' '}
-            {planned.map((entry) => displayName(entry)).join(' and ')} plans to draw its diagrams
-            with Ferrigura.
-          </>
-        )}
-      </p>
       <MonoWide>
         <MonoCards layout="two">
           {notes.map((note) => (
@@ -180,6 +167,12 @@ export function Family() {
           ))}
         </MonoCards>
       </MonoWide>
-    </MonoSection>
+      <MonoCredit>
+        {tool.proof} Mermaid was created by Knut Sveidqvist and is maintained by the Mermaid
+        contributors. Ferrigura retains their license and copyright notice. Its core is
+        MIT-licensed. The ELK port is under EPL-2.0 and the TALA port of D2’s layout engine is under
+        MPL-2.0. Made by {WORKSHOP.name} in {WORKSHOP.place}.
+      </MonoCredit>
+    </MonoChapter>
   );
 }

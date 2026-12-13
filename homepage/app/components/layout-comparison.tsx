@@ -1,8 +1,8 @@
 import { ArdoLink as Link } from 'ardo/runtime';
 import {
   MonoCaption,
+  MonoChapter,
   MonoFacing,
-  MonoSection,
   MonoSheet,
   MonoTableView,
 } from 'ferramenta-family/monografie';
@@ -132,10 +132,11 @@ export function HomepageLayouts() {
   const sample = comparison.examples.find(({ id }) => id === 'library-architecture');
   if (!sample) throw new Error('No library architecture comparison');
   return (
-    <MonoSection
+    <MonoChapter
       id="layout-engines"
-      title="Two ways to lay out a flowchart."
-      standfirst="ELK Layered is Ferrigura’s default. Ferrigura 0.11 adds TALA for flowcharts in the CLI, the npm package, and the Rust API."
+      label="06 / Layout engines"
+      title="Shorter paths or a narrower drawing?"
+      lead="Compare the same library architecture drawn with ELK Layered, the default, and TALA, an option for flowcharts in Rust, Node.js and the CLI."
     >
       <p>
         TALA uses fewer turns and fits these nested services into a narrower drawing. ELK uses
@@ -148,6 +149,6 @@ export function HomepageLayouts() {
         {' · '}
         <Link to="/guide/layout-engines/">Choose a layout engine</Link>
       </p>
-    </MonoSection>
+    </MonoChapter>
   );
 }
