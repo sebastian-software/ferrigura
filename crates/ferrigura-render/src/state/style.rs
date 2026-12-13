@@ -694,7 +694,7 @@ fn write_custom_properties(
                 if let Some(color) = tokens.title_color.text() {
                     let _ = write!(out, "--titleColor:{color};");
                 }
-                out.push_str(design::declarations(tone));
+                design::write_declarations(out, tone, Some(tokens));
             }
             None => {
                 let _ = write!(out, "--floodColor:{flood};");

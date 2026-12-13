@@ -8,6 +8,10 @@
 //! its busiest side, the place of the edges on a side, the spacing, the padding of a group) change
 //! what the layout engine is given, never the engine.
 
+use std::fmt::Write as _;
+use std::sync::LazyLock;
+
+use ferrigura_model::theme::ThemeTokens;
 use ferrigura_model::value::Value;
 
 /// Whether the one set of tokens a render draws with is light or dark. A render with both schemes
@@ -127,6 +131,13 @@ pub const CHIP_RADIUS: f64 = 6.0;
 /// variables are merged on top, key by key.
 #[must_use]
 pub fn theme_variables(tone: Tone) -> Value {
+    theme_variables_with_accent(tone, None)
+}
+
+/// The default's theme variables with the mindmap root's fill and text derived from the accent.
+/// The caller merges explicit theme variables on top of these defaults.
+#[must_use]
+pub fn theme_variables_with_accent(tone: Tone, accent: Option<&Value>) -> Value {
     let variables: &[(&str, &str)] = match tone {
         Tone::Light => &[
             ("background", "#FFFFFF"),
@@ -210,7 +221,7 @@ pub fn theme_variables(tone: Tone) -> Value {
         for (name, colour) in variables {
             map.insert((*name).into(), Value::from(*colour));
         }
-        chart_variables(tone, map);
+        chart_variables(tone, accent, map);
     }
     object
 }
@@ -293,7 +304,11 @@ pub const ACTIVE_TASK_STROKE_WIDTH: &str = "2.5px";
 /// The theme variables of the charts and the series types for a tone: the pie, the XY chart, the
 /// quadrant chart, the gantt chart and the mindmap read them from the shared theme, and the user's
 /// variables win over them as over the others.
-fn chart_variables(tone: Tone, map: &mut std::collections::BTreeMap<String, Value>) {
+fn chart_variables(
+    tone: Tone,
+    accent: Option<&Value>,
+    map: &mut std::collections::BTreeMap<String, Value>,
+) {
     let series = series(tone);
     let tint = series_tint(tone);
     let (critical_fill, critical_line) = critical(tone);
@@ -368,17 +383,14 @@ fn chart_variables(tone: Tone, map: &mut std::collections::BTreeMap<String, Valu
     set("vertLineColor".into(), muted);
     // The mindmap: a branch's nodes in the tint of its series color, outlined and joined in it;
     // the root in the flowchart's terminal color. Slot `i` is the section `i - 1`, so the first
-    // branch takes the second color, and the root's blue returns only after the eighth.
+    // branch takes the second color.
     for index in 0..12 {
         let slot = index % SERIES_LENGTH;
         set(format!("cScale{index}"), tint[slot]);
         set(format!("cScalePeer{index}"), series[slot]);
         set(format!("cScaleLabel{index}"), text);
     }
-    let (root, root_text) = match tone {
-        Tone::Light => ("#2F54D6", "#FFFFFF"),
-        Tone::Dark => ("#4263EB", "#FFFFFF"),
-    };
+    let (root, root_text) = terminal_colors(tone, accent);
     set("git0".into(), root);
     set("gitBranchLabel0".into(), root_text);
     // The XY chart: the plots in the series colors, the axes and their texts muted.
@@ -484,41 +496,183 @@ pub const STATE_ROLES: [Role; 3] = [Role::Terminal, Role::Decision, Role::Juncti
 /// The roles of a class diagram, in the order of their rules.
 pub const CLASS_ROLES: [Role; 2] = [Role::Interface, Role::Enumeration];
 
-/// The custom properties of the default that no theme variable carries, for a tone: the role colors
-/// and the flood of the shadow, as declarations.
+/// The built-in role colors and shadow for a tone, as custom property declarations.
 #[must_use]
 pub fn declarations(tone: Tone) -> &'static str {
+    static LIGHT: LazyLock<String> = LazyLock::new(|| {
+        let mut css = String::new();
+        write_declarations(&mut css, Tone::Light, None);
+        css
+    });
+    static DARK: LazyLock<String> = LazyLock::new(|| {
+        let mut css = String::new();
+        write_declarations(&mut css, Tone::Dark, None);
+        css
+    });
     match tone {
+        Tone::Light => &LIGHT,
+        Tone::Dark => &DARK,
+    }
+}
+
+/// Writes the shared role colors and shadow, applying a usable accent to the terminal role.
+pub(crate) fn write_declarations(out: &mut String, tone: Tone, tokens: Option<&ThemeTokens>) {
+    let (color, text) =
+        terminal_colors(tone, tokens.and_then(|tokens| tokens.accent_color.value()));
+    let _ = write!(
+        out,
+        "--terminalBkg:{color};--terminalBorder:{color};--terminalText:{text};"
+    );
+    out.push_str(match tone {
         Tone::Light => {
-            "--terminalBkg:#2F54D6;--terminalBorder:#2F54D6;--terminalText:#FFFFFF;\
-             --decisionBkg:#FFF5DB;--decisionBorder:#B7791F;--decisionText:#684700;\
+            "--decisionBkg:#FFF5DB;--decisionBorder:#B7791F;--decisionText:#684700;\
              --dataBkg:#E5F5F0;--dataBorder:#2E957B;--dataText:#0E5243;\
              --floodColor:rgba(20, 28, 45, 0.14);"
         }
         Tone::Dark => {
-            "--terminalBkg:#4263EB;--terminalBorder:#4263EB;--terminalText:#FFFFFF;\
-             --decisionBkg:#2A2310;--decisionBorder:#92752A;--decisionText:#F0CB6E;\
+            "--decisionBkg:#2A2310;--decisionBorder:#92752A;--decisionText:#F0CB6E;\
              --dataBkg:#10271F;--dataBorder:#37856F;--dataText:#9BDDCB;\
              --floodColor:rgba(0, 0, 0, 0.5);"
         }
+    });
+}
+
+/// The built-in class role colors for a tone, as custom property declarations.
+#[must_use]
+pub fn class_declarations(tone: Tone) -> &'static str {
+    static LIGHT: LazyLock<String> = LazyLock::new(|| {
+        let mut css = String::new();
+        write_class_declarations(&mut css, Tone::Light, None);
+        css
+    });
+    static DARK: LazyLock<String> = LazyLock::new(|| {
+        let mut css = String::new();
+        write_class_declarations(&mut css, Tone::Dark, None);
+        css
+    });
+    match tone {
+        Tone::Light => &LIGHT,
+        Tone::Dark => &DARK,
     }
 }
 
-/// The custom properties of the class diagram's roles for a tone, as declarations: a quiet tint
-/// and outline for an interface or an abstract class and for an enumeration, with the text of a
-/// neutral class.
-#[must_use]
-pub fn class_declarations(tone: Tone) -> &'static str {
-    match tone {
-        Tone::Light => {
-            "--interfaceBkg:#F3F6FE;--interfaceBorder:#6B83D3;--interfaceText:#1A1F2B;\
-             --enumerationBkg:#F1F8F5;--enumerationBorder:#3F8F79;--enumerationText:#1A1F2B;"
+/// Writes the class role colors, applying a usable accent to the interface outline and tint.
+pub(crate) fn write_class_declarations(out: &mut String, tone: Tone, tokens: Option<&ThemeTokens>) {
+    let (fill, stroke, text, enumeration) = match tone {
+        Tone::Light => (
+            "#F3F6FE",
+            "#6B83D3",
+            "#1A1F2B",
+            "--enumerationBkg:#F1F8F5;--enumerationBorder:#3F8F79;--enumerationText:#1A1F2B;",
+        ),
+        Tone::Dark => (
+            "#1B2131",
+            "#5D74C4",
+            "#E7E9EE",
+            "--enumerationBkg:#17231F;--enumerationBorder:#3F8572;--enumerationText:#E7E9EE;",
+        ),
+    };
+    if let Some(accent) = custom_accent(tone, tokens.and_then(|tokens| tokens.accent_color.value()))
+    {
+        let [r, g, b] = accent.tint.0;
+        let _ = write!(
+            out,
+            "--interfaceBkg:#{r:02X}{g:02X}{b:02X};--interfaceBorder:{};",
+            accent.color
+        );
+    } else {
+        let _ = write!(out, "--interfaceBkg:{fill};--interfaceBorder:{stroke};");
+    }
+    let _ = write!(out, "--interfaceText:{text};{enumeration}");
+}
+
+/// The fill and text shared by terminals and the mindmap's root.
+fn terminal_colors(tone: Tone, accent: Option<&Value>) -> (&str, &'static str) {
+    let default = match tone {
+        Tone::Light => "#2F54D6",
+        Tone::Dark => "#4263EB",
+    };
+    custom_accent(tone, accent).map_or((default, "#FFFFFF"), |accent| (accent.color, accent.text))
+}
+
+struct Accent<'a> {
+    color: &'a str,
+    text: &'static str,
+    tint: Rgb,
+}
+
+/// Resolves each tone against the built-in grounds. The same choice serves every accented role,
+/// including the divider and muted text on an interface's tinted fill.
+fn custom_accent(tone: Tone, accent: Option<&Value>) -> Option<Accent<'_>> {
+    let color = accent?.as_str()?.trim();
+    let rgb = Rgb::from_hex(color)?;
+    let luminance = rgb.luminance();
+    let (page, group, node, text, muted) = match tone {
+        Tone::Light => ("#FFFFFF", "#F2F4F8", "#FFFFFF", "#1A1F2B", "#4A5364"),
+        Tone::Dark => ("#12141A", "#171A22", "#1D212A", "#E7E9EE", "#A3ACBC"),
+    };
+    let tint = rgb.tint(Rgb::from_hex(page)?);
+    let tint_luminance = tint.luminance();
+    let hex_luminance = |color| Rgb::from_hex(color).expect("a built-in color").luminance();
+    if [page, group, node]
+        .into_iter()
+        .map(hex_luminance)
+        .chain([tint_luminance])
+        .any(|ground| contrast(luminance, ground) < 3.0)
+        || [text, muted]
+            .into_iter()
+            .any(|text| contrast(hex_luminance(text), tint_luminance) < 4.5)
+    {
+        return None;
+    }
+    let text = ["#FFFFFF", "#12141A"]
+        .into_iter()
+        .find(|text| contrast(hex_luminance(text), luminance) >= 4.5)?;
+    Some(Accent { color, text, tint })
+}
+
+/// An opaque sRGB color, as three eight-bit channels.
+struct Rgb([u8; 3]);
+
+impl Rgb {
+    fn from_hex(color: &str) -> Option<Self> {
+        let digits = color.strip_prefix('#')?;
+        if !matches!(digits.len(), 3 | 6) || !digits.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return None;
         }
-        Tone::Dark => {
-            "--interfaceBkg:#1B2131;--interfaceBorder:#5D74C4;--interfaceText:#E7E9EE;\
-             --enumerationBkg:#17231F;--enumerationBorder:#3F8572;--enumerationText:#E7E9EE;"
+        let hex = u32::from_str_radix(digits, 16).ok()?;
+        let [_, r, g, b] = hex.to_be_bytes();
+        if digits.len() == 3 {
+            Some(Self([g * 17, (b >> 4) * 17, (b & 15) * 17]))
+        } else {
+            Some(Self([r, g, b]))
         }
     }
+
+    /// Eight percent accent on the ground, blended in sRGB.
+    fn tint(&self, ground: Self) -> Self {
+        Self(std::array::from_fn(|i| {
+            ((8 * u16::from(self.0[i]) + 92 * u16::from(ground.0[i]) + 50) / 100) as u8
+        }))
+    }
+
+    /// The relative luminance from WCAG 2.1.
+    fn luminance(&self) -> f64 {
+        let [r, g, b] = self.0.map(|value| {
+            let value = f64::from(value) / 255.0;
+            if value <= 0.04045 {
+                value / 12.92
+            } else {
+                ferrigura_jsmath::pow((value + 0.055) / 1.055, 2.4)
+            }
+        });
+        0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+}
+
+/// The WCAG 2.1 contrast ratio of two relative luminances.
+fn contrast(a: f64, b: f64) -> f64 {
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
 
 /// The flood of the shadow as presentation attributes, for a viewer that reads no style sheet.
@@ -534,23 +688,12 @@ pub const fn flood_attributes(tone: Tone) -> (&'static str, &'static str) {
 mod tests {
     use super::*;
 
-    /// The relative luminance of a `#RRGGBB` color (WCAG 2).
-    fn luminance(colour: &str) -> f64 {
-        let channel = |at: usize| {
-            let value = f64::from(u8::from_str_radix(&colour[at..at + 2], 16).unwrap()) / 255.0;
-            if value <= 0.04045 {
-                value / 12.92
-            } else {
-                ferrigura_jsmath::pow((value + 0.055) / 1.055, 2.4)
-            }
-        };
-        0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5)
-    }
-
     /// The contrast ratio of two colors (WCAG 2).
     fn contrast(a: &str, b: &str) -> f64 {
-        let (a, b) = (luminance(a), luminance(b));
-        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+        super::contrast(
+            Rgb::from_hex(a).unwrap().luminance(),
+            Rgb::from_hex(b).unwrap().luminance(),
+        )
     }
 
     /// The colors of a tone by name: its theme variables and its role properties.

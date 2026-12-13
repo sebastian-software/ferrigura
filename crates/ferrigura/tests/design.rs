@@ -831,6 +831,74 @@ fn the_color_scheme_chooses_the_tone() {
 }
 
 #[test]
+fn an_accent_colors_the_roles_that_share_it() {
+    let renderer = Renderer::new(&Value::empty_object());
+    for (diagram, declarations) in [
+        (
+            FLOW,
+            &[
+                "--terminalBkg:#267D73;",
+                "--terminalBorder:#267D73;",
+                "--terminalText:#FFFFFF;",
+                "--decisionBorder:#B7791F;",
+                "--dataBorder:#2E957B;",
+            ][..],
+        ),
+        (
+            STATES,
+            &[
+                "--terminalBkg:#267D73;",
+                "--terminalBorder:#267D73;",
+                "path[fill=\"none\"]{fill:none;stroke:var(--terminalBorder);}",
+                "g path{fill:var(--terminalBkg);stroke:var(--terminalBkg);}",
+            ],
+        ),
+        (
+            CLASSES,
+            &[
+                "--interfaceBkg:#EEF5F4;",
+                "--interfaceBorder:#267D73;",
+                "--enumerationBorder:#3F8F79;",
+            ],
+        ),
+        (
+            "sequenceDiagram\n  actor Client\n  participant API\n  Client->>API: Send\n",
+            &["--terminalBorder:#267D73;", "stroke:var(--terminalBorder);"],
+        ),
+    ] {
+        let text =
+            format!("---\nconfig:\n  themeVariables:\n    accentColor: '#267D73'\n---\n{diagram}");
+        let svg = renderer.render_with(&text, &default(None)).unwrap();
+        for declaration in declarations {
+            assert!(style_sheet(&svg).contains(declaration), "{declaration}");
+        }
+        let compatible = renderer.render_with(&text, &compat(None)).unwrap();
+        assert_eq!(
+            compatible,
+            renderer.render_with(diagram, &compat(None)).unwrap()
+        );
+    }
+}
+
+#[test]
+fn an_accent_uses_the_built_in_color_for_a_tone_where_it_fails() {
+    let config = Value::from(serde_json::json!({ "themeVariables": { "accentColor": "#ddd" } }));
+    let renderer = Renderer::new(&config);
+    let svg = renderer
+        .render_with(FLOW, &default(Some(ColorScheme::Auto)))
+        .unwrap();
+    assert!(style_sheet(&svg).contains("--terminalBkg:light-dark(#2F54D6,#ddd);"));
+    assert!(style_sheet(&svg).contains("--terminalText:light-dark(#FFFFFF,#12141A);"));
+
+    let malformed =
+        format!("%%{{init: {{\"themeVariables\": {{\"accentColor\": \"#1234\"}}}}}}%%\n{FLOW}");
+    let svg = renderer
+        .render_with(&malformed, &default(Some(ColorScheme::Auto)))
+        .unwrap();
+    assert!(style_sheet(&svg).contains("--terminalBkg:light-dark(#2F54D6,#4263EB);"));
+}
+
+#[test]
 fn a_configured_dark_theme_chooses_the_dark_tone() {
     let config = Value::from(serde_json::json!({ "theme": "redux-dark-color" }));
     let renderer = Renderer::new(&config);
@@ -2475,6 +2543,41 @@ fn a_mindmaps_branches_take_the_series_palette() {
     let config = Value::from(serde_json::json!({"themeVariables": {"cScale1": "#abcdef"}}));
     let (svg, _) = both_renders(MINDMAP, &config, None);
     assert!(style_sheet(&svg).contains("#d .section-0 polygon{fill:#abcdef;"));
+}
+
+#[test]
+fn a_mindmap_root_shares_the_terminal_accent() {
+    let scheme = Some(ColorScheme::Auto);
+    let config = Value::from(serde_json::json!({ "themeVariables": { "accentColor": "#ddd" } }));
+    let (svg, compatible) = both_renders(MINDMAP, &config, scheme);
+    let sheet = style_sheet(&svg);
+    assert!(sheet.contains(
+        "#d .section-root polygon{fill:light-dark(#2F54D6,#ddd);stroke:light-dark(#2F54D6,#ddd);}"
+    ));
+    assert!(sheet.contains("#d .section-root text{fill:light-dark(#FFFFFF,#12141A);}"));
+    assert!(sheet.contains(&format!(
+        "#d .section-edge-0{{stroke:light-dark({},{});}}",
+        SERIES_LIGHT[1], SERIES_DARK[1]
+    )));
+    let (_, plain) = both_renders(MINDMAP, &Value::empty_object(), scheme);
+    assert_eq!(compatible, plain);
+
+    let renderer = Renderer::new(&config);
+    for (variable, value, fill, text) in [
+        ("git0", "#734596", "#734596", "#12141A"),
+        ("gitBranchLabel0", "#332044", "#ddd", "#332044"),
+    ] {
+        let diagram =
+            format!("---\nconfig:\n  themeVariables:\n    {variable}: '{value}'\n---\n{MINDMAP}");
+        let svg = renderer
+            .render_with(&diagram, &default(Some(ColorScheme::Dark)))
+            .unwrap();
+        let sheet = style_sheet(&svg);
+        assert!(sheet.contains(&format!(
+            "#d .section-root polygon{{fill:{fill};stroke:{fill};}}"
+        )));
+        assert!(sheet.contains(&format!("#d .section-root text{{fill:{text};}}")));
+    }
 }
 
 /// A mindmap whose root has four branches, the first with three leaves.

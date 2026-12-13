@@ -23,10 +23,12 @@ By default, ferrigura draws a mindmap in its own look ([0023](../decisions/0023-
 | Element | Default                                                                                                                                                                                                                 |
 | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Branch  | Each section takes a color of the series palette, the first branch the second color (teal), and wraps after the eighth: its nodes take the color's tint as fill and the color as a 1.25 px outline, with the text color |
-| Root    | The flowchart's terminal blue, filled, with white text                                                                                                                                                                  |
+| Root    | The flowchart's terminal accent as fill and outline, with contrasting text                                                                                                                                              |
 | Edges   | The branch's color, 2.5 px from the root, 1.75 one level down, then 1.5, where the reference tapers from 11                                                                                                             |
 
 `colorScheme: auto` writes the colors that differ as `light-dark()` values. The neo look's rules are not written by default.
+
+Set `themeVariables.accentColor` to an opaque hex color to change the root's colors through the [shared accent contrast check and per-tone fallback](../decisions/0023-the-default-rendering.md#decision). The branch colors stay on the series palette. An explicit `git0` or `gitBranchLabel0` takes precedence for the root's fill and outline or its text, respectively.
 
 ## Draw animation
 
