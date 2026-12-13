@@ -137,8 +137,7 @@ Malformed font flags exit with status 2.
 
 Mermaid configuration, front matter, and init directives can select registered
 family names, but cannot register paths or URLs. When embedding fonts, the CLI
-subsets TrueType faces to the glyphs in use. CFF/CFF2 faces embed in full and
-can produce larger SVGs.
+subsets TrueType, CFF, and CFF2 faces to the glyphs in use.
 
 When a visible character is unavailable in the selected fonts, the CLI warns on standard
 error and still writes the SVG. Embedded output uses the primary face's missing glyph.

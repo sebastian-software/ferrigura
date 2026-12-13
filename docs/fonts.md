@@ -95,10 +95,9 @@ The default Twemoji subset omits the zero-width joiner (U+200D), emoji variation
 (U+FE0F), and combining keycap (U+20E3). A family such as 👨‍👩‍👧 can appear as separate people.
 A keycap such as 1️⃣ can take more space on screen than the measured digit.
 
-TrueType outlines are subset while preserving default layout features, legacy OpenType `kern`
-format 0 and color tables. CFF and CFF2 OpenType faces currently embed complete because the
-subsetter cannot serialize their outlines; this increases SVG size. Their actual advances and
-ink bounds are still measured. Variable fonts use the default variation instance: every declared
+TrueType, CFF, and CFF2 outlines are subset while preserving default layout features, legacy
+OpenType `kern` format 0, and color tables. Measurement uses the registered face's
+advances and ink bounds. Variable fonts use the default variation instance: every declared
 axis is pinned to its default in the embedded face, including optical size. Registered
 weight/style choose designs, not variation coordinates.
 

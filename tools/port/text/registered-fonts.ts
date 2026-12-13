@@ -23,6 +23,7 @@ for (const size of [16, 32]) {
   for (const [name, path] of [
     ['mono', join(fontDir, 'AtkinsonHyperlegibleMono-Regular.ttf')],
     ['cff', join(fixtureDir, 'SourceCodePro-Regular.otf')],
+    ['cff2', join(fixtureDir, 'FerriguraCff2Fixture-Regular.otf')],
   ]) {
     cases.push({
       name: `${name}-${size}`,
@@ -117,6 +118,9 @@ try {
       if (!text) throw new Error('probe has no text');
       text.getBBox();
       await document.fonts.ready;
+      for (const font of document.fonts) {
+        if (font.status === 'error') throw new Error(`embedded font rejected: ${font.family}`);
+      }
       const box = text.getBBox();
       return {
         advance: text.getComputedTextLength(),

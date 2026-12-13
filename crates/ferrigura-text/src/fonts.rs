@@ -13,7 +13,7 @@ use harfrust::font::Font;
 use read_fonts::types::Tag;
 use read_fonts::{FontRef, TableProvider};
 
-use crate::embed::{EmbeddedSubset, Fnv1a, parse_variation_defaults};
+use crate::embed::{Fnv1a, parse_variation_defaults};
 use crate::error::TextError;
 use crate::measure::ShapePlans;
 
@@ -101,11 +101,7 @@ impl FontStyle {
 #[derive(Clone)]
 pub(crate) enum FontData {
     Default(usize),
-    Registered {
-        bytes: Arc<Vec<u8>>,
-        embed_whole: bool,
-        whole_embed: Option<Arc<EmbeddedSubset>>,
-    },
+    Registered(Arc<Vec<u8>>),
 }
 
 /// Cached outline table location inside a face's bytes, avoiding repeated `FontRef::new` parsing.
@@ -315,12 +311,12 @@ impl Face {
         // A missing cache may be populated later. Never memoize a failed load.
         let default = match &self.data {
             FontData::Default(index) => Some(crate::defaults::bytes(*index)?),
-            FontData::Registered { .. } => None,
+            FontData::Registered(_) => None,
         };
         self.font
             .get_or_init(|| match &self.data {
                 FontData::Default(_) => Font::new(default?, 0),
-                FontData::Registered { bytes: data, .. } => {
+                FontData::Registered(data) => {
                     Font::new(data.clone() as Arc<dyn AsRef<[u8]> + Send + Sync>, 0)
                 }
             })
@@ -366,7 +362,7 @@ impl Face {
     pub fn data(&self) -> &[u8] {
         match &self.data {
             FontData::Default(index) => crate::defaults::bytes(*index).unwrap_or_default(),
-            FontData::Registered { bytes: data, .. } => data,
+            FontData::Registered(data) => data,
         }
     }
 }
