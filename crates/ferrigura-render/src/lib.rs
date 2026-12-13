@@ -18,6 +18,8 @@ pub mod flowchart;
 pub mod fonts;
 pub mod gantt;
 pub mod mindmap;
+#[doc(hidden)]
+pub mod missing_glyphs;
 pub mod pie;
 pub mod quadrant_chart;
 mod scheme;

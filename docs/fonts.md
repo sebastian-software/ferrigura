@@ -102,11 +102,18 @@ ink bounds are still measured. Variable fonts use the default variation instance
 axis is pinned to its default in the embedded face, including optical size. Registered
 weight/style choose designs, not variation coordinates.
 
-Uncovered characters are measured with the primary face's missing glyph. SVG viewers may instead
-draw system fallback with different metrics. Hosts requiring deterministic layout should provide
-coverage and check known label text with `FontRegistry::missing_glyphs` for the corresponding
-resolved registered face. A primary face remains in the embedded cascade for line metrics even if
+Uncovered characters use the primary face's missing glyph (`.notdef`) for measurement. Embedded
+SVG draws its outline and keeps its advance, including when the outline is blank. The original
+label remains available to assistive technology through `aria-label`. Copying or searching the
+visible SVG text uses a private-use display marker at that position. Name-only SVG preserves the
+original characters as text and leaves drawing to the viewer, which may select its own fallback
+with different metrics. A primary face remains in the embedded cascade for line metrics even if
 every visible character uses an explicit fallback.
+
+The CLI prints a warning to standard error for each uncovered character and primary family in the
+diagram. Rust hosts can call `Renderer::render_with_warnings` to receive the SVG and the same
+structured warnings in either font output mode. These warnings concern visible SVG text, including
+generated labels, and exclude internal placeholders used during measurement.
 
 ### Checking known labels for missing glyphs
 
@@ -133,10 +140,9 @@ The result names each uncovered character once in text order and its primary fam
 characters are omitted. The host decides whether to display or log it. The registry in this example
 is separate from the renderer, so keep their inputs in sync. Check the actual label text and each
 font role, weight, and style the diagram uses: checking raw diagram source does not identify generated
-labels, internal measurement placeholders, or every resolved face. The method reports character
-coverage. Shaping and bidirectional layout need separate validation. The method does not inspect a
-completed diagram or automatically warn from Rust rendering, the CLI, or Node. For defaults, this supplied-font registry preflight is not a complete check of the
-default fallback chain.
+labels or every resolved face. The method reports character coverage. Shaping and bidirectional
+layout need separate validation. For defaults, use the renderer's warnings to check the resolved
+faces, including the default fallback chain.
 
 Invalid font data, including a missing or unreadable OpenType maximum profile table, returns a
 typed text error at registration. Unsupported OpenType-SVG and legacy kerning formats also return

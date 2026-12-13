@@ -49,11 +49,11 @@ pub fn render(
     let chart = builder::build(config, input.diagram, &theme);
 
     // The groups of `g.main` (`quadrantRenderer.ts` 64-68), filled in the reference's order.
-    let quadrants = quadrants_group(&chart.quadrants);
+    let quadrants = quadrants_group(&chart.quadrants, &font_face);
     let border = border_group(&chart.borders);
-    let data_points = data_points_group(&chart.points);
-    let labels = labels_group(&chart.axis_labels);
-    let title = title_group(chart.title.as_ref());
+    let data_points = data_points_group(&chart.points, &font_face);
+    let labels = labels_group(&chart.axis_labels, &font_face);
+    let title = title_group(chart.title.as_ref(), &font_face);
 
     // The fonts: every character the chart shows, in the sans face (regular).
     let drawn = drawn_text(&chart);
@@ -171,7 +171,7 @@ fn markup(text: &str) -> String {
 }
 
 /// `g.quadrants`: one `g.quadrant` per quadrant, with its rectangle and its label.
-fn quadrants_group(quadrants: &[Quadrant]) -> Element {
+fn quadrants_group(quadrants: &[Quadrant], face: &ferrigura_text::Face) -> Element {
     let mut group = Element::new("g").with("class", "quadrants");
     for quadrant in quadrants {
         group.push_child(
@@ -185,7 +185,7 @@ fn quadrants_group(quadrants: &[Quadrant]) -> Element {
                         .with("height", js_number(quadrant.height))
                         .with_optional("fill", quadrant.fill.as_deref()),
                 )
-                .child(text_element(&quadrant.text)),
+                .child(text_element(&quadrant.text, face)),
         );
     }
     group
@@ -314,7 +314,7 @@ fn channel(value: f32) -> u32 {
 }
 
 /// `g.data-points`: one `g.data-point` per point, with its circle and its label.
-fn data_points_group(points: &[Point]) -> Element {
+fn data_points_group(points: &[Point], face: &ferrigura_text::Face) -> Element {
     let mut group = Element::new("g").with("class", "data-points");
     for point in points {
         let mut circle = Element::new("circle");
@@ -333,37 +333,37 @@ fn data_points_group(points: &[Point]) -> Element {
             Element::new("g")
                 .with("class", "data-point")
                 .child(circle)
-                .child(text_element(&point.text)),
+                .child(text_element(&point.text, face)),
         );
     }
     group
 }
 
 /// `g.labels`: one `g.label` per axis text.
-fn labels_group(labels: &[Text]) -> Element {
+fn labels_group(labels: &[Text], face: &ferrigura_text::Face) -> Element {
     let mut group = Element::new("g").with("class", "labels");
     for label in labels {
         group.push_child(
             Element::new("g")
                 .with("class", "label")
-                .child(text_element(label)),
+                .child(text_element(label, face)),
         );
     }
     group
 }
 
 /// `g.title`: the title's text, when the chart has a title.
-fn title_group(title: Option<&Text>) -> Element {
+fn title_group(title: Option<&Text>, face: &ferrigura_text::Face) -> Element {
     let mut group = Element::new("g").with("class", "title");
     if let Some(title) = title {
-        group.push_child(text_element(title));
+        group.push_child(text_element(title, face));
     }
     group
 }
 
 /// A text as `quadrantRenderer.ts` writes it: `x` and `y` at 0, then the fill, the font size, the
 /// baseline, the anchor, and the transform, which places it (`getTransformation`).
-fn text_element(text: &Text) -> Element {
+fn text_element(text: &Text, face: &ferrigura_text::Face) -> Element {
     let anchor = match text.vertical_pos {
         VerticalPos::Left => "start",
         VerticalPos::Center => "middle",
@@ -387,7 +387,7 @@ fn text_element(text: &Text) -> Element {
         .with("dominant-baseline", baseline)
         .with("text-anchor", anchor)
         .with("transform", transform)
-        .raw_text(markup(&text.text))
+        .raw_text(crate::svg::label_markup(&text.text, face))
 }
 
 /// An attribute that is set only when its value is there: d3 removes an attribute given

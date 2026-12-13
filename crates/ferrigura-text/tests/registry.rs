@@ -343,6 +343,78 @@ fn missing_glyphs_are_observable_and_remain_in_the_primary_face() {
 }
 
 #[test]
+fn missing_glyph_display_font_does_not_claim_source_character_coverage() {
+    use base64::Engine as _;
+    use ferrigura_text::{NOTDEF_MARKER, notdef_font_css};
+    use read_fonts::model::Font;
+    use read_fonts::types::GlyphId;
+
+    let fonts = registry();
+    let face = fonts
+        .resolve("Fixture Sans", FontWeight::Normal, FontStyle::Normal)
+        .unwrap();
+    let empty_outline_subset = subset_face(&face, "A ").unwrap();
+    for data in [
+        face.data(),
+        include_bytes!("fixtures/SourceCodePro-Regular.otf"),
+        &empty_outline_subset,
+    ] {
+        let mut fonts = FontRegistry::new();
+        fonts
+            .register(
+                "Primary",
+                data.to_vec(),
+                FontWeight::Normal,
+                FontStyle::Normal,
+            )
+            .unwrap();
+        let face = fonts
+            .resolve("Primary", FontWeight::Normal, FontStyle::Normal)
+            .unwrap();
+        let (_, css) = notdef_font_css(&face).unwrap();
+        let encoded = css
+            .split_once("base64,")
+            .unwrap()
+            .1
+            .split_once(')')
+            .unwrap()
+            .0;
+        let display = base64::engine::general_purpose::STANDARD
+            .decode(encoded)
+            .unwrap();
+        let font = Font::new(display.clone(), 0).unwrap();
+        let map = font.charmap();
+        assert_eq!(map.map_unicode(NOTDEF_MARKER), Some(GlyphId::new(1)));
+        assert!(map.map_unicode('漢').is_none());
+        assert_eq!(map.unicodes().count(), 1);
+        assert_eq!(
+            measure(&face, "漢", 16.0).unwrap(),
+            measure_data(&display, "\u{e000}", 16.0).unwrap()
+        );
+    }
+}
+
+#[test]
+fn missing_glyph_positions_skip_joiners_and_variation_selectors() {
+    let fonts = registry();
+    let face = fonts
+        .resolve("Fixture Sans", FontWeight::Normal, FontStyle::Normal)
+        .unwrap();
+    let text = "👩\u{200d}💻\u{fe0f}";
+    assert_eq!(
+        ferrigura_text::missing_glyph_positions(Run { text, face: &face }).unwrap(),
+        [(0, '👩'), (7, '💻')],
+    );
+    assert_eq!(
+        FontRegistry::missing_glyphs(&face, text)
+            .into_iter()
+            .map(|glyph| glyph.character)
+            .collect::<Vec<_>>(),
+        ['👩', '💻'],
+    );
+}
+
+#[test]
 fn registered_fallback_preflight_reports_uncovered_scripts_once_in_order() {
     let mut fonts = registry();
     fonts.set_fallbacks(["Arrows"]);

@@ -303,6 +303,8 @@ pub fn embed_runs(runs: &[Run<'_, '_>]) -> Result<Vec<EmbeddedFamily>, TextError
                 || characters
                     .iter()
                     .any(|character| COLLAPSED_WHITE_SPACE.contains(character))
+                || !characters.is_empty()
+                    && characters.iter().all(|&character| !face.covers(character))
             {
                 characters.push(' ');
             }

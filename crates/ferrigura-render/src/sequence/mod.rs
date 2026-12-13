@@ -406,13 +406,18 @@ impl<'a> Renderer<'a> {
         }
         let width = box_width + 2.0 * self.conf.diagram_margin_x;
         if !title.is_empty() {
+            let face = self
+                .conf
+                .message_font
+                .fonts
+                .face(FontWeight::Normal, FontStyle::Normal)?;
             let title_element = Element::new("text")
                 .with(
                     "x",
                     number((stopx - startx) / 2.0 - 2.0 * self.conf.diagram_margin_x),
                 )
                 .with("y", "-25")
-                .text(title);
+                .sequence_label(title, Some(&face));
             self.append(title_element);
         }
         let title_extra = if title.is_empty() { 0.0 } else { 40.0 };

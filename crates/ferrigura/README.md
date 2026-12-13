@@ -263,7 +263,7 @@ assert!(error.to_string().starts_with("ferrigura does not draw sankey diagrams; 
 - Each diagram's styles are scoped to its id, so several SVG diagrams can share one page. Give each repeated instance of the same text, configuration, and options its own explicit id when inlining them together.
 - The renderer does not execute JavaScript or implement click callbacks. With `securityLevel: loose`, link and image URLs can pass through without sanitization. The `sandbox` setting can change link targets but does not isolate the SVG in a browser.
 - The output is SVG only.
-- The library does not print warnings. The low-level registry exposes uncovered-character diagnostics through `FontRegistry::missing_glyphs`; layout fallbacks remain silent.
+- `Renderer::render_with_warnings` returns uncovered-character diagnostics with the SVG. Embedded SVG draws the primary face's missing glyph and preserves the original label in accessibility metadata. Name-only SVG leaves fallback to the viewer.
 
 Flowcharts, class, state and ER diagrams use ELK Layered by default. With the `tala` feature, you can select TALA for flowcharts. Mindmaps use ferrigura's tree layout by default and cose-bilkent in `compat`. Both modes respect an explicit `layout: tidy-tree` or `layout: elk`.
 

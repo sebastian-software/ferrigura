@@ -130,7 +130,7 @@ fn paint_measured(
             "<text text-anchor=\"middle\" x=\"{}\" y=\"{}\" class=\"flowchartTitleText\"{title_font}>{}</text>",
             NumberText(x),
             NumberText(baseline),
-            escape(title)
+            crate::svg::label_text(title, &sans)
         );
     }
 

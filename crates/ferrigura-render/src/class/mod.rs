@@ -89,7 +89,7 @@ pub fn render(input: &Context<'_, ClassDiagram, Section<'_>>) -> Result<String, 
             "<text text-anchor=\"middle\" x=\"{}\" y=\"{}\" class=\"classDiagramTitleText\"{title_font}>{}</text>",
             number(centre),
             number(baseline),
-            escape(title),
+            crate::svg::label_text(title, &sans),
         );
     }
 

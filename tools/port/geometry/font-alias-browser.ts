@@ -165,6 +165,43 @@ try {
       `PASS ${file}: ${embedded.length} text elements (${embedded.filter((node) => node.nested).length} containers), ${count} designs; max box delta ${maxBoxDelta}, advance delta ${maxAdvanceDelta}`
     );
   }
+  for (const name of ['truetype', 'cff', 'blank']) {
+    const root = join(repositoryRoot, `target/font-alias-browser/missing-${name}`);
+    await page.setContent(await readFile(`${root}.svg`, 'utf8'));
+    const drawn = await page.evaluate(async () => {
+      await document.fonts.ready;
+      const marker = document.querySelector<SVGTSpanElement>('tspan[class^="fg-notdef-"]');
+      if (!marker) throw new Error('No missing-glyph marker');
+      const css = getComputedStyle(marker);
+      const family = css.fontFamily.replaceAll('"', '');
+      const canvas = document.createElement('canvas').getContext('2d');
+      if (!canvas) throw new Error('No canvas context');
+      canvas.font = `${css.fontSize} ${family}`;
+      return {
+        advance: marker.getComputedTextLength(),
+        size: Number.parseFloat(css.fontSize),
+        inkHeight: canvas.measureText('\uE000').actualBoundingBoxAscent,
+        loaded: [...document.fonts].some(
+          (font) => font.family === family && font.status === 'loaded'
+        ),
+      };
+    });
+    const expected = Number(await readFile(`${root}.advance`, 'utf8')) * drawn.size;
+    assert.ok(drawn.loaded, `${name}: missing-glyph display font must load`);
+    assert.ok(Math.abs(drawn.advance - expected) < 0.02, `${name}: missing-glyph advance`);
+    assert.equal(drawn.inkHeight > 0, name !== 'blank', `${name}: missing-glyph outline`);
+    assert.match(await page.locator('text').ariaSnapshot(), /img "漢"/u);
+    console.log(
+      `PASS missing ${name}: loaded display font, primary advance and original accessible name`
+    );
+  }
+  await page.setContent(
+    await readFile(join(repositoryRoot, 'target/font-alias-browser/missing-quadrant.svg'), 'utf8')
+  );
+  const axis = page.locator('g.labels text').filter({ hasText: 'Reach' });
+  assert.match(await axis.ariaSnapshot(), /img "Reach ⟶"/u);
+  assert.equal(await axis.locator('tspan[class^="fg-notdef-"]').count(), 1);
+  console.log('PASS generated quadrant arrow: display glyph and original accessible name');
 } finally {
   await browser.close();
 }

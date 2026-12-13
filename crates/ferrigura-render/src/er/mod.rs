@@ -122,7 +122,7 @@ pub fn render(input: &Context<'_, ErDiagram, Section<'_>>) -> Result<String, Ren
             "<text text-anchor=\"middle\" x=\"{}\" y=\"{}\" class=\"erDiagramTitleText\"{title_font}>{}</text>",
             number(centre),
             number(baseline),
-            escape(title)
+            crate::svg::label_text(title, &sans)
         );
     }
 

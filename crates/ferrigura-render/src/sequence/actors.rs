@@ -1249,6 +1249,7 @@ fn draw_menu_item_text(
     font: &super::conf::Font,
 ) -> Vec<Element> {
     let lines = crate::common::text::split_line_breaks(content);
+    let face = super::text::face_of(font).ok();
     let size = font.size;
     let count = lines.len() as f64;
     lines
@@ -1274,7 +1275,7 @@ fn draw_menu_item_text(
                     Element::new("tspan")
                         .with("x", number(x))
                         .with("dy", number(dy))
-                        .text(*line),
+                        .sequence_label(line, face.as_ref()),
                 );
             text.set("y", number(y + height / 2.0));
             text.set("dominant-baseline", "central");

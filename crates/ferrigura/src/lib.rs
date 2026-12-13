@@ -21,6 +21,7 @@ pub mod diagrams;
 
 use diagrams::Plugin;
 
+pub use ferrigura_text::MissingGlyph;
 pub use ferrigura_text::{
     FontRegistry, FontSource, FontStyle, FontWeight, defaults as default_fonts,
 };
@@ -315,7 +316,8 @@ impl Renderer {
     /// Returns the errors of [`render_with`].
     pub fn render_with(&self, text: &str, options: &RenderOptions) -> Result<String, RenderError> {
         ferrigura_text::with_subset_cache(&self.subset_cache, || {
-            self.render_with_cache(text, options, None)
+            self.render_with_cache(text, options, None, false)
+                .map(|(svg, _)| svg)
         })
     }
 
@@ -335,7 +337,24 @@ impl Renderer {
         engine: LayoutEngine,
     ) -> Result<String, RenderError> {
         ferrigura_text::with_subset_cache(&self.subset_cache, || {
-            self.render_with_cache(text, options, Some(engine))
+            self.render_with_cache(text, options, Some(engine), false)
+                .map(|(svg, _)| svg)
+        })
+    }
+
+    /// Renders SVG and reports uncovered visible characters.
+    /// Each primary family and character pair occurs once. `engine` overrides layout when supplied.
+    ///
+    /// # Errors
+    /// Returns the errors of [`Self::render_with`] and [`Self::render_with_engine`].
+    pub fn render_with_warnings(
+        &self,
+        text: &str,
+        options: &RenderOptions,
+        engine: Option<LayoutEngine>,
+    ) -> Result<(String, Vec<MissingGlyph>), RenderError> {
+        ferrigura_text::with_subset_cache(&self.subset_cache, || {
+            self.render_with_cache(text, options, engine, true)
         })
     }
 
@@ -344,7 +363,8 @@ impl Renderer {
         text: &str,
         options: &RenderOptions,
         engine: Option<LayoutEngine>,
-    ) -> Result<String, RenderError> {
+        warnings: bool,
+    ) -> Result<(String, Vec<MissingGlyph>), RenderError> {
         validate_font_sources(options)?;
         let max_edges = self.limits(text)?;
         let (source, kind) = detect_source(text)?;
@@ -371,13 +391,19 @@ impl Renderer {
             .no_embed_fonts
             .then_some(options.font_sources.as_slice());
         ferrigura_text::embed::with_font_output(sources, || {
-            #[cfg(feature = "tala")]
-            if engine == Some(LayoutEngine::Tala) {
-                return with_flowchart(&prepared, |input| {
-                    flowchart::render_with_tala(input, options.animation)
-                });
-            }
-            plugin.render(&prepared, options)
+            ferrigura_render::missing_glyphs::with_glyph_output(
+                !options.no_embed_fonts,
+                warnings,
+                || {
+                    #[cfg(feature = "tala")]
+                    if engine == Some(LayoutEngine::Tala) {
+                        return with_flowchart(&prepared, |input| {
+                            flowchart::render_with_tala(input, options.animation)
+                        });
+                    }
+                    plugin.render(&prepared, options)
+                },
+            )
         })
         .map_err(|mut error| {
             if let RenderError::Text(ferrigura_text::TextError::Label {
@@ -1873,7 +1899,12 @@ mod subset_cache_tests {
         ];
         let expected: Vec<_> = diagrams
             .iter()
-            .map(|text| renderer.render_with_cache(text, &options, None).unwrap())
+            .map(|text| {
+                renderer
+                    .render_with_cache(text, &options, None, false)
+                    .unwrap()
+                    .0
+            })
             .collect();
         std::thread::scope(|scope| {
             for _ in 0..4 {

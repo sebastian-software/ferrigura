@@ -121,10 +121,55 @@ fn fallback_chains_belong_to_each_renderer() {
     let covered = with_fallback.render(text).unwrap();
     let uncovered = without_fallback.render(text).unwrap();
     assert_eq!(covered.matches("@font-face{").count(), 2);
-    assert_eq!(uncovered.matches("@font-face{").count(), 1);
+    assert_eq!(uncovered.matches("@font-face{").count(), 2);
+    assert!(uncovered.contains("fg-notdef-"));
+    assert!(!covered.contains("fg-notdef-"));
     assert_ne!(covered, uncovered);
     assert_eq!(with_fallback.render(text).unwrap(), covered);
     assert_eq!(without_fallback.render(text).unwrap(), uncovered);
+}
+
+#[test]
+fn missing_glyph_warnings_follow_visible_text_and_font_output() {
+    let renderer = renderer(SANS);
+    for source in [
+        "flowchart LR\n A[\"漢漢\"]\n %% 未",
+        "flowchart LR\n A[\"`**漢漢**`\"]",
+        "sequenceDiagram\n A->>B: 漢漢",
+        "gantt\n dateFormat YYYY-MM-DD\n todayMarker off\n 漢漢 :2026-01-01, 1d",
+        "mindmap\n root((漢漢))",
+        "quadrantChart\n title 漢漢",
+        "xychart\n title \"漢漢\"\n bar [1, 2]",
+        "pie\n \"漢漢\": 1",
+    ] {
+        let (embedded, warnings) = renderer
+            .render_with_warnings(source, &RenderOptions::default(), None)
+            .unwrap_or_else(|error| panic!("{source}: {error}"));
+        assert_eq!(warnings.len(), 1, "{source}: {warnings:?}");
+        assert_eq!(warnings[0].character, '漢');
+        assert_eq!(warnings[0].family, "Fixture");
+        let document = roxmltree::Document::parse(&embedded).unwrap();
+        assert!(
+            document.descendants().any(|node| node
+                .attribute("aria-label")
+                .is_some_and(|label| label.trim() == "漢漢")),
+            "{source}"
+        );
+        assert!(embedded.contains("fg-notdef-"));
+        assert_eq!(renderer.render(source).unwrap(), embedded);
+
+        let options = RenderOptions {
+            no_embed_fonts: true,
+            ..RenderOptions::default()
+        };
+        let (external, external_warnings) = renderer
+            .render_with_warnings(source, &options, None)
+            .unwrap();
+        assert_eq!(warnings, external_warnings);
+        assert!(!external.contains("data:font/"));
+        assert!(!external.contains("fg-notdef-"));
+        assert!(external.contains("漢漢"));
+    }
 }
 
 #[test]

@@ -33,6 +33,7 @@ pub(crate) struct Axis<'a> {
     /// The `tickFormat` specifier: `timeFormat(axisFormat)`.
     pub(crate) format: &'a str,
     /// The fill of the tick text, written as the gantt's presentation attribute.
+    pub(crate) face: &'a ferrigura_text::Face,
     pub(crate) text_fill: &'a str,
 }
 
@@ -74,7 +75,7 @@ impl Axis<'_> {
         ));
         for &value in &self.values {
             let position = self.scale.apply(value) + self.offset;
-            let text = escape(&utc_format(self.format, value));
+            let text = crate::svg::label_text(&utc_format(self.format, value), self.face);
             // The gantt restyles the bottom text to `1em`; the top text keeps d3's `0em`.
             let dy = match self.orient {
                 Orient::Top => "0em",

@@ -23,7 +23,7 @@ use super::markdown::{MarkdownWordType, br_tag_length, lines_for_wrapping, non_m
 use crate::RenderError;
 use crate::common::decode_entities;
 use crate::fonts::FontFace;
-use crate::svg::{escape, number};
+use crate::svg::{escape, label_text, number};
 
 /// The line height of labels, in ems: `lh` in `createFormattedText`.
 const LINE_HEIGHT: f64 = 1.1;
@@ -281,7 +281,9 @@ impl LabelLayout {
             ));
             if flat {
                 let text: String = line.runs.iter().map(|run| run.text.as_str()).collect();
-                out.push_str(&escape(&text));
+                if let Some(run) = line.runs.first() {
+                    out.push_str(&label_text(&text, &run.face));
+                }
                 out.push_str("</tspan>");
                 continue;
             }
@@ -299,7 +301,7 @@ impl LabelLayout {
                     r#"<tspan font-style="{}" class="text-inner-tspan" font-weight="{weight}"{font_family} x="{}">{}</tspan>"#,
                     run.style.css_keyword(),
                     number(run.x),
-                    escape(&run.text),
+                    label_text(&run.text, &run.face),
                 );
             }
             out.push_str("</tspan>");

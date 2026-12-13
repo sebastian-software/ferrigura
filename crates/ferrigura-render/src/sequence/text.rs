@@ -137,6 +137,7 @@ pub struct TextData<'a> {
 /// Returns an error if the default font cannot be read.
 pub fn draw_text(data: &TextData<'_>) -> Result<Vec<Element>, RenderError> {
     let lines = split_line_breaks(data.text);
+    let face = face_of(data.font)?;
     let line_size = data.font.size;
     let mut x = data.x;
     let mut anchor = data.anchor.map(str::to_owned);
@@ -199,9 +200,13 @@ pub fn draw_text(data: &TextData<'_>) -> Result<Vec<Element>, RenderError> {
             line
         };
         if data.tspan {
-            element.push_child(Element::new("tspan").with("x", number(x)).text(text));
+            element.push_child(
+                Element::new("tspan")
+                    .with("x", number(x))
+                    .sequence_label(text, Some(&face)),
+            );
         } else {
-            element = element.text(text);
+            element = element.sequence_label(text, Some(&face));
         }
         if aligned {
             text_height += line_height(data.font)?;
@@ -230,6 +235,8 @@ pub fn draw_label_by_tspan(
     font: &Font,
 ) -> Vec<Element> {
     let lines = split_line_breaks(content);
+    // The styles' faces are validated by font embedding before the SVG is returned.
+    let face = face_of(font).ok();
     let size = font.size;
     let count = lines.len() as f64;
     lines
@@ -249,7 +256,7 @@ pub fn draw_label_by_tspan(
                     Element::new("tspan")
                         .with("x", number(centre))
                         .with("dy", number(dy))
-                        .text(*line),
+                        .sequence_label(line, face.as_ref()),
                 )
                 .with("y", number(y + height / 2.0))
                 .with("dominant-baseline", "central")

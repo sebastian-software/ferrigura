@@ -84,4 +84,39 @@ fn export_font_alias_browser_fixtures() {
             .unwrap_or_else(|error| panic!("{name}: {error}"));
         std::fs::write(directory.join(format!("{name}.svg")), svg).unwrap();
     }
+
+    // The test-only subset has no glyph-zero outline and still supplies its original advance.
+    let mut fonts = ferrigura::FontRegistry::new();
+    fonts
+        .register(
+            "Fixture",
+            super::SANS.to_vec(),
+            FontWeight::Normal,
+            FontStyle::Normal,
+        )
+        .unwrap();
+    let face = fonts
+        .resolve("Fixture", FontWeight::Normal, FontStyle::Normal)
+        .unwrap();
+    let blank = ferrigura_text::subset_face(&face, "A ").unwrap();
+    for (name, font) in [
+        ("truetype", super::SANS),
+        ("cff", super::CFF),
+        ("blank", blank.as_slice()),
+    ] {
+        let svg = super::renderer(font)
+            .render("flowchart LR\n A[漢]")
+            .unwrap();
+        std::fs::write(directory.join(format!("missing-{name}.svg")), svg).unwrap();
+        let advance = ferrigura_text::measure_data(font, "漢", 1.0).unwrap();
+        std::fs::write(
+            directory.join(format!("missing-{name}.advance")),
+            advance.to_string(),
+        )
+        .unwrap();
+    }
+    let svg = super::renderer(super::SANS)
+        .render("quadrantChart\n x-axis Reach -->")
+        .unwrap();
+    std::fs::write(directory.join("missing-quadrant.svg"), svg).unwrap();
 }

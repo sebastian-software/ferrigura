@@ -543,11 +543,12 @@ fn render_input(
     if job.fonts.is_empty() && job.font_lock.is_none() {
         default_fonts::ensure()?;
     }
-    let svg = match job.layout_engine {
-        Some(engine) => renderer.render_with_engine(&text, options, engine),
-        None => renderer.render_with(&text, options),
+    let (svg, warnings) = renderer
+        .render_with_warnings(&text, options, job.layout_engine)
+        .map_err(|error| error.to_string())?;
+    for warning in warnings {
+        eprintln!("warning: {warning}");
     }
-    .map_err(|error| error.to_string())?;
     #[cfg(unix)]
     {
         write_svg(job, input, &svg, written_inodes)

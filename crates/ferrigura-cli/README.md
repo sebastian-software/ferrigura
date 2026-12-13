@@ -140,6 +140,10 @@ family names, but cannot register paths or URLs. When embedding fonts, the CLI
 subsets TrueType faces to the glyphs in use. CFF/CFF2 faces embed in full and
 can produce larger SVGs.
 
+When a visible character is unavailable in the selected fonts, the CLI warns on standard
+error and still writes the SVG. Embedded output uses the primary face's missing glyph.
+With `--no-embed-fonts`, the viewer can choose its own fallback.
+
 ## Examples
 
 Render a file to standard output:

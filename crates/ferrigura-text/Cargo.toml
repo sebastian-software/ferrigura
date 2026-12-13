@@ -17,9 +17,10 @@ serde_json.workspace = true
 sha2 = "0.11.1"
 base64 = "0.23.1"
 harfrust = "0.16.0"
+kurbo = "0.13.1"
 read-fonts = "0.47.0"
 skera = "0.10.0"
-write-fonts = { version = "0.56.0", default-features = false }
+write-fonts = "0.56.0"
 unicode-segmentation = "1.13.3"
 
 [target.'cfg(unix)'.dependencies]

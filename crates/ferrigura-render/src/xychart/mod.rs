@@ -172,7 +172,7 @@ pub fn render_with_design(
                 if config.show_data_label {
                     for label in data_labels(bars, &label_data, &config, &theme)? {
                         texts.push(label.text.clone());
-                        let mut element = label.element();
+                        let mut element = label.element(&primary);
                         if let (Some(drawing), Some(timing)) =
                             (&mut drawing, plot_times.get(plot_id))
                         {
@@ -192,7 +192,7 @@ pub fn render_with_design(
             Drawable::Text { data: items, .. } => {
                 for (index, text) in items.iter().enumerate() {
                     texts.push(decode_entities(&text.text));
-                    let mut element = text_element(text);
+                    let mut element = text_element(text, &primary);
                     if plot
                         && let (Some(drawing), Some(timing)) =
                             (&mut drawing, plot_times.get(plot_id))
@@ -405,7 +405,7 @@ fn markup(text: &str) -> String {
 
 /// A text, with its position in the transform (`translate(x, y) rotate(r)`), as the reference
 /// writes it.
-fn text_element(text: &TextElem) -> Element {
+fn text_element(text: &TextElem, face: &ferrigura_text::Face) -> Element {
     let rotation = if text.rotation.is_nan() || text.rotation == 0.0 {
         0.0
     } else {
@@ -436,7 +436,7 @@ fn text_element(text: &TextElem) -> Element {
                 js_number(rotation)
             ),
         )
-        .raw_text(markup(&text.text))
+        .raw_text(crate::svg::label_markup(&text.text, face))
 }
 
 /// A data label of a bar: its text, its anchor, its baseline and its font size, all as the
@@ -452,7 +452,7 @@ struct DataLabel {
 }
 
 impl DataLabel {
-    fn element(&self) -> Element {
+    fn element(&self, face: &ferrigura_text::Face) -> Element {
         Element::new("text")
             .with("x", js_number(self.x))
             .with("y", js_number(self.y))
@@ -460,7 +460,7 @@ impl DataLabel {
             .with("dominant-baseline", self.baseline)
             .with("fill", self.fill.clone())
             .with("font-size", format!("{}px", js_number(self.font_size)))
-            .raw_text(markup(&self.text))
+            .raw_text(crate::svg::label_markup(&self.text, face))
     }
 }
 
@@ -621,16 +621,23 @@ mod tests {
 
     #[test]
     fn a_text_is_placed_with_a_translate_and_a_rotation() {
-        let element = text_element(&TextElem {
-            text: "Sales".to_owned(),
-            x: 10.5,
-            y: 20.0,
-            fill: "#000".to_owned(),
-            vertical_pos: VerticalPos::Top,
-            horizontal_pos: HorizontalPos::Center,
-            font_size: 14.0,
-            rotation: 270.0,
-        });
+        let element = text_element(
+            &TextElem {
+                text: "Sales".to_owned(),
+                x: 10.5,
+                y: 20.0,
+                fill: "#000".to_owned(),
+                vertical_pos: VerticalPos::Top,
+                horizontal_pos: HorizontalPos::Center,
+                font_size: 14.0,
+                rotation: 270.0,
+            },
+            ferrigura_text::face(
+                ferrigura_text::FontFamily::Sans,
+                FontWeight::Normal,
+                FontStyle::Normal,
+            ),
+        );
         let markup = element.render();
         assert!(markup.contains("transform=\"translate(10.5, 20) rotate(270)\""));
         assert!(markup.contains("dominant-baseline=\"text-before-edge\""));
