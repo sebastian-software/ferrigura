@@ -20,7 +20,7 @@ serde_json.workspace = true
 
 [build-dependencies]
 serde_json.workspace = true
-serde_yaml_ng = "0.10"
+serde-saphyr = { version = "3.0", default-features = false, features = ["deserialize"] }
 
 [package.metadata.docs.rs]
 all-features = true

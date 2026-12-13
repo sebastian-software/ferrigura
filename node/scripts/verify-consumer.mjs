@@ -4,7 +4,12 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { verifyPackedConsumer } from 'ferramenta-native';
 import config from '../native-npm.config.mjs';
-import { packageTala, talaSourceUrl } from './write-notices.mjs';
+import {
+  layoutSourceUrl,
+  packageTala,
+  readDependencyNotices,
+  releaseNoticeRevision,
+} from './write-notices.mjs';
 
 // Compile the same public API examples against the installed tarball, not the checkout's types.
 const fixture = new URL('../ferrigura/test/types.mts', import.meta.url);
@@ -58,12 +63,17 @@ async function verifyNotices({ consumer, installed, sidecar }) {
   const notice = await readFile(join(installed, 'NOTICE.md'), 'utf8');
   const platform = join(consumer, 'node_modules', ...sidecar.manifest.name.split('/'));
   assert.equal(await readFile(join(platform, 'NOTICE.md'), 'utf8'), notice);
+  assert(notice.endsWith(await readDependencyNotices()), 'Missing dependency notices');
   assert.match(notice, /^## crates\/ferrigura-elk\/LICENSE$/m);
   assert.match(notice, /Eclipse Public License/);
+  const revision = packageTala
+    ? (process.env.FERRIGURA_EXPECTED_SOURCE_SHA ?? releaseNoticeRevision())
+    : undefined;
+  assert(notice.includes(`[Corresponding ELK Rust source](${layoutSourceUrl('elk', revision)})`));
   const attribution = '## crates/ferrigura-tala/NOTICE.md';
   if (packageTala) {
     assert(notice.includes(attribution));
-    const source = talaSourceUrl(process.env.FERRIGURA_EXPECTED_SOURCE_SHA);
+    const source = layoutSourceUrl('tala', revision);
     assert(
       notice.split('\n').includes(`[Corresponding Rust source](${source})`),
       'The package notice must point to the exact build source'

@@ -145,7 +145,7 @@ fn main() {
 
     let source =
         fs::read_to_string(SCHEMA).unwrap_or_else(|error| panic!("cannot read {SCHEMA}: {error}"));
-    let schema: Value = serde_yaml_ng::from_str(&source)
+    let schema: Value = serde_saphyr::from_str(&source)
         .unwrap_or_else(|error| panic!("cannot parse {SCHEMA}: {error}"));
 
     let mut generator = Generator {

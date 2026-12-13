@@ -5,29 +5,47 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const root = path.resolve(import.meta.dirname, '../..');
-const talaCrate = 'crates/ferrigura-tala';
 export const packageTala = process.env.FERRIGURA_PACKAGE_TALA === '1';
+const noticeFile = new URL('../ferrigura/NOTICE.md', import.meta.url);
+export const dependencyHeading = '## Third-party Cargo dependencies';
 
-function checkedSourceRevision() {
+export function releaseNoticeRevision() {
+  if (!packageTala) return undefined;
   const git = (args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
-  const revision = git(['rev-parse', 'HEAD']);
   assert.equal(
-    git(['status', '--porcelain', '--untracked-files=normal', '--', talaCrate]),
+    git([
+      'status',
+      '--porcelain',
+      '--untracked-files=normal',
+      '--',
+      'crates/ferrigura-elk',
+      'crates/ferrigura-tala',
+    ]),
     '',
-    'Commit the TALA source before building packages that link to the covered revision'
+    'Commit the ELK and TALA sources before building the release packages'
   );
-  return revision;
+  return git(['rev-parse', 'HEAD']);
 }
 
-export function talaSourceUrl(revision = checkedSourceRevision()) {
-  assert.match(revision, /^[0-9a-f]{40}$/);
-  return `https://github.com/sebastian-software/ferrigura/tree/${revision}/${talaCrate}`;
+export function layoutSourceUrl(engine, revision) {
+  if (revision !== undefined) assert.match(revision, /^[0-9a-f]{40}$/);
+  return `https://github.com/sebastian-software/ferrigura/tree/${revision ?? 'main'}/crates/ferrigura-${engine}`;
 }
 
-export async function writeNotices({ check = false, talaSource } = {}) {
+export async function readDependencyNotices() {
+  const notice = await readFile(noticeFile, 'utf8');
+  const start = notice.indexOf(`\n${dependencyHeading}\n`);
+  assert(
+    start !== -1,
+    'Run node node/scripts/write-dependency-notices.mjs to generate the dependency notices'
+  );
+  return notice.slice(start + 1);
+}
+
+export async function writeNotices({ check = false, revision, dependencies } = {}) {
   const files = [];
   for (const crate of await readdir(path.join(root, 'crates'), { withFileTypes: true })) {
-    if (!crate.isDirectory() || (crate.name === 'ferrigura-tala' && !talaSource)) continue;
+    if (!crate.isDirectory() || (crate.name === 'ferrigura-tala' && !revision)) continue;
     for (const name of await readdir(path.join(root, 'crates', crate.name))) {
       if (name === 'NOTICE.md' || name.startsWith('LICENSE')) {
         files.push(`crates/${crate.name}/${name}`);
@@ -35,32 +53,35 @@ export async function writeNotices({ check = false, talaSource } = {}) {
     }
   }
   const sections = [
-    '# Ferrigura native distribution notices\n\nThis distribution contains the Ferrigura engine and its layouts. The separate default font package includes its own licenses and attribution.\nThe following original notices and license texts accompany every native platform package.\n',
+    '# Ferrigura native distribution notices\n\nThe Node.js facade is MIT-licensed. Its native platform packages contain the Ferrigura engine and its layouts. The separate default font package includes its own licenses and attribution.\n',
+    `\nThe native addon includes the EPL-2.0-covered ELK port.\n[Corresponding ELK Rust source](${layoutSourceUrl('elk', revision)})\n`,
   ];
-  if (talaSource) {
+  if (revision) {
     sections.push(
-      `\nThe native addon includes the MPL-2.0-covered TALA port.\n[Corresponding Rust source](${talaSource})\n`
+      `\nThe native addon includes the MPL-2.0-covered TALA port.\n[Corresponding Rust source](${layoutSourceUrl('tala', revision)})\n`
     );
   }
   for (const name of files.sort()) {
-    sections.push(`\n## ${name}\n\n${await readFile(path.join(root, name), 'utf8')}\n`);
+    const text = await readFile(path.join(root, name), 'utf8');
+    sections.push(`\n## ${name}\n\n${text.replaceAll('\r\n', '\n')}\n`);
   }
-  const source = `${sections.join('\n')}\n`;
-  const destination = path.join(root, 'node/ferrigura/NOTICE.md');
+  sections.push(dependencies ?? (await readDependencyNotices()));
+  const source = sections.join('\n');
   if (check) {
-    assert.equal(
-      await readFile(destination, 'utf8'),
-      source,
-      'Regenerate the native distribution notices'
+    assert(
+      (await readFile(noticeFile, 'utf8')) === source,
+      dependencies === undefined
+        ? 'Run node node/scripts/write-notices.mjs to refresh the native distribution notices'
+        : 'Run node node/scripts/write-dependency-notices.mjs to refresh the dependency notices'
     );
   } else {
-    await writeFile(destination, source);
+    await writeFile(noticeFile, source);
   }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   await writeNotices({
     check: process.argv.includes('--check'),
-    talaSource: packageTala ? talaSourceUrl() : undefined,
+    revision: releaseNoticeRevision(),
   });
 }

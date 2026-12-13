@@ -199,8 +199,8 @@ pnpm install --frozen-lockfile --ignore-scripts
 
 For a local addon without TALA, run `pnpm build`. To reproduce the published
 npm packages, enable TALA for the build and the checks that follow. The build
-links the notices to the exact source at `HEAD`, so `crates/ferrigura-tala/`
-must have no uncommitted changes or untracked files.
+links the notices to the exact source at `HEAD`, so `crates/ferrigura-elk/`
+and `crates/ferrigura-tala/` must have no uncommitted changes or untracked files.
 
 ```bash
 export FERRIGURA_PACKAGE_TALA=1
@@ -208,6 +208,15 @@ pnpm build
 ```
 
 Then `pnpm test`, `pnpm typecheck`, `pnpm lint`, `pnpm format:check` and `pnpm pack:check`; the last installs the packed facade and the host's platform package into a fresh project, runs the consumer smoke test, and typechecks the public API examples against the installed package. A local run exercises only the host's binary; CI builds and checks all seven targets ([0016](./decisions/0016-npm-packages-via-napi.md)).
+
+When addon dependencies change, refresh the checked-in `node/ferrigura/NOTICE.md`
+from the repository root. CI regenerates the notice with `--check` and audits the
+full Cargo workspace with `cargo deny --locked --workspace check advisories licenses bans`.
+
+```bash
+cargo install cargo-about --locked --features cli --version 0.9.3
+node node/scripts/write-dependency-notices.mjs
+```
 
 ## Releases
 

@@ -25,9 +25,10 @@ and the official npm package includes a TALA-enabled addon. The
 
 - The Rust option uses a separate method. Existing `RenderOptions` struct
   literals and entry points remain valid.
-- The CLI reports the notices and the source revision with `--licenses`.
-  npm distributes the same notices alongside the facade and each native
-  platform package. Decision 0004 describes the release workflow.
+- The CLI reports the TALA notices and source revision with `--licenses`.
+  npm distributes the TALA notices alongside the facade and each native
+  platform package, with the original notices for the addon's dependencies.
+  Decision 0004 describes the release workflow.
 - The Go reference runs in the development harness. Runtime dispatch,
   layout and SVG rendering all run in Rust.
 

@@ -24,6 +24,11 @@ SPDX-License-Identifier: EPL-2.0
 
 ## Source Code
 
+The corresponding Rust source is in `src/` in the
+[ferrigura-elk crate](https://crates.io/crates/ferrigura-elk) and in the
+[Ferrigura repository](https://github.com/sebastian-software/ferrigura/tree/main/crates/ferrigura-elk).
+Each npm distribution links to the revision used to build its native addon.
+
 The project maintains the following source code repositories:
 
 - https://github.com/eclipse/elk
