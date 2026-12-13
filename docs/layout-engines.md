@@ -24,6 +24,24 @@ exhausted layout work. The CLI and Node.js release builds also report an
 internal TALA invariant failure as a render error. The caller can retry
 with a different engine.
 
+## Render time
+
+TALA evaluates three layout seeds per render. Nested subgraphs and the edges
+between them can add substantial placement and routing work. These examples
+show median render times on a reused renderer in a release build on an Apple
+M1 Ultra.
+
+| Flowchart                            |      TALA |     ELK |
+| ------------------------------------ | --------: | ------: |
+| Two nodes and one edge               |    5.2 ms | 0.08 ms |
+| 50 nodes across 15 nested subgraphs  |    274 ms |  2.8 ms |
+| 100 nodes across 15 nested subgraphs | 1.0–2.1 s |  4.6 ms |
+
+The larger examples split a chain into subgraphs of five or ten nodes, so
+placement works on smaller groups of nodes. A flat flowchart can hit a
+placement work limit with fewer total nodes. The range for the 100-node
+example spans three runs. [Benchmark method](../tools/tala-pilot/README.md#benchmark-a-release-build)
+
 ## Rust
 
 Add the library with the Cargo feature enabled. The Rust example reads [verified default fonts](./fonts.md) from the cache or `FERRIGURA_FONT_DIR`. Render once with the CLI to populate an empty cache.
