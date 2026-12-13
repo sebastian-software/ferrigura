@@ -10,7 +10,9 @@ The CLI and npm distribution include TALA in Ferrigura 0.11 and later. Rust
 library consumers enable the `tala` Cargo feature. TALA lays out Mermaid flowcharts with nested subgraphs,
 labeled edges, parallel connections, cycles, and self-loops. The measured
 adapter supports rectangular and rounded nodes, diamonds, circles, stadiums,
-cylinders, and hexagons. [TALA crate reference](../crates/ferrigura-tala/README.md)
+cylinders, and hexagons. The measured graph can contain up to 10,000 nodes
+and 50,000 edges, subject to the host's limits and TALA's per-stage work
+budgets. [TALA crate reference](../crates/ferrigura-tala/README.md)
 
 Select the engine on each render. The selected engine takes precedence over
 the Mermaid layout setting in the document. Ferrigura applies its built-in

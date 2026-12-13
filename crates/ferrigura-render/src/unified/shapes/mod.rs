@@ -562,6 +562,11 @@ pub fn is_decision(node: &Node) -> bool {
     !node.is_group && registry::resolve_node(node) == Some(Kind::Question)
 }
 
+/// Whether the node uses the straight-sided stadium outline.
+pub(crate) fn is_stadium(node: &Node) -> bool {
+    registry::resolve_node(node) == Some(Kind::Stadium)
+}
+
 /// The `data-role` of a node in the default rendering, with its leading space: the meaning its
 /// shape carries, which the style sheet colors (`docs/decisions/0023-the-default-rendering.md`).
 /// Empty in `compat` and for a shape without a role.

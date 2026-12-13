@@ -12,20 +12,17 @@ use crate::{
     layout_graph::source_views::compaction::CompactionAxis,
     limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkError, WorkGuard},
     sizeless::{
-        COMPACTION_ITERATION, GridIteration, GridWork, PlacementOrder, order_ranks,
+        COMPACTION_ITERATION, GridIteration, GridWork, PlacementOrder, initial_sized_bodies,
         run_initialized,
-        transition::{SourceAdjacentGap, initial_transition_with_incidence},
     },
 };
 
 /// Ordered, prescaled local inputs from the owner's placement scope.
 pub(crate) struct OrthogonalScope<'a> {
     pub graph: &'a Graph,
-    pub incidence: &'a [Vec<SourceAdjacentGap>],
     pub order: PlacementOrder<'a>,
     pub entity_ids: &'a [i64],
     pub ancestor_obstacles: &'a [Box],
-    pub separate_loop_corners: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -102,7 +99,6 @@ pub(crate) fn place_nodes_orthogonally(
         .map_err(WorkError::into_layout_error)?;
     let check = || guard.check().map_err(WorkError::into_layout_error);
     let graph = scope.graph;
-    let ranks = order_ranks(graph.nodes.len(), scope.order.entities)?;
     let rng = GoRand::new(seed);
     observe(OrthogonalCheckpoint::Initialized(InitializedScope {
         grid: &grid,
@@ -123,7 +119,7 @@ pub(crate) fn place_nodes_orthogonally(
             .collect(),
     }));
 
-    let phase = run_initialized(
+    let mut phase = run_initialized(
         grid,
         rng,
         false,
@@ -162,21 +158,14 @@ pub(crate) fn place_nodes_orthogonally(
     observe(OrthogonalCheckpoint::Sizeless(&phase.grid));
 
     check()?;
-    let mut state = initial_transition_with_incidence(
-        graph,
-        ranks,
-        phase,
-        scope.separate_loop_corners,
-        Some(scope.incidence),
-    )?;
-    external(LocalOperation::SizedTransition(&mut state.nodes))?;
-    observe(OrthogonalCheckpoint::SizedTransition(&state.nodes));
+    let mut nodes = initial_sized_bodies(graph, &phase.grid);
+    external(LocalOperation::SizedTransition(&mut nodes))?;
+    observe(OrthogonalCheckpoint::SizedTransition(&nodes));
     check()?;
     external(LocalOperation::SizedSetup {
         obstacle_count: scope.ancestor_obstacles.len(),
     })?;
     external(LocalOperation::SyncHerdFences)?;
-    let phase = &mut state.phase;
     let iterations = phase.iterations;
     let first = iterations / 2 + 1;
     let mut end = iterations;
@@ -196,7 +185,7 @@ pub(crate) fn place_nodes_orthogonally(
         let mut changed = false;
         if !idle || i == first {
             external(LocalOperation::SizedPass {
-                bodies: &mut state.nodes,
+                bodies: &mut nodes,
                 temperature,
                 obstacles: scope.ancestor_obstacles,
                 rng: &mut phase.rng,
@@ -211,7 +200,7 @@ pub(crate) fn place_nodes_orthogonally(
                 break;
             }
         }
-        observe_sized(&mut observe, Step::Pass, i, &state.nodes);
+        observe_sized(&mut observe, Step::Pass, i, &nodes);
         if i % COMPACTION_ITERATION == 0 {
             external(LocalOperation::BeginSizedExternalChanges)?;
             let virtual_iteration = first + (i - first) * (iterations - first) / (end - first);
@@ -221,39 +210,39 @@ pub(crate) fn place_nodes_orthogonally(
             external(LocalOperation::SizedCompaction(
                 source_axis(axis),
                 factor,
-                &mut state.nodes,
+                &mut nodes,
             ))?;
             axis = axis.opposite();
-            external(LocalOperation::JoinSized(&mut state.nodes))?;
+            external(LocalOperation::JoinSized(&mut nodes))?;
             external(LocalOperation::SyncHerdFences)?;
             external(LocalOperation::EndSizedExternalChanges)?;
-            observe_sized(&mut observe, Step::Compaction, i, &state.nodes);
+            observe_sized(&mut observe, Step::Compaction, i, &nodes);
         }
         temperature *= cooling;
     }
     external(LocalOperation::BeginSizedExternalChanges)?;
-    external(LocalOperation::JoinSized(&mut state.nodes))?;
+    external(LocalOperation::JoinSized(&mut nodes))?;
     external(LocalOperation::SyncHerdFences)?;
     external(LocalOperation::EndSizedExternalChanges)?;
     if !idle {
         for i in 0..10 {
             let mut changed = false;
             external(LocalOperation::SizedPass {
-                bodies: &mut state.nodes,
+                bodies: &mut nodes,
                 temperature: 0.0,
                 obstacles: scope.ancestor_obstacles,
                 rng: &mut phase.rng,
                 changed: &mut changed,
             })?;
-            observe_sized(&mut observe, Step::SettlingPass, i, &state.nodes);
+            observe_sized(&mut observe, Step::SettlingPass, i, &nodes);
             if !changed {
                 break;
             }
         }
     }
     check()?;
-    observe(OrthogonalCheckpoint::SizedPhase(&state.nodes));
-    Ok(state.nodes)
+    observe(OrthogonalCheckpoint::SizedPhase(&nodes));
+    Ok(nodes)
 }
 
 fn observe_sized(

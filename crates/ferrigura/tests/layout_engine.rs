@@ -158,6 +158,179 @@ fn tala_draws_connected_paths_and_bounded_nested_subgraphs() {
 
 #[cfg(feature = "tala")]
 #[test]
+fn tala_draws_resized_nonrectangular_nodes_in_a_cycle() {
+    let renderer = renderer();
+    let options = RenderOptions::default();
+    for (shape, outline) in [
+        ("diam", "polygon"),
+        ("circ", "circle"),
+        ("stadium", "path"),
+        ("cyl", "path"),
+        ("hex", "polygon"),
+    ] {
+        let node = if shape == "diam" {
+            "B{Ok?}".to_owned()
+        } else {
+            format!("B@{{ shape: {shape}, label: 'Ok?' }}")
+        };
+        let source = format!("flowchart TD\nA --> {node}\nB -->|yes| C\nB -->|no| A");
+        let svg = renderer
+            .render_with_engine(&source, &options, LayoutEngine::Tala)
+            .unwrap_or_else(|error| panic!("{shape}: {error}"));
+        let xml = roxmltree::Document::parse(&svg).unwrap();
+        let decision = xml
+            .descendants()
+            .find(|node| {
+                node.attribute("id")
+                    .is_some_and(|id| id.ends_with("-flowchart-B-1"))
+            })
+            .unwrap_or_else(|| panic!("missing {shape} node"));
+        let outline = decision
+            .descendants()
+            .find(|node| node.has_tag_name(outline))
+            .unwrap_or_else(|| panic!("missing {shape} outline"));
+        if shape == "diam" {
+            let resized = outline.parent_element().unwrap();
+            assert!(
+                resized
+                    .attribute("transform")
+                    .unwrap()
+                    .starts_with("matrix(")
+            );
+            assert!(resized.next_sibling_element().is_some_and(|label| {
+                label.attribute("class") == Some("label")
+                    && label
+                        .attribute("transform")
+                        .is_some_and(|transform| transform.starts_with("translate("))
+            }));
+        }
+        assert!(
+            decision
+                .descendants()
+                .any(|node| node.text() == Some("Ok?")),
+            "{shape}"
+        );
+        assert_eq!(
+            xml.descendants()
+                .filter(|node| is_flowchart_edge(*node))
+                .count(),
+            3
+        );
+    }
+}
+
+#[cfg(feature = "tala")]
+#[test]
+fn tala_attaches_arrows_to_the_resized_stadium_border() {
+    let source = r#"flowchart TB
+B@{ shape: stadium, label: "Finish handling this request" }
+A0 --> B
+B --> C0
+A1 --> B
+B --> C1
+A2 --> B
+B --> C2
+A3 --> B
+B --> C3
+C0 --> A3"#;
+    let svg = renderer()
+        .render_with_engine(source, &RenderOptions::default(), LayoutEngine::Tala)
+        .unwrap();
+    let xml = roxmltree::Document::parse(&svg).unwrap();
+    let element = |suffix: &str| {
+        xml.descendants()
+            .find(|node| node.attribute("id").is_some_and(|id| id.ends_with(suffix)))
+            .unwrap_or_else(|| panic!("missing {suffix}"))
+    };
+    let stadium = element("-flowchart-B-0");
+    let resized = stadium.first_element_child().unwrap();
+    let numbers = |value: &str| {
+        value
+            .split([' ', ',', '(', ')'])
+            .filter_map(|part| part.parse::<f64>().ok())
+            .collect::<Vec<_>>()
+    };
+    let center = numbers(stadium.attribute("transform").unwrap());
+    let matrix = numbers(resized.attribute("transform").unwrap());
+    let outline = resized
+        .descendants()
+        .find(|node| node.has_tag_name("path"))
+        .unwrap();
+    let top = outline
+        .attribute("d")
+        .unwrap()
+        .split_ascii_whitespace()
+        .nth(1)
+        .unwrap()
+        .parse::<f64>()
+        .unwrap();
+    let bottom = center[1] + matrix[5] - top * matrix[3];
+
+    let incoming = element("-L_A3_B_0");
+    assert!(incoming.attribute("marker-end").is_some());
+    let end = incoming.attribute("d").unwrap().rsplit_once('L').unwrap().1;
+    // The marker offset pulls the path back four units from the stadium's flat bottom.
+    let end_y = numbers(end)[1];
+    assert!(
+        (end_y - (bottom + 4.0)).abs() < 1e-6,
+        "end {end_y}, border {bottom}"
+    );
+
+    let outgoing = element("-L_B_C0_0");
+    let start = outgoing
+        .attribute("d")
+        .unwrap()
+        .trim_start_matches('M')
+        .split_once('L')
+        .unwrap()
+        .0;
+    let start_y = numbers(start)[1];
+    assert!(
+        (start_y - bottom).abs() < 1e-6,
+        "start {start_y}, border {bottom}"
+    );
+}
+
+#[cfg(feature = "tala")]
+#[test]
+fn tala_renders_a_chain_past_the_probe_limits() {
+    use std::fmt::Write as _;
+
+    let mut source = String::from("flowchart LR\n");
+    for index in 0..33 {
+        writeln!(source, "N{index} --> N{}", index + 1).unwrap();
+    }
+    let svg = renderer()
+        .render_with_engine(&source, &RenderOptions::default(), LayoutEngine::Tala)
+        .unwrap();
+    let xml = roxmltree::Document::parse(&svg).unwrap();
+    assert_eq!(
+        xml.descendants()
+            .filter(|node| is_flowchart_edge(*node))
+            .count(),
+        33
+    );
+    for index in 0..=33 {
+        let label = format!("N{index}");
+        assert!(
+            xml.descendants().any(|node| node.text() == Some(&label)),
+            "{label}"
+        );
+    }
+}
+
+#[cfg(feature = "tala")]
+fn is_flowchart_edge(node: roxmltree::Node<'_, '_>) -> bool {
+    node.has_tag_name("path")
+        && node.attribute("class").is_some_and(|classes| {
+            classes
+                .split_whitespace()
+                .any(|class| class == "flowchart-link")
+        })
+}
+
+#[cfg(feature = "tala")]
+#[test]
 fn tala_uses_the_shared_theme_font_and_animation_path() {
     use ferrigura::{Animation, ColorScheme};
 

@@ -11,19 +11,17 @@ use crate::layout_graph::{
     source_views::{GraphArena, ViewId},
 };
 use crate::limits::{Cancellation, WorkGuard};
-use crate::sizeless::{PlacementOrder, SourceAdjacentGap, source::OrthogonalScope};
+use crate::sizeless::{PlacementOrder, source::OrthogonalScope};
 use crate::{Edge, Error, Graph, Node, NodeGeometry, Point};
 
 /// Local kernel bindings derived from the source arena's current graph view.
 /// The view owns traversal order; the enclosing container owns sibling order.
 pub(crate) struct PreparedPlacementScope {
     graph: Graph,
-    incidence: Vec<Vec<SourceAdjacentGap>>,
     entity_ids: Vec<i64>,
     entity_order: Vec<usize>,
     obstacle_order: Vec<usize>,
     nears: Vec<Vec<usize>>,
-    separate_loop_corners: bool,
 }
 
 impl PreparedPlacementScope {
@@ -101,33 +99,6 @@ impl PreparedPlacementScope {
                 })
             })
             .collect::<Result<Vec<_>, Error>>()?;
-        let incidence = active
-            .nodes
-            .iter()
-            .map(|&slot| {
-                let node = &arena.ordered_graph.nodes[slot];
-                let mut neighbors = Vec::new();
-                for &edge in &node.incident_edges {
-                    let edge = arena
-                        .ordered_graph
-                        .edges
-                        .get(edge)
-                        .ok_or(Error::InvalidGraph)?;
-                    let peer = if edge.from == slot {
-                        edge.to
-                    } else {
-                        edge.from
-                    };
-                    if let Some(local) = by_slot.get(peer).ok_or(Error::InvalidGraph)?.as_ref() {
-                        neighbors.push(SourceAdjacentGap {
-                            node: *local,
-                            minimum: [edge.min_width, edge.min_height],
-                        });
-                    }
-                }
-                Ok(neighbors)
-            })
-            .collect::<Result<Vec<_>, Error>>()?;
         let obstacle_order = arena
             .containers(view)
             .get(&container)
@@ -159,7 +130,6 @@ impl PreparedPlacementScope {
             .to_owned()
         });
         Ok(Self {
-            incidence,
             graph: Graph {
                 direction,
                 nodes,
@@ -169,24 +139,18 @@ impl PreparedPlacementScope {
             entity_order,
             obstacle_order,
             nears,
-            separate_loop_corners: active
-                .nodes
-                .iter()
-                .any(|&node| arena.node_state[node].separate_loop_corners),
         })
     }
 
     pub(crate) fn orthogonal<'a>(&'a self, ancestor_obstacles: &'a [Box]) -> OrthogonalScope<'a> {
         OrthogonalScope {
             graph: &self.graph,
-            incidence: &self.incidence,
             order: PlacementOrder {
                 obstacles: &self.obstacle_order,
                 entities: &self.entity_order,
             },
             entity_ids: &self.entity_ids,
             ancestor_obstacles,
-            separate_loop_corners: self.separate_loop_corners,
         }
     }
 }

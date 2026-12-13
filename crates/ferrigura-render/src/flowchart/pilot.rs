@@ -1,4 +1,4 @@
-//! Measured flowchart interchange for the development-only TALA pilot.
+//! Measured flowchart interchange for TALA and its development harness.
 
 use std::collections::HashMap;
 use std::time::Instant;
@@ -9,9 +9,10 @@ use serde_json::{Value, json};
 
 use crate::RenderError;
 use crate::context::Context;
-use crate::unified::geom::Point;
+use crate::svg::number;
+use crate::unified::geom::{BBox, Point};
 use crate::unified::pipeline::{self, Measured};
-use crate::unified::shapes::{self, ShapeInput};
+use crate::unified::shapes::{self, Intersect, ShapeInput, ShapeOutput};
 use crate::unified::{Config, Section};
 
 type Flowchart<'a, 'b> = Context<'a, FlowchartDiagram, Section<'b>>;
@@ -177,16 +178,17 @@ fn apply(
         || edge_count != measured.data.edges.len()
     {
         return Err(RenderError::Layout(
-            "pilot geometry has the wrong node or edge IDs".to_owned(),
+            "layout geometry has the wrong node or edge IDs".to_owned(),
         ));
     }
+    let mut stadium_outlines = HashMap::new();
     for node in &mut measured.data.nodes {
         let geometry = nodes
             .remove(&node.id)
             .ok_or_else(|| missing("node", &node.id))?;
         if geometry.width < 0.0 || geometry.height < 0.0 {
             return Err(RenderError::Layout(format!(
-                "negative dimensions for pilot node {:?}",
+                "negative layout dimensions for node {:?}",
                 node.id
             )));
         }
@@ -200,29 +202,35 @@ fn apply(
                 .shapes
                 .get_mut(&node.id)
                 .ok_or_else(|| missing("shape", &node.id))?;
-            if !matches!(
+            if matches!(
                 node.shape.as_str(),
                 "squareRect" | "rect" | "rectangle" | "roundedRect"
             ) {
-                return Err(RenderError::Layout(format!(
-                    "pilot cannot resize node {:?} of shape {:?}",
-                    node.id, node.shape
-                )));
+                let resized = shapes::draw(&ShapeInput {
+                    node,
+                    label: shape.label.as_ref(),
+                    config,
+                    dir: None,
+                })?;
+                let bounds = resized.bbox.browser();
+                if bounds.width != geometry.width || bounds.height != geometry.height {
+                    return Err(label_does_not_fit(&node.id));
+                }
+                *shape = resized;
+            } else {
+                resize_outline(shape, &geometry)?;
+                if shapes::is_stadium(node)
+                    && let Intersect::Polygon { points } = &shape.intersect
+                {
+                    let x = geometry.x + geometry.width / 2.0;
+                    let y = geometry.y + geometry.height / 2.0;
+                    let outline = points
+                        .iter()
+                        .map(|point| Point::new(x + point.x, y + point.y))
+                        .collect::<Vec<_>>();
+                    stadium_outlines.insert(node.id.as_str(), outline);
+                }
             }
-            let resized = shapes::draw(&ShapeInput {
-                node,
-                label: shape.label.as_ref(),
-                config,
-                dir: None,
-            })?;
-            let bounds = resized.bbox.browser();
-            if bounds.width != geometry.width || bounds.height != geometry.height {
-                return Err(RenderError::Layout(format!(
-                    "pilot layout size does not fit the measured label of node {:?}",
-                    node.id
-                )));
-            }
-            *shape = resized;
         }
     }
     for edge in &mut measured.data.edges {
@@ -231,7 +239,7 @@ fn apply(
             .ok_or_else(|| missing("edge", &edge.id))?;
         if geometry.points.len() < 2 {
             return Err(RenderError::Layout(format!(
-                "missing route for pilot edge {:?}",
+                "layout is missing a route for edge {:?}",
                 edge.id
             )));
         }
@@ -242,6 +250,16 @@ fn apply(
             )));
         }
         edge.points = geometry.points.into_iter().map(Point::from).collect();
+        let last = edge.points.len() - 1;
+        for (id, end, adjacent) in [
+            (edge.start.as_str(), 0, 1),
+            (edge.end.as_str(), last, last - 1),
+        ] {
+            if let Some(outline) = stadium_outlines.get(id) {
+                edge.points[end] =
+                    stadium_attachment(outline, edge.points[adjacent], edge.points[end]);
+            }
+        }
         edge.cubic_route = geometry.is_curve;
         let curve = if edge.start == edge.end {
             "linear"
@@ -257,6 +275,97 @@ fn apply(
         }
     }
     Ok(())
+}
+
+// TALA routes against the resized box. Map the measured outline into that box and keep
+// the existing text metrics, moving only the label's center with the outline.
+fn resize_outline(shape: &mut ShapeOutput, geometry: &Node) -> Result<(), RenderError> {
+    let original = shape.bbox;
+    if original.is_empty() || !shape.texts.is_empty() || !shape.after_label.is_empty() {
+        return Err(RenderError::Layout(format!(
+            "layout cannot resize the outline of node {:?}",
+            geometry.id
+        )));
+    }
+    let measured = original.browser();
+    if geometry.width < measured.width || geometry.height < measured.height {
+        return Err(label_does_not_fit(&geometry.id));
+    }
+
+    let scale_x = geometry.width / original.width;
+    let scale_y = geometry.height / original.height;
+    let center = original.center();
+    let x = -center.x * scale_x;
+    let y = -center.y * scale_y;
+    shape.svg = format!(
+        "<g transform=\"matrix({} 0 0 {} {} {})\">{}</g>",
+        number(scale_x),
+        number(scale_y),
+        number(x),
+        number(y),
+        shape.svg,
+    );
+    if let (Some(offset), Some(label)) = (&mut shape.label_offset, &shape.label) {
+        let center = label.bbox.center();
+        offset.x = (offset.x + center.x) * scale_x + x - center.x;
+        offset.y = (offset.y + center.y) * scale_y + y - center.y;
+    }
+    if let Intersect::Polygon { points } = &mut shape.intersect {
+        for point in points {
+            *point = Point::new(point.x * scale_x + x, point.y * scale_y + y);
+        }
+    }
+    let element = shape.element;
+    shape.element = BBox::new(
+        element.x * scale_x + x,
+        element.y * scale_y + y,
+        element.width * scale_x,
+        element.height * scale_y,
+    );
+    shape.bbox = BBox::new(
+        -geometry.width / 2.0,
+        -geometry.height / 2.0,
+        geometry.width,
+        geometry.height,
+    );
+    Ok(())
+}
+
+// TALA traces an ellipse for an oval, so its port can be inside the straight-sided stadium.
+// Find the first crossing on the terminal segment before the painter pulls back the arrowhead.
+fn stadium_attachment(outline: &[Point], adjacent: Point, end: Point) -> Point {
+    let dx = end.x - adjacent.x;
+    let dy = end.y - adjacent.y;
+    let length = ferrigura_jsmath::hypot(dx, dy);
+    if length == 0.0 {
+        return end;
+    }
+    // TALA rounds its traced port to whole pixels. Account for rounding just outside the outline.
+    let mut nearest = 1.0 + 1.0 / length;
+    let mut attachment = end;
+    for (&first, &second) in outline.iter().zip(outline.iter().cycle().skip(1)) {
+        let side_x = second.x - first.x;
+        let side_y = second.y - first.y;
+        let cross = dx * side_y - dy * side_x;
+        if cross == 0.0 {
+            continue;
+        }
+        let x = first.x - adjacent.x;
+        let y = first.y - adjacent.y;
+        let along_side = (x * dy - y * dx) / cross;
+        let along_route = (x * side_y - y * side_x) / cross;
+        if (0.0..=1.0).contains(&along_side) && (0.0..=nearest).contains(&along_route) {
+            nearest = along_route;
+            attachment = Point::new(adjacent.x + along_route * dx, adjacent.y + along_route * dy);
+        }
+    }
+    attachment
+}
+
+fn label_does_not_fit(id: &str) -> RenderError {
+    RenderError::Layout(format!(
+        "layout dimensions are too small for the measured label of node {id:?}"
+    ))
 }
 
 #[cfg(feature = "tala")]
@@ -340,5 +449,5 @@ pub(super) fn apply_source_native(
 }
 
 fn missing(kind: &str, id: &str) -> RenderError {
-    RenderError::Layout(format!("pilot geometry is missing {kind} {id:?}"))
+    RenderError::Layout(format!("layout geometry is missing {kind} {id:?}"))
 }

@@ -165,8 +165,10 @@ The caller's choice takes precedence over the Mermaid document's `layout` settin
 The default CLI build and the published npm packages include TALA.
 The adapter in `flowchart/tala.rs` passes the measured graph to
 `ferrigura_tala::layout_with_presentation` for placement and routing. Both
-engines share label measurement and SVG painting. TALA requires the default
-look. A request with `compat`, an unsupported shape or a build without TALA
+engines share label measurement and SVG painting. When TALA grows a node to
+make room for connectors, Ferrigura sizes its outline to the returned box and
+keeps its measured label at the original text size. Edges at a resized
+stadium meet its painted outline. TALA requires the default look. A request with `compat`, an unsupported shape or a build without TALA
 returns a render error. See the [layout engine guide](../layout-engines.md)
 for supported shapes and examples.
 
@@ -307,7 +309,6 @@ Terminal labels, `slideTerminalLabelsOffFrames` and the like are in `terminal.rs
 
 ## Known gaps
 
-- **TALA routing.** A cycle can require resizing a nonrectangular node. The [review loop](../../e2e/diagrams/flowchart/regressions/routing-review-cycle-bt.mmd) fails at its diamond with `--layout-engine tala`. A flat chain of 33 nodes also reaches the adapter's work limit. Use ELK for these inputs ([#425](https://github.com/sebastian-software/ferrigura/issues/425)).
 - **Large graphs.** The default placement can take substantially longer than `compat` on densely connected graphs. [#424](https://github.com/sebastian-software/ferrigura/issues/424) describes the benchmark and placement cost.
 - **Images are not read.** An image shape needs `assetWidth` and `assetHeight`; without them the shape cannot be sized.
 - **No icon packs.** Every icon is the reference's fallback icon.
