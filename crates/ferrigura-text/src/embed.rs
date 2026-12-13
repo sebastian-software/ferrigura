@@ -577,7 +577,10 @@ fn cached_subset(face: &Face, characters: &[char]) -> Result<SubsetData, TextErr
         data_len,
         characters,
     };
-    {
+    // A base64 copy saves an encode on a hit, but evicting another subset to
+    // store it costs a fresh subset operation. Use only spare space for copies.
+    // Concurrent renders can change this estimate. Insertion checks the live budget.
+    let remaining = {
         let mut state = cache.0.lock().unwrap_or_else(|e| e.into_inner());
         state.clock = state.clock.wrapping_add(1);
         let now = state.clock;
@@ -585,8 +588,11 @@ fn cached_subset(face: &Face, characters: &[char]) -> Result<SubsetData, TextErr
             entry.used = now;
             return Ok(SubsetData::Cached(Arc::clone(&entry.subset)));
         }
-    }
-    let subset_bytes = subset_sorted_characters(face, characters)?;
+        CACHE_BUDGET.saturating_sub(state.bytes)
+    };
+    let mut subset_bytes = subset_sorted_characters(face, characters)?;
+    // Discard the subset writer's spare capacity before charging the cache.
+    subset_bytes.shrink_to_fit();
     let base_charge = ENTRY_OVERHEAD
         .saturating_add(std::mem::size_of_val(characters))
         .saturating_add(subset_bytes.capacity());
@@ -594,7 +600,7 @@ fn cached_subset(face: &Face, characters: &[char]) -> Result<SubsetData, TextErr
         return Ok(SubsetData::Uncached(subset_bytes));
     }
     let estimated_base64 = base64::encoded_len(subset_bytes.len(), true).unwrap_or(usize::MAX);
-    let include_base64 = base_charge.saturating_add(estimated_base64) <= CACHE_BUDGET;
+    let include_base64 = base_charge.saturating_add(estimated_base64) <= remaining;
     let subset = Arc::new(EmbeddedSubset::new(
         subset_bytes,
         face.weight().css_value(),
@@ -1083,6 +1089,24 @@ mod cache_tests {
             (bold(), SubsetData::Cached(cached_bold)),
         ];
         assert_eq!(family_hash(&cached_multi), expected_multi);
+    }
+
+    #[test]
+    fn cache_keeps_subsets_when_only_the_encoded_copy_would_evict_them() {
+        let cache = Arc::new(SubsetCache::default());
+        let chars = ['a', 'b'];
+        let raw = subset_sorted_characters(regular(), &chars).unwrap();
+        let charge = ENTRY_OVERHEAD + std::mem::size_of_val(&chars) + raw.len();
+        // Simulate a cache with exactly enough space for the raw payload.
+        cache.0.lock().unwrap().bytes = CACHE_BUDGET - charge;
+        with_subset_cache(&cache, || {
+            let SubsetData::Cached(entry) = cached_subset(regular(), &chars).unwrap() else {
+                panic!("expected cached subset");
+            };
+            assert!(entry.base64.is_none());
+            assert_eq!(entry.bytes.as_slice(), raw);
+            assert_eq!(cache.0.lock().unwrap().bytes, CACHE_BUDGET);
+        });
     }
 
     #[test]
