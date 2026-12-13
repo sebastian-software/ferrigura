@@ -14,6 +14,18 @@ export interface ConfigCase {
 }
 
 export const configCases: ConfigCase[] = [
+  {
+    source: 'config case: XY chart layers keep site height and override orientation',
+    site: { xyChart: { height: 360, chartOrientation: 'vertical' } },
+    text: '---\nconfig:\n  xyChart:\n    width: 640\n---\n%%{init: {"xyChart": {"chartOrientation": "horizontal"}}}%%\nxychart-beta\n  bar [1, 2]',
+    scope: 'xyChart',
+  },
+  {
+    source: 'config case: quadrant chart directive overrides one front matter option',
+    site: { quadrantChart: { quadrantTextTopPadding: 8 } },
+    text: '---\nconfig:\n  quadrantChart:\n    quadrantPadding: 6\n    chartWidth: 480\n---\n%%{init: {"quadrantChart": {"quadrantPadding": 10}}}%%\nquadrantChart\n  A: [0.2, 0.7]',
+    scope: 'quadrantChart',
+  },
   { source: 'config case: no configuration', text: 'pie\n"a": 1' },
   {
     source: 'config case: mindmap array in initialize settings',

@@ -9,15 +9,12 @@
 //!   load, so they throw; [`Thrown`] carries that to the DB, which rejects the diagram.
 //! - [`add`] is `add(amount, unit)`: `Math.round` for days and weeks, calendar months and years
 //!   clamped to the length of the month, and fixed milliseconds for the smaller units.
-//! - [`legacy_parse`] is `new Date(string).getTime()` of V8 for the forms that fixtures and specs reach. The
-//!   accepted forms are: digits alone (a year, the two-digit rule below); `YYYY`, `YYYY-MM` and
-//!   `YYYY/MM`; `Y-M-D` and `Y/M/D` with any digit counts; `M-D-Y` and `M/D/Y` (the year takes the
-//!   two-digit rule); an optional time `HH:mm[:ss[.fff]]` after a space, or after `T` for an ISO
-//!   date; an optional zone `Z` or `±HH:mm` / `±HHmm`. Month 1 to 12, day 1 to 31 (days roll over),
-//!   hour 0 to 24 (24 only at `00:00`), minute and second 0 to 59. Every other form is NaN. The
-//!   forms that V8 accepts and this module does not (`Jan 1 2014`, `2014/1`, `1/6`, `1.5`, signed
-//!   years, `Y-M` with a one-digit year) are gaps; the differential run reports them if an input
-//!   reaches one.
+//! - [`legacy_parse`] reads a subset of V8's `new Date(string).getTime()` forms. It accepts digits
+//!   alone; `YYYY-M` and `YYYY/M`; `Y-M-D`, `Y/M/D`, `M-D-Y` and `M/D/Y`; and dates with a clock
+//!   `HH:mm[:ss[.fff]]` after a space or an ISO `T`, with an optional zone `Z` or `±HH:mm` / `±HHmm`.
+//!   Date-only forms also include `M-D`, `M/D` and `M.D` in 2001, a month name followed by the day
+//!   and year, and an ISO date with a signed six-digit year. Month 1 to 12, day 1 to 31 (days roll
+//!   over), hour 0 to 24 (24 only at `00:00`), minute and second 0 to 59.
 //!
 //! Times are JS Date values: milliseconds since the epoch, integral, NaN for an Invalid Date.
 
@@ -1067,12 +1064,14 @@ fn parse_fields(input: &str, format: &str, now: Time) -> Option<Time> {
 /// The V8 legacy parse of `new Date(string)` for the forms of the module's documentation. The input
 /// is already trimmed by the caller. NaN for every other form.
 pub(crate) fn legacy_parse(input: &str) -> Time {
-    legacy(input).unwrap_or(f64::NAN)
+    time_clip(legacy(input).unwrap_or(f64::NAN))
 }
 
 fn legacy(input: &str) -> Option<Time> {
-    if input.is_empty() {
-        return None;
+    match input.as_bytes().first()? {
+        b'+' | b'-' => return signed_iso_date(input),
+        first if first.is_ascii_alphabetic() => return named_month_date(input),
+        _ => {}
     }
     if input.bytes().all(|b| b.is_ascii_digit()) {
         return lone_number(input);
@@ -1085,7 +1084,7 @@ fn legacy(input: &str) -> Option<Time> {
             .count()
     };
 
-    // The date: one to three numbers, separated by `-` or `/`, the same separator throughout.
+    // The date fields use the same separator throughout. A dot is only used for `M.D`.
     let mut fields: Vec<&str> = Vec::new();
     let mut separator: Option<u8> = None;
     let mut pos = 0;
@@ -1100,7 +1099,9 @@ fn legacy(input: &str) -> Option<Time> {
             break;
         }
         match bytes.get(pos) {
-            Some(&sep) if (sep == b'-' || sep == b'/') && separator.is_none_or(|s| s == sep) => {
+            Some(&sep)
+                if matches!(sep, b'-' | b'/' | b'.') && separator.is_none_or(|s| s == sep) =>
+            {
                 separator = Some(sep);
                 pos += 1;
             }
@@ -1108,7 +1109,13 @@ fn legacy(input: &str) -> Option<Time> {
         }
     }
     let iso_form = separator == Some(b'-') && fields.len() >= 2 && fields[0].len() == 4;
+    let month_day_only = pos == bytes.len()
+        && matches!(fields.as_slice(), [month, day] if month.len() <= 2 && day.len() <= 2);
+    if separator == Some(b'.') && !month_day_only {
+        return None;
+    }
     let (year, month, day) = match fields.as_slice() {
+        [month, day] if month_day_only => (2001.0, number(month)?, number(day)?),
         [year, month] if year.len() >= 3 => (number(year)?, number(month)?, 1.0),
         [first, second, third] if first.len() >= 3 => {
             (number(first)?, number(second)?, number(third)?)
@@ -1119,9 +1126,7 @@ fn legacy(input: &str) -> Option<Time> {
         }
         _ => return None,
     };
-    if !(1.0..=12.0).contains(&month) || !(1.0..=31.0).contains(&day) {
-        return None;
-    }
+    let date = legacy_day(year, month, day)?;
 
     // The time, after a space, or after `T` for an ISO date.
     let mut time = 0.0;
@@ -1155,14 +1160,54 @@ fn legacy(input: &str) -> Option<Time> {
         zone = parse_zone(rest_after_clock)?;
     }
 
-    let value = make_day(year, month - 1.0, day) * DAY_MS + time - zone * 60_000.0;
-    let clipped = time_clip(value);
-    (!clipped.is_nan()).then_some(clipped)
+    Some(date + time - zone * 60_000.0)
+}
+
+/// A date with an English month name, such as `Jan 1 2014` or `January 1 2014`.
+fn named_month_date(input: &str) -> Option<Time> {
+    let mut fields = input.split_ascii_whitespace();
+    let name = fields.next()?;
+    let day = number(fields.next()?)?;
+    let year = legacy_year(number(fields.next()?)?);
+    if fields.next().is_some() {
+        return None;
+    }
+    let month = MONTHS.iter().zip(MONTHS_SHORT).position(|(full, short)| {
+        name.eq_ignore_ascii_case(full) || name.eq_ignore_ascii_case(short)
+    })?;
+    legacy_day(year, (month + 1) as f64, day)
+}
+
+/// The expanded ISO date-only form `±YYYYYY-MM-DD`.
+fn signed_iso_date(input: &str) -> Option<Time> {
+    let (signed_year, rest) = input.split_at_checked(7)?;
+    let year = number(&signed_year[1..])?;
+    let negative = signed_year.starts_with('-');
+    if negative && year == 0.0 {
+        return None;
+    }
+    let (month, day) = rest.strip_prefix('-')?.split_once('-')?;
+    if month.len() != 2 || day.len() != 2 {
+        return None;
+    }
+    legacy_day(
+        if negative { -year } else { year },
+        number(month)?,
+        number(day)?,
+    )
+}
+
+/// UTC midnight at a legacy date. Days that exceed the month's length roll into the next month.
+fn legacy_day(year: f64, month: f64, day: f64) -> Option<Time> {
+    if !(1.0..=12.0).contains(&month) || !(1.0..=31.0).contains(&day) {
+        return None;
+    }
+    Some(make_day(year, month - 1.0, day) * DAY_MS)
 }
 
 /// A number of a date field, read as its digits; `None` when it is too long for a year.
 fn number(text: &str) -> Option<f64> {
-    if text.len() > 9 {
+    if text.len() > 9 || !text.bytes().all(|byte| byte.is_ascii_digit()) {
         return None;
     }
     text.parse().ok()
@@ -1172,14 +1217,20 @@ fn number(text: &str) -> Option<f64> {
 /// is 1900 and above; other values are the year as written.
 fn two_digit_year(text: &str) -> Option<f64> {
     let value = number(text)?;
-    if text.len() <= 3 && value < 100.0 {
-        Some(if value < 50.0 {
-            value + 2000.0
-        } else {
-            value + 1900.0
-        })
+    Some(if text.len() <= 3 {
+        legacy_year(value)
     } else {
-        Some(value)
+        value
+    })
+}
+
+fn legacy_year(value: f64) -> f64 {
+    if value < 50.0 {
+        value + 2000.0
+    } else if value < 100.0 {
+        value + 1900.0
+    } else {
+        value
     }
 }
 
@@ -1203,8 +1254,7 @@ fn lone_number(digits: &str) -> Option<Time> {
     } else {
         (value, 0.0)
     };
-    let time = time_clip(make_day(year, month, 1.0) * DAY_MS);
-    (!time.is_nan()).then_some(time)
+    Some(make_day(year, month, 1.0) * DAY_MS)
 }
 
 /// The clock of a legacy time: hours, minutes, seconds and milliseconds.
@@ -1401,6 +1451,22 @@ mod tests {
             ("99", 915_148_800_000.0),
             ("100", -59_011_459_200_000.0),
             ("2014/01/06", 1_388_966_400_000.0),
+            ("2014/1", 1_388_534_400_000.0),
+            ("Jan 1 2014", 1_388_534_400_000.0),
+            ("jANUARY 1 14", 1_388_534_400_000.0),
+            ("Feb 30 2014", 1_393_718_400_000.0),
+            ("Feb 32 2014", f64::NAN),
+            ("ABC 1 2014", f64::NAN),
+            ("1/6", 978_739_200_000.0),
+            ("1.5", 978_652_800_000.0),
+            ("1-6", 978_739_200_000.0),
+            ("2.32", f64::NAN),
+            ("13-1", f64::NAN),
+            ("+002014-01-01", 1_388_534_400_000.0),
+            ("-000001-01-01", -62_198_755_200_000.0),
+            ("+000000-01-01", -62_167_219_200_000.0),
+            ("+275760-09-13", 8_640_000_000_000_000.0),
+            ("+275760-09-14", f64::NAN),
             ("1/6/2014", 1_388_966_400_000.0),
             ("1/6/99", 915_580_800_000.0),
             ("1/6/49", 2_493_504_000_000.0),

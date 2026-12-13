@@ -100,12 +100,16 @@ Quirks of the reference that are kept on purpose:
 
 ## Known gaps
 
-- The unified edge drawing takes the `flowchart` section's `curve` for state diagrams; the reference reads a `curve` at the top level of its configuration, which no configuration sets. The two agree unless a user sets `flowchart.curve` for a state diagram.
 - Fixtures with `look: handDrawn` are not compared in the geometry run.
 
 In `compat`, edge-label backgrounds use the shared full-opacity correction, preserving explicit theme color transparency; the default masks the transitions under their labels instead. Reference patch 12 applies the same paint-only correction without changing layout ([0019](../decisions/0019-mermaid-geometry-with-compat.md)).
 
 ## Checking it
+
+ELK sets a transition's curve to `linear` or `rounded` during routing. For an edge without an
+explicit curve, both the SVG renderer and Mermaid's `resolveEdgeCurveType` fall back to
+`flowchart.curve`. The [curve probe](../../tools/port/geometry/probes/state/p01-flowchart-curve.mmd)
+compares branching and returning transitions with `flowchart.curve: stepAfter` in Chromium.
 
 - `pnpm -C tools/port port:diff state` compares the canonical models on both fixture folders (`state-diagram`, `state-diagram-v2`), the state inputs of `e2e/platform/dev-diagrams`, the specs and the docs; the reference's detector runs first.
 - `pnpm -C tools/port port:diff state-data` compares `getData` (`export-state-data.ts`, the `state_data` example), with the random region ids numbered in creation order; `pnpm -C tools/port port:diff config` compares the `state` section.

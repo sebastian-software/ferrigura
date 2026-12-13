@@ -83,9 +83,12 @@ The texts of the chart are written as SVG `<text>` with the resolved face, embed
 ## Known gaps
 
 - The chart builder's unit specs in Mermaid (`chartBuilder/*.spec.ts`) are not ported: they measure without a DOM group, a fallback ferrigura never takes. The fixtures check the layout.
-- A directive in a text no detector takes is a shared reader difference, not this type's.
 
 ## Checking it
+
+The [configuration comparison](../../tools/port/config-cases.ts) combines a host height, a
+front matter width, and a directive that changes the chart orientation. The [facade tests](../../crates/ferrigura/tests/design.rs)
+also check the rendered orientation and palette.
 
 - `pnpm -C tools/port port:diff xychart` compares the canonical models on every fixture, spec string, documentation example and case of `cases.ts`; `export-xychart.ts` runs the reference's parser and DB. `port:diff config` compares the `xyChart` section.
 - `pnpm -C tools/port port:geometry xychart` compares the rendered geometry of every fixture within 0.05 px.

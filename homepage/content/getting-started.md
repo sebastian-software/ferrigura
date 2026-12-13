@@ -97,8 +97,11 @@ for that build path.
 
 Ferrigura ports Mermaid 12.4.1. Its
 [diagram reference](../../docs/diagrams/README.md) documents coverage and limits
-for each type. SVG is the output format; browser interactions, math labels,
-classic themes and some font coverage are outside the supported scope.
+for each of the ten supported types. Geometry comparisons cover the `compat`
+rendering on the listed fixtures. The default rendering uses Ferrigura's styling. Its placement
+rules vary by diagram type. SVG links can be clickable, but the renderer does not run
+callbacks. Flowchart images need explicit dimensions. Math typesetting and
+classic themes are unsupported. Register fallback fonts for missing glyphs.
 
 Read [how output differs from Mermaid](../../crates/ferrigura/README.md#how-the-output-differs-from-mermaid)
 before replacing an existing renderer. For reproducible gantt output, supply

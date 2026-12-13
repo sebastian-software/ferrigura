@@ -56,7 +56,7 @@ The model leaves out `type` (equal to `section`), `raw`, `prevTaskId`, `processe
 
 - `strict_parse` is dayjs 1.11.21's strict `customParseFormat` with `advancedFormat`: missing parts come from the clock, and the parse is valid only when formatting the result with the same format returns the input. The format tokens `w`, `wo`, `ww`, `gggg`, `z` and `zzz` call methods of plugins the reference does not load, so they throw and reject the diagram.
 - Durations are `^(\d+(?:\.\d+)?)([Mdhmswy]|ms)$` on the trimmed text. Days and weeks round the count and move the calendar day; months and years clamp the day to the month's length; the smaller units add milliseconds.
-- `legacy_parse` is V8's `new Date(string)` for the forms that fixtures and specs reach: digits alone as a year (below 50 is 2000 plus, 50 to 99 is 1900 plus), `YYYY`, `YYYY-MM`, `Y-M-D` and `Y/M/D`, an ISO date with time and zone, and `M-D-Y`. Other forms are an Invalid Date.
+- `legacy_parse` supports a subset of V8's `new Date(string)` fallback. It accepts digits alone, year and month separated by `-` or `/`, three-part numeric dates separated by `-` or `/`, and ISO dates with a time and optional zone. Date-only forms also include a month and day separated by `-`, `/`, or `.` (one or two digits each, in 2001), an English month name or three-letter abbreviation followed by the day and year, and `±YYYYYY-MM-DD`. Other fallback spellings produce an Invalid Date.
 - `isInvalidDate`, `checkTaskDates` and `fixTaskDates` follow the reference's arithmetic, with an intentional 50,000-day span cap and non-finite time guard in `fixTaskDates` to bound excluded-day stepping. `is_invalid_date` is public so that the renderer uses the same rule for excluded days.
 
 **Quirks kept on purpose.**
@@ -98,8 +98,7 @@ The renderer ports `ganttRenderer.js` and `styles.js`. `mod.rs` sizes the diagra
 ## Known gaps
 
 - Entity names other than the five of XML stay as text (`&name;`); a browser would decode the HTML names. Placeholders written by the parser (`ﬂ°°N¶ß`, `ﬂ°name¶ß`) are read back to the character they name.
-- `legacy_parse` leaves out the V8 forms `Jan 1 2014`, `2014/1`, `1/6`, `1.5`, signed years and `Y-M` with a one-digit year; the differential run reports an input that reaches one.
-- `.taskText.clickable` is bold in the style sheet, but the embedded faces are regular, so Chromium synthesizes the bold.
+- Clickable task labels request bold in CSS. The [task renderer](../../crates/ferrigura-render/src/gantt/draw.rs) requests the bold face from a registered family. Without a matching face a viewer can synthesize bold.
 - A `weekday` that is not a day name makes the reference's tick function undefined and throw; ferrigura returns a render error.
 - A task whose dates cannot be resolved is drawn with `NaN` in `x`, `width` and `transform-origin`, as the reference does; no fixture has one.
 
