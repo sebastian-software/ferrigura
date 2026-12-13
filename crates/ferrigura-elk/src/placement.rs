@@ -27,6 +27,13 @@ pub trait Placement {
     /// nodes in a layer and their least distances ([`Node::gap`]) hold: a result that breaks them
     /// is dropped, and the graph keeps ELK's placement.
     fn place(&self, layers: &mut Layers);
+
+    /// Use Brandes & Koepf in place of network simplex and skip the caller's refinement.
+    /// The counts include dummies and segments that ELK adds for edge labels and long edges.
+    /// They conservatively include detached edges such as self-loops still in the arena.
+    fn use_brandes_koepf(&self, _layered_nodes: usize, _layered_edges: usize) -> bool {
+        false
+    }
 }
 
 /// What a node of a layer is.
@@ -204,7 +211,8 @@ impl Layers {
 
 /// Lays out an elkjs JSON graph as [`crate::layout`] does, with the caller's node placement run
 /// after the network simplex placement of each graph that uses it. A graph with another placement
-/// strategy keeps that strategy's result.
+/// strategy keeps that strategy's result. The caller can also opt into Brandes & Koepf for a graph
+/// through [`Placement::use_brandes_koepf`].
 ///
 /// # Errors
 ///
@@ -222,6 +230,15 @@ pub fn layout_with<P: Placement + 'static>(
     }
     let _reset = Reset(PLACEMENT.with(|cell| cell.borrow_mut().replace(Box::new(placement))));
     crate::layout(graph, logging)
+}
+
+/// Whether the caller chooses Brandes & Koepf for this graph after layering.
+pub(crate) fn use_brandes_koepf(graph: &LGraph) -> bool {
+    PLACEMENT.with(|cell| {
+        cell.borrow().as_ref().is_some_and(|placement| {
+            placement.use_brandes_koepf(graph.nodes.len(), graph.edges.len())
+        })
+    })
 }
 
 /// Runs the placement of the layout on this thread on a graph whose nodes ELK has placed. A graph

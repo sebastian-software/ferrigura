@@ -67,6 +67,10 @@ const SQUARE_SHARE: f64 = 1e-5;
 /// the pass before left beside it.
 const PASSES: usize = 3;
 
+/// Above this number of layered nodes and edge segments, use Brandes & Koepf. Both the work per
+/// simplex exchange and the number of exchanges can grow with the size of the layered graph.
+const MAX_SIMPLEX_PLACEMENT_SIZE: usize = 2_048;
+
 /// The rounds in which the groups move to their middles, at most.
 const ROUNDS: usize = 8;
 
@@ -90,6 +94,10 @@ const RIGID: f64 = 16.0;
 pub(crate) struct Axes;
 
 impl Placement for Axes {
+    fn use_brandes_koepf(&self, layered_nodes: usize, layered_edges: usize) -> bool {
+        layered_nodes + layered_edges > MAX_SIMPLEX_PLACEMENT_SIZE
+    }
+
     fn place(&self, layers: &mut Layers) {
         let bundled = center_bundles(layers);
         // The ports a later pass puts in the middle of an even side, the sides whose bundle
