@@ -318,7 +318,7 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with:
           package_json_file: node/package.json
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '26.13.1'
       - run: pnpm -C node install --frozen-lockfile --ignore-scripts
@@ -346,7 +346,7 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with:
           package_json_file: node/package.json
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '26.13.1'
       - run: pnpm install --frozen-lockfile --ignore-scripts
@@ -384,7 +384,7 @@ jobs:
         if: matrix.target == 'x86_64-unknown-linux-gnu'
         run: |
           node -e 'const range = require("./ferrigura/package.json").engines.node; const match = /^>=(\d+\.\d+\.\d+)$/.exec(range); if (!match) throw new Error("Expected an exact Node floor, got " + range); console.log("version=" + match[1])' >> "$GITHUB_OUTPUT"
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         if: matrix.target == 'x86_64-unknown-linux-gnu'
         with:
           node-version: ${{ steps.minimum-node.outputs.version }}
@@ -394,7 +394,7 @@ jobs:
       - name: Test native addon on the minimum Node
         if: matrix.target == 'x86_64-unknown-linux-gnu'
         run: node --test ferrigura/test/*.test.mjs
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         if: matrix.target == 'x86_64-unknown-linux-gnu'
         with:
           node-version: '26.13.1'
@@ -409,7 +409,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/ferrigura-packs"
           pnpm --dir ferrigura pack --pack-destination "$RUNNER_TEMP/ferrigura-packs"
           pnpm --dir platforms/linux-x64-gnu pack --pack-destination "$RUNNER_TEMP/ferrigura-packs"
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         id: node-22
         if: ${{ !cancelled() && steps.baseline-packs.outcome == 'success' }}
         with:
@@ -417,7 +417,7 @@ jobs:
       - name: Test packed consumer and runtime on Node 22
         if: ${{ !cancelled() && steps.node-22.outcome == 'success' }}
         run: node scripts/verify-consumer.mjs "$RUNNER_TEMP/ferrigura-packs" && node --test ferrigura/test/*.test.mjs
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         id: node-24
         if: ${{ !cancelled() && steps.baseline-packs.outcome == 'success' }}
         with:
@@ -425,7 +425,7 @@ jobs:
       - name: Test packed consumer and runtime on Node 24
         if: ${{ !cancelled() && steps.node-24.outcome == 'success' }}
         run: node scripts/verify-consumer.mjs "$RUNNER_TEMP/ferrigura-packs" && node --test ferrigura/test/*.test.mjs
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         id: node-26
         if: ${{ !cancelled() && steps.baseline-packs.outcome == 'success' }}
         with:
