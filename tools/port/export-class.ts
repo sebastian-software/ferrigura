@@ -1,9 +1,10 @@
 /**
  * Canonical JSON of class diagrams, from the TypeScript reference.
  *
- * The text goes through `preprocessDiagram` (front matter, directives, comments), and the front
- * matter's title goes to `setDiagramTitle` as `Diagram.ts` does. The class Jison parser then fills
- * the class DB, whose header setters are the real `commonDb` setters (sanitizing with DOMPurify,
+ * The text goes through `preprocessDiagram` (front matter, directives, comments) and the
+ * configuration merge. The front matter's title goes to `setDiagramTitle` as `Diagram.ts` does.
+ * The class Jison parser then fills the class DB, whose header setters are the real `commonDb`
+ * setters (sanitizing with DOMPurify,
  * which needs the DOM that `provideDomForSanitizing` gives it). The DB's state is read out as the
  * canonical model; the enum-like values (relation markers, line types) take the names of
  * `docs/diagrams/class.md#model`.
@@ -82,8 +83,18 @@ interface ClassDb {
 }
 
 interface Modules {
+  config: {
+    setSiteConfig(conf: Record<string, unknown>): unknown;
+    reset(): void;
+    setDiagramConfigScope(diagramType?: string): void;
+    addDirective(directive: Record<string, unknown>): void;
+  };
   preprocess: {
-    preprocessDiagram(code: string): { code: { cleaned: string }; title?: string };
+    preprocessDiagram(code: string): {
+      code: { cleaned: string };
+      title?: string;
+      config?: Record<string, unknown>;
+    };
   };
   encode: { encodeEntities(text: string): string };
   parser: { default: { parser: { yy: unknown }; parse(text: string): unknown } };
@@ -93,15 +104,22 @@ interface Modules {
 async function loadModules(reference: Reference): Promise<Modules> {
   provideDomForSanitizing();
   await registerDetectors(reference);
-  const [preprocess, encode, parser, classDb] = await Promise.all([
+  const [config, preprocess, encode, parser, classDb, common] = await Promise.all([
+    reference.load<Modules['config']>('/packages/mermaid/src/config.ts'),
     reference.load<Modules['preprocess']>('/packages/mermaid/src/preprocess.ts'),
     reference.load<Modules['encode']>('/packages/mermaid/src/utils.ts'),
     reference.load<Modules['parser']>(
       '/packages/mermaid/src/diagrams/class/parser/classDiagram.jison'
     ),
     reference.load<Modules['classDb']>('/packages/mermaid/src/diagrams/class/classDb.ts'),
+    reference.load<{ removeScript(text: string): string }>(
+      '/packages/mermaid/src/diagrams/common/common.ts'
+    ),
   ]);
-  return { preprocess, encode, parser, classDb };
+  // The reference installs the anchor hooks on its first script-removal pass. Do that here so
+  // a case that skips the pass has the same result regardless of input order.
+  common.removeScript('');
+  return { config, preprocess, encode, parser, classDb };
 }
 
 /** The name of a relation end, by `getArrowMarker` of the DB; `none` for the sentinel. */
@@ -120,8 +138,12 @@ const memberOf = (member: ClassMemberJs) => ({
   text: member.text,
 });
 
-await runExporter(loadModules, (input, { preprocess, encode, parser, classDb }) => {
-  const { code, title } = preprocess.preprocessDiagram(input.text);
+await runExporter(loadModules, (input, { config, preprocess, encode, parser, classDb }) => {
+  config.setSiteConfig(input.site ?? {});
+  config.reset();
+  const { code, title, config: directive } = preprocess.preprocessDiagram(input.text);
+  config.setDiagramConfigScope('classDiagram');
+  config.addDirective(directive ?? {});
   const db = new classDb.ClassDB();
   db.clear();
   if (title) {

@@ -21,6 +21,7 @@ With `foreignObject`, ferrigura would measure the box, but the viewer's browser 
 ## Consequences
 
 - The output differs from Mermaid's default, which uses HTML labels. The reference is run with `htmlLabels: false` for the comparison ([0015](./0015-differential-testing.md)).
+- The text sanitizer uses built-in filters. `dompurifyConfig` is unsupported and ignored in both site and diagram configuration.
 - Math in labels (`$$…$$`, which KaTeX renders as HTML and MathML) is out of scope.
 - `pnpm -C tools/port port:diff markdown` compares the lines and words of the Markdown reader with marked's.
 
