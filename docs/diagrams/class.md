@@ -38,6 +38,8 @@ A cardinality stands beside its end, outside a pair of edges that meet one side,
 
 The default lays its colors under the user's `themeVariables`, as for the flowchart, and the class rules keep reading them: `classText` follows `textColor` as the theme derives it. The role colors are custom properties of the default, held to the contrast ratios of the flowchart's in both sets, the muted text on a role's tint included. A class's own `style` and the `classDef` styles it carries are written on its outline, its dividers and its rows, so they keep the last word over the roles; as in `compat`, a `classDef` reaches only the classes that carry its name when it is defined.
 
+Set `themeVariables.accentColor` to an opaque hex color to change the outline, dividers and fill tint of interfaces and abstract classes. Each tone uses the [shared accent contrast check and fallback](../decisions/0023-the-default-rendering.md#decision).
+
 ## Model
 
 `ferrigura_model::class::ClassDiagram` is the Diagram DB after parsing (`classDb.ts`), with the DB's names in camelCase. A field the DB leaves `undefined` is `null`.

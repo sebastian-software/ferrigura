@@ -335,6 +335,7 @@ token_struct! {
     /// renderers. Built once per resolved theme with [`ThemeTokens::from_value`].
     pub struct ThemeTokens {
         background = "background": token,
+        accent_color = "accentColor": token,
         primary_color = "primaryColor": token,
         main_bkg = "mainBkg": token,
         note_bkg_color = "noteBkgColor": token,

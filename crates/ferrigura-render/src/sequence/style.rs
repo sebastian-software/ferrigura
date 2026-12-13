@@ -48,7 +48,7 @@ fn write_declarations(css: &mut String, tokens: &ThemeTokens, design: Option<Ton
         let _ = write!(css, "--{name}:{value};");
     }
     if let Some(tone) = design {
-        css.push_str(crate::design::declarations(tone));
+        crate::design::write_declarations(css, tone, Some(tokens));
     }
 }
 

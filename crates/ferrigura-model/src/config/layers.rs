@@ -632,10 +632,12 @@ fn sanitize_directive_inner(args: &mut Value, depth: usize, parent: Option<&str>
                 let Some(value) = map.get(&key) else {
                     continue;
                 };
+                let known = CONFIG_KEYS.binary_search(&key.as_str()).is_ok()
+                    || (parent == Some("themeVariables") && key == "accentColor");
                 if key.starts_with("__")
                     || key.contains("proto")
                     || key.contains("constr")
-                    || CONFIG_KEYS.binary_search(&key.as_str()).is_err()
+                    || !known
                     || value.is_null()
                 {
                     if let Some(removed) = map.remove(&key) {

@@ -1281,7 +1281,7 @@ fn compute_design_tokens(tone: Tone, overrides: &Value) -> Arc<ThemeTokens> {
         Tone::Light => Theme::ReduxColor,
         Tone::Dark => Theme::ReduxDarkColor,
     };
-    let mut variables = design::theme_variables(tone);
+    let mut variables = design::theme_variables_with_accent(tone, overrides.get("accentColor"));
     if let (Value::Object(variables), Value::Object(overrides)) = (&mut variables, overrides) {
         for (name, value) in overrides {
             // The `xyChart` group is merged key by key too, so that a user's title color keeps the

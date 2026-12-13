@@ -36,6 +36,8 @@ The default keeps the renderer's single pass and changes what it is given, so th
 
 The default lays values for the sequence's own tokens under the user's `themeVariables`, in the light and the dark set: `actorBkg`, `actorBorder`, `actorTextColor`, `actorLineColor`, `signalColor`, `signalTextColor`, `labelBoxBkgColor`, `labelBoxBorderColor`, `labelTextColor`, `loopTextColor`, `activationBkgColor`, `activationBorderColor` and `sequenceNumberColor`; `noteBkgColor`, `noteBorderColor` and `noteTextColor` are the state diagram's. A user's value for any of them wins. The palette themes' colors per participant are not used. Both sets are held to the contrast ratios of the other types.
 
+Set `themeVariables.accentColor` to an opaque hex color to change the lines of an actor figure. Each tone uses the [shared accent contrast check and fallback](../decisions/0023-the-default-rendering.md#decision).
+
 ## Model
 
 `SequenceDiagram` (`crates/ferrigura-model/src/sequence.rs`), version 2, is the DB's state after parsing. Field names are the DB's, in camelCase; a field the DB leaves `undefined` is `null`.
