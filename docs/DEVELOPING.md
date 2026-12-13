@@ -120,7 +120,7 @@ python3 tools/api/check-rust-errors.py target/doc
 
 The error declaration check uses the stable toolchain's generated documentation.
 Review changes to the declaration file for source compatibility and keep
-third-party types out of the error payloads. The [packed Node.js check](#the-nodejs-packages)
+third-party types out of the error payloads. The packed Node.js check
 compiles TypeScript examples against the installed npm facade and font catalog export.
 
 ### Node.js addon
