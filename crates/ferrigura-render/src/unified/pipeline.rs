@@ -420,6 +420,13 @@ pub(crate) fn lay_out_for_render(
     config: &Config<'_>,
 ) -> Result<(), RenderError> {
     if config.section.design.is_some() {
+        if own_placement(config)
+            && measured.data.diagram_type == super::markers::FLOWCHART
+            && let Some(layout) = crate::flowchart::turns::retry_layout(measured, config)
+        {
+            measured.data = layout;
+            return Ok(());
+        }
         return lay_out_adjusted(measured, config, &[], |_, _, _| true).map(|_| ());
     }
     validate_hierarchy(&measured.data)?;
