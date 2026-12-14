@@ -14,7 +14,7 @@ By default, ferrigura draws a sequence diagram in its own look ([0023](../decisi
 | Other glyphs            | Neutral: `actorBorder` lines on `actorBkg`                                                                                                |
 | Lifeline                | 1.5 px in `actorLineColor`, with a 4 px dash and a 6 px gap                                                                               |
 | Message                 | 2 px with a notched arrowhead. Solid lines are blue. Dotted messages use teal arrows and a 6 px dash with a 6 px gap.                     |
-| Message text            | 2 px with a notched arrowhead. Solid lines are blue. Dotted messages use teal arrows and a 6 px dash with a 6 px gap.                     |
+| Message text            | Labels use 18 px at weight 600. Labels on dotted messages use teal. Lifelines stop at the label box.                                      |
 | Frame                   | One rounded outline (radius 8, 1.25 px, `labelBoxBorderColor`); sections divided by a dashed hairline; the keyword in a tag in the corner |
 | `alt`, `opt`            | Role `decision`: the outline, the tag and its keyword in the decision's colors                                                            |
 | Activation              | `activationBkgColor` bar with a 1.25 px `activationBorderColor` outline, corner radius 2                                                  |
