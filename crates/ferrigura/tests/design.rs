@@ -1815,7 +1815,7 @@ fn a_class_diagram_draws_in_the_design_mode() {
         "#d .node line.divider{stroke:var(--classDivider);stroke-width:1px;}",
         "#d [data-role=\"interface\"].node .class-card .class-header{fill:var(--interfaceBkg);}",
         "#d .annotation-group text,#d .visibility text,#d .member-type text{fill:var(--titleColor);}",
-        "--interfaceBkg:#E4EBFF;",
+        "--interfaceBkg:#DFEFFF;",
         "--enumerationBorder:#3F8F79;",
     ] {
         assert!(sheet.contains(rule), "{rule}");
@@ -1940,7 +1940,7 @@ fn the_class_diagrams_dark_set_and_user_styles_apply() {
     let svg = renderer
         .render_with(CLASSES, &default(Some(ColorScheme::Dark)))
         .unwrap();
-    assert!(style_sheet(&svg).contains("--interfaceBkg:#2E3549;"));
+    assert!(style_sheet(&svg).contains("--interfaceBkg:#213449;"));
     let styled = format!("{CLASSES}  style Square fill:#FFE4E1,stroke:#C0392B\n");
     let svg = renderer.render_with(&styled, &default(None)).unwrap();
     let square = class_box(&svg, "Square");

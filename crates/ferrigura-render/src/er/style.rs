@@ -237,13 +237,13 @@ fn write_design_properties(css: &mut String, id: &str, theme: ThemeView<'_>, ton
         out.push_str(design::declarations(tone));
         out.push_str(match tone {
             Tone::Light => {
-                "--entityHeaderAccent:#4D7BFF;--entityDivider:#D2DAE6;\
-                --pkFill:#DCEEE4;--pkText:#156346;--fkFill:#E2EDFB;--fkText:#205EAA;\
+                "--entityHeaderAccent:#2995FF;--entityDivider:#D2DAE6;\
+                --pkFill:#DCEEE4;--pkText:#156346;--fkFill:#DDEFFF;--fkText:#0B5FA5;\
                 --ukFill:#F9E9DF;--ukText:#8D400F;"
             }
             Tone::Dark => {
-                "--entityHeaderAccent:#91A8FB;--entityDivider:#474F65;\
-                --pkFill:#223D34;--pkText:#9BDAB8;--fkFill:#243753;--fkText:#A6C8F6;\
+                "--entityHeaderAccent:#389FFF;--entityDivider:#3B5166;\
+                --pkFill:#223D34;--pkText:#9BDAB8;--fkFill:#183E5A;--fkText:#96D0FF;\
                 --ukFill:#493428;--ukText:#F4BEA0;"
             }
         });

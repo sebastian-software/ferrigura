@@ -301,10 +301,10 @@ fn write_custom_properties(
             design::write_class_declarations(out, tone, Some(tokens));
             out.push_str(match tone {
                 Tone::Light => {
-                    "--classHeaderTint:#4B7DAF;--classDivider:#D2DAE6;--classAccent:#2449BB;"
+                    "--classHeaderTint:#4B7DAF;--classDivider:#D2DAE6;--classAccent:#095EA8;"
                 }
                 Tone::Dark => {
-                    "--classHeaderTint:#899FDE;--classDivider:#424D61;--classAccent:#9EBAFF;"
+                    "--classHeaderTint:#699ECE;--classDivider:#424D61;--classAccent:#8BCBFF;"
                 }
             });
             out.push('}');
