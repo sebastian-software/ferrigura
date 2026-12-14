@@ -1,45 +1,36 @@
-//! The layout of a mindmap in the default rendering (`docs/diagrams/mindmap.md#default-look`,
-//! `docs/decisions/0023-the-default-rendering.md`): a tree around its center, drawn as a person
-//! draws one.
+//! The native layout of a mindmap in the default rendering
+//! (`docs/diagrams/mindmap.md#default-look`, `docs/decisions/0023-the-default-rendering.md`).
 //!
-//! The root stands in the middle. Its branches go to both sides, the first ones on the right from top
-//! to bottom and the rest on the left from bottom to top, so that the text's order runs clockwise
-//! around the root; the split is the one that gives both sides the most even height. Each side is a
-//! tree that grows outwards: a node's children stand in one column beyond it, in the order of the
-//! text, from top to bottom, their inner sides on one line, and the node stands in the middle between
-//! its first and its last child. Every subtree takes the room of its box, and two siblings stand a
-//! constant gap apart, wider between the root's branches than inside a branch, so that each branch
-//! reads as one block. A line leaves the middle of its parent's outer side and enters the middle of
-//! its child's inner side, level at both ends, so that the lines of a node fan out of one point.
-//!
-//! The layout reads only the sizes of the nodes and the edges: it is deterministic (decision 0018),
-//! draws no random numbers and runs no engine. `compat` never runs it; it keeps
-//! cose-bilkent (`ferrigura-cose`).
+//! The root stands in the middle. Branches run clockwise in source order, down the right side and
+//! up the left. The split balances the heights of the two sides. Within a branch, each subtree
+//! takes the space of its measured nodes and its children, which grow outward in source order.
+//! Layout and routing are deterministic (decision 0018).
 
 use std::collections::HashMap;
 
 use crate::unified::data::LayoutData;
 use crate::unified::geom::Point;
 
-/// The gap between the root's outer side and its branches' inner sides.
-pub const ROOT_GAP: f64 = 64.0;
+/// The minimum gap between the root's outer side and its branches' inner sides.
+const ROOT_GAP: f64 = 108.0;
 
-/// The steepest a line from the root to a branch runs, as its rise over the root's gap: a side with
-/// many branches stands further out, so that their lines fan out instead of running together.
-pub const ROOT_SLOPE: f64 = 3.0;
+/// The maximum rise over the root gap, which can grow to fit a tall diagram.
+const ROOT_SLOPE: f64 = 3.0;
 
-/// The gap between a node's outer side and its children's inner sides, below the root.
-pub const LEVEL_GAP: f64 = 40.0;
+/// The gap between a node's outer side and its children's measured inner sides, below the root.
+const LEVEL_GAP: f64 = 59.0;
 
 /// The gap between the boxes of two branches of the root on one side.
-pub const BRANCH_GAP: f64 = 24.0;
+const BRANCH_GAP: f64 = 38.0;
 
-/// The gap between the boxes of two siblings inside a branch.
-pub const SIBLING_GAP: f64 = 10.0;
+/// The height reserved for a branch whose measured subtree is shorter.
+const BRANCH_ROW: f64 = 60.0;
 
-/// How far across its gap a line runs level out of each end, as a share of the gap. Less than half,
-/// so that the middle part of the line is not vertical and `fixCorners` finds no corner in it.
-pub const LINE_REACH: f64 = 0.4;
+/// The minimum vertical space reserved for a node below a branch.
+const DESCENDANT_ROW: f64 = 44.0;
+
+/// The vertical space between measured nodes taller than their usual row.
+const SIBLING_GAP: f64 = 10.0;
 
 /// How much more padding the root has than its shape gives it.
 pub const ROOT_PADDING: f64 = 5.0;
@@ -127,15 +118,19 @@ impl Tree {
         })
     }
 
-    /// The blocks of a node's subtree below the root, children stacked [`SIBLING_GAP`] apart.
-    fn block(&self, node: usize, blocks: &mut [Block]) {
+    /// The block of a node's subtree, including its row and the stack of its children's blocks.
+    fn block(&self, node: usize, min_height: f64, blocks: &mut [Block]) {
         for &child in &self.children[node] {
-            self.block(child, blocks);
+            let child_height = self.sizes[child].1;
+            self.block(
+                child,
+                DESCENDANT_ROW.max(child_height + SIBLING_GAP),
+                blocks,
+            );
         }
         blocks[node] = stack(
             &self.children[node],
-            self.sizes[node].1,
-            SIBLING_GAP,
+            self.sizes[node].1.max(min_height),
             blocks,
         );
     }
@@ -149,10 +144,9 @@ fn indices(data: &LayoutData) -> HashMap<&str, usize> {
         .collect()
 }
 
-/// Stacks the blocks of `children` from top to bottom with `gap` between them, and places a node of
-/// `height` in the middle between the centers of the first and the last child. The block covers both
-/// the children and the node.
-fn stack(children: &[usize], height: f64, gap: f64, blocks: &[Block]) -> Block {
+/// Stacks the child blocks and places the node's row between the first and last child centers.
+/// The block covers both the children and the row.
+fn stack(children: &[usize], height: f64, blocks: &[Block]) -> Block {
     let (Some(&first), Some(&last)) = (children.first(), children.last()) else {
         return Block {
             height,
@@ -162,10 +156,7 @@ fn stack(children: &[usize], height: f64, gap: f64, blocks: &[Block]) -> Block {
     };
     let mut tops = Vec::with_capacity(children.len());
     let mut y = 0.0;
-    for (position, &child) in children.iter().enumerate() {
-        if position > 0 {
-            y += gap;
-        }
+    for &child in children {
         tops.push(y);
         y += blocks[child].height;
     }
@@ -204,9 +195,8 @@ fn split(branches: &[usize], blocks: &[Block]) -> usize {
     best.1
 }
 
-/// Lays the mindmap out around its root: every node takes its center, and every edge the four points
-/// of a line from its parent's outer side to its child's inner side, level at both ends. Returns
-/// `false`, leaving the data as it was, when the edges do not form one tree.
+/// Places the nodes around the root and gives each edge its cubic Bézier controls.
+/// Returns `false` when the edges do not form one tree.
 pub fn lay_out(data: &mut LayoutData) -> bool {
     let Some(tree) = Tree::of(data) else {
         return false;
@@ -214,74 +204,111 @@ pub fn lay_out(data: &mut LayoutData) -> bool {
     let mut blocks = vec![Block::default(); data.nodes.len()];
     let branches = &tree.children[tree.root];
     for &branch in branches {
-        tree.block(branch, &mut blocks);
+        tree.block(branch, BRANCH_ROW, &mut blocks);
     }
     let count = split(branches, &blocks);
-    let right: Vec<usize> = branches[..count].to_vec();
-    // The left side reads from bottom to top, so that the text's order runs clockwise.
-    let left: Vec<usize> = branches[count..].iter().rev().copied().collect();
+    let (right, left) = branches.split_at(count);
+    let right = right.to_vec();
+    let left = left.iter().rev().copied().collect();
 
     let mut placed = Placed {
         centers: vec![None; data.nodes.len()],
         sides: vec![1.0; data.nodes.len()],
     };
     placed.centers[tree.root] = Some(Point::new(0.0, 0.0));
-    let (root_width, root_height) = tree.sizes[tree.root];
-    // Each side's branches, from top to bottom, with the top of each one's block relative to the
-    // root's center: the root stands in the middle between the first and the last branch of a side.
-    let sides: Vec<(f64, Vec<(usize, f64)>)> = [(1.0, &right), (-1.0, &left)]
-        .into_iter()
-        .map(|(side, list)| {
-            let block = stack(list, root_height, BRANCH_GAP, &blocks);
-            let tops = list
-                .iter()
-                .zip(&block.tops)
-                .map(|(&branch, &top)| (branch, top - block.anchor))
-                .collect();
-            (side, tops)
-        })
-        .collect();
-    // The branches stand far enough out that no line from the root runs steeper than
-    // [`ROOT_SLOPE`], and both sides stand at the same distance.
+    // The left side reads from bottom to top. Center each side by its full stack.
+    let sides = [(1.0, right), (-1.0, left)].map(|(side, list)| {
+        let mut top = -side_height(&list, &blocks) / 2.0;
+        let tops: Vec<_> = list
+            .into_iter()
+            .map(|branch| {
+                let item = (branch, top);
+                top += blocks[branch].height + BRANCH_GAP;
+                item
+            })
+            .collect();
+        (side, tops)
+    });
     let rise = sides
         .iter()
         .flat_map(|(_, tops)| tops)
         .map(|&(branch, top)| (top + blocks[branch].anchor).abs())
         .fold(0.0, f64::max);
+    let (root_width, root_height) = tree.sizes[tree.root];
     let gap = ROOT_GAP.max(rise / ROOT_SLOPE);
-    for (side, tops) in &sides {
+    for (side, tops) in sides {
         let near = side * (root_width / 2.0 + gap);
-        for &(branch, top) in tops {
-            placed.place(&tree, &blocks, branch, top, near, *side);
+        for (branch, top) in tops {
+            placed.place(&tree, &blocks, branch, top, near, side);
         }
     }
 
-    for (node, center) in data.nodes.iter_mut().zip(&placed.centers) {
-        if let Some(center) = center {
-            node.x = Some(center.x);
-            node.y = Some(center.y);
-        }
+    let Some(centers) = placed.centers.into_iter().collect::<Option<Vec<_>>>() else {
+        return false;
+    };
+    for (node, center) in data.nodes.iter_mut().zip(&centers) {
+        node.x = Some(center.x);
+        node.y = Some(center.y);
     }
+
     let index = indices(data);
-    let mut lines = Vec::with_capacity(data.edges.len());
-    for edge in &data.edges {
-        let parent = index[edge.start.as_str()];
-        let child = index[edge.end.as_str()];
-        let (Some(from), Some(to)) = (placed.centers[parent], placed.centers[child]) else {
-            lines.push(Vec::new());
-            continue;
-        };
-        let side = placed.sides[child];
-        let end = Point::new(to.x - side * tree.sizes[child].0 / 2.0, to.y);
-        if parent == tree.root {
-            lines.push(branch_line(from, tree.sizes[parent], end));
-        } else {
-            let start = Point::new(from.x + side * tree.sizes[parent].0 / 2.0, from.y);
-            lines.push(line(start, end));
-        }
-    }
+    let lines: Vec<_> = data
+        .edges
+        .iter()
+        .map(|edge| {
+            let (parent, child) = (index[edge.start.as_str()], index[edge.end.as_str()]);
+            let (from, to) = (centers[parent], centers[child]);
+            let side = placed.sides[child];
+            let outer = from.x + side * tree.sizes[parent].0 / 2.0;
+            let inner = to.x - side * tree.sizes[child].0 / 2.0;
+            let child_node = &data.nodes[child];
+            // Run under filled shapes so curves meet even an irregular outline. Text-only leaves
+            // take their endpoint at the inner edge of the measured padding.
+            let end = if child_node.node_type.as_deref() == Some("mindmapLeaf") {
+                inner
+            } else if child_node.node_type.as_deref() == Some("mindmapBranch") {
+                inner + side * 5.0
+            } else {
+                to.x
+            };
+            let end = Point::new(end, to.y);
+            let parent_node = &data.nodes[parent];
+            if parent == tree.root {
+                // Evaluate tanh with the same math on native and WebAssembly targets.
+                let offset = (to.y - from.y) / 95.0;
+                let decay = ferrigura_jsmath::pow(std::f64::consts::E, -2.0 * offset.abs());
+                let anchor = from.y
+                    + offset.signum() * (1.0 - decay) / (1.0 + decay)
+                        * 21.0_f64.min(root_height / 3.0);
+                let start = if parent_node.node_type.as_deref() == Some("mindmapRoot") {
+                    outer - side * 10.0
+                } else {
+                    from.x
+                };
+                [
+                    Point::new(start, anchor),
+                    Point::new(outer + side * (gap * 53.0 / ROOT_GAP), anchor),
+                    Point::new(inner - side * (gap * 60.0 / ROOT_GAP), to.y),
+                    end,
+                ]
+            } else {
+                let start = if parent_node.node_type.as_deref() == Some("mindmapBranch") {
+                    outer - side * 4.0
+                } else {
+                    from.x
+                };
+                [
+                    Point::new(start, from.y),
+                    Point::new(outer + side * 39.0, from.y),
+                    Point::new(inner - side * 30.0, to.y),
+                    end,
+                ]
+            }
+        })
+        .collect();
     for (edge, points) in data.edges.iter_mut().zip(lines) {
-        edge.points = points;
+        edge.points = points.to_vec();
+        edge.cubic_route = true;
     }
     true
 }
@@ -315,42 +342,6 @@ impl Placed {
     }
 }
 
-/// The points of a line from `start` to `end` that the `basis` curve draws level at both ends: the
-/// two inner points stand [`LINE_REACH`] of the way across from each end, at the heights of the
-/// ends. Where both ends are at one height the line is straight.
-#[must_use]
-pub fn line(start: Point, end: Point) -> Vec<Point> {
-    let reach = (end.x - start.x) * LINE_REACH;
-    vec![
-        start,
-        Point::new(start.x + reach, start.y),
-        Point::new(end.x - reach, end.y),
-        end,
-    ]
-}
-
-/// The points of a branch's line from the root to `end`: it starts in the root's center and leaves
-/// the root's box, `size`, where the straight line from the center to `end` does, so that the
-/// branches of a side leave the root at different places in the order they stand in, and it runs
-/// level into the branch's inner side.
-#[must_use]
-pub fn branch_line(center: Point, size: (f64, f64), end: Point) -> Vec<Point> {
-    let (dx, dy) = (end.x - center.x, end.y - center.y);
-    // The share of the way to `end` at which the line leaves the box.
-    let exit = [(dx, size.0), (dy, size.1)]
-        .into_iter()
-        .filter(|(d, _)| *d != 0.0)
-        .map(|(d, length)| length / 2.0 / d.abs())
-        .fold(1.0, f64::min);
-    let reach = dx * LINE_REACH;
-    vec![
-        center,
-        Point::new(center.x + dx * exit, center.y + dy * exit),
-        Point::new(end.x - reach, end.y),
-        end,
-    ]
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -381,18 +372,9 @@ mod tests {
     #[test]
     fn a_node_taller_than_its_children_keeps_its_block() {
         let blocks = vec![leaf(10.0), leaf(10.0)];
-        let block = stack(&[0, 1], 60.0, SIBLING_GAP, &blocks);
+        let block = stack(&[0, 1], 60.0, &blocks);
         assert_eq!(block.height, 60.0);
         assert_eq!(block.anchor, 30.0);
-        assert_eq!(block.tops, vec![15.0, 35.0]);
-    }
-
-    #[test]
-    fn a_line_has_no_corner_for_fix_corners() {
-        let points = line(Point::new(0.0, 0.0), Point::new(40.0, 30.0));
-        assert_eq!(points.len(), 4);
-        // The middle part is neither level nor upright.
-        assert!(points[1].x < points[2].x && points[1].y < points[2].y);
-        assert_eq!(crate::unified::path::fix_corners(&points), points);
+        assert_eq!(block.tops, vec![20.0, 30.0]);
     }
 }

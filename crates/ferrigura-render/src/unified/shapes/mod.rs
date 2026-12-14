@@ -267,7 +267,18 @@ pub fn node_label(
     // The reference's `labelHelper` takes the label's box from `text.getBBox()` (shapes/util.ts
     // 135-140), before `withMinWidth` widens it. That box is a float32 value. Group titles are
     // measured through the same `labelHelper` (createGraph.ts `measureGroupLabel`).
-    let laid_out = if config.section.design.is_some() {
+    let laid_out = if config.section.design.is_some()
+        && matches!(
+            node.node_type.as_deref(),
+            Some("mindmapRoot" | "mindmapBranch")
+        ) {
+        label::layout_with(
+            &spec,
+            Some(ferrigura_text::FontWeight::Bold),
+            ferrigura_text::FontStyle::Normal,
+            true,
+        )
+    } else if config.section.design.is_some() {
         label::layout_keeping_words(&spec)
     } else {
         label::layout(&spec)

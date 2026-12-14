@@ -83,55 +83,71 @@ pub fn own_rules(id: &str, tokens: &ThemeTokens, look: &str) -> String {
     css
 }
 
-/// The rules of the mindmap in the default rendering
-/// (`docs/decisions/0023-the-default-rendering.md`), to append to the base style sheet: a branch's
-/// nodes in the tint of its color (`cScale<i>`) with a hairline in its color (`cScalePeer<i>`) and
-/// the text color (`cScaleLabel<i>`), its edges in its color and thinner with each level, and the
-/// root in the flowchart's terminal color (`git0`, `gitBranchLabel0`). The default's theme
-/// variables give those colors, and the user's win. With both color schemes, the colors that differ
-/// are `light-dark()` pairs.
-#[must_use]
-pub fn design_rules(id: &str, theme: crate::context::ThemeView<'_>) -> String {
-    let light = design_rules_of(id, theme.light);
-    match theme.dark {
-        None => light,
-        Some(dark) => {
-            let merged = crate::scheme::both(&light, &design_rules_of(id, dark));
-            // The base sheet declares both schemes on the root already.
-            merged
-                .strip_prefix("svg:root{color-scheme:light dark;}")
-                .map_or(merged.clone(), str::to_owned)
-        }
-    }
-}
-
-/// [`design_rules`] for one set of tokens.
-fn design_rules_of(id: &str, tokens: &ThemeTokens) -> String {
-    let text = |token: &Token| token.text().unwrap_or_default();
-    let stroke = crate::design::NODE_STROKE_WIDTH;
-    let mut css = format!("#{id} .edge{{stroke-width:2;fill:none;}}");
-    for index in 0..COLOR_LIMIT {
-        let section = index as i64 - 1;
-        let fill = text(tokens.c_scale.get(index));
-        let line = text(tokens.c_scale_peer.get(index));
-        let label = text(tokens.c_scale_label.get(index));
-        // The edges of the root's children are the widest, and each level is thinner, down to the
-        // width of a flowchart's edge.
-        let edge_width = crate::svg::number((4.0 - 0.75 * index as f64).max(1.5));
-        css.push_str(&format!(
-            "#{id} .section-{section} rect,#{id} .section-{section} path,#{id} .section-{section} circle,#{id} .section-{section} polygon{{fill:{fill};stroke:{line};stroke-width:{stroke};}}\
+/// Generate one color per actual section, using the same hue in both schemes.
+pub(super) fn design_rules(
+    id: &str,
+    theme: crate::context::ThemeView<'_>,
+    tone: crate::design::Tone,
+    count: usize,
+    bare_root: bool,
+    overrides: &dyn Fn(&str) -> bool,
+) -> String {
+    let rules = |tokens: &ThemeTokens, dark: bool| {
+        let ink = if dark { "#e7eefb" } else { "#1b2944" };
+        let paper = if dark { "#15243b" } else { "#ffffff" };
+        let mut css = format!("#{id} .edge{{stroke-width:2.1;fill:none;stroke-linecap:round;}}");
+        for section in 0..count {
+            let index = section + 1;
+            let colors = super::palette::branch(section, count, dark);
+            let custom = |name: &str, token: &Token, default: String| {
+                if overrides(&format!("{name}{index}")) {
+                    token.text().unwrap_or(default)
+                } else {
+                    default
+                }
+            };
+            let fill = custom("cScale", tokens.c_scale.get(index), colors.fill);
+            let line = custom("cScalePeer", tokens.c_scale_peer.get(index), colors.line);
+            let label = custom("cScaleLabel", tokens.c_scale_label.get(index), colors.text);
+            let leaf = if overrides(&format!("cScaleLabel{index}")) {
+                &label
+            } else {
+                ink
+            };
+            css.push_str(&format!(
+            "#{id} .section-{section} rect,#{id} .section-{section} path,#{id} .section-{section} circle,#{id} .section-{section} polygon{{fill:{fill};stroke:{line};stroke-width:1.25;}}\
              #{id} .section-{section} text{{fill:{label};}}\
-             #{id} .section-{section} span{{color:{label};}}\
+             #{id} .section-{section}.studio-leaf text{{fill:{leaf};}}\
              #{id} .section-edge-{section}{{stroke:{line};}}\
-             #{id} .edge-depth-{section}{{stroke-width:{edge_width};}}"
-        ));
-    }
-    let root = text(tokens.git.get(0));
-    let root_text = text(tokens.git_branch_label.get(0));
-    css.push_str(&format!(
+             #{id} .section-edge-{section}.mindmap-stem{{fill:{line};stroke:none;}}"
+            ));
+        }
+        let accent = !bare_root || overrides("git0") || overrides("accentColor");
+        let root = if accent {
+            tokens.git.get(0).text().unwrap_or_default()
+        } else {
+            ink.to_owned()
+        };
+        let root_text = if accent || overrides("gitBranchLabel0") {
+            tokens.git_branch_label.get(0).text().unwrap_or_default()
+        } else {
+            paper.to_owned()
+        };
+        css.push_str(&format!(
         "#{id} .section-root rect,#{id} .section-root path,#{id} .section-root circle,#{id} .section-root polygon{{fill:{root};stroke:{root};}}\
          #{id} .section-root text{{fill:{root_text};}}\
-         #{id} .section-root span{{color:{root_text};}}"
-    ));
-    css
+         #{id} .mindmap-node.studio-root rect,#{id} .mindmap-node.studio-branch rect{{stroke:none;}}\
+         #{id} .mindmap-node.studio-leaf rect{{fill:none;stroke:none;}}"
+        ));
+        css
+    };
+    let light = rules(theme.light, matches!(tone, crate::design::Tone::Dark));
+    if let Some(dark) = theme.dark {
+        let merged = crate::scheme::both(&light, &rules(dark, true));
+        merged
+            .trim_start_matches("svg:root{color-scheme:light dark;}")
+            .to_owned()
+    } else {
+        light
+    }
 }

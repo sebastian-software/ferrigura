@@ -31,6 +31,12 @@ pub(super) fn rounded_rect(input: &ShapeInput<'_>) -> Part {
     let node = input.node;
     let radius = util::theme_number(&input.config.theme.radius).unwrap_or(5.0);
     let label = label_helper(input, false);
+    match node.node_type.as_deref() {
+        Some("mindmapRoot") => return draw_rect(input, label, 31., 18., Some(24.)),
+        Some("mindmapBranch") => return draw_rect(input, label, 21., 8., Some(16.)),
+        Some("mindmapLeaf") => return draw_rect(input, label, 14., 0., Some(0.)),
+        _ => {}
+    }
     // The default rendering gives the text of a state the room of a flowchart's node at its sides.
     let state = input.config.section.design.is_some()
         && input.config.section.roles == crate::design::Roles::State;

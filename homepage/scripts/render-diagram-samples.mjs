@@ -127,17 +127,22 @@ const gallery = [
     id: 'mindmap',
     label: 'Mindmap',
     description:
-      'A release around its center: what changes in the code, what the documentation needs, and how it is announced.',
+      'A release plan with colored branches for code, testing, documentation, and outreach. Each task appears as plain text.',
     source: `mindmap
-  root((Release))
+  Release
     Code
-      New diagram type
+      New shapes
       Faster layout
-    Documentation
+      Bug fixes
+    Testing
+      Snapshots
+      Benchmarks
+    Docs
       Guide
       Changelog
-    Announcement
+    Outreach
       Blog post
+      Demo
       Release notes
 `,
   },

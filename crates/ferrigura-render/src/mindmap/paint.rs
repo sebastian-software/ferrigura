@@ -3,17 +3,16 @@
 //! `insertEdgeLabel` 143). The DOM order is the reference's: markers, the empty subgraph group, the
 //! edge paths, the edge labels, and then the nodes, which paint over the edges.
 //!
-//! An edge path is `basis` through its points, after `fixCorners` (`edges.js` 729-738), with no
-//! clipping: the mindmap's nodes have no `intersect` on the copies `insertEdge` receives
-//! (see `docs/diagrams/mindmap.md#layout-and-rendering`). The reference writes the style attribute as `undefined;;;undefined`
-//! because the edge has no `style` field, and `data-points` is the base64 of the points as JSON.
+//! Native routes paint as tapered stems and cubic connectors. Other layouts keep the reference's
+//! `basis` through the points after `fixCorners` (`edges.js` 729-738), with no clipping. See
+//! `docs/diagrams/mindmap.md#layout-and-rendering` for the reference's path attributes.
 
 use crate::svg::escape;
 use crate::unified::data::{Edge, LayoutData};
 use crate::unified::edges;
-use crate::unified::geom::BBox;
+use crate::unified::geom::{BBox, Point};
 use crate::unified::markers;
-use crate::unified::path::{Curve, curve_path, fix_corners, path_bounds};
+use crate::unified::path::{Curve, curve_path, fix_corners, js_number, path_bounds, path_length};
 use crate::unified::pipeline::{Measured, cover};
 use crate::unified::shapes::{LinkForm, node_svg};
 
@@ -34,16 +33,17 @@ pub fn paint(
     animation: Option<crate::animation::Animation>,
 ) -> Result<Painted, crate::RenderError> {
     let data: &LayoutData = &measured.data;
+    let root = data.nodes.first().map(|node| node.id.as_str());
+    let paths: Vec<_> = data
+        .edges
+        .iter()
+        .map(|edge| route_path(edge, root == Some(edge.start.as_str())))
+        .collect();
     let mut animator = animation
         .map(|options| {
-            let lengths: Vec<_> = data
-                .edges
+            let lengths = paths
                 .iter()
-                .map(|edge| {
-                    let d =
-                        curve_path(Curve::Basis, &fix_corners(&edge.points)).unwrap_or_default();
-                    crate::unified::path::path_length(&d)
-                })
+                .map(|path| path_length(path.reveal()))
                 .collect();
             crate::animation::Animator::from_lengths(id, &data.nodes, &data.edges, lengths, options)
         })
@@ -69,18 +69,16 @@ pub fn paint(
 
     let mut edge_paths = String::new();
     let mut edge_labels = String::new();
-    for (index, edge) in data.edges.iter().enumerate() {
+    for (index, (edge, path)) in data.edges.iter().zip(&paths).enumerate() {
         if edge.points.is_empty() {
             continue;
         }
-        // `fixCorners` pre-rounds the right-angle corners, then `curveBasis` runs through the points.
-        let d = curve_path(Curve::Basis, &fix_corners(&edge.points)).unwrap_or_default();
-        if let Some(bbox) = path_bounds(&d) {
+        if let Some(bbox) = path_bounds(&path.d) {
             cover(&mut bounds, bbox);
         }
-        let svg = edge_path(edge, &d, id);
+        let svg = edge_path(edge, path, id);
         match &mut animator {
-            Some(animator) => edge_paths.push_str(&animator.edge(index, &svg, &d)),
+            Some(animator) => edge_paths.push_str(&animator.edge(index, &svg, path.reveal())),
             None => edge_paths.push_str(&svg),
         }
         edge_labels.push_str(&empty_edge_label(edge));
@@ -96,17 +94,89 @@ pub fn paint(
     Ok(Painted { root, bounds })
 }
 
+/// The path as drawn, with a separate centerline for revealing a filled stem.
+struct Route {
+    d: String,
+    centerline: Option<String>,
+    class: &'static str,
+}
+
+impl Route {
+    fn reveal(&self) -> &str {
+        self.centerline.as_deref().unwrap_or(&self.d)
+    }
+}
+
+fn route_path(edge: &Edge, first_level: bool) -> Route {
+    if edge.cubic_route
+        && let Ok(points) = <[Point; 4]>::try_from(edge.points.as_slice())
+    {
+        let centerline = cubic_path(points);
+        return if first_level {
+            Route {
+                d: stem_path(points),
+                centerline: Some(centerline),
+                class: " mindmap-stem",
+            }
+        } else {
+            Route {
+                d: centerline,
+                centerline: None,
+                class: " mindmap-connector",
+            }
+        };
+    }
+
+    Route {
+        d: curve_path(Curve::Basis, &fix_corners(&edge.points)).unwrap_or_default(),
+        centerline: None,
+        class: "",
+    }
+}
+
+fn coordinates(point: Point) -> String {
+    format!("{},{}", js_number(point.x), js_number(point.y))
+}
+
+fn cubic_path([start, first, second, end]: [Point; 4]) -> String {
+    format!(
+        "M{}C{} {} {}",
+        coordinates(start),
+        coordinates(first),
+        coordinates(second),
+        coordinates(end),
+    )
+}
+
+/// Offsets both sides of the common centerline, reducing the stem from 9.6 to 3.2 pixels.
+fn stem_path(points: [Point; 4]) -> String {
+    let offsets = [4.8, 4.8, 1.6, 1.6];
+    let side =
+        |sign| std::array::from_fn(|i| Point::new(points[i].x, points[i].y + sign * offsets[i]));
+    let top = cubic_path(side(-1.0));
+    let [start, first, second, end] = side(1.0);
+    format!(
+        "{top}L{}C{} {} {}Z",
+        coordinates(end),
+        coordinates(second),
+        coordinates(first),
+        coordinates(start),
+    )
+}
+
 /// The `path` of an edge (`insertEdge`, `edges.js` 857-901): its id is the diagram's id and the edge's,
 /// its classes are the thickness and the pattern before the edge's own, and `style` is the reference's
 /// `undefined;;;undefined`, since an edge of the mindmap has no `style`.
-fn edge_path(edge: &Edge, d: &str, id: &str) -> String {
+fn edge_path(edge: &Edge, path: &Route, id: &str) -> String {
     let encoded = edges::data_points(&edge.points);
     format!(
-        "<path d=\"{d}\" id=\"{id}-{edge_id}\" class=\" edge-thickness-{thickness} edge-pattern-solid {classes}\" style=\"undefined;;;undefined\" data-edge=\"true\" data-et=\"edge\" data-id=\"{edge_id}\" data-look=\"{look}\" data-points=\"{encoded}\"></path>",
+        "<path d=\"{d}\" id=\"{id}-{edge_id}\" class=\" edge-thickness-{thickness} edge-pattern-solid {classes}{route_class}\" style=\"undefined;;;undefined\" data-edge=\"true\" data-et=\"edge\" data-id=\"{edge_id}\" data-look=\"{look}\" data-points=\"{encoded}\"></path>",
+        d = path.d,
         id = escape(id),
         edge_id = escape(&edge.id),
         thickness = escape(&edge.thickness),
         classes = escape(&edge.classes),
+        route_class = path.class,
         look = escape(&edge.look),
     )
 }
