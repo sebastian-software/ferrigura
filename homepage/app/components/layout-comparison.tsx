@@ -138,9 +138,9 @@ export function HomepageLayouts() {
       lead="A failed test and a problem in production both send work back to planning. Follow the arrows back to Plan in each drawing."
     >
       <p>
-        Mermaid and Pele lay out the stages from left to right with the return paths outside it.
-        Ferrigura selects TALA for this cycle. Test sits directly above Plan, and all seven
-        connections run straight.
+        Mermaid and Pele put all six steps in one row. Ferrigura selects TALA and keeps Plan, Code
+        and Build together on the first row. Follow the arrows back from Test to see where the two
+        paths diverge.
       </p>
       <CycleComparison id="delivery-cycle" />
       <p>

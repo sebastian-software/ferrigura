@@ -155,7 +155,7 @@ Error texts are ferrigura's own. Where a ported spec asserts Mermaid's exact tex
 
 ### Layout engine
 
-Flowcharts use ELK Layered by default. TALA-enabled builds also compare small feedback loops and prefer a shorter, straight TALA grid.
+Flowcharts use ELK Layered by default. TALA-enabled builds also compare small feedback loops and prefer a shorter, compact TALA grid.
 The caller's choice takes precedence over the Mermaid document's `layout` setting.
 
 - In the CLI, run `ferrigura --layout-engine tala diagram.mmd`.

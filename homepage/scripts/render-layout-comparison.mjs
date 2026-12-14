@@ -70,6 +70,7 @@ try {
     'tools/tala-pilot/compare.mjs',
     '--ferrigura',
     binary,
+    '--native',
     '--captures',
     captures,
     '--out',
@@ -85,8 +86,10 @@ try {
     const source = await readFile(sourcePath, 'utf8');
     const elk = await readFile(join(temporary, `${id}.elk.svg`), 'utf8');
     const reference = await readFile(join(temporary, `${id}.go.svg`), 'utf8');
-    const tala = run(binary, ['tala', sourcePath]);
-    assert.equal(tala, reference, `${id}: native and default Go SVG outputs differ`);
+    const tala = await readFile(join(temporary, `${id}.tala.svg`), 'utf8');
+    const baseline = run(binary, ['reference-tala', sourcePath]);
+    assert.equal(baseline, reference, `${id}: native and default Go SVG outputs differ`);
+    if (id !== 'delivery-cycle') assert.equal(tala, baseline, `${id}: unexpected placement change`);
 
     await save(new URL(`${id}.mmd`, assets), source);
     await save(new URL(`${id}-elk.svg`, assets), elk);
@@ -99,7 +102,7 @@ try {
       groups: measured.nodes.filter(({ isGroup }) => isGroup).length,
       edges: measured.edges.length,
       elk: results[0],
-      tala: { ...results[1], engine: 'tala', name: 'TALA in Rust' },
+      tala: results[1],
     });
   }
   await renderCycles((file) => run(binary, ['auto', file]), check);

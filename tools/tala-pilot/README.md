@@ -659,8 +659,10 @@ records after verifying them against Rust.
 
 ## Findings
 
-- The delivery cycle has eight bends with ELK. All seven connections run
-  straight with TALA, including both routes back to planning.
+- The delivery cycle has eight bends with ELK. The Go reference draws
+  seven straight connections. With `--native`, the report measures Ferrigura's
+  TALA routes and keeps the Go SVG for parity checks. Plan, Code and Build
+  share the first row. Only the return from Test has two bends.
 - The nested library diagram goes from 10 bends with ELK to 4 with TALA.
   TALA uses a narrower, taller canvas and puts more total length into its
   routes.

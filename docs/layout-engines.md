@@ -6,7 +6,9 @@ Choose TALA when a group-heavy or cyclic diagram needs to fit a narrow column. I
 
 ## Automatic selection
 
-Ferrigura tries TALA when all four to eight rectangular steps can reach one another by following ordinary `-->` arrows. The flowchart must have no groups, self-loops or edge labels and at most two more links than steps. A loop with an odd number of links cannot fit this grid and skips the search. Ferrigura keeps TALA when it can draw a straight grid with shorter total routes than a bent ELK drawing. Otherwise it keeps ELK. An explicit layout, a `flowchart-elk` header or `compat` alone skips this comparison.
+Ferrigura tries TALA when all four to eight rectangular steps can reach one another by following ordinary `-->` arrows. The flowchart must have no groups, self-loops or edge labels and at most two more links than steps. A loop with an odd number of links cannot fit this grid and skips the search. Ferrigura keeps TALA when it can draw a compact grid with shorter total routes than a bent ELK drawing. Otherwise it keeps ELK. An explicit layout, a `flowchart-elk` header or `compat` alone skips this comparison.
+
+In the default look, a loop of four, six or eight steps can follow the order in which the source introduces them. Each step must lead to the next, and the last must lead back to the first. ELK favors a single line. Ferrigura gives TALA two rows for horizontal layouts or two columns for vertical layouts. A second arrow back to the start can turn twice between them. See [the delivery cycle](https://ferrigura.dev/comparisons/feedback-loops/).
 
 Comparing layouts costs more time than running ELK alone. Select `elk` to skip the extra work, or `tala` to use TALA beyond these small cycles.
 

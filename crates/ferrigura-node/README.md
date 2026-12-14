@@ -56,7 +56,7 @@ Returns the SVG document of a diagram as a string.
   - `noEmbedFonts: true` omits font data while keeping text measurements. Use it when the host page provides the same faces under their registered family names.
   - `now` fixes the clock in UTC milliseconds since the Unix epoch. Use an integer within ±8640000000000000.
   - `animation` enables a one-time draw animation for flowcharts, Gantt charts, mindmaps, pie charts and XY charts. Pass `{}` for the defaults, or set a positive finite `speed` multiplier and an `order` of `'source'` or `'flow'`.
-  - `layoutEngine`: `'elk'` selects ELK Layered for diagram types that use it. `'tala'` selects TALA for flowcharts. The published addon includes TALA. For a custom build, enable the `tala` Cargo feature. Small feedback loops automatically use TALA when its straight grid has shorter routes. `compat: true` alone keeps Mermaid geometry. Explicit TALA also supports Mermaid styling.
+  - `layoutEngine`: `'elk'` selects ELK Layered for diagram types that use it. `'tala'` selects TALA for flowcharts. The published addon includes TALA. For a custom build, enable the `tala` Cargo feature. Small feedback loops automatically use TALA when its compact grid has shorter routes. `compat: true` alone keeps Mermaid geometry. Explicit TALA also supports Mermaid styling.
   - `colorScheme`: `'light'`, `'dark'` or `'auto'`. `'auto'` writes each color that differs as `light-dark(light, dark)`: inline in a page the diagram follows the page's `color-scheme`, and as a standalone file it follows the viewer's. By default the configured theme decides the colors.
 
 ```js

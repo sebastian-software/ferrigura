@@ -15,7 +15,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     let [operation, input, files @ ..] = args.as_slice() else {
         return Err(
-            "usage: tala_pilot <measure|auto|elk|elk-geometry|presentation|paint|paint-source|tala|benchmark> input.mmd [arguments]"
+            "usage: tala_pilot <measure|auto|elk|elk-geometry|presentation|paint|paint-source|tala|tala-geometry|reference-tala|benchmark> input.mmd [arguments]"
                 .into(),
         );
     };
@@ -91,6 +91,28 @@ fn main() -> Result<(), Box<dyn Error>> {
                 |context| pilot::paint_source_layout(context, capture),
             )?;
             output.write_all(svg.as_bytes())?;
+        }
+        #[cfg(feature = "tala")]
+        ("reference-tala", []) => {
+            let result = with_flowchart_engine_probe(
+                &source,
+                &config,
+                &options,
+                Some(LayoutEngine::Tala),
+                pilot::reference_tala,
+            )?;
+            output.write_all(result.as_bytes())?;
+        }
+        #[cfg(feature = "tala")]
+        ("tala-geometry", []) => {
+            let result = with_flowchart_engine_probe(
+                &source,
+                &config,
+                &options,
+                Some(LayoutEngine::Tala),
+                pilot::tala_geometry,
+            )?;
+            serde_json::to_writer(&mut output, &result)?;
         }
         ("benchmark", [engine, stage, warmup, samples]) => {
             let engine = match engine.as_str() {
