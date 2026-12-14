@@ -415,7 +415,10 @@ pub fn lay_out(measured: &mut Measured, config: &Config<'_>) -> Result<ElkStages
             &elk.graph,
             false,
             crate::flowchart::placement::Axes {
-                share_label_gap: measured.data.diagram_type == crate::unified::markers::FLOWCHART,
+                share_label_gap: matches!(
+                    measured.data.diagram_type.as_str(),
+                    super::markers::FLOWCHART | super::markers::ER
+                ),
                 prefer_forward: crate::flowchart::policy::reading_axis(&measured.data),
             },
         )
@@ -615,7 +618,10 @@ fn lay_out_once(
             &elk.graph,
             false,
             crate::flowchart::placement::Axes {
-                share_label_gap: measured.data.diagram_type == crate::unified::markers::FLOWCHART,
+                share_label_gap: matches!(
+                    measured.data.diagram_type.as_str(),
+                    super::markers::FLOWCHART | super::markers::ER
+                ),
                 prefer_forward: crate::flowchart::policy::reading_axis(&measured.data),
             },
         )
@@ -1396,7 +1402,15 @@ pub(crate) fn paint_with_animation<'a>(
         if let Some(label) = measured.edge_labels.get(&edge.id) {
             // The default rendering keeps a label's chip off the frame of a group.
             let (x, y) = if config.section.design.is_some() {
-                let place = edges::label_clear_of_frames(edge, label, &frames);
+                let mut place = edges::label_clear_of_frames(edge, label, &frames);
+                // Keep the whole relationship line visible between the two cardinalities.
+                if data.diagram_type == super::markers::ER
+                    && frames.is_empty()
+                    && edge.points.len() >= 2
+                    && edge.points.iter().all(|p| (p.y - place.y).abs() <= 0.5)
+                {
+                    place.y -= edges::label_size(label).1 / 2.0 + 5.0;
+                }
                 (Some(place.x), Some(place.y))
             } else {
                 (edge.x, edge.y)

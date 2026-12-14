@@ -35,9 +35,9 @@ const DEFAULT_FONT_SIZE: f64 = 16.0;
 
 /// The room the default rendering keeps between an entity and the first turn of a relation's line,
 /// along the flow (`docs/decisions/0023-the-default-rendering.md`): the longest cardinality marker,
-/// a crow's foot with its ring (24), and the corner's radius (10) with 2 to spare, so that every
+/// a crow's foot with its ring (23), the gap (4), and the corner radius (10) with 3 to spare, so that every
 /// marker stands on a straight end of its line.
-pub const MARKER_ROOM: f64 = 36.0;
+pub const MARKER_ROOM: f64 = 40.0;
 
 /// Gives the relations of an ER diagram in the default rendering a straight end for their markers:
 /// ELK keeps the turns of an edge between two layers [`MARKER_ROOM`] from the nodes, in the root

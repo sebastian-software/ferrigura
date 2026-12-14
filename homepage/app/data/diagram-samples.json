@@ -19,8 +19,8 @@
     {
       "id": "class",
       "label": "Class",
-      "description": "A document holds any number of blocks. Block is an interface that paragraphs and diagrams implement.",
-      "source": "classDiagram\n  class Document {\n    +String title\n    +List~Block~ blocks\n    +render() String\n  }\n  class Block {\n    <<interface>>\n    +toHtml() String\n  }\n  class Paragraph\n  class Diagram {\n    +String source\n    +toSvg() String\n  }\n  Document \"1\" o-- \"*\" Block\n  Block <|.. Paragraph\n  Block <|.. Diagram\n",
+      "description": "PDFExport and SVGExport implement the same export method with different settings.",
+      "source": "classDiagram\n  class Exporter {\n    <<interface>>\n    +export() File\n  }\n  class PDFExport {\n    -String format\n    -int dpi\n    +export() File\n  }\n  class SVGExport {\n    -bool optimize\n    -String title\n    +export() File\n  }\n  Exporter <|.. PDFExport\n  Exporter <|.. SVGExport\n",
       "file": "class.svg"
     },
     {
@@ -33,8 +33,8 @@
     {
       "id": "er",
       "label": "Entity relationship",
-      "description": "An author writes articles, an article contains sections, and a section shows diagrams.",
-      "source": "erDiagram\n  AUTHOR ||--o{ ARTICLE : writes\n  ARTICLE ||--|{ SECTION : contains\n  SECTION ||--o{ DIAGRAM : shows\n  AUTHOR {\n    string name\n    string email\n  }\n  ARTICLE {\n    string slug\n    date published\n  }\n",
+      "description": "A customer places orders. Each line uses the order ID and a line number as its primary key.",
+      "source": "erDiagram\n  direction LR\n  CUSTOMER ||..o{ ORDER : places\n  ORDER ||--|{ LINE : contains\n  CUSTOMER {\n    uuid id PK\n    text name\n    text email UK\n  }\n  ORDER {\n    uuid id PK\n    uuid customer_id FK\n    date datePlaced\n    text status\n  }\n  LINE {\n    uuid order_id PK, FK\n    int number PK\n    text item\n    int quantity\n  }\n",
       "file": "er.svg"
     },
     {

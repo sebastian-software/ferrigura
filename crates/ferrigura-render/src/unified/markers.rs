@@ -529,12 +529,9 @@ pub fn coloured_marker_for(
 
 /// The cardinality markers of an ER diagram in the default rendering
 /// (`docs/decisions/0023-the-default-rendering.md`), under the ids of [`er_markers`], so that the
-/// edges keep their references. An ER relation meets the entity's outline with no offset, so each
-/// marker is drawn in user space back along its line from the outline: a bar for one, a ring for
-/// zero, and a crow's foot for many, whose three prongs meet the outline, the middle one on the
-/// line, so that the foot is whole on a dashed line. The style sheet gives the bars, the foot and
-/// the ring the edge's weight and color, and fills the ring with the page's ground, so that the
-/// line does not run through it.
+/// edges keep their references. Draw back from the inset path endpoint in user space.
+/// All three prongs of a crow's foot are solid even on dashed lines. The ring uses
+/// the page background to hide the line behind it.
 #[must_use]
 pub fn design_er_markers(svg_id: &str) -> String {
     let mut out = String::new();
@@ -601,27 +598,27 @@ pub fn design_er_markers(svg_id: &str) -> String {
     out
 }
 
-/// How far from the outline the nearest bar of the default rendering's ER marker stands.
-const DESIGN_ER_NEAR: f64 = 8.0;
+/// How far from the endpoint the nearest bar of the default rendering's ER marker stands.
+const DESIGN_ER_NEAR: f64 = 3.0;
 
 /// The distance between two parts of the default rendering's ER marker: two bars, a bar and a ring,
 /// or a crow's foot and its bar.
-const DESIGN_ER_BAR_GAP: f64 = 6.0;
+const DESIGN_ER_BAR_GAP: f64 = 5.0;
 
 /// Half the length of a bar of the default rendering's ER marker.
 const DESIGN_ER_BAR_HALF: f64 = 6.0;
 
-/// How far from the outline the prongs of the default rendering's crow's foot meet on the line.
-const DESIGN_ER_FOOT_LENGTH: f64 = 12.0;
+/// How far from the endpoint the prongs of the default rendering's crow's foot meet on the line.
+const DESIGN_ER_FOOT_LENGTH: f64 = 13.0;
 
-/// How far from the line the outer prongs of the default rendering's crow's foot meet the outline.
+/// How far from the line the outer prongs of the default rendering's crow's foot end.
 const DESIGN_ER_FOOT_HALF: f64 = 7.0;
 
 /// The radius of the ring of the default rendering's ER marker.
-const DESIGN_ER_RING_RADIUS: f64 = 4.5;
+const DESIGN_ER_RING_RADIUS: f64 = 4.25;
 
 /// The distance between the point of a crow's foot and its ring.
-const DESIGN_ER_RING_GAP: f64 = 3.0;
+const DESIGN_ER_RING_GAP: f64 = 1.0;
 
 /// One child of an ER marker: a path, or a circle with its center and radius.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1263,8 +1260,7 @@ pub fn class_markers(svg_id: &str) -> String {
 /// The relation markers of a class diagram in the default rendering
 /// (`docs/decisions/0023-the-default-rendering.md`), under the ids of [`class_markers`], so that
 /// the edges keep their paths. Each is drawn in user space around the end of its path: the edge is
-/// pulled back from the box by the marker's offset (`utils/lineWithOffset.ts`), and the marker
-/// fills that gap with its tip on the box's outline. The hollow triangle of an inheritance or a
+/// pulled back by the marker's offset plus 5 px of space between the tip and the outline. The hollow triangle of an inheritance or a
 /// realization, the diamonds of an aggregation (hollow) and a composition (filled), the open arrow
 /// of an association or a dependency (with the few points of line under it that the offset takes
 /// off) and the ring of a lollipop. The style sheet gives them the hairline of an outline and their

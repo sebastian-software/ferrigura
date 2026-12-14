@@ -12,7 +12,7 @@ use std::borrow::Cow;
 use std::fmt::Write as _;
 
 use ferrigura_model::theme::{ThemeTokens, Token};
-use ferrigura_text::EmbeddedFamily;
+use ferrigura_text::{EmbeddedFamily, FontFamily};
 
 use crate::context::{Globals, ThemeView};
 use crate::design::{self, Tone};
@@ -127,7 +127,11 @@ pub fn style_sheet(
         design,
     );
     if design.is_some() {
-        write_design_rules(&mut css, &id);
+        let type_font = families
+            .iter()
+            .find(|family| family.family == FontFamily::Mono)
+            .map_or(font.as_ref(), |family| family.css_family.as_str());
+        write_design_rules(&mut css, &id, type_font);
     }
     assemble_stylesheet(svg_id, families, css, false)
 }
@@ -145,7 +149,7 @@ pub fn defs(svg_id: &str, theme: ThemeView<'_>, globals: &Globals, design: Optio
 /// the markers' paint, muted annotations, visibility marks, edge labels and cardinalities, a group
 /// frame without the node's shadow, a flat note, and the colors of the roles. A class's own styles
 /// are written on its elements and keep the last word.
-fn write_design_rules(out: &mut String, id: &str) {
+fn write_design_rules(out: &mut String, id: &str, type_font: &str) {
     let node_width = design::NODE_STROKE_WIDTH;
     let edge_width = design::EDGE_STROKE_WIDTH;
     let thick_width = design::THICK_EDGE_STROKE_WIDTH;
@@ -153,10 +157,15 @@ fn write_design_rules(out: &mut String, id: &str) {
         out,
         "{id} .edge-thickness-normal,{id} .relation{{stroke-width:{edge_width};}}\
 {id} .edge-thickness-thick{{stroke-width:{thick_width};}}\
-{id} .edge-pattern-dashed,{id} .dashed-line{{stroke-dasharray:5 4;}}\
+{id} .edge-pattern-dashed,{id} .dashed-line{{stroke-dasharray:5 4 !important;}}\
 {id} .node rect,{id} .node polygon,{id} .node path,{id} [data-look=\"neo\"].node path{{stroke-width:{node_width};}}\
-{id} .node line.divider{{stroke:var(--nodeBorder);stroke-width:1px;}}\
-{id} .annotation-group text,{id} .visibility text{{fill:var(--titleColor);}}\
+{id} .node .class-card rect.outline{{stroke:color-mix(in srgb,var(--nodeBorder) 66%,var(--mainBkg));filter:none;}}\
+{id} .node .class-card .class-header{{fill:color-mix(in srgb,var(--classHeaderTint) 10%,var(--mainBkg));stroke:none;filter:none;}}\
+{id} .node line.divider{{stroke:var(--classDivider);stroke-width:1px;}}\
+{id} .annotation-group text,{id} .visibility text,{id} .member-type text{{fill:var(--titleColor);}}\
+{id} .label-group text{{fill:var(--classText);}}\
+{id} .visibility.public text{{fill:var(--classAccent);}}\
+{id} .member-type text{{font-family:{type_font};}}\
 {id} .marker.classDiagram .design-hollow{{fill:var(--mainBkg);stroke:var(--lineColor);stroke-width:{node_width};stroke-linejoin:round;stroke-dasharray:none;}}\
 {id} .marker.classDiagram .design-filled{{fill:var(--lineColor);stroke:var(--lineColor);stroke-width:{node_width};stroke-linejoin:round;stroke-dasharray:none;}}\
 {id} .marker.classDiagram .design-open{{fill:none;stroke:var(--lineColor);stroke-width:{edge_width};stroke-linejoin:round;stroke-linecap:round;stroke-dasharray:none;}}\
@@ -167,13 +176,13 @@ fn write_design_rules(out: &mut String, id: &str) {
 {id}-drop-shadow feDropShadow,{id}-drop-shadow-small feDropShadow{{flood-color:var(--floodColor);flood-opacity:1;}}"
     );
     for role in design::CLASS_ROLES {
-        let (fill, stroke, text) = role.properties();
+        let (fill, stroke, _) = role.properties();
         let node = format!("{id} [data-role=\"{}\"].node", role.name());
         let _ = write!(
             out,
-            "{node} rect.outline{{fill:var(--{fill});stroke:var(--{stroke});}}\
-{node} line.divider{{stroke:var(--{stroke});}}\
-{node} .label-group text,{node} .members-group .label text,{node} .methods-group .label text{{fill:var(--{text});}}"
+            "{node} .class-card rect.outline{{stroke:color-mix(in srgb,var(--{stroke}) 60%,var(--mainBkg));}}\
+{node} .class-card .class-header{{fill:var(--{fill});}}\
+{node} .annotation-group text{{fill:var(--classAccent);}}"
         );
     }
 }
@@ -290,6 +299,14 @@ fn write_custom_properties(
             }
             out.push_str(design::declarations(tone));
             design::write_class_declarations(out, tone, Some(tokens));
+            out.push_str(match tone {
+                Tone::Light => {
+                    "--classHeaderTint:#4B7DAF;--classDivider:#D2DAE6;--classAccent:#2449BB;"
+                }
+                Tone::Dark => {
+                    "--classHeaderTint:#899FDE;--classDivider:#424D61;--classAccent:#9EBAFF;"
+                }
+            });
             out.push('}');
         };
         match theme.dark {

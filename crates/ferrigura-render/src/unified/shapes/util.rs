@@ -12,6 +12,18 @@ use crate::unified::data::Node;
 use crate::unified::geom::{BBox, Point};
 use crate::unified::label::{Anchor, LabelLayout};
 
+/// A card header with rounded top corners and a straight lower edge, at the local origin.
+pub(super) fn header_path(width: f64, height: f64, radius: f64) -> String {
+    let radius = radius.min(width * 0.5).min(height);
+    let (w, h, r, right) = (
+        number(width),
+        number(height),
+        number(radius),
+        number(width - radius),
+    );
+    format!("M0,{h}V{r}A{r},{r} 0 0 1 {r},0H{right}A{r},{r} 0 0 1 {w},{r}V{h}Z")
+}
+
 /// What a shape handler draws, before `draw` adds the label's box to the node's box.
 #[derive(Debug, Clone)]
 pub(super) struct Part {
