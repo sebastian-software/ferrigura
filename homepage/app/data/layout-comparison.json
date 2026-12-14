@@ -26,12 +26,12 @@
         "name": "TALA in Rust",
         "crossings": 0,
         "bends": 0,
-        "length": 571,
+        "length": 306,
         "nodeOverlaps": 0,
         "labelOverlaps": 0,
         "resizedNodes": 0,
-        "width": 726,
-        "height": 205
+        "width": 544,
+        "height": 188
       }
     },
     {
@@ -90,11 +90,11 @@
         "name": "TALA in Rust",
         "crossings": 0,
         "bends": 14,
-        "length": 942,
+        "length": 930,
         "nodeOverlaps": 0,
         "labelOverlaps": 0,
         "resizedNodes": 0,
-        "width": 1532,
+        "width": 1520,
         "height": 164
       }
     },
@@ -218,11 +218,11 @@
         "name": "TALA in Rust",
         "crossings": 0,
         "bends": 0,
-        "length": 123,
+        "length": 116,
         "nodeOverlaps": 0,
         "labelOverlaps": 0,
         "resizedNodes": 0,
-        "width": 503,
+        "width": 496,
         "height": 177
       }
     },
@@ -282,12 +282,12 @@
         "name": "TALA in Rust",
         "crossings": 4,
         "bends": 22,
-        "length": 16603,
+        "length": 15990,
         "nodeOverlaps": 0,
         "labelOverlaps": 0,
         "resizedNodes": 0,
         "width": 1035,
-        "height": 2585
+        "height": 2476
       }
     }
   ]

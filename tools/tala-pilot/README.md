@@ -665,7 +665,7 @@ records after verifying them against Rust.
   TALA uses a narrower, taller canvas and puts more total length into its
   routes.
 - ELK draws the directional publishing flow with shorter routes in total,
-  687 versus 942 SVG units.
+  687 versus 930 SVG units.
 - TALA cuts bends and total route length in the cyclic observatory diagram.
   Both engines avoid crossings.
 - TALA grows the rectangular sensor and panel in the workshop diagram to

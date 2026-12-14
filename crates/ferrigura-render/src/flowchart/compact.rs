@@ -1,5 +1,6 @@
-//! Tighten empty corridors after TALA routing. A shared translation on each occupied
-//! band keeps aligned ports aligned and never scales a node, a label, or a group.
+//! Align simple grids and tighten empty corridors after TALA routing.
+
+mod grid;
 
 use crate::unified::pipeline::Measured;
 
@@ -17,7 +18,7 @@ impl Axis {
         self.0.push((center - radius, center + radius));
     }
 
-    /// Keep a third of each unoccupied interval beyond the protected gutters.
+    /// Keep up to twelve extra units beyond the protected gutters.
     /// Each stop stores the cumulative translation of everything to its right.
     fn finish(mut self) -> impl Fn(f64) -> f64 {
         self.0.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
@@ -26,7 +27,8 @@ impl Axis {
         let mut stops = Vec::new();
         for (start, end) in self.0 {
             if start > right {
-                shift += ((start - right) * 2.0 / 3.0).floor();
+                let gap = start - right;
+                shift += (gap - (gap / 3.0).min(12.0)).floor();
                 stops.push((start, shift));
             }
             right = right.max(end);
@@ -91,6 +93,8 @@ pub(super) fn compact(measured: &mut Measured) {
             point.y = y(point.y);
         }
     }
+    // Compare the grid against the already shortened routes.
+    let _ = grid::align(data);
 }
 
 #[cfg(test)]
@@ -106,11 +110,11 @@ mod tests {
         axis.protect(95.0, 15.0);
         axis.protect(0.0, 20.0);
         let x = axis.finish();
-        // Both 60-unit gaps become 20. Everything in a band translates rigidly.
+        // Both 60-unit gaps become 12. Everything in a band translates rigidly.
         assert_eq!(x(-20.0), -20.0);
-        assert_eq!(x(80.0), 40.0);
+        assert_eq!(x(80.0), 32.0);
         assert_eq!(x(120.0) - x(80.0), 40.0);
-        assert_eq!(x(200.0), 120.0);
+        assert_eq!(x(200.0), 104.0);
         assert_eq!(x(220.0) - x(180.0), 40.0);
     }
 }
