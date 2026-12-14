@@ -861,8 +861,8 @@ fn the_flowchart_distinguishes_start_stadiums_from_other_terminals() {
 
     let sheet = style_sheet(&svg);
     for declaration in [
-        "--flowStartBkg:light-dark(#E7EEFF,#283752);",
-        "--flowStartText:light-dark(#2D4EB6,#A9BCFF);",
+        "--flowStartBkg:light-dark(#DFEFFF,#213449);",
+        "--flowStartText:light-dark(#095EA8,#8BCBFF);",
         "--flowProcessBkg:light-dark(#F4F7FC,var(--mainBkg));",
         "--flowDecisionBkg:light-dark(#FFF1D2,var(--decisionBkg));",
     ] {
@@ -915,11 +915,11 @@ fn the_color_scheme_chooses_the_tone() {
         .render_with(FLOW, &default(Some(ColorScheme::Auto)))
         .unwrap();
     assert!(style_sheet(&light).contains("--mainBkg:#FFFFFF;"));
-    assert!(style_sheet(&light).contains("--terminalBkg:#2F54D6;"));
+    assert!(style_sheet(&light).contains("--terminalBkg:#0969C3;"));
     assert!(style_sheet(&dark).contains("--mainBkg:#1D212A;"));
-    assert!(style_sheet(&dark).contains("--terminalBkg:#4263EB;"));
+    assert!(style_sheet(&dark).contains("--terminalBkg:#1072CD;"));
     assert!(style_sheet(&auto).contains("--mainBkg:light-dark(#FFFFFF,#1D212A);"));
-    assert!(style_sheet(&auto).contains("--terminalBkg:light-dark(#2F54D6,#4263EB);"));
+    assert!(style_sheet(&auto).contains("--terminalBkg:light-dark(#0969C3,#1072CD);"));
     // Without a color scheme the render is light.
     assert_eq!(
         style_sheet(&renderer.render_with(FLOW, &default(None)).unwrap()),
@@ -984,7 +984,7 @@ fn an_accent_uses_the_built_in_color_for_a_tone_where_it_fails() {
     let svg = renderer
         .render_with(FLOW, &default(Some(ColorScheme::Auto)))
         .unwrap();
-    assert!(style_sheet(&svg).contains("--terminalBkg:light-dark(#2F54D6,#ddd);"));
+    assert!(style_sheet(&svg).contains("--terminalBkg:light-dark(#0969C3,#ddd);"));
     assert!(style_sheet(&svg).contains("--terminalText:light-dark(#FFFFFF,#12141A);"));
 
     let malformed =
@@ -992,7 +992,7 @@ fn an_accent_uses_the_built_in_color_for_a_tone_where_it_fails() {
     let svg = renderer
         .render_with(&malformed, &default(Some(ColorScheme::Auto)))
         .unwrap();
-    assert!(style_sheet(&svg).contains("--terminalBkg:light-dark(#2F54D6,#4263EB);"));
+    assert!(style_sheet(&svg).contains("--terminalBkg:light-dark(#0969C3,#1072CD);"));
 }
 
 #[test]
@@ -1001,7 +1001,7 @@ fn a_configured_dark_theme_chooses_the_dark_tone() {
     let renderer = Renderer::new(&config);
     let svg = renderer.render_with(FLOW, &default(None)).unwrap();
     assert!(style_sheet(&svg).contains("--mainBkg:#1D212A;"));
-    assert!(style_sheet(&svg).contains("--terminalBkg:#4263EB;"));
+    assert!(style_sheet(&svg).contains("--terminalBkg:#1072CD;"));
     assert!(!svg.contains("data-flow-style"));
     // A directive that sets the theme does the same.
     let text = format!("%%{{init: {{\"theme\": \"redux-dark-color\"}}}}%%\n{FLOW}");
@@ -1077,7 +1077,7 @@ fn a_state_diagram_draws_in_the_design_mode() {
         "#d [data-look].statediagram-cluster rect.inner{fill:none;stroke:none;}",
         "stroke-dasharray:4 4;",
         "#d [data-role=\"junction\"].node path{fill:var(--lineColor);",
-        "--terminalBkg:#2F54D6;",
+        "--terminalBkg:#0969C3;",
         "--titleColor:#4A5364;",
         "--noteBkgColor:#F6F7F9;",
         "--stateBorder:#7C8698;",
@@ -1169,7 +1169,7 @@ fn the_state_diagrams_dark_set_and_user_styles_apply() {
         .render_with(STATES, &default(Some(ColorScheme::Dark)))
         .unwrap();
     let sheet = style_sheet(&svg);
-    assert!(sheet.contains("--terminalBkg:#4263EB;"));
+    assert!(sheet.contains("--terminalBkg:#1072CD;"));
     assert!(sheet.contains("--compositeBackground:#171A22;"));
     let both = renderer
         .render_with(STATES, &default(Some(ColorScheme::Auto)))
@@ -2408,12 +2408,12 @@ fn the_er_diagrams_dark_set_and_user_styles_apply() {
 
 /// The series palette of the light set and of the dark set (`ferrigura_render::design`).
 const SERIES_LIGHT: [&str; 8] = [
-    "#3E63DD", "#0F8466", "#9C6310", "#7A55C7", "#4A812B", "#C2456B", "#1C75AB", "#B0573A",
+    "#0969C3", "#0F8466", "#9C6310", "#7A55C7", "#4A812B", "#C2456B", "#007B8B", "#B0573A",
 ];
 const SERIES_DARK: [&str; 8] = [
-    "#7C9AF2", "#4DB89A", "#D9A04A", "#A88DE8", "#8CBF66", "#E98BA6", "#5FAED8", "#E09A7A",
+    "#66B4FF", "#4DB89A", "#D9A04A", "#A88DE8", "#8CBF66", "#E98BA6", "#4FC4D1", "#E09A7A",
 ];
-const TINT_LIGHT: [&str; 4] = ["#E8ECFB", "#E2F0ED", "#F3ECE2", "#EFEBF8"];
+const TINT_LIGHT: [&str; 4] = ["#DFEFFF", "#E2F0ED", "#F3ECE2", "#EFEBF8"];
 
 const PIE: &str = "pie title Pets\n  \"Dogs\" : 386\n  \"Cats\" : 85\n  \"Rats\" : 15\n";
 const XY: &str = "xychart\n  title \"Sales\"\n  x-axis [jan, feb, mar]\n  y-axis \"Revenue\" 0 --> 100\n  bar [30, 60, 90]\n  line [20, 50, 80]\n";
@@ -2677,7 +2677,7 @@ fn a_mindmap_root_shares_the_terminal_accent() {
     let (svg, compatible) = both_renders(MINDMAP, &config, scheme);
     let sheet = style_sheet(&svg);
     assert!(sheet.contains(
-        "#d .section-root polygon{fill:light-dark(#2F54D6,#ddd);stroke:light-dark(#2F54D6,#ddd);}"
+        "#d .section-root polygon{fill:light-dark(#0969C3,#ddd);stroke:light-dark(#0969C3,#ddd);}"
     ));
     assert!(sheet.contains("#d .section-root text{fill:light-dark(#FFFFFF,#12141A);}"));
     assert!(sheet.contains("#d .section-edge-0{stroke:light-dark(#0b8862,#08b785);}"));
@@ -2924,7 +2924,7 @@ fn a_sequence_diagram_draws_in_the_design_mode() {
     assert!(!svg.contains("style=\"stroke: "));
     assert!(!svg.contains("style=\"fill: #"));
     let sheet = style_sheet(&svg);
-    assert!(sheet.contains("--activationBkgColor:#E8EDFC;"));
+    assert!(sheet.contains("--activationBkgColor:#DFEFFF;"));
     assert!(sheet.contains("--decisionBorder:#B7791F;"));
     assert!(sheet.contains("stroke-width:1.25px"));
 
@@ -2942,7 +2942,7 @@ fn the_sequence_diagrams_dark_set_and_user_variables_apply() {
         .unwrap();
     let sheet = style_sheet(&svg);
     assert!(sheet.contains("--actorBkg:#1D212A;"));
-    assert!(sheet.contains("--terminalBorder:#4263EB;"));
+    assert!(sheet.contains("--terminalBorder:#1072CD;"));
     let both = renderer
         .render_with(SEQUENCE, &default(Some(ColorScheme::Auto)))
         .unwrap();

@@ -50,9 +50,10 @@ fn write_declarations(css: &mut String, tokens: &ThemeTokens, design: Option<Des
         let _ = write!(css, "--{name}:{value};");
     }
     if let Some((tone, explicit)) = design {
-        let (primary, text, reply) = match tone {
-            Tone::Light => ("#E4EBFF", "#2449BB", "#087965"),
-            Tone::Dark => ("#253559", "#BBD0FF", "#63D6C1"),
+        let blue = tone.blue();
+        let reply = match tone {
+            Tone::Light => "#087965",
+            Tone::Dark => "#63D6C1",
         };
         let custom = |name: &str, default: &str| {
             if explicit(name) {
@@ -64,8 +65,8 @@ fn write_declarations(css: &mut String, tokens: &ThemeTokens, design: Option<Des
         let _ = write!(
             css,
             "--primaryActor:{};--primaryActorText:{};--signalReplyColor:{};--signalReplyTextColor:{};",
-            custom("actorBkg", primary),
-            custom("actorTextColor", text),
+            custom("actorBkg", blue.tint),
+            custom("actorTextColor", blue.ink),
             custom("signalColor", reply),
             custom("signalTextColor", reply)
         );

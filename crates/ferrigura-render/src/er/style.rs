@@ -235,15 +235,21 @@ fn write_design_properties(css: &mut String, id: &str, theme: ThemeView<'_>, ton
             }
         }
         out.push_str(design::declarations(tone));
+        let blue = tone.blue();
+        let _ = write!(
+            out,
+            "--entityHeaderAccent:{};--fkFill:{};--fkText:{};",
+            blue.overlay, blue.tint, blue.ink
+        );
         out.push_str(match tone {
             Tone::Light => {
-                "--entityHeaderAccent:#2995FF;--entityDivider:#D2DAE6;\
-                --pkFill:#DCEEE4;--pkText:#156346;--fkFill:#DDEFFF;--fkText:#0B5FA5;\
+                "--entityDivider:#D2DAE6;\
+                --pkFill:#DCEEE4;--pkText:#156346;\
                 --ukFill:#F9E9DF;--ukText:#8D400F;"
             }
             Tone::Dark => {
-                "--entityHeaderAccent:#389FFF;--entityDivider:#3B5166;\
-                --pkFill:#223D34;--pkText:#9BDAB8;--fkFill:#183E5A;--fkText:#96D0FF;\
+                "--entityDivider:#3B5166;\
+                --pkFill:#223D34;--pkText:#9BDAB8;\
                 --ukFill:#493428;--ukText:#F4BEA0;"
             }
         });
