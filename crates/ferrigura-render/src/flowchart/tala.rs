@@ -121,7 +121,7 @@ fn length(graph: &Measured) -> f64 {
         .edges
         .iter()
         .flat_map(|e| e.points.windows(2))
-        .map(|p| (p[0].x - p[1].x).hypot(p[0].y - p[1].y))
+        .map(|p| ferrigura_jsmath::hypot(p[0].x - p[1].x, p[0].y - p[1].y))
         .sum()
 }
 
