@@ -46,11 +46,11 @@
         "name": "ELK Layered",
         "crossings": 0,
         "bends": 10,
-        "length": 2648,
+        "length": 2484,
         "nodeOverlaps": 0,
         "labelOverlaps": 0,
         "resizedNodes": 0,
-        "width": 1792,
+        "width": 1725,
         "height": 290
       },
       "tala": {
@@ -110,11 +110,11 @@
         "name": "ELK Layered",
         "crossings": 0,
         "bends": 12,
-        "length": 3927,
+        "length": 3365,
         "nodeOverlaps": 0,
         "labelOverlaps": 0,
         "resizedNodes": 0,
-        "width": 2140,
+        "width": 1911,
         "height": 182
       },
       "tala": {
@@ -238,11 +238,11 @@
         "name": "ELK Layered",
         "crossings": 0,
         "bends": 0,
-        "length": 322,
+        "length": 234,
         "nodeOverlaps": 0,
         "labelOverlaps": 0,
         "resizedNodes": 0,
-        "width": 481,
+        "width": 437,
         "height": 84
       },
       "tala": {
@@ -270,11 +270,11 @@
         "name": "ELK Layered",
         "crossings": 2,
         "bends": 76,
-        "length": 27296,
+        "length": 26696,
         "nodeOverlaps": 0,
         "labelOverlaps": 0,
         "resizedNodes": 0,
-        "width": 4960,
+        "width": 4870,
         "height": 539
       },
       "tala": {

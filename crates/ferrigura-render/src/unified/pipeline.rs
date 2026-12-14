@@ -399,6 +399,7 @@ pub fn lay_out(measured: &mut Measured, config: &Config<'_>) -> Result<ElkStages
             &elk.graph,
             false,
             crate::flowchart::placement::Axes {
+                share_label_gap: measured.data.diagram_type == crate::unified::markers::FLOWCHART,
                 prefer_forward: crate::flowchart::policy::reading_axis(&measured.data),
             },
         )
@@ -591,6 +592,7 @@ fn lay_out_once(
             &elk.graph,
             false,
             crate::flowchart::placement::Axes {
+                share_label_gap: measured.data.diagram_type == crate::unified::markers::FLOWCHART,
                 prefer_forward: crate::flowchart::policy::reading_axis(&measured.data),
             },
         )
