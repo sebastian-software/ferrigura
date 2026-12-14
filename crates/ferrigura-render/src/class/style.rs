@@ -300,13 +300,10 @@ fn write_custom_properties(
             out.push_str(design::declarations(tone));
             design::write_class_declarations(out, tone, Some(tokens));
             out.push_str(match tone {
-                Tone::Light => {
-                    "--classHeaderTint:#4B7DAF;--classDivider:#D2DAE6;--classAccent:#095EA8;"
-                }
-                Tone::Dark => {
-                    "--classHeaderTint:#699ECE;--classDivider:#424D61;--classAccent:#8BCBFF;"
-                }
+                Tone::Light => "--classHeaderTint:#4B7DAF;--classDivider:#D2DAE6;",
+                Tone::Dark => "--classHeaderTint:#699ECE;--classDivider:#424D61;",
             });
+            let _ = write!(out, "--classAccent:{};", tone.blue().ink);
             out.push('}');
         };
         match theme.dark {

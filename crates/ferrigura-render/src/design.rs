@@ -24,6 +24,45 @@ pub enum Tone {
     Dark,
 }
 
+/// Shared blue roles for the default rendering. Solid badges always carry white
+/// text. Marks also need to work as thin strokes against the page in dark mode.
+#[derive(Clone, Copy)]
+pub(crate) struct Blue {
+    pub tint: &'static str,
+    pub ink: &'static str,
+    pub border: &'static str,
+    pub solid: &'static str,
+    pub mark: &'static str,
+    /// Mix 15% into a custom entity background to keep its original hue visible.
+    pub overlay: &'static str,
+}
+
+const LIGHT_BLUE: Blue = Blue {
+    tint: "#DFEFFF",
+    ink: "#095EA8",
+    border: "#4785BC",
+    solid: "#0969C3",
+    mark: "#0969C3",
+    overlay: "#2995FF",
+};
+const DARK_BLUE: Blue = Blue {
+    tint: "#213449",
+    ink: "#8BCBFF",
+    border: "#4187C5",
+    solid: "#1072CD",
+    mark: "#66B4FF",
+    overlay: "#389FFF",
+};
+
+impl Tone {
+    pub(crate) const fn blue(self) -> Blue {
+        match self {
+            Self::Light => LIGHT_BLUE,
+            Self::Dark => DARK_BLUE,
+        }
+    }
+}
+
 /// The stroke width of a node outline.
 pub const NODE_STROKE_WIDTH: &str = "1.25px";
 
@@ -167,14 +206,14 @@ pub fn theme_variables_with_accent(tone: Tone, accent: Option<&Value>) -> Value 
             ("actorBorder", "#7C8698"),
             ("actorTextColor", "#1B2944"),
             ("actorLineColor", "#7C8698"),
-            ("signalColor", "#345ADD"),
+            ("signalColor", tone.blue().mark),
             ("signalTextColor", "#1B2944"),
             ("labelBoxBkgColor", "#F2F4F8"),
             ("labelBoxBorderColor", "#7C8698"),
             ("labelTextColor", "#4A5364"),
             ("loopTextColor", "#4A5364"),
-            ("activationBkgColor", "#E8EDFC"),
-            ("activationBorderColor", "#6B83D3"),
+            ("activationBkgColor", tone.blue().tint),
+            ("activationBorderColor", tone.blue().border),
             ("sequenceNumberColor", "#FFFFFF"),
         ],
         Tone::Dark => &[
@@ -205,14 +244,14 @@ pub fn theme_variables_with_accent(tone: Tone, accent: Option<&Value>) -> Value 
             ("actorBorder", "#667085"),
             ("actorTextColor", "#E7E9EE"),
             ("actorLineColor", "#5E677A"),
-            ("signalColor", "#91AEFF"),
+            ("signalColor", tone.blue().mark),
             ("signalTextColor", "#E7E9EE"),
             ("labelBoxBkgColor", "#1D212A"),
             ("labelBoxBorderColor", "#5E677A"),
             ("labelTextColor", "#A3ACBC"),
             ("loopTextColor", "#A3ACBC"),
-            ("activationBkgColor", "#1E2638"),
-            ("activationBorderColor", "#5D74C4"),
+            ("activationBkgColor", tone.blue().tint),
+            ("activationBorderColor", tone.blue().border),
             ("sequenceNumberColor", "#12141A"),
         ],
     };
@@ -235,24 +274,52 @@ pub const SERIES_LENGTH: usize = 8;
 /// ([`series_text`]), and neighbors, the last and the first included, stay apart for a reader
 /// with a red-green deficiency.
 pub const SERIES_LIGHT: [&str; SERIES_LENGTH] = [
-    "#3E63DD", "#0F8466", "#9C6310", "#7A55C7", "#4A812B", "#C2456B", "#1C75AB", "#B0573A",
+    LIGHT_BLUE.mark,
+    "#0F8466",
+    "#9C6310",
+    "#7A55C7",
+    "#4A812B",
+    "#C2456B",
+    "#007B8B",
+    "#B0573A",
 ];
 
 /// The series palette of the dark set: the hues of [`SERIES_LIGHT`], light enough for the dark
 /// background's color as text on them.
 pub const SERIES_DARK: [&str; SERIES_LENGTH] = [
-    "#7C9AF2", "#4DB89A", "#D9A04A", "#A88DE8", "#8CBF66", "#E98BA6", "#5FAED8", "#E09A7A",
+    DARK_BLUE.mark,
+    "#4DB89A",
+    "#D9A04A",
+    "#A88DE8",
+    "#8CBF66",
+    "#E98BA6",
+    "#4FC4D1",
+    "#E09A7A",
 ];
 
-/// The tints of the light series: each color at 12 percent on the background, the fill of a box
+/// The tints of the light series: the shared blue tint and the other colors at 12 percent on the background, the fill of a box
 /// that a series color outlines, with the text color on it.
 pub const SERIES_TINT_LIGHT: [&str; SERIES_LENGTH] = [
-    "#E8ECFB", "#E2F0ED", "#F3ECE2", "#EFEBF8", "#E9F0E6", "#F8E9ED", "#E4EEF5", "#F6EBE7",
+    LIGHT_BLUE.tint,
+    "#E2F0ED",
+    "#F3ECE2",
+    "#EFEBF8",
+    "#E9F0E6",
+    "#F8E9ED",
+    "#E0EFF1",
+    "#F6EBE7",
 ];
 
-/// The tints of the dark series: each color at 18 percent on the background.
+/// The tints of the dark series: the shared blue tint and the other colors at 18 percent on the background.
 pub const SERIES_TINT_DARK: [&str; SERIES_LENGTH] = [
-    "#252C41", "#1D3231", "#362D23", "#2D2A3F", "#283328", "#392933", "#20303C", "#372C2B",
+    DARK_BLUE.tint,
+    "#1D3231",
+    "#362D23",
+    "#2D2A3F",
+    "#283328",
+    "#392933",
+    "#1D343B",
+    "#372C2B",
 ];
 
 /// The series palette of a tone: the solid colors of the marks of a chart (a pie's slices, an XY
@@ -560,14 +627,14 @@ pub fn class_declarations(tone: Tone) -> &'static str {
 pub(crate) fn write_class_declarations(out: &mut String, tone: Tone, tokens: Option<&ThemeTokens>) {
     let (fill, stroke, text, enumeration) = match tone {
         Tone::Light => (
-            "#DFEFFF",
-            "#4785BC",
+            tone.blue().tint,
+            tone.blue().border,
             "#1A1F2B",
             "--enumerationBkg:#F1F8F5;--enumerationBorder:#3F8F79;--enumerationText:#1A1F2B;",
         ),
         Tone::Dark => (
-            "#213449",
-            "#4187C5",
+            tone.blue().tint,
+            tone.blue().border,
             "#E7E9EE",
             "--enumerationBkg:#17231F;--enumerationBorder:#3F8572;--enumerationText:#E7E9EE;",
         ),
@@ -588,10 +655,7 @@ pub(crate) fn write_class_declarations(out: &mut String, tone: Tone, tokens: Opt
 
 /// The fill and text shared by terminals and the mindmap's root.
 fn terminal_colors(tone: Tone, accent: Option<&Value>) -> (&str, &'static str) {
-    let default = match tone {
-        Tone::Light => "#2F54D6",
-        Tone::Dark => "#4263EB",
-    };
+    let default = tone.blue().solid;
     custom_accent(tone, accent).map_or((default, "#FFFFFF"), |accent| (accent.color, accent.text))
 }
 
@@ -717,6 +781,22 @@ mod tests {
             }
         }
         colours
+    }
+
+    #[test]
+    fn default_blue_roles_match_across_diagrams() {
+        for tone in [Tone::Light, Tone::Dark] {
+            let blue = tone.blue();
+            let colors = colours(tone);
+            for name in ["interfaceBkg", "activationBkgColor"] {
+                assert_eq!(colors[name], blue.tint);
+            }
+            assert_eq!(series_tint(tone)[0], blue.tint);
+            assert_eq!(colors["signalColor"], series(tone)[0]);
+            assert_eq!(colors["activationBorderColor"], colors["interfaceBorder"]);
+            assert_eq!(colors["terminalBkg"], colors["git0"]);
+            assert!(contrast(blue.ink, blue.tint) >= 4.5);
+        }
     }
 
     #[test]

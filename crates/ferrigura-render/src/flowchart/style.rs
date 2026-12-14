@@ -457,10 +457,7 @@ fn write_design_block(
 /// In dual-scheme output, the new light colors fall back to the existing dark role colors.
 fn write_flow_role_colors(css: &mut String, tone: Tone, overridden: &dyn Fn(&str) -> bool) {
     let custom_accent = overridden("accentColor");
-    let (start_fill, start_text) = match tone {
-        Tone::Light => ("#E7EEFF", "#2D4EB6"),
-        Tone::Dark => ("#283752", "#A9BCFF"),
-    };
+    let blue = tone.blue();
     for (name, value, fallback) in [
         (
             "ProcessBkg",
@@ -489,7 +486,7 @@ fn write_flow_role_colors(css: &mut String, tone: Tone, overridden: &dyn Fn(&str
         ),
         (
             "StartBkg",
-            (!custom_accent).then_some(start_fill),
+            (!custom_accent).then_some(blue.tint),
             "terminalBkg",
         ),
         (
@@ -499,7 +496,7 @@ fn write_flow_role_colors(css: &mut String, tone: Tone, overridden: &dyn Fn(&str
         ),
         (
             "StartText",
-            (!custom_accent).then_some(start_text),
+            (!custom_accent).then_some(blue.ink),
             "terminalText",
         ),
     ] {
