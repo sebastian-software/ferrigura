@@ -3,6 +3,38 @@
   "referenceMode": "default",
   "examples": [
     {
+      "id": "delivery-cycle",
+      "title": "Software delivery cycle",
+      "source": "flowchart LR\n  Plan --> Code\n  Code --> Build\n  Build --> Test\n  Test --> Ship\n  Ship --> Watch\n  Watch --> Plan\n  Test --> Plan\n  classDef review fill:#E8F0FF,stroke:#4269C2,color:#173567\n  class Plan,Test review\n",
+      "nodes": 6,
+      "groups": 0,
+      "edges": 7,
+      "elk": {
+        "engine": "elk",
+        "name": "ELK Layered",
+        "crossings": 0,
+        "bends": 8,
+        "length": 1730,
+        "nodeOverlaps": 0,
+        "labelOverlaps": 0,
+        "resizedNodes": 0,
+        "width": 1196,
+        "height": 115
+      },
+      "tala": {
+        "engine": "tala",
+        "name": "TALA in Rust",
+        "crossings": 0,
+        "bends": 0,
+        "length": 571,
+        "nodeOverlaps": 0,
+        "labelOverlaps": 0,
+        "resizedNodes": 0,
+        "width": 726,
+        "height": 205
+      }
+    },
+    {
       "id": "library-architecture",
       "title": "Library service architecture",
       "source": "flowchart LR\n  subgraph product[\"Library service\"]\n    subgraph intake[\"Reader requests\"]\n      portal[\"Reader portal\"]\n      reserve[\"Reservation API\"]\n      portal --> reserve\n    end\n    subgraph stock[\"Branch inventory\"]\n      queue[\"Transfer queue\"]\n      shelf[\"Shelf inventory\"]\n      queue --> shelf\n    end\n    reserve -->|hold request| queue\n    shelf -->|availability| portal\n  end\n  subgraph delivery[\"Delivery\"]\n    schedule[\"Delivery scheduler\"]\n    alert[\"Reader notification\"]\n    schedule --> alert\n  end\n  shelf -->|branch transfer| schedule\n  schedule -->|confirmed slot| reserve\n",
@@ -14,24 +46,24 @@
         "name": "ELK Layered",
         "crossings": 0,
         "bends": 10,
-        "length": 2712,
+        "length": 2648,
         "nodeOverlaps": 0,
         "labelOverlaps": 0,
         "resizedNodes": 0,
-        "width": 1828,
-        "height": 306
+        "width": 1792,
+        "height": 290
       },
       "tala": {
         "engine": "tala",
         "name": "TALA in Rust",
         "crossings": 0,
         "bends": 4,
-        "length": 2986,
+        "length": 2954,
         "nodeOverlaps": 0,
         "labelOverlaps": 0,
         "resizedNodes": 0,
         "width": 1326,
-        "height": 786
+        "height": 770
       }
     },
     {
@@ -46,23 +78,23 @@
         "name": "ELK Layered",
         "crossings": 0,
         "bends": 12,
-        "length": 711,
+        "length": 687,
         "nodeOverlaps": 0,
         "labelOverlaps": 0,
         "resizedNodes": 0,
-        "width": 1404,
-        "height": 146
+        "width": 1392,
+        "height": 142
       },
       "tala": {
         "engine": "tala",
         "name": "TALA in Rust",
         "crossings": 0,
         "bends": 14,
-        "length": 1120,
+        "length": 942,
         "nodeOverlaps": 0,
         "labelOverlaps": 0,
         "resizedNodes": 0,
-        "width": 1664,
+        "width": 1532,
         "height": 164
       }
     },
@@ -78,24 +110,24 @@
         "name": "ELK Layered",
         "crossings": 0,
         "bends": 12,
-        "length": 4011,
+        "length": 3927,
         "nodeOverlaps": 0,
         "labelOverlaps": 0,
         "resizedNodes": 0,
-        "width": 2168,
-        "height": 188
+        "width": 2140,
+        "height": 182
       },
       "tala": {
         "engine": "tala",
         "name": "TALA in Rust",
         "crossings": 0,
         "bends": 4,
-        "length": 1580,
+        "length": 1524,
         "nodeOverlaps": 0,
         "labelOverlaps": 0,
         "resizedNodes": 0,
         "width": 540,
-        "height": 600
+        "height": 572
       }
     },
     {
@@ -110,12 +142,12 @@
         "name": "ELK Layered",
         "crossings": 0,
         "bends": 6,
-        "length": 714,
+        "length": 710,
         "nodeOverlaps": 0,
         "labelOverlaps": 0,
         "resizedNodes": 0,
         "width": 592,
-        "height": 307
+        "height": 297
       },
       "tala": {
         "engine": "tala",
@@ -174,23 +206,23 @@
         "name": "ELK Layered",
         "crossings": 0,
         "bends": 0,
-        "length": 90,
+        "length": 82,
         "nodeOverlaps": 0,
         "labelOverlaps": 0,
         "resizedNodes": 0,
-        "width": 442,
-        "height": 153
+        "width": 430,
+        "height": 145
       },
       "tala": {
         "engine": "tala",
         "name": "TALA in Rust",
         "crossings": 0,
         "bends": 0,
-        "length": 160,
+        "length": 123,
         "nodeOverlaps": 0,
         "labelOverlaps": 0,
         "resizedNodes": 0,
-        "width": 540,
+        "width": 503,
         "height": 177
       }
     },
@@ -205,12 +237,12 @@
         "engine": "elk",
         "name": "ELK Layered",
         "crossings": 0,
-        "bends": 4,
-        "length": 412,
+        "bends": 0,
+        "length": 322,
         "nodeOverlaps": 0,
         "labelOverlaps": 0,
         "resizedNodes": 0,
-        "width": 513,
+        "width": 481,
         "height": 84
       },
       "tala": {
@@ -218,11 +250,11 @@
         "name": "TALA in Rust",
         "crossings": 0,
         "bends": 0,
-        "length": 300,
+        "length": 278,
         "nodeOverlaps": 0,
         "labelOverlaps": 0,
         "resizedNodes": 2,
-        "width": 470,
+        "width": 459,
         "height": 136
       }
     },
@@ -238,24 +270,24 @@
         "name": "ELK Layered",
         "crossings": 2,
         "bends": 76,
-        "length": 27600,
+        "length": 27296,
         "nodeOverlaps": 0,
         "labelOverlaps": 0,
         "resizedNodes": 0,
-        "width": 5002,
-        "height": 557
+        "width": 4960,
+        "height": 539
       },
       "tala": {
         "engine": "tala",
         "name": "TALA in Rust",
         "crossings": 4,
         "bends": 22,
-        "length": 18774,
+        "length": 16603,
         "nodeOverlaps": 0,
         "labelOverlaps": 0,
         "resizedNodes": 0,
-        "width": 1056,
-        "height": 2988
+        "width": 1035,
+        "height": 2585
       }
     }
   ]

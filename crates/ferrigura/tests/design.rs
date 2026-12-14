@@ -343,7 +343,7 @@ fn the_mode_sets_a_diagram_with_more_room() {
     let designed = renderer.render_with(FLOW, &default(None)).unwrap();
     // A node without a busy side keeps its size.
     assert_eq!(node_size(&plain, "C"), node_size(&designed, "C"));
-    // The group pads its members by 32, and by 44 at the top.
+    // The group pads its members by 28, and by 40 at the top.
     let frame = |svg: &str| -> (f64, f64) {
         let group = &svg[svg.find("<g class=\"cluster ").expect("a group")..];
         let rect = &group[..group.find("/>").expect("the frame's end")];
@@ -351,8 +351,8 @@ fn the_mode_sets_a_diagram_with_more_room() {
         (number("width"), number("height"))
     };
     let ((width, height), (roomy_width, roomy_height)) = (frame(&plain), frame(&designed));
-    assert!((roomy_width - (width + 2.0 * (32.0 - 24.0))).abs() < 1e-6);
-    assert!((roomy_height - (height + (44.0 - 24.0) + (32.0 - 24.0))).abs() < 1e-6);
+    assert!((roomy_width - (width + 2.0 * (28.0 - 24.0))).abs() < 1e-6);
+    assert!((roomy_height - (height + (40.0 - 24.0) + (28.0 - 24.0))).abs() < 1e-6);
 }
 
 /// How far each rounded corner of the drawn edges of an SVG starts before its bend: the distance

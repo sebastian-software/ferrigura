@@ -13,7 +13,7 @@ unpinned graphs.
 ## Replay offline
 
 Run from the repository root. The saved measurements and Go outputs in
-`captures/` cover eight original Mermaid flowcharts. When replaying SVGs,
+`captures/` cover nine original Mermaid flowcharts. When replaying SVGs,
 the comparison checks that the current Ferrigura measurements still match
 the captures. The Rust check compares ordered IDs and every node position and
 route point with the Go result at the normalization boundary.
@@ -659,11 +659,13 @@ records after verifying them against Rust.
 
 ## Findings
 
+- The delivery cycle has eight bends with ELK. All seven connections run
+  straight with TALA, including both routes back to planning.
 - The nested library diagram goes from 10 bends with ELK to 4 with TALA.
   TALA uses a narrower, taller canvas and puts more total length into its
   routes.
 - ELK draws the directional publishing flow with shorter routes in total,
-  711 versus 1,120 SVG units.
+  687 versus 942 SVG units.
 - TALA cuts bends and total route length in the cyclic observatory diagram.
   Both engines avoid crossings.
 - TALA grows the rectangular sensor and panel in the workshop diagram to
@@ -671,7 +673,7 @@ records after verifying them against Rust.
 - In the service mesh, TALA uses fewer turns and shorter routes and adds two
   crossings. ELK places the groups in a wide, shallow strip.
 
-The source build generates all eight TALA SVGs through Ferrigura's Rust render
+The source build generates all nine TALA SVGs through Ferrigura's Rust render
 API. The homepage's `layouts:check` compares each SVG byte for byte with the
 saved capture from the pinned Go implementation's default layout.
 

@@ -64,6 +64,22 @@ pub fn measured_graph(input: &Flowchart<'_, '_>) -> Result<Value, RenderError> {
 pub fn elk_geometry(input: &Flowchart<'_, '_>) -> Result<Value, RenderError> {
     let mut measured = super::measure(input)?;
     pipeline::lay_out_for_render(&mut measured, &Config::of(input))?;
+    Ok(export_geometry(&measured))
+}
+
+/// Exports the presentation geometry used to paint a captured TALA layout.
+///
+/// # Errors
+/// Returns an error if measurement fails or the capture does not cover the graph.
+pub fn captured_geometry(input: &Flowchart<'_, '_>, capture: Value) -> Result<Value, RenderError> {
+    let capture = serde_json::from_value(capture)
+        .map_err(|error| RenderError::Layout(format!("invalid pilot geometry: {error}")))?;
+    let mut measured = super::measure(input)?;
+    apply(&mut measured, capture, &Config::of(input))?;
+    Ok(export_geometry(&measured))
+}
+
+fn export_geometry(measured: &Measured) -> Value {
     let nodes = measured.data.nodes.iter().map(|node| {
         let width = node.width.unwrap_or_default();
         let height = node.height.unwrap_or_default();
@@ -83,7 +99,7 @@ pub fn elk_geometry(input: &Flowchart<'_, '_>) -> Result<Value, RenderError> {
         let label = edge.x.zip(edge.y).map(|(x, y)| json!({"x": x, "y": y}));
         json!({"id": edge.id, "points": points.collect::<Vec<_>>(), "label": label})
     });
-    Ok(json!({"nodes": nodes.collect::<Vec<_>>(), "edges": edges.collect::<Vec<_>>()}))
+    json!({"nodes": nodes.collect::<Vec<_>>(), "edges": edges.collect::<Vec<_>>()})
 }
 
 /// Paints captured node boxes, routes and label centers through the normal SVG painter.
@@ -274,6 +290,7 @@ fn apply(
             return Err(missing("edge label", &edge.id));
         }
     }
+    super::compact::compact(measured);
     Ok(())
 }
 

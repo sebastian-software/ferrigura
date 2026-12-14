@@ -15,7 +15,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     let [operation, input, files @ ..] = args.as_slice() else {
         return Err(
-            "usage: tala_pilot <measure|elk|elk-geometry|paint|paint-source|tala|benchmark> input.mmd [arguments]"
+            "usage: tala_pilot <measure|elk|elk-geometry|presentation|paint|paint-source|tala|benchmark> input.mmd [arguments]"
                 .into(),
         );
     };
@@ -42,6 +42,17 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         ("elk-geometry", []) => {
             let graph = with_flowchart_probe(&source, &config, &options, pilot::elk_geometry)?;
+            serde_json::to_writer(&mut output, &graph)?;
+        }
+        ("presentation", [file]) => {
+            let capture = serde_json::from_reader(std::fs::File::open(file)?)?;
+            let graph = with_flowchart_engine_probe(
+                &source,
+                &config,
+                &options,
+                Some(LayoutEngine::Tala),
+                |context| pilot::captured_geometry(context, capture),
+            )?;
             serde_json::to_writer(&mut output, &graph)?;
         }
         ("paint", [file]) => {

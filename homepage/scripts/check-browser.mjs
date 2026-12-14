@@ -167,16 +167,24 @@ async function verifyMagazine(page) {
   );
 }
 
-async function verifyLayouts(page, origin) {
+async function openLayouts(page, origin) {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(new URL('/', origin).href, { waitUntil: 'load' });
   const homeComparison = page.locator('#layout-engines');
   assert.equal(await homeComparison.getByRole('link', { name: 'Open the TALA SVG' }).count(), 1);
+  assert.equal(
+    await homeComparison.getByRole('link', { name: 'Open the TALA SVG' }).getAttribute('href'),
+    '/layout-comparison/delivery-cycle-tala.svg'
+  );
   await homeComparison.getByRole('link', { name: 'Compare ELK and TALA' }).click();
   await page.waitForURL('**/comparisons/elk-and-tala/');
+}
+
+async function verifyLayouts(page, origin) {
+  await openLayouts(page, origin);
   const drawings = page.locator('.fgr-layout-drawing');
   await drawings.first().waitFor();
-  assert.equal(await drawings.count(), 16, 'Eight examples must each have two SVGs');
+  assert.equal(await drawings.count(), 18, 'Nine examples must each have two SVGs');
   for (const drawing of await drawings.all()) {
     await drawing.scrollIntoViewIfNeeded();
     await drawing.evaluate((image) => image.decode());
@@ -187,6 +195,7 @@ async function verifyLayouts(page, origin) {
       .getByRole('img', { name: /TALA in Rust/ })
       .evaluateAll((images) => images.map((image) => image.getAttribute('src')).sort()),
     [
+      '/layout-comparison/delivery-cycle-tala.svg',
       '/layout-comparison/library-architecture-tala.svg',
       '/layout-comparison/native-boundary-tala.svg',
       '/layout-comparison/native-loop-tala.svg',

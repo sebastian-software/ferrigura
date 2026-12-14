@@ -16,7 +16,7 @@ const asset = (id: string, suffix: string) => `/layout-comparison/${id}${suffix}
 
 function LayoutPair({ sample }: { sample: Sample }) {
   return (
-    <figure className="mono-wide fgr-pair fgr-layout-pair">
+    <figure className="mono-wide fgr-pair fgr-layout-pair" data-layout={sample.id}>
       <MonoFacing>
         {[
           { engine: 'elk', label: 'ELK Layered', fileLabel: 'ELK', size: sample.elk },
@@ -129,19 +129,19 @@ export function LayoutExample({ id }: { id: string }) {
 }
 
 export function HomepageLayouts() {
-  const sample = comparison.examples.find(({ id }) => id === 'library-architecture');
-  if (!sample) throw new Error('No library architecture comparison');
+  const sample = comparison.examples.find(({ id }) => id === 'delivery-cycle');
+  if (!sample) throw new Error('No delivery cycle comparison');
   return (
     <MonoChapter
       id="layout-engines"
       label="06 / Layout engines"
-      title="Shorter paths or a narrower drawing?"
-      lead="Compare the same library architecture drawn with ELK Layered, the default, and TALA, an option for flowcharts in Rust, Node.js and the CLI."
+      title="Where does the feedback go?"
+      lead="A failed test and a problem in production both send work back to planning. Follow the arrows back to Plan in each drawing."
     >
       <p>
-        TALA uses fewer turns and fits these nested services into a narrower drawing. ELK uses
-        shorter routes and keeps the drawing shallower. The full comparison also shows a directional
-        workflow where ELK uses fewer turns and less space.
+        ELK Layered, the default, puts the six stages in one row. The two return paths wrap around
+        it. TALA folds the cycle into two rows, placing Test directly above Plan. All seven
+        connections run straight.
       </p>
       <LayoutPair sample={sample} />
       <p>

@@ -1,0 +1,149 @@
+{
+  "direction": "LR",
+  "edges": [
+    {
+      "id": "L_Plan_Code_0",
+      "label": "",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "source": "Plan",
+      "sourceArrow": false,
+      "target": "Code",
+      "targetArrow": true
+    },
+    {
+      "id": "L_Code_Build_0",
+      "label": "",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "source": "Code",
+      "sourceArrow": false,
+      "target": "Build",
+      "targetArrow": true
+    },
+    {
+      "id": "L_Build_Test_0",
+      "label": "",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "source": "Build",
+      "sourceArrow": false,
+      "target": "Test",
+      "targetArrow": true
+    },
+    {
+      "id": "L_Test_Ship_0",
+      "label": "",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "source": "Test",
+      "sourceArrow": false,
+      "target": "Ship",
+      "targetArrow": true
+    },
+    {
+      "id": "L_Ship_Watch_0",
+      "label": "",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "source": "Ship",
+      "sourceArrow": false,
+      "target": "Watch",
+      "targetArrow": true
+    },
+    {
+      "id": "L_Watch_Plan_0",
+      "label": "",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "source": "Watch",
+      "sourceArrow": false,
+      "target": "Plan",
+      "targetArrow": true
+    },
+    {
+      "id": "L_Test_Plan_0",
+      "label": "",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "source": "Test",
+      "sourceArrow": false,
+      "target": "Plan",
+      "targetArrow": true
+    }
+  ],
+  "nodes": [
+    {
+      "direction": null,
+      "height": 68.0,
+      "id": "Plan",
+      "isGroup": false,
+      "label": "Plan",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "parentId": null,
+      "shape": "squareRect",
+      "width": 152.0
+    },
+    {
+      "direction": null,
+      "height": 41.0,
+      "id": "Code",
+      "isGroup": false,
+      "label": "Code",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "parentId": null,
+      "shape": "squareRect",
+      "width": 152.0
+    },
+    {
+      "direction": null,
+      "height": 41.0,
+      "id": "Build",
+      "isGroup": false,
+      "label": "Build",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "parentId": null,
+      "shape": "squareRect",
+      "width": 152.0
+    },
+    {
+      "direction": null,
+      "height": 68.0,
+      "id": "Test",
+      "isGroup": false,
+      "label": "Test",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "parentId": null,
+      "shape": "squareRect",
+      "width": 152.0
+    },
+    {
+      "direction": null,
+      "height": 41.0,
+      "id": "Ship",
+      "isGroup": false,
+      "label": "Ship",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "parentId": null,
+      "shape": "squareRect",
+      "width": 152.0
+    },
+    {
+      "direction": null,
+      "height": 41.0,
+      "id": "Watch",
+      "isGroup": false,
+      "label": "Watch",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "parentId": null,
+      "shape": "squareRect",
+      "width": 152.0
+    }
+  ]
+}
