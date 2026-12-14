@@ -5,9 +5,15 @@ description: Compare the same Mermaid flowcharts laid out with ELK Layered and T
 
 import { LayoutExample } from '../../components/layout-comparison';
 
-ELK Layered is the layout engine in Ferrigura’s standard builds. Ferrigura also offers TALA for flowcharts. The eight comparisons include nested services, a cyclic network, and a denser service mesh.
+ELK Layered is the layout engine in Ferrigura’s standard builds. Ferrigura also offers TALA for flowcharts. The nine comparisons include nested services, a cyclic network, and a denser service mesh.
 
 Ferrigura measures and paints each pair with its default look, default fonts and SVG text labels. Every TALA SVG is byte-identical to a replay of the [pinned Go implementation of D2 0.10.0](https://github.com/d2lang/d2/tree/b463ea5d47272f4da6e1e08012dbb15a6a4dbcde/d2layouts/d2talalayout) with its default seed selection. The [layout engine guide](/guide/layout-engines/) shows how to select the engine in Rust, the CLI, and Node.js.
+
+## Delivery cycle
+
+Two routes lead back to Plan. ELK keeps the six stages in reading order and sends both return routes around the row. TALA puts Test directly above Plan. The seven connections run straight, including both return paths.
+
+<LayoutExample id="delivery-cycle" />
 
 ## Nested services
 
@@ -59,9 +65,9 @@ This service map routes 32 edges among four groups. Each group has an internal c
 
 ## Reading the measurements
 
-Route lengths are in SVG user units and measure the polylines before styling. The counts omit duplicate waypoints and shared or collinear segments. Edge-label overlaps count intersecting edge-label boxes and edge-label boxes that intersect a leaf node. The view box represents the painted SVG, including its padding. The area multiplies the rounded view-box dimensions. The drawings scale independently to fit their sheets. Open the SVG files to inspect them at their original size.
+Route lengths are in SVG user units and measure the polylines after spacing adjustments and before styling. The counts omit duplicate waypoints and shared or collinear segments. Edge-label overlaps count intersecting edge-label boxes and edge-label boxes that intersect a leaf node. The view box represents the painted SVG, including its padding. The area multiplies the rounded view-box dimensions. The drawings scale independently to fit their sheets. Open the SVG files to inspect them at their original size.
 
-The figures describe the geometry of these eight cases. The engine guide describes the current scope of the Rust implementation.
+The figures describe the geometry of these nine cases. The engine guide describes the current scope of the Rust implementation.
 
 ## Release-build timing
 
@@ -78,7 +84,7 @@ Ferrigura `v0.11.0` (commit `cefdaee76`) was built with Rust 1.99.0, the `releas
 | Two labeled parallel routes |      0.052 |            1.960 |      0.124 |            2.083 |
 | Denser service mesh         |      1.893 |          108.074 |      2.962 |          109.370 |
 
-The layout timer starts after text measurement and includes adapter work and application of the geometry. The render timer starts at the public Rust API on a reused renderer and ends when the SVG string is ready. Each measurement runs in its own process. ELK was faster on all eight examples in this run. The geometry sections above show where TALA's layout can fit a page better.
+The layout timer starts after text measurement and includes adapter work and application of the geometry. The render timer starts at the public Rust API on a reused renderer and ends when the SVG string is ready. Each measurement runs in its own process. ELK was faster on the eight timed examples in this run. The delivery cycle is a layout example outside the timing set. The geometry sections above show where TALA's layout can fit a page better.
 
 Across these eight cases, peak render-process memory was 9.2–10.5 MiB for ELK and 11.4–24.1 MiB for TALA, including startup and warmup. The full results include all 46 inputs, p95, graph sizes, memory, engine settings, and input hashes. [Benchmark results](https://github.com/sebastian-software/ferrigura/blob/main/tools/tala-pilot/benchmark-results.json)
 

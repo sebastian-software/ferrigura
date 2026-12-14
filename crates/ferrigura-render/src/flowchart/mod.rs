@@ -7,6 +7,7 @@
 //! the paint. Each step is a module, so that its output can be compared with the reference's. See
 //! `docs/diagrams/flowchart.md#the-pipeline`.
 
+mod compact;
 pub mod data;
 #[doc(hidden)]
 pub mod pilot;

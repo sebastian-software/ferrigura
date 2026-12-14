@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
 const cases = [
+  ['delivery-cycle', 'Software delivery cycle', 'Two feedback paths return to planning'],
   [
     'library-architecture',
     'Library service architecture',
@@ -102,7 +103,12 @@ for (const [id, title, description] of cases) {
   for (const [engine, name, geometry, svg] of engines) {
     await writeFile(join(out, `${id}.${engine}.geometry.json`), geometry);
     await writeFile(join(out, `${id}.${engine}.svg`), svg);
-    results.push({ engine, name, svg, ...measure(graph, JSON.parse(geometry), svg) });
+    // Keep the raw Go capture for parity. Measure the same compacted routes that the painter sees.
+    const drawn =
+      engine === 'go'
+        ? run(ferrigura, ['presentation', sourcePath, join(out, `${id}.go.geometry.json`)])
+        : geometry;
+    results.push({ engine, name, svg, ...measure(graph, JSON.parse(drawn), svg) });
   }
 
   reports.push({ id, title, description, input, results });

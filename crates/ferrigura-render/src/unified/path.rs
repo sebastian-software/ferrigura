@@ -971,7 +971,11 @@ fn rounded_corner_with_room(
     // Half of a part, or of a part and its end's pull-back, but no more than the part drawn.
     let room = |len: f64, extra: f64| {
         if extra > 0.0 {
-            ((len + extra) / 2.0).min(len)
+            // SVG orient="auto" takes its direction from the terminal line. A
+            // zero-length line before a quadratic can rotate a class triangle
+            // sideways. Reserve a short stem even on very tight bends.
+            let stem = 4.0_f64.min(len / 2.0);
+            ((len + extra) / 2.0).min(len - stem)
         } else {
             len / 2.0
         }
@@ -1529,6 +1533,14 @@ mod tests {
             path,
             "M0,0L0,32.928932188134524Q0,40 7.0710678118654755,40L60,40"
         );
+    }
+
+    #[test]
+    fn class_markers_keep_a_stem_at_both_ends_of_a_short_fork() {
+        let points = [p(0.0, 17.25), p(0.0, 30.0), p(60.0, 30.0), p(60.0, 42.75)];
+        let path = generate_rounded_path_from_ends(&points, 10.0, (17.25, 17.25));
+        assert!(path.starts_with("M0,17.25L0,21.25Q0,30 "), "{path}");
+        assert!(path.ends_with("Q60,30 60,38.75L60,42.75"), "{path}");
     }
 
     #[test]

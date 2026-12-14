@@ -14,6 +14,7 @@ const assets = new URL('../public/layout-comparison/', import.meta.url);
 const captures = fileURLToPath(new URL('tools/tala-pilot/captures/', repository));
 const check = process.argv.includes('--check');
 const cases = [
+  'delivery-cycle',
   'library-architecture',
   'publishing-flow',
   'observatory-services',

@@ -305,6 +305,13 @@
   box-shadow: none;
 }
 
+/* The long return routes need the full page width to keep their labels readable. */
+.fgr-layout-pair[data-layout='delivery-cycle'] > .mono-facing {
+  grid-template-columns: minmax(0, 1fr);
+}
+.fgr-layout-pair[data-layout='delivery-cycle'] > .mono-facing::before {
+  display: none;
+}
 /* The layout comparison uses standalone SVG files, sized independently. */
 .fgr-layout-pair .fgr-layout-drawing {
   display: block;
