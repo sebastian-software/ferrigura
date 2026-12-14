@@ -560,14 +560,14 @@ pub fn class_declarations(tone: Tone) -> &'static str {
 pub(crate) fn write_class_declarations(out: &mut String, tone: Tone, tokens: Option<&ThemeTokens>) {
     let (fill, stroke, text, enumeration) = match tone {
         Tone::Light => (
-            "#F3F6FE",
-            "#6B83D3",
+            "#DFEFFF",
+            "#4785BC",
             "#1A1F2B",
             "--enumerationBkg:#F1F8F5;--enumerationBorder:#3F8F79;--enumerationText:#1A1F2B;",
         ),
         Tone::Dark => (
-            "#1B2131",
-            "#5D74C4",
+            "#213449",
+            "#4187C5",
             "#E7E9EE",
             "--enumerationBkg:#17231F;--enumerationBorder:#3F8572;--enumerationText:#E7E9EE;",
         ),

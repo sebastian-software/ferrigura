@@ -12,7 +12,7 @@ use std::borrow::Cow;
 use std::fmt::Write as _;
 
 use ferrigura_model::theme::{ThemeTokens, Token};
-use ferrigura_text::EmbeddedFamily;
+use ferrigura_text::{EmbeddedFamily, FontFamily};
 
 use crate::context::{Globals, ThemeView};
 use crate::design::{self, Tone};
@@ -172,28 +172,44 @@ pub fn style_sheet(
     );
     if design.is_some() {
         write_design_rules(&mut css, &id);
+        if let Some(mono) = families.iter().find(|font| font.family == FontFamily::Mono) {
+            let _ = write!(
+                css,
+                "{id} .attribute-type{{font-family:{};}}",
+                mono.css_family
+            );
+        }
     }
     assemble_stylesheet(svg_id, families, css, false)
 }
 
 /// The rules of the default rendering, after the entity rules
-/// (`docs/decisions/0023-the-default-rendering.md`): hairline outlines and dividers, a relationship
-/// in the edge's weight, dashed when it is not identifying, the markers' paint, the muted columns
-/// of an attribute row, the relationship labels in the gap of their line, and a group frame without
-/// the node's shadow. An entity's own styles are written on its elements and keep the last word.
+/// (`docs/decisions/0023-the-default-rendering.md`): flat entity cards, key badges, and relationship
+/// strokes, markers, and labels. Inline styles override entity paint.
 fn write_design_rules(out: &mut String, id: &str) {
     let node_width = design::NODE_STROKE_WIDTH;
     let edge_width = design::EDGE_STROKE_WIDTH;
     let thick_width = design::THICK_EDGE_STROKE_WIDTH;
+    let header_fill =
+        "color-mix(in srgb,var(--entityHeaderAccent) 15%,var(--entityHeaderBase,var(--mainBkg)))";
     let _ = write!(
         out,
         "{id} .edge-thickness-normal,{id} .relationshipLine{{stroke-width:{edge_width};}}\
 {id} .edge-thickness-thick{{stroke-width:{thick_width};}}\
 {id} .edge-pattern-dashed{{stroke-dasharray:5 4 !important;}}\
 {id} .node rect,{id} .node polygon,{id} .node path,{id} [data-look=\"neo\"].node path{{stroke-width:{node_width};}}\
-{id} .node line.divider{{stroke:var(--nodeBorder);stroke-width:1px;}}\
-{id} .node line.row-divider{{stroke:var(--nodeBorder);stroke-width:1px;stroke-opacity:0.3;}}\
-{id} .attribute-type text,{id} .attribute-keys text,{id} .attribute-comment text{{fill:var(--titleColor);}}\
+{id} [data-look].node .entity-card,{id} .node .entity-card rect.outline{{filter:none;}}\
+{id} .node .entity-card rect.outline{{stroke:color-mix(in srgb,var(--nodeBorder) 52%,{header_fill});}}\
+{id} .node .entity-empty rect.outline,{id} .node path.entity-header{{fill:{header_fill};}}\
+{id} .node path.entity-header{{stroke:none;filter:none;}}\
+{id} .node line.divider{{stroke:var(--entityDivider);stroke-width:1px;}}\
+{id} .node .name text,{id} .node .attribute-name text{{fill:var(--nodeTextColor,var(--textColor));}}\
+{id} .attribute-type text,{id} .attribute-comment text{{fill:var(--titleColor);}}\
+{id} .node .key-badge rect{{fill:var(--keyFill,{header_fill});stroke:none;filter:none;}}\
+{id} .node .key-badge text{{fill:var(--keyText,var(--titleColor));}}\
+{id} .key-pk{{--keyFill:var(--pkFill);--keyText:var(--pkText);}}\
+{id} .key-fk{{--keyFill:var(--fkFill);--keyText:var(--fkText);}}\
+{id} .key-uk{{--keyFill:var(--ukFill);--keyText:var(--ukText);}}\
 {id} .marker.er .design-line{{fill:none;stroke:var(--lineColor);stroke-width:{edge_width};stroke-linecap:butt;stroke-linejoin:round;stroke-dasharray:none;}}\
 {id} .marker.er .design-ring{{fill:var(--background);stroke:var(--lineColor);stroke-width:{edge_width};stroke-dasharray:none;}}\
 {id} .edgeLabel .label text{{fill:var(--titleColor);}}\
@@ -219,6 +235,18 @@ fn write_design_properties(css: &mut String, id: &str, theme: ThemeView<'_>, ton
             }
         }
         out.push_str(design::declarations(tone));
+        out.push_str(match tone {
+            Tone::Light => {
+                "--entityHeaderAccent:#2995FF;--entityDivider:#D2DAE6;\
+                --pkFill:#DCEEE4;--pkText:#156346;--fkFill:#DDEFFF;--fkText:#0B5FA5;\
+                --ukFill:#F9E9DF;--ukText:#8D400F;"
+            }
+            Tone::Dark => {
+                "--entityHeaderAccent:#389FFF;--entityDivider:#3B5166;\
+                --pkFill:#223D34;--pkText:#9BDAB8;--fkFill:#183E5A;--fkText:#96D0FF;\
+                --ukFill:#493428;--ukText:#F4BEA0;"
+            }
+        });
         out.push('}');
     };
     match theme.dark {

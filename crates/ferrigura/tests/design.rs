@@ -1812,10 +1812,10 @@ fn a_class_diagram_draws_in_the_design_mode() {
     let sheet = style_sheet(&svg);
     for rule in [
         "#d .edge-thickness-normal,#d .relation{stroke-width:1.5px;}",
-        "#d .node line.divider{stroke:var(--nodeBorder);stroke-width:1px;}",
-        "#d [data-role=\"interface\"].node rect.outline{fill:var(--interfaceBkg);stroke:var(--interfaceBorder);}",
-        "#d .annotation-group text,#d .visibility text{fill:var(--titleColor);}",
-        "--interfaceBkg:#F3F6FE;",
+        "#d .node line.divider{stroke:var(--classDivider);stroke-width:1px;}",
+        "#d [data-role=\"interface\"].node .class-card .class-header{fill:var(--interfaceBkg);}",
+        "#d .annotation-group text,#d .visibility text,#d .member-type text{fill:var(--titleColor);}",
+        "--interfaceBkg:#DFEFFF;",
         "--enumerationBorder:#3F8F79;",
     ] {
         assert!(sheet.contains(rule), "{rule}");
@@ -1840,7 +1840,7 @@ fn a_class_box_draws_only_the_compartments_it_has() {
     let height: f64 = attribute_values(&square, "height")[0].parse().unwrap();
     assert!(height < 50.0, "{height}");
     // The corners are round.
-    assert!(square.contains("rx=\"8\""));
+    assert!(square.contains("rx=\"13\""));
     // The default draws two empty compartments.
     let plain = renderer.render_with(CLASSES, &compat(None)).unwrap();
     assert_eq!(
@@ -1861,7 +1861,9 @@ fn a_member_shows_its_visibility_static_and_abstract_marks() {
     assert!(polygon.contains("«abstract»"));
     assert!(polygon.contains(">List&lt;Point&gt;</tspan>"));
     // The marks stand in a column of their own.
-    assert_eq!(polygon.matches("<g class=\"visibility\"").count(), 3);
+    assert_eq!(polygon.matches("<g class=\"visibility").count(), 3);
+    assert_eq!(polygon.matches("class=\"member-type\"").count(), 3);
+    assert_eq!(polygon.matches("class=\"visibility public\"").count(), 2);
     // An abstract member is set in italics, a static one underlined.
     assert!(polygon.contains("font-style=\"italic\""));
     assert!(polygon.contains("text-decoration:underline"));
@@ -1938,7 +1940,7 @@ fn the_class_diagrams_dark_set_and_user_styles_apply() {
     let svg = renderer
         .render_with(CLASSES, &default(Some(ColorScheme::Dark)))
         .unwrap();
-    assert!(style_sheet(&svg).contains("--interfaceBkg:#1B2131;"));
+    assert!(style_sheet(&svg).contains("--interfaceBkg:#213449;"));
     let styled = format!("{CLASSES}  style Square fill:#FFE4E1,stroke:#C0392B\n");
     let svg = renderer.render_with(&styled, &default(None)).unwrap();
     let square = class_box(&svg, "Square");
@@ -2268,21 +2270,20 @@ fn an_er_diagram_draws_in_the_design_mode() {
     assert!(svg.contains("class=\"design-ring\""));
     assert!(!plain.contains("design-line"));
     assert!(svg.contains("stdDeviation=\"1.5\""));
-    // The box: round corners, the name in bold, a hairline under it and faint ones between the
-    // rows; an entity without attributes is its name alone.
+    // The box: round corners, a tinted header and a single rule below it; an entity without attributes is its name alone.
     let customer = entity(&svg, "CUSTOMER");
-    assert!(customer.contains("rx=\"8\""));
-    assert!(customer.contains("font-weight=\"bold\" x=\"-"));
+    assert!(customer.contains("rx=\"13\""));
+    assert!(customer.contains("class=\"entity-header\""));
     assert_eq!(customer.matches("<line class=\"divider\"").count(), 1);
-    assert_eq!(customer.matches("<line class=\"row-divider\"").count(), 2);
+    assert_eq!(customer.matches("<line class=\"row-divider\"").count(), 0);
     let line = entity(&svg, "LINE");
     assert!(!line.contains("<line "));
     assert!(!plain.contains("class=\"outline\""));
     let sheet = style_sheet(&svg);
     for rule in [
         "#d .edge-thickness-normal,#d .relationshipLine{stroke-width:1.5px;}",
-        "#d .node line.divider{stroke:var(--nodeBorder);stroke-width:1px;}",
-        "#d .attribute-type text,#d .attribute-keys text,#d .attribute-comment text{fill:var(--titleColor);}",
+        "#d .node line.divider{stroke:var(--entityDivider);stroke-width:1px;}",
+        "#d .attribute-type text,#d .attribute-comment text{fill:var(--titleColor);}",
         "#d .marker.er .design-ring{fill:var(--background);",
         "--background:#FFFFFF;",
     ] {
@@ -2297,7 +2298,7 @@ fn an_attribute_row_has_its_name_type_keys_and_comment_in_columns() {
     let customer = entity(&svg, "CUSTOMER");
     let name = column_x(&customer, "attribute-name");
     let kind = column_x(&customer, "attribute-type");
-    let keys = column_x(&customer, "attribute-keys");
+    let keys = column_x(&customer, "key-text");
     let comment = column_x(&customer, "attribute-comment");
     assert!(name < kind && kind < keys && keys < comment);
     // The columns start on one line in every row.
@@ -2312,8 +2313,25 @@ fn an_attribute_row_has_its_name_type_keys_and_comment_in_columns() {
     // A generic type shows its angle brackets; the keys are as written.
     assert!(customer.contains(">list&lt;string&gt;</tspan>"));
     assert!(customer.contains(">PK</tspan>"));
+    assert!(customer.contains("key-badge key-uk"));
+    assert!(customer.contains("key-badge key-pk"));
     // A column that no attribute fills takes no room.
     assert!(!entity(&svg, "ORDER").contains("attribute-comment"));
+}
+
+#[test]
+fn a_composite_key_keeps_both_badges_and_a_straight_relation_keeps_its_line() {
+    let source = "erDiagram\n direction LR\n ORDER ||--|{ LINE : contains\n LINE {\n int order_id PK, FK\n int number PK\n }\n";
+    let svg = Renderer::new(&Value::empty_object())
+        .render_with(source, &default(None))
+        .unwrap();
+    let line = entity(&svg, "LINE");
+    assert_eq!(line.matches("key-badge key-pk").count(), 2);
+    assert_eq!(line.matches("key-badge key-fk").count(), 1);
+    let id = "id_entity-ORDER-0_entity-LINE-1_0";
+    let points = route(&svg, id);
+    let label = label_middle(&svg, id);
+    assert!(label.1 + 10.0 < points[0].1, "{label:?} {points:?}");
 }
 
 #[test]
@@ -2321,11 +2339,11 @@ fn an_entity_box_measures_its_styled_font_size() {
     let renderer = Renderer::new(&Value::empty_object());
     let diagram = "erDiagram\n  CUSTOMER {\n    string name\n  }\n";
     for (style, width) in [
-        ("", "120"),
-        ("  style CUSTOMER font-size:24px\n", "166.71875"),
+        ("", "150"),
+        ("  style CUSTOMER font-size:24px\n", "177.609375"),
         (
             "  classDef large font-size:24px\n  class CUSTOMER large\n",
-            "166.71875",
+            "177.609375",
         ),
     ] {
         let svg = renderer

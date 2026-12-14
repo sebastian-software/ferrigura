@@ -324,17 +324,47 @@ pub fn label_size(label: &LabelLayout) -> (f64, f64) {
     (group.width, group.height)
 }
 
+/// Keep symbols clear of card outlines without moving bends, label anchors or bare ends.
+fn inset_card_markers(points: &mut [Point], start: &str, end: &str) {
+    let n = points.len();
+    if n < 2 {
+        return;
+    }
+    for (i, j, arrow) in [(0, 1, start), (n - 1, n - 2, end)] {
+        let gap = if markers::ClassKind::from_arrow(arrow).is_some() {
+            5.0
+        } else if matches!(
+            arrow,
+            "only_one" | "zero_or_one" | "one_or_more" | "zero_or_more"
+        ) {
+            4.0
+        } else {
+            continue;
+        };
+        let dx = points[j].x - points[i].x;
+        let dy = points[j].y - points[i].y;
+        let length = ferrigura_jsmath::hypot(dx, dy);
+        if length > gap + super::path::marker_offset(arrow).unwrap_or_default() {
+            points[i].x += gap * dx / length;
+            points[i].y += gap * dy / length;
+        }
+    }
+}
+
 /// The `d` of an edge, as `insertEdge` builds it for the points after layout: `rounded` through
 /// `generateRoundedPath`, otherwise the d3 curve with the marker accessors on the corner-fixed
 /// points. `None` when the curve has no points.
 fn path_data(edge: &Edge, curve_name: &str, radius: f64, design: bool) -> Option<String> {
-    let line_data: Vec<Point> = edge
+    let mut line_data: Vec<Point> = edge
         .points
         .iter()
         .copied()
         .filter(|p| !p.y.is_nan())
         .collect();
     let (start, end) = (&edge.arrow_type_start, &edge.arrow_type_end);
+    if design {
+        inset_card_markers(&mut line_data, start, end);
+    }
     if edge.cubic_route {
         let [first, second, ..] = line_data.as_slice() else {
             return None;
@@ -981,6 +1011,20 @@ mod tests {
     use ferrigura_model::config::MermaidConfig;
 
     use super::*;
+
+    #[test]
+    fn only_card_symbols_float_off_the_outline() {
+        let line = [Point::new(0.0, 0.0), Point::new(100.0, 0.0)];
+        let mut points = line;
+        inset_card_markers(&mut points, "extension", "none");
+        assert_eq!(points, [Point::new(5.0, 0.0), line[1]]);
+        let mut points = line;
+        inset_card_markers(&mut points, "only_one", "zero_or_more");
+        assert_eq!(points, [Point::new(4.0, 0.0), Point::new(96.0, 0.0)]);
+        let mut points = line;
+        inset_card_markers(&mut points, "arrow_point", "md_parent");
+        assert_eq!(points, line);
+    }
 
     #[test]
     fn a_line_break_tag_becomes_a_newline() {

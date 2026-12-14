@@ -49,25 +49,24 @@ const gallery = [
     id: 'class',
     label: 'Class',
     description:
-      'A document holds any number of blocks. Block is an interface that paragraphs and diagrams implement.',
+      'PDFExport and SVGExport implement the same export method with different settings.',
     source: `classDiagram
-  class Document {
-    +String title
-    +List~Block~ blocks
-    +render() String
-  }
-  class Block {
+  class Exporter {
     <<interface>>
-    +toHtml() String
+    +export() File
   }
-  class Paragraph
-  class Diagram {
-    +String source
-    +toSvg() String
+  class PDFExport {
+    -String format
+    -int dpi
+    +export() File
   }
-  Document "1" o-- "*" Block
-  Block <|.. Paragraph
-  Block <|.. Diagram
+  class SVGExport {
+    -bool optimize
+    -String title
+    +export() File
+  }
+  Exporter <|.. PDFExport
+  Exporter <|.. SVGExport
 `,
   },
   {
@@ -88,18 +87,27 @@ const gallery = [
     id: 'er',
     label: 'Entity relationship',
     description:
-      'An author writes articles, an article contains sections, and a section shows diagrams.',
+      'A customer places orders. Each line uses the order ID and a line number as its primary key.',
     source: `erDiagram
-  AUTHOR ||--o{ ARTICLE : writes
-  ARTICLE ||--|{ SECTION : contains
-  SECTION ||--o{ DIAGRAM : shows
-  AUTHOR {
-    string name
-    string email
+  direction LR
+  CUSTOMER ||..o{ ORDER : places
+  ORDER ||--|{ LINE : contains
+  CUSTOMER {
+    uuid id PK
+    text name
+    text email UK
   }
-  ARTICLE {
-    string slug
-    date published
+  ORDER {
+    uuid id PK
+    uuid customer_id FK
+    date datePlaced
+    text status
+  }
+  LINE {
+    uuid order_id PK, FK
+    int number PK
+    text item
+    int quantity
   }
 `,
   },

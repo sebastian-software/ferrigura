@@ -378,14 +378,28 @@ pub(super) fn layout_with(
     style: FontStyle,
     keep_words: bool,
 ) -> Result<LabelLayout, RenderError> {
-    measure_label(spec, inherited, style, keep_words).map_err(|error| match error {
+    measure_label(spec, inherited, style, keep_words, false)
+        .map_err(|error| label_error(spec, error))
+}
+
+/// Type columns use the bundled mono face or a registered monospace family.
+/// A caller providing only a text face can still render the entire diagram with it.
+pub(crate) fn layout_type(
+    spec: &LabelSpec<'_>,
+    style: FontStyle,
+) -> Result<LabelLayout, RenderError> {
+    measure_label(spec, None, style, false, true).map_err(|error| label_error(spec, error))
+}
+
+fn label_error(spec: &LabelSpec<'_>, error: RenderError) -> RenderError {
+    match error {
         RenderError::Text(source) => RenderError::Text(ferrigura_text::TextError::Label {
             label: spec.text.to_owned(),
             position: None,
             source: Box::new(source),
         }),
         other => other,
-    })
+    }
 }
 
 fn measure_label(
@@ -393,6 +407,7 @@ fn measure_label(
     inherited: Option<FontWeight>,
     style: FontStyle,
     keep_words: bool,
+    type_column: bool,
 ) -> Result<LabelLayout, RenderError> {
     // The style's font size sets the text. A node label is wrapped inside the group that carries
     // its style, so the wrap sees the size. An edge label and a cluster title are wrapped in their
@@ -427,7 +442,16 @@ fn measure_label(
             || spec.fonts.clone(),
             |family| spec.fonts.with_family(family),
         );
-    let normal = fonts.face(inherited.unwrap_or(FontWeight::Normal), style)?;
+    let normal = if type_column {
+        match fonts.mono(FontWeight::Normal, style) {
+            Err(ferrigura_text::TextError::Registration(_)) => {
+                fonts.face(FontWeight::Normal, style)?
+            }
+            other => other?,
+        }
+    } else {
+        fonts.face(inherited.unwrap_or(FontWeight::Normal), style)?
+    };
     let (has_strong, has_em) = if spec.label_type == LabelType::Markdown {
         let mut has_strong = false;
         let mut has_em = false;
