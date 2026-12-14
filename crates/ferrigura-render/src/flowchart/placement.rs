@@ -93,9 +93,14 @@ const RIGID: f64 = 16.0;
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Axes {
     pub prefer_forward: bool,
+    pub share_label_gap: bool,
 }
 
 impl Placement for Axes {
+    fn share_label_gap(&self) -> bool {
+        self.share_label_gap
+    }
+
     fn use_brandes_koepf(&self, layered_nodes: usize, layered_edges: usize) -> bool {
         layered_nodes + layered_edges > MAX_SIMPLEX_PLACEMENT_SIZE
     }

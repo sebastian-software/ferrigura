@@ -55,6 +55,7 @@ fn route_layers(graph: &mut LGraph, random: &mut Option<Random>) -> Result<(), L
     };
 
     let mut generator = OrthogonalRoutingGenerator::new(edge_edge_spacing);
+    let share_labels = crate::placement::share_label_gap();
     let layer_count = graph.layers.len();
     let mut xpos = 0.0;
     let mut left: Option<usize> = None;
@@ -69,11 +70,31 @@ fn route_layers(graph: &mut LGraph, random: &mut Option<Random>) -> Result<(), L
             xpos += graph.layer_sizes[layer].x;
         }
 
+        // A custom placement can treat a label layer as part of the gap
+        // between two nodes. Keep the full turn clearance at the node end.
+        let left_label = share_labels && left.is_some_and(|i| label_layer(graph, i));
+        let right_label = share_labels && right.is_some_and(|i| label_layer(graph, i));
+        let minimum = if left_label || right_label {
+            node_node_spacing / 2.0
+        } else {
+            node_node_spacing
+        };
+        let left_clearance = if left_label {
+            edge_node_spacing / 2.0
+        } else {
+            edge_node_spacing
+        };
+        let right_clearance = if right_label {
+            edge_node_spacing / 2.0
+        } else {
+            edge_node_spacing
+        };
+
         // Route the edges between the two layers.
         let start_pos = if left.is_none() {
             xpos
         } else {
-            xpos + edge_node_spacing
+            xpos + left_clearance
         };
         let left_nodes = left.map(|layer| graph.layers[layer].clone());
         let right_nodes = right.map(|layer| graph.layers[layer].clone());
@@ -92,20 +113,20 @@ fn route_layers(graph: &mut LGraph, random: &mut Option<Random>) -> Result<(), L
             // The routing area's width: the slots, and the spacing to each layer that is there.
             let mut routing_width = f64::from(slots - 1) * edge_edge_spacing;
             if left.is_some() {
-                routing_width += edge_node_spacing;
+                routing_width += left_clearance;
             }
             if right.is_some() {
-                routing_width += edge_node_spacing;
+                routing_width += right_clearance;
             }
 
             // Between two layers, their minimal spacing is kept.
-            if routing_width < node_node_spacing && !left_external && !right_external {
-                routing_width = node_node_spacing;
+            if routing_width < minimum && !left_external && !right_external {
+                routing_width = minimum;
             }
             xpos += routing_width;
         } else if !left_external && !right_external {
             // If all edges are straight, the usual spacing is used.
-            xpos += node_node_spacing;
+            xpos += minimum;
         }
 
         left = right;
@@ -113,6 +134,18 @@ fn route_layers(graph: &mut LGraph, random: &mut Option<Random>) -> Result<(), L
 
     graph.size.x = xpos;
     Ok(())
+}
+
+fn label_layer(graph: &LGraph, layer: usize) -> bool {
+    let mut label = false;
+    for &node in &graph.layers[layer] {
+        match graph.nodes[node].node_type {
+            NodeType::LABEL => label = true,
+            NodeType::LONG_EDGE => {}
+            _ => return false,
+        }
+    }
+    label
 }
 
 /// The spacing option of the router. Java reads it unconditionally; a graph without it cannot

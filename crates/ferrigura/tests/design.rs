@@ -2719,6 +2719,38 @@ fn a_mindmap_keeps_a_layout_its_configuration_names() {
 }
 
 #[test]
+fn a_label_adds_its_extent_to_one_gap_between_steps() {
+    use ferrigura::probes::with_flowchart_probe;
+    use ferrigura_render::flowchart::pilot;
+
+    for direction in ["LR", "RL", "TB", "BT"] {
+        let source = format!("flowchart {direction}\n A --> B -->|Yes| C -->|Approved| D");
+        let config = Value::empty_object();
+        let options = RenderOptions::default();
+        let graph =
+            with_flowchart_probe(&source, &config, &options, pilot::measured_graph).unwrap();
+        let layout = with_flowchart_probe(&source, &config, &options, pilot::elk_geometry).unwrap();
+        let (axis, dimension) = match direction {
+            "LR" | "RL" => ("x", "labelWidth"),
+            _ => ("y", "labelHeight"),
+        };
+        let span = |i: usize| {
+            let points = layout["edges"][i]["points"].as_array().unwrap();
+            let start = points[0][axis].as_f64().unwrap();
+            let end = points.last().unwrap()[axis].as_f64().unwrap();
+            (end - start).abs()
+        };
+        for i in [1, 2] {
+            let extent = graph["edges"][i][dimension].as_f64().unwrap();
+            assert!(
+                (span(i) - span(0) - extent).abs() < 0.01,
+                "{direction}: {layout}"
+            );
+        }
+    }
+}
+
+#[test]
 fn siblings_stand_in_one_layer_whether_or_not_their_edges_carry_labels() {
     let renderer = Renderer::new(&Value::empty_object());
     // ELK gives a label a layer of its own: the part whose relation carries a label stood a layer

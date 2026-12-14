@@ -28,6 +28,12 @@ pub trait Placement {
     /// is dropped, and the graph keeps ELK's placement.
     fn place(&self, layers: &mut Layers);
 
+    /// Share a single layer gap across the two sides of an edge-label layer.
+    /// Layers containing actual nodes always keep their normal spacing.
+    fn share_label_gap(&self) -> bool {
+        false
+    }
+
     /// Use Brandes & Koepf in place of network simplex and skip the caller's refinement.
     /// The counts include dummies and segments that ELK adds for edge labels and long edges.
     /// They conservatively include detached edges such as self-loops still in the arena.
@@ -230,6 +236,11 @@ pub fn layout_with<P: Placement + 'static>(
     }
     let _reset = Reset(PLACEMENT.with(|cell| cell.borrow_mut().replace(Box::new(placement))));
     crate::layout(graph, logging)
+}
+
+/// Whether the caller wants a label-only layer to share one gap.
+pub(crate) fn share_label_gap() -> bool {
+    PLACEMENT.with(|cell| cell.borrow().as_ref().is_some_and(|p| p.share_label_gap()))
 }
 
 /// Whether the caller chooses Brandes & Koepf for this graph after layering.
