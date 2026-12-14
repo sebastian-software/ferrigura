@@ -584,6 +584,7 @@ impl Renderer {
             let design = (!options.compat).then(|| design_tone(scheme, &view));
             let (light_tokens, dark_tokens) = self.resolve_tokens(scheme, design, None);
             return Ok(Prepared {
+                site: &self.site,
                 engine,
                 source,
                 directive,
@@ -602,6 +603,7 @@ impl Renderer {
         let (light_tokens, dark_tokens) =
             self.resolve_tokens(scheme, design, Some((&directive, &directive_tokens)));
         Ok(Prepared {
+            site: &self.site,
             engine,
             source,
             directive,
@@ -1240,6 +1242,7 @@ fn inherit_font_roles(
 
 /// What a render needs besides its diagram: see [`Renderer::prepare`].
 struct Prepared<'a> {
+    site: &'a SiteConfig,
     engine: Option<LayoutEngine>,
     source: preprocess::Prepared,
     directive: Value,

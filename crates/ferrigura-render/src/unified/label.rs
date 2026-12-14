@@ -372,7 +372,7 @@ pub fn layout_keeping_words(spec: &LabelSpec<'_>) -> Result<LabelLayout, RenderE
 
 /// The layout of a label; `keep_words` is the default rendering's rule for a word wider than the
 /// wrapping width.
-fn layout_with(
+pub(super) fn layout_with(
     spec: &LabelSpec<'_>,
     inherited: Option<FontWeight>,
     style: FontStyle,

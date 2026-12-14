@@ -40,6 +40,15 @@ pub fn layout_data(
     globals: &Globals,
     mindmap: &MindmapDiagramConfig,
 ) -> LayoutData {
+    build(diagram, globals, mindmap, None).0
+}
+
+pub(super) fn build(
+    diagram: &MindmapDiagram,
+    globals: &Globals,
+    mindmap: &MindmapDiagramConfig,
+    design_font: Option<f64>,
+) -> (LayoutData, usize) {
     let look = if globals.look.is_empty() {
         "classic".to_owned()
     } else {
@@ -52,49 +61,72 @@ pub fn layout_data(
     };
     let Some(root) = diagram.root.as_ref() else {
         // `getData` returns no nodes and no edges for a tree without a root (`mindmapDb.ts` 369-375).
-        return data;
+        return (data, 0);
     };
     let by_depth = mindmap.color_by == "depth";
 
     // `assignSections` (`mindmapDb.ts` 199-220) and `flattenNodes` (227-306), in pre-order.
     let mut placed = Vec::new();
     place(root, None, 0, by_depth, &mut placed);
-    let sections: BTreeMap<u32, Option<u32>> = placed
-        .iter()
-        .map(|(node, section)| (node.id, *section))
-        .collect();
-    for (node, section) in &placed {
-        data.nodes.push(flatten(node, *section, &look));
+    let mut sections = BTreeMap::new();
+    let mut count = 0;
+    for (node, section, depth) in placed {
+        // Only the reference palette wraps after eleven sections.
+        let section = if design_font.is_some() {
+            section
+        } else {
+            section.map(|i| i % SECTIONS)
+        };
+        sections.insert(node.id, section);
+        if let Some(i) = section {
+            count = count.max(i as usize + 1);
+        }
+        let mut item = flatten(node, section, &look);
+        if let Some(font) = design_font
+            && node.node_type == DEFAULT_TYPE
+        {
+            let (role, class, size, height) = match depth {
+                0 => ("mindmapRoot", " studio-root", 24., 82.),
+                1 => ("mindmapBranch", " studio-branch", 19., 48.),
+                _ if node.children.is_empty() => ("mindmapLeaf", " studio-leaf", 17., 0.),
+                _ => ("mindmapBranch", " studio-branch", 17., 40.),
+            };
+            item.node_type = Some(role.to_owned());
+            item.css_classes.push_str(class);
+            item.height = Some(height);
+            item.label_style = format!("font-size:{}px", crate::svg::number(font * size / 14.));
+        }
+        data.nodes.push(item);
     }
 
     // `generateEdges` (313-350): each child's edge, then the edges below it, before the next child.
     generate_edges(root, &sections, &look, &mut data.edges);
-    data
+    (data, count)
 }
 
 /// `assignSections`: the section of a node, from its parent's and its depth. The root has none; the
-/// root's children take `index % 11`, and their descendants inherit it; with `colorBy: depth` every
-/// node takes `(depth - 1) % 11`.
+/// root's children take `index`, and their descendants inherit it; with `colorBy: depth` every
+/// node takes `depth - 1`.
 fn place<'a>(
     node: &'a MindmapNode,
     section_param: Option<u32>,
     depth: u32,
     by_depth: bool,
-    out: &mut Vec<(&'a MindmapNode, Option<u32>)>,
+    out: &mut Vec<(&'a MindmapNode, Option<u32>, u32)>,
 ) {
     let section = if node.level == 0 {
         None
     } else if by_depth {
-        Some((depth - 1) % SECTIONS)
+        Some(depth - 1)
     } else {
         section_param
     };
-    out.push((node, section));
+    out.push((node, section, depth));
     for (index, child) in node.children.iter().enumerate() {
         // The children of the root are numbered; the others inherit the parameter of their parent
         // (`mindmapDb.ts` 216), not the section they were given.
         let child_section = if node.level == 0 {
-            Some((index as u32) % SECTIONS)
+            Some(index as u32)
         } else {
             section_param
         };

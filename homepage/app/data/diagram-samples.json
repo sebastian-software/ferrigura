@@ -47,8 +47,8 @@
     {
       "id": "mindmap",
       "label": "Mindmap",
-      "description": "A release around its center: what changes in the code, what the documentation needs, and how it is announced.",
-      "source": "mindmap\n  root((Release))\n    Code\n      New diagram type\n      Faster layout\n    Documentation\n      Guide\n      Changelog\n    Announcement\n      Blog post\n      Release notes\n",
+      "description": "A release plan with colored branches for code, testing, documentation, and outreach. Each task appears as plain text.",
+      "source": "mindmap\n  Release\n    Code\n      New shapes\n      Faster layout\n      Bug fixes\n    Testing\n      Snapshots\n      Benchmarks\n    Docs\n      Guide\n      Changelog\n    Outreach\n      Blog post\n      Demo\n      Release notes\n",
       "file": "mindmap.svg"
     },
     {

@@ -12,6 +12,7 @@ pub mod data;
 mod design;
 mod layout;
 mod paint;
+mod palette;
 mod style;
 
 use crate::context::Context;
@@ -68,6 +69,18 @@ pub fn render_with_animation(
     input: &Context<'_, MindmapDiagram, MindmapSection<'_>>,
     animation: Option<crate::animation::Animation>,
 ) -> Result<String, RenderError> {
+    render_with_overrides(input, animation, &|_| false)
+}
+
+/// Renders with the names of user-specified theme colors, which take precedence over automatic colors.
+///
+/// # Errors
+/// Returns the errors of [`render_with_animation`].
+pub fn render_with_overrides(
+    input: &Context<'_, MindmapDiagram, MindmapSection<'_>>,
+    animation: Option<crate::animation::Animation>,
+    overrides: &dyn Fn(&str) -> bool,
+) -> Result<String, RenderError> {
     // A tree without a root draws nothing: the reference returns after the placeholder `svg`
     // (`mindmapRenderer.ts` 53-56), which keeps no class, viewBox or style.
     if input.diagram.root.is_none() {
@@ -83,7 +96,19 @@ pub fn render_with_animation(
 
     // `getData` and the overrides of the shapes (`mindmapRenderer.ts` 58-74), then the measure step:
     // every node's shape and label, and the sizes of their groups.
-    let mut data = data::layout_data(input.diagram, input.globals, input.section.mindmap);
+    let (mut data, count) = data::build(
+        input.diagram,
+        input.globals,
+        input.section.mindmap,
+        input
+            .section
+            .look
+            .map(|_| input.theme.light.font_size.px().unwrap_or(14.0)),
+    );
+    let bare_root = data
+        .nodes
+        .first()
+        .is_some_and(|node| node.node_type.as_deref() == Some("mindmapRoot"));
     if input.section.unified.design.is_some() {
         design::pad_by_depth(&mut data);
     }
@@ -148,7 +173,9 @@ pub fn render_with_animation(
         &format!("{}px", number(font_size)),
         &families,
         &match input.section.look {
-            Some(_) => style::design_rules(input.id, input.theme),
+            Some(tone) => {
+                style::design_rules(input.id, input.theme, tone, count, bare_root, overrides)
+            }
             None => style::own_rules(input.id, input.theme.light, &input.globals.look),
         },
     );

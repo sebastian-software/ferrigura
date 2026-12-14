@@ -354,7 +354,8 @@ fn render_mindmap(prepared: &Prepared<'_>, options: &RenderOptions) -> Result<St
     if prepared.engine == Some(crate::LayoutEngine::Elk) {
         globals.to_mut().layout = "elk".to_owned();
     }
-    mindmap_render::render_with_animation(
+    let overrides = prepared.site.user_theme_variables(&prepared.directive);
+    mindmap_render::render_with_overrides(
         &Context {
             fonts: prepared.fonts,
             diagram: &mindmap::parse_prepared(&prepared.source, &prepared.directive)?,
@@ -368,6 +369,7 @@ fn render_mindmap(prepared: &Prepared<'_>, options: &RenderOptions) -> Result<St
             id,
         },
         options.animation,
+        &|name| overrides.get(name).is_some(),
     )
 }
 

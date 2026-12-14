@@ -2574,29 +2574,37 @@ fn a_users_task_color_colors_every_gantt_bar() {
 }
 
 #[test]
-fn a_mindmaps_branches_take_the_series_palette() {
-    let (svg, _) = both_renders(MINDMAP, &Value::empty_object(), None);
+fn a_mindmaps_branches_share_a_hue_with_their_connectors() {
+    let (svg, _) = both_renders(MINDMAP_TREE, &Value::empty_object(), None);
     let sheet = style_sheet(&svg);
-    // The first branch is the second color, the second the third; the root is the terminal's.
-    assert!(sheet.contains(&format!(
-        "#d .section-0 rect,#d .section-0 path,#d .section-0 circle,#d .section-0 polygon{{fill:#E2F0ED;stroke:{};stroke-width:1.25px;}}",
-        SERIES_LIGHT[1]
-    )), "{sheet}");
-    assert!(sheet.contains(&format!(
-        "#d .section-edge-1{{stroke:{};}}",
-        SERIES_LIGHT[2]
-    )));
-    assert!(sheet.contains("#d .section-root rect,#d .section-root path,#d .section-root circle,#d .section-root polygon{fill:#2F54D6;stroke:#2F54D6;}"));
-    // Both schemes: the colors that differ are pairs.
-    let (svg, _) = both_renders(MINDMAP, &Value::empty_object(), Some(ColorScheme::Auto));
-    assert!(style_sheet(&svg).contains(&format!(
-        "stroke:light-dark({},{});",
-        SERIES_LIGHT[1], SERIES_DARK[1]
-    )));
-    // A user's branch color wins.
-    let config = Value::from(serde_json::json!({"themeVariables": {"cScale1": "#abcdef"}}));
+    assert!(sheet.contains(".section-0 polygon{fill:#d5f7e7;stroke:#0b8862;"));
+    assert!(sheet.contains(".section-edge-0.mindmap-stem{fill:#0b8862;stroke:none;}"));
+    assert!(sheet.contains(".section-edge-1{stroke:#99680a;}"));
+    assert!(sheet.contains(".section-root polygon{fill:#1b2944;stroke:#1b2944;}"));
+    assert!(sheet.contains(".studio-leaf rect{fill:none;stroke:none;}"));
+    assert_eq!(svg.matches(" mindmap-stem\"").count(), 4);
+    assert_eq!(svg.matches(" mindmap-connector\"").count(), 3);
+    assert_eq!(svg.matches(" studio-leaf\"").count(), 3);
+    let config = Value::from(
+        serde_json::json!({"themeVariables":{"cScale1":"#abcdef","cScalePeer1":"#133456","cScaleLabel1":"#123456"}}),
+    );
     let (svg, _) = both_renders(MINDMAP, &config, None);
-    assert!(style_sheet(&svg).contains("#d .section-0 polygon{fill:#abcdef;"));
+    let sheet = style_sheet(&svg);
+    assert!(sheet.contains(".section-0 polygon{fill:#abcdef;stroke:#133456;"));
+    assert!(sheet.contains(".section-0.studio-leaf text{fill:#123456;}"));
+}
+
+#[test]
+fn mindmap_sections_follow_the_tree_without_repeating_after_eleven() {
+    let renderer = Renderer::new(&Value::empty_object());
+    let source = "mindmap\n  Plan\n    A\n    B\n    C\n    D\n    E\n    F\n    G\n    H\n    I\n    J\n    K\n    L";
+    let svg = renderer.render_with(source, &default(None)).unwrap();
+    assert!(svg.contains(" section-edge-11 "));
+    let depth = "---\nconfig:\n  mindmap:\n    colorBy: depth\n---\nmindmap\n  Plan\n      A\n          b[Explicit]\n      C\n          Leaf";
+    let svg = renderer.render_with(depth, &default(None)).unwrap();
+    assert_eq!(svg.matches(" section-edge-1 ").count(), 2);
+    assert_eq!(svg.matches(" studio-leaf\"").count(), 1);
+    assert!(!style_sheet(&svg).contains(".section-edge-2{"));
 }
 
 #[test]
@@ -2609,10 +2617,7 @@ fn a_mindmap_root_shares_the_terminal_accent() {
         "#d .section-root polygon{fill:light-dark(#2F54D6,#ddd);stroke:light-dark(#2F54D6,#ddd);}"
     ));
     assert!(sheet.contains("#d .section-root text{fill:light-dark(#FFFFFF,#12141A);}"));
-    assert!(sheet.contains(&format!(
-        "#d .section-edge-0{{stroke:light-dark({},{});}}",
-        SERIES_LIGHT[1], SERIES_DARK[1]
-    )));
+    assert!(sheet.contains("#d .section-edge-0{stroke:light-dark(#0b8862,#08b785);}"));
     let (_, plain) = both_renders(MINDMAP, &Value::empty_object(), scheme);
     assert_eq!(compatible, plain);
 
@@ -2671,19 +2676,10 @@ fn a_mindmap_runs_clockwise_around_its_root() {
     // Nodes in pre-order: 0 root, 1 North, 2-4 its leaves, 5 East, 6 South, 7 West.
     let root = mindmap_center(&svg, 0);
     let [north, east, south, west] = [1, 5, 6, 7].map(|n| mindmap_center(&svg, n));
-    // The split that evens the sides puts North alone on the right; East, South and West go left,
-    // from bottom to top, so that the order of the text runs clockwise.
-    assert!(north.0 > root.0, "{north:?} right of {root:?}");
-    for branch in [east, south, west] {
-        assert!(branch.0 < root.0, "{branch:?} left of {root:?}");
-    }
-    assert!(
-        east.1 > south.1 && south.1 > west.1,
-        "{east:?} {south:?} {west:?}"
-    );
-    // The branches of the left side start on one line.
+    // Two branches per side, clockwise from the top right.
+    assert!(north.0 > root.0 && east.0 > root.0 && north.1 < east.1);
+    assert!(south.0 < root.0 && west.0 < root.0 && south.1 > west.1);
     let inner = |n: usize, center: (f64, f64)| center.0 + mindmap_size(&svg, n).0 / 2.0;
-    assert_eq!(inner(5, east), inner(6, south));
     assert_eq!(inner(6, south), inner(7, west));
     // The same text gives the same drawing.
     assert_eq!(
@@ -2710,7 +2706,7 @@ fn a_mindmap_node_stands_between_its_children_with_even_room() {
     };
     let first = gap(&leaves[0], &leaves[1]);
     assert!((first - gap(&leaves[1], &leaves[2])).abs() < 1e-9);
-    assert!((first - 10.0).abs() < 1e-9, "{first}");
+    assert_eq!(leaves[1].0.1 - leaves[0].0.1, 44.);
 }
 
 #[test]
@@ -2723,16 +2719,17 @@ fn a_mindmap_line_meets_its_nodes_level() {
     let (one_width, _) = mindmap_size(&svg, 2);
     let points = route(&svg, "edge_1_2");
     let (first, last) = (points[0], points[points.len() - 1]);
-    // From the middle of the parent's outer side to the middle of the child's inner side, level at
+    // From just inside the parent's outer side to the middle of the child's inner side, level at
     // both ends.
-    assert_eq!(first, (north.0 + north_width / 2.0, north.1));
+    assert_eq!(first, (north.0 + north_width / 2.0 - 4.0, north.1));
     assert_eq!(last, (one.0 - one_width / 2.0, one.1));
     assert_eq!(points[1].1, first.1);
     assert_eq!(points[points.len() - 2].1, last.1);
-    // A branch's line starts in the root's center and runs level into the branch.
+    // A branch's line starts inside the root near its side and runs level into the branch.
     let root = mindmap_center(&svg, 0);
     let branch = route(&svg, "edge_0_5");
-    assert_eq!(branch[0], root);
+    assert_eq!(branch[0].0, root.0 + mindmap_size(&svg, 0).0 / 2.0 - 10.0);
+    assert!(branch[0].1 > root.1);
     assert_eq!(branch[branch.len() - 2].1, branch[branch.len() - 1].1);
 }
 
