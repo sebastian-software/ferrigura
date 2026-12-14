@@ -405,7 +405,26 @@ fn candidate(
     let half = (own.across.1 - own.across.0) / 2.0;
     let side = if entry.0 >= middle_across { 1.0 } else { -1.0 };
     let tip = (middle_across + side * half, middle_along);
-    if side * (entry.0 - tip.0) < SIDE_RUN || entry.1 - tip.1 < TURN_ROOM + ARROW_ROOM {
+    let run = side * (entry.0 - tip.0);
+    if run < SIDE_RUN {
+        // Two compact branches can turn closer to opposite tips. Keep at
+        // least one corner radius of run and leave isolated near misses alone.
+        if run < crate::design::EDGE_RADIUS
+            || !shapes::is_decision(decision)
+            || !data.edges.iter().any(|other| {
+                other.start == edge.start
+                    && other.end != edge.end
+                    && other.thickness != "invisible"
+                    && other.points.last().is_some_and(|p| {
+                        side * (middle_across - flow.to_flow(*p).0)
+                            >= half + crate::design::EDGE_RADIUS
+                    })
+            })
+        {
+            return None;
+        }
+    }
+    if entry.1 - tip.1 < TURN_ROOM + ARROW_ROOM {
         return None;
     }
     let turn = (entry.0, tip.1);
@@ -466,6 +485,162 @@ fn candidate(
         route: route.map(|point| flow.to_chart(point)),
         distance: (entry.0 - middle_across).abs(),
     })
+}
+
+/// Locate a single retry step in an otherwise linear flow. Use connectivity,
+/// never the order or wording of the alternatives, to identify the return.
+fn retry_branch(data: &LayoutData) -> Option<(usize, usize, usize)> {
+    if data.nodes.len() < 4
+        || data.edges.len() != data.nodes.len()
+        || data.nodes.iter().any(|n| n.is_group)
+        || data.edges.iter().any(|e| {
+            e.thickness == "invisible"
+                || e.edge_type != "arrow_point"
+                || e.minlen.is_some_and(|len| len > 1)
+        })
+    {
+        return None;
+    }
+    let mut diamonds = data.nodes.iter().filter(|n| shapes::is_decision(n));
+    let decision = diamonds.next()?;
+    if diamonds.next().is_some() {
+        return None;
+    }
+    let prior = &data.edges.iter().find(|e| e.end == decision.id)?.start;
+    let mut exits = data
+        .edges
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| e.start == decision.id);
+    let first = exits.next()?;
+    let second = exits.next()?;
+    if exits.next().is_some() {
+        return None;
+    }
+    let mut retries = [first, second].into_iter().filter_map(|(i, e)| {
+        let back = data
+            .edges
+            .iter()
+            .position(|a| a.start == e.end && a.end == *prior)?;
+        Some((i, back))
+    });
+    let (branch, back) = retries.next()?;
+    if retries.next().is_some() || !data.edges[back].label.is_empty() {
+        return None;
+    }
+    let retry = &data.edges[branch].end;
+    let index = data
+        .nodes
+        .iter()
+        .position(|n| n.id == *retry && n.shape == "squareRect")?;
+    if prior == retry
+        || !data
+            .nodes
+            .iter()
+            .any(|n| n.id == *prior && n.shape == "squareRect")
+    {
+        return None;
+    }
+
+    // Removing the branch must leave exactly one directed chain.
+    let mut next = HashMap::new();
+    let mut targets = HashSet::new();
+    for (i, e) in data.edges.iter().enumerate() {
+        if i == branch || i == back {
+            continue;
+        }
+        if e.start == *retry
+            || e.end == *retry
+            || !targets.insert(&e.end)
+            || next.insert(&e.start, &e.end).is_some()
+        {
+            return None;
+        }
+    }
+    let mut step = *next.keys().find(|n| !targets.contains(**n))?;
+    while let Some(to) = next.remove(step) {
+        step = to;
+    }
+    if !next.is_empty() {
+        return None;
+    }
+
+    Some((index, branch, back))
+}
+
+/// Lay out the through path of a decision with one retry step. The retry
+/// goes beside the decision and leads back to its immediate predecessor.
+pub(crate) fn retry_layout(
+    measured: &crate::unified::pipeline::Measured,
+    config: &crate::unified::Config<'_>,
+) -> Option<LayoutData> {
+    let data = &measured.data;
+    let flow = Flow::of(&data.direction)?;
+    let (index, branch, back) = retry_branch(data)?;
+    let mut main = measured.clone();
+    let mut node = main.data.nodes.remove(index);
+    let later = main.data.edges.remove(branch.max(back));
+    let earlier = main.data.edges.remove(branch.min(back));
+    let (mut branch_edge, mut return_edge) = if branch < back {
+        (earlier, later)
+    } else {
+        (later, earlier)
+    };
+    crate::unified::pipeline::lay_out_adjusted(&mut main, config, &[], |_, _, _| true).ok()?;
+    let placed = &mut main.data;
+    let at = |id: &str| node_span(flow, placed.nodes.iter().find(|n| n.id == id)?);
+    let diamond = at(&branch_edge.start)?;
+    let previous = at(&return_edge.end)?;
+    let (_, along) = diamond.middle();
+    let (_, entry) = previous.middle();
+    let size = flow.span(Point::new(0., 0.), node.width?, node.height?);
+    let label = flow.span(
+        Point::new(0., 0.),
+        branch_edge.width.unwrap_or_default(),
+        branch_edge.height.unwrap_or_default(),
+    );
+    let tip = diamond.across.1;
+    // Place the retry and its caption outside the chain, including any
+    // unusually tall nodes and multiline labels.
+    let outside = placed
+        .nodes
+        .iter()
+        .filter_map(|n| node_span(flow, n))
+        .chain(placed.edges.iter().filter_map(|e| label_span(flow, e)))
+        .map(|s| s.across.1)
+        .fold(tip, f64::max);
+    let gap = crate::design::ROOT_SPACING
+        + 2. * label.across.1
+        + 2. * (outside - tip + CLEARANCE - crate::design::ROOT_SPACING / 2.).max(0.);
+    let row = tip + gap + size.across.1;
+    let start = along - size.along.1;
+    if start - entry < TURN_ROOM || row - previous.across.1 < TURN_ROOM + ARROW_ROOM {
+        return None;
+    }
+    let center = flow.to_chart((row, along));
+    node.x = Some(center.x);
+    node.y = Some(center.y);
+    let caption = flow.to_chart((tip + gap / 2., along));
+    branch_edge.x = Some(caption.x);
+    branch_edge.y = Some(caption.y);
+    branch_edge.curve = Some("rounded".to_owned());
+    return_edge.curve = Some("rounded".to_owned());
+    branch_edge.points = vec![
+        flow.to_chart((tip, along)),
+        flow.to_chart((tip + gap, along)),
+    ];
+    return_edge.points = vec![
+        flow.to_chart((row, start)),
+        flow.to_chart((row, entry)),
+        flow.to_chart((previous.across.1, entry)),
+    ];
+    placed.nodes.insert(index, node);
+    let mut edges = [(branch, branch_edge), (back, return_edge)];
+    edges.sort_by_key(|e| e.0);
+    for (i, e) in edges {
+        placed.edges.insert(i, e);
+    }
+    Some(main.data)
 }
 
 #[cfg(test)]

@@ -667,6 +667,60 @@ fn a_decision_is_a_flat_diamond() {
 const THREE: &str = "flowchart TD\n  A[Order] --> B{Size?}\n  B -->|small| C[Envelope]\n  B -->|medium| D[Box]\n  B -->|large| E[Crate]\n  C --> F[Ship]\n  D --> F\n  E --> F\n";
 
 #[test]
+fn a_retry_leaves_the_side_tip_and_the_through_path_stays_straight() {
+    let renderer = Renderer::new(&Value::empty_object());
+    for direction in ["LR", "RL", "TD", "BT"] {
+        let horizontal = matches!(direction, "LR" | "RL");
+        let project = |(x, y)| if horizontal { (x, y) } else { (y, x) };
+        let sign = if matches!(direction, "RL" | "BT") {
+            -1.0
+        } else {
+            1.0
+        };
+        for branches in [
+            "C -->|Yes| D --> E\n C -->|No| F --> B",
+            "C -->|Back| F --> B\n C -->|Next| D --> E",
+        ] {
+            let text = format!("flowchart {direction}\n A --> B --> C{{Approved?}}\n {branches}");
+            let svg = renderer.render_with(&text, &default(None)).unwrap();
+            let (along, across) = project(node_middle(&svg, "C"));
+            let (width, height) = project(decision_size(&svg, "C"));
+            let forward = route(&svg, "L_C_D_0");
+            let retry = route(&svg, "L_C_F_0");
+            let (x, y) = project(forward[0]);
+            assert!((x - along - sign * width / 2.).abs() < 0.01 && (y - across).abs() < 0.01);
+            let (x, y) = project(retry[0]);
+            assert!((x - along).abs() < 0.01 && (y - across - height / 2.).abs() < 0.01);
+            assert!(
+                forward
+                    .into_iter()
+                    .all(|p| (project(p).1 - across).abs() < 1.)
+            );
+            assert!(retry.into_iter().all(|p| (project(p).0 - along).abs() < 1.));
+            assert_eq!(route(&svg, "L_F_B_0").len(), 3);
+            assert!((project(label_middle(&svg, "L_C_F_0")).0 - along).abs() < 1.);
+        }
+    }
+}
+
+#[test]
+fn two_nearby_branches_leave_from_opposite_tips() {
+    let renderer = Renderer::new(&Value::empty_object());
+    let svg = renderer
+        .render_with(
+            "flowchart LR\n A --> B{Approved?}\n B -->|Yes| C\n B -->|No| D",
+            &default(None),
+        )
+        .unwrap();
+    let (x, y) = node_middle(&svg, "B");
+    let (_, height) = decision_size(&svg, "B");
+    let a = route(&svg, "L_B_C_0")[0];
+    let b = route(&svg, "L_B_D_0")[0];
+    assert!((a.0 - x).abs() < 0.01 && (b.0 - x).abs() < 0.01);
+    assert!((a.1 - b.1).abs() >= height - 0.01 && (a.1 + b.1 - 2. * y).abs() < 0.01);
+}
+
+#[test]
 fn a_branch_beside_a_decision_leaves_from_its_side_tip() {
     let renderer = Renderer::new(&Value::empty_object());
     for direction in ["TD", "BT", "LR", "RL"] {

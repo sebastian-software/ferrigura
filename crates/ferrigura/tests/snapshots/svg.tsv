@@ -467,7 +467,7 @@ e2e/diagrams/flowchart/nightly-check/6088-1-should-handle-diamond-shape-intersec
 e2e/diagrams/flowchart/nightly-check/6088-2-should-handle-diamond-shape-intersections.mmd	1102b6ad980f244c	1d386bb5141a67c3
 e2e/diagrams/flowchart/nightly-check/6088-3-should-handle-diamond-shape-intersections.mmd	a8efa1accf0332a4	476b203e17872133
 e2e/diagrams/flowchart/nightly-check/6088-4-should-handle-diamond-shape-intersections.mmd	f0a67bd7b1d0710a	553f4cd62e5373fe
-e2e/diagrams/flowchart/nightly-check/6088-5-should-handle-diamond-shape-intersections.mmd	abeb2cc402660a50	fe2bffacc6aa8e9b
+e2e/diagrams/flowchart/nightly-check/6088-5-should-handle-diamond-shape-intersections.mmd	affb94a7bcddd408	fe2bffacc6aa8e9b
 e2e/diagrams/flowchart/nightly-check/6088-6-should-handle-diamond-shape-intersections.mmd	28a3c1ba565aaafc	9e16595df9b9016e
 e2e/diagrams/flowchart/nightly-check/6647-should-keep-node-order-when-using-layout-unless-it-would-add-crossings.mmd	7b13cfe60dc1145a	b805f717c9ffd9ff
 e2e/diagrams/flowchart/nightly-check/7213-should-render-edges-with-right-angles-not-curves.mmd	8facbacc1bdb92ce	aca6ae59b5156ea0
@@ -476,7 +476,7 @@ e2e/diagrams/flowchart/nightly-check/8326-should-merge-repeated-subgraph-id-with
 e2e/diagrams/flowchart/nightly-check/8326-should-merge-repeated-subgraph-ids.mmd	45dbea2f8e87d956	2959aa7c04c903c2
 e2e/diagrams/flowchart/nightly-check/classic/01-38-should-render-a-flowchart-when-usemaxwidth-is-true-default.mmd	4f36d7a6aeec07f2	e6c81c65ddd9bb8b
 e2e/diagrams/flowchart/nightly-check/classic/02-39-should-render-a-flowchart-when-usemaxwidth-is-false.mmd	879ae7b6fc367274	fec90243adff3b0f
-e2e/diagrams/flowchart/nightly-check/classic/03-40-should-add-edge-animation.mmd	efe6fcaa65a1d33c	12ee185316d9581f
+e2e/diagrams/flowchart/nightly-check/classic/03-40-should-add-edge-animation.mmd	8f2b2d8bd44f63da	12ee185316d9581f
 e2e/diagrams/flowchart/nightly-check/elk-container-algorithms/elk-box-layout-with-edges.mmd	c07e4b44b55fe830	964c2d106990c0b9
 e2e/diagrams/flowchart/nightly-check/elk-container-algorithms/elk-rectpacking-layout-with-edges.mmd	5207c71a88bbedf8	51a641e19b30af77
 e2e/diagrams/flowchart/nightly-check/elk-container-algorithms/elk-subgraph-with-box-algorithm.mmd	7a8f026029063404	1cd75f6ec5304134
@@ -767,7 +767,7 @@ e2e/diagrams/flowchart/visual-check/70-should-render-a-subgraph-with-direction-t
 e2e/diagrams/flowchart/visual-check/70-should-render-subgraphs-with-markdown-headings.mmd	ed640c36fdc8ca56	edbc738333b31f76
 e2e/diagrams/flowchart/visual-check/71-handle-nested-subgraph-cases-rl-link-out-and-link-between-subgraphs.mmd	2c99081d8de1e2ce	5979958ef5642b08
 e2e/diagrams/flowchart/visual-check/72-handle-nested-subgraph-cases-bt-link-out-and-link-between-subgraphs.mmd	c0514df082d80372	c1922f2fea77c1d0
-e2e/diagrams/flowchart/visual-check/7213-should-render-edges-with-rounded-curve-right-angles-with-rounded-corners.mmd	1732f1c074fc5642	76f41db6b6fdc629
+e2e/diagrams/flowchart/visual-check/7213-should-render-edges-with-rounded-curve-right-angles-with-rounded-corners.mmd	14abd2bcf57e23ca	76f41db6b6fdc629
 e2e/diagrams/flowchart/visual-check/74-handle-labels-for-multiple-edges-from-and-to-the-same-couple-of-nodes.mmd	2133a553cde20b00	066a9e8aa829f1c2
 e2e/diagrams/flowchart/visual-check/76-handle-unicode-encoded-character-with-html-labels-true.mmd	8286ebeb7bf1f3f0	1fc5a79ac8df17b7
 e2e/diagrams/flowchart/visual-check/8-should-render-labels-with-numbers-at-the-start.mmd	3e3feabdf89d7612	1b3c2d0181a913ea
@@ -1418,7 +1418,7 @@ e2e/platform/dev-diagrams/performance/flowcharts/large2.mmd	1ad1287c1640c98a	ad4
 e2e/platform/dev-diagrams/performance/flowcharts/large4.mmd	f0b12735d7d836ae	34e6d37b2beacb31
 e2e/platform/dev-diagrams/performance/flowcharts/large5.mmd	9023a45a5b2930be	b6b8bd70d085e767
 e2e/platform/dev-diagrams/performance/flowcharts/medium1.mmd	f039e2b885cf937e	8796359fa0c1c6c1
-e2e/platform/dev-diagrams/performance/flowcharts/medium2.mmd	870fb5033c80fc1e	e30db9c9d01b7701
+e2e/platform/dev-diagrams/performance/flowcharts/medium2.mmd	9d1fd237c3a1f0f0	e30db9c9d01b7701
 e2e/platform/dev-diagrams/performance/flowcharts/medium3.mmd	efa574bf0ece08f2	fa425ac274b44885
 e2e/platform/dev-diagrams/performance/flowcharts/medium4.mmd	074070ccef078666	dc085f9308121677
 e2e/platform/dev-diagrams/performance/flowcharts/medium5.mmd	a86363333f2a07e2	e0ff15a29c913671
