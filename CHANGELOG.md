@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.13.0](https://github.com/sebastian-software/ferrigura/compare/v0.12.1...v0.13.0) (2026-12-14)
+
+
+### ⚠ BREAKING CHANGES
+
+* **api:** TextError::Shape carries a String. Match Error with a fallback arm. Hidden harness functions now live under ferrigura::probes.
+
+### Features
+
+* **api:** stabilize public error types and check Rust and TypeScript consumers ([#514](https://github.com/sebastian-software/ferrigura/issues/514)) ([04ce34d](https://github.com/sebastian-software/ferrigura/commit/04ce34d211a37a7c1a68aa67ad6e3da12b25582f)), closes [#438](https://github.com/sebastian-software/ferrigura/issues/438) [#26](https://github.com/sebastian-software/ferrigura/issues/26)
+* **fonts:** report missing glyphs and subset OpenType outlines ([#516](https://github.com/sebastian-software/ferrigura/issues/516)) ([cdaf9d5](https://github.com/sebastian-software/ferrigura/commit/cdaf9d57b8084b3de35644d7d05c4ba723d10373)), closes [#45](https://github.com/sebastian-software/ferrigura/issues/45) [#52](https://github.com/sebastian-software/ferrigura/issues/52) [#53](https://github.com/sebastian-software/ferrigura/issues/53)
+
+
+### Performance Improvements
+
+* **fonts:** keep more font subsets within the renderer cache budget ([#518](https://github.com/sebastian-software/ferrigura/issues/518)) ([24b3948](https://github.com/sebastian-software/ferrigura/commit/24b39485a421950dbb22e290bffd502aaa3efb79))
+
 ## [0.12.1](https://github.com/sebastian-software/ferrigura/compare/v0.12.0...v0.12.1) (2026-12-13)
 
 ### Packaging
