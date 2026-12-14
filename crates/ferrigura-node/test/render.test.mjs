@@ -83,10 +83,22 @@ void test('TALA selection follows the addon build feature', () => {
   assert.match(svg, />retry<\/tspan>/);
   assert.equal(new Renderer().render(flow, options), svg);
   assert.notEqual(render(flow, undefined, { ...options, layoutEngine: 'elk' }), svg);
-  assert.throws(
-    () => render(flow, undefined, { ...options, compat: true }),
-    /cannot be used with compatibility mode/
-  );
+  const compatible = render(flow, undefined, { ...options, compat: true });
+  assert.match(compatible, /^<svg /);
+  assert.notEqual(compatible, svg);
+});
+
+void test('automatic layout respects build features and compatibility mode', () => {
+  const flow = readFileSync(join(root, 'tools/tala-pilot/fixtures/delivery-cycle.mmd'), 'utf8');
+  const renderer = new Renderer();
+  for (const compat of [false, true]) {
+    const options = { id: 'cycle', compat };
+    const layoutEngine = tala && !compat ? 'tala' : 'elk';
+    assert.equal(
+      renderer.render(flow, options),
+      renderer.render(flow, { ...options, layoutEngine })
+    );
+  }
 });
 
 void test('renders a pie to an SVG document with a derived id', () => {

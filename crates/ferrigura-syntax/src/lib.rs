@@ -175,6 +175,12 @@ pub fn detect_prepared(prepared: &preprocess::Prepared) -> Option<DiagramType> {
     with_header(prepared, detect_header)
 }
 
+/// Whether the header explicitly requests ELK, after removing directives and comments.
+#[must_use]
+pub fn requests_elk(prepared: &preprocess::Prepared) -> bool {
+    with_header(prepared, |header| header.starts_with("flowchart-elk"))
+}
+
 /// Calls `read` with the text from the diagram's header on: the prepared text without its
 /// directives, comment lines and front matter, from its first line that is not one of them.
 fn with_header<T>(prepared: &preprocess::Prepared, read: impl FnOnce(&str) -> T) -> T {

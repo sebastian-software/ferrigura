@@ -18,7 +18,7 @@ pub mod style;
 mod tala;
 pub(crate) mod turns;
 #[cfg(feature = "tala")]
-pub use tala::render_with_tala;
+pub use tala::{render_automatic, render_with_tala};
 
 use ferrigura_model::flowchart::FlowchartDiagram;
 use ferrigura_model::value::NumberText;

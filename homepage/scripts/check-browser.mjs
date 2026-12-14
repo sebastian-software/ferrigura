@@ -167,15 +167,31 @@ async function verifyMagazine(page) {
   );
 }
 
+async function checkCycle(homeComparison) {
+  const cycle = homeComparison.locator('.fgr-cycle');
+  const pictures = cycle.locator('img');
+  assert.equal(await pictures.count(), 3);
+  for (const picture of await pictures.all()) {
+    await picture.scrollIntoViewIfNeeded();
+    await picture.evaluate((image) => image.decode());
+  }
+  const size = cycle.getByRole('checkbox');
+  const width = () => pictures.first().evaluate((image) => image.getBoundingClientRect().width);
+  assert((await width()) < 390);
+  await size.check();
+  assert((await width()) > 390);
+  await size.uncheck();
+  assert.equal(
+    await pictures.last().getAttribute('src'),
+    '/renderer-comparison/delivery-cycle-ferrigura.svg'
+  );
+}
+
 async function openLayouts(page, origin) {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(new URL('/', origin).href, { waitUntil: 'load' });
   const homeComparison = page.locator('#layout-engines');
-  assert.equal(await homeComparison.getByRole('link', { name: 'Open the TALA SVG' }).count(), 1);
-  assert.equal(
-    await homeComparison.getByRole('link', { name: 'Open the TALA SVG' }).getAttribute('href'),
-    '/layout-comparison/delivery-cycle-tala.svg'
-  );
+  await checkCycle(homeComparison);
   await homeComparison.getByRole('link', { name: 'Compare ELK and TALA' }).click();
   await page.waitForURL('**/comparisons/elk-and-tala/');
 }

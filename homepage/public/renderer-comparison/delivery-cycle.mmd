@@ -1,0 +1,10 @@
+flowchart LR
+  Plan --> Code
+  Code --> Build
+  Build --> Test
+  Test --> Ship
+  Ship --> Watch
+  Watch --> Plan
+  Test --> Plan
+  classDef review fill:#E8F0FF,stroke:#4269C2,color:#173567
+  class Plan,Test review

@@ -81,26 +81,19 @@ fn tala_uses_native_placement_and_routing_without_falling_back() {
     assert_eq!(root.root_element().tag_name().name(), "svg");
     assert!(root.descendants().any(|node| node.text() == Some("retry")));
 
-    for (source, options, expected) in [
-        (
-            "gantt\n  title Plan",
-            RenderOptions::default(),
-            "only available for flowcharts",
-        ),
-        (
-            source,
-            RenderOptions {
-                compat: true,
-                ..options
-            },
-            "cannot be used with compatibility mode",
-        ),
-    ] {
-        let error = renderer
-            .render_with_engine(source, &options, LayoutEngine::Tala)
-            .unwrap_err();
-        assert!(error.to_string().contains(expected));
-    }
+    let compatible = RenderOptions {
+        compat: true,
+        ..options
+    };
+    let styled = renderer
+        .render_with_engine(source, &compatible, LayoutEngine::Tala)
+        .unwrap();
+    assert_ne!(styled, svg);
+    assert_ne!(styled, renderer.render_with(source, &compatible).unwrap());
+    let error = renderer
+        .render_with_engine("gantt\n  title Plan", &compatible, LayoutEngine::Tala)
+        .unwrap_err();
+    assert!(error.to_string().contains("only available for flowcharts"));
 }
 
 #[cfg(feature = "tala")]
@@ -462,4 +455,84 @@ fn unavailable_elk_phases_use_supported_strategies_in_both_modes() {
             );
         }
     }
+}
+
+#[cfg(feature = "tala")]
+#[test]
+fn automatic_layout_only_switches_for_a_shorter_straight_cycle() {
+    let renderer = renderer();
+    let source = include_str!("../../../tools/tala-pilot/fixtures/delivery-cycle.mmd");
+    for (text, compat, engine) in [
+        (source.to_owned(), false, LayoutEngine::Tala),
+        (source.to_owned(), true, LayoutEngine::Elk),
+        (
+            source.replace("Watch --> Plan", "Watch ~~~ Plan"),
+            false,
+            LayoutEngine::Elk,
+        ),
+        (
+            source.replace("Watch --> Plan", "Watch ---> Plan"),
+            false,
+            LayoutEngine::Elk,
+        ),
+        (
+            source.replace("Watch --> Plan", "Watch -->|redo| Plan"),
+            false,
+            LayoutEngine::Elk,
+        ),
+        (
+            source.replace("Test --> Plan", "Build --> Plan"),
+            false,
+            LayoutEngine::Elk,
+        ),
+        (
+            format!("---\nconfig:\n  layout: elk\n---\n{source}"),
+            false,
+            LayoutEngine::Elk,
+        ),
+        (
+            source.replace("flowchart LR", "flowchart-elk LR"),
+            false,
+            LayoutEngine::Elk,
+        ),
+        (
+            "flowchart LR\n A --> B --> C --> D".to_owned(),
+            false,
+            LayoutEngine::Elk,
+        ),
+    ] {
+        let options = RenderOptions {
+            id: Some("test".into()),
+            compat,
+            ..Default::default()
+        };
+        let automatic = renderer.render_with(&text, &options).unwrap();
+        let explicit = renderer
+            .render_with_engine(&text, &options, engine)
+            .unwrap();
+        assert!(automatic == explicit, "expected {engine:?} for {text}");
+    }
+}
+
+#[cfg(feature = "tala")]
+#[test]
+fn explicit_site_layout_wins_over_the_cycle_comparison() {
+    let text = include_str!("../../../tools/tala-pilot/fixtures/delivery-cycle.mmd");
+    let site = Value::from(serde_json::json!({"layout":"elk"}));
+    let renderer = Renderer::builder(&site).with_all().build();
+    let options = RenderOptions {
+        id: Some("site".into()),
+        ..Default::default()
+    };
+    let auto = renderer.render_with(text, &options).unwrap();
+    assert!(
+        auto == renderer
+            .render_with_engine(text, &options, LayoutEngine::Elk)
+            .unwrap()
+    );
+    assert!(
+        auto != renderer
+            .render_with_engine(text, &options, LayoutEngine::Tala)
+            .unwrap()
+    );
 }

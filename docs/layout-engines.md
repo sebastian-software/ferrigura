@@ -1,8 +1,14 @@
 # Choose a layout engine
 
-A layout engine places a flowchart’s nodes and routes its connections. Ferrigura’s standard builds use ELK Layered for flowcharts, class diagrams, state diagrams and entity relationship diagrams. The other types keep their own layouts.
+A layout engine places a flowchart’s nodes and routes its connections. The CLI and npm package automatically compare layouts for small feedback loops. Rust callers get the same behavior with the `tala` feature. ELK Layered handles other flowcharts, class diagrams, state diagrams and entity relationship diagrams. The other types keep their own layouts.
 
 Choose TALA when a group-heavy or cyclic diagram needs to fit a narrow column. In Library Architecture, TALA uses fewer turns and less width. ELK keeps the drawing shallower and its routes shorter. In the publishing workflow, ELK also uses fewer turns. In the denser Service Mesh, TALA shortens the routes, and ELK has fewer crossings. Compare the drawings and their measurements side by side. [ELK and TALA comparison](https://ferrigura.dev/comparisons/elk-and-tala/)
+
+## Automatic selection
+
+Ferrigura tries TALA when all four to eight rectangular steps can reach one another by following ordinary `-->` arrows. The flowchart must have no groups, self-loops or edge labels and at most two more links than steps. A loop with an odd number of links cannot fit this grid and skips the search. Ferrigura keeps TALA when it can draw a straight grid with shorter total routes than a bent ELK drawing. Otherwise it keeps ELK. An explicit layout, a `flowchart-elk` header or `compat` alone skips this comparison.
+
+Comparing layouts costs more time than running ELK alone. Select `elk` to skip the extra work, or `tala` to use TALA beyond these small cycles.
 
 ## Select TALA
 
@@ -17,11 +23,11 @@ budgets. [TALA crate reference](../crates/ferrigura-tala/README.md)
 Select the engine on each render. The selected engine takes precedence over
 the Mermaid layout setting in the document. Ferrigura applies its built-in
 design automatically, using the same fonts, theme, and SVG renderer with
-either engine. Use ELK or the diagram's default engine when `compat` requests
-Mermaid's look and geometry.
+either engine. Use `compat` alone for Mermaid's look and geometry. Combine
+`compat` with an explicit `tala` request for Mermaid styling on TALA geometry.
 
 A TALA request returns a render error for another diagram type, an
-unsupported measured shape, `compat` mode, unavailable features, or
+unsupported measured shape, unavailable features, or
 exhausted layout work. The CLI and Node.js release builds also report an
 internal TALA invariant failure as a render error. The caller can retry
 with a different engine.

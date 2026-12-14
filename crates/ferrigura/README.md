@@ -265,7 +265,7 @@ assert!(error.to_string().starts_with("ferrigura does not draw sankey diagrams; 
 - The output is SVG only.
 - `Renderer::render_with_warnings` returns uncovered-character diagnostics with the SVG. Embedded SVG draws the primary face's missing glyph and preserves the original label in accessibility metadata. Name-only SVG leaves fallback to the viewer.
 
-Flowcharts, class, state and ER diagrams use ELK Layered by default. With the `tala` feature, you can select TALA for flowcharts. Mindmaps use ferrigura's tree layout by default and cose-bilkent in `compat`. Both modes respect an explicit `layout: tidy-tree` or `layout: elk`.
+Flowcharts, class, state and ER diagrams use ELK Layered by default. With the `tala` feature, small feedback loops can automatically use a shorter TALA grid. An explicit TALA request works in either look. Mindmaps use ferrigura's tree layout by default and cose-bilkent in `compat`. Both modes respect an explicit `layout: tidy-tree` or `layout: elk`.
 
 The geometry of the `compat` output (node and label boxes, edge paths and the viewBox) is compared with Mermaid 12.4.1 run in Chromium, on macOS. It agrees within 0.05 px on every fixture that the comparison covers. The [coverage table](https://github.com/sebastian-software/ferrigura/blob/main/docs/diagrams/README.md) lists the inputs compared and the exclusions by type. The comparison leaves out a fixture only for a stated reason, such as `look: handDrawn`, a layout algorithm other than ELK Layered, or a character that no registered fixture face covers.
 

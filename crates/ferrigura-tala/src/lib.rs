@@ -251,6 +251,56 @@ pub fn layout_with_presentation(graph: &Graph) -> Result<source_engine::SourceLa
     })
 }
 
+/// A tighter search profile for small cycles of unlabeled links between
+/// rectangles. Scale input dimensions rather than shrinking the final drawing.
+/// The reference entry points retain the original coordinate system.
+#[doc(hidden)]
+pub fn layout_compact_cycle(graph: &mut Graph) -> Result<source_engine::SourceLayout, Error> {
+    const SCALE: f64 = 1.75;
+    if !(4..=8).contains(&graph.nodes.len())
+        || graph.edges.len() > 10
+        || graph
+            .nodes
+            .iter()
+            .any(|n| n.is_group || n.shape != "squareRect")
+        || graph.edges.iter().any(|e| !e.label.is_empty())
+    {
+        return Err(Error::UnsupportedGraph);
+    }
+    let original: Vec<_> = graph.nodes.iter().map(|n| (n.width, n.height)).collect();
+    for node in &mut graph.nodes {
+        node.width *= SCALE;
+        node.height *= SCALE;
+    }
+    let result = layout_with_presentation(graph);
+    for (node, (width, height)) in graph.nodes.iter_mut().zip(original) {
+        node.width = width;
+        node.height = height;
+    }
+    let mut layout = result?;
+    for node in &mut layout.nodes {
+        let g = &mut node.geometry;
+        g.x /= SCALE;
+        g.y /= SCALE;
+        g.width /= SCALE;
+        g.height /= SCALE;
+        if !graph
+            .nodes
+            .iter()
+            .any(|n| n.id == g.id && n.width == g.width && n.height == g.height)
+        {
+            return Err(Error::UnsupportedGraph);
+        }
+    }
+    for edge in &mut layout.edges {
+        for p in &mut edge.geometry.points {
+            p.x /= SCALE;
+            p.y /= SCALE;
+        }
+    }
+    Ok(layout)
+}
+
 /// Lays out a measured graph with explicit solver options.
 ///
 /// The graph's `tala-seeds` data, when supplied, takes precedence over caller

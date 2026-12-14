@@ -175,7 +175,7 @@ fn apply(
     measured: &mut Measured,
     capture: Geometry,
     config: &Config<'_>,
-) -> Result<(), RenderError> {
+) -> Result<bool, RenderError> {
     let node_count = capture.nodes.len();
     let edge_count = capture.edges.len();
     let mut nodes: HashMap<_, _> = capture
@@ -290,8 +290,7 @@ fn apply(
             return Err(missing("edge label", &edge.id));
         }
     }
-    super::compact::compact(measured);
-    Ok(())
+    Ok(super::compact::compact(measured))
 }
 
 // TALA routes against the resized box. Map the measured outline into that box and keep
@@ -434,7 +433,7 @@ pub(super) fn apply_source_native(
     measured: &mut Measured,
     layout: ferrigura_tala::source_engine::SourceLayout,
     config: &Config<'_>,
-) -> Result<(), RenderError> {
+) -> Result<bool, RenderError> {
     let mut candidate = measured.clone();
     // Source projection only omits validated sequence-defining edges.
     let retained: std::collections::HashSet<_> = layout
@@ -460,9 +459,9 @@ pub(super) fn apply_source_native(
         .into_iter()
         .map(|edge| Edge::native(edge.geometry, edge.is_curve))
         .collect();
-    apply(&mut candidate, Geometry { nodes, edges }, config)?;
+    let grid = apply(&mut candidate, Geometry { nodes, edges }, config)?;
     *measured = candidate;
-    Ok(())
+    Ok(grid)
 }
 
 fn missing(kind: &str, id: &str) -> RenderError {

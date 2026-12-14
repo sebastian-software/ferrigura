@@ -1,4 +1,4 @@
-# 0026 Select TALA explicitly
+# 0026 Select a flowchart layout
 
 **Scope.** The engine selection used by Ferrigura and the distribution
 boundary of the TALA port.
@@ -10,11 +10,22 @@ Request the engine on the render call in Rust with
 CLI with `--layout-engine`. Without this request, the diagram keeps the
 engine it normally uses. The request takes precedence over the Mermaid
 document's layout setting. An explicit `elk` is available for the diagram
-types that use ELK. An explicit `tala` lays out flowcharts in Ferrigura's
-default look.
+types that use ELK. An explicit `tala` lays out flowcharts in either look.
+An unavailable engine or unsupported input returns a render error.
 
-`compat` keeps the Mermaid-reference geometry. A TALA request with `compat`,
-an unavailable engine, or an unsupported input returns a render error.
+With TALA enabled, automatic selection compares small, strongly connected
+flowcharts of four to eight rectangles linked by plain `-->` arrows. Groups, self-loops, labeled edges and
+more than two extra links beyond the node count rule out the extra search.
+TALA must connect neighboring grid cells with straight routes and shorten
+total route length compared with ELK. ELK handles ties, unsuccessful trials,
+explicit document layouts and `compat` by itself. Selecting TALA explicitly
+with `compat` keeps Mermaid styling but uses TALA geometry.
+
+The compact trial uses 1.75 solver units per SVG unit. This reduces the
+solver's 60-unit clearance to about 34 SVG units before placement. Only a
+complete grid with unchanged box dimensions can use the trial. The native
+reference entry points retain D2's units. The final grid alignment uses the
+same spacing in both looks.
 
 The Rust library exposes a `tala` Cargo feature. It links the separately
 licensed `ferrigura-tala` crate. The CLI includes TALA in its default features,
