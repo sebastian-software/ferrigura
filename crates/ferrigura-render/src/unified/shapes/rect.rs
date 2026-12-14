@@ -5,6 +5,7 @@
 use super::util::{self, Part, attribute, label_helper, styles2string};
 use super::{Intersect, ShapeInput};
 use crate::svg::number;
+use crate::unified::data::FlowchartStyle;
 use crate::unified::geom::{BBox, Point};
 
 /// `squareRect.ts`: a rectangle around the label. The neo look pads the label by 16 and 12, the
@@ -61,10 +62,20 @@ fn draw_rect(
 ) -> Part {
     let node = input.node;
     let styles = styles2string(node);
+    let (pad_x, pad_y) = if node.flowchart_style == FlowchartStyle::Process {
+        (32., 18.)
+    } else {
+        (pad_x, pad_y)
+    };
     let total_width = (label.bbox.width + 2.0 * pad_x).max(node.width.unwrap_or(0.0));
     let total_height = (label.bbox.height + 2.0 * pad_y).max(node.height.unwrap_or(0.0));
     let x = -total_width / 2.0;
     let y = -total_height / 2.0;
+    let radius = if node.flowchart_style == FlowchartStyle::Process {
+        Some(13.0)
+    } else {
+        radius
+    };
     let radius = radius.map_or_else(String::new, |radius| {
         format!(" rx=\"{0}\" ry=\"{0}\"", number(radius))
     });

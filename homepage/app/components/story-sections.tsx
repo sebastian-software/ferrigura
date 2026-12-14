@@ -11,16 +11,16 @@ export function Explainer() {
     <MonoChapter
       id="example"
       label="01 / From text to SVG"
-      title="Follow a request through the cache."
+      title="Follow a draft through review."
       tone="sheet"
       photo={{ ...draft, position: 'right' }}
-      lead="A reader opens a page. Are they signed in? Is the page in the cache? Each question becomes a decision in the flowchart below. Follow the arrows from the incoming request to the page."
+      lead="An approved draft goes straight to publication. Follow the other branch to see how revisions return to the same reviewer."
     >
       <MonoSpread layout="balanced">
         <div>
           <h3>Review a diagram like code</h3>
           <p>
-            Mermaid describes boxes and connections in plain text. When the sign-in flow changes,
+            Mermaid describes boxes and connections in plain text. When the review process changes,
             the author can update the diagram in the same pull request. Reviewers see exactly which
             path changed.
           </p>
@@ -108,7 +108,7 @@ export function Text() {
           <h3>Keep words selectable</h3>
           <p>
             The flowchart above contains {samples.file.htmlElements} HTML elements. Its labels are
-            SVG text. Inline the drawing and a reader can select “Signed in?” and copy it straight
+            SVG text. Inline the drawing and a reader can select “Approved?” and copy it straight
             into a bug report.
           </p>
           <Link to="/architecture/decisions/0010-text-measurement-and-fonts/">

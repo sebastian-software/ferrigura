@@ -12,7 +12,8 @@ use ferrigura_model::value::Value;
 
 use crate::context::Globals;
 use crate::unified::Section;
-use crate::unified::data::would_create_containment_cycle;
+use crate::unified::data::{FlowchartStyle, would_create_containment_cycle};
+use crate::unified::shapes;
 
 pub use crate::unified::data::{Edge, LayoutData, Node};
 
@@ -57,6 +58,10 @@ pub fn get_data(
     );
     let edges = edges(diagram, section, globals, &structure, &classes);
 
+    if super::style::uses_flow_palette(globals, section.design) {
+        assign_shape_styles(&mut nodes, &edges);
+    }
+
     LayoutData {
         nodes,
         edges,
@@ -64,6 +69,41 @@ pub fn get_data(
         default_style: diagram.default_style.clone(),
         default_interpolate: diagram.default_interpolate.clone(),
         diagram_type: String::new(),
+    }
+}
+
+/// Use visible connections so a hidden layout link cannot turn a start into a terminal.
+fn assign_shape_styles(nodes: &mut [Node], edges: &[Edge]) {
+    let incoming: HashSet<_> = edges
+        .iter()
+        .filter(|edge| edge.thickness != "invisible")
+        .flat_map(|edge| {
+            let reverse = (edge.arrow_type_start != "none").then_some(edge.start.as_str());
+            std::iter::once(edge.end.as_str()).chain(reverse)
+        })
+        .collect();
+    for node in nodes.iter_mut().filter(|node| !node.is_group) {
+        node.flowchart_style = if shapes::is_stadium(node) {
+            if incoming.contains(node.id.as_str()) {
+                FlowchartStyle::Terminal
+            } else {
+                FlowchartStyle::Start
+            }
+        } else if shapes::is_process_rect(node) {
+            FlowchartStyle::Process
+        } else if shapes::is_decision(node) {
+            FlowchartStyle::Decision
+        } else {
+            continue;
+        };
+        // The reference minimum is for the label alone, before the shape adds side padding.
+        if node.min_width == Some(120.) {
+            node.min_width = match node.flowchart_style {
+                FlowchartStyle::Process => Some(88.),
+                FlowchartStyle::Start | FlowchartStyle::Terminal => Some(34.),
+                _ => node.min_width,
+            };
+        }
     }
 }
 

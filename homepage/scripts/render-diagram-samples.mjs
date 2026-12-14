@@ -23,29 +23,26 @@ const gallery = [
     id: 'flowchart',
     label: 'Flowchart',
     description:
-      'A request is checked for a signed-in visitor, then for a cached page; an uncached page is rendered first.',
-    source: `flowchart TD
-  request[Incoming request] --> auth{Signed in?}
-  auth -->|yes| cache{In the cache?}
-  auth -->|no| login[Sign-in page]
-  cache -->|yes| page[Cached page]
-  cache -->|no| render[Render the page]
-  render --> page
+      'A draft goes through review. Approval leads to publication. A request for changes sends the draft back for another review.',
+    source: `flowchart LR
+  draft([Draft]) --> review[Review] --> decision{Approved?}
+  decision -->|Yes| publish[Publish] --> live([Live])
+  decision -->|No| revise[Revise] --> review
 `,
   },
   {
     id: 'sequence',
     label: 'Sequence',
     description:
-      'A reader opens a guide. The site asks the build for the page, the build returns HTML with inline SVG, and the site sends it to the reader.',
+      'The app saves a draft through the API. The store returns the version number and the API confirms the save.',
     source: `sequenceDiagram
-  actor Reader
-  participant Site as Documentation site
-  participant Build
-  Reader->>Site: Open the guide
-  Site->>Build: Page not cached
-  Build-->>Site: HTML with inline SVG
-  Site-->>Reader: The page, diagrams included
+  participant App
+  participant API
+  participant Store
+  App->>API: Save draft
+  API->>Store: Create version
+  Store-->>API: Version 42
+  API-->>App: Saved
 `,
   },
   {
@@ -357,7 +354,7 @@ try {
   const svg = svgs.get(first.file);
   const fonts = [...svg.matchAll(/url\(data:font\/[a-z0-9]+;base64,([A-Za-z0-9+/=]+)\)/g)];
   // The decision node's label: each word placed at the width the default font gives it.
-  const node = svg.slice(svg.indexOf('-flowchart-auth-'));
+  const node = svg.slice(svg.indexOf('-flowchart-decision-'));
   const label = /<g class="label"[^>]*>[\s\S]*?<\/text><\/g><\/g>/.exec(node)?.[0];
   assert(label, 'The flowchart has no label for its decision node');
   const file = {

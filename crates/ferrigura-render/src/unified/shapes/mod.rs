@@ -242,6 +242,8 @@ pub fn node_label(
         .filter(|declaration| !declaration.is_empty())
         .map(str::to_owned)
         .collect();
+    use crate::unified::data::FlowchartStyle;
+    let emphasized = node.flowchart_style != FlowchartStyle::Standard;
     // `labelHelper` sanitizes the decoded label again when it draws it (`shapes/util.ts`), so the
     // label of an `@{ label }` node, which the DB did not sanitize, is sanitized here.
     let text = sanitize_text(&decode_entities(&node.label));
@@ -267,11 +269,22 @@ pub fn node_label(
     // The reference's `labelHelper` takes the label's box from `text.getBBox()` (shapes/util.ts
     // 135-140), before `withMinWidth` widens it. That box is a float32 value. Group titles are
     // measured through the same `labelHelper` (createGraph.ts `measureGroupLabel`).
-    let laid_out = if config.section.design.is_some()
+    let laid_out = if emphasized
+        && node.label_type != ferrigura_model::flowchart::LabelType::Markdown
+        && !styles.label.contains("font-weight")
+    {
+        label::layout_with(
+            &spec,
+            Some(ferrigura_text::FontWeight::Number(600)),
+            ferrigura_text::FontStyle::Normal,
+            true,
+        )
+    } else if config.section.design.is_some()
         && matches!(
             node.node_type.as_deref(),
             Some("mindmapRoot" | "mindmapBranch")
-        ) {
+        )
+    {
         label::layout_with(
             &spec,
             Some(ferrigura_text::FontWeight::Bold),
@@ -578,12 +591,29 @@ pub(crate) fn is_stadium(node: &Node) -> bool {
     registry::resolve_node(node) == Some(Kind::Stadium)
 }
 
+/// Whether the node draws a basic process box.
+pub(crate) fn is_process_rect(node: &Node) -> bool {
+    matches!(
+        registry::resolve_node(node),
+        Some(Kind::SquareRect | Kind::RoundedRect)
+    )
+}
+
 /// The `data-role` of a node in the default rendering, with its leading space: the meaning its
 /// shape carries, which the style sheet colors (`docs/decisions/0023-the-default-rendering.md`).
 /// Empty in `compat` and for a shape without a role.
 fn role_attribute(input: &ShapeInput<'_>, kind: Kind) -> String {
     if input.config.section.design.is_none() {
         return String::new();
+    }
+    match input.node.flowchart_style {
+        crate::unified::data::FlowchartStyle::Process => {
+            return " data-flow-style=\"process\"".to_owned();
+        }
+        crate::unified::data::FlowchartStyle::Start => {
+            return " data-role=\"terminal\" data-flow-style=\"start\"".to_owned();
+        }
+        _ => {}
     }
     let role = match (input.config.section.roles, kind) {
         (Roles::Flowchart, Kind::Stadium | Kind::Circle | Kind::DoubleCircle)

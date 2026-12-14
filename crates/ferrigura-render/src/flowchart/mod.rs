@@ -18,7 +18,9 @@ pub mod style;
 mod tala;
 pub(crate) mod turns;
 #[cfg(feature = "tala")]
-pub use tala::{render_automatic, render_with_tala};
+pub use tala::{
+    render_automatic, render_automatic_with_overrides, render_with_tala, render_with_tala_overrides,
+};
 
 use ferrigura_model::flowchart::FlowchartDiagram;
 use ferrigura_model::value::NumberText;
@@ -75,10 +77,23 @@ pub fn render_with_animation(
     input: &Context<'_, FlowchartDiagram, Section<'_>>,
     animation: Option<crate::animation::Animation>,
 ) -> Result<String, RenderError> {
+    render_with_overrides(input, animation, &|_| false)
+}
+
+/// Renders a flowchart with knowledge of the caller's explicit theme variables.
+///
+/// # Errors
+///
+/// Returns the errors of [`render_with_animation`].
+pub fn render_with_overrides(
+    input: &Context<'_, FlowchartDiagram, Section<'_>>,
+    animation: Option<crate::animation::Animation>,
+    overridden: &dyn Fn(&str) -> bool,
+) -> Result<String, RenderError> {
     let config = Config::of(input);
     let mut measured = measure(input)?;
     pipeline::lay_out_for_render(&mut measured, &config)?;
-    paint_measured(input, &measured, &config, animation)
+    paint_measured(input, &measured, &config, animation, overridden)
 }
 
 fn paint_measured(
@@ -86,6 +101,7 @@ fn paint_measured(
     measured: &Measured,
     config: &Config<'_>,
     animation: Option<crate::animation::Animation>,
+    overridden: &dyn Fn(&str) -> bool,
 ) -> Result<String, RenderError> {
     let id = input.id;
     let painted = pipeline::paint_with_animation(
@@ -167,13 +183,14 @@ fn paint_measured(
     let accessibility = a11y::children(id, &diagram.acc_title, &diagram.acc_descr);
     let accessible_attributes =
         a11y::root_attributes(id, "flowchart-v2", &diagram.acc_title, &diagram.acc_descr);
-    let style = style::style_sheet_with_fonts(
+    let style = style::style_sheet_with_overrides(
         id,
         input.theme,
         input.globals,
         &diagram.classes,
         &families,
         input.section.design,
+        overridden,
     );
     let header = format!(
         "<svg xmlns=\"http://www.w3.org/2000/svg\"{xlink} id=\"{id}\" {size_attributes} class=\"flowchart\" viewBox=\"{x} {y} {w} {h}\"{accessible_attributes}>",

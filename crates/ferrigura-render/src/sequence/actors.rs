@@ -178,10 +178,13 @@ impl Renderer<'_> {
     /// footer row after the messages, which first moves the row down by two box margins.
     pub(super) fn draw_actors(&mut self, footer: bool) {
         let keys = self.layout.actor_keys.clone();
+        let primary = self
+            .design
+            .and_then(|_| super::design::primary_participant(&self.layout));
         if !footer {
             for key in &keys {
                 if let Some(index) = self.layout.actor_index(key) {
-                    self.draw_actor(index, false);
+                    self.draw_actor(index, false, primary == Some(index));
                 }
             }
             return;
@@ -196,7 +199,7 @@ impl Renderer<'_> {
             if self.layout.actors[index].stopy.is_none() {
                 self.layout.actors[index].stopy = Some(self.bounds.vertical_pos);
             }
-            if let Some(height) = self.draw_actor(index, true) {
+            if let Some(height) = self.draw_actor(index, true, primary == Some(index)) {
                 max_height = get_max(&[Some(max_height), Some(height)]);
             }
         }
@@ -205,11 +208,11 @@ impl Renderer<'_> {
 
     /// `drawActor` (`svgDraw.js:1361-1404`): the shape of one actor in its row. Returns the
     /// actor's height, or `None` for an unknown type, which draws nothing.
-    pub(super) fn draw_actor(&mut self, index: usize, footer: bool) -> Option<f64> {
+    fn draw_actor(&mut self, index: usize, footer: bool, primary: bool) -> Option<f64> {
         let actor_type = self.layout.actors[index].actor_type.clone();
         Some(match actor_type.as_str() {
             "actor" => self.draw_stick_figure(index, footer),
-            "participant" => self.draw_participant(index, footer),
+            "participant" => self.draw_participant(index, footer, primary),
             "boundary" => self.draw_boundary(index, footer),
             "control" => self.draw_control(index, footer),
             "entity" => self.draw_entity(index, footer),
@@ -330,7 +333,7 @@ impl Renderer<'_> {
     }
 
     /// `drawActorTypeParticipant` (`svgDraw.js:391-506`): a box with the label in it.
-    fn draw_participant(&mut self, index: usize, footer: bool) -> f64 {
+    fn draw_participant(&mut self, index: usize, footer: bool, primary: bool) -> f64 {
         let actor = self.layout.actors[index].clone();
         let actor_y = self.row_top(index, footer);
         let neo = self.conf.neo;
@@ -353,6 +356,9 @@ impl Renderer<'_> {
             3.0
         });
         rect.ry = rect.rx;
+        if primary && let Some(class) = &mut rect.class {
+            class.push_str(" seq-participant-primary");
+        }
         let mut group = Element::new("g");
         let mut lifeline_element = Element::new("g");
         if !footer {
@@ -385,7 +391,11 @@ impl Renderer<'_> {
             rect.y,
             rect.width,
             rect.height,
-            "actor actor-box",
+            if primary {
+                "actor actor-box seq-participant-primary"
+            } else {
+                "actor actor-box"
+            },
         ));
         if !footer {
             group.set("data-et", "participant");

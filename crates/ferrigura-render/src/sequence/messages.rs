@@ -10,6 +10,7 @@ use ferrigura_model::sequence::{CentralConnection, LineType};
 
 use super::Renderer;
 use super::bounds::get_max;
+use super::markers::message_marker_id;
 use super::model::MessageModel;
 use super::text::{TextData, draw_text, line_count};
 use crate::RenderError;
@@ -119,33 +120,29 @@ pub fn marker_start(line_type: LineType) -> Option<&'static str> {
     })
 }
 
-/// The box of a message's label, as `drawText` places it, for the default rendering's gap in the
-/// lifelines: anchored in the span from `left`, `width` wide, by the alignment and the padding, and
-/// its first line centered 15 below the message's top and one em down.
-#[allow(clippy::too_many_arguments)]
+/// The box around a message label where it interrupts the lifelines.
 fn message_gap(
-    anchor: &str,
-    left: f64,
-    width: f64,
-    top: f64,
-    padding: f64,
+    label: &TextData<'_>,
     text_width: f64,
     text_height: f64,
-    font: &super::conf::Font,
-) -> Result<super::design::Gap, RenderError> {
-    let x = match anchor {
-        "left" | "start" => left + padding,
-        "right" | "end" => left + width - padding - text_width,
-        _ => left + width / 2.0 - text_width / 2.0,
+    line_height: f64,
+) -> super::design::Gap {
+    let left = label.x;
+    let width = label.width.unwrap_or_default();
+    let padding = label.text_margin.unwrap_or_default();
+    let round = super::bounds::js_round;
+    let x = match label.anchor {
+        Some("left" | "start") => round(left + padding),
+        Some("right" | "end") => round(left + width - padding) - text_width,
+        Some("middle" | "center") => round(left + width / 2.0) - text_width / 2.0,
+        _ => left - text_width / 2.0,
     };
-    let line = super::text::line_height(font)?;
-    let first_middle = top + 15.0 + font.size;
-    Ok(super::design::Gap::around(
-        x,
-        first_middle - line / 2.0,
-        text_width,
-        text_height,
-    ))
+    let first_middle = if padding > 0.0 {
+        round(label.y + padding / 2.0)
+    } else {
+        label.y
+    };
+    super::design::Gap::around(x, first_middle - line_height / 2.0, text_width, text_height)
 }
 
 impl Renderer<'_> {
@@ -157,6 +154,11 @@ impl Renderer<'_> {
         let font = self.conf.message_font.clone();
         let dims = super::text::dimensions(&mut self.memo, &model.message, &font)?;
         let line_height = dims.height / lines as f64;
+        if self.design.is_some() {
+            let leading = (super::design::MESSAGE_PITCH - box_margin - 2.0 * line_height).max(0.0);
+            self.bounds.bump(leading);
+            model.height += leading;
+        }
         model.height += line_height;
         self.bounds.bump(line_height);
 
@@ -351,42 +353,65 @@ impl Renderer<'_> {
         line_start_y: f64,
     ) -> Result<(), RenderError> {
         let msg = self.layout.messages[msg_index].clone();
+        let line_type = msg.line_type;
+        let dotted = is_dotted(line_type);
+        let reply = self.design.is_some() && dotted;
         let font = self.conf.message_font.clone();
         let text_dims = super::text::dimensions(&mut self.memo, &model.message, &font)?;
         let (startx, stopx, starty) = (model.startx, model.stopx, model.starty);
         let anchor = self.conf.message_align.clone();
+        let padding = self.conf.wrap_padding;
+        let design = self.design.is_some();
+        let line_height = if design {
+            super::text::line_height(&font)?
+        } else {
+            0.0
+        };
+        let label_y = if design {
+            let spacing = if padding > 0.0 {
+                line_height
+            } else {
+                font.size
+            };
+            let preceding_lines = line_count(&model.message).saturating_sub(1) as f64;
+            line_start_y
+                - super::design::MESSAGE_LABEL_GAP
+                - preceding_lines * spacing
+                - padding.max(0.0) / 2.0
+        } else {
+            starty + 10.0
+        };
 
         // The label (`drawText` with a margin of the wrap padding).
         let label = TextData {
             text: &model.message,
             x: startx.min(stopx),
-            y: starty + 10.0,
+            y: label_y,
             width: Some((stopx - startx).abs()),
             anchor: Some(&anchor),
             valign: Some("center"),
-            text_margin: Some(self.conf.wrap_padding),
-            dy: Some("1em"),
-            class: "messageText",
+            text_margin: Some(padding),
+            dy: (!design).then_some("1em"),
+            class: if reply {
+                "messageText messageReply"
+            } else {
+                "messageText"
+            },
             tspan: false,
             font: &font,
         };
         for element in draw_text(&label)? {
             self.append(element);
         }
-        if self.design.is_some() && !model.message.is_empty() {
+        if design && !model.message.is_empty() {
             self.gaps.push(message_gap(
-                &anchor,
-                startx.min(stopx),
-                (stopx - startx).abs(),
-                starty,
-                self.conf.wrap_padding,
+                &label,
                 text_dims.width,
                 text_dims.height,
-                &font,
-            )?);
+                line_height,
+            ));
         }
 
-        let line_type = msg.line_type;
         let central_on = has_central_connection(msg.central);
         let autonumber_on = model.sequence_visible || self.conf.show_sequence_numbers;
         let self_message = startx == stopx;
@@ -443,8 +468,10 @@ impl Renderer<'_> {
         };
 
         // The attributes of the line, in the reference's order.
-        if is_dotted(line_type) {
-            line.set("style", "stroke-dasharray: 3, 3;");
+        if dotted {
+            if !reply {
+                line.set("style", "stroke-dasharray: 3, 3;");
+            }
             line.set("class", "messageLine1");
         } else {
             line.set("class", "messageLine0");
@@ -463,10 +490,16 @@ impl Renderer<'_> {
             },
         );
         if let Some(name) = marker_end(line_type) {
-            line.set("marker-end", format!("url(#{}-{name})", self.id));
+            line.set(
+                "marker-end",
+                format!("url(#{})", message_marker_id(self.id, name, reply)),
+            );
         }
         if let Some(name) = marker_start(line_type) {
-            line.set("marker-start", format!("url(#{id}-{name})", id = self.id));
+            line.set(
+                "marker-start",
+                format!("url(#{})", message_marker_id(self.id, name, reply)),
+            );
         }
 
         // The sequence number: the line is shortened to make room for it.
@@ -654,7 +687,12 @@ impl Renderer<'_> {
         };
         let mut group = Element::new("g");
         if self.design.is_some() {
-            group.set("class", "centralConnection");
+            let class = if is_dotted(msg.line_type) {
+                "centralConnection messageReply"
+            } else {
+                "centralConnection"
+            };
+            group.set("class", class);
         }
         match msg.central {
             Some(CentralConnection::Central) => group.push_child(circle(to_center)),

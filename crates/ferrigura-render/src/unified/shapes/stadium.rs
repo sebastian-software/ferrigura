@@ -56,7 +56,9 @@ fn dimensions(label_width: f64, label_height: f64, pad_x: f64, pad_y: f64) -> (f
 pub(super) fn stadium(input: &ShapeInput<'_>) -> Part {
     let node = input.node;
     let styles = styles2string(node);
-    let (pad_x, pad_y) = if node.is_neo() {
+    let (pad_x, pad_y) = if node.flowchart_style != crate::unified::data::FlowchartStyle::Standard {
+        (48., 36.)
+    } else if node.is_neo() {
         (40.0, 24.0)
     } else {
         (node.padding, node.padding)

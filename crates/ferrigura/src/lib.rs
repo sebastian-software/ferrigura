@@ -402,8 +402,13 @@ impl Renderer {
                 || {
                     #[cfg(feature = "tala")]
                     if engine == Some(LayoutEngine::Tala) {
+                        let overrides = prepared.site.user_theme_variables(&prepared.directive);
                         return with_flowchart(&prepared, |input| {
-                            flowchart::render_with_tala(input, options.animation)
+                            flowchart::render_with_tala_overrides(
+                                input,
+                                options.animation,
+                                &|name| overrides.get(name).is_some(),
+                            )
                         });
                     }
                     #[cfg(feature = "tala")]
@@ -413,8 +418,13 @@ impl Renderer {
                         && !user_sets_layout(Some(self.site.settings()), &prepared.directive)
                         && !ferrigura_syntax::requests_elk(&prepared.source)
                     {
+                        let overrides = prepared.site.user_theme_variables(&prepared.directive);
                         return with_flowchart(&prepared, |input| {
-                            flowchart::render_automatic(input, options.animation)
+                            flowchart::render_automatic_with_overrides(
+                                input,
+                                options.animation,
+                                &|name| overrides.get(name).is_some(),
+                            )
                         });
                     }
                     plugin.render(&prepared, options)

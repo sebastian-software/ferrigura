@@ -78,7 +78,8 @@ fn same_alias_different_files_change_custom_renderer_geometry() {
         id: Some("same".into()),
         ..RenderOptions::default()
     };
-    let (_, text) = CASES[0];
+    // Exceed the minimum column pitch so the measured face determines the distance.
+    let text = "sequenceDiagram\n A->>B: AVATAR width and AVATAR width again";
     let first = sans.render_with(text, &options).unwrap();
     let second = mono.render_with(text, &options).unwrap();
     assert_ne!(view_box(&first), view_box(&second));

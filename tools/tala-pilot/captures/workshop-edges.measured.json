@@ -45,7 +45,7 @@
   "nodes": [
     {
       "direction": null,
-      "height": 68.0,
+      "height": 77.80000305175781,
       "id": "sensor",
       "isGroup": false,
       "label": "Temperature sensor",
@@ -53,7 +53,7 @@
       "labelWidth": 0.0,
       "parentId": null,
       "shape": "squareRect",
-      "width": 152.0
+      "width": 170.96875
     },
     {
       "direction": null,
@@ -65,11 +65,11 @@
       "labelWidth": 0.0,
       "parentId": null,
       "shape": "squareRect",
-      "width": 152.0
+      "width": 178.21875
     },
     {
       "direction": null,
-      "height": 41.0,
+      "height": 58.0,
       "id": "checklist",
       "isGroup": false,
       "label": "Opening checklist",
@@ -77,11 +77,11 @@
       "labelWidth": 0.0,
       "parentId": null,
       "shape": "squareRect",
-      "width": 152.0
+      "width": 217.765625
     },
     {
       "direction": null,
-      "height": 41.0,
+      "height": 58.0,
       "id": "lights",
       "isGroup": false,
       "label": "Shop lights",
@@ -89,11 +89,11 @@
       "labelWidth": 0.0,
       "parentId": null,
       "shape": "squareRect",
-      "width": 152.0
+      "width": 160.21875
     },
     {
       "direction": null,
-      "height": 41.0,
+      "height": 58.0,
       "id": "clock",
       "isGroup": false,
       "label": "Wall clock",

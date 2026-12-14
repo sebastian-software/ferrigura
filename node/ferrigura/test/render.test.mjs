@@ -72,7 +72,7 @@ void test('compat selects Mermaid geometry for flowcharts and sequence participa
   const sequence = 'sequenceDiagram\n participant App\n participant API\n App->>API: Request\n';
   const drawn = renderer.render(sequence);
   const compatible = renderer.render(sequence, { compat: true });
-  assert.match(drawn, /height="44" name="App"/);
+  assert.match(drawn, /height="56" name="App"/);
   assert.match(compatible, /height="76" name="App"/);
   assert.equal(renderer.render(sequence, { compat: false }), drawn);
   assert.equal(renderer.render(sequence, { compat: true }), compatible);

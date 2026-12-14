@@ -14,6 +14,8 @@ use crate::context::ThemeView;
 use crate::design::Tone;
 use crate::svg::escape_css_tail_in_place;
 
+type Design<'a> = (Tone, &'a dyn Fn(&str) -> bool);
+
 /// Room for the sequence diagram's own rules appended after the base style sheet: about 3 KiB.
 const SEQUENCE_RULES_CAPACITY: usize = 4 * 1024;
 
@@ -42,12 +44,32 @@ fn color_tokens(tokens: &ThemeTokens) -> [(&'static str, &Token); 16] {
 
 /// Appends the declarations of the tokens of one set of variables, as custom properties. In the
 /// default rendering its own properties (the role colors and the flood of the shadow) follow.
-fn write_declarations(css: &mut String, tokens: &ThemeTokens, design: Option<Tone>) {
+fn write_declarations(css: &mut String, tokens: &ThemeTokens, design: Option<Design<'_>>) {
     for (name, token) in color_tokens(tokens) {
         let value = token.text().unwrap_or_else(|| "none".to_owned());
         let _ = write!(css, "--{name}:{value};");
     }
-    if let Some(tone) = design {
+    if let Some((tone, explicit)) = design {
+        let (primary, text, reply) = match tone {
+            Tone::Light => ("#E4EBFF", "#2449BB", "#087965"),
+            Tone::Dark => ("#253559", "#BBD0FF", "#63D6C1"),
+        };
+        let custom = |name: &str, default: &str| {
+            if explicit(name) {
+                format!("var(--{name})")
+            } else {
+                default.to_owned()
+            }
+        };
+        let _ = write!(
+            css,
+            "--primaryActor:{};--primaryActorText:{};--signalReplyColor:{};--signalReplyTextColor:{};",
+            custom("actorBkg", primary),
+            custom("actorTextColor", text),
+            custom("signalColor", reply),
+            custom("signalTextColor", reply)
+        );
+
         crate::design::write_declarations(css, tone, Some(tokens));
     }
 }
@@ -62,7 +84,7 @@ pub fn style_sheet(
     font_size: &str,
     families: &[EmbeddedFamily],
     look_neo: bool,
-    design: Option<Tone>,
+    design: Option<Design<'_>>,
 ) -> String {
     let mut css = base_style_sheet_with_capacity(
         svg_id,
@@ -91,12 +113,16 @@ pub fn style_sheet(
             let mut light_block = String::new();
             light_block.push_str(&id);
             light_block.push('{');
-            write_declarations(&mut light_block, theme.light, design.map(|_| Tone::Light));
+            write_declarations(
+                &mut light_block,
+                theme.light,
+                design.map(|(_, f)| (Tone::Light, f)),
+            );
             light_block.push('}');
             let mut dark_block = String::new();
             dark_block.push_str(&id);
             dark_block.push('{');
-            write_declarations(&mut dark_block, dark, design.map(|_| Tone::Dark));
+            write_declarations(&mut dark_block, dark, design.map(|(_, f)| (Tone::Dark, f)));
             dark_block.push('}');
             css.push_str(&crate::scheme::both(&light_block, &dark_block));
         }
@@ -128,8 +154,11 @@ pub fn style_sheet(
 {id} .actor-man circle,{id} line{{fill:var(--actorBkg);stroke-width:2px;}}\
 {id} g rect.rect{{filter:{shadow};stroke:var(--nodeBorder);}}"
     );
-    if design.is_some() {
+    if let Some((_, explicit)) = design {
         write_design_rules(&mut css, &id);
+        if !explicit("actorBorder") {
+            let _ = write!(css, "{id} rect.actor{{stroke:none;}}");
+        }
     }
     escape_css_tail_in_place(&mut css, seq_start);
     css
@@ -142,8 +171,18 @@ fn write_design_rules(css: &mut String, id: &str) {
     let _ = write!(
         css,
         "{id} .actor{{stroke-width:{node};}}\
-{id} .actor-line{{stroke-width:1px;}}\
-{id} .messageLine0,{id} .messageLine1{{stroke-width:{edge};}}\
+{id} rect.actor[data-look=\"neo\"]{{filter:none;}}\
+{id} rect.seq-participant-primary{{fill:var(--primaryActor);}}\
+{id} text.seq-participant-primary>tspan{{fill:var(--primaryActorText);}}\
+{id} .actor-line{{stroke-width:1.5px;stroke-dasharray:4 6;stroke-linecap:round;}}\
+{id} .messageLine0,{id} .messageLine1{{stroke-width:2px;}}\
+{id} .messageLine1{{stroke:var(--signalReplyColor);stroke-dasharray:6 6;}}\
+{id} .messageText.messageReply{{fill:var(--signalReplyTextColor);}}\
+{id} .centralConnection.messageReply circle{{fill:var(--signalReplyColor);}}\
+{id} .messageArrow .messageArrowFill{{fill:var(--signalColor);stroke:none;}}\
+{id} .messageArrow .messageArrowStroke{{fill:none;stroke:var(--signalColor);}}\
+{id} .messageArrow.messageReply .messageArrowFill{{fill:var(--signalReplyColor);}}\
+{id} .messageArrow.messageReply .messageArrowStroke{{stroke:var(--signalReplyColor);}}\
 {id} .loopLine{{stroke-width:{node};stroke-dasharray:none;stroke:var(--labelBoxBorderColor);fill:none;}}\
 {id} .labelBox{{stroke:none;fill:var(--labelBoxBkgColor);filter:none;}}\
 {id} .note{{stroke-width:1px;filter:none;}}\

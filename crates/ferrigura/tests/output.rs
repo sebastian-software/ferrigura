@@ -507,7 +507,7 @@ fn compat_switches_the_rendering_per_render_without_leaking() {
             .unwrap();
         rect.attribute("height").unwrap().to_owned()
     };
-    assert_eq!(top(&small), "44");
+    assert_eq!(top(&small), "56");
     assert_eq!(top(&large), "76");
     assert_eq!(renderer.render_with(sequence, &drawn).unwrap(), small);
     assert_eq!(renderer.render_with(sequence, &compatible).unwrap(), large);

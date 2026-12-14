@@ -6,30 +6,32 @@ A sequence diagram draws participants as columns and the messages between them a
 
 By default, ferrigura draws a sequence diagram in its own look ([0023](../decisions/0023-the-default-rendering.md)); `compat` draws the reference's ([flowchart](./flowchart.md#default-look)). Both are drawn by the port of the reference's renderer; the default draws the neo geometry whatever `look` says, with participant boxes that fit their names, and changes the paint and the measures (`crates/ferrigura-render/src/sequence/design.rs`).
 
-| Element                 | Default                                                                                                                                             |
-| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Participant             | `actorBkg` box with a 1.25 px `actorBorder` outline, corner radius 8, the soft shadow; the name at weight 600 unless `actorFontWeight` sets another |
-| Actor                   | Role `actor`: the figure's lines in the accent of the flowchart's `terminal`, 1.5 px                                                                |
-| Database                | Role `data`: the cylinder in the `data` tint and outline, as the flowchart's cylinder                                                               |
-| Other glyphs            | Neutral: `actorBorder` lines on `actorBkg`                                                                                                          |
-| Lifeline                | 1 px in `actorLineColor`                                                                                                                            |
-| Message                 | 1.5 px in `signalColor`, dashed for a dotted arrow; the default's slim, notched arrowhead with its tip where the reference's is                     |
-| Message text            | `signalTextColor`; a lifeline behind it stops at its box                                                                                            |
-| Frame                   | One rounded outline (radius 8, 1.25 px, `labelBoxBorderColor`); sections divided by a dashed hairline; the keyword in a tag in the corner           |
-| `alt`, `opt`            | Role `decision`: the outline, the tag and its keyword in the decision's colors                                                                      |
-| Activation              | `activationBkgColor` bar with a 1.25 px `activationBorderColor` outline, corner radius 2                                                            |
-| Note                    | Flat paper: `noteBkgColor`, a 1 px `noteBorderColor` outline, square corners, no shadow                                                             |
-| Box around participants | The user's color as a tint at 16 % opacity, a hairline outline, corner radius 12                                                                    |
-| `rect` background       | The user's color, corner radius 8, no shadow                                                                                                        |
+| Element                 | Default                                                                                                                                   |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Participant             | Flat header with radius 14 and a bold name. A unique busiest participant gets a blue tint. Explicit actor colors take precedence.         |
+| Actor                   | Role `actor`: the figure's lines in the accent of the flowchart's `terminal`, 1.5 px                                                      |
+| Database                | Role `data`: the cylinder in the `data` tint and outline, as the flowchart's cylinder                                                     |
+| Other glyphs            | Neutral: `actorBorder` lines on `actorBkg`                                                                                                |
+| Lifeline                | 1.5 px in `actorLineColor`, with a 4 px dash and a 6 px gap                                                                               |
+| Message                 | 2 px with a notched arrowhead. Solid lines are blue. Dotted messages use teal arrows and a 6 px dash with a 6 px gap.                     |
+| Message text            | 2 px with a notched arrowhead. Solid lines are blue. Dotted messages use teal arrows and a 6 px dash with a 6 px gap.                     |
+| Frame                   | One rounded outline (radius 8, 1.25 px, `labelBoxBorderColor`); sections divided by a dashed hairline; the keyword in a tag in the corner |
+| `alt`, `opt`            | Role `decision`: the outline, the tag and its keyword in the decision's colors                                                            |
+| Activation              | `activationBkgColor` bar with a 1.25 px `activationBorderColor` outline, corner radius 2                                                  |
+| Note                    | Flat paper: `noteBkgColor`, a 1 px `noteBorderColor` outline, square corners, no shadow                                                   |
+| Box around participants | The user's color as a tint at 16 % opacity, a hairline outline, corner radius 12                                                          |
+| `rect` background       | The user's color, corner radius 8, no shadow                                                                                              |
 
 ### Layout
 
-The default keeps the renderer's single pass and changes what it is given, so that the columns and rows keep an even, calm rhythm and widen only where a label needs room. The reference sets every column at least 150 wide with 50 between, so short names stand far apart, and its row of participants is as high as a glyph's band even where no participant has a glyph.
+The renderer counts each message once for each participant involved. A self-message counts once. When several participants tie for the most messages, all headers keep their normal colors. Only rectangular headers receive the highlight. The source arrow sets the message color in either direction. Explicit `signalColor` and `signalTextColor` apply to both line styles.
 
-- **A participant's box fits its name**: 16 at the sides, 12 above and below, at least 96 wide. A queue's column is 24 wider for the end of its cylinder; a wrapped name keeps the 150 of the configuration's `width`.
+Sequences with up to four messages show a single header. Longer sequences repeat the participants at the bottom. Set `sequence.mirrorActors` to choose either behavior explicitly. Open lifelines end 27 units below the last row when the footer is absent.
+
+- **A participant's box fits its name** with 24 units at each side and 12 above and below. Rectangular headers measure at least 156 by 56. The default name is 20 px at weight 700 and messages use 18 px at weight 600. Explicit `fontSize`, `actorFontWeight`, and `messageFontWeight` take precedence.
 - **The row of participants is as high as its tallest participant needs**: a box, or a glyph's band (the glyph's 44, 6, the name and 6) where an actor, a boundary, a control, an entity, a database, a queue or a collections stands in it. The boxes stand on the row's bottom, where the lifelines start; at the bottom of the diagram they hang from the lifelines' end.
-- **The columns share one pitch**: the widest participant's box and 40, at least 150 between two lifelines. Two neighbors stand farther apart only where a message or a note between them needs it: the label's width, 10 at each side, and 40, so that 30 are left to each lifeline. The 40 is the configuration's `actorMargin` by default; a configured value other than the reference's 50 stays.
-- **The rows keep the reference's rhythm**, which is already even: a message of one line takes a row of 50, each line more its line height; a note its text and 10 around it, 10 below the row before; a frame opens 10 below the row before with a row of 35 for its tag and title, a section 15 below its last message with a row of 30, and a frame closes 10 below its last message, so that nested frames step in by 10.
+- **The columns share a pitch** of at least 314 units. Wide participants or long labels can increase the distance between neighbors.
+- **A message gets at least 72 units** for a single line of text. Multiline labels and larger fonts get additional space.
 - **A frame's title stands beside its tag**: the tag is the keyword with 10 at each side, 26 high, in the frame's corner; the title starts 10 after it, its middle on the tag's middle, without the reference's brackets, and a section's title starts below its divider at the same column. The reference centers the titles over the frame, where the lifelines cross them.
 - **A label interrupts the lifelines behind it.** The lifelines are masked in the box of every message's text and frame title, 4 around the text with a corner radius of 4, so the label needs no background and reads on a box's tint or a `rect`'s color.
 - **Activations keep the reference's measures**: 10 wide, a nested one 5 to the right of the one it is in, from the message that opens it to the one that closes it.

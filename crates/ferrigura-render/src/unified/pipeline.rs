@@ -261,9 +261,25 @@ pub fn measure(mut data: LayoutData, config: &Config<'_>) -> Result<Measured, Re
     } else {
         Vec::new()
     };
-    // The nodes with a self-loop that the default rendering draws beside them.
     let mut shapes = HashMap::new();
     for index in 0..data.nodes.len() {
+        // Set the type size before measuring so wrapping, routing and painting use the same face.
+        let node = &mut data.nodes[index];
+        use super::data::FlowchartStyle;
+        if node.flowchart_style != FlowchartStyle::Standard
+            && config.theme.font_size.px() == Some(14.0)
+        {
+            let size = if node.flowchart_style == FlowchartStyle::Decision {
+                14
+            } else {
+                18
+            };
+            node.css_compiled_styles
+                .insert(0, format!("font-size:{size}px"));
+            if config.section.flowchart.wrapping_width == 120.0 && node.wrapping_width.is_none() {
+                node.wrapping_width = Some(160.0);
+            }
+        }
         let node = &data.nodes[index];
         if node.is_group {
             // ELK sizes a subgraph from its title, measured unwrapped unless it is Markdown. The

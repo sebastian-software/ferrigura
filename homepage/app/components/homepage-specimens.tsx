@@ -162,7 +162,7 @@ export function FileContents() {
     <figure className="mono-wide fgr-file">
       <div className="fgr-single">
         <MonoSheet label="One label in the file, the decision node" meta={`${file.sample}.svg`}>
-          <Source label="The markup of the Signed in? label">{file.label}</Source>
+          <Source label="The markup of the Approved? label">{file.label}</Source>
         </MonoSheet>
       </div>
       <MonoProofs
