@@ -14,7 +14,7 @@
         "name": "ELK Layered",
         "crossings": 0,
         "bends": 8,
-        "length": 1730,
+        "length": 1738,
         "nodeOverlaps": 0,
         "labelOverlaps": 0,
         "resizedNodes": 0,
@@ -25,13 +25,13 @@
         "engine": "tala",
         "name": "TALA in Rust",
         "crossings": 0,
-        "bends": 0,
-        "length": 306,
+        "bends": 2,
+        "length": 725,
         "nodeOverlaps": 0,
         "labelOverlaps": 0,
         "resizedNodes": 0,
-        "width": 544,
-        "height": 188
+        "width": 560,
+        "height": 212
       }
     },
     {

@@ -7,11 +7,11 @@ import { LayoutExample } from '../../components/layout-comparison';
 
 Ferrigura can choose TALA automatically for small feedback loops. See [the same cycles in Mermaid, Pele and Ferrigura](/comparisons/feedback-loops/). Here each engine is selected explicitly. The nine comparisons include nested services, a cyclic network, and a denser service mesh.
 
-Ferrigura measures and paints each pair with its default look, default fonts and SVG text labels. Every TALA SVG is byte-identical to a replay of the [pinned Go implementation of D2 0.10.0](https://github.com/d2lang/d2/tree/b463ea5d47272f4da6e1e08012dbb15a6a4dbcde/d2layouts/d2talalayout) with its default seed selection. The [layout engine guide](/guide/layout-engines/) shows how to select the engine in Rust, the CLI, and Node.js.
+Ferrigura measures and paints each pair with its default look, default fonts and SVG text labels. Before applying reading direction constraints, Ferrigura checks each native TALA drawing byte for byte against the [pinned Go implementation of D2 0.10.0](https://github.com/d2lang/d2/tree/b463ea5d47272f4da6e1e08012dbb15a6a4dbcde/d2layouts/d2talalayout) with its default seed selection. The [layout engine guide](/guide/layout-engines/) shows how to select the engine in Rust, the CLI, and Node.js.
 
 ## Delivery cycle
 
-Two routes lead back to Plan. ELK keeps the six stages in reading order and sends both return routes around the row. TALA puts Test directly above Plan. The seven connections run straight, including both return paths.
+Two routes lead back to Plan. ELK keeps the six stages in reading order and sends both return routes around the row. Ferrigura gives TALA two rows. Start at Plan and read across to Build, then follow the arrow down to Test. Only the shortcut from Test to Plan needs a bend at each end.
 
 <LayoutExample id="delivery-cycle" />
 

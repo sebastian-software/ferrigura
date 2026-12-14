@@ -41,6 +41,7 @@ const metrics = [
 
 const { values } = parseArgs({
   options: {
+    native: { type: 'boolean' },
     ferrigura: { type: 'string' },
     reference: { type: 'string' },
     captures: { type: 'string' },
@@ -50,7 +51,7 @@ const { values } = parseArgs({
 });
 assert(
   values.ferrigura && Boolean(values.reference) !== Boolean(values.captures) && values.out,
-  'Usage: node tools/tala-pilot/compare.mjs --ferrigura <pilot-binary> (--reference <go-binary> | --captures <dir>) --out <dir> [--default-case <id> ...]'
+  'Usage: node tools/tala-pilot/compare.mjs --ferrigura <pilot-binary> (--reference <go-binary> | --captures <dir>) --out <dir> [--native] [--default-case <id> ...]'
 );
 
 const ferrigura = resolve(values.ferrigura);
@@ -99,10 +100,19 @@ for (const [id, title, description] of cases) {
     ['go', 'TALA (Go reference)', go, await paint('go', go)],
   ];
 
+  if (values.native) {
+    engines.push([
+      'tala',
+      'TALA in Rust',
+      run(ferrigura, ['tala-geometry', sourcePath]),
+      run(ferrigura, ['tala', sourcePath]),
+    ]);
+  }
   const results = [];
   for (const [engine, name, geometry, svg] of engines) {
     await writeFile(join(out, `${id}.${engine}.geometry.json`), geometry);
     await writeFile(join(out, `${id}.${engine}.svg`), svg);
+    if (values.native && engine === 'go') continue;
     // Keep the raw Go capture for parity. Measure the same compacted routes that the painter sees.
     const drawn =
       engine === 'go'

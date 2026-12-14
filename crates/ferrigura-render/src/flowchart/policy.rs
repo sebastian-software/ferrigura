@@ -5,6 +5,39 @@ use std::collections::HashMap;
 
 use ferrigura_elk::json::{JsonLabel, JsonNode, LayoutOptions};
 
+/// A declared sequence closed by a return to the first step. Only give the
+/// declaration order meaning when the arrows confirm every step in it.
+pub(crate) fn reading_axis(data: &crate::unified::data::LayoutData) -> bool {
+    let n = data.nodes.len();
+    if data.diagram_type != crate::unified::markers::FLOWCHART
+        || !matches!(n, 4 | 6 | 8)
+        || !(n..=n + 1).contains(&data.edges.len())
+        || !plain_links(data)
+    {
+        return false;
+    }
+    let link = |a: usize, b: usize| {
+        data.edges
+            .iter()
+            .any(|e| e.start == data.nodes[a].id && e.end == data.nodes[b].id)
+    };
+    (0..n).all(|i| link(i, (i + 1) % n))
+        && (data.edges.len() == n || (n / 2..n - 1).any(|i| link(i, 0)))
+}
+
+pub(super) fn plain_links(data: &crate::unified::data::LayoutData) -> bool {
+    data.nodes
+        .iter()
+        .all(|node| !node.is_group && node.shape == "squareRect")
+        && data.edges.iter().all(|e| {
+            e.start != e.end
+                && e.edge_type == "arrow_point"
+                && e.label.is_empty()
+                && e.thickness == "normal"
+                && e.minlen.is_none_or(|len| len <= 1)
+        })
+}
+
 /// The node placement of the default rendering: ELK's network simplex placement, which lines nodes
 /// up so that edges run straight where the reference's Brandes & Koepf placement leaves a step.
 const DESIGN_PLACEMENT: &str = "NETWORK_SIMPLEX";
@@ -280,5 +313,42 @@ mod tests {
             Some(crate::design::GROUP_PADDING.into())
         );
         assert_eq!(option(&outer.children[0], "elk.padding"), None);
+    }
+
+    #[test]
+    fn only_follow_declaration_order_when_the_arrows_confirm_it() {
+        use crate::unified::data::{Edge, LayoutData, Node};
+
+        let mut data = LayoutData {
+            diagram_type: crate::unified::markers::FLOWCHART.into(),
+            nodes: (0..6)
+                .map(|i| Node {
+                    id: i.to_string(),
+                    shape: "squareRect".into(),
+                    ..Node::default()
+                })
+                .collect(),
+            edges: (0..6)
+                .map(|i| Edge {
+                    start: i.to_string(),
+                    end: ((i + 1) % 6).to_string(),
+                    edge_type: "arrow_point".into(),
+                    thickness: "normal".into(),
+                    ..Edge::default()
+                })
+                .collect(),
+            ..LayoutData::default()
+        };
+        data.edges.reverse();
+        assert!(super::reading_axis(&data));
+        data.nodes.swap(1, 2);
+        assert!(!super::reading_axis(&data));
+        data.nodes.swap(1, 2);
+        data.edges.push(data.edges[0].clone());
+        assert!(!super::reading_axis(&data));
+        data.edges[6].start = "3".into();
+        assert!(super::reading_axis(&data));
+        data.edges[6].end = "1".into();
+        assert!(!super::reading_axis(&data));
     }
 }

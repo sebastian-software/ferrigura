@@ -467,3 +467,29 @@ pub(super) fn apply_source_native(
 fn missing(kind: &str, id: &str) -> RenderError {
     RenderError::Layout(format!("layout geometry is missing {kind} {id:?}"))
 }
+
+/// Returns the native routes used by the comparison page.
+///
+/// # Errors
+/// Returns measurement or layout failures.
+#[cfg(feature = "tala")]
+pub fn tala_geometry(input: &Flowchart<'_, '_>) -> Result<Value, RenderError> {
+    let mut measured = super::measure(input)?;
+    super::tala::lay_out(&mut measured, &Config::of(input))?;
+    Ok(export_geometry(&measured))
+}
+
+/// Checks the unconstrained native engine against the pinned Go captures.
+///
+/// # Errors
+/// Returns measurement, layout or painting failures.
+#[cfg(feature = "tala")]
+pub fn reference_tala(input: &Flowchart<'_, '_>) -> Result<String, RenderError> {
+    let mut measured = super::measure(input)?;
+    let config = Config::of(input);
+    let graph = super::tala::graph_of(&measured);
+    let layout = ferrigura_tala::layout_with_presentation(&graph)
+        .map_err(|error| RenderError::Layout(error.to_string()))?;
+    apply_source_native(&mut measured, layout, &config)?;
+    super::paint_measured(input, &measured, &config, None)
+}

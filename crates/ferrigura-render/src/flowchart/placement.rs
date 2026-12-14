@@ -91,7 +91,9 @@ const RIGID: f64 = 16.0;
 
 /// The placement of the default rendering.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Axes;
+pub(crate) struct Axes {
+    pub prefer_forward: bool,
+}
 
 impl Placement for Axes {
     fn use_brandes_koepf(&self, layered_nodes: usize, layered_edges: usize) -> bool {
@@ -108,7 +110,11 @@ impl Placement for Axes {
         let mut fans = Vec::new();
         let mut last = (Vec::new(), Vec::new());
         for _ in 0..PASSES {
-            let axis = axis_edges(layers, &chosen, &moved);
+            let axis = if self.prefer_forward {
+                forward_axis(layers, &mut moved)
+            } else {
+                axis_edges(layers, &chosen, &moved)
+            };
             center_axis_ports(layers, &axis, &mut moved);
             let weights: Vec<f64> = (0..layers.edges.len())
                 .map(|edge| weight(layers, edge) * if axis[edge] { AXIS } else { 1.0 })
@@ -135,6 +141,44 @@ impl Placement for Axes {
         straighten_bundles(layers, &bundled);
         spread_twins(layers);
     }
+}
+
+// Keep the through port centered when it shares a short side with a return.
+// Twelve units separate the two tips and eight keep them clear of the corner.
+fn forward_axis(layers: &mut Layers, moved: &mut BTreeSet<(usize, Side)>) -> Vec<bool> {
+    let axis: Vec<_> = layers
+        .edges
+        .iter()
+        .enumerate()
+        .map(|(i, e)| {
+            let (from, to) = ends(layers, i);
+            !e.reversed
+                && layers.nodes[from].kind == Kind::Node
+                && layers.nodes[to].kind == Kind::Node
+        })
+        .collect();
+    for (node, item) in layers.nodes.iter().enumerate() {
+        if item.kind != Kind::Node || item.size < 40. || item.size >= 2. * (END_ROOM + PORT_GAP) {
+            continue;
+        }
+        for side in [Side::Before, Side::After] {
+            let ports = side_ports(layers, node, side);
+            let [a, b] = ports.as_slice() else {
+                continue;
+            };
+            let on_axis = |i: usize| layers.ports[i].edges.iter().any(|&e| axis[e]);
+            let (through, back, sign) = match (on_axis(*a), on_axis(*b)) {
+                (true, false) => (*a, *b, 1.),
+                (false, true) => (*b, *a, -1.),
+                _ => continue,
+            };
+            let middle = (item.size / 2.).ceil();
+            layers.ports[through].at = middle;
+            layers.ports[back].at = middle + sign * 12.;
+            moved.insert((node, side));
+        }
+    }
+    axis
 }
 
 /// The way of an edge from a port of a node through the bends and labels of the layers after it:

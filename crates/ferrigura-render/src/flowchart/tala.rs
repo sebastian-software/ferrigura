@@ -31,44 +31,13 @@ fn solve(
     config: &Config<'_>,
     automatic: bool,
 ) -> Result<bool, RenderError> {
-    let mut graph = ferrigura_tala::Graph {
-        direction: Some(measured.data.direction.clone()),
-        nodes: measured
-            .data
-            .nodes
-            .iter()
-            .map(|node| {
-                let (label_width, label_height) = node.label_bbox.unwrap_or_default();
-                ferrigura_tala::Node {
-                    id: node.id.clone(),
-                    parent_id: node.parent_id.clone(),
-                    direction: node.dir.clone(),
-                    is_group: node.is_group,
-                    shape: node.shape.clone(),
-                    width: node.width.unwrap_or_default(),
-                    height: node.height.unwrap_or_default(),
-                    label: node.label.clone(),
-                    label_width,
-                    label_height,
-                }
-            })
-            .collect(),
-        edges: measured
-            .data
-            .edges
-            .iter()
-            .map(|edge| ferrigura_tala::Edge {
-                id: edge.id.clone(),
-                source: edge.start.clone(),
-                target: edge.end.clone(),
-                source_arrow: !matches!(edge.arrow_type_start.as_str(), "" | "none"),
-                target_arrow: !matches!(edge.arrow_type_end.as_str(), "" | "none"),
-                label: edge.label.clone(),
-                label_width: edge.width.unwrap_or_default(),
-                label_height: edge.height.unwrap_or_default(),
-            })
-            .collect(),
-    };
+    let mut graph = graph_of(measured);
+    if config.section.design.is_some() && super::policy::reading_axis(&measured.data) {
+        let routed = fold(measured, &graph);
+        if routed || automatic {
+            return Ok(routed);
+        }
+    }
     if automatic || cycle(measured) {
         // Express the boxes in solver units so the native search sees smaller
         // clearances before it chooses a placement. Restore SVG units before
@@ -93,7 +62,7 @@ fn solve(
     super::pilot::apply_source_native(measured, layout, config)
 }
 
-/// Prefer a straight TALA grid to a longer ELK drawing with bends.
+/// Prefer a compact TALA grid to a longer ELK drawing with bends.
 ///
 /// # Errors
 /// Returns the normal measurement, ELK or painting errors.
@@ -132,17 +101,7 @@ fn cycle(graph: &Measured) -> bool {
     let n = data.nodes.len();
     if !(4..=8).contains(&n)
         || !(n..=n + 2).contains(&data.edges.len())
-        || data
-            .nodes
-            .iter()
-            .any(|node| node.is_group || node.shape != "squareRect")
-        || data.edges.iter().any(|e| {
-            e.start == e.end
-                || !e.label.is_empty()
-                || e.edge_type != "arrow_point"
-                || e.thickness != "normal"
-                || e.minlen.is_some_and(|len| len > 1)
-        })
+        || !super::policy::plain_links(data)
     {
         return false;
     }
@@ -172,4 +131,129 @@ fn cycle(graph: &Measured) -> bool {
         }
         seen.len() == n
     })
+}
+
+pub(super) fn graph_of(measured: &Measured) -> ferrigura_tala::Graph {
+    ferrigura_tala::Graph {
+        direction: Some(measured.data.direction.clone()),
+        nodes: measured
+            .data
+            .nodes
+            .iter()
+            .map(|node| {
+                let (label_width, label_height) = node.label_bbox.unwrap_or_default();
+                ferrigura_tala::Node {
+                    id: node.id.clone(),
+                    parent_id: node.parent_id.clone(),
+                    direction: node.dir.clone(),
+                    is_group: node.is_group,
+                    shape: node.shape.clone(),
+                    width: node.width.unwrap_or_default(),
+                    height: node.height.unwrap_or_default(),
+                    label: node.label.clone(),
+                    label_width,
+                    label_height,
+                }
+            })
+            .collect(),
+        edges: measured
+            .data
+            .edges
+            .iter()
+            .map(|edge| ferrigura_tala::Edge {
+                id: edge.id.clone(),
+                source: edge.start.clone(),
+                target: edge.end.clone(),
+                source_arrow: !matches!(edge.arrow_type_start.as_str(), "" | "none"),
+                target_arrow: !matches!(edge.arrow_type_end.as_str(), "" | "none"),
+                label: edge.label.clone(),
+                label_width: edge.width.unwrap_or_default(),
+                label_height: edge.height.unwrap_or_default(),
+            })
+            .collect(),
+    }
+}
+
+/// Keep the first half on the reading axis and fold the remaining steps
+/// back toward the entry. TALA selects the ports and routes the returns.
+fn fold(measured: &mut Measured, graph: &ferrigura_tala::Graph) -> bool {
+    let sideways = matches!(measured.data.direction.as_str(), "LR" | "RL");
+    let reverse = matches!(measured.data.direction.as_str(), "RL" | "BT");
+    let span = graph.nodes.len() / 2;
+    let width = graph.nodes.iter().map(|n| n.width).fold(0., f64::max);
+    let height = graph.nodes.iter().map(|n| n.height).fold(0., f64::max);
+    let spacing = crate::design::ROOT_SPACING;
+    let channel = 2. * crate::design::LAYER_TURN_SPACING;
+    let mut layout = ferrigura_tala::PositionedLayout {
+        nodes: graph
+            .nodes
+            .iter()
+            .enumerate()
+            .map(|(i, node)| {
+                let row = usize::from(i >= span);
+                let col = if reverse != (row == 1) {
+                    span - 1 - i % span
+                } else {
+                    i % span
+                };
+                let (x, y) = if sideways {
+                    (
+                        col as f64 * (width + spacing),
+                        row as f64 * (height + channel),
+                    )
+                } else {
+                    (
+                        row as f64 * (width + channel),
+                        col as f64 * (height + spacing),
+                    )
+                };
+                ferrigura_tala::NodeGeometry {
+                    id: node.id.clone(),
+                    width: node.width,
+                    height: node.height,
+                    x: x + (width - node.width) / 2.,
+                    y: y + (height - node.height) / 2.,
+                }
+            })
+            .collect(),
+        edges: graph
+            .edges
+            .iter()
+            .map(|e| ferrigura_tala::PositionedRoute {
+                id: e.id.clone(),
+                points: Vec::new(),
+                is_curve: false,
+                label: None,
+            })
+            .collect(),
+    };
+    if ferrigura_tala::route_edges(
+        graph,
+        &mut layout,
+        &graph.edges.iter().collect::<Vec<_>>(),
+        ferrigura_tala::limits::Cancellation::None,
+    )
+    .is_err()
+    {
+        return false;
+    }
+    if layout.edges.iter().zip(&graph.edges).any(|(route, e)| {
+        let feedback = e.target == graph.nodes[0].id && e.source != graph.nodes[2 * span - 1].id;
+        route.is_curve || route.points.len() != if feedback { 4 } else { 2 }
+    }) {
+        return false;
+    }
+    for (node, g) in measured.data.nodes.iter_mut().zip(layout.nodes) {
+        node.x = Some(g.x + g.width / 2.);
+        node.y = Some(g.y + g.height / 2.);
+    }
+    for (edge, g) in measured.data.edges.iter_mut().zip(layout.edges) {
+        edge.curve = Some("rounded".to_owned());
+        edge.points = g
+            .points
+            .into_iter()
+            .map(|p| crate::unified::geom::Point::new(p.x, p.y))
+            .collect();
+    }
+    true
 }

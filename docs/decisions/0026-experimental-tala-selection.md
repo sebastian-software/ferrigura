@@ -16,12 +16,19 @@ An unavailable engine or unsupported input returns a render error.
 With TALA enabled, automatic selection compares small, strongly connected
 flowcharts of four to eight rectangles linked by plain `-->` arrows. Groups, self-loops, labeled edges and
 more than two extra links beyond the node count rule out the extra search.
-TALA must connect neighboring grid cells with straight routes and shorten
-total route length compared with ELK. ELK handles ties, unsuccessful trials,
+TALA must shorten total route length compared with ELK. The main cycle
+must connect neighboring grid cells with straight routes. ELK handles ties, unsuccessful trials,
 explicit document layouts and `compat` by itself. Selecting TALA explicitly
 with `compat` keeps Mermaid styling but uses TALA geometry.
 
-The compact trial uses 1.75 solver units per SVG unit. This reduces the
+In the default look, Ferrigura checks whether four, six or eight steps form
+a cycle in declaration order. It allows one additional return from the second
+half to the first step. ELK weights forward connections and centers their
+ports. Ferrigura passes two rows or columns of fixed positions to the TALA
+router, starting in the declared direction. The additional return may have
+two bends. Automatic selection keeps ELK if routing fails.
+
+For other cycles, the compact trial uses 1.75 solver units per SVG unit. This reduces the
 solver's 60-unit clearance to about 34 SVG units before placement. Only a
 complete grid with unchanged box dimensions can use the trial. The native
 reference entry points retain D2's units. The final grid alignment uses the

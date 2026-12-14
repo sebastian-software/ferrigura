@@ -459,7 +459,7 @@ fn unavailable_elk_phases_use_supported_strategies_in_both_modes() {
 
 #[cfg(feature = "tala")]
 #[test]
-fn automatic_layout_only_switches_for_a_shorter_straight_cycle() {
+fn automatic_layout_only_switches_for_a_shorter_compact_cycle() {
     let renderer = renderer();
     let source = include_str!("../../../tools/tala-pilot/fixtures/delivery-cycle.mmd");
     for (text, compat, engine) in [
@@ -535,4 +535,74 @@ fn explicit_site_layout_wins_over_the_cycle_comparison() {
             .render_with_engine(text, &options, LayoutEngine::Tala)
             .unwrap()
     );
+}
+
+#[cfg(feature = "tala")]
+#[test]
+fn feedback_loops_follow_the_declared_reading_direction() {
+    use ferrigura::probes::with_flowchart_probe;
+    use ferrigura_render::flowchart::pilot;
+
+    let source = include_str!("../../../tools/tala-pilot/fixtures/delivery-cycle.mmd");
+    for direction in ["LR", "RL", "TD", "TB", "BT"] {
+        let text = source.replace("flowchart LR", &format!("flowchart {direction}"));
+        let horizontal = matches!(direction, "LR" | "RL");
+        let sign = if matches!(direction, "RL" | "BT") {
+            -1.
+        } else {
+            1.
+        };
+        for folded in [true, false] {
+            let layout = with_flowchart_probe(
+                &text,
+                &Value::empty_object(),
+                &RenderOptions::default(),
+                if folded {
+                    pilot::tala_geometry
+                } else {
+                    pilot::elk_geometry
+                },
+            )
+            .unwrap();
+            let nodes = layout["nodes"].as_array().unwrap();
+            let centers: Vec<_> = nodes
+                .iter()
+                .map(|node| {
+                    let x = node["x"].as_f64().unwrap() + node["width"].as_f64().unwrap() / 2.;
+                    let y = node["y"].as_f64().unwrap() + node["height"].as_f64().unwrap() / 2.;
+                    if horizontal {
+                        (sign * x, y)
+                    } else {
+                        (sign * y, x)
+                    }
+                })
+                .collect();
+            assert_eq!(nodes[0]["id"], "Plan");
+            assert_eq!(centers.len(), 6);
+            let aligned = |pair: &[(f64, f64)]| (pair[0].1 - pair[1].1).abs() <= 1.;
+            let span = if folded { 3 } else { 6 };
+            assert!(
+                centers[..span]
+                    .windows(2)
+                    .all(|p| aligned(p) && p[0].0 < p[1].0),
+                "{direction} folded={folded} {centers:?}"
+            );
+            if folded {
+                assert!(
+                    centers[3..]
+                        .windows(2)
+                        .all(|p| aligned(p) && p[0].0 > p[1].0)
+                );
+                assert!(centers[0].1 < centers[5].1);
+                assert!((centers[0].0 - centers[5].0).abs() < 1.);
+                let lengths: Vec<_> = layout["edges"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|e| e["points"].as_array().unwrap().len())
+                    .collect();
+                assert_eq!(lengths, [2, 2, 2, 2, 2, 2, 4]);
+            }
+        }
+    }
 }

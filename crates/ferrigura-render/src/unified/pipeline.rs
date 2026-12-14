@@ -395,7 +395,13 @@ pub fn lay_out(measured: &mut Measured, config: &Config<'_>) -> Result<ElkStages
     validate_hierarchy(&measured.data)?;
     let elk = elk_build::build_for_layout(&measured.data, config);
     let layout = if own_placement(config) {
-        ferrigura_elk::placement::layout_with(&elk.graph, false, crate::flowchart::placement::Axes)
+        ferrigura_elk::placement::layout_with(
+            &elk.graph,
+            false,
+            crate::flowchart::placement::Axes {
+                prefer_forward: crate::flowchart::policy::reading_axis(&measured.data),
+            },
+        )
     } else {
         ferrigura_elk::elkjs_0_12::layout(&elk.graph, false)
     }
@@ -581,7 +587,13 @@ fn lay_out_once(
     validate_hierarchy(&measured.data)?;
     let elk = elk_build::build_for_layout(&measured.data, config);
     let mut layout = if own_placement(config) {
-        ferrigura_elk::placement::layout_with(&elk.graph, false, crate::flowchart::placement::Axes)
+        ferrigura_elk::placement::layout_with(
+            &elk.graph,
+            false,
+            crate::flowchart::placement::Axes {
+                prefer_forward: crate::flowchart::policy::reading_axis(&measured.data),
+            },
+        )
     } else {
         ferrigura_elk::elkjs_0_12::layout_owned(elk.graph, false)
     }

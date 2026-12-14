@@ -11,8 +11,8 @@
       "source": "flowchart LR\n  Plan --> Code\n  Code --> Build\n  Build --> Test\n  Test --> Ship\n  Ship --> Watch\n  Watch --> Plan\n  Test --> Plan\n  classDef review fill:#E8F0FF,stroke:#4269C2,color:#173567\n  class Plan,Test review\n",
       "sizes": {
         "ferrigura": {
-          "width": 544,
-          "height": 188
+          "width": 560,
+          "height": 212
         },
         "pele": {
           "width": 687,
@@ -30,8 +30,8 @@
       "source": "flowchart LR\n  Observe --> Decide\n  Decide --> Act\n  Act --> Measure\n  Measure --> Reflect\n  Reflect --> Adapt\n  Adapt --> Learn\n  Learn --> Share\n  Share --> Observe\n  Adapt --> Observe\n",
       "sizes": {
         "ferrigura": {
-          "width": 356,
-          "height": 315
+          "width": 756,
+          "height": 212
         },
         "pele": {
           "width": 1011,
