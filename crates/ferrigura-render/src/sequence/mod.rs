@@ -102,10 +102,23 @@ impl<'a> Renderer<'a> {
     fn new(
         input: &Context<'a, SequenceDiagram, SequenceDiagramConfig>,
         design: Option<Tone>,
+        explicit: &dyn Fn(&str) -> bool,
     ) -> Result<Self, RenderError> {
         let mut conf = Conf::new(input.section, input.globals);
+        let layout = Layout::new(input.diagram);
         if design.is_some() {
-            design::measures(&mut conf);
+            let weight = conf.actor_font.weight;
+            design::measures(&mut conf, explicit("fontSize"));
+            if explicit("actorFontWeight") {
+                conf.actor_font.weight = weight;
+            }
+            if !explicit("messageFontWeight") {
+                conf.message_font.weight = 600.;
+            }
+            conf.mirror_actors = design::mirror_actors(
+                &layout,
+                explicit("mirrorActors").then_some(conf.mirror_actors),
+            );
         }
         for font in [
             &mut conf.actor_font,
@@ -122,7 +135,7 @@ impl<'a> Renderer<'a> {
             design,
             gaps: Vec::new(),
             memo: TextMemo::new(),
-            layout: Layout::new(input.diagram),
+            layout,
             bounds: Bounds::default(),
             actor_cnt: -1,
             sequence_numbers: false,
@@ -193,7 +206,11 @@ impl<'a> Renderer<'a> {
         self.add_actor_rendering_data();
         let loop_widths = self.calculate_loop_bounds()?;
 
-        for element in markers::arrow_markers(self.id, self.design.is_some()) {
+        for element in markers::arrow_markers(
+            self.id,
+            self.design.is_some(),
+            self.layout.messages.iter().map(|message| message.line_type),
+        ) {
             self.append(element);
         }
         if let Some(tone) = self.design {
@@ -360,6 +377,9 @@ impl<'a> Renderer<'a> {
         for block in &backgrounds {
             self.draw_rect_background(block);
         }
+        if self.design.is_some() && !self.conf.mirror_actors && !self.layout.actors.is_empty() {
+            self.bounds.bump(design::LIFELINE_TAIL);
+        }
         self.fix_lifeline_heights();
         self.mask_lifelines();
 
@@ -421,7 +441,10 @@ impl<'a> Renderer<'a> {
             self.append(title_element);
         }
         let title_extra = if title.is_empty() { 0.0 } else { 40.0 };
-        let neo_extra = if !self.layout.actors.is_empty() && self.conf.neo {
+        let neo_extra = if !self.layout.actors.is_empty()
+            && self.conf.neo
+            && (self.design.is_none() || self.conf.mirror_actors)
+        {
             30.0
         } else {
             0.0
@@ -523,6 +546,8 @@ impl<'a> Renderer<'a> {
                 stop + actor.height / 2.0
             } else if mirror {
                 stop
+            } else if self.design.is_some() {
+                self.bounds.vertical_pos
             } else {
                 continue;
             };
@@ -594,6 +619,7 @@ impl<'a> Renderer<'a> {
     /// `mermaidAPI` appends, and the drawing (`mermaidAPI.ts`, `setupGraphViewbox.js`).
     fn write(
         &self,
+        explicit: &dyn Fn(&str) -> bool,
         input: &Context<'_, SequenceDiagram, SequenceDiagramConfig>,
     ) -> Result<String, RenderError> {
         let diagram = input.diagram;
@@ -636,7 +662,7 @@ impl<'a> Renderer<'a> {
             &font_size,
             &families,
             self.conf.neo,
-            self.design,
+            self.design.map(|tone| (tone, explicit)),
         );
         let size = calculate_svg_size_attrs(view.height, view.width, self.conf.use_max_width);
         // An actor's menu links and icons write `xlink:href`.
@@ -812,9 +838,21 @@ pub fn render_with_design(
     input: &Context<'_, SequenceDiagram, SequenceDiagramConfig>,
     design: Option<Tone>,
 ) -> Result<String, RenderError> {
-    let mut renderer = Renderer::new(input, design)?;
+    render_with_overrides(input, design, &|_| false)
+}
+
+/// Renders with the explicit settings of the caller, including values equal to Mermaid defaults.
+///
+/// # Errors
+/// Returns the same errors as [`render`].
+pub fn render_with_overrides(
+    input: &Context<'_, SequenceDiagram, SequenceDiagramConfig>,
+    design: Option<Tone>,
+    explicit: &dyn Fn(&str) -> bool,
+) -> Result<String, RenderError> {
+    let mut renderer = Renderer::new(input, design, explicit)?;
     renderer.draw(&input.diagram.title)?;
-    renderer.write(input)
+    renderer.write(explicit, input)
 }
 
 #[cfg(test)]

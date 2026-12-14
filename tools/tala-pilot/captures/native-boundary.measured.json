@@ -27,7 +27,7 @@
     },
     {
       "direction": null,
-      "height": 41.0,
+      "height": 58.0,
       "id": "Worker",
       "isGroup": false,
       "label": "Worker",
@@ -39,7 +39,7 @@
     },
     {
       "direction": null,
-      "height": 41.0,
+      "height": 58.0,
       "id": "Queue",
       "isGroup": false,
       "label": "Queue",

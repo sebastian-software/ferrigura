@@ -373,7 +373,7 @@
     },
     {
       "direction": null,
-      "height": 41.0,
+      "height": 58.0,
       "id": "A1",
       "isGroup": false,
       "label": "Intake gateway",
@@ -381,7 +381,7 @@
       "labelWidth": 0.0,
       "parentId": "Intake",
       "shape": "squareRect",
-      "width": 152.0
+      "width": 195.015625
     },
     {
       "direction": null,
@@ -393,7 +393,7 @@
       "labelWidth": 0.0,
       "parentId": "Intake",
       "shape": "squareRect",
-      "width": 152.0
+      "width": 176.734375
     },
     {
       "direction": null,
@@ -405,7 +405,7 @@
       "labelWidth": 0.0,
       "parentId": "Intake",
       "shape": "squareRect",
-      "width": 152.0
+      "width": 181.859375
     },
     {
       "direction": null,
@@ -417,7 +417,7 @@
       "labelWidth": 0.0,
       "parentId": "Intake",
       "shape": "squareRect",
-      "width": 152.0
+      "width": 186.65625
     },
     {
       "direction": null,
@@ -429,7 +429,7 @@
       "labelWidth": 0.0,
       "parentId": "Intake",
       "shape": "squareRect",
-      "width": 152.0
+      "width": 190.875
     },
     {
       "direction": null,
@@ -441,11 +441,11 @@
       "labelWidth": 0.0,
       "parentId": "Catalog",
       "shape": "squareRect",
-      "width": 152.0
+      "width": 205.25
     },
     {
       "direction": null,
-      "height": 41.0,
+      "height": 58.0,
       "id": "B2",
       "isGroup": false,
       "label": "Catalog queue",
@@ -453,7 +453,7 @@
       "labelWidth": 0.0,
       "parentId": "Catalog",
       "shape": "squareRect",
-      "width": 152.0
+      "width": 186.96875
     },
     {
       "direction": null,
@@ -465,7 +465,7 @@
       "labelWidth": 0.0,
       "parentId": "Catalog",
       "shape": "squareRect",
-      "width": 152.0
+      "width": 192.09375
     },
     {
       "direction": null,
@@ -477,7 +477,7 @@
       "labelWidth": 0.0,
       "parentId": "Catalog",
       "shape": "squareRect",
-      "width": 152.0
+      "width": 196.890625
     },
     {
       "direction": null,
@@ -489,7 +489,7 @@
       "labelWidth": 0.0,
       "parentId": "Catalog",
       "shape": "squareRect",
-      "width": 152.0
+      "width": 201.109375
     },
     {
       "direction": null,
@@ -501,7 +501,7 @@
       "labelWidth": 0.0,
       "parentId": "Dispatch",
       "shape": "squareRect",
-      "width": 152.0
+      "width": 214.5625
     },
     {
       "direction": null,
@@ -513,7 +513,7 @@
       "labelWidth": 0.0,
       "parentId": "Dispatch",
       "shape": "squareRect",
-      "width": 152.0
+      "width": 196.28125
     },
     {
       "direction": null,
@@ -525,7 +525,7 @@
       "labelWidth": 0.0,
       "parentId": "Dispatch",
       "shape": "squareRect",
-      "width": 152.0
+      "width": 201.40625
     },
     {
       "direction": null,
@@ -537,7 +537,7 @@
       "labelWidth": 0.0,
       "parentId": "Dispatch",
       "shape": "squareRect",
-      "width": 152.0
+      "width": 206.203125
     },
     {
       "direction": null,
@@ -549,11 +549,11 @@
       "labelWidth": 0.0,
       "parentId": "Dispatch",
       "shape": "squareRect",
-      "width": 152.0
+      "width": 210.421875
     },
     {
       "direction": null,
-      "height": 68.0,
+      "height": 77.80000305175781,
       "id": "D1",
       "isGroup": false,
       "label": "Fulfillment gateway",
@@ -561,7 +561,7 @@
       "labelWidth": 0.0,
       "parentId": "Fulfillment",
       "shape": "squareRect",
-      "width": 152.0
+      "width": 154.703125
     },
     {
       "direction": null,
@@ -573,7 +573,7 @@
       "labelWidth": 0.0,
       "parentId": "Fulfillment",
       "shape": "squareRect",
-      "width": 152.0
+      "width": 212.1875
     },
     {
       "direction": null,
@@ -585,7 +585,7 @@
       "labelWidth": 0.0,
       "parentId": "Fulfillment",
       "shape": "squareRect",
-      "width": 152.0
+      "width": 217.3125
     },
     {
       "direction": null,
@@ -597,11 +597,11 @@
       "labelWidth": 0.0,
       "parentId": "Fulfillment",
       "shape": "squareRect",
-      "width": 152.0
+      "width": 222.109375
     },
     {
       "direction": null,
-      "height": 68.0,
+      "height": 77.80000305175781,
       "id": "D5",
       "isGroup": false,
       "label": "Fulfillment monitor",
@@ -609,7 +609,7 @@
       "labelWidth": 0.0,
       "parentId": "Fulfillment",
       "shape": "squareRect",
-      "width": 152.0
+      "width": 154.703125
     }
   ]
 }

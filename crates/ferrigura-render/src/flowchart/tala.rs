@@ -16,10 +16,23 @@ pub fn render_with_tala(
     input: &Context<'_, FlowchartDiagram, Section<'_>>,
     animation: Option<Animation>,
 ) -> Result<String, RenderError> {
+    render_with_tala_overrides(input, animation, &|_| false)
+}
+
+/// Carries explicit theme variables through the layout and paint steps.
+///
+/// # Errors
+///
+/// Returns the errors of [`render_with_tala`].
+pub fn render_with_tala_overrides(
+    input: &Context<'_, FlowchartDiagram, Section<'_>>,
+    animation: Option<Animation>,
+    overridden: &dyn Fn(&str) -> bool,
+) -> Result<String, RenderError> {
     let config = Config::of(input);
     let mut measured = super::measure(input)?;
     lay_out(&mut measured, &config)?;
-    super::paint_measured(input, &measured, &config, animation)
+    super::paint_measured(input, &measured, &config, animation, overridden)
 }
 
 pub(super) fn lay_out(measured: &mut Measured, config: &Config<'_>) -> Result<bool, RenderError> {
@@ -70,6 +83,19 @@ pub fn render_automatic(
     input: &Context<'_, FlowchartDiagram, Section<'_>>,
     animation: Option<Animation>,
 ) -> Result<String, RenderError> {
+    render_automatic_with_overrides(input, animation, &|_| false)
+}
+
+/// Carries explicit theme variables through the layout and paint steps.
+///
+/// # Errors
+///
+/// Returns the errors of [`render_automatic`].
+pub fn render_automatic_with_overrides(
+    input: &Context<'_, FlowchartDiagram, Section<'_>>,
+    animation: Option<Animation>,
+    overridden: &dyn Fn(&str) -> bool,
+) -> Result<String, RenderError> {
     let config = Config::of(input);
     let mut elk = super::measure(input)?;
     let candidate = cycle(&elk).then(|| elk.clone());
@@ -79,9 +105,9 @@ pub fn render_automatic(
         && matches!(solve(&mut tala, &config, true), Ok(true))
         && length(&tala) < length(&elk)
     {
-        return super::paint_measured(input, &tala, &config, animation);
+        return super::paint_measured(input, &tala, &config, animation, overridden);
     }
-    super::paint_measured(input, &elk, &config, animation)
+    super::paint_measured(input, &elk, &config, animation, overridden)
 }
 
 fn length(graph: &Measured) -> f64 {

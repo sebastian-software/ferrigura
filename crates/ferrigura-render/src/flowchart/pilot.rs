@@ -112,7 +112,7 @@ pub fn paint_captured(input: &Flowchart<'_, '_>, capture: Value) -> Result<Strin
     let mut measured = super::measure(input)?;
     let config = Config::of(input);
     apply(&mut measured, capture, &config)?;
-    super::paint_measured(input, &measured, &config, None)
+    super::paint_measured(input, &measured, &config, None, &|_| false)
 }
 
 /// Measures a layout call after text measurement, without serializing or painting the result.
@@ -425,7 +425,7 @@ pub fn paint_source_layout(
     let mut measured = super::measure(input)?;
     let config = Config::of(input);
     apply_source_native(&mut measured, layout, &config)?;
-    super::paint_measured(input, &measured, &config, None)
+    super::paint_measured(input, &measured, &config, None, &|_| false)
 }
 
 #[cfg(feature = "tala")]
@@ -491,5 +491,5 @@ pub fn reference_tala(input: &Flowchart<'_, '_>) -> Result<String, RenderError> 
     let layout = ferrigura_tala::layout_with_presentation(&graph)
         .map_err(|error| RenderError::Layout(error.to_string()))?;
     apply_source_native(&mut measured, layout, &config)?;
-    super::paint_measured(input, &measured, &config, None)
+    super::paint_measured(input, &measured, &config, None, &|_| false)
 }

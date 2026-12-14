@@ -216,7 +216,7 @@ fn tala_draws_resized_nonrectangular_nodes_in_a_cycle() {
 #[test]
 fn tala_attaches_arrows_to_the_resized_stadium_border() {
     let source = r#"flowchart TB
-B@{ shape: stadium, label: "Finish handling this request" }
+B@{ shape: stadium, label: "Handle this request" }
 A0 --> B
 B --> C0
 A1 --> B

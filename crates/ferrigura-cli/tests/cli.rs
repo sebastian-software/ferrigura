@@ -489,7 +489,7 @@ fn compat_selects_reference_geometry_across_diagram_types() {
     let drawn = run(&["--id", "mode"], sequence);
     let compatible = run(&["--id", "mode", "--compat"], sequence);
     assert!(compatible.status.success(), "{}", stderr(&compatible));
-    assert!(stdout(&drawn).contains("height=\"44\" name=\"App\""));
+    assert!(stdout(&drawn).contains("height=\"56\" name=\"App\""));
     assert!(stdout(&compatible).contains("height=\"76\" name=\"App\""));
 }
 

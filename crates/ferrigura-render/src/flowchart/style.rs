@@ -74,6 +74,26 @@ pub fn style_sheet_with_fonts(
     families: &[EmbeddedFamily],
     design: Option<Tone>,
 ) -> String {
+    style_sheet_with_overrides(svg_id, theme, globals, classes, families, design, &|_| {
+        false
+    })
+}
+
+/// Whether the flowchart draws its own shape palette.
+pub(super) fn uses_flow_palette(globals: &Globals, design: Option<Tone>) -> bool {
+    globals.theme == "redux-color" && design.is_some()
+}
+
+pub(super) fn style_sheet_with_overrides(
+    svg_id: &str,
+    theme: ThemeView<'_>,
+    globals: &Globals,
+    classes: &[FlowClass],
+    families: &[EmbeddedFamily],
+    design: Option<Tone>,
+    overridden: &dyn Fn(&str) -> bool,
+) -> String {
+    let flow_palette = uses_flow_palette(globals, design);
     let tokens = theme.light;
     let id = format!("#{svg_id}");
     let font: Cow<'_, str> = match families.first() {
@@ -126,7 +146,15 @@ pub fn style_sheet_with_fonts(
     let label_opacity = "1";
 
     let mut css = String::with_capacity(RULES_CAPACITY);
-    write_custom_properties(&mut css, &id, theme, globals, design, palette.as_ref());
+    write_custom_properties(
+        &mut css,
+        &id,
+        theme,
+        globals,
+        design,
+        palette.as_ref(),
+        overridden,
+    );
     let _ = write!(
         css,
         "{id}{{font-family:{font};font-size:{font_size};fill:var(--textColor);}}\
@@ -177,6 +205,9 @@ pub fn style_sheet_with_fonts(
     );
     if design.is_some() {
         write_design_rules(&mut css, &id);
+        if flow_palette {
+            write_flow_palette_rules(&mut css, &id);
+        }
     }
     write_class_rules(&mut css, &id, classes);
     let _ = write!(css, "{id} text{{white-space:pre;}}");
@@ -269,6 +300,25 @@ fn write_design_rules(css: &mut String, id: &str) {
     }
 }
 
+/// Treat start stadiums, process rectangles, and decisions according to their place in the flow.
+fn write_flow_palette_rules(css: &mut String, id: &str) {
+    let process = format!("{id} [data-flow-style=\"process\"].node > rect.label-container");
+    let decision = format!("{id} [data-role=\"decision\"].node");
+    let _ = write!(
+        css,
+        "{id} [data-flow-style].node rect.label-container,{id} [data-role=\"terminal\"].node .outer-path,{decision} polygon{{filter:none;}}\
+{process}{{fill:var(--flowProcessBkg);stroke:var(--flowProcessBorder);}}\
+{decision} polygon{{fill:var(--flowDecisionBkg);stroke:var(--flowDecisionBorder);stroke-linejoin:round;}}\
+{decision} .label text{{fill:var(--flowDecisionText);color:var(--flowDecisionText);}}"
+    );
+    let start = format!("{id} [data-flow-style=\"start\"].node");
+    let _ = write!(
+        css,
+        "{start} path{{fill:var(--flowStartBkg);stroke:var(--flowStartBorder);}}\
+{start} .label text{{fill:var(--flowStartText);color:var(--flowStartText);}}"
+    );
+}
+
 /// The look a stylesheet is written for: a bare word, else `classic` (`safeLook` in `colorThemeGate.ts`).
 fn safe_look(look: &str) -> &str {
     let bare = !look.is_empty()
@@ -299,17 +349,33 @@ fn write_custom_properties(
     globals: &Globals,
     design: Option<Tone>,
     palette: Option<&Palette>,
+    overridden: &dyn Fn(&str) -> bool,
 ) {
     let light = theme.light;
     // With both schemes, the merge reads the two blocks whole, so each is written on its own first.
     if let Some(tone) = design {
+        let flow_palette = uses_flow_palette(globals, design);
         match theme.dark {
-            None => write_design_block(css, id, light, tone),
+            None => write_design_block(css, id, light, tone, flow_palette, overridden),
             Some(dark) => {
                 let mut light_block = String::new();
-                write_design_block(&mut light_block, id, light, Tone::Light);
+                write_design_block(
+                    &mut light_block,
+                    id,
+                    light,
+                    Tone::Light,
+                    flow_palette,
+                    overridden,
+                );
                 let mut dark_block = String::new();
-                write_design_block(&mut dark_block, id, dark, Tone::Dark);
+                write_design_block(
+                    &mut dark_block,
+                    id,
+                    dark,
+                    Tone::Dark,
+                    flow_palette,
+                    overridden,
+                );
                 css.push_str(&crate::scheme::both(&light_block, &dark_block));
             }
         }
@@ -345,7 +411,7 @@ fn write_declaration_block(
 ) {
     css.push_str(id);
     css.push('{');
-    write_color_declarations(css, tokens);
+    write_color_declarations(css, tokens, None);
     if let Some((borders, fills)) = slots {
         let border_list = tokens.border_color_array.texts();
         let fill_list = tokens.bkg_color_array.texts();
@@ -368,19 +434,91 @@ fn write_declaration_block(
 
 /// The custom properties of one set in the default rendering, as one rule on `id`: the theme's
 /// colors and the default's own properties for `tone`.
-fn write_design_block(css: &mut String, id: &str, tokens: &ThemeTokens, tone: Tone) {
+fn write_design_block(
+    css: &mut String,
+    id: &str,
+    tokens: &ThemeTokens,
+    tone: Tone,
+    flow_palette: bool,
+    overridden: &dyn Fn(&str) -> bool,
+) {
     css.push_str(id);
     css.push('{');
-    write_color_declarations(css, tokens);
+    let line_color =
+        (flow_palette && tone == Tone::Light && !overridden("lineColor")).then_some("#566982");
+    write_color_declarations(css, tokens, line_color);
     design::write_declarations(css, tone, Some(tokens));
+    if flow_palette {
+        write_flow_role_colors(css, tone, overridden);
+    }
     css.push('}');
 }
 
+/// In dual-scheme output, the new light colors fall back to the existing dark role colors.
+fn write_flow_role_colors(css: &mut String, tone: Tone, overridden: &dyn Fn(&str) -> bool) {
+    let custom_accent = overridden("accentColor");
+    let (start_fill, start_text) = match tone {
+        Tone::Light => ("#E7EEFF", "#2D4EB6"),
+        Tone::Dark => ("#283752", "#A9BCFF"),
+    };
+    for (name, value, fallback) in [
+        (
+            "ProcessBkg",
+            (tone == Tone::Light && !overridden("mainBkg")).then_some("#F4F7FC"),
+            "mainBkg",
+        ),
+        (
+            "ProcessBorder",
+            (tone == Tone::Light && !overridden("nodeBorder")).then_some("#B3C2D7"),
+            "nodeBorder",
+        ),
+        (
+            "DecisionBkg",
+            (tone == Tone::Light).then_some("#FFF1D2"),
+            "decisionBkg",
+        ),
+        (
+            "DecisionBorder",
+            (tone == Tone::Light).then_some("#D99A37"),
+            "decisionBorder",
+        ),
+        (
+            "DecisionText",
+            (tone == Tone::Light).then_some("#783F09"),
+            "decisionText",
+        ),
+        (
+            "StartBkg",
+            (!custom_accent).then_some(start_fill),
+            "terminalBkg",
+        ),
+        (
+            "StartBorder",
+            (!custom_accent).then_some("transparent"),
+            "terminalBorder",
+        ),
+        (
+            "StartText",
+            (!custom_accent).then_some(start_text),
+            "terminalText",
+        ),
+    ] {
+        if let Some(color) = value {
+            write_property(css, format_args!("--flow{name}"), color);
+        } else {
+            let _ = write!(css, "--flow{name}:var(--{fallback});");
+        }
+    }
+}
+
 /// The declarations of the color tokens of one set.
-fn write_color_declarations(css: &mut String, tokens: &ThemeTokens) {
+fn write_color_declarations(css: &mut String, tokens: &ThemeTokens, line_color: Option<&str>) {
     for (name, token) in color_tokens(tokens) {
-        if let Some(colour) = token.text() {
-            write_property(css, format_args!("--{name}"), &colour);
+        let color = (name == "lineColor").then_some(line_color).flatten();
+        if let Some(color) = color {
+            write_property(css, format_args!("--{name}"), color);
+        } else if let Some(color) = token.text() {
+            write_property(css, format_args!("--{name}"), &color);
         }
     }
 }

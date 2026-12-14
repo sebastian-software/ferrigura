@@ -4,32 +4,46 @@
 //! (`crate::design::theme_variables`), the rules are in the style sheet (`style.rs`).
 
 use super::conf::Conf;
+use super::layout::is_arrow;
+use super::model::Layout;
 
-/// The weight of a participant's name: semibold, as the name of a class box stands out from its
-/// members.
-pub const NAME_WEIGHT: f64 = 600.0;
+/// The default weight of a participant's name.
+pub const NAME_WEIGHT: f64 = 700.0;
 
-/// The room between a participant's name and the sides of its box: a flowchart node's.
-pub const PARTICIPANT_SIDE_ROOM: f64 = 16.0;
+/// The room between a participant's name and the sides of its box.
+pub const PARTICIPANT_SIDE_ROOM: f64 = 24.0;
 
 /// The room between a participant's name and the top and the bottom of its box.
 pub const PARTICIPANT_ROW_ROOM: f64 = 12.0;
 
-/// The least width of a participant's column, where the reference has 150 (`width`).
-pub const PARTICIPANT_MIN_WIDTH: f64 = 96.0;
+/// The least width of a rectangular participant's header.
+pub const PARTICIPANT_MIN_WIDTH: f64 = 156.0;
+
+/// The least height of a rectangular participant's header.
+pub const PARTICIPANT_MIN_HEIGHT: f64 = 56.0;
+
+/// The distance an open-ended lifeline extends after the sequence.
+pub const LIFELINE_TAIL: f64 = 27.0;
+
+/// The minimum vertical pitch of successive message arrows.
+pub const MESSAGE_PITCH: f64 = 72.0;
+
+/// The distance from the arrow to the center of the last line of its label.
+pub const MESSAGE_LABEL_GAP: f64 = 22.0;
+
+/// The most messages in a sequence that omits its repeated participant row by default.
+const SHORT_SEQUENCE_MESSAGES: usize = 4;
 
 /// The room a queue's column adds for the end of its cylinder, which stands at its right.
 pub const QUEUE_CAP: f64 = 24.0;
 
-/// The room a message's label keeps from the lifelines it runs between, as the configuration's
-/// `actorMargin`, where the reference has 50: the label's width with the wrap padding (10) at both
-/// sides and this much more makes the distance of the lifelines, so 30 is left at either side. It
-/// is also the least gap between two participant boxes.
+/// The space added to a message label's padded width when sizing its span between lifelines.
+/// This is also the least gap between two participant boxes.
 pub const ACTOR_MARGIN: f64 = 40.0;
 
 /// The least distance between two neighboring lifelines. The columns share one pitch, this or the
 /// widest participant's box and [`ACTOR_MARGIN`], unless a label between them needs more.
-pub const MIN_PITCH: f64 = 150.0;
+pub const MIN_PITCH: f64 = 314.0;
 
 /// The room at the left and the right of a frame's keyword in its tag.
 pub const TAG_SIDE_ROOM: f64 = 10.0;
@@ -43,8 +57,8 @@ pub const TITLE_GAP: f64 = 10.0;
 /// The room a label's gap in the lifelines leaves around its text.
 pub const GAP_PADDING: f64 = 4.0;
 
-/// The corner radius of a participant's box: a flowchart node's.
-pub const PARTICIPANT_RADIUS: f64 = 8.0;
+/// The corner radius of a participant's box.
+pub const PARTICIPANT_RADIUS: f64 = 14.0;
 
 /// The corner radius of a frame of `loop`, `alt`, `opt`, `par`, `critical` and `break`.
 pub const FRAME_RADIUS: f64 = 8.0;
@@ -82,16 +96,24 @@ const DEFAULT_WEIGHT: f64 = 400.0;
 /// The `actorMargin` of the configuration's defaults, which the default replaces.
 const DEFAULT_ACTOR_MARGIN: f64 = 50.0;
 
-/// Applies the default's measures to the configuration of a render. The default draws the neo
-/// geometry whatever the look, with the row of participants as high as its tallest participant
-/// needs. A weight of the participants' names (`actorFontWeight`) or an `actorMargin` the
-/// configuration gives stays: a value other than the default is the user's.
-pub fn measures(conf: &mut Conf) {
+/// Apply the default's font sizes, spacing, and neo geometry. The participant row is as high
+/// as its tallest participant needs.
+pub fn measures(conf: &mut Conf, has_explicit_font_size: bool) {
+    if !has_explicit_font_size && conf.actor_font.size == 16.0 {
+        conf.actor_font.size = 20.0;
+        conf.message_font.size = 18.0;
+    }
     if conf.actor_font.weight == DEFAULT_WEIGHT {
         conf.actor_font.weight = NAME_WEIGHT;
     }
     if conf.actor_margin == DEFAULT_ACTOR_MARGIN {
         conf.actor_margin = ACTOR_MARGIN;
+    }
+    if conf.diagram_margin_x == 50.0 {
+        conf.diagram_margin_x = 30.0;
+    }
+    if conf.diagram_margin_y == 10.0 {
+        conf.diagram_margin_y = 12.0;
     }
     conf.neo = true;
     conf.height = 0.0;
@@ -100,7 +122,7 @@ pub fn measures(conf: &mut Conf) {
 /// The height of a participant's box for the height of its name.
 #[must_use]
 pub fn participant_height(text_height: f64) -> f64 {
-    text_height + 2.0 * PARTICIPANT_ROW_ROOM
+    (text_height + 2.0 * PARTICIPANT_ROW_ROOM).max(PARTICIPANT_MIN_HEIGHT)
 }
 
 /// The width of a participant's column for the width of its name: the box's, at least
@@ -108,6 +130,49 @@ pub fn participant_height(text_height: f64) -> f64 {
 #[must_use]
 pub fn participant_width(text_width: f64) -> f64 {
     (text_width + 2.0 * PARTICIPANT_SIDE_ROOM).max(PARTICIPANT_MIN_WIDTH)
+}
+
+/// Preserve an explicit footer setting. Short sequences can fit both the headers and all messages
+/// in one view, so they omit a repeat of the headers by default.
+pub fn mirror_actors(layout: &Layout, explicit: Option<bool>) -> bool {
+    explicit.unwrap_or_else(|| {
+        layout
+            .messages
+            .iter()
+            .filter(|message| is_arrow(message.line_type))
+            .nth(SHORT_SEQUENCE_MESSAGES)
+            .is_some()
+    })
+}
+
+/// The sole participant involved in the most messages. Each arrow counts once per endpoint,
+/// including a self message, and declarations and notes do not count.
+pub fn primary_participant(layout: &Layout) -> Option<usize> {
+    let mut counts = vec![0_usize; layout.actors.len()];
+    for message in layout
+        .messages
+        .iter()
+        .filter(|message| is_arrow(message.line_type))
+    {
+        let from = message
+            .from
+            .as_deref()
+            .and_then(|id| layout.actor_index(id));
+        let to = message.to.as_deref().and_then(|id| layout.actor_index(id));
+        if let Some(from) = from {
+            counts[from] += 1;
+        }
+        if let Some(to) = to.filter(|to| Some(*to) != from) {
+            counts[to] += 1;
+        }
+    }
+    let most = counts.iter().copied().max().filter(|count| *count > 0)?;
+    let mut busiest = counts
+        .iter()
+        .enumerate()
+        .filter(|(_, count)| **count == most);
+    let (index, _) = busiest.next()?;
+    (busiest.next().is_none() && layout.actors[index].actor_type == "participant").then_some(index)
 }
 
 /// A box in which a label interrupts the lifelines: its left, top, width and height.
@@ -144,8 +209,9 @@ mod tests {
     #[test]
     fn a_participant_box_fits_its_name_with_a_least_width() {
         assert_eq!(participant_width(20.0), PARTICIPANT_MIN_WIDTH);
-        assert_eq!(participant_width(100.0), 132.0);
-        assert_eq!(participant_height(19.0), 43.0);
+        assert_eq!(participant_width(150.0), 198.0);
+        assert_eq!(participant_height(19.0), PARTICIPANT_MIN_HEIGHT);
+        assert_eq!(participant_height(70.0), 94.0);
     }
 
     #[test]

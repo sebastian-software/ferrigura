@@ -103,7 +103,7 @@
       "labelWidth": 0.0,
       "parentId": null,
       "shape": "squareRect",
-      "width": 152.0
+      "width": 174.953125
     },
     {
       "direction": null,
@@ -119,7 +119,7 @@
     },
     {
       "direction": null,
-      "height": 41.0,
+      "height": 58.0,
       "id": "sampler",
       "isGroup": false,
       "label": "Signal sampler",
@@ -127,7 +127,7 @@
       "labelWidth": 0.0,
       "parentId": null,
       "shape": "squareRect",
-      "width": 152.0
+      "width": 191.859375
     },
     {
       "direction": null,
@@ -151,7 +151,7 @@
       "labelWidth": 0.0,
       "parentId": null,
       "shape": "squareRect",
-      "width": 152.0
+      "width": 196.953125
     },
     {
       "direction": null,
@@ -167,7 +167,7 @@
     },
     {
       "direction": null,
-      "height": 41.0,
+      "height": 58.0,
       "id": "calendar",
       "isGroup": false,
       "label": "Night schedule",
@@ -175,7 +175,7 @@
       "labelWidth": 0.0,
       "parentId": null,
       "shape": "squareRect",
-      "width": 152.0
+      "width": 191.6875
     }
   ]
 }

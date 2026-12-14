@@ -94,20 +94,21 @@ fn a_node_gives_the_edges_of_its_busiest_side_room() {
     // 20 for each edge after the first, and 24 at both ends of the side.
     assert_eq!(node_size(&designed, "E"), (width, 108.0));
     assert_eq!(node_size(&designed, "A"), (width, 88.0));
-    assert_eq!(node_size(&designed, "F"), (width, height));
+    assert_eq!(node_size(&designed, "F"), (width, 58.0));
     assert!(height < 88.0);
 
     // From top to bottom the side runs along the width, which a node usually has already.
     let down = across.replace("flowchart LR", "flowchart TD");
     let plain = renderer.render_with(&down, &compat(None)).unwrap();
     let designed = renderer.render_with(&down, &default(None)).unwrap();
-    assert_eq!(node_size(&designed, "E"), node_size(&plain, "E"));
+    assert_eq!(node_size(&designed, "E"), (node_size(&plain, "E").0, 58.0));
     let many = "flowchart TD\n  A --> Z[Sink]\n  B --> Z\n  C --> Z\n  D --> Z\n  E --> Z\n  F --> Z\n  G --> Z\n  H --> Z\n  I --> Z\n";
     let plain = renderer.render_with(many, &compat(None)).unwrap();
     let designed = renderer.render_with(many, &default(None)).unwrap();
     let (width, height) = node_size(&plain, "Z");
     assert!(width < 208.0);
-    assert_eq!(node_size(&designed, "Z"), (208.0, height));
+    assert!(height < 58.0);
+    assert_eq!(node_size(&designed, "Z"), (208.0, 58.0));
 }
 
 #[test]
@@ -339,10 +340,12 @@ fn a_node_stands_in_the_middle_of_an_even_fan_of_equals() {
 #[test]
 fn the_mode_sets_a_diagram_with_more_room() {
     let renderer = Renderer::new(&Value::empty_object());
-    let plain = renderer.render_with(FLOW, &compat(None)).unwrap();
-    let designed = renderer.render_with(FLOW, &default(None)).unwrap();
-    // A node without a busy side keeps its size.
-    assert_eq!(node_size(&plain, "C"), node_size(&designed, "C"));
+    // Keep the frame width independent of label metrics.
+    let source = FLOW.replace("Create invoice", "Invoice");
+    let plain = renderer.render_with(&source, &compat(None)).unwrap();
+    let designed = renderer.render_with(&source, &default(None)).unwrap();
+    // The process has room for a larger label.
+    assert!(node_size(&plain, "C").1 < node_size(&designed, "C").1);
     // The group pads its members by 28, and by 40 at the top.
     let frame = |svg: &str| -> (f64, f64) {
         let group = &svg[svg.find("<g class=\"cluster ").expect("a group")..];
@@ -352,7 +355,8 @@ fn the_mode_sets_a_diagram_with_more_room() {
     };
     let ((width, height), (roomy_width, roomy_height)) = (frame(&plain), frame(&designed));
     assert!((roomy_width - (width + 2.0 * (28.0 - 24.0))).abs() < 1e-6);
-    assert!((roomy_height - (height + (40.0 - 24.0) + (28.0 - 24.0))).abs() < 1e-6);
+    let taller_label = node_size(&designed, "F").1 - node_size(&plain, "F").1;
+    assert!((roomy_height - (height + taller_label + (40.0 - 24.0) + (28.0 - 24.0))).abs() < 1e-6);
 }
 
 /// How far each rounded corner of the drawn edges of an SVG starts before its bend: the distance
@@ -830,6 +834,45 @@ fn a_shape_with_a_meaning_carries_its_role() {
 }
 
 #[test]
+fn the_flowchart_distinguishes_start_stadiums_from_other_terminals() {
+    let source = "flowchart LR
+  A([Draft]) --> B[Review] --> C{Approved?}
+  C --> D([Live])
+  X([Outside]) <--> Y([Paired])
+  X ~~~ A
+";
+    let renderer = Renderer::new(&Value::empty_object());
+    let svg = renderer
+        .render_with(source, &default(Some(ColorScheme::Auto)))
+        .unwrap();
+    let node_tag = |id| {
+        let start = svg
+            .find(&format!("id=\"d-flowchart-{id}-"))
+            .expect("a node");
+        let tag = &svg[start..];
+        &tag[..tag.find('>').expect("the end of the node tag")]
+    };
+    assert!(node_tag("A").contains("data-flow-style=\"start\""));
+    assert!(node_tag("B").contains("data-flow-style=\"process\""));
+    for id in ["D", "X", "Y"] {
+        assert!(node_tag(id).contains("data-role=\"terminal\""));
+        assert!(!node_tag(id).contains("data-flow-style"));
+    }
+
+    let sheet = style_sheet(&svg);
+    for declaration in [
+        "--flowStartBkg:light-dark(#E7EEFF,#283752);",
+        "--flowStartText:light-dark(#2D4EB6,#A9BCFF);",
+        "--flowProcessBkg:light-dark(#F4F7FC,var(--mainBkg));",
+        "--flowDecisionBkg:light-dark(#FFF1D2,var(--decisionBkg));",
+    ] {
+        assert!(sheet.contains(declaration), "{declaration}");
+    }
+    let plain = renderer.render_with(source, &compat(None)).unwrap();
+    assert!(!plain.contains("data-flow-style"));
+}
+
+#[test]
 fn outlines_are_hairlines_and_corners_are_round() {
     let renderer = Renderer::new(&Value::empty_object());
     let svg = renderer.render_with(FLOW, &default(None)).unwrap();
@@ -838,7 +881,7 @@ fn outlines_are_hairlines_and_corners_are_round() {
     assert!(sheet.contains("stroke:var(--nodeBorder);stroke-width:1.25px;"));
     assert!(!sheet.contains("stroke-width:2px"));
     // Three rectangle nodes and the frame of the subgraph.
-    assert_eq!(attribute_values(nodes(&svg), "rx"), ["8", "8", "8"]);
+    assert_eq!(attribute_values(nodes(&svg), "rx"), ["13", "13", "13"]);
     assert!(svg.contains("<rect rx=\"12\" ry=\"12\""));
     assert!(svg.contains("<feDropShadow dx=\"0\" dy=\"1\" stdDeviation=\"1.5\""));
 }
@@ -959,6 +1002,7 @@ fn a_configured_dark_theme_chooses_the_dark_tone() {
     let svg = renderer.render_with(FLOW, &default(None)).unwrap();
     assert!(style_sheet(&svg).contains("--mainBkg:#1D212A;"));
     assert!(style_sheet(&svg).contains("--terminalBkg:#4263EB;"));
+    assert!(!svg.contains("data-flow-style"));
     // A directive that sets the theme does the same.
     let text = format!("%%{{init: {{\"theme\": \"redux-dark-color\"}}}}%%\n{FLOW}");
     let directed = Renderer::new(&Value::empty_object())
@@ -978,6 +1022,7 @@ fn the_users_theme_variables_and_classes_keep_the_last_word() {
     assert!(sheet.contains("--mainBkg:#fafafa;"));
     assert!(sheet.contains("--lineColor:#ff0000;"));
     assert!(sheet.contains("--nodeBorder:#7C8698;"));
+    assert!(sheet.contains("--flowProcessBkg:var(--mainBkg);"));
 
     let classed = format!("{FLOW}  classDef hot fill:#f96,stroke:#333\n  class A hot\n");
     let svg = Renderer::new(&Value::empty_object())
@@ -2852,9 +2897,9 @@ fn a_sequence_diagram_draws_in_the_design_mode() {
     let drawing = &svg[svg.find("</style>").unwrap()..];
     assert_eq!(drawing.matches("data-role=\"decision\"").count(), 1);
     // The default's own arrowhead, round participant boxes and one rounded outline per frame.
-    assert!(svg.contains("M 0 0 L 10 4.5 L 0 9 L 2.25 4.5 z"));
+    assert!(svg.contains("M 0 0 L 8 4 L 0 8 L 1.6 4 z"));
     assert!(!svg.contains("<symbol "));
-    assert!(svg.contains("class=\"actor actor-top\""));
+    assert!(svg.contains("class=\"actor actor-top"));
     assert!(svg.contains(" rx=\"8\""));
     assert!(svg.contains("<rect x=") && svg.contains("class=\"loopLine\""));
     // No palette: the colors are the style sheet's, not inline per participant.
@@ -2868,7 +2913,7 @@ fn a_sequence_diagram_draws_in_the_design_mode() {
     let plain = renderer.render_with(SEQUENCE, &compat(None)).unwrap();
     assert_eq!(plain.matches("<symbol ").count(), 3);
     assert!(!plain.contains("data-role"));
-    assert!(!plain.contains("M 0 0 L 10 4.5 L 0 9 L 2.25 4.5 z"));
+    assert!(!plain.contains("M 0 0 L 8 4 L 0 8 L 1.6 4 z"));
 }
 
 #[test]
@@ -2918,7 +2963,7 @@ fn participant_box(svg: &str, name: &str) -> (f64, f64) {
         .split("<rect ")
         .map(|rect| &rect[..rect.find('>').unwrap_or(rect.len())])
         .find(|rect| {
-            rect.contains(&format!("name=\"{name}\"")) && rect.contains("class=\"actor actor-top\"")
+            rect.contains(&format!("name=\"{name}\"")) && rect.contains("class=\"actor actor-top")
         })
         .expect("the participant's box");
     let rect = format!(" {rect}");
@@ -2935,9 +2980,9 @@ fn a_sequences_columns_share_one_pitch_unless_a_label_needs_more() {
     let svg = renderer.render_with(text, &default(None)).unwrap();
     let xs = lifelines(&svg);
     let pitches: Vec<f64> = xs.windows(2).map(|pair| pair[1] - pair[0]).collect();
-    assert_eq!(pitches[0], 150.0, "{pitches:?}");
-    assert_eq!(pitches[2], 150.0, "{pitches:?}");
-    assert!(pitches[1] > 300.0, "{pitches:?}");
+    assert_eq!(pitches[0], 314.0, "{pitches:?}");
+    assert_eq!(pitches[2], 314.0, "{pitches:?}");
+    assert!(pitches[1] > 314.0, "{pitches:?}");
     // The default spaces short names by the reference's 150 wide columns and 50 between them.
     let plain = lifelines(&renderer.render_with(text, &compat(None)).unwrap());
     assert_eq!(plain[1] - plain[0], 200.0);
@@ -2949,16 +2994,16 @@ fn a_participant_box_fits_its_name_and_the_row_fits_the_boxes() {
     let text = "sequenceDiagram\n  participant A\n  participant Authentication\n  A->>Authentication: hi\n";
     let svg = renderer.render_with(text, &default(None)).unwrap();
     let (width, height) = participant_box(&svg, "A");
-    assert_eq!(width, 96.0);
-    assert_eq!(height, 44.0);
+    assert_eq!(width, 156.0);
+    assert_eq!(height, 56.0);
     let (wide, _) = participant_box(&svg, "Authentication");
-    assert!(wide > 96.0 && wide < 150.0, "{wide}");
+    assert!(wide > 156.0, "{wide}");
     // Without a glyph, the lifelines start below the boxes, at the height of the row.
-    assert!(svg.contains(" y1=\"44\""));
+    assert!(svg.contains(" y1=\"56\""));
     // With an actor, the row is the glyph's, and the boxes stand on its bottom.
     let svg = renderer.render_with(SEQUENCE, &default(None)).unwrap();
     let (_, height) = participant_box(&svg, "Web");
-    assert_eq!(height, 44.0);
+    assert_eq!(height, 56.0);
 }
 
 #[test]
@@ -2980,4 +3025,60 @@ fn a_frames_title_stands_beside_its_tag_and_labels_interrupt_the_lifelines() {
     let plain = renderer.render_with(SEQUENCE, &compat(None)).unwrap();
     assert!(plain.contains("[Valid password]"));
     assert!(!plain.contains("label-gaps"));
+}
+
+#[test]
+fn short_sequences_emphasize_the_busiest_participant_and_color_by_line_type() {
+    let source = "sequenceDiagram\n participant A\n participant B\n participant C\n B->>A: Left\n A-->>B: Right\n B->>C: Next\n C-->>B: Done";
+    let renderer = Renderer::new(&Value::empty_object());
+    let svg = renderer.render_with(source, &default(None)).unwrap();
+    let drawing = svg.as_str();
+    assert!(!drawing.contains("actor-bottom"));
+    assert_eq!(
+        drawing.matches("actor-top seq-participant-primary").count(),
+        1
+    );
+    assert!(drawing.split("<rect ").any(|rect| {
+        let tag = rect.split('>').next().unwrap();
+        tag.contains("name=\"B\"") && tag.contains("seq-participant-primary")
+    }));
+    assert_eq!(
+        drawing
+            .matches("class=\"messageText messageReply\"")
+            .count(),
+        2
+    );
+    assert_eq!(
+        drawing
+            .matches("marker-end=\"url(#d-arrowhead-reply)\"")
+            .count(),
+        2
+    );
+    assert!(style_sheet(&svg).contains("--signalReplyColor:#087965;"));
+    let longer = format!("{source}\n A->>C: Another");
+    assert!(
+        renderer
+            .render_with(&longer, &default(None))
+            .unwrap()
+            .contains("actor-bottom")
+    );
+    let tie = renderer
+        .render_with("sequenceDiagram\n A->>B: Ping", &default(None))
+        .unwrap();
+    assert!(!tie.contains("actor-top seq-participant-primary"));
+    assert!(!tie.contains("id=\"d-arrowhead-reply\""));
+    let configured = Renderer::new(&Value::from(
+        serde_json::json!({"sequence":{"mirrorActors":true,"messageFontWeight":400},"themeVariables":{"signalColor":"#123456"}}),
+    ));
+    let svg = configured.render_with(source, &default(None)).unwrap();
+    assert!(svg.contains("actor-bottom"));
+    assert!(svg.contains("font-weight: 400;"));
+    assert!(svg.contains("--signalReplyColor:var(--signalColor);"));
+    let no_footer = format!("---\nconfig:\n  sequence:\n    mirrorActors: false\n---\n{longer}");
+    assert!(
+        !configured
+            .render_with(&no_footer, &default(None))
+            .unwrap()
+            .contains("actor-bottom")
+    );
 }

@@ -150,8 +150,11 @@ fn render_flowchart(
     prepared: &Prepared<'_>,
     options: &RenderOptions,
 ) -> Result<String, RenderError> {
+    let overrides = prepared.site.user_theme_variables(&prepared.directive);
     with_flowchart(prepared, |input| {
-        flowchart::render_with_animation(input, options.animation)
+        flowchart::render_with_overrides(input, options.animation, &|name| {
+            overrides.get(name).is_some()
+        })
     })
 }
 
@@ -238,7 +241,9 @@ fn render_sequence(
 ) -> Result<String, RenderError> {
     let typed_config = &prepared.view.config;
     let id = prepared.id.as_str();
-    sequence_render::render_with_design(
+    let settings = [prepared.site.settings(), &prepared.directive];
+    let colors = prepared.site.user_theme_variables(&prepared.directive);
+    sequence_render::render_with_overrides(
         &Context {
             fonts: prepared.fonts,
             diagram: &sequence::parse_prepared(
@@ -253,6 +258,18 @@ fn render_sequence(
             id,
         },
         prepared.design,
+        &|key| match key {
+            "fontSize" => settings.iter().any(|config| config.get(key).is_some()),
+            "mirrorActors" | "actorFontWeight" | "messageFontWeight" => {
+                settings.iter().any(|config| {
+                    config
+                        .get("sequence")
+                        .and_then(|section| section.get(key))
+                        .is_some()
+                })
+            }
+            _ => colors.get(key).is_some(),
+        },
     )
 }
 

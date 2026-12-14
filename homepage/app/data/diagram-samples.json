@@ -5,15 +5,15 @@
     {
       "id": "flowchart",
       "label": "Flowchart",
-      "description": "A request is checked for a signed-in visitor, then for a cached page; an uncached page is rendered first.",
-      "source": "flowchart TD\n  request[Incoming request] --> auth{Signed in?}\n  auth -->|yes| cache{In the cache?}\n  auth -->|no| login[Sign-in page]\n  cache -->|yes| page[Cached page]\n  cache -->|no| render[Render the page]\n  render --> page\n",
+      "description": "A draft goes through review. Approval leads to publication. A request for changes sends the draft back for another review.",
+      "source": "flowchart LR\n  draft([Draft]) --> review[Review] --> decision{Approved?}\n  decision -->|Yes| publish[Publish] --> live([Live])\n  decision -->|No| revise[Revise] --> review\n",
       "file": "flowchart.svg"
     },
     {
       "id": "sequence",
       "label": "Sequence",
-      "description": "A reader opens a guide. The site asks the build for the page, the build returns HTML with inline SVG, and the site sends it to the reader.",
-      "source": "sequenceDiagram\n  actor Reader\n  participant Site as Documentation site\n  participant Build\n  Reader->>Site: Open the guide\n  Site->>Build: Page not cached\n  Build-->>Site: HTML with inline SVG\n  Site-->>Reader: The page, diagrams included\n",
+      "description": "The app saves a draft through the API. The store returns the version number and the API confirms the save.",
+      "source": "sequenceDiagram\n  participant App\n  participant API\n  participant Store\n  App->>API: Save draft\n  API->>Store: Create version\n  Store-->>API: Version 42\n  API-->>App: Saved\n",
       "file": "sequence.svg"
     },
     {
@@ -124,19 +124,19 @@
     "dark": "design-decision-dark.svg"
   },
   "schemes": {
-    "source": "sequenceDiagram\n  actor Reader\n  participant Site as Documentation site\n  participant Build\n  Reader->>Site: Open the guide\n  Site->>Build: Page not cached\n  Build-->>Site: HTML with inline SVG\n  Site-->>Reader: The page, diagrams included\n",
-    "description": "A reader opens a guide. The site asks the build for the page, the build returns HTML with inline SVG, and the site sends it to the reader.",
+    "source": "sequenceDiagram\n  participant App\n  participant API\n  participant Store\n  App->>API: Save draft\n  API->>Store: Create version\n  Store-->>API: Version 42\n  API-->>App: Saved\n",
+    "description": "The app saves a draft through the API. The store returns the version number and the API confirms the save.",
     "light": "scheme-light.svg",
     "dark": "scheme-dark.svg"
   },
   "file": {
     "sample": "flowchart",
-    "bytes": 25458,
-    "fontFaces": 1,
-    "fontBytes": 3748,
-    "textElements": 10,
+    "bytes": 113965,
+    "fontFaces": 2,
+    "fontBytes": 5908,
+    "textElements": 8,
     "htmlElements": 0,
     "scripts": 0,
-    "label": "<g class=\"label\" style=\"\" transform=\"translate(0, -8.5)\">\n  <rect></rect>\n  <g>\n    <rect class=\"background\" style=\"stroke: none\"></rect>\n    <text y=\"-10.1\" text-anchor=\"start\" style=\"\">\n      <tspan class=\"text-outer-tspan row\" x=\"-32.8828125\" y=\"14\" text-anchor=\"start\">\n        <tspan font-style=\"normal\" class=\"text-inner-tspan\" font-weight=\"normal\" x=\"-32.8828125\">Signed</tspan>\n        <tspan font-style=\"normal\" class=\"text-inner-tspan\" font-weight=\"normal\" x=\"10.1328125\"> in?</tspan>\n      </tspan>\n    </text>\n  </g>\n</g>"
+    "label": "<g class=\"label\" style=\"font-size:14px !important\" transform=\"translate(0, -8.5)\">\n  <rect></rect>\n  <g>\n    <rect class=\"background\" style=\"stroke: none\"></rect>\n    <text y=\"-10.1\" text-anchor=\"start\" style=\"font-size:14px !important\">\n      <tspan class=\"text-outer-tspan row\" x=\"-35.90625\" y=\"14\" text-anchor=\"start\">\n        <tspan font-style=\"normal\" class=\"text-inner-tspan\" font-weight=\"bold\" x=\"-35.90625\">Approved?</tspan>\n      </tspan>\n    </text>\n  </g>\n</g>"
   }
 }

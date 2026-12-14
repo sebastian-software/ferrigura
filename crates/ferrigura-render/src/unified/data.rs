@@ -163,6 +163,10 @@ pub struct Node {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub class: Option<ClassNodeData>,
 
+    /// The flowchart's default styling for common shapes.
+    #[serde(skip)]
+    pub flowchart_style: FlowchartStyle,
+
     /// The size the layout uses: the measured box of a leaf, ELK's size afterwards.
     #[serde(skip)]
     pub width: Option<f64>,
@@ -183,6 +187,22 @@ pub struct Node {
     /// corner. ELK takes them as labels without a placement, which the node's margins hold.
     #[serde(skip)]
     pub beside: Vec<(f64, f64, f64, f64)>,
+}
+
+/// Styling that the flowchart assigns after resolving its graph.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum FlowchartStyle {
+    /// The shape's existing styling.
+    #[default]
+    Standard,
+    /// A process rectangle.
+    Process,
+    /// A stadium without an incoming edge.
+    Start,
+    /// A stadium reached from another step.
+    Terminal,
+    /// A decision diamond.
+    Decision,
 }
 
 impl Node {

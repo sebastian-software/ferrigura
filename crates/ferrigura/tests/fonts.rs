@@ -601,6 +601,10 @@ fn font_sources_also_bind_default_faces_and_respect_style() {
     let options = RenderOptions {
         no_embed_fonts: true,
         font_sources: vec![
+            FontSource {
+                weight: 700,
+                ..font_source("Lexica Ultralegible", "https://example.invalid/bold.woff2")
+            },
             font_source(
                 "Lexica Ultralegible",
                 "https://example.invalid/normal.woff2",
@@ -619,7 +623,15 @@ fn font_sources_also_bind_default_faces_and_respect_style() {
         .render_with("flowchart LR\n A[\"plain\"]", &options)
         .unwrap();
     assert_eq!(svg.matches("@font-face{").count(), 1);
-    assert!(svg.contains("normal.woff2") && !svg.contains("italic.woff2"));
+    assert!(svg.contains("bold.woff2") && !svg.contains("italic.woff2"));
+    let regular = renderer
+        .render_with(
+            "flowchart LR\n A[plain]\n style A font-weight:normal",
+            &options,
+        )
+        .unwrap();
+    assert_eq!(regular.matches("@font-face{").count(), 1);
+    assert!(regular.contains("normal.woff2") && !regular.contains("italic.woff2"));
 }
 
 #[test]
