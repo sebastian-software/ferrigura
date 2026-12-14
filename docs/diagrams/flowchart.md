@@ -155,7 +155,7 @@ Error texts are ferrigura's own. Where a ported spec asserts Mermaid's exact tex
 
 ### Layout engine
 
-Flowcharts use ELK Layered unless the caller selects TALA for that render.
+Flowcharts use ELK Layered by default. TALA-enabled builds also compare small feedback loops and prefer a shorter, straight TALA grid.
 The caller's choice takes precedence over the Mermaid document's `layout` setting.
 
 - In the CLI, run `ferrigura --layout-engine tala diagram.mmd`.
@@ -168,7 +168,7 @@ The adapter in `flowchart/tala.rs` passes the measured graph to
 engines share label measurement and SVG painting. When TALA grows a node to
 make room for connectors, Ferrigura sizes its outline to the returned box and
 keeps its measured label at the original text size. Edges at a resized
-stadium meet its painted outline. TALA requires the default look. A request with `compat`, an unsupported shape or a build without TALA
+stadium meet its painted outline. An explicit TALA request with `compat` uses Mermaid styling on TALA geometry. A request with an unsupported shape or a build without TALA
 returns a render error. See the [layout engine guide](../layout-engines.md)
 for supported shapes and examples.
 

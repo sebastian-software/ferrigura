@@ -48,6 +48,12 @@ export const documents = [...new Set([...featured.keys(), ...docs])].map((source
 /** Pages written in homepage/app/routes, each placed after a generated page. */
 const authored = [
   {
+    path: 'comparisons/feedback-loops',
+    title: 'Mermaid, Pele and Ferrigura',
+    section: 'comparisons',
+    after: 'comparisons/overview',
+  },
+  {
     path: 'comparisons/elk-and-tala',
     title: 'ELK and TALA',
     section: 'comparisons',

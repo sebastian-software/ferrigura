@@ -1,0 +1,26 @@
+---
+title: Mermaid, Pele and Ferrigura
+description: See how three renderers draw the same two feedback loops from unchanged Mermaid source.
+---
+
+import { CycleComparison } from '../../components/cycle-comparison';
+
+Follow the arrows that lead back to the first step. Each renderer gets the same Mermaid file and chooses its own layout. The drawings shrink to fit the page. Select **Show at actual size** to compare distances in SVG units, or open any drawing using its dimensions.
+
+## When a test fails
+
+A failed test goes straight back to planning. A problem after shipping also sends the team back to Plan. Mermaid and Pele keep the forward path easy to read from left to right. Ferrigura puts Test directly above Plan, with Watch beside it.
+
+<CycleComparison id="delivery-cycle" />
+
+## When a team changes course
+
+Start at Observe. After Adapt, the team can return to Observe immediately or go through Learn and Share first. The two columns in the TALA drawing bring both decisions close to Observe.
+
+<CycleComparison id="learning-loop" />
+
+## How to read the comparison
+
+These examples show cycles where TALA wins the [automatic layout comparison](/guide/layout-engines/). They are a selected pair, and the dimensions describe these drawings only. For a one-way workflow and examples with nested groups or labeled edges, see [ELK and TALA](/comparisons/elk-and-tala/).
+
+The site renders Mermaid in Chromium, Pele in Node.js and Ferrigura from the repository source with TALA enabled. The generator checks that automatic selection produces exactly the explicit TALA drawing and differs from ELK. No layout engine is specified in either input file.

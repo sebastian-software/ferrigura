@@ -7,6 +7,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { format } from 'oxfmt';
 
+import { renderCycles } from './render-cycles.mjs';
+
 const repository = new URL('../../', import.meta.url);
 const binary = fileURLToPath(new URL('target/debug/examples/tala_pilot', repository));
 const data = new URL('../app/data/layout-comparison.json', import.meta.url);
@@ -100,6 +102,7 @@ try {
       tala: { ...results[1], engine: 'tala', name: 'TALA in Rust' },
     });
   }
+  await renderCycles((file) => run(binary, ['auto', file]), check);
   const pin = await readFile(new URL('tools/tala-pilot/reference/build.sh', repository), 'utf8');
   const reference = /^pin=([a-f0-9]{40})$/m.exec(pin)?.[1];
   assert(reference, 'The TALA bridge has no pinned revision');

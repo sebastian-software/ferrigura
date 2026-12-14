@@ -44,7 +44,7 @@ impl Axis {
     }
 }
 
-pub(super) fn compact(measured: &mut Measured) {
+pub(super) fn compact(measured: &mut Measured) -> bool {
     // Only rectilinear segments survive independent, piecewise translations
     // of their endpoints. Preserve the entire drawing for other routes.
     let data = &mut measured.data;
@@ -55,7 +55,7 @@ pub(super) fn compact(measured: &mut Measured) {
                 .windows(2)
                 .any(|p| p[0].x != p[1].x && p[0].y != p[1].y)
     }) {
-        return;
+        return false;
     }
     let mut x = Axis::default();
     let mut y = Axis::default();
@@ -94,7 +94,7 @@ pub(super) fn compact(measured: &mut Measured) {
         }
     }
     // Compare the grid against the already shortened routes.
-    let _ = grid::align(data);
+    grid::align(data).is_some()
 }
 
 #[cfg(test)]

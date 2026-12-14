@@ -15,7 +15,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     let [operation, input, files @ ..] = args.as_slice() else {
         return Err(
-            "usage: tala_pilot <measure|elk|elk-geometry|presentation|paint|paint-source|tala|benchmark> input.mmd [arguments]"
+            "usage: tala_pilot <measure|auto|elk|elk-geometry|presentation|paint|paint-source|tala|benchmark> input.mmd [arguments]"
                 .into(),
         );
     };
@@ -27,6 +27,20 @@ fn main() -> Result<(), Box<dyn Error>> {
         ("measure", []) => {
             let graph = with_flowchart_probe(&source, &config, &options, pilot::measured_graph)?;
             serde_json::to_writer(&mut output, &graph)?;
+        }
+        ("auto", []) => {
+            let renderer = Renderer::builder(&Value::empty_object()).with_all().build();
+            let options = RenderOptions {
+                id: Some("cycle".into()),
+                ..options
+            };
+            let svg = renderer.render_with(&source, &options)?;
+            if svg != renderer.render_with_engine(&source, &options, LayoutEngine::Tala)?
+                || svg == renderer.render_with_engine(&source, &options, LayoutEngine::Elk)?
+            {
+                return Err("automatic layout did not select a distinct TALA drawing".into());
+            }
+            output.write_all(svg.as_bytes())?;
         }
         ("elk" | "tala", []) => {
             let engine = if operation == "elk" {
@@ -80,9 +94,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         ("benchmark", [engine, stage, warmup, samples]) => {
             let engine = match engine.as_str() {
-                "elk" => LayoutEngine::Elk,
-                "tala" => LayoutEngine::Tala,
-                _ => return Err("benchmark engine must be elk or tala".into()),
+                "auto" if stage == "render" => None,
+                "elk" => Some(LayoutEngine::Elk),
+                "tala" => Some(LayoutEngine::Tala),
+                _ => return Err("benchmark engine must be elk, tala or auto (render only)".into()),
             };
             let warmup: usize = warmup.parse()?;
             let samples: usize = samples.parse()?;
@@ -90,12 +105,14 @@ fn main() -> Result<(), Box<dyn Error>> {
             let run = || -> Result<u128, ferrigura::Error> {
                 if stage == "layout" {
                     return with_flowchart_probe(&source, &config, &options, |input| {
-                        pilot::layout_time_ns(input, engine == LayoutEngine::Tala)
+                        pilot::layout_time_ns(input, engine == Some(LayoutEngine::Tala))
                     });
                 }
                 let start = Instant::now();
-                let svg =
-                    std::hint::black_box(renderer.render_with_engine(&source, &options, engine)?);
+                let svg = match engine {
+                    Some(engine) => renderer.render_with_engine(&source, &options, engine)?,
+                    None => renderer.render_with(&source, &options)?,
+                };
                 let elapsed = start.elapsed().as_nanos();
                 std::hint::black_box(svg);
                 Ok(elapsed)

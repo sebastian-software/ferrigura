@@ -8,6 +8,7 @@ import {
 } from 'ferramenta-family/monografie';
 
 import comparison from '../data/layout-comparison.json';
+import { CycleComparison } from './cycle-comparison';
 import { Source } from './homepage-specimens';
 
 type Sample = (typeof comparison.examples)[number];
@@ -129,8 +130,6 @@ export function LayoutExample({ id }: { id: string }) {
 }
 
 export function HomepageLayouts() {
-  const sample = comparison.examples.find(({ id }) => id === 'delivery-cycle');
-  if (!sample) throw new Error('No delivery cycle comparison');
   return (
     <MonoChapter
       id="layout-engines"
@@ -139,12 +138,14 @@ export function HomepageLayouts() {
       lead="A failed test and a problem in production both send work back to planning. Follow the arrows back to Plan in each drawing."
     >
       <p>
-        ELK Layered, the default, puts the six stages in one row. The two return paths wrap around
-        it. TALA folds the cycle into two rows, placing Test directly above Plan. All seven
+        Mermaid and Pele lay out the stages from left to right with the return paths outside it.
+        Ferrigura selects TALA for this cycle. Test sits directly above Plan, and all seven
         connections run straight.
       </p>
-      <LayoutPair sample={sample} />
+      <CycleComparison id="delivery-cycle" />
       <p>
+        <Link to="/comparisons/feedback-loops/">Compare all three renderers</Link>
+        {' · '}
         <Link to="/comparisons/elk-and-tala/">Compare ELK and TALA</Link>
         {' · '}
         <Link to="/guide/layout-engines/">Choose a layout engine</Link>

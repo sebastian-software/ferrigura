@@ -121,15 +121,15 @@ fn tala_selection_requires_a_tala_enabled_build() {
 
 #[cfg(feature = "tala")]
 #[test]
-fn tala_selection_renders_a_supported_flowchart_and_rejects_compat() {
+fn tala_selection_supports_both_looks() {
     let flow = "flowchart LR\n A[Input]\n";
     let svg = run(&["--layout-engine", "tala"], flow);
     assert!(svg.status.success(), "{}", stderr(&svg));
     assert!(stdout(&svg).contains("Input"));
     let compatible = run(&["--layout-engine", "tala", "--compat"], flow);
-    assert_eq!(compatible.status.code(), Some(1));
-    assert!(stdout(&compatible).is_empty());
-    assert!(stderr(&compatible).contains("compat"));
+    assert!(compatible.status.success(), "{}", stderr(&compatible));
+    assert!(stdout(&compatible).contains("Input"));
+    assert_ne!(stdout(&compatible), stdout(&svg));
     let connected = "flowchart LR\n A{Input?} --> B[Output]\n";
     assert!(run(&["--layout-engine", "elk"], connected).status.success());
     let svg = run(&["--layout-engine", "tala"], connected);

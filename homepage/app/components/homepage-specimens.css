@@ -325,3 +325,61 @@
 .fgr-layout-metrics .mono-table {
   min-width: 0;
 }
+
+.fgr-cycle {
+  min-width: 0;
+  margin-block: 2rem;
+}
+.fgr-cycle > figcaption,
+.fgr-cycle-label {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.fgr-cycle > figcaption {
+  margin-bottom: 1rem;
+}
+.fgr-cycle label {
+  cursor: pointer;
+  font-size: 0.875rem;
+}
+.fgr-cycle-row {
+  background: white;
+  color: #28374b;
+  border: 1px solid #dcdedc;
+  padding: clamp(12px, 2.5vw, 28px);
+}
+.fgr-cycle-row + .fgr-cycle-row {
+  border-top: 0;
+}
+.fgr-cycle-label {
+  font:
+    13px/1.5 ui-monospace,
+    monospace;
+}
+.fgr-cycle-label a {
+  color: inherit;
+}
+.fgr-cycle-paper {
+  overflow-x: auto;
+  padding-block: 1.2rem 0.25rem;
+}
+.fgr-cycle .fgr-cycle-paper img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: auto;
+  border: 0;
+  box-shadow: none;
+}
+.fgr-cycle:has(input:checked) .fgr-cycle-paper img {
+  max-width: none;
+}
+.fgr-cycle details {
+  margin-top: 1rem;
+}
+.fgr-cycle pre {
+  overflow: auto;
+}

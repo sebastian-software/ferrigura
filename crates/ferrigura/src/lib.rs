@@ -72,7 +72,8 @@ pub struct RenderOptions {
     /// diagram type is drawn in ferrigura's look, with hairline outlines, color by the role of a
     /// node, rounded corners and soft shadows, and with its own measures: a node grows to give its
     /// edges room, spacings and group paddings are wider, and sequence diagrams and mindmaps have
-    /// a layout of their own. `true` draws what the reference draws, for every type. Font and
+    /// a layout of their own. `true` uses Mermaid styling and, unless TALA is explicitly
+    /// selected, Mermaid geometry. Font and
     /// readability fixes apply in both renderings, and the user's `themeVariables` and `classDef`
     /// styles apply on top of both.
     pub compat: bool,
@@ -329,7 +330,7 @@ impl Renderer {
     /// configuration. Use [`Self::render_with`] to keep normal engine selection.
     ///
     /// TALA requires the `tala` Cargo feature and accepts supported flowcharts in
-    /// Ferrigura's default look. The selected engine is never substituted on failure.
+    /// either look. The selected engine is never substituted on failure.
     ///
     /// # Errors
     /// Returns the usual render errors and an option error if the engine is unavailable or the
@@ -374,7 +375,7 @@ impl Renderer {
         let (source, kind) = detect_source(text)?;
         let plugin = self.plugin(kind)?;
         if let Some(engine) = engine {
-            validate_layout_engine(kind, options, engine)?;
+            validate_layout_engine(kind, engine)?;
         }
         if options.animation.is_some()
             && !matches!(
@@ -403,6 +404,17 @@ impl Renderer {
                     if engine == Some(LayoutEngine::Tala) {
                         return with_flowchart(&prepared, |input| {
                             flowchart::render_with_tala(input, options.animation)
+                        });
+                    }
+                    #[cfg(feature = "tala")]
+                    if kind == DiagramType::Flowchart
+                        && engine.is_none()
+                        && !options.compat
+                        && !user_sets_layout(Some(self.site.settings()), &prepared.directive)
+                        && !ferrigura_syntax::requests_elk(&prepared.source)
+                    {
+                        return with_flowchart(&prepared, |input| {
+                            flowchart::render_automatic(input, options.animation)
                         });
                     }
                     plugin.render(&prepared, options)
@@ -1035,11 +1047,7 @@ pub fn render_with(
         .render_with(text, options)
 }
 
-fn validate_layout_engine(
-    kind: DiagramType,
-    options: &RenderOptions,
-    engine: LayoutEngine,
-) -> Result<(), RenderError> {
+fn validate_layout_engine(kind: DiagramType, engine: LayoutEngine) -> Result<(), RenderError> {
     let reason = match engine {
         LayoutEngine::Elk
             if !matches!(
@@ -1059,7 +1067,6 @@ fn validate_layout_engine(
         LayoutEngine::Tala if kind != DiagramType::Flowchart => {
             "TALA is only available for flowcharts"
         }
-        LayoutEngine::Tala if options.compat => "TALA cannot be used with compatibility mode",
         _ => return Ok(()),
     };
     Err(RenderError::Options(reason.to_owned()))

@@ -35,8 +35,9 @@ explicit selection, Ferrigura uses the diagram’s usual layout. An explicit
 selection takes precedence over the document’s Mermaid layout setting.
 
 Pass `{ layoutEngine: 'tala' }` to choose TALA for supported flowcharts in
-Ferrigura’s default look. A request with `compat: true`, an unavailable
-engine, or an unsupported input throws a render error. The package’s
+either look. Without an explicit engine, small feedback loops can use
+a shorter TALA grid. `compat: true` alone preserves Mermaid geometry.
+Unavailable engines and unsupported explicit requests throw a render error. The package’s
 `NOTICE.md` identifies the TALA source for that release and includes the
 separate ELK and TALA notices. See the
 [layout-engine guide](https://ferrigura.dev/guide/layout-engines/) for examples.
