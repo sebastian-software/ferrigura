@@ -42,8 +42,8 @@ export function Explainer() {
           <h3>Publish the drawing once</h3>
           <p>
             Ferrigura reads that text, measures the labels and routes the lines in Rust. Readers get
-            a finished SVG and download no diagram renderer. Pick a diagram type below to compare
-            the source and the result.
+            a finished SVG and download no diagram renderer. Choose Overview to see all ten types,
+            then pick a drawing to read its source.
           </p>
         </div>
       </MonoSpread>

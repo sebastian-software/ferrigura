@@ -34,15 +34,22 @@ const gallery = [
     id: 'sequence',
     label: 'Sequence',
     description:
-      'The app saves a draft through the API. The store returns the version number and the API confirms the save.',
+      'The API checks the cache for a profile. On a miss it retries the lookup up to three times before returning the result.',
     source: `sequenceDiagram
   participant App
   participant API
-  participant Store
-  App->>API: Save draft
-  API->>Store: Create version
-  Store-->>API: Version 42
-  API-->>App: Saved
+  participant Cache
+  App->>API: Load profile
+  API->>Cache: Find profile
+  alt Cache hit
+    Cache-->>API: Profile
+    API-->>App: Profile
+  else Cache miss
+    loop Up to 3 attempts
+      API->>API: Fetch profile
+    end
+    API-->>App: Result
+  end
 `,
   },
   {
@@ -76,8 +83,10 @@ const gallery = [
       'A page starts as a draft, goes to review, returns to draft when changes are requested, and is published, then archived.',
     source: `stateDiagram-v2
   [*] --> Draft
-  Draft --> Review: submit
-  Review --> Draft: request changes
+  state Editorial {
+    Draft --> Review: submit
+    Review --> Draft: request changes
+  }
   Review --> Published: approve
   Published --> Archived: retire
   Archived --> [*]

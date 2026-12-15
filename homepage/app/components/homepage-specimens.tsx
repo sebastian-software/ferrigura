@@ -87,22 +87,39 @@ function useGallery() {
   const [selected, setSelected] = useState(first.id);
   const [loaded, setLoaded] = useState<Record<string, string>>({ [first.file]: firstDrawing });
   const sample = samples.samples.find(({ id }) => id === selected) ?? first;
-  const svg = loaded[sample.file] ?? firstDrawing;
   const choose = (id: string) => {
+    setSelected(id);
     const next = samples.samples.find((entry) => entry.id === id);
-    if (next === undefined) return;
-    if (loaded[next.file] !== undefined) {
-      setSelected(id);
-      return;
-    }
+    if (!next || loaded[next.file] !== undefined) return;
     const load = drawings[`../data/diagrams/${next.file}`];
     if (load === undefined) throw new Error(`No rendered file ${next.file}`);
     void load().then((drawing) => {
       setLoaded((current) => ({ ...current, [next.file]: drawing }));
-      setSelected(id);
     });
   };
-  return { selected, sample, svg, choose };
+  return { selected, sample, svg: loaded[sample.file], choose };
+}
+
+function DiagramOverview({ choose }: { choose: (id: string) => void }) {
+  return (
+    <div className="fgr-overview">
+      {samples.samples.map(({ id, label, file }) => (
+        <button
+          type="button"
+          key={id}
+          onClick={(event) => {
+            const gallery = event.currentTarget.closest('.fgr-gallery');
+            gallery?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')?.focus();
+            gallery?.scrollIntoView({ block: 'start' });
+            choose(id);
+          }}
+        >
+          <span>{label}</span>
+          <img src={urlOf(file)} alt="" loading="lazy" />
+        </button>
+      ))}
+    </div>
+  );
 }
 
 export function DiagramGallery() {
@@ -112,29 +129,40 @@ export function DiagramGallery() {
       <MonoSegmented
         label="Diagram type"
         value={selected}
-        options={samples.samples.map(({ id, label }) => ({ value: id, label }))}
+        options={[
+          { value: 'all', label: 'Overview' },
+          ...samples.samples.map(({ id, label }) => ({ value: id, label })),
+        ]}
         onChange={choose}
       />
-      <MonoCompare
-        label="Diagram view"
-        before={{
-          label: 'Source',
-          meta: `${sample.id}.mmd`,
-          content: <Source label={`${sample.label} diagram text`}>{sample.source}</Source>,
-        }}
-        after={{
-          label: 'SVG',
-          meta: sample.file,
-          content: (
-            <>
-              <Drawing svg={svg} label={sample.description} />
-              <p className="fgr-open">
-                <a href={urlOf(sample.file)}>Open the SVG file</a>
-              </p>
-            </>
-          ),
-        }}
-      />
+      {selected === 'all' ? (
+        <DiagramOverview choose={choose} />
+      ) : (
+        <MonoCompare
+          label="Diagram view"
+          before={{
+            label: 'Source',
+            meta: `${sample.id}.mmd`,
+            content: <Source label={`${sample.label} diagram text`}>{sample.source}</Source>,
+          }}
+          after={{
+            label: 'SVG',
+            meta: sample.file,
+            content: (
+              <>
+                {svg !== undefined ? (
+                  <Drawing svg={svg} label={sample.description} />
+                ) : (
+                  <p role="status">Loading drawing…</p>
+                )}
+                <p className="fgr-open">
+                  <a href={urlOf(sample.file)}>Open the SVG file</a>
+                </p>
+              </>
+            ),
+          }}
+        />
+      )}
       <MonoCaption>
         {credit}, rendered with <code>{"renderer.render(text, { colorScheme: 'light' })"}</code>.
         The page switches between files rendered ahead of time; no renderer runs in your browser.

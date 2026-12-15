@@ -12,8 +12,8 @@
     {
       "id": "sequence",
       "label": "Sequence",
-      "description": "The app saves a draft through the API. The store returns the version number and the API confirms the save.",
-      "source": "sequenceDiagram\n  participant App\n  participant API\n  participant Store\n  App->>API: Save draft\n  API->>Store: Create version\n  Store-->>API: Version 42\n  API-->>App: Saved\n",
+      "description": "The API checks the cache for a profile. On a miss it retries the lookup up to three times before returning the result.",
+      "source": "sequenceDiagram\n  participant App\n  participant API\n  participant Cache\n  App->>API: Load profile\n  API->>Cache: Find profile\n  alt Cache hit\n    Cache-->>API: Profile\n    API-->>App: Profile\n  else Cache miss\n    loop Up to 3 attempts\n      API->>API: Fetch profile\n    end\n    API-->>App: Result\n  end\n",
       "file": "sequence.svg"
     },
     {
@@ -27,7 +27,7 @@
       "id": "state",
       "label": "State",
       "description": "A page starts as a draft, goes to review, returns to draft when changes are requested, and is published, then archived.",
-      "source": "stateDiagram-v2\n  [*] --> Draft\n  Draft --> Review: submit\n  Review --> Draft: request changes\n  Review --> Published: approve\n  Published --> Archived: retire\n  Archived --> [*]\n",
+      "source": "stateDiagram-v2\n  [*] --> Draft\n  state Editorial {\n    Draft --> Review: submit\n    Review --> Draft: request changes\n  }\n  Review --> Published: approve\n  Published --> Archived: retire\n  Archived --> [*]\n",
       "file": "state.svg"
     },
     {
@@ -124,8 +124,8 @@
     "dark": "design-decision-dark.svg"
   },
   "schemes": {
-    "source": "sequenceDiagram\n  participant App\n  participant API\n  participant Store\n  App->>API: Save draft\n  API->>Store: Create version\n  Store-->>API: Version 42\n  API-->>App: Saved\n",
-    "description": "The app saves a draft through the API. The store returns the version number and the API confirms the save.",
+    "source": "sequenceDiagram\n  participant App\n  participant API\n  participant Cache\n  App->>API: Load profile\n  API->>Cache: Find profile\n  alt Cache hit\n    Cache-->>API: Profile\n    API-->>App: Profile\n  else Cache miss\n    loop Up to 3 attempts\n      API->>API: Fetch profile\n    end\n    API-->>App: Result\n  end\n",
+    "description": "The API checks the cache for a profile. On a miss it retries the lookup up to three times before returning the result.",
     "light": "scheme-light.svg",
     "dark": "scheme-dark.svg"
   },
