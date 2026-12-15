@@ -164,6 +164,11 @@ pnpm -C tools/port run test:font-alias-browser
 pnpm -C tools/port port:scope-pie
 ```
 
+### Core coverage and visual review
+
+[Core coverage](./core-coverage.md) explains how to measure a crate and inspect missed regions.
+[Visual regression review](../tools/port/visual/README.md) compares the base and proposed renderings pixel by pixel and describes how to approve a difference.
+
 ### Snapshots and platform checks
 
 The Linux arm64 job checks the corpus hashes and runs the TALA and JavaScript math tests. Run these on aarch64 to reproduce the job.

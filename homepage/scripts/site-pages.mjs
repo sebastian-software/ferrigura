@@ -14,6 +14,7 @@ const featured = new Map([
   ['docs/diagrams/README.md', 'diagrams/overview'],
   ['docs/ARCHITECTURE.md', 'architecture/overview'],
   ['docs/DEVELOPING.md', 'guide/development'],
+  ['docs/core-coverage.md', 'guide/core-coverage'],
   ['docs/LEARNINGS.md', 'architecture/learnings'],
   ['docs/canonical-model.md', 'architecture/canonical-model'],
   ['docs/decisions/README.md', 'architecture/decisions'],

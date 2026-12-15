@@ -1,0 +1,29 @@
+name: Rust core coverage
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '35 4 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: core-coverage-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup component add llvm-tools-preview
+      - run: python3 scripts/core-coverage.py
+      - name: Write coverage to the job summary
+        run: cat target/core-coverage/summary.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: rust-core-coverage
+          path: target/core-coverage/
+          if-no-files-found: error

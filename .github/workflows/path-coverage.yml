@@ -1,0 +1,47 @@
+name: SVG path coverage
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: path-coverage-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  path-coverage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: .baseline
+          persist-credentials: false
+      - run: rustup component add llvm-tools-preview
+      - name: Measure both revisions with the same harness
+        run: |
+          python3 scripts/core-coverage.py --root .baseline -p ferrigura-path --output-dir target/path-base
+          python3 scripts/core-coverage.py -p ferrigura-path --output-dir target/path-merge
+          {
+            echo '### Base'
+            cat target/path-base/summary.md
+            echo
+            echo '### Proposed merge'
+            cat target/path-merge/summary.md
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: path-coverage
+          path: |
+            target/path-base
+            target/path-merge
+          if-no-files-found: error
+          retention-days: 14
+      - name: Reject additional uncovered lines, functions or regions
+        run: python3 scripts/core-coverage-diff.py target/path-base/coverage.json target/path-merge/coverage.json
