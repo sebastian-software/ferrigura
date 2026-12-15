@@ -5,22 +5,22 @@
       "id": "Service",
       "x": 0,
       "y": 0,
-      "width": 272,
-      "height": 178
+      "width": 224,
+      "height": 166
     },
     {
       "id": "Worker",
       "x": 60,
       "y": 60,
-      "width": 152,
-      "height": 58
+      "width": 104,
+      "height": 46
     },
     {
       "id": "Queue",
-      "x": 348,
+      "x": 345,
       "y": 60,
-      "width": 152,
-      "height": 58
+      "width": 104,
+      "height": 46
     }
   ],
   "edges": [
@@ -28,12 +28,12 @@
       "id": "L_Worker_Queue_0",
       "points": [
         {
-          "x": 212,
-          "y": 89
+          "x": 164,
+          "y": 83
         },
         {
-          "x": 348,
-          "y": 89
+          "x": 345,
+          "y": 83
         }
       ]
     }

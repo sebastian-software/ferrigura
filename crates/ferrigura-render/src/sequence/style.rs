@@ -73,9 +73,9 @@ fn write_declarations(css: &mut String, tokens: &ThemeTokens, design: Option<Des
 
         let _ = write!(
             css,
-            "--frameBorder:{};--frameTag:{};",
+            "--frameBorder:{};--frameWash:{};",
             custom("labelBoxBorderColor", blue.mark),
-            custom("labelBoxBkgColor", blue.tint)
+            custom("labelBoxBkgColor", blue.mark)
         );
         crate::design::write_declarations(css, tone, Some(tokens));
     }
@@ -191,8 +191,8 @@ fn write_design_rules(css: &mut String, id: &str) {
 {id} .messageArrow.messageReply .messageArrowFill{{fill:var(--signalReplyColor);}}\
 {id} .messageArrow.messageReply .messageArrowStroke{{stroke:var(--signalReplyColor);}}\
 {id} .loopLine{{stroke-width:{node};stroke-dasharray:none;stroke:var(--frameBorder);stroke-opacity:0.65;fill:none;}}\
-{id} .labelBox{{stroke:none;fill:var(--frameTag);filter:none;}}\
-{id} .frame-wash{{fill:var(--frameBorder);fill-opacity:0.055;stroke:none;}}\
+{id} .labelText,{id} .labelText>tspan{{fill:var(--frameBorder);}}\
+{id} .frame-wash{{fill:var(--frameWash);fill-opacity:0.055;stroke:none;}}\
 {id} .frame-wash[data-role=\"decision\"]{{fill:var(--decisionBorder);}}\
 {id} .activation0,{id} .activation1,{id} .activation2{{stroke-width:{node};}}\
 {id} g rect.rect{{filter:none;stroke:var(--labelBoxBorderColor);stroke-width:1px;}}\
@@ -205,7 +205,6 @@ fn write_design_rules(css: &mut String, id: &str) {
 {id} g>rect.rect{{fill-opacity:0.16;}}\
 {id} [data-role=\"data\"] path{{fill:var(--dataBkg);stroke:var(--dataBorder);stroke-width:{node};}}\
 {id} [data-role=\"decision\"] .loopLine{{stroke:var(--decisionBorder);}}\
-{id} [data-role=\"decision\"] .labelBox{{fill:var(--decisionBkg);}}\
 {id} [data-role=\"decision\"] .labelText,{id} [data-role=\"decision\"] .labelText>tspan{{fill:var(--decisionText);}}\
 {id}-drop-shadow feDropShadow{{flood-color:var(--floodColor);flood-opacity:1;}}",
         node = crate::design::NODE_STROKE_WIDTH,

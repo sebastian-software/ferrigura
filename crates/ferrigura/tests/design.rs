@@ -92,23 +92,22 @@ fn a_node_gives_the_edges_of_its_busiest_side_room() {
     let designed = renderer.render_with(across, &default(None)).unwrap();
     let (width, height) = node_size(&plain, "E");
     // 20 for each edge after the first, and 24 at both ends of the side.
-    assert_eq!(node_size(&designed, "E"), (width, 108.0));
-    assert_eq!(node_size(&designed, "A"), (width, 88.0));
-    assert_eq!(node_size(&designed, "F"), (width, 58.0));
-    assert!(height < 88.0);
+    assert_eq!(node_size(&designed, "E"), (104.0, 108.0));
+    assert_eq!(node_size(&designed, "A"), (104.0, 88.0));
+    assert_eq!(node_size(&designed, "F"), (104.0, 46.0));
+    assert!(width > 104.0 && height < 88.0);
 
     // From top to bottom the side runs along the width, which a node usually has already.
     let down = across.replace("flowchart LR", "flowchart TD");
-    let plain = renderer.render_with(&down, &compat(None)).unwrap();
     let designed = renderer.render_with(&down, &default(None)).unwrap();
-    assert_eq!(node_size(&designed, "E"), (node_size(&plain, "E").0, 58.0));
+    assert_eq!(node_size(&designed, "E"), (108.0, 46.0));
     let many = "flowchart TD\n  A --> Z[Sink]\n  B --> Z\n  C --> Z\n  D --> Z\n  E --> Z\n  F --> Z\n  G --> Z\n  H --> Z\n  I --> Z\n";
     let plain = renderer.render_with(many, &compat(None)).unwrap();
     let designed = renderer.render_with(many, &default(None)).unwrap();
     let (width, height) = node_size(&plain, "Z");
     assert!(width < 208.0);
     assert!(height < 58.0);
-    assert_eq!(node_size(&designed, "Z"), (208.0, 58.0));
+    assert_eq!(node_size(&designed, "Z"), (208.0, 46.0));
 }
 
 #[test]
@@ -338,25 +337,20 @@ fn a_node_stands_in_the_middle_of_an_even_fan_of_equals() {
 }
 
 #[test]
-fn the_mode_sets_a_diagram_with_more_room() {
-    let renderer = Renderer::new(&Value::empty_object());
-    // Keep the frame width independent of label metrics.
-    let source = FLOW.replace("Create invoice", "Invoice");
-    let plain = renderer.render_with(&source, &compat(None)).unwrap();
-    let designed = renderer.render_with(&source, &default(None)).unwrap();
-    // The process has room for a larger label.
-    assert!(node_size(&plain, "C").1 < node_size(&designed, "C").1);
-    // The legend leaves 28 on each side.
-    let frame = |svg: &str| -> (f64, f64) {
-        let group = &svg[svg.find("<g class=\"cluster ").expect("a group")..];
-        let rect = &group[..group.find("/>").expect("the frame's end")];
-        let number = |name: &str| -> f64 { attribute_values(rect, name)[0].parse().unwrap() };
-        (number("width"), number("height"))
-    };
-    let ((width, height), (roomy_width, roomy_height)) = (frame(&plain), frame(&designed));
-    assert!((roomy_width - (width + 2.0 * (28.0 - 24.0))).abs() < 1e-6);
-    let taller_label = node_size(&designed, "F").1 - node_size(&plain, "F").1;
-    assert!((roomy_height - (height + taller_label + 2.0 * (28.0 - 24.0))).abs() < 1e-6);
+fn a_group_leaves_equal_room_around_its_content() {
+    let source = "flowchart TD\n subgraph Billing\n F[Invoice]\n end\n";
+    let svg = Renderer::new(&Value::empty_object())
+        .render_with(source, &default(None))
+        .unwrap();
+    let (x, y) = node_middle(&svg, "F");
+    let (w, h) = node_size(&svg, "F");
+    let group = &svg[svg.find("<g class=\"cluster ").expect("a group")..];
+    let number = |name: &str| attribute_values(group, name)[0].parse::<f64>().unwrap();
+    assert_eq!((number("width"), number("height")), (w + 48.0, h + 48.0));
+    assert_eq!(
+        (number("x"), number("y")),
+        (x - w / 2.0 - 24.0, y - h / 2.0 - 24.0)
+    );
 }
 
 /// How far each rounded corner of the drawn edges of an SVG starts before its bend: the distance
@@ -555,7 +549,7 @@ fn a_group_title_sits_at_the_left_and_clear_of_the_edges() {
     let renderer = Renderer::new(&Value::empty_object());
     let designed = renderer.render_with(FLOW, &default(None)).unwrap();
     // The title of `Billing` sits on the top border, aligned with the content inset.
-    assert_eq!(title_x(&designed), frame_x(&designed) + 28.0);
+    assert_eq!(title_x(&designed), frame_x(&designed) + 24.0);
     let frame_y: f64 = {
         let group = &designed[designed.find("<g class=\"cluster ").expect("a group")..];
         attribute_values(group, "y")[0].parse().unwrap()
@@ -566,16 +560,16 @@ fn a_group_title_sits_at_the_left_and_clear_of_the_edges() {
         [title.find(", ").expect("the y") + 2..title.find(')').expect("the end")]
         .parse()
         .unwrap();
-    assert!((title_y - (frame_y - 9.5)).abs() < 1e-6);
+    assert!((title_y - (frame_y - 12.0)).abs() < 1e-6);
 
     // An edge that enters where the title would sit moves the title past it.
-    let crossed = "flowchart TD\n  A[Start] --> B[One]\n  A --> C[Two]\n  subgraph G [A long group title]\n    B\n    C\n  end\n";
+    let crossed = "flowchart TD\n  A[Start] --> B[One]\n  A --> C[Two]\n  subgraph G [New title]\n    B\n    C\n  end\n";
     let designed = renderer.render_with(crossed, &default(None)).unwrap();
-    assert!(title_x(&designed) > frame_x(&designed) + 28.0);
+    assert!(title_x(&designed) > frame_x(&designed) + 24.0);
     // A short title has room before that edge and stays at the left.
-    let short = crossed.replace("A long group title", "Group");
+    let short = crossed.replace("New title", "Tag");
     let designed = renderer.render_with(&short, &default(None)).unwrap();
-    assert_eq!(title_x(&designed), frame_x(&designed) + 28.0);
+    assert_eq!(title_x(&designed), frame_x(&designed) + 24.0);
 }
 
 #[test]
@@ -1141,14 +1135,14 @@ fn a_composite_state_has_its_title_in_a_gap_in_the_top_border() {
     let rest = &group[group.find(marker).expect("the title") + marker.len()..];
     let (tx, rest) = rest.split_once(", ").unwrap();
     let ty = &rest[..rest.find(')').unwrap()];
-    assert_eq!(tx.parse::<f64>().unwrap() - x, 28.0);
-    assert_eq!(ty.parse::<f64>().unwrap() - y, -9.5);
+    assert_eq!(tx.parse::<f64>().unwrap() - x, 24.0);
+    assert_eq!(ty.parse::<f64>().unwrap() - y, -12.0);
     assert!(
         outer
             .split_once("/>")
             .unwrap()
             .0
-            .contains("stroke-dasharray=\"10 ")
+            .contains("stroke-dasharray=\"6 ")
     );
 }
 
@@ -3079,7 +3073,7 @@ fn a_participant_box_fits_its_name_and_the_row_fits_the_boxes() {
 }
 
 #[test]
-fn a_frames_title_stands_beside_its_tag_and_labels_interrupt_the_lifelines() {
+fn a_frames_title_shares_the_border_and_labels_interrupt_the_lifelines() {
     let renderer = Renderer::new(&Value::empty_object());
     let svg = renderer.render_with(SEQUENCE, &default(None)).unwrap();
     // The titles have no brackets.
@@ -3189,13 +3183,53 @@ fn notes_share_a_rounded_fill_and_inset_rule_in_all_three_renderers() {
 }
 
 #[test]
-fn nested_sequence_tints_are_behind_the_messages_and_tags() {
+fn the_widest_section_legend_sets_the_frame_width() {
+    let source = "sequenceDiagram\nalt Ready\nA->>A: Go\nelse AReallyLongConditionWithNoPossibleLineBreakAnywhere\nA->>A: Wait\nend\n";
+    let renderer = Renderer::new(&Value::empty_object());
+    let short = renderer
+        .render(&source.replace(
+            "AReallyLongConditionWithNoPossibleLineBreakAnywhere",
+            "Later",
+        ))
+        .unwrap();
+    let svg = renderer.render(source).unwrap();
+    let frame = |svg: &str| {
+        let doc = roxmltree::Document::parse(svg).unwrap();
+        let rect = doc
+            .descendants()
+            .find(|node| node.attribute("class") == Some("frame-wash"))
+            .unwrap();
+        let value = |key| rect.attribute(key).unwrap().parse::<f64>().unwrap();
+        (value("x"), value("width"))
+    };
+    let (left, width) = frame(&svg);
+    assert!(width > frame(&short).1);
+    let doc = roxmltree::Document::parse(&svg).unwrap();
+    let keyword = doc
+        .descendants()
+        .find(|node| node.has_tag_name("text") && node.text() == Some("else"))
+        .unwrap();
+    assert_eq!(
+        keyword.attribute("x").unwrap().parse::<f64>().unwrap(),
+        left + 24.0
+    );
+    let mut lines = doc
+        .descendants()
+        .filter(|node| node.attribute("class") == Some("sectionTitle"));
+    assert_eq!(keyword.attribute("y"), lines.next().unwrap().attribute("y"));
+    assert!(lines.next().is_some());
+}
+
+#[test]
+fn nested_sequence_tints_are_behind_the_messages_and_legends() {
     let source =
         "sequenceDiagram\npar Read\nA->>B: Get\nand Write\nopt Ready\nB->>A: Save\nend\nend\n";
     let renderer = Renderer::new(&Value::empty_object());
     let svg = renderer.render_with(source, &default(None)).unwrap();
+    assert!(!svg.contains("class=\"labelBox\""));
+    assert!(svg.contains(">and<"));
     assert_eq!(svg.matches("class=\"frame-wash\"").count(), 2);
-    assert!(svg.rfind("class=\"frame-wash\"").unwrap() < svg.find("class=\"labelBox\"").unwrap());
+    assert!(svg.rfind("class=\"frame-wash\"").unwrap() < svg.find("class=\"labelText\"").unwrap());
     assert!(
         !renderer
             .render_with(source, &compat(None))
@@ -3223,7 +3257,7 @@ fn a_long_legend_fits_between_the_rounded_corners() {
         .map(|x| x.parse().unwrap())
         .collect();
     let width: f64 = frame.attribute("width").unwrap().parse().unwrap();
-    assert_eq!(dashes[0], 10.0);
+    assert_eq!(dashes[0], 6.0);
     assert!(dashes[1] > 150.0 && dashes[0] + dashes[1] <= width - 24.0);
 }
 

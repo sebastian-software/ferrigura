@@ -82,6 +82,23 @@ fn assign_shape_styles(nodes: &mut [Node], edges: &[Edge]) {
             std::iter::once(edge.end.as_str()).chain(reverse)
         })
         .collect();
+    // Keep the targets far enough apart for both side tips to stay available
+    // when the decision's forward side must accommodate a self-loop.
+    let loops: HashSet<_> = edges
+        .iter()
+        .filter(|edge| edge.start == edge.end)
+        .map(|edge| &edge.start)
+        .collect();
+    let looped_decisions: HashSet<_> = nodes
+        .iter()
+        .filter(|node| loops.contains(&node.id) && shapes::is_decision(node))
+        .map(|node| node.id.clone())
+        .collect();
+    let targets: HashSet<_> = edges
+        .iter()
+        .filter(|edge| looped_decisions.contains(&edge.start))
+        .map(|edge| &edge.end)
+        .collect();
     for node in nodes.iter_mut().filter(|node| !node.is_group) {
         node.flowchart_style = if shapes::is_stadium(node) {
             if incoming.contains(node.id.as_str()) {
@@ -99,7 +116,8 @@ fn assign_shape_styles(nodes: &mut [Node], edges: &[Edge]) {
         // The reference minimum is for the label alone, before the shape adds side padding.
         if node.min_width == Some(120.) {
             node.min_width = match node.flowchart_style {
-                FlowchartStyle::Process => Some(88.),
+                FlowchartStyle::Process if targets.contains(&node.id) => Some(112.),
+                FlowchartStyle::Process => Some(64.),
                 FlowchartStyle::Start | FlowchartStyle::Terminal => Some(34.),
                 _ => node.min_width,
             };

@@ -15,7 +15,7 @@
   "nodes": [
     {
       "direction": null,
-      "height": 58.0,
+      "height": 46.0,
       "id": "Queue",
       "isGroup": false,
       "label": "Retry queue",
@@ -23,7 +23,7 @@
       "labelWidth": 0.0,
       "parentId": null,
       "shape": "squareRect",
-      "width": 166.765625
+      "width": 142.765625
     }
   ]
 }

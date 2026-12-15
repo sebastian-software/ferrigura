@@ -72,6 +72,9 @@ fn update(edge: &mut Option<f64>, value: f64, fun: fn(f64, f64) -> f64) {
 /// The bounds state (`bounds` in `sequenceRenderer.ts`).
 #[derive(Debug, Clone, Default)]
 pub struct Bounds {
+    /// A border legend keeps the top at its opening row. Padding the first message
+    /// upward as well would pull the border back over the preceding message.
+    pub pin_legends: bool,
     /// `bounds.data`: the edges of the whole diagram so far.
     pub data: Extent,
     /// `bounds.verticalPos`: the y of the next row.
@@ -113,7 +116,9 @@ impl Bounds {
             cnt += 1;
             let n = (items_len - cnt + 1) as f64;
             let item = &mut self.items[index];
-            update(&mut item.extent.starty, starty - n * box_margin, js_min);
+            if !self.pin_legends || item.fill.is_some() {
+                update(&mut item.extent.starty, starty - n * box_margin, js_min);
+            }
             update(&mut item.extent.stopy, stopy + n * box_margin, js_max);
             update(&mut self.data.startx, startx - n * box_margin, js_min);
             update(&mut self.data.stopx, stopx + n * box_margin, js_max);

@@ -329,8 +329,8 @@
       "id": "Fulfillment",
       "isGroup": true,
       "label": "Fulfillment",
-      "labelHeight": 17.0,
-      "labelWidth": 63.765625,
+      "labelHeight": 22.0,
+      "labelWidth": 81.984375,
       "parentId": null,
       "shape": "rect",
       "width": 0.0
@@ -341,8 +341,8 @@
       "id": "Dispatch",
       "isGroup": true,
       "label": "Dispatch",
-      "labelHeight": 17.0,
-      "labelWidth": 54.390625,
+      "labelHeight": 22.0,
+      "labelWidth": 69.921875,
       "parentId": null,
       "shape": "rect",
       "width": 0.0
@@ -353,8 +353,8 @@
       "id": "Catalog",
       "isGroup": true,
       "label": "Catalog",
-      "labelHeight": 17.0,
-      "labelWidth": 47.375,
+      "labelHeight": 22.0,
+      "labelWidth": 60.90625,
       "parentId": null,
       "shape": "rect",
       "width": 0.0
@@ -365,15 +365,15 @@
       "id": "Intake",
       "isGroup": true,
       "label": "Intake",
-      "labelHeight": 17.0,
-      "labelWidth": 39.359375,
+      "labelHeight": 22.0,
+      "labelWidth": 50.609375,
       "parentId": null,
       "shape": "rect",
       "width": 0.0
     },
     {
       "direction": null,
-      "height": 58.0,
+      "height": 46.0,
       "id": "A1",
       "isGroup": false,
       "label": "Intake gateway",
@@ -381,7 +381,7 @@
       "labelWidth": 0.0,
       "parentId": "Intake",
       "shape": "squareRect",
-      "width": 195.015625
+      "width": 171.015625
     },
     {
       "direction": null,
@@ -393,7 +393,7 @@
       "labelWidth": 0.0,
       "parentId": "Intake",
       "shape": "squareRect",
-      "width": 176.734375
+      "width": 152.734375
     },
     {
       "direction": null,
@@ -405,7 +405,7 @@
       "labelWidth": 0.0,
       "parentId": "Intake",
       "shape": "squareRect",
-      "width": 181.859375
+      "width": 157.859375
     },
     {
       "direction": null,
@@ -417,7 +417,7 @@
       "labelWidth": 0.0,
       "parentId": "Intake",
       "shape": "squareRect",
-      "width": 186.65625
+      "width": 162.65625
     },
     {
       "direction": null,
@@ -429,7 +429,7 @@
       "labelWidth": 0.0,
       "parentId": "Intake",
       "shape": "squareRect",
-      "width": 190.875
+      "width": 166.875
     },
     {
       "direction": null,
@@ -441,11 +441,11 @@
       "labelWidth": 0.0,
       "parentId": "Catalog",
       "shape": "squareRect",
-      "width": 205.25
+      "width": 181.25
     },
     {
       "direction": null,
-      "height": 58.0,
+      "height": 46.0,
       "id": "B2",
       "isGroup": false,
       "label": "Catalog queue",
@@ -453,7 +453,7 @@
       "labelWidth": 0.0,
       "parentId": "Catalog",
       "shape": "squareRect",
-      "width": 186.96875
+      "width": 162.96875
     },
     {
       "direction": null,
@@ -465,7 +465,7 @@
       "labelWidth": 0.0,
       "parentId": "Catalog",
       "shape": "squareRect",
-      "width": 192.09375
+      "width": 168.09375
     },
     {
       "direction": null,
@@ -477,7 +477,7 @@
       "labelWidth": 0.0,
       "parentId": "Catalog",
       "shape": "squareRect",
-      "width": 196.890625
+      "width": 172.890625
     },
     {
       "direction": null,
@@ -489,7 +489,7 @@
       "labelWidth": 0.0,
       "parentId": "Catalog",
       "shape": "squareRect",
-      "width": 201.109375
+      "width": 177.109375
     },
     {
       "direction": null,
@@ -501,7 +501,7 @@
       "labelWidth": 0.0,
       "parentId": "Dispatch",
       "shape": "squareRect",
-      "width": 214.5625
+      "width": 190.5625
     },
     {
       "direction": null,
@@ -513,7 +513,7 @@
       "labelWidth": 0.0,
       "parentId": "Dispatch",
       "shape": "squareRect",
-      "width": 196.28125
+      "width": 172.28125
     },
     {
       "direction": null,
@@ -525,7 +525,7 @@
       "labelWidth": 0.0,
       "parentId": "Dispatch",
       "shape": "squareRect",
-      "width": 201.40625
+      "width": 177.40625
     },
     {
       "direction": null,
@@ -537,7 +537,7 @@
       "labelWidth": 0.0,
       "parentId": "Dispatch",
       "shape": "squareRect",
-      "width": 206.203125
+      "width": 182.203125
     },
     {
       "direction": null,
@@ -549,11 +549,11 @@
       "labelWidth": 0.0,
       "parentId": "Dispatch",
       "shape": "squareRect",
-      "width": 210.421875
+      "width": 186.421875
     },
     {
       "direction": null,
-      "height": 77.80000305175781,
+      "height": 68.0,
       "id": "D1",
       "isGroup": false,
       "label": "Fulfillment gateway",
@@ -561,7 +561,7 @@
       "labelWidth": 0.0,
       "parentId": "Fulfillment",
       "shape": "squareRect",
-      "width": 154.703125
+      "width": 130.703125
     },
     {
       "direction": null,
@@ -573,7 +573,7 @@
       "labelWidth": 0.0,
       "parentId": "Fulfillment",
       "shape": "squareRect",
-      "width": 212.1875
+      "width": 188.1875
     },
     {
       "direction": null,
@@ -585,7 +585,7 @@
       "labelWidth": 0.0,
       "parentId": "Fulfillment",
       "shape": "squareRect",
-      "width": 217.3125
+      "width": 193.3125
     },
     {
       "direction": null,
@@ -597,11 +597,11 @@
       "labelWidth": 0.0,
       "parentId": "Fulfillment",
       "shape": "squareRect",
-      "width": 222.109375
+      "width": 198.109375
     },
     {
       "direction": null,
-      "height": 77.80000305175781,
+      "height": 68.0,
       "id": "D5",
       "isGroup": false,
       "label": "Fulfillment monitor",
@@ -609,7 +609,7 @@
       "labelWidth": 0.0,
       "parentId": "Fulfillment",
       "shape": "squareRect",
-      "width": 154.703125
+      "width": 130.703125
     }
   ]
 }

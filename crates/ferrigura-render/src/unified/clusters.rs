@@ -25,6 +25,26 @@ const MARKDOWN_TITLE_WIDTH: f64 = 200.0;
 /// The font size of the labels when the theme gives none (the schema's default).
 const DEFAULT_FONT_SIZE: f64 = 16.0;
 
+pub(super) fn legend_size(config: &Config<'_>) -> f64 {
+    let size = config.theme.font_size.px().unwrap_or(DEFAULT_FONT_SIZE);
+    if size == 14.0
+        && config.section.design.is_some()
+        && config.section.roles != crate::design::Roles::Class
+    {
+        18.0
+    } else {
+        size
+    }
+}
+
+fn legend_style(config: &Config<'_>) -> &'static str {
+    if legend_size(config) != config.theme.font_size.px().unwrap_or(DEFAULT_FONT_SIZE) {
+        "font-size:18px"
+    } else {
+        ""
+    }
+}
+
 /// A painted subgraph.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Cluster {
@@ -104,7 +124,7 @@ fn rect(node: &Node, config: &Config<'_>, edges: &[Edge]) -> Result<Cluster, Ren
         anchor: Anchor::Start,
         wrap_in_style: false,
         styles: &styles,
-        font_size: config.theme.font_size.px().unwrap_or(DEFAULT_FONT_SIZE),
+        font_size: legend_size(config),
         title: false,
     })?;
     let mut frame = frame(node, title.bbox, title_top_margin(config))?;
@@ -165,7 +185,7 @@ fn rect(node: &Node, config: &Config<'_>, edges: &[Edge]) -> Result<Cluster, Ren
         height = NumberText(bbox.height),
         tx = NumberText(frame.title.x),
         ty = NumberText(frame.title.y),
-        title = title.svg(""),
+        title = title.svg(legend_style(config)),
     );
     Ok(Cluster {
         svg,
@@ -210,7 +230,7 @@ fn rounded_with_title(
         anchor: Anchor::Start,
         wrap_in_style: false,
         styles: &[],
-        font_size: config.theme.font_size.px().unwrap_or(DEFAULT_FONT_SIZE),
+        font_size: legend_size(config),
         title: false,
     })?;
     let (Some(layout_width), Some(layout_height), Some(x), Some(y)) =
@@ -262,7 +282,7 @@ fn rounded_with_title(
         inner_height = NumberText(inner_height),
         label_x = NumberText(label_x),
         label_y = NumberText(label_y),
-        title = title.svg(""),
+        title = title.svg(legend_style(config)),
     );
     Ok(Cluster {
         svg,

@@ -371,6 +371,7 @@ impl<'a> Layout<'a> {
             combined_internal.merge(own_internal);
 
             let mut has_box = false;
+            let mut min_y = f64::INFINITY;
             let mut min_x = f64::INFINITY;
             let mut max_x = f64::NEG_INFINITY;
             let mut max_y = f64::NEG_INFINITY;
@@ -382,6 +383,7 @@ impl<'a> Layout<'a> {
                     continue;
                 }
                 has_box = true;
+                min_y = min_y.min(child.pos.y);
                 min_x = min_x.min(child.pos.x).min(child.pos.x + child.width);
                 max_x = max_x.max(child.pos.x).max(child.pos.x + child.width);
                 max_y = max_y.max(child.pos.y).max(child.pos.y + child.height);
@@ -410,7 +412,15 @@ impl<'a> Layout<'a> {
             let left = origin.x.max(min_x - padding);
             let right = (origin.x + group_width).min(max_x + padding);
             let bottom = (origin.y + group_height).min(max_y + padding);
-            let top = origin.y;
+            let top = if self.state.group_padding == Some(crate::design::GROUP_SIDE_PADDING)
+                && group_width / 2.0 >= title_width + 8.0
+                && group_edges.attach.contains_key(elk_node.id.as_str())
+                && !group_edges.internal.contains_key(elk_node.id.as_str())
+            {
+                origin.y.max(min_y - padding)
+            } else {
+                origin.y
+            };
 
             // The title floor reserved before routing; still never past ELK's own frame.
             let mut x = left;
@@ -433,6 +443,7 @@ impl<'a> Layout<'a> {
             };
             group.elk_origin.get_or_insert(origin);
             group.pos.x = x;
+            group.pos.y = top;
             group.width = width;
             group.height = height;
             group.centre = Point::new(x + width / 2.0, top + height / 2.0);

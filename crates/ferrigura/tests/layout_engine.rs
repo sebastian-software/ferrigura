@@ -249,24 +249,18 @@ C0 --> A3"#;
         .descendants()
         .find(|node| node.has_tag_name("path"))
         .unwrap();
-    let top = outline
-        .attribute("d")
-        .unwrap()
-        .split_ascii_whitespace()
-        .nth(1)
-        .unwrap()
-        .parse::<f64>()
-        .unwrap();
-    let bottom = center[1] + matrix[5] - top * matrix[3];
+    let path = numbers(outline.attribute("d").unwrap().trim_start_matches('M'));
+    let (left_cap, top) = (path[0], path[1]);
+    let border = center[1] + matrix[5] + top * matrix[3];
 
     let incoming = element("-L_A3_B_0");
     assert!(incoming.attribute("marker-end").is_some());
     let end = incoming.attribute("d").unwrap().rsplit_once('L').unwrap().1;
-    // The marker offset pulls the path back four units from the stadium's flat bottom.
+    // The marker offset pulls the path back four units from the stadium's flat top.
     let end_y = numbers(end)[1];
     assert!(
-        (end_y - (bottom + 4.0)).abs() < 1e-6,
-        "end {end_y}, border {bottom}"
+        (end_y - (border - 4.0)).abs() < 1e-6,
+        "end {end_y}, border {border}"
     );
 
     let outgoing = element("-L_B_C0_0");
@@ -277,11 +271,12 @@ C0 --> A3"#;
         .split_once('L')
         .unwrap()
         .0;
-    let start_y = numbers(start)[1];
-    assert!(
-        (start_y - bottom).abs() < 1e-6,
-        "start {start_y}, border {bottom}"
-    );
+    // Undo the layout transform to check the radius on the curved left end.
+    let point = numbers(start);
+    let x = (point[0] - center[0] - matrix[4]) / matrix[0];
+    let y = (point[1] - center[1] - matrix[5]) / matrix[3];
+    // The intersection uses chords of the sampled outline.
+    assert!(x < left_cap && ((x - left_cap).hypot(y) - top.abs()).abs() < 0.05);
 }
 
 #[cfg(feature = "tala")]

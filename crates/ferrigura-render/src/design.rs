@@ -122,17 +122,15 @@ pub const TURN_ROOM: f64 = 2.0 * EDGE_RADIUS * std::f64::consts::SQRT_2;
 /// straightens a step next to a node (`elk_straighten`), which a larger one would leave.
 pub const LAYER_TURN_SPACING: f64 = 30.0;
 
-/// The padding of a group around its members at the left, the right and the bottom, where the
-/// reference has 24.
-pub const GROUP_SIDE_PADDING: f64 = 28.0;
+/// The inset of a legend and the padding around the members of its group.
+pub const GROUP_SIDE_PADDING: f64 = 24.0;
 
-/// The padding of a group as the layout's option: [`GROUP_SIDE_PADDING`], and a row for the title
-/// at the top.
+/// Class namespaces keep a separate title row above the members.
 pub const GROUP_PADDING: &str = "[top=40,left=28,bottom=28,right=28]";
 
 /// The padding of a group that draws no title, as the layout's option: [`GROUP_SIDE_PADDING`] on
 /// every side. A concurrency region of a state diagram has it.
-pub const REGION_PADDING: &str = "[top=28,left=28,bottom=28,right=28]";
+pub const REGION_PADDING: &str = "[top=24,left=24,bottom=24,right=24]";
 
 /// The distance of a group's title from the top of its frame.
 pub const GROUP_TITLE_TOP: f64 = 12.0;

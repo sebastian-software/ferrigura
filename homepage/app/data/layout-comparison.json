@@ -14,23 +14,23 @@
         "name": "ELK Layered",
         "crossings": 0,
         "bends": 8,
-        "length": 1756,
+        "length": 1456,
         "nodeOverlaps": 0,
         "labelOverlaps": 0,
         "resizedNodes": 0,
-        "width": 1196,
-        "height": 124
+        "width": 908,
+        "height": 118
       },
       "tala": {
         "engine": "tala",
         "name": "TALA in Rust",
         "crossings": 0,
         "bends": 2,
-        "length": 708,
+        "length": 640,
         "nodeOverlaps": 0,
         "labelOverlaps": 0,
         "resizedNodes": 0,
-        "width": 560,
+        "width": 416,
         "height": 212
       }
     },
@@ -46,24 +46,24 @@
         "name": "ELK Layered",
         "crossings": 0,
         "bends": 10,
-        "length": 2571,
+        "length": 2502,
         "nodeOverlaps": 0,
         "labelOverlaps": 0,
         "resizedNodes": 0,
-        "width": 1928,
-        "height": 275
+        "width": 1785,
+        "height": 221
       },
       "tala": {
         "engine": "tala",
         "name": "TALA in Rust",
         "crossings": 0,
-        "bends": 2,
-        "length": 2154,
+        "bends": 3,
+        "length": 2806,
         "nodeOverlaps": 0,
         "labelOverlaps": 0,
         "resizedNodes": 0,
-        "width": 914,
-        "height": 955
+        "width": 1549,
+        "height": 605
       }
     },
     {
@@ -78,24 +78,24 @@
         "name": "ELK Layered",
         "crossings": 0,
         "bends": 12,
-        "length": 767,
+        "length": 731,
         "nodeOverlaps": 0,
         "labelOverlaps": 0,
         "resizedNodes": 0,
-        "width": 1575,
-        "height": 196
+        "width": 1383,
+        "height": 172
       },
       "tala": {
         "engine": "tala",
         "name": "TALA in Rust",
         "crossings": 0,
-        "bends": 13,
-        "length": 1101,
+        "bends": 14,
+        "length": 1046,
         "nodeOverlaps": 0,
         "labelOverlaps": 0,
         "resizedNodes": 1,
-        "width": 1671,
-        "height": 241
+        "width": 1513,
+        "height": 190
       }
     },
     {
@@ -110,24 +110,24 @@
         "name": "ELK Layered",
         "crossings": 0,
         "bends": 12,
-        "length": 3545,
+        "length": 3371,
         "nodeOverlaps": 0,
         "labelOverlaps": 0,
         "resizedNodes": 0,
-        "width": 2058,
+        "width": 1848,
         "height": 182
       },
       "tala": {
         "engine": "tala",
         "name": "TALA in Rust",
         "crossings": 0,
-        "bends": 2,
-        "length": 1212,
+        "bends": 5,
+        "length": 1216,
         "nodeOverlaps": 0,
         "labelOverlaps": 0,
         "resizedNodes": 0,
-        "width": 730,
-        "height": 546
+        "width": 532,
+        "height": 576
       }
     },
     {
@@ -141,25 +141,25 @@
         "engine": "elk",
         "name": "ELK Layered",
         "crossings": 0,
-        "bends": 8,
-        "length": 752,
+        "bends": 6,
+        "length": 678,
         "nodeOverlaps": 0,
         "labelOverlaps": 0,
         "resizedNodes": 0,
-        "width": 692,
-        "height": 331
+        "width": 620,
+        "height": 307
       },
       "tala": {
         "engine": "tala",
         "name": "TALA in Rust",
         "crossings": 0,
         "bends": 3,
-        "length": 625,
+        "length": 571,
         "nodeOverlaps": 0,
         "labelOverlaps": 0,
         "resizedNodes": 2,
-        "width": 524,
-        "height": 349
+        "width": 467,
+        "height": 325
       }
     },
     {
@@ -178,20 +178,20 @@
         "nodeOverlaps": 0,
         "labelOverlaps": 0,
         "resizedNodes": 0,
-        "width": 284,
-        "height": 74
+        "width": 260,
+        "height": 62
       },
       "tala": {
         "engine": "tala",
         "name": "TALA in Rust",
         "crossings": 0,
         "bends": 3,
-        "length": 177,
+        "length": 168,
         "nodeOverlaps": 0,
         "labelOverlaps": 0,
         "resizedNodes": 0,
-        "width": 232,
-        "height": 131
+        "width": 209,
+        "height": 119
       }
     },
     {
@@ -206,24 +206,24 @@
         "name": "ELK Layered",
         "crossings": 0,
         "bends": 0,
-        "length": 82,
+        "length": 78,
         "nodeOverlaps": 0,
         "labelOverlaps": 0,
         "resizedNodes": 0,
-        "width": 430,
-        "height": 159
+        "width": 326,
+        "height": 121
       },
       "tala": {
         "engine": "tala",
         "name": "TALA in Rust",
         "crossings": 0,
         "bends": 0,
-        "length": 115,
+        "length": 116,
         "nodeOverlaps": 0,
         "labelOverlaps": 0,
         "resizedNodes": 0,
-        "width": 495,
-        "height": 203
+        "width": 400,
+        "height": 193
       }
     },
     {
@@ -242,7 +242,7 @@
         "nodeOverlaps": 0,
         "labelOverlaps": 0,
         "resizedNodes": 0,
-        "width": 437,
+        "width": 341,
         "height": 84
       },
       "tala": {
@@ -250,11 +250,11 @@
         "name": "TALA in Rust",
         "crossings": 0,
         "bends": 0,
-        "length": 278,
+        "length": 240,
         "nodeOverlaps": 0,
         "labelOverlaps": 0,
         "resizedNodes": 2,
-        "width": 459,
+        "width": 376,
         "height": 136
       }
     },
@@ -270,24 +270,24 @@
         "name": "ELK Layered",
         "crossings": 2,
         "bends": 78,
-        "length": 30545,
+        "length": 27918,
         "nodeOverlaps": 0,
         "labelOverlaps": 0,
         "resizedNodes": 0,
-        "width": 5723,
-        "height": 536
+        "width": 5176,
+        "height": 506
       },
       "tala": {
         "engine": "tala",
         "name": "TALA in Rust",
-        "crossings": 10,
-        "bends": 19,
-        "length": 18495,
+        "crossings": 9,
+        "bends": 15,
+        "length": 17544,
         "nodeOverlaps": 0,
         "labelOverlaps": 0,
         "resizedNodes": 0,
-        "width": 1551,
-        "height": 2086
+        "width": 1831,
+        "height": 2013
       }
     }
   ]

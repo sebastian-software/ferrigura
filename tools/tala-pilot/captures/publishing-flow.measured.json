@@ -95,7 +95,7 @@
   "nodes": [
     {
       "direction": null,
-      "height": 58.0,
+      "height": 46.0,
       "id": "draft",
       "isGroup": false,
       "label": "Draft",
@@ -103,11 +103,11 @@
       "labelWidth": 0.0,
       "parentId": null,
       "shape": "squareRect",
-      "width": 152.0
+      "width": 104.0
     },
     {
       "direction": null,
-      "height": 58.0,
+      "height": 46.0,
       "id": "read",
       "isGroup": false,
       "label": "Editorial review",
@@ -115,7 +115,7 @@
       "labelWidth": 0.0,
       "parentId": null,
       "shape": "squareRect",
-      "width": 196.859375
+      "width": 172.859375
     },
     {
       "direction": null,
@@ -127,11 +127,11 @@
       "labelWidth": 0.0,
       "parentId": null,
       "shape": "squareRect",
-      "width": 154.53125
+      "width": 130.53125
     },
     {
       "direction": null,
-      "height": 58.0,
+      "height": 46.0,
       "id": "typeset",
       "isGroup": false,
       "label": "Typesetting",
@@ -139,7 +139,7 @@
       "labelWidth": 0.0,
       "parentId": null,
       "shape": "squareRect",
-      "width": 165.078125
+      "width": 141.078125
     },
     {
       "direction": null,
@@ -151,7 +151,7 @@
       "labelWidth": 0.0,
       "parentId": null,
       "shape": "squareRect",
-      "width": 188.046875
+      "width": 164.046875
     },
     {
       "direction": null,
@@ -163,11 +163,11 @@
       "labelWidth": 0.0,
       "parentId": null,
       "shape": "squareRect",
-      "width": 173.203125
+      "width": 149.203125
     },
     {
       "direction": null,
-      "height": 58.0,
+      "height": 46.0,
       "id": "publish",
       "isGroup": false,
       "label": "Publish",
@@ -175,11 +175,11 @@
       "labelWidth": 0.0,
       "parentId": null,
       "shape": "squareRect",
-      "width": 152.0
+      "width": 104.0
     },
     {
       "direction": null,
-      "height": 77.80000305175781,
+      "height": 65.80000305175781,
       "id": "permissions",
       "isGroup": false,
       "label": "Check image rights",
@@ -187,11 +187,11 @@
       "labelWidth": 0.0,
       "parentId": null,
       "shape": "squareRect",
-      "width": 174.25
+      "width": 150.25
     },
     {
       "direction": null,
-      "height": 58.0,
+      "height": 46.0,
       "id": "archive",
       "isGroup": false,
       "label": "Archive originals",
@@ -199,7 +199,7 @@
       "labelWidth": 0.0,
       "parentId": null,
       "shape": "squareRect",
-      "width": 208.421875
+      "width": 184.421875
     }
   ]
 }
