@@ -205,6 +205,7 @@ pub(super) fn style_sheet_with_overrides(
     );
     if design.is_some() {
         write_design_rules(&mut css, &id);
+        design::group_rules(&mut css, &id, false);
         if flow_palette {
             write_flow_palette_rules(&mut css, &id);
         }
@@ -448,6 +449,7 @@ fn write_design_block(
         (flow_palette && tone == Tone::Light && !overridden("lineColor")).then_some("#566982");
     write_color_declarations(css, tokens, line_color);
     design::write_declarations(css, tone, Some(tokens));
+    design::group_colors(css, tone, tokens, false);
     if flow_palette {
         write_flow_role_colors(css, tone, overridden);
     }

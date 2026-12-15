@@ -14,6 +14,38 @@ use crate::svg::number;
 use super::Element;
 use super::text::split_line_breaks;
 
+/// Shared annotation in the default rendering. Both parts stay inside the measured note.
+pub(crate) fn annotation(x: f64, y: f64, width: f64, height: f64) -> Element {
+    let inset = (height / 4.0).min(5.0);
+    let rect = |dy, w, h, radius, fill| {
+        Element::new("rect")
+            .with("x", number(x))
+            .with("y", number(y + dy))
+            .with("width", number(w))
+            .with("height", number(h))
+            .with("rx", number(radius))
+            .with("ry", number(radius))
+            .with(
+                "style",
+                format!(
+                    "fill:var(--{fill});stroke:none;filter:none;rx:{}px;ry:{}px",
+                    number(radius),
+                    number(radius)
+                ),
+            )
+    };
+    Element::new("g")
+        .with("class", "annotation")
+        .child(rect(0.0, width, height, 9.0, "noteBkgColor").with("class", "note"))
+        .child(rect(
+            inset,
+            width.min(3.0),
+            height - 2.0 * inset,
+            1.5,
+            "noteBorderColor",
+        ))
+}
+
 /// `RectData` (`commonTypes.ts`): what `drawRect` writes. An absent value is not written, as the
 /// reference's `undefined` is not, and an attribute that is falsy in JavaScript (an empty name, a
 /// zero corner radius, an empty class) is not written either.

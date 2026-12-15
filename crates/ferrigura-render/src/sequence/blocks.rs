@@ -99,7 +99,11 @@ impl Renderer<'_> {
             rect.class = Some("note".to_owned());
             rect
         };
-        let rect_element = draw_rect(&rect);
+        let rect_element = if self.design.is_some() {
+            crate::common::draw::annotation(rect.x, rect.y, rect.width, rect.height)
+        } else {
+            draw_rect(&rect)
+        };
         let mut group = Element::new("g")
             .with("data-et", "note")
             .with("data-id", format!("i{}", msg.id))
@@ -269,9 +273,19 @@ impl Renderer<'_> {
         let mut group = Element::new("g")
             .with("data-et", "control-structure")
             .with("data-id", format!("i{end_id}"));
+        let mut wash = Element::new("rect")
+            .with("class", "frame-wash")
+            .with("x", number(startx))
+            .with("y", number(starty))
+            .with("width", number(stopx - startx))
+            .with("height", number(stopy - starty))
+            .with("rx", number(FRAME_RADIUS));
         if let Some(role) = super::design::frame_role(label) {
             group.set("data-role", role);
+            wash.set("data-role", role);
         }
+        // Keep the tint behind messages, nested titles and activations.
+        self.lower(wash);
         for section in &block.sections {
             group.push_child(
                 frame_line(startx, section.y, stopx, section.y)
@@ -284,7 +298,7 @@ impl Renderer<'_> {
         let keyword = super::text::dimensions(&mut self.memo, label, &font)?;
         let tag_width = keyword.width + 2.0 * TAG_SIDE_ROOM;
         let (right, bottom) = (startx + tag_width, starty + TAG_HEIGHT);
-        let inner = 4.0;
+        let inner = 8.0;
         let d = format!(
             "M {},{} V {} A {r},{r} 0 0 1 {},{} H {} V {} A {inner},{inner} 0 0 1 {},{} Z",
             number(startx),

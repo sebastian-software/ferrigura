@@ -198,8 +198,8 @@ pub fn theme_variables_with_accent(tone: Tone, accent: Option<&Value>) -> Value 
             ("compositeBackground", "#F2F4F8"),
             ("compositeTitleBackground", "#F2F4F8"),
             ("altBackground", "#F2F4F8"),
-            ("noteBkgColor", "#F6F7F9"),
-            ("noteBorderColor", "#7C8698"),
+            ("noteBkgColor", "#FFF6E5"),
+            ("noteBorderColor", "#AB6715"),
             ("noteTextColor", "#3D4555"),
             // The sequence diagram's own tokens, which its rules read.
             ("actorBkg", "#EDF2F7"),
@@ -236,8 +236,8 @@ pub fn theme_variables_with_accent(tone: Tone, accent: Option<&Value>) -> Value 
             ("compositeBackground", "#171A22"),
             ("compositeTitleBackground", "#171A22"),
             ("altBackground", "#171A22"),
-            ("noteBkgColor", "#191C24"),
-            ("noteBorderColor", "#667085"),
+            ("noteBkgColor", "#30271A"),
+            ("noteBorderColor", "#E1A44B"),
             ("noteTextColor", "#B4BCCB"),
             // The sequence diagram's own tokens, which its rules read.
             ("actorBkg", "#1D212A"),
@@ -562,6 +562,74 @@ pub const STATE_ROLES: [Role; 3] = [Role::Terminal, Role::Decision, Role::Juncti
 
 /// The roles of a class diagram, in the order of their rules.
 pub const CLASS_ROLES: [Role; 2] = [Role::Interface, Role::Enumeration];
+
+/// Tint only the built-in group colors. User-supplied tokens remain exact in both schemes.
+pub(crate) fn group_colors(out: &mut String, tone: Tone, tokens: &ThemeTokens, state: bool) {
+    let (ground, border, ink) = match tone {
+        Tone::Light => (
+            "#F2F4F8",
+            if state { "#7C8698" } else { "#8891A2" },
+            "#4A5364",
+        ),
+        Tone::Dark => (
+            "#171A22",
+            if state { "#667085" } else { "#5E677A" },
+            "#A3ACBC",
+        ),
+    };
+    let (bg, line, bg_name, line_name) = if state {
+        (
+            &tokens.composite_background,
+            &tokens.state_border,
+            "compositeBackground",
+            "stateBorder",
+        )
+    } else {
+        (
+            &tokens.cluster_bkg,
+            &tokens.cluster_border,
+            "clusterBkg",
+            "clusterBorder",
+        )
+    };
+    let _ = write!(
+        out,
+        "--groupBlue:{};--groupTeal:{};",
+        tone.blue().mark,
+        series(tone)[1]
+    );
+    for (name, token, var, default, amount) in [
+        ("Ground", bg, bg_name, ground, 5),
+        ("Line", line, line_name, border, 42),
+        ("Ink", &tokens.title_color, "titleColor", ink, 50),
+    ] {
+        let amount = if token.text().as_deref() == Some(default) {
+            amount
+        } else {
+            0
+        };
+        let _ = write!(
+            out,
+            "--group{name}Mix:{amount}%;--group{name}Base:var(--{var});"
+        );
+    }
+}
+
+/// Keep title and outline on the same hue. The diagram's own class rules still win.
+pub(crate) fn group_rules(out: &mut String, id: &str, state: bool) {
+    let (group, rect, even) = if state {
+        (".statediagram-cluster", "rect.outer", "nth-child")
+    } else {
+        (".cluster", "rect", "nth-last-child")
+    };
+    let _ = write!(
+        out,
+        "{id} {group}{{--groupHue:var(--groupBlue);}}\
+         {id} {group}:{even}(even){{--groupHue:var(--groupTeal);}}\
+         {id} [data-look]{group} {rect}{{fill:color-mix(in srgb,var(--groupHue) var(--groupGroundMix),var(--groupGroundBase));stroke:color-mix(in srgb,var(--groupHue) var(--groupLineMix),var(--groupLineBase));}}\
+         {id} {group} .cluster-label text{{fill:color-mix(in srgb,var(--groupHue) var(--groupInkMix),var(--groupInkBase));}}"
+    );
+}
 
 /// The built-in role colors and shadow for a tone, as custom property declarations.
 #[must_use]

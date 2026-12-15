@@ -297,6 +297,14 @@ fn write_custom_properties(
                     let _ = write!(out, "--{name}:{colour};");
                 }
             }
+            for (name, token) in [
+                ("noteBkgColor", &tokens.note_bkg_color),
+                ("noteBorderColor", &tokens.note_border_color),
+            ] {
+                if let Some(color) = token.text() {
+                    let _ = write!(out, "--{name}:{color};");
+                }
+            }
             out.push_str(design::declarations(tone));
             design::write_class_declarations(out, tone, Some(tokens));
             out.push_str(match tone {

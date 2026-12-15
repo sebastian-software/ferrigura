@@ -181,7 +181,9 @@ pub fn build(data: &LayoutData, config: &Config<'_>) -> ElkInput {
         crate::flowchart::policy::relax(&mut graph, place);
         // Siblings stand in one layer whether or not their edges carry labels.
         crate::flowchart::policy::hold_label_layers(&mut graph);
-        pad_untitled_groups(&mut graph, &shapes, &kept);
+        if section.roles != crate::design::Roles::Class {
+            pad_framed_groups(&mut graph, &shapes, &kept);
+        }
         // An ER relation's cardinality marker needs a straight end before its line turns.
         if data.diagram_type == super::markers::ER {
             crate::er::give_markers_room(&mut graph);
@@ -207,10 +209,9 @@ fn paddings_of(node: &JsonNode, shapes: &HashMap<&str, &str>, kept: &mut Vec<(St
     }
 }
 
-/// Gives the groups that draw no title the default rendering's padding without a title row: a
-/// concurrency region the default's side padding on every side, and a note's group the padding it
-/// had before (`kept`).
-fn pad_untitled_groups(node: &mut JsonNode, shapes: &HashMap<&str, &str>, kept: &[(String, Json)]) {
+/// Legends occupy the border, so the top needs only the same padding as the sides.
+/// A note group keeps the padding it had before layout relaxation.
+fn pad_framed_groups(node: &mut JsonNode, shapes: &HashMap<&str, &str>, kept: &[(String, Json)]) {
     if let Some(ratio) = regions_ratio(node, shapes) {
         node.layout_options
             .get_or_insert_default()
@@ -218,12 +219,12 @@ fn pad_untitled_groups(node: &mut JsonNode, shapes: &HashMap<&str, &str>, kept: 
     }
     for child in &mut node.children {
         let padding = match shapes.get(child.id.as_str()) {
-            Some(&"divider") => Some(Json::from(crate::design::REGION_PADDING)),
             Some(&"noteGroup") => kept
                 .iter()
                 .find(|(id, _)| *id == child.id)
                 .map(|(_, padding)| padding.clone()),
-            _ => None,
+            Some(_) => Some(Json::from(crate::design::REGION_PADDING)),
+            None => None,
         };
         if let Some(padding) = padding {
             child
@@ -231,7 +232,7 @@ fn pad_untitled_groups(node: &mut JsonNode, shapes: &HashMap<&str, &str>, kept: 
                 .get_or_insert_default()
                 .insert("elk.padding".to_owned(), padding);
         }
-        pad_untitled_groups(child, shapes, kept);
+        pad_framed_groups(child, shapes, kept);
     }
 }
 

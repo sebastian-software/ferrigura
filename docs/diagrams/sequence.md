@@ -6,21 +6,21 @@ A sequence diagram draws participants as columns and the messages between them a
 
 By default, ferrigura draws a sequence diagram in its own look ([0023](../decisions/0023-the-default-rendering.md)); `compat` draws the reference's ([flowchart](./flowchart.md#default-look)). Both are drawn by the port of the reference's renderer; the default draws the neo geometry whatever `look` says, with participant boxes that fit their names, and changes the paint and the measures (`crates/ferrigura-render/src/sequence/design.rs`).
 
-| Element                 | Default                                                                                                                                   |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| Participant             | Flat header with radius 14 and a bold name. A unique busiest participant gets a blue tint. Explicit actor colors take precedence.         |
-| Actor                   | Role `actor`: the figure's lines in the accent of the flowchart's `terminal`, 1.5 px                                                      |
-| Database                | Role `data`: the cylinder in the `data` tint and outline, as the flowchart's cylinder                                                     |
-| Other glyphs            | Neutral: `actorBorder` lines on `actorBkg`                                                                                                |
-| Lifeline                | 1.5 px in `actorLineColor`, with a 4 px dash and a 6 px gap                                                                               |
-| Message                 | 2 px with a notched arrowhead. Solid lines are blue. Dotted messages use teal arrows and a 6 px dash with a 6 px gap.                     |
-| Message text            | Labels use 18 px at weight 600. Labels on dotted messages use teal. Lifelines stop at the label box.                                      |
-| Frame                   | One rounded outline (radius 8, 1.25 px, `labelBoxBorderColor`); sections divided by a dashed hairline; the keyword in a tag in the corner |
-| `alt`, `opt`            | Role `decision`: the outline, the tag and its keyword in the decision's colors                                                            |
-| Activation              | `activationBkgColor` bar with a 1.25 px `activationBorderColor` outline, corner radius 2                                                  |
-| Note                    | Flat paper: `noteBkgColor`, a 1 px `noteBorderColor` outline, square corners, no shadow                                                   |
-| Box around participants | The user's color as a tint at 16 % opacity, a hairline outline, corner radius 12                                                          |
-| `rect` background       | The user's color, corner radius 8, no shadow                                                                                              |
+| Element                 | Default                                                                                                                           |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Participant             | Flat header with radius 14 and a bold name. A unique busiest participant gets a blue tint. Explicit actor colors take precedence. |
+| Actor                   | Role `actor`: the figure's lines in the accent of the flowchart's `terminal`, 1.5 px                                              |
+| Database                | Role `data`: the cylinder in the `data` tint and outline, as the flowchart's cylinder                                             |
+| Other glyphs            | Neutral: `actorBorder` lines on `actorBkg`                                                                                        |
+| Lifeline                | 1.5 px in `actorLineColor`, with a 4 px dash and a 6 px gap                                                                       |
+| Message                 | 2 px with a notched arrowhead. Solid lines are blue. Dotted messages use teal arrows and a 6 px dash with a 6 px gap.             |
+| Message text            | Labels use 18 px at weight 600. Labels on dotted messages use teal. Lifelines stop at the label box.                              |
+| Frame                   | Tinted background behind messages, rounded outline, dashed section dividers and a keyword tag attached to the top left corner     |
+| `alt`, `opt`            | Role `decision`: the outline, the tag and its keyword in the decision's colors                                                    |
+| Activation              | `activationBkgColor` bar with a 1.25 px `activationBorderColor` outline, corner radius 2                                          |
+| Note                    | Rounded `noteBkgColor` fill with a 3 px inset rule in `noteBorderColor` and no shadow                                             |
+| Box around participants | The user's color as a tint at 16 % opacity, a hairline outline, corner radius 12                                                  |
+| `rect` background       | The user's color, corner radius 8, no shadow                                                                                      |
 
 ### Layout
 
