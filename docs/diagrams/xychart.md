@@ -4,7 +4,7 @@ The xychart draws lines and bars over a band or a linear x-axis and a linear y-a
 
 ## Default look
 
-By default, ferrigura draws an XY chart in its own look ([0023](../decisions/0023-the-default-rendering.md)); `compat` draws the reference's ([flowchart](./flowchart.md#default-look)). It changes no layout: the colors are the default's theme variables (the `xyChart` group), laid under the user's `themeVariables`; a user's `xyChart` group is merged into the default's key by key, so a title color of the user's keeps the default's palette.
+By default, ferrigura draws an XY chart in its own look ([0023](../decisions/0023-the-default-rendering.md)); `compat` draws the reference's ([flowchart](./flowchart.md#default-look)). The default draws rounded bars, grid lines at the value labels and markers along the line. In mixed plots the bars recede behind the line unless they carry data labels. A single line gets automatic values where space permits if all plots have identical data and no explicit labels are present. A custom `xyChart` group overrides individual theme keys.
 
 | Element             | Default                                                                                                                           |
 | ------------------- | --------------------------------------------------------------------------------------------------------------------------------- |

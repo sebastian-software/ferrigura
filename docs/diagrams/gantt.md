@@ -4,18 +4,18 @@ A Gantt diagram draws tasks as bars on a time axis, grouped in sections, with mi
 
 ## Default look
 
-By default, ferrigura draws a gantt chart in its own look ([0023](../decisions/0023-the-default-rendering.md)); `compat` draws the reference's ([flowchart](./flowchart.md#default-look)). It changes no layout: the colors are the default's theme variables, laid under the user's `themeVariables`, and its rules follow the reference's.
+By default, ferrigura draws a gantt chart in its own look ([0023](../decisions/0023-the-default-rendering.md)); `compat` draws the reference's ([flowchart](./flowchart.md#default-look)). The default reserves a measured column for task names and a heading row for each named section. The time axis runs across the top. When the tick format is `%b %d` and every tick falls in the same month, the heading carries the month and year. Whole-day durations appear inside bars that have room. Compact charts and charts with vertical markers retain the reference row layout and inline labels.
 
-| Element       | Default                                                                                                                                                                                                                                        |
-| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Task          | Its section's color: the tint of the series color as the fill, the series color as a 1.25 px outline. The rules name four section classes, so the sections take the first four colors (blue, teal, amber, violet) and wrap as their classes do |
-| Active task   | Its section's colors with a 2.5 px outline                                                                                                                                                                                                     |
-| Done task     | Neutral: a gray fill and the node outline's gray                                                                                                                                                                                               |
-| Critical task | A red tint and outline, a red the palette does not use; an active critical task keeps the red fill                                                                                                                                             |
-| Text          | The text color in and beside every bar; a link in the terminal's blue                                                                                                                                                                          |
-| Section bands | Full opacity, a quiet gray and the background in turn, where the reference draws them at 0.2                                                                                                                                                   |
-| Grid, ticks   | A light gray grid; tick labels and section titles in the muted `titleColor`                                                                                                                                                                    |
-| Today marker  | The critical red, 1.5 px                                                                                                                                                                                                                       |
+| Element       | Default                                                                                                     |
+| ------------- | ----------------------------------------------------------------------------------------------------------- |
+| Task          | Section tint with a solid start mark. Milestones use filled diamonds. Explicit task colors take precedence. |
+| Active task   | Its section's colors with a 2.5 px outline                                                                  |
+| Done task     | Neutral: a gray fill and the node outline's gray                                                            |
+| Critical task | A red tint and outline, a red the palette does not use; an active critical task keeps the red fill          |
+| Text          | The text color in and beside every bar; a link in the terminal's blue                                       |
+| Section bands | Alternating bands in compact charts and charts with vertical markers                                        |
+| Grid, ticks   | A light gray grid; tick labels and section titles in the muted `titleColor`                                 |
+| Today marker  | The critical red, 1.5 px                                                                                    |
 
 A section's bars take its series color while the task colors are the default's own: a user's `taskBkgColor`, `taskBorderColor`, `activeTaskBkgColor` or `activeTaskBorderColor` colors every bar alike, as in `compat`. The bars carry their colors as presentation attributes, and `colorScheme: auto` writes both sets as `light-dark()` values.
 

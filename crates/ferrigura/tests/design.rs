@@ -2458,18 +2458,65 @@ fn the_charts_and_the_mindmap_draw_in_the_design_mode() {
 }
 
 #[test]
-fn the_charts_keep_their_layout() {
-    for text in [XY, QUADRANT, GANTT] {
-        for scheme in [None, Some(ColorScheme::Dark)] {
-            let (designed, plain) = both_renders(text, &Value::empty_object(), scheme);
-            assert_eq!(view_box(&designed), view_box(&plain), "{text}");
+fn the_default_charts_distinguish_marks_without_changing_their_values() {
+    for scheme in [None, Some(ColorScheme::Dark)] {
+        let config = Value::empty_object();
+        let (xy, plain) = both_renders(XY, &config, scheme);
+        assert_eq!(view_box(&xy), view_box(&plain));
+        assert!(xy.contains("class=\"chart-grid\""));
+        assert!(xy.contains("class=\"line-points\""));
+        assert!(!plain.contains("chart-grid"));
+        let (quad, plain) = both_renders(QUADRANT, &config, scheme);
+        assert_eq!(view_box(&quad), view_box(&plain));
+        for axis in ["cx", "cy"] {
+            let coords = attribute_values(&quad, axis);
             assert_eq!(
-                attribute_values(&designed, "x"),
-                attribute_values(&plain, "x"),
-                "{text}"
+                coords
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|p| p[1])
+                    .collect::<Vec<_>>(),
+                attribute_values(&plain, axis)
             );
         }
+        let (gantt, plain) = both_renders(GANTT, &config, scheme);
+        assert!(gantt.contains(" lane-label\""));
+        assert!(gantt.contains("class=\"duration\""));
+        assert!(!plain.contains(" lane-label\""));
     }
+}
+
+#[test]
+fn only_a_single_unambiguous_line_gets_automatic_values() {
+    let source =
+        "xychart-beta\n x-axis [A,B,C]\n y-axis 0 --> 100\n bar [20,40,60]\n line [20,40,60]\n";
+    let renderer = Renderer::new(&Value::empty_object());
+    let render = |text: &str| renderer.render_with(text, &default(None)).unwrap();
+    let svg = render(source);
+    assert_eq!(svg.matches("class=\"point-value\"").count(), 3);
+    let different = render(&source.replace("line [20", "line [30"));
+    assert!(!different.contains("point-value"));
+    let multiple = render(&format!("{source} line [70,30,50]\n"));
+    assert_eq!(multiple.matches("class=\"line-points\"").count(), 2);
+    assert!(!multiple.contains("point-value"));
+}
+
+#[test]
+fn gantt_lanes_leave_room_for_long_names_and_compact_rows_keep_inline_labels() {
+    let source = "gantt\n dateFormat YYYY-MM-DD\n section Draft\n Prepare the final illustrations for the printed edition :a, 2026-03-02, 5d\n";
+    let (svg, _) = both_renders(source, &Value::empty_object(), None);
+    let start = attribute_of_class(&svg, "task task0", "x")[0]
+        .parse::<f64>()
+        .unwrap();
+    assert!(start > 300.0);
+    assert!(svg.contains(">5d</text>"));
+    let compact = Value::from(serde_json::json!({"gantt":{"displayMode":"compact"}}));
+    assert!(
+        !both_renders(source, &compact, None)
+            .0
+            .contains(" lane-label\"")
+    );
 }
 
 #[test]

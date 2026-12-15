@@ -76,7 +76,47 @@ pub fn render_with_animation(
     animation: Option<crate::animation::Animation>,
 ) -> Result<String, RenderError> {
     let mut drawing = animation.map(|options| crate::animation::Drawing::new(input.id, options));
-    let mut chart = Chart::new(input)?;
+    let mut conf = input.section.config.clone();
+    // Compact rows can carry several tasks. Keep their labels on the bars.
+    let lanes = input.section.design.is_some()
+        && conf.display_mode != "compact"
+        && !input.diagram.tasks.iter().any(|task| task.vert);
+    if lanes {
+        conf.font_size = conf.font_size.max(15);
+        conf.section_font_size = conf.section_font_size.max(16);
+        conf.bar_height = conf.bar_height.max(conf.font_size.saturating_add(11));
+        conf.bar_gap = conf.bar_gap.max(10);
+        conf.top_padding = conf.top_padding.max(if input.diagram.title.is_empty() {
+            44
+        } else {
+            80
+        });
+        let face = input
+            .text_fonts()
+            .face(FontWeight::Normal, FontStyle::Normal)?;
+        let mut gutter = 165.0_f64;
+        for task in &input.diagram.tasks {
+            gutter = gutter.max(
+                text::width(&face, &text::label(&task.task).plain, conf.font_size as f64)? + 36.0,
+            );
+            for row in text::line_breaks(&task.section) {
+                gutter = gutter.max(
+                    text::width(
+                        &face,
+                        &text::label(row).plain,
+                        conf.section_font_size as f64,
+                    )? + 54.0,
+                );
+            }
+        }
+        conf.left_padding = conf.left_padding.max(gutter.ceil() as i64);
+        conf.use_width = Some(
+            conf.use_width
+                .unwrap_or(920.0)
+                .max(conf.left_padding as f64 + conf.right_padding as f64 + 210.0),
+        );
+    }
+    let mut chart = Chart::new(input, &conf, lanes)?;
     let italic = input
         .text_fonts()
         .face(FontWeight::Normal, FontStyle::Italic)?;
@@ -227,13 +267,17 @@ pub(super) struct Chart<'a> {
     pub(super) array: Vec<usize>,
     /// The number of tasks that are not vertical markers (`tasksWithoutVert.length`).
     pub(super) rows: usize,
+    pub(super) lanes: bool,
 }
 
 impl<'a> Chart<'a> {
     /// The chart's values, as `draw` computes them before it writes anything.
-    fn new(input: &Context<'a, GanttDiagram, GanttSection<'a>>) -> Result<Self, RenderError> {
+    fn new(
+        input: &Context<'a, GanttDiagram, GanttSection<'a>>,
+        conf: &'a GanttDiagramConfig,
+        lanes: bool,
+    ) -> Result<Self, RenderError> {
         let model = input.diagram;
-        let conf = input.section.config;
         let tasks: &[GanttTask] = &model.tasks;
         let starts: Vec<f64> = tasks.iter().map(|task| time_of(task.start_time)).collect();
         let ends: Vec<f64> = tasks.iter().map(|task| time_of(task.end_time)).collect();
@@ -292,6 +336,26 @@ impl<'a> Chart<'a> {
             heights = js_key_order(heights);
         }
 
+        if lanes {
+            let mut row = 0;
+            heights.clear();
+            for category in &categories {
+                let heading = if category.is_empty() {
+                    0
+                } else {
+                    text::line_breaks(category).len() as i64
+                };
+                heights.push((category.clone(), row as f64));
+                row += heading;
+                for &index in &without_vert {
+                    if &tasks[index].section == category {
+                        orders[index] = row;
+                        row += 1;
+                    }
+                }
+            }
+            h = conf.top_padding as f64 + row as f64 * gap + 14.0;
+        }
         // The domain covers every task, markers included; `min` and `max` skip the missing times.
         let domain = [
             minimum(starts.iter().copied()),
@@ -332,6 +396,7 @@ impl<'a> Chart<'a> {
             vert,
             array,
             rows: without_vert.len(),
+            lanes,
         })
     }
 

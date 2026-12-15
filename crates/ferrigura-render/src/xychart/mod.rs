@@ -95,7 +95,9 @@ pub fn render_with_design(
     })?;
     let label_data: Vec<Option<f64>> = first.data().iter().map(|point| point.y).collect();
 
-    let shapes = builder::build(&config, &data, &theme)?;
+    let mut guides = design.map(|_| builder::Guides::default());
+    let shapes = builder::build(&config, &data, &theme, guides.as_mut())?;
+    let mixed = guides.as_ref().is_some_and(|g| !g.points.is_empty()) && !config.show_data_label;
 
     let mut main = vec![Node::Element(
         Element::new("rect")
@@ -104,6 +106,41 @@ pub fn render_with_design(
             .with("class", "background")
             .with("fill", theme.background_color.clone()),
     )];
+    if let Some(g) = &guides {
+        let b = g.bounds;
+        let mut grid = Element::new("g")
+            .with("class", "chart-grid")
+            .with("stroke", theme.title_color.clone())
+            .with("opacity", "0.14");
+        for shape in &shapes {
+            if let Drawable::Text { groups, data } = shape
+                && groups.len() == 2
+                && groups[1] == "label"
+                && groups[0]
+                    == if config.horizontal {
+                        "bottom-axis"
+                    } else {
+                        "left-axis"
+                    }
+            {
+                for tick in data {
+                    let (x, y, xx, yy) = if config.horizontal {
+                        (tick.x, b.y, tick.x, b.y + b.height)
+                    } else {
+                        (b.x, tick.y, b.x + b.width, tick.y)
+                    };
+                    grid.push_child(
+                        Element::new("line")
+                            .with("x1", js_number(x))
+                            .with("x2", js_number(xx))
+                            .with("y1", js_number(y))
+                            .with("y2", js_number(yy)),
+                    );
+                }
+            }
+        }
+        main.push(Node::Element(grid));
+    }
     let mut texts: Vec<String> = Vec::new();
     for shape in &shapes {
         if shape.is_empty() {
@@ -153,6 +190,18 @@ pub fn render_with_design(
             Drawable::Rect { data: bars, .. } => {
                 for (index, rect) in bars.iter().enumerate() {
                     let mut element = rect_element(rect);
+                    if plot && design.is_some() {
+                        let radius = js_number(
+                            7.0_f64
+                                .min(rect.width / 2.0)
+                                .min(rect.height / 2.0)
+                                .max(0.0),
+                        );
+                        element.set("rx", radius);
+                        if mixed {
+                            element.set("fill-opacity", "0.23");
+                        }
+                    }
                     if plot && let Some(drawing) = &mut drawing {
                         let bounds = crate::unified::geom::BBox::new(
                             rect.x,
@@ -193,6 +242,13 @@ pub fn render_with_design(
                 for (index, text) in items.iter().enumerate() {
                     texts.push(decode_entities(&text.text));
                     let mut element = text_element(text, &primary);
+                    if design.is_some()
+                        && shape.groups().first().is_some_and(|s| s == "chart-title")
+                    {
+                        element.set("text-anchor", "start");
+                        element.set("transform", format!("translate(6, {})", js_number(text.y)));
+                        element.set("font-weight", crate::svg::chart_emphasis(&primary));
+                    }
                     if plot
                         && let (Some(drawing), Some(timing)) =
                             (&mut drawing, plot_times.get(plot_id))
@@ -213,6 +269,14 @@ pub fn render_with_design(
             Drawable::Path { data: paths, .. } => {
                 for (index, path) in paths.iter().enumerate() {
                     let mut element = path_element(path);
+                    if design.is_some() {
+                        if plot {
+                            element.set("stroke-width", js_number(path.stroke_width.max(2.6)));
+                            element.set("stroke-linejoin", "round");
+                        } else if shape.groups().first().is_some_and(|g| g.ends_with("-axis")) {
+                            element.set("opacity", "0.23");
+                        }
+                    }
                     if plot && let Some(drawing) = &mut drawing {
                         let (svg, timing) = drawing.path(
                             &element.render(),
@@ -225,6 +289,82 @@ pub fn render_with_design(
                     }
                     element = reveal_legend(element, legend_times.get(index), drawing.as_mut());
                     parent.push(Node::Element(element));
+                    if let Some(g) = &guides
+                        && let Some(points) = g.points.get(plot_id)
+                    {
+                        let mut marks = Element::new("g").with("class", "line-points");
+                        let mut previous: Option<(f64, f64)> = None;
+                        for (x, y, value) in points {
+                            if previous
+                                .is_some_and(|(a, b)| (a - x).abs() < 12.0 && (b - y).abs() < 12.0)
+                            {
+                                continue;
+                            }
+                            previous = Some((*x, *y));
+                            marks.push_child(
+                                Element::new("circle")
+                                    .with("cx", js_number(*x))
+                                    .with("cy", js_number(*y))
+                                    .with("r", "5")
+                                    .with("fill", path.stroke_fill.clone())
+                                    .with("stroke", theme.background_color.clone())
+                                    .with("stroke-width", "2"),
+                            );
+                            if let Some(text) = value {
+                                let width =
+                                    ferrigura_text::measure_box(&primary, text, 16.0)?.width();
+                                let b = g.bounds;
+                                let span = if config.horizontal { b.height } else { b.width }
+                                    / points.len() as f64;
+                                let (tx, ty) = if config.horizontal {
+                                    (x + width / 2.0 + 12.0, *y)
+                                } else {
+                                    (*x, y - 22.0)
+                                };
+                                if span
+                                    >= if config.horizontal {
+                                        24.0
+                                    } else {
+                                        width + 12.0
+                                    }
+                                    && tx - width / 2.0 >= b.x
+                                    && tx + width / 2.0 <= b.x + b.width
+                                    && ty - 10.0 >= b.y
+                                    && ty + 10.0 <= b.y + b.height
+                                {
+                                    texts.push(text.clone());
+                                    marks.push_child(
+                                        Element::new("text")
+                                            .with("class", "point-value")
+                                            .with("x", js_number(tx))
+                                            .with("y", js_number(ty))
+                                            .with("text-anchor", "middle")
+                                            .with("dominant-baseline", "middle")
+                                            .with("font-size", "16")
+                                            .with(
+                                                "font-weight",
+                                                crate::svg::chart_emphasis(&primary),
+                                            )
+                                            .with("fill", theme.title_color.clone())
+                                            .raw_text(crate::svg::label_markup(text, &primary)),
+                                    );
+                                }
+                            }
+                        }
+                        if let (Some(drawing), Some(timing)) =
+                            (&mut drawing, plot_times.get(plot_id))
+                        {
+                            marks = Element::new("g").raw_text(drawing.fade(
+                                &marks.render(),
+                                crate::animation::Timing {
+                                    start: timing.end(),
+                                    duration: 80.0,
+                                },
+                                "label",
+                            ));
+                        }
+                        parent.push(Node::Element(marks));
+                    }
                 }
             }
         }

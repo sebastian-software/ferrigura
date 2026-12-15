@@ -17,7 +17,7 @@ use ferrigura_render::RenderError;
 use ferrigura_render::context::Context;
 use ferrigura_render::flowchart;
 use ferrigura_render::mindmap::MindmapSection;
-use ferrigura_render::pie::render_with_animation as render_pie_diagram;
+use ferrigura_render::pie::render_with_design as render_pie_diagram;
 use ferrigura_render::unified::Section;
 use ferrigura_render::{
     class as class_render, er as er_render, gantt as gantt_render, mindmap as mindmap_render,
@@ -128,6 +128,14 @@ fn render_pie(prepared: &Prepared<'_>, options: &RenderOptions) -> Result<String
             id,
         },
         options.animation,
+        prepared.design.is_some()
+            && ![prepared.site.settings(), &prepared.directive]
+                .iter()
+                .any(|settings| {
+                    settings.get("pie").is_some_and(|pie| {
+                        pie.get("donutHole").is_some() || pie.get("textPosition").is_some()
+                    })
+                }),
     )
 }
 
@@ -460,14 +468,17 @@ fn render_quadrant_chart(
 ) -> Result<String, RenderError> {
     let typed_config = &prepared.view.config;
     let id = prepared.id.as_str();
-    quadrant_chart_render::render(&Context {
-        fonts: prepared.fonts,
-        diagram: &quadrant_chart::parse_prepared(&prepared.source)?,
-        section: &typed_config.quadrant_chart,
-        globals: &prepared.view.globals,
-        theme: prepared.theme(),
-        id,
-    })
+    quadrant_chart_render::render_with_design(
+        &Context {
+            fonts: prepared.fonts,
+            diagram: &quadrant_chart::parse_prepared(&prepared.source)?,
+            section: &typed_config.quadrant_chart,
+            globals: &prepared.view.globals,
+            theme: prepared.theme(),
+            id,
+        },
+        prepared.design.is_some(),
+    )
 }
 
 /// Reads the sections that the unified renderer takes (`unified::Section`): `flowchart`, `elk`,

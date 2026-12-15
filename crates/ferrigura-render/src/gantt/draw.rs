@@ -295,6 +295,40 @@ impl Chart<'_> {
         let custom = self.custom_tick();
 
         let bottom_values = self.tick_values(custom)?;
+        if self.lanes {
+            let y = tp - 10.0;
+            let month = axis_format == "%b %d"
+                && bottom_values
+                    .first()
+                    .zip(bottom_values.last())
+                    .is_some_and(|(a, b)| utc_format("%Y%m", *a) == utc_format("%Y%m", *b));
+            out.push_str(&format!(r#"<g class="calendar" fill="var(--titleColor)" font-size="14"><path d="M0,{}H{}" stroke="var(--gridColor)"/>"#,number(y),number(self.w)));
+            if month {
+                let weight = crate::svg::chart_emphasis(&self.regular);
+                let name = utc_format("%B %Y", bottom_values[0]);
+                texts.push(&name, FontStyle::Normal);
+                out.push_str(&format!(
+                    r#"<text x="10" y="{}" font-weight="{weight}">{}</text>"#,
+                    number(y - 13.0),
+                    crate::svg::label_text(&name, &self.regular)
+                ));
+            }
+            let mut right = if month { sp - 20.0 } else { 0.0 };
+            for value in bottom_values {
+                let x = sp + self.scale.apply(value);
+                let label = utc_format(if month { "%d" } else { axis_format }, value);
+                let half = super::text::width(&self.regular, &label, 14.0)? / 2.0;
+                let center = x.min(self.w - half - 4.0).max(half + 4.0);
+                if center - half < right {
+                    continue;
+                }
+                right = center + half + 10.0;
+                texts.push(&label, FontStyle::Normal);
+                out.push_str(&format!(r#"<path d="M{},{}V{}" stroke="var(--gridColor)"/><text x="{}" y="{}" text-anchor="middle">{}</text>"#,number(x),number(y),number(self.h-8.0),number(center),number(y-13.0),crate::svg::label_text(&label,&self.regular)));
+            }
+            out.push_str("</g>");
+            return Ok(());
+        }
         let bottom = Axis {
             orient: Orient::Bottom,
             scale: &self.scale,
@@ -373,7 +407,9 @@ impl Chart<'_> {
             ));
         }
         background.push_str("</g>");
-        out.push_str(&background);
+        if !self.lanes {
+            out.push_str(&background);
+        }
 
         // Allocate unique bar and `-text` label DOM IDs across tasks after resolving Mermaid entity
         // placeholders and XML attribute normalization. Literal task IDs keep their exact emitted
@@ -414,6 +450,18 @@ impl Chart<'_> {
                 });
             let (mut rect, bounds) = self.bar(index, dom_id);
             let mut text = self.label_element(index, dom_id, texts)?;
+            if self.lanes {
+                let task = &self.model.tasks[index];
+                let days = (self.ends[index] - self.starts[index]) / 86_400_000.0;
+                if !task.milestone && days > 0.0 && days.fract() == 0.0 {
+                    let weight = crate::svg::chart_emphasis(&self.regular);
+                    let duration = format!("{}d", number(days));
+                    if self.label_width(&duration)? + 20.0 <= bounds.width {
+                        texts.push(&duration, FontStyle::Normal);
+                        text.push_str(&format!(r#"<text class="duration" fill="var(--textColor)" font-weight="{weight}" font-size="{}" dominant-baseline="central" text-anchor="middle" x="{}" y="{}">{}</text>"#,self.conf.font_size,number(bounds.x+bounds.width/2.0),number(bounds.y+bounds.height/2.0),crate::svg::label_text(&duration,&self.regular)));
+                    }
+                }
+            }
             if let Some(drawing) = drawing.as_deref_mut() {
                 let task = &self.model.tasks[index];
                 let timing = if task.milestone || task.vert {
@@ -725,8 +773,19 @@ impl Chart<'_> {
             }
         }
         let class = bar_class(task, section, state_classes(task));
-        let svg = format!(
-            "<rect id=\"{}-{}\" rx=\"3\" ry=\"3\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" transform-origin=\"{}px {}px\" class=\"{}\"{}></rect>",
+        let accented = self.lanes && series.is_some() && !task.active;
+        let radius = if accented && !task.milestone { 7 } else { 3 };
+        if accented {
+            if task.milestone {
+                attributes.push_str(&format!(
+                    r#" style="fill:var(--series{section});stroke:none""#
+                ));
+            } else {
+                attributes.push_str(r#" style="stroke:none""#);
+            }
+        }
+        let mut svg = format!(
+            "<rect id=\"{}-{}\" rx=\"{radius}\" ry=\"{radius}\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" transform-origin=\"{}px {}px\" class=\"{}\"{}></rect>",
             escape(self.id),
             escape(dom_id),
             number(x),
@@ -738,6 +797,9 @@ impl Chart<'_> {
             escape(&class),
             attributes,
         );
+        if accented && !task.milestone {
+            svg.push_str(&format!(r#"<rect x="{}" y="{}" width="{}" height="{}" rx="2" fill="var(--series{section})"/>"#,number(x),number(y),number(width.clamp(0.0,4.0)),number(height)));
+        }
         (svg, crate::unified::geom::BBox::new(x, y, width, height))
     }
 
@@ -792,7 +854,13 @@ impl Chart<'_> {
             order * self.gap + bh / 2.0 + (font / 2.0 - 2.0) + tp
         };
 
+        let x = if self.lanes { 10.0 } else { x };
         let class = self.label_class(index, text_width);
+        let class = if self.lanes {
+            format!("{class} lane-label")
+        } else {
+            class
+        };
         let class_tokens: Vec<&str> = class.split_whitespace().collect();
         let fill = style::text_token(self.tokens(), &class_tokens)
             .map(|token| self.colour("fill", token))
@@ -897,6 +965,38 @@ impl Chart<'_> {
         let tp = self.conf.top_padding as f64;
         let styles = self.conf.number_section_styles.max(1) as usize;
         let font = self.conf.section_font_size as f64;
+        if self.lanes {
+            for (name, row) in &self.heights {
+                if name.is_empty() {
+                    continue;
+                }
+                let section = self.section_index(name).unwrap_or_default() % styles;
+                let y = tp + row * gap - 8.0;
+                if *row > 0.0 {
+                    out.push_str(&format!(
+                        r#"<path d="M0,{}H{}" stroke="var(--gridColor)"/>"#,
+                        number(y),
+                        number(self.w)
+                    ));
+                }
+                let color = if section < 4 && style::series_by_section(self.tokens(), self.design) {
+                    format!("var(--series{section})")
+                } else {
+                    "var(--textColor)".to_owned()
+                };
+                out.push_str(&format!(
+                    r#"<circle cx="14" cy="{}" r="4.5" fill="{color}"/>"#,
+                    number(y + gap / 2.0)
+                ));
+                for (line, row) in super::text::line_breaks(name).iter().enumerate() {
+                    let weight = crate::svg::chart_emphasis(&self.regular);
+                    let caption = label(row);
+                    texts.push(&caption.plain, FontStyle::Normal);
+                    out.push_str(&format!(r#"<text class="sectionTitle" fill="var(--textColor)" x="27" y="{}" dominant-baseline="central" font-size="{}" font-weight="{weight}">{}</text>"#,number(y+(line as f64+0.5)*gap),number(font),crate::missing_glyphs::label_markup(&caption.plain,&self.regular,||caption.xml)));
+                }
+            }
+            return Ok(());
+        }
         let mut group = String::from("<g>");
         let mut before = 0.0;
         for (name, count) in &self.heights {
