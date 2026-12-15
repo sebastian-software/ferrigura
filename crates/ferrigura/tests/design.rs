@@ -346,7 +346,7 @@ fn the_mode_sets_a_diagram_with_more_room() {
     let designed = renderer.render_with(&source, &default(None)).unwrap();
     // The process has room for a larger label.
     assert!(node_size(&plain, "C").1 < node_size(&designed, "C").1);
-    // The group pads its members by 28, and by 40 at the top.
+    // The legend leaves 28 on each side.
     let frame = |svg: &str| -> (f64, f64) {
         let group = &svg[svg.find("<g class=\"cluster ").expect("a group")..];
         let rect = &group[..group.find("/>").expect("the frame's end")];
@@ -356,7 +356,7 @@ fn the_mode_sets_a_diagram_with_more_room() {
     let ((width, height), (roomy_width, roomy_height)) = (frame(&plain), frame(&designed));
     assert!((roomy_width - (width + 2.0 * (28.0 - 24.0))).abs() < 1e-6);
     let taller_label = node_size(&designed, "F").1 - node_size(&plain, "F").1;
-    assert!((roomy_height - (height + taller_label + (40.0 - 24.0) + (28.0 - 24.0))).abs() < 1e-6);
+    assert!((roomy_height - (height + taller_label + 2.0 * (28.0 - 24.0))).abs() < 1e-6);
 }
 
 /// How far each rounded corner of the drawn edges of an SVG starts before its bend: the distance
@@ -554,8 +554,8 @@ fn the_gap_of_a_label_interrupts_no_edge_beside_it() {
 fn a_group_title_sits_at_the_left_and_clear_of_the_edges() {
     let renderer = Renderer::new(&Value::empty_object());
     let designed = renderer.render_with(FLOW, &default(None)).unwrap();
-    // The title of `Billing` is 16 from the frame's left and 12 below its top.
-    assert_eq!(title_x(&designed), frame_x(&designed) + 16.0);
+    // The title of `Billing` sits on the top border, aligned with the content inset.
+    assert_eq!(title_x(&designed), frame_x(&designed) + 28.0);
     let frame_y: f64 = {
         let group = &designed[designed.find("<g class=\"cluster ").expect("a group")..];
         attribute_values(group, "y")[0].parse().unwrap()
@@ -566,16 +566,16 @@ fn a_group_title_sits_at_the_left_and_clear_of_the_edges() {
         [title.find(", ").expect("the y") + 2..title.find(')').expect("the end")]
         .parse()
         .unwrap();
-    assert!((title_y - (frame_y + 12.0)).abs() < 1e-6);
+    assert!((title_y - (frame_y - 9.5)).abs() < 1e-6);
 
     // An edge that enters where the title would sit moves the title past it.
     let crossed = "flowchart TD\n  A[Start] --> B[One]\n  A --> C[Two]\n  subgraph G [A long group title]\n    B\n    C\n  end\n";
     let designed = renderer.render_with(crossed, &default(None)).unwrap();
-    assert!(title_x(&designed) > frame_x(&designed) + 16.0);
+    assert!(title_x(&designed) > frame_x(&designed) + 28.0);
     // A short title has room before that edge and stays at the left.
     let short = crossed.replace("A long group title", "Group");
     let designed = renderer.render_with(&short, &default(None)).unwrap();
-    assert_eq!(title_x(&designed), frame_x(&designed) + 16.0);
+    assert_eq!(title_x(&designed), frame_x(&designed) + 28.0);
 }
 
 #[test]
@@ -887,7 +887,7 @@ fn outlines_are_hairlines_and_corners_are_round() {
 }
 
 #[test]
-fn a_group_is_neutral_and_takes_no_palette_slot() {
+fn a_group_uses_its_own_tint_without_taking_a_palette_slot() {
     let renderer = Renderer::new(&Value::empty_object());
     let plain = renderer.render_with(FLOW, &compat(None)).unwrap();
     let designed = renderer.render_with(FLOW, &default(None)).unwrap();
@@ -1079,7 +1079,7 @@ fn a_state_diagram_draws_in_the_design_mode() {
         "#d [data-role=\"junction\"].node path{fill:var(--lineColor);",
         "--terminalBkg:#0969C3;",
         "--titleColor:#4A5364;",
-        "--noteBkgColor:#F6F7F9;",
+        "--noteBkgColor:#FFF6E5;",
         "--stateBorder:#7C8698;",
     ] {
         assert!(sheet.contains(rule), "{rule}");
@@ -1128,7 +1128,7 @@ fn a_composite_class_colors_the_frame_and_title_separately() {
 }
 
 #[test]
-fn a_composite_state_has_its_title_at_the_left_in_a_row_of_its_own() {
+fn a_composite_state_has_its_title_in_a_gap_in_the_top_border() {
     let text = "stateDiagram-v2\n  [*] --> Work\n  state Work {\n    [*] --> Load\n    Load --> Save\n  }\n";
     let svg = Renderer::new(&Value::empty_object())
         .render_with(text, &default(None))
@@ -1141,8 +1141,15 @@ fn a_composite_state_has_its_title_at_the_left_in_a_row_of_its_own() {
     let rest = &group[group.find(marker).expect("the title") + marker.len()..];
     let (tx, rest) = rest.split_once(", ").unwrap();
     let ty = &rest[..rest.find(')').unwrap()];
-    assert_eq!(tx.parse::<f64>().unwrap() - x, 16.0);
-    assert_eq!(ty.parse::<f64>().unwrap() - y, 12.0);
+    assert_eq!(tx.parse::<f64>().unwrap() - x, 28.0);
+    assert_eq!(ty.parse::<f64>().unwrap() - y, -9.5);
+    assert!(
+        outer
+            .split_once("/>")
+            .unwrap()
+            .0
+            .contains("stroke-dasharray=\"10 ")
+    );
 }
 
 #[test]
@@ -3146,4 +3153,124 @@ fn short_sequences_emphasize_the_busiest_participant_and_color_by_line_type() {
             .unwrap()
             .contains("actor-bottom")
     );
+}
+
+#[test]
+fn notes_share_a_rounded_fill_and_inset_rule_in_all_three_renderers() {
+    let renderer = Renderer::new(&Value::from(serde_json::json!({
+        "themeVariables": {"noteBkgColor":"#fff0c0","noteBorderColor":"#975003"}
+    })));
+    for source in [
+        NOTES,
+        SEQUENCE,
+        "classDiagram\nclass Article\nnote for Article \"Editorial review\"\n",
+    ] {
+        let svg = renderer
+            .render_with(source, &default(Some(ColorScheme::Auto)))
+            .unwrap();
+        let doc = roxmltree::Document::parse(&svg).unwrap();
+        let note = doc
+            .descendants()
+            .find(|node| node.attribute("class") == Some("annotation"))
+            .unwrap();
+        let parts: Vec<_> = note.children().filter(|n| n.has_tag_name("rect")).collect();
+        assert_eq!(parts.len(), 2);
+        assert_eq!(parts[0].attribute("rx"), Some("9"));
+        assert_eq!(parts[1].attribute("width"), Some("3"));
+        assert!(style_sheet(&svg).contains("--noteBkgColor:#fff0c0;"));
+        assert!(style_sheet(&svg).contains("--noteBorderColor:#975003;"));
+        assert!(
+            !renderer
+                .render_with(source, &compat(None))
+                .unwrap()
+                .contains("class=\"annotation\"")
+        );
+    }
+}
+
+#[test]
+fn nested_sequence_tints_are_behind_the_messages_and_tags() {
+    let source =
+        "sequenceDiagram\npar Read\nA->>B: Get\nand Write\nopt Ready\nB->>A: Save\nend\nend\n";
+    let renderer = Renderer::new(&Value::empty_object());
+    let svg = renderer.render_with(source, &default(None)).unwrap();
+    assert_eq!(svg.matches("class=\"frame-wash\"").count(), 2);
+    assert!(svg.rfind("class=\"frame-wash\"").unwrap() < svg.find("class=\"labelBox\"").unwrap());
+    assert!(
+        !renderer
+            .render_with(source, &compat(None))
+            .unwrap()
+            .contains("frame-wash")
+    );
+}
+
+#[test]
+fn a_long_legend_fits_between_the_rounded_corners() {
+    let source = "flowchart TB\nsubgraph G [Editorial review and publication]\n  A --> B\nend\n";
+    let renderer = Renderer::new(&Value::empty_object());
+    let svg = renderer.render_with(source, &default(None)).unwrap();
+    let doc = roxmltree::Document::parse(&svg).unwrap();
+    let frame = doc
+        .descendants()
+        .find(|node| node.attribute("id") == Some("d-G"))
+        .unwrap()
+        .first_element_child()
+        .unwrap();
+    let dashes: Vec<f64> = frame
+        .attribute("stroke-dasharray")
+        .unwrap()
+        .split_whitespace()
+        .map(|x| x.parse().unwrap())
+        .collect();
+    let width: f64 = frame.attribute("width").unwrap().parse().unwrap();
+    assert_eq!(dashes[0], 10.0);
+    assert!(dashes[1] > 150.0 && dashes[0] + dashes[1] <= width - 24.0);
+}
+
+#[test]
+fn an_unavoidable_through_edge_leaves_a_gap_under_the_legend() {
+    let source = "flowchart TB\nStart --> A\nsubgraph G [Editorial review and publication]\n  A --> B\nend\n";
+    let svg = Renderer::new(&Value::empty_object())
+        .render_with(source, &default(None))
+        .unwrap();
+    let doc = roxmltree::Document::parse(&svg).unwrap();
+    let frame = doc
+        .descendants()
+        .find(|node| node.attribute("id") == Some("d-G"))
+        .unwrap()
+        .first_element_child()
+        .unwrap();
+    assert!(frame.has_attribute("stroke-dasharray"));
+    let mask = doc
+        .descendants()
+        .find(|node| node.attribute("id") == Some("d-label-gaps"))
+        .unwrap();
+    let hole = mask
+        .descendants()
+        .find(|node| node.attribute("fill") == Some("black"))
+        .unwrap();
+    let value = |node: roxmltree::Node<'_, '_>, key: &str| {
+        node.attribute(key).unwrap().parse::<f64>().unwrap()
+    };
+    assert_eq!(
+        value(hole, "y") + value(hole, "height") / 2.0,
+        value(frame, "y")
+    );
+}
+
+#[test]
+fn a_legend_moves_inside_when_the_arrow_ends_at_its_title() {
+    let source = "flowchart TB\nStart --> G\nsubgraph G [Editorial review and publication]\n  A --> B\nend\n";
+    let svg = Renderer::new(&Value::empty_object())
+        .render_with(source, &default(None))
+        .unwrap();
+    let doc = roxmltree::Document::parse(&svg).unwrap();
+    let frame = doc
+        .descendants()
+        .find(|node| node.attribute("id") == Some("d-G"))
+        .unwrap()
+        .first_element_child()
+        .unwrap();
+    assert!(!frame.has_attribute("stroke-dasharray"));
+    assert!(!svg.contains("<mask id=\"d-label-gaps\""));
 }

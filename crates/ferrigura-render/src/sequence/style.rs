@@ -71,6 +71,12 @@ fn write_declarations(css: &mut String, tokens: &ThemeTokens, design: Option<Des
             custom("signalTextColor", reply)
         );
 
+        let _ = write!(
+            css,
+            "--frameBorder:{};--frameTag:{};",
+            custom("labelBoxBorderColor", blue.mark),
+            custom("labelBoxBkgColor", blue.tint)
+        );
         crate::design::write_declarations(css, tone, Some(tokens));
     }
 }
@@ -166,7 +172,7 @@ pub fn style_sheet(
 }
 
 /// The rules of the default rendering (`docs/diagrams/sequence.md#default-look`), after the
-/// reference's, which they override: hairline outlines, square flat notes, quiet frames, and the
+/// reference's, which they override: hairline outlines, rounded notes, quiet frames, and the
 /// colors of the roles.
 fn write_design_rules(css: &mut String, id: &str) {
     let _ = write!(
@@ -184,9 +190,10 @@ fn write_design_rules(css: &mut String, id: &str) {
 {id} .messageArrow .messageArrowStroke{{fill:none;stroke:var(--signalColor);}}\
 {id} .messageArrow.messageReply .messageArrowFill{{fill:var(--signalReplyColor);}}\
 {id} .messageArrow.messageReply .messageArrowStroke{{stroke:var(--signalReplyColor);}}\
-{id} .loopLine{{stroke-width:{node};stroke-dasharray:none;stroke:var(--labelBoxBorderColor);fill:none;}}\
-{id} .labelBox{{stroke:none;fill:var(--labelBoxBkgColor);filter:none;}}\
-{id} .note{{stroke-width:1px;filter:none;}}\
+{id} .loopLine{{stroke-width:{node};stroke-dasharray:none;stroke:var(--frameBorder);stroke-opacity:0.65;fill:none;}}\
+{id} .labelBox{{stroke:none;fill:var(--frameTag);filter:none;}}\
+{id} .frame-wash{{fill:var(--frameBorder);fill-opacity:0.055;stroke:none;}}\
+{id} .frame-wash[data-role=\"decision\"]{{fill:var(--decisionBorder);}}\
 {id} .activation0,{id} .activation1,{id} .activation2{{stroke-width:{node};}}\
 {id} g rect.rect{{filter:none;stroke:var(--labelBoxBorderColor);stroke-width:1px;}}\
 {id} [id$=\"-crosshead\"] path{{stroke-width:{edge};stroke-linecap:round;}}\

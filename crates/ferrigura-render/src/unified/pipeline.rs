@@ -293,6 +293,16 @@ pub fn measure(mut data: LayoutData, config: &Config<'_>) -> Result<Measured, Re
                 shapes::node_label(node, config, width, anchor)?
                     .map_or((0.0, 0.0), |label| (label.bbox.width, label.bbox.height))
             };
+            // The title floor must include both insets before routing. Expanding only the
+            // painted frame would leave the ends of its edges behind.
+            if config.section.design.is_some()
+                && config.section.roles != crate::design::Roles::Class
+                && size.0 > 0.0
+                && !matches!(node.shape.as_str(), "noteGroup" | "divider")
+            {
+                data.nodes[index].padding =
+                    node.padding.max(2.0 * crate::design::GROUP_SIDE_PADDING);
+            }
             data.nodes[index].label_bbox = Some(size);
             continue;
         }
@@ -1230,12 +1240,16 @@ pub(crate) fn paint_with_animation<'a>(
     let reserved_defs = ReservedDefs {
         gradient: config.section.design.is_none() && config.theme.use_gradient.truthy(),
         label_gaps: config.section.design.is_some()
-            && data.edges.iter().any(|edge| {
-                measured
-                    .edge_labels
-                    .get(&edge.id)
-                    .is_some_and(|label| label.background.is_some())
-            }),
+            && (data
+                .nodes
+                .iter()
+                .any(|node| node.is_group && !node.label.is_empty())
+                || data.edges.iter().any(|edge| {
+                    measured
+                        .edge_labels
+                        .get(&edge.id)
+                        .is_some_and(|label| label.background.is_some())
+                })),
         a11y_title: a11y.title,
         a11y_desc: a11y.description,
     };
@@ -1243,6 +1257,7 @@ pub(crate) fn paint_with_animation<'a>(
     let mut bounds: Option<BBox> = None;
     let mut labels: Vec<&LabelLayout> = Vec::new();
 
+    let mut label_gaps: Vec<BBox> = Vec::new();
     let mut clusters = String::new();
     let mut painted_clusters = Vec::new();
     for (index, node) in data
@@ -1267,6 +1282,12 @@ pub(crate) fn paint_with_animation<'a>(
         }
         if !cluster.title_box.is_empty() {
             cover(&mut bounds, cluster.title_box);
+            if config.section.design.is_some()
+                && config.section.roles != crate::design::Roles::Class
+                && let Some(gap) = clusters::title_gap(cluster.title_box, &data.edges)
+            {
+                label_gaps.push(gap);
+            }
         }
         clusters.push_str(&cluster.svg);
         painted_clusters.push(cluster);
@@ -1385,8 +1406,7 @@ pub(crate) fn paint_with_animation<'a>(
         coloured_markers.push_str(&path.markers);
     }
     let mut edge_labels = String::new();
-    // The boxes of the edge labels in the default rendering, where each interrupts its edge.
-    let mut label_gaps: Vec<BBox> = Vec::new();
+    // Edge labels and group titles use the same gap mask.
     let frames: Vec<BBox> = if config.section.design.is_some() {
         painted_clusters
             .iter()

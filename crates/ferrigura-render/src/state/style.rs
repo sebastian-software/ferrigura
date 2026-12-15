@@ -178,13 +178,14 @@ pub(super) fn diagram_style_sheet(
     );
 
     // styles.js: the palette rules of each container slot, then the state rules. The default
-    // rendering uses no palette: its groups are neutral.
+    // rendering gives groups their own tints.
     if design.is_none() {
         write_palette_rules(&mut css, &id, globals, tokens);
     }
     write_state_rules(&mut css, &id, tokens, &stroke_width, &radius, &shadow);
     if design.is_some() {
         write_design_rules(&mut css, &id);
+        design::group_rules(&mut css, &id, true);
     }
 
     // The diagram's `classDef` rules: the classes' declarations, on every state of the class. A
@@ -237,8 +238,7 @@ pub(super) fn diagram_style_sheet(
 
 /// The rules of the default rendering, after the state rules and before the `classDef` rules, which
 /// keep the last word (`docs/decisions/0023-the-default-rendering.md`): hairlines, rounder states,
-/// an edge label without a background, a neutral composite state with its title in a row of its
-/// own, a concurrency region as a dashed frame without a fill, a flat note, and the colors of the
+/// an edge label without a background, a composite state with a legend, a concurrency region as a dashed frame without a fill, a flat note, and the colors of the
 /// roles.
 fn write_design_rules(out: &mut String, id: &str) {
     let node_width = design::NODE_STROKE_WIDTH;
@@ -695,6 +695,7 @@ fn write_custom_properties(
                     let _ = write!(out, "--titleColor:{color};");
                 }
                 design::write_declarations(out, tone, Some(tokens));
+                design::group_colors(out, tone, tokens, true);
             }
             None => {
                 let _ = write!(out, "--floodColor:{flood};");

@@ -108,10 +108,19 @@ fn rect(node: &Node, config: &Config<'_>, edges: &[Edge]) -> Result<Cluster, Ren
         title: false,
     })?;
     let mut frame = frame(node, title.bbox, title_top_margin(config))?;
-    if config.section.design.is_some() {
-        frame.title.y += crate::design::GROUP_TITLE_TOP;
-        frame.title.x = design_title_x(&frame, title.bbox, edges);
-    }
+    let gap = if config.section.design.is_some() {
+        if config.section.roles == crate::design::Roles::Flowchart
+            && title_top_margin(config) == 0.0
+        {
+            legend(&mut frame, title.bbox, edges)
+        } else {
+            frame.title.y += crate::design::GROUP_TITLE_TOP;
+            frame.title.x = design_title_x(&frame, title.bbox, edges);
+            String::new()
+        }
+    } else {
+        String::new()
+    };
 
     let palette = style::palette_of(config);
     let slot = palette
@@ -144,7 +153,7 @@ fn rect(node: &Node, config: &Config<'_>, edges: &[Edge]) -> Result<Cluster, Ren
     let title_box = title.bbox.translate(frame.title.x, frame.title.y);
     let svg = format!(
         "<g class=\"cluster {classes}\" id=\"{id}\" data-look=\"{look}\"{color_id}>\
-         <rect{style}{radius} x=\"{x}\" y=\"{y}\" width=\"{width}\" height=\"{height}\"{fill}{stroke}/>\
+         <rect{style}{radius} x=\"{x}\" y=\"{y}\" width=\"{width}\" height=\"{height}\"{fill}{stroke}{gap}/>\
          <g class=\"cluster-label \" transform=\"translate({tx}, {ty})\">{title}</g>\
          </g>",
         classes = escape(&node.css_classes),
@@ -183,9 +192,7 @@ fn colour_slot(node: &Node, config: &Config<'_>) -> (Option<usize>, String) {
 /// The composite state (`roundedWithTitle`, `clusters.js` 175-306, classic and neo looks): an outer
 /// rect in its own group, the title's label, and an inner rect for the body, under the title. The
 /// title is `createLabel`, the plain text with the `row` class, and it is placed at the subgraph's
-/// left edge plus the title's offset. The default rendering puts the title in a row of its own, as
-/// it does a subgraph's: at the left, 12 below the top, and moved right past the edges that cross
-/// its row (`docs/decisions/0023-the-default-rendering.md`).
+/// left edge plus the title's offset. The default uses the same border legend as a subgraph.
 fn rounded_with_title(
     node: &Node,
     config: &Config<'_>,
@@ -227,19 +234,19 @@ fn rounded_with_title(
     let outer_y = y - height / 2.0;
     let inner_y = y - layout_height / 2.0 + title.bbox.height + 2.0;
     let outer = BBox::new(outer_x, outer_y, width, height);
-    let (label_x, label_y) = if config.section.design.is_some() {
+    let (label_x, label_y, gap) = if config.section.design.is_some() {
         let mut frame = Frame {
             bbox: outer,
             title: Point::new(0.0, outer_y + crate::design::GROUP_TITLE_TOP),
         };
-        frame.title.x = design_title_x(&frame, title.bbox, edges);
-        (frame.title.x, frame.title.y)
+        let gap = legend(&mut frame, title.bbox, edges);
+        (frame.title.x, frame.title.y, gap)
     } else {
-        (x - text_width / 2.0, outer_y + 1.0 - 3.0)
+        (x - text_width / 2.0, outer_y + 1.0 - 3.0, String::new())
     };
     let svg = format!(
         "<g class=\"{classes}\" id=\"{id}\" data-id=\"{node_id}\" data-look=\"{look}\"{color_id}>\
-         <g><rect class=\"outer\" x=\"{outer_x}\" y=\"{outer_y}\" width=\"{width}\" height=\"{height}\" data-look=\"{look}\"/></g>\
+         <g><rect class=\"outer\" x=\"{outer_x}\" y=\"{outer_y}\" width=\"{width}\" height=\"{height}\" data-look=\"{look}\"{gap}/></g>\
          <g class=\"cluster-label\" transform=\"translate({label_x}, {label_y})\">{title}</g>\
          <rect class=\"inner\" x=\"{outer_x}\" y=\"{inner_y}\" width=\"{width}\" height=\"{inner_height}\"/>\
          </g>",
@@ -349,6 +356,65 @@ fn frame(node: &Node, title: BBox, title_top_margin: f64) -> Result<Frame, Rende
     })
 }
 
+/// Open the rounded rectangle's stroke around the measured ink, leaving its fill intact.
+/// SVG starts a rounded rect at the top left tangent. The final dash covers the rest of the
+/// perimeter. No page-colored mask is needed, even inside another tinted group.
+fn legend(frame: &mut Frame, title: BBox, edges: &[Edge]) -> String {
+    let b = frame.bbox;
+    let radius = crate::design::GROUP_RADIUS
+        .min(b.width / 2.0)
+        .min(b.height / 2.0);
+    frame.title.y = b.y - title.height / 2.0;
+    let inset = crate::design::GROUP_SIDE_PADDING;
+    let x = free_title_x(frame, title, edges, inset).or_else(|| {
+        // Preserve the arrowhead of a transition ending at the frame. A through edge,
+        // however, can leave a gap behind the title just as it does for an edge label.
+        let ends_here = edges.iter().any(|edge| {
+            [edge.points.first(), edge.points.last()]
+                .into_iter()
+                .flatten()
+                .any(|p| {
+                    p.x >= b.x && p.x <= b.right() && (p.y - b.y).abs() <= title.height / 2.0 + 4.0
+                })
+        });
+        (!ends_here && b.width >= title.width + 2.0 * inset).then_some(b.x + inset)
+    });
+    if let Some(x) = x.filter(|x| title.width > 0.0 && *x - b.x >= radius + 6.0 && b.height > 0.0) {
+        frame.title = Point::new(x - title.x, frame.title.y - title.y);
+        return format!(
+            " stroke-dasharray=\"{} {} {} 0\"",
+            NumberText(x - b.x - radius - 6.0),
+            NumberText(title.width + 12.0),
+            NumberText(2.0 * (b.width + b.height)),
+        );
+    }
+    // A very narrow frame or an occupied border still has its reserved inner title row.
+    frame.title.y = b.y + crate::design::GROUP_TITLE_TOP;
+    frame.title.x = design_title_x(frame, title, edges);
+    String::new()
+}
+
+/// Only interrupt edges if a segment crosses the title. A clear frame needs no SVG mask.
+pub(super) fn title_gap(title: BBox, edges: &[Edge]) -> Option<BBox> {
+    let area = BBox::new(
+        title.x - 4.0,
+        title.y - 4.0,
+        title.width + 8.0,
+        title.height + 8.0,
+    );
+    edges
+        .iter()
+        .any(|edge| {
+            edge.points.windows(2).any(|p| {
+                p[0].x.min(p[1].x) < area.right()
+                    && p[0].x.max(p[1].x) > area.x
+                    && p[0].y.min(p[1].y) < area.bottom()
+                    && p[0].y.max(p[1].y) > area.y
+            })
+        })
+        .then_some(area)
+}
+
 /// The distance of a title from the left edge of its frame in the default rendering.
 const DESIGN_TITLE_INSET: f64 = 16.0;
 
@@ -359,11 +425,18 @@ const DESIGN_TITLE_CLEARANCE: f64 = 8.0;
 /// right past every edge that crosses the title's row, so that no edge runs through the text. When
 /// the row has no free place that is wide enough, the title stays at the left.
 fn design_title_x(frame: &Frame, title: BBox, edges: &[Edge]) -> f64 {
+    free_title_x(frame, title, edges, DESIGN_TITLE_INSET).unwrap_or_else(|| {
+        frame.bbox.x
+            + DESIGN_TITLE_INSET
+                .min((frame.bbox.width - title.width) / 2.0)
+                .max(0.0)
+    })
+}
+
+fn free_title_x(frame: &Frame, title: BBox, edges: &[Edge], inset: f64) -> Option<f64> {
     let left = frame.bbox.x;
     let right = left + frame.bbox.width;
-    let inset = DESIGN_TITLE_INSET
-        .min((frame.bbox.width - title.width) / 2.0)
-        .max(0.0);
+    let inset = inset.min((frame.bbox.width - title.width) / 2.0).max(0.0);
     let start = left + inset;
     let last = right - inset - title.width;
     let (top, bottom) = (frame.title.y, frame.title.y + title.height);
@@ -387,7 +460,7 @@ fn design_title_x(frame: &Frame, title: BBox, edges: &[Edge]) -> f64 {
             x = high;
         }
     }
-    if x <= last { x } else { start }
+    (x <= last).then_some(x)
 }
 
 /// The top margin of a subgraph title (`getSubGraphTitleMargins`): zero unless the configuration sets it.

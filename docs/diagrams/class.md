@@ -25,8 +25,8 @@ By default, ferrigura draws a class diagram in its own look ([0023](../decisions
 | Cardinality               | 11 px in `titleColor`, 4 off the outline, beside the marker and 4 clear of it, on the side away from the middle of the class's side                             |
 | Relation label            | `titleColor`, muted, in a gap of its edge                                                                                                                       |
 | Relation to itself        | The flowchart's self-loop; its cardinalities beside their ends of the loop, its label past the one at the end                                                   |
-| Namespace                 | The flowchart's group: neutral `clusterBkg`, corner radius 12, no shadow, the title at the left in a row of its own                                             |
-| Note                      | Flat: `noteBkgColor` gray, a hairline outline, square corners, `noteTextColor` text at the left, no shadow                                                      |
+| Namespace                 | Neutral `clusterBkg`, corner radius 12, no shadow, title at the left in its own row                                                                             |
+| Note                      | Rounded `noteBkgColor` fill with a 3 px inset rule in `noteBorderColor` and no shadow                                                                           |
 
 The painted path leaves 5 px between each marker and the class outline. A bare end still reaches the outline. The route used for layout and terminal labels stays in place. Hollow markers use `mainBkg` in both color schemes.
 
