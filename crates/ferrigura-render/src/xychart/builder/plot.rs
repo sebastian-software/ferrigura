@@ -20,7 +20,7 @@ const POINT_LABEL_FONT_SIZE: f64 = 12.0;
 pub struct Plot<'a> {
     config: &'a ChartConfig,
     data: &'a ChartData,
-    bounding: Rect,
+    pub(super) bounding: Rect,
 }
 
 impl<'a> Plot<'a> {

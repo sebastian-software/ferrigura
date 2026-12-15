@@ -4,13 +4,13 @@ A pie diagram draws labeled values as slices of a circle, with a legend and an o
 
 ## Default look
 
-By default, ferrigura draws a pie in its own look ([0023](../decisions/0023-the-default-rendering.md)); `compat` draws the reference's ([flowchart](./flowchart.md#default-look)). It changes no layout: the colors and the text sizes are the default's theme variables, laid under the user's `themeVariables`, which win key by key, in a light and a dark set.
+By default, ferrigura draws a pie in its own look ([0023](../decisions/0023-the-default-rendering.md)); `compat` draws the reference's ([flowchart](./flowchart.md#default-look)). A pie with the standard right legend is a donut. Its center shows the numeric total, and each legend row shows the label, value and percentage. With `showData`, the value stays in brackets beside the label. Shares below 1% remain in the legend. The ring has a 136 px outer radius and the legend grows to fit all rows. Explicit `donutHole` or `textPosition` settings and other legend positions use the reference layout described below. Set `pie.donutHole` to 0 for a solid pie.
 
 | Element       | Default                                                                                                                                                 |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Slices        | `pie1` to `pie12` from the default's series palette, in its order, wrapping after its eight colors; full opacity, where the reference draws them at 0.7 |
 | Slice borders | 2 px in the background color (`pieStrokeColor`), so the slices stand apart by a gap; no outer ring (`pieOuterStrokeWidth` 0)                            |
-| Percentages   | 14 px in the series' text color (`pieSectionTextColor`): white on the light set, the background's on the dark                                           |
+| Percentages   | Right-aligned in the legend for donuts with a total. The reference layout uses `pieSectionTextColor` on the slices.                                     |
 | Title, legend | The text color, 18 px and 14 px                                                                                                                         |
 
 `colorScheme: auto` writes the colors of both sets as `light-dark()` values, as in `compat`.
@@ -50,7 +50,7 @@ The parser reads the tokens of the shared lexer (`lexer.rs`) with a cursor: `pie
 
 `pie.rs` ports `pieRenderer.ts` and `pieStyles.ts` step by step, so that the geometry can be compared with the reference.
 
-- **Sizes.** The diagram is 450 px high, the pie 450 px wide with a margin of 40 px, so the radius is 185 px. A legend entry is a square of 18 px with 4 px of spacing. `pie.textPosition` places the slice labels along the radius, and `pie.donutHole`, when it is above 0 and at most 0.9, cuts a hole of that fraction of the radius.
+- **Sizes.** In the reference layout, the diagram is 450 px high, the pie 450 px wide with a margin of 40 px, so the radius is 185 px. A legend entry is a square of 18 px with 4 px of spacing. `pie.textPosition` places the slice labels along the radius, and `pie.donutHole`, when it is above 0 and at most 0.9, cuts a hole of that fraction of the radius.
 - **Slices.** The angles come from d3's pie over the slices that are at least one percent of the total, in input order, sharing the full circle between them. A slice below one percent is not drawn and has no label; its legend entry stays. A label is the percentage in whole numbers, as `toFixed(0)` writes it.
 - **Legend.** `pie.legendPosition` is `right` (the default), `left`, `top`, `bottom` or `center`. The legend is laid out by the box of its widest entry, and the root grows to hold it. With `showData` an entry reads `label [value]`.
 - **Highlight.** `pie.highlightSlice` names a slice to enlarge, or is `hover` to enlarge the slice under the pointer.

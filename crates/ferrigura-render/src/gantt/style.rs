@@ -303,7 +303,7 @@ fn write_design_rules(out: &mut String, id: &str, series: bool) {
     let active = design::ACTIVE_TASK_STROKE_WIDTH;
     let _ = write!(
         out,
-        "#{id} .section, #{id} .section1, #{id} .section3{{opacity: 1}}#{id} .task{{stroke-width: {stroke}}}#{id} .grid .tick text{{fill: var(--titleColor)}}#{id} .today{{stroke-width: 1.5px}}"
+        "#{id} .section, #{id} .section1, #{id} .section3{{opacity: 1}}#{id} .task{{stroke-width: {stroke}}}#{id} .grid .tick text{{fill: var(--titleColor)}}#{id} .today{{stroke-width: 1.5px}}#{id} .lane-label{{text-anchor:start;fill:var(--textColor)}}"
     );
     for section in 0..SECTION_CLASSES {
         for state in ["done", "crit", "doneCrit"] {

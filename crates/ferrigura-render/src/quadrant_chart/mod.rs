@@ -40,18 +40,32 @@ const SVG_NAMESPACE: &str = "http://www.w3.org/2000/svg";
 pub fn render(
     input: &Context<'_, QuadrantChartDiagram, QuadrantChartConfig>,
 ) -> Result<String, RenderError> {
+    render_with_design(input, false)
+}
+
+/// Render the default quadrant layout with inset panels and point labels.
+///
+/// # Errors
+/// Returns an error when the chart font cannot be loaded or measured.
+pub fn render_with_design(
+    input: &Context<'_, QuadrantChartDiagram, QuadrantChartConfig>,
+    design: bool,
+) -> Result<String, RenderError> {
     let font_face = input
         .text_fonts()
         .face(FontWeight::Normal, FontStyle::Normal)?;
     let config = input.section;
     let tokens = input.theme.light;
     let theme = Theme::new(tokens);
-    let chart = builder::build(config, input.diagram, &theme);
+    let mut chart = builder::build(config, input.diagram, &theme);
+    if design {
+        place_labels(&mut chart, &font_face)?;
+    }
 
     // The groups of `g.main` (`quadrantRenderer.ts` 64-68), filled in the reference's order.
-    let quadrants = quadrants_group(&chart.quadrants, &font_face);
+    let quadrants = quadrants_group(&chart.quadrants, &font_face, design);
     let border = border_group(&chart.borders);
-    let data_points = data_points_group(&chart.points, &font_face);
+    let data_points = data_points_group(&chart.points, &font_face, design);
     let labels = labels_group(&chart.axis_labels, &font_face);
     let title = title_group(chart.title.as_ref(), &font_face);
 
@@ -170,22 +184,129 @@ fn markup(text: &str) -> String {
     entity_markup(text)
 }
 
+/// Keep the data coordinates fixed. Prefer a label below the mark, then above
+/// or beside it when the label would run into the panel edge.
+fn place_labels(chart: &mut Chart, face: &ferrigura_text::Face) -> Result<(), RenderError> {
+    if let Some(title) = &mut chart.title {
+        title.x = Some(8.0);
+        title.vertical_pos = VerticalPos::Left;
+    }
+    for q in &mut chart.quadrants {
+        q.x += 2.0;
+        q.y += 2.0;
+        q.width = (q.width - 4.0).max(0.0);
+        q.height = (q.height - 4.0).max(0.0);
+        if !chart.points.is_empty() {
+            q.text.y = Some(q.y + 14.0);
+        }
+    }
+    // Bound the search on large inputs. A crowded label can use a side
+    // position, but the marker always stays at the original data coordinate.
+    let mut occupied = Vec::new();
+    let check_collisions = chart.points.len() <= 512;
+    if check_collisions {
+        for p in &chart.points {
+            if let (Some(x), Some(y)) = (p.x, p.y) {
+                occupied.push((x, y, p.radius + 4.0, p.radius + 4.0));
+            }
+        }
+    }
+    for point in &mut chart.points {
+        let (Some(x), Some(y)) = (point.x, point.y) else {
+            continue;
+        };
+        let Some(q) = chart.quadrants.iter().find(|q| {
+            x >= q.x - 2.0
+                && x <= q.x + q.width + 2.0
+                && y >= q.y - 2.0
+                && y <= q.y + q.height + 2.0
+        }) else {
+            continue;
+        };
+        let label = &mut point.text;
+        let half = ferrigura_text::measure_box(face, &shown_text(&label.text), label.font_size)?
+            .width()
+            / 2.0;
+        let h = label.font_size / 2.0;
+        let margin = point.radius + 10.0 + h;
+        let left = q.x + half + 6.0;
+        let right = q.x + q.width - half - 6.0;
+        let center = if left <= right {
+            x.clamp(left, right)
+        } else {
+            q.x + q.width / 2.0
+        };
+        let top = q.y
+            + h
+            + if q.text.text.is_empty() {
+                6.0
+            } else {
+                q.text.font_size + 20.0
+            };
+        let bottom = q.y + q.height - h - 7.0;
+        let side = point.radius + half + 10.0;
+        let choices = [
+            (center, y + margin),
+            (center, y - margin),
+            (x + side, y),
+            (x - side, y),
+        ];
+        let (tx, ty) = choices
+            .into_iter()
+            .find(|&(a, b)| {
+                a >= left
+                    && a <= right
+                    && b >= top
+                    && b <= bottom
+                    && occupied.iter().all(|&(px, py, w, r)| {
+                        (a - px).abs() >= half + w + 2.0 || (b - py).abs() >= h + r + 2.0
+                    })
+            })
+            .unwrap_or((
+                center,
+                if y + margin > bottom {
+                    y - margin
+                } else {
+                    y + margin
+                },
+            ));
+        if check_collisions {
+            occupied.push((tx, ty, half, h));
+        }
+        label.x = Some(tx);
+        label.y = Some(ty);
+        label.horizontal_pos = HorizontalPos::Middle;
+    }
+    Ok(())
+}
+
 /// `g.quadrants`: one `g.quadrant` per quadrant, with its rectangle and its label.
-fn quadrants_group(quadrants: &[Quadrant], face: &ferrigura_text::Face) -> Element {
+fn quadrants_group(quadrants: &[Quadrant], face: &ferrigura_text::Face, design: bool) -> Element {
     let mut group = Element::new("g").with("class", "quadrants");
     for quadrant in quadrants {
         group.push_child(
             Element::new("g")
                 .with("class", "quadrant")
                 .child(
-                    Element::new("rect")
-                        .with("x", js_number(quadrant.x))
-                        .with("y", js_number(quadrant.y))
-                        .with("width", js_number(quadrant.width))
-                        .with("height", js_number(quadrant.height))
-                        .with_optional("fill", quadrant.fill.as_deref()),
+                    (if design {
+                        Element::new("rect")
+                            .with("rx", "9")
+                            .with("fill-opacity", "0.74")
+                    } else {
+                        Element::new("rect")
+                    })
+                    .with("x", js_number(quadrant.x))
+                    .with("y", js_number(quadrant.y))
+                    .with("width", js_number(quadrant.width))
+                    .with("height", js_number(quadrant.height))
+                    .with_optional("fill", quadrant.fill.as_deref()),
                 )
-                .child(text_element(&quadrant.text, face)),
+                .child(if design {
+                    text_element(&quadrant.text, face)
+                        .with("font-weight", crate::svg::chart_emphasis(face))
+                } else {
+                    text_element(&quadrant.text, face)
+                }),
         );
     }
     group
@@ -314,7 +435,7 @@ fn channel(value: f32) -> u32 {
 }
 
 /// `g.data-points`: one `g.data-point` per point, with its circle and its label.
-fn data_points_group(points: &[Point], face: &ferrigura_text::Face) -> Element {
+fn data_points_group(points: &[Point], face: &ferrigura_text::Face, design: bool) -> Element {
     let mut group = Element::new("g").with("class", "data-points");
     for point in points {
         let mut circle = Element::new("circle");
@@ -324,6 +445,15 @@ fn data_points_group(points: &[Point], face: &ferrigura_text::Face) -> Element {
         }
         if let Some(y) = point.y {
             circle.set("cy", js_number(y));
+        }
+        if design {
+            group.push_child(
+                circle
+                    .clone()
+                    .with("r", js_number(point.radius + 6.0))
+                    .with_optional("fill", point.fill.as_deref())
+                    .with("fill-opacity", "0.14"),
+            );
         }
         circle.set("r", js_number(point.radius));
         circle.set_optional("fill", point.fill.as_deref());

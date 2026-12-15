@@ -20,16 +20,24 @@ use title::ChartTitle;
 
 use crate::RenderError;
 
+/// Reuse the exact scales chosen by the layout for grid lines and point markers.
+#[derive(Default)]
+pub(super) struct Guides {
+    pub bounds: interfaces::Rect,
+    pub points: std::collections::HashMap<String, Vec<(f64, f64, Option<String>)>>,
+}
+
 /// `XYChartBuilder.build`: the drawable elements of the chart.
 ///
 /// # Errors
 ///
 /// Returns an error when the chart has no plot (the reference throws `No Plot to render`), or when
 /// the default font cannot be read.
-pub fn build(
+pub(super) fn build(
     config: &ChartConfig,
     data: &ChartData,
     theme: &ThemeConfig,
+    guides: Option<&mut Guides>,
 ) -> Result<Vec<Drawable>, RenderError> {
     if data.plots.is_empty() {
         return Err(RenderError::Layout(
@@ -38,7 +46,47 @@ pub fn build(
     }
     let mut orchestrator = Orchestrator::new(config, data, theme);
     orchestrator.calculate_space()?;
-    orchestrator.drawables()
+    let shapes = orchestrator.drawables()?;
+    if let Some(guides) = guides {
+        guides.bounds = orchestrator.plot.bounding;
+        let lines = data
+            .plots
+            .iter()
+            .filter(|p| matches!(p, PlotData::Line { .. }))
+            .count();
+        for (index, plot) in data.plots.iter().enumerate() {
+            let PlotData::Line {
+                data: values,
+                point_labels,
+                ..
+            } = plot
+            else {
+                continue;
+            };
+            let auto = lines == 1
+                && !config.show_data_label
+                && point_labels.is_none()
+                && data.plots.iter().all(|p| p.data() == values);
+            let mut points = Vec::new();
+            for point in values {
+                if let (Some(x), Some(y)) = (
+                    orchestrator.x_axis.scale_text(&point.x),
+                    orchestrator.y_axis.scale_number(point.y),
+                ) && x.is_finite()
+                    && y.is_finite()
+                {
+                    let (x, y) = if config.horizontal { (y, x) } else { (x, y) };
+                    points.push((
+                        x,
+                        y,
+                        point.y.filter(|_| auto).map(crate::common::d3::js_number),
+                    ));
+                }
+            }
+            guides.points.insert(format!("line-plot-{index}"), points);
+        }
+    }
+    Ok(shapes)
 }
 
 /// The components of the chart and the layout that places them.

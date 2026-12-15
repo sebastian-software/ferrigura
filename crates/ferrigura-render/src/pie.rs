@@ -63,6 +63,19 @@ pub fn render_with_animation(
     input: &Context<'_, PieDiagram, PieDiagramConfig>,
     animation: Option<crate::animation::Animation>,
 ) -> Result<String, RenderError> {
+    render_with_design(input, animation, false)
+}
+
+/// Draw a ring with a measured legend for the default right-hand layout.
+///
+/// # Errors
+/// Returns a font or animation error if the drawing cannot be completed.
+pub fn render_with_design(
+    input: &Context<'_, PieDiagram, PieDiagramConfig>,
+    animation: Option<crate::animation::Animation>,
+    design: bool,
+) -> Result<String, RenderError> {
+    let ring = design && input.section.legend_position == "right";
     let mut drawing = animation.map(|options| crate::animation::Drawing::new(input.id, options));
     let tokens = input.theme.light;
     let config = input.section;
@@ -76,14 +89,23 @@ pub fn render_with_animation(
         .text_fonts()
         .face(FontWeight::Normal, FontStyle::Normal)?;
 
+    let weight = crate::svg::chart_emphasis(&sans);
     let outer_stroke_width = tokens.pie_outer_stroke_width.px().unwrap_or(2.0);
     let stroke_padding = tokens.pie_stroke_width.px().unwrap_or(2.0).abs() + 1.0;
-    let inner_hole = if config.donut_hole > 0.0 && config.donut_hole <= 0.9 {
+    let inner_hole = if ring {
+        0.67
+    } else if config.donut_hole > 0.0 && config.donut_hole <= 0.9 {
         config.donut_hole
     } else {
         0.0
     };
-    let radius = PIE_WIDTH.min(HEIGHT) / 2.0 - MARGIN;
+    let radius = if ring {
+        136.0
+    } else {
+        PIE_WIDTH.min(HEIGHT) / 2.0 - MARGIN
+    };
+    let center_x = if ring { radius + 24.0 } else { PIE_WIDTH / 2.0 };
+    let legend_x = radius + 32.0;
     let label_radius = radius * config.text_position;
     let inner_radius = inner_hole * radius;
 
@@ -115,7 +137,40 @@ pub fn render_with_animation(
             longest_text_width.max(measure_box(&sans, label, legend_size)?.width());
     }
 
-    let legend_height = LEGEND_RECT_SIZE + LEGEND_SPACING;
+    let legend_height = if ring {
+        (legend_size * 2.35).max(40.0)
+    } else {
+        LEGEND_RECT_SIZE + LEGEND_SPACING
+    };
+    let mut values = Vec::new();
+    let mut value_width = 0.0_f64;
+    let mut percent_width = 0.0_f64;
+    let sum = if ring && total.is_finite() {
+        number(total)
+    } else {
+        String::new()
+    };
+    if ring {
+        for section in sections {
+            let value = if input.diagram.show_data {
+                String::new()
+            } else {
+                number(section.value)
+            };
+            let percent = if total > 0.0 && section.value > 0.0 && section.value / total < 0.01 {
+                "<1%".to_owned()
+            } else if total > 0.0 {
+                slice_text(section, total)
+            } else {
+                "0%".to_owned()
+            };
+            value_width = value_width.max(measure_box(&sans, &value, legend_size)?.width());
+            percent_width = percent_width.max(measure_box(&sans, &percent, legend_size)?.width());
+            values.push((value, percent));
+        }
+    }
+    let value_x = 24.0 + longest_text_width + 32.0 + value_width;
+    let percent_x = value_x + 24.0 + percent_width;
     let total_legend_height = sections.len() as f64 * legend_height;
     let mut chart_height = HEIGHT;
     let mut chart_width = PIE_WIDTH + MARGIN;
@@ -180,7 +235,25 @@ pub fn render_with_animation(
     let title_right = PIE_WIDTH / 2.0 + title_width / 2.0;
     let view_box_x = 0.0_f64.min(title_left);
     let view_box_right = chart_width.max(title_right);
-    let total_width = layout_unit(view_box_right - view_box_x);
+    let (view_box_x, total_width, center_y) = if ring {
+        let heading = if title.is_empty() {
+            0.0
+        } else {
+            title_size + 22.0
+        };
+        chart_height = (radius * 2.0 + 40.0).max(total_legend_height + 36.0) + heading;
+        (
+            0.0,
+            (center_x + legend_x + percent_x + 24.0).max(title_width + 48.0),
+            (chart_height + heading) / 2.0,
+        )
+    } else {
+        (
+            view_box_x,
+            layout_unit(view_box_right - view_box_x),
+            HEIGHT / 2.0,
+        )
+    };
 
     let slice_labels: Vec<String> = visible
         .iter()
@@ -199,6 +272,22 @@ pub fn render_with_animation(
             face: &sans,
         });
     }
+    if ring {
+        runs.push(Run {
+            text: &sum,
+            face: &sans,
+        });
+        for (v, p) in &values {
+            runs.push(Run {
+                text: v,
+                face: &sans,
+            });
+            runs.push(Run {
+                text: p,
+                face: &sans,
+            });
+        }
+    }
     let families = embed_runs(&runs)?;
     let family_name = sans.css_reference().unwrap_or_else(|| {
         families.first().map_or_else(
@@ -212,8 +301,8 @@ pub fn render_with_animation(
     body.push_str("<g></g>");
     body.push_str(&format!(
         "<g transform=\"translate({},{})\">",
-        number(PIE_WIDTH / 2.0),
-        number(HEIGHT / 2.0)
+        number(center_x),
+        number(center_y)
     ));
     let pie_open = pie_transform.as_ref().map_or_else(
         || "<g>".to_owned(),
@@ -277,7 +366,18 @@ pub fn render_with_animation(
             body.push_str(&svg);
         }
     }
-    for (arc, text) in visible.iter().zip(&slice_labels) {
+    if ring && !sum.is_empty() {
+        let width = measure_box(&sans, &sum, 44.0)?.width().max(1.0);
+        let size = 44.0 * (inner_radius * 1.65 / width).min(1.0);
+        let _ = write!(
+            body,
+            r#"<text class="pie-total" text-anchor="middle" dominant-baseline="central" font-size="{}" font-weight="{weight}" fill="var(--pieTitleTextColor)" font-family="{}">{}</text>"#,
+            number(size),
+            escape(&family_name),
+            crate::svg::label_text(&sum, &sans)
+        );
+    }
+    for (arc, text) in visible.iter().zip(&slice_labels).filter(|_| !ring) {
         let middle = (arc.start + arc.end) / 2.0 - PI / 2.0;
         let (cx, cy) = (label_radius * cos(middle), label_radius * sin(middle));
         let width = layout_width(measure(&sans, text, section_size)?);
@@ -304,12 +404,20 @@ pub fn render_with_animation(
     }
     body.push_str("</g>");
 
-    let title_x = -title_advance / 2.0;
+    let title_x = if ring {
+        24.0 - center_x
+    } else {
+        -title_advance / 2.0
+    };
     body.push_str(&format!(
         "<text class=\"pieTitleText\"{} x=\"{}\" y=\"{}\">{}</text>",
         attribute("fill", &tokens.pie_title_text_color),
         number(title_x),
-        number(-(HEIGHT - 50.0) / 2.0),
+        number(if ring {
+            title_size + 10.0 - center_y
+        } else {
+            -(HEIGHT - 50.0) / 2.0
+        }),
         crate::svg::label_text(title, &sans)
     ));
 
@@ -319,19 +427,45 @@ pub fn render_with_animation(
         .map(|timing| timing.end())
         .fold(0.0, f64::max);
     for (index, label) in legend_labels.iter().enumerate() {
-        let svg = format!(
-            "<g class=\"legend\" transform=\"{}\"><rect class=\"{}\" width=\"{}\" height=\"{}\"{}{}/><text{} x=\"{}\" y=\"{}\">{}</text></g>",
-            legend_transform(index),
-            slot_class(index),
-            number(LEGEND_RECT_SIZE),
-            number(LEGEND_RECT_SIZE),
-            attribute("fill", slot_color(tokens, index)),
-            attribute("stroke", slot_color(tokens, index)),
-            attribute("fill", &tokens.pie_legend_text_color),
-            number(LEGEND_RECT_SIZE + LEGEND_SPACING),
-            number(LEGEND_RECT_SIZE - LEGEND_SPACING),
-            crate::svg::label_text(label, &sans),
-        );
+        let svg = if ring {
+            let (value, percent) = &values[index];
+            let y = (index as f64 + 0.5) * legend_height - legend_offset;
+            let separator = if index == 0 {
+                String::new()
+            } else {
+                format!(
+                    r#"<path d="M0,{}h{}" stroke="var(--pieLegendTextColor)" opacity=".14"/>"#,
+                    number(-legend_height / 2.0),
+                    number(percent_x)
+                )
+            };
+            format!(
+                r#"<g class="legend" transform="translate({},{})" dominant-baseline="central">{separator}<rect class="{}" y="-6" width="12" height="12" rx="3"{}/><text x="24">{}</text><text x="{}" text-anchor="end" font-weight="{weight}">{}</text><text class="slice" x="{}" text-anchor="end" opacity=".8">{}</text></g>"#,
+                number(legend_x),
+                number(y),
+                slot_class(index),
+                attribute("fill", slot_color(tokens, index)),
+                crate::svg::label_text(label, &sans),
+                number(value_x),
+                crate::svg::label_text(value, &sans),
+                number(percent_x),
+                crate::svg::label_text(percent, &sans)
+            )
+        } else {
+            format!(
+                "<g class=\"legend\" transform=\"{}\"><rect class=\"{}\" width=\"{}\" height=\"{}\"{}{}/><text{} x=\"{}\" y=\"{}\">{}</text></g>",
+                legend_transform(index),
+                slot_class(index),
+                number(LEGEND_RECT_SIZE),
+                number(LEGEND_RECT_SIZE),
+                attribute("fill", slot_color(tokens, index)),
+                attribute("stroke", slot_color(tokens, index)),
+                attribute("fill", &tokens.pie_legend_text_color),
+                number(LEGEND_RECT_SIZE + LEGEND_SPACING),
+                number(LEGEND_RECT_SIZE - LEGEND_SPACING),
+                crate::svg::label_text(label, &sans),
+            )
+        };
         if let Some(drawing) = &mut drawing {
             // Entries for omitted, sub-percent sectors remain available after the drawing.
             let timing = sector_times[index].unwrap_or(crate::animation::Timing {

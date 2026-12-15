@@ -32,6 +32,16 @@ pub fn escape(text: &str) -> String {
     out
 }
 
+/// Registered chart runs embed the exact measured face. A synthetic weight
+/// would request a different design from the one selected by the caller.
+pub(crate) fn chart_emphasis(face: &ferrigura_text::Face) -> &'static str {
+    if face.css_variable().is_some() {
+        "400"
+    } else {
+        "600"
+    }
+}
+
 /// Writes a visible label with the same face and fallback cascade used for measurement.
 pub(crate) fn label_text(text: &str, face: &ferrigura_text::Face) -> String {
     crate::missing_glyphs::label_markup(text, face, || escape(text))

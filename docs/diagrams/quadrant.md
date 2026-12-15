@@ -1,10 +1,10 @@
 # Quadrant Chart
 
-The quadrant chart places labeled points on a square divided into four quadrants, with two axes and a text for each quadrant. It starts with `quadrantChart`. ferrigura parses it with a hand-written scanner and recursive-descent grammar in `ferrigura-syntax/src/quadrant_chart/`, and draws it with the type's own renderer in `ferrigura-render/src/quadrant_chart/`, a port of Mermaid's quadrant builder. Nothing is measured: every box is arithmetic on the configuration, so no layout engine is involved.
+The quadrant chart places labeled points on a square divided into four quadrants, with two axes and a text for each quadrant. It starts with `quadrantChart`. ferrigura parses it with a hand-written scanner and recursive-descent grammar in `ferrigura-syntax/src/quadrant_chart/`, and draws it with the type's own renderer in `ferrigura-render/src/quadrant_chart/`, a port of Mermaid's quadrant builder. The builder derives the panels from the configuration. The default renderer also measures point labels to choose their positions.
 
 ## Default look
 
-By default, ferrigura draws a quadrant chart in its own look ([0023](../decisions/0023-the-default-rendering.md)); `compat` draws the reference's ([flowchart](./flowchart.md#default-look)). It changes no layout: the colors are the default's theme variables, laid under the user's `themeVariables`, and a point's own style keeps the last word.
+By default, ferrigura draws a quadrant chart in its own look ([0023](../decisions/0023-the-default-rendering.md)); `compat` draws the reference's ([flowchart](./flowchart.md#default-look)). The default separates the four rounded panels with narrow gaps and emphasizes each heading. A translucent halo surrounds each point. The renderer measures labels and tries positions below, above and beside the point without moving its coordinates. It checks for collisions with other points and labels on charts with up to 512 points. Dense or oversized labels can still overlap.
 
 | Element                      | Default                                                                                                                              |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |

@@ -29,7 +29,7 @@ fn should_leave_out_slices_that_round_to_zero_percent_but_keep_their_legend() {
     let out = svg("pie\n  \"A\" : 10\n  \"B\" : 100\n  \"C\" : 0.1\n  \"D\" : 50\n");
     assert_eq!(out.matches("class=\"pieCircle ").count(), 3);
     assert_eq!(out.matches("class=\"legend\"").count(), 4);
-    assert!(!slice_labels(&out).iter().any(|label| label == "0%"));
+    assert!(slice_labels(&out).iter().any(|label| label == "&lt;1%"));
 }
 
 #[test]
@@ -56,7 +56,15 @@ fn should_embed_the_font_as_a_subset_family() {
 
 #[test]
 fn should_emit_valid_full_circle_arc_paths_for_single_slice_pie_and_donut() {
-    let pie = svg("pie\n  \"Only\" : 100\n");
+    let source = "pie\n  \"Only\" : 100\n";
+    let ring = svg(source);
+    assert!(ring.contains("class=\"pie-total\""));
+    assert!(ring.contains("A136,136,0,1,1,0,136"));
+    let pie = render(
+        source,
+        &Value::from(serde_json::json!({"pie":{"donutHole":0}})),
+    )
+    .unwrap();
     assert!(
         pie.contains("d=\"M0,-185A185,185,0,1,1,0,185A185,185,0,1,1,0,-185Z\""),
         "{pie}"
