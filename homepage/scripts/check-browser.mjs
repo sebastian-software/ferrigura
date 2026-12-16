@@ -151,9 +151,9 @@ async function verifyMagazine(page) {
   );
   assert.equal(sources.length, 6);
   assert.equal(new Set(sources).size, 6);
-  await page.locator('.mono-enlarge').click();
-  await page.locator('dialog[open]').waitFor();
-  await page.keyboard.press('Escape');
+  const opening = page.locator('.mono-hero-art img');
+  assert.equal(await opening.count(), 1);
+  assert.equal(await opening.evaluate((image) => image.closest('a, button') === null), true);
   const views = page.getByRole('group', { name: 'Diagram view' });
   for (const name of ['Source', 'SVG', 'Both']) {
     await views.getByRole('button', { name, exact: true }).click();
