@@ -69,12 +69,13 @@ export default function HomePage() {
           instrumentLabel: opening.alt,
           kicker: `${tool.what} · ${releaseLine} · Rust, Node.js and CLI`,
           title: displayName(tool),
-          subtitle: 'Mermaid diagrams, drawn without a browser.',
+          subtitle: 'A diagram you can edit in a pull request.',
           pitch: (
             <>
-              Keep a diagram next to the code it explains. Ferrigura turns Mermaid text into
-              standalone SVG during your build. The fonts travel with the drawing and the labels
-              stay selectable. <a href="#example">Try ten diagrams&nbsp;↓</a>
+              Change a line of Mermaid alongside the code it explains. Ferrigura draws the SVG
+              during your build, without launching a browser. The fonts travel with the diagram, and
+              readers can still select the labels.{' '}
+              <a href="#example">Explore ten diagrams&nbsp;↓</a>
             </>
           ),
         }}

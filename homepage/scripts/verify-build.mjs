@@ -116,7 +116,7 @@ function verifyHomepage(html) {
     `v${site.version}`,
     'class="mono fgr-site"',
     'data-product="ferrigura"',
-    'Mermaid diagrams, drawn without a browser.',
+    'A diagram you can edit in a pull request.',
     `Real output of Ferrigura (${renderingSource})`,
     // The drawings that stand on the page before any choice is made.
     'id="homepage-flowchart"',
