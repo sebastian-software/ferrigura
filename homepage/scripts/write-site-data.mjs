@@ -27,7 +27,7 @@ for (const document of documents) {
   const content = rewriteLinks(
     body
       .replace(/^# .+\n/, '')
-      .replaceAll('```mermaid', '```text')
+      .replaceAll(/^```text(?=\n(?:---\nconfig:|%%\{init:))/gm, '```mermaid')
       .replaceAll('```rust,no_run', '```rust'),
     document.source
   );
