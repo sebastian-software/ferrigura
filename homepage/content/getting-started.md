@@ -14,7 +14,7 @@ cargo install --locked ferrigura-cli
 
 Save a diagram as `review.mmd`:
 
-```text
+```mermaid
 flowchart TD
   draft[Draft] --> review{Review}
   review -->|Approved| publish[Publish]

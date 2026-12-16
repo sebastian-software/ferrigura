@@ -1,5 +1,6 @@
 import charts from '../data/size-charts.json';
 import size from '../data/size.json';
+import { Source } from './source';
 
 /* The numbers come from tools/size/measure.mjs (app/data/size.json); the
    charts are Mermaid text drawn by the published package, written by
@@ -52,10 +53,7 @@ export function SizeChart({ id }: { id: string }) {
       />
       <details className="fgr-side-source">
         <summary>Diagram text</summary>
-        {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- A scrollable region needs focus. */}
-        <pre tabIndex={0} aria-label={`${entry.title}: diagram text`}>
-          <code>{entry.source.replace(/\n$/, '')}</code>
-        </pre>
+        <Source label={`${entry.title}: diagram text`}>{entry.source}</Source>
       </details>
     </figure>
   );

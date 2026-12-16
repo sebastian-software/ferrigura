@@ -81,6 +81,15 @@ for (const page of expectedPages) {
   );
   assert.deepEqual([absent, stray], [[], []], `${page}: missing or unexpected shell parts`);
   assert.deepEqual(retiredFerraClasses(html), [], `${page} renders Ferra classes`);
+  // Only the CLI help is literal output. Diagram sources need tokens even under details.
+  for (const [block] of html.matchAll(/<pre\b[^>]*>[\s\S]*?<\/pre>/gu)) {
+    if (page === 'reference/cli/index.html' && block.includes('class="language-text"')) continue;
+    assert.match(
+      block,
+      /<span [^>]*(?:color:|--shiki-light:)/u,
+      `${page} contains code without syntax highlighting`
+    );
+  }
   if (page === 'index.html') {
     verifyHomepage(html);
     continue;
