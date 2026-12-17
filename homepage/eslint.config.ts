@@ -2,6 +2,16 @@ import { getEslintConfig } from 'eslint-config-setup';
 
 const config = await getEslintConfig({ node: true, react: true, oxlint: true });
 
+// Routes and homepage sections are content: their length follows the copy, not code complexity.
+config.push({
+  files: [
+    'app/routes/**/*.{tsx,mdx}',
+    'app/components/*-section.tsx',
+    'app/components/*-sections.tsx',
+  ],
+  rules: { 'max-lines': 'off', 'max-lines-per-function': 'off' },
+});
+
 config.unshift({
   ignores: [
     '**/dist/**',
