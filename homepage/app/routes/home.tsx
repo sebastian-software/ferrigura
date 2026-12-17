@@ -33,10 +33,17 @@ const install = {
   title: 'Draw your first diagram.',
   tone: 'graphite',
   lead: (
-    <span id="start">
-      Take a Mermaid block from your README. Save it as a .mmd file for the command line or pass the
-      text straight to the renderer.
-    </span>
+    <>
+      <p id="start">
+        Take a Mermaid block from your README. Save it as a .mmd file for the command line, or pass
+        the text straight to the renderer in Rust or Node.js.
+      </p>
+      <p>
+        The command line and Node.js download the default fonts on first use, verify them and reuse
+        the cache. Set <code>FERRIGURA_OFFLINE=1</code> to prevent downloads. The Rust library reads
+        local fonts only, so register your own or point it at the cache.
+      </p>
+    </>
   ),
   commands: [
     {

@@ -13,23 +13,37 @@ export function Explainer() {
       label="From text to SVG"
       title="Follow a draft through review."
       photo={{ ...draft, position: 'right' }}
-      lead="An approved draft goes straight to publication. Follow the other branch to see how revisions return to the same reviewer."
+      lead={
+        <>
+          <p>
+            A diagram saved as an image falls behind the process it describes. When the review steps
+            change, someone has to open a drawing tool and export a new picture, so the update tends
+            to wait.
+          </p>
+          <p>
+            With Mermaid, the diagram is text that changes in the same pull request as the code.
+            Ferrigura turns that text into an SVG while your build runs. The flowchart below follows
+            a draft through review: an approved draft goes to publication, and a revision returns to
+            the same reviewer.
+          </p>
+        </>
+      }
     >
       <MonoSpread layout="balanced">
         <div>
           <h3>Review a diagram like code</h3>
           <p>
-            Mermaid describes boxes and connections in plain text. When the review process changes,
-            the author can update the diagram in the same pull request. Reviewers see exactly which
-            path changed.
+            Mermaid describes boxes and connections in plain text, one line per arrow. A reviewer
+            reads the diff and sees exactly which path changed, without comparing two images side by
+            side.
           </p>
         </div>
         <div>
           <h3>Publish the drawing once</h3>
           <p>
-            Ferrigura reads that text, measures labels and routes the lines in Rust. Your build
-            writes an SVG. Readers can see it without downloading a diagram renderer. Pick a diagram
-            below to compare the source and result.
+            Ferrigura reads that text, measures the labels and routes the lines in Rust. Readers get
+            a finished SVG and download no diagram renderer. Pick a diagram type below to compare
+            the source and the result.
           </p>
         </div>
       </MonoSpread>
@@ -49,7 +63,21 @@ export function Design() {
       bridge="Choosing the types settles what to draw, not how a reader should follow it."
       title="Which way should the eye go?"
       photo={{ ...route, position: 'left' }}
-      lead="Take a straight chain of steps. A tiny bend between two boxes can look like a turn in the process. Ferrigura aligns the boxes so the main path reads straight through."
+      lead={
+        <>
+          <p>
+            Readers take small details in a diagram as meaning. In a straight chain of steps, a tiny
+            bend between two boxes can look like a turn in the process. A decision placed off to one
+            side can make one branch look more important than the other.
+          </p>
+          <p>
+            Ferrigura&rsquo;s default rendering changes what the layout engine is given, not the
+            engine itself: node sizes, spacing and padding. It aligns the boxes so the main path
+            reads straight through, and gives shapes with a conventional meaning, such as decisions
+            and data stores, a color of their own.
+          </p>
+        </>
+      }
     >
       <MonoSpread layout="balanced">
         <div>
@@ -92,15 +120,29 @@ export function Text() {
       bridge="Straight paths depend on boxes, and boxes depend on their labels."
       title="The font is part of the drawing."
       photo={{ ...lettering, position: 'right' }}
-      lead="A longer label changes the width of its box. That can move an entire branch. The font Ferrigura uses to measure a label goes into the file with it."
+      lead={
+        <>
+          <p>
+            Every box in a diagram is sized around its label. A longer label widens its box, and
+            that can move an entire branch. If a viewer later shows the label in another font, the
+            text no longer fits the box it was measured for.
+          </p>
+          <p>
+            Ferrigura measures each label with a real font file and embeds the glyphs it used in the
+            SVG, so the viewer draws the label in the font it was measured with. If your pages
+            already load the same fonts, you can leave the font data out.
+          </p>
+        </>
+      }
     >
       <MonoSpread layout="balanced">
         <div>
           <h3>Measure before drawing</h3>
           <p>
             Use your own registered fonts or the verified defaults, Lexica Ultralegible and Atkinson
-            Hyperlegible Mono. For TrueType fonts the renderer embeds a subset containing the glyphs
-            it uses. CFF and CFF2 faces are embedded whole.
+            Hyperlegible Mono. The SVG embeds a subset of each face with only the glyphs its labels
+            use. The command line and Node.js download the defaults on first use and verify them;
+            the Rust library reads local fonts only.
           </p>
           <Link to="/guide/fonts/">Prepare fonts for offline builds</Link>
         </div>
@@ -130,15 +172,29 @@ export function Modes() {
       title="Keep a familiar layout."
       align="end"
       tone="graphite"
-      lead="Your team already knows where to look on a Mermaid diagram. When migrating a manual, you may want each arrow and label to stay in its familiar place."
+      lead={
+        <>
+          <p>
+            Your team already knows where to look on a Mermaid diagram. When you move a manual from
+            Mermaid to Ferrigura, you may want each arrow and label to stay where readers expect it,
+            and change the look later, or not at all.
+          </p>
+          <p>
+            The <code>compat</code> option draws Mermaid&rsquo;s geometry and colors instead of
+            Ferrigura&rsquo;s own look, for each supported type. The diagram text stays the same. A
+            few paint corrections, to fonts, fills and shadows, apply in both renderings, so compat
+            follows Mermaid&rsquo;s geometry rather than every detail of its paint.
+          </p>
+        </>
+      }
     >
       <MonoSpread layout="balanced">
         <div>
           <h3>One option per render</h3>
           <p>
-            Set <code>compat: true</code> or pass <code>--compat</code> on the command line.
-            Ferrigura follows Mermaid’s geometry and colors for supported types. The source stays
-            the same.
+            Set <code>compat: true</code> in Rust or Node.js, or pass <code>--compat</code> on the
+            command line. Front matter and init directives cannot switch it, so the choice stays
+            with whoever runs the render.
           </p>
           <Link to="/comparisons/default-look/">Compare default and compat</Link>
         </div>
@@ -166,13 +222,27 @@ export function Schemes() {
       bridge="With the shapes in place, the colors still have to suit the reader’s page."
       title="One file for day and night."
       photo={{ ...light, position: 'left' }}
-      lead="Choose light or dark when you render. With the automatic scheme, one SVG carries both palettes and follows the reader’s system setting without a script."
+      lead={
+        <>
+          <p>
+            A diagram drawn for a white page glares on a dark one. Rendering two files and swapping
+            them means extra markup for every diagram, and a site with its own theme switch has to
+            keep both in step.
+          </p>
+          <p>
+            Choose light or dark when you render, or choose the automatic scheme. Then one SVG
+            carries both palettes as CSS <code>light-dark()</code> colors, without a script. Inline
+            in a page, it follows the page&rsquo;s <code>color-scheme</code>, so a theme toggle
+            recolors it too. Opened on its own, it follows the reader&rsquo;s system setting.
+          </p>
+        </>
+      }
     >
       <SchemeSheets />
       <p>
         CSS custom properties are scoped to each drawing. Put several diagrams on one page and their
         colors stay independent. Viewers without CSS variable support can read the colors on the
-        elements themselves.{' '}
+        elements themselves. An inline diagram on a page that declares no color scheme stays light.{' '}
         <Link to="/architecture/decisions/0011-themes-as-css-variables/">How themes work</Link>
       </p>
     </MonoChapter>

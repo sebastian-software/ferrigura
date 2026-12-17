@@ -136,7 +136,21 @@ export function HomepageLayouts() {
       label="Layout engines"
       bridge="The layout matters most where an arrow has to turn back."
       title="Where does the feedback go?"
-      lead="A failed test and a problem in production both send work back to planning. Follow the arrows back to Plan in each drawing."
+      lead={
+        <>
+          <p>
+            A delivery process has a way back. A failed test returns work to planning, and so does a
+            problem in production. A layout that puts every step in one line has to draw those
+            returns as long arrows across the whole drawing.
+          </p>
+          <p>
+            For small loops of four to eight steps, Ferrigura lays the flowchart out with two
+            engines, ELK Layered and TALA, and keeps TALA when it draws a compact grid with shorter
+            routes. The comparison costs extra render time; choose an engine yourself to skip it. In
+            Rust, it needs the <code>tala</code> feature.
+          </p>
+        </>
+      }
     >
       <p>
         Mermaid and Pele put all six steps in one row. Ferrigura selects TALA and keeps Plan, Code

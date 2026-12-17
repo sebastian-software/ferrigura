@@ -69,8 +69,17 @@ export function Focus() {
       }
       lead={
         <>
-          In a sample of public GitHub repositories, these ten types covered about {share}% of the
-          Mermaid diagrams we could identify. Flowcharts alone made up nearly three quarters.*
+          <p>
+            Mermaid supports many diagram types, but a few of them do most of the work. Before you
+            adopt a renderer, what matters is whether it draws the diagrams your pages already
+            contain.
+          </p>
+          <p>
+            Ferrigura draws ten types. Text of any other Mermaid type returns an error that names
+            the type and lists the ten it draws. In a sample of public GitHub repositories, these
+            ten covered about {share}% of the Mermaid diagrams we could identify. Flowcharts alone
+            made up nearly three quarters.*
+          </p>
         </>
       }
     >
@@ -78,8 +87,7 @@ export function Focus() {
       <p>
         Ferrigura compares parsing and drawing fixtures for each type with Mermaid{' '}
         {coverage.mermaid}. The <Link to="/diagrams/overview/">diagram reference</Link> lists
-        coverage and known gaps by type. Text for another Mermaid type returns an error that names
-        it and lists the ten supported types.
+        coverage and known gaps by type.
       </p>
       <p>
         The Node addon with all ten types is <Size of="all" />.{' '}
