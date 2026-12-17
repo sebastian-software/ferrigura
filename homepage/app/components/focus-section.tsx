@@ -1,11 +1,5 @@
 import { ArdoLink as Link } from 'ardo/runtime';
-import {
-  MonoCard,
-  MonoCards,
-  MonoChapter,
-  MonoVerdict,
-  MonoWide,
-} from 'ferramenta-family/monografie';
+import { MonoAside, MonoAsides, MonoChapter } from 'ferramenta-family/monografie';
 
 import coverage from '../data/coverage.json';
 import { grouped } from './homepage-data';
@@ -21,37 +15,28 @@ const usage = { repositories: 705, diagrams: 1284, ofTheTen: 1262, flowcharts: 9
 const groups = [
   {
     title: 'Graphs',
-    types: 'flowchart · state · class · ER',
-    body: 'Boxes and arrows, placed by one layout engine. These are the large diagrams, where the layout decides whether a reader can follow the structure.',
-    verdict: 'Each one laid out by Ferrigura’s own measures, with room for its arrows.',
+    body: 'Flowchart, state, class and ER diagrams: boxes and arrows, placed by one layout engine. These are the large diagrams, where the layout decides whether a reader can follow the structure. Ferrigura lays each one out by its own measures, with room for its arrows.',
   },
   {
     title: 'A form of their own',
-    types: 'sequence · gantt · mindmap',
-    body: 'Lifelines and messages, bars on a time axis, a tree around its center. Each has a layout made for it alone.',
-    verdict: 'After the flowchart, the sequence diagram is the type people write most.',
+    body: 'Sequence, gantt and mindmap diagrams: lifelines and messages, bars on a time axis, a tree around its center. Each has a layout made for it alone. After the flowchart, the sequence diagram is the type people write most.',
   },
   {
     title: 'Charts',
-    types: 'XY chart · pie · quadrant chart',
-    body: 'Numbers on axes, in slices and in four fields: the figure a page needs beside its text.',
-    verdict: 'Drawn with the same fonts and colors as the diagrams around them.',
+    body: 'XY charts, pie charts and quadrant charts: numbers on axes, in slices and in four fields, the figure a page needs beside its text. They use the same fonts and colors as the diagrams around them.',
   },
 ];
 
-/** The three groups as cards. */
+/** The three groups as notes beside the chapter. */
 function Groups() {
   return (
-    <MonoWide className="fgr-gap">
-      <MonoCards>
-        {groups.map((group) => (
-          <MonoCard key={group.title} title={group.title} api={group.types}>
-            <p className="fgr-card-text">{group.body}</p>
-            <MonoVerdict>{group.verdict}</MonoVerdict>
-          </MonoCard>
-        ))}
-      </MonoCards>
-    </MonoWide>
+    <MonoAsides>
+      {groups.map((group) => (
+        <MonoAside key={group.title} label={group.title}>
+          <p>{group.body}</p>
+        </MonoAside>
+      ))}
+    </MonoAsides>
   );
 }
 
@@ -74,7 +59,9 @@ export function Focus() {
   return (
     <MonoChapter
       id="types"
-      label="02 / Coverage"
+      label="Coverage"
+      bridge="Every drawing in that gallery is one of ten types."
+      align="end"
       title={
         <>
           Why these <em>{coverage.types.length}</em> types?

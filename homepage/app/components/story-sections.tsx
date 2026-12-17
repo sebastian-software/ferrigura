@@ -10,9 +10,8 @@ export function Explainer() {
   return (
     <MonoChapter
       id="example"
-      label="01 / From text to SVG"
+      label="From text to SVG"
       title="Follow a draft through review."
-      tone="sheet"
       photo={{ ...draft, position: 'right' }}
       lead="An approved draft goes straight to publication. Follow the other branch to see how revisions return to the same reviewer."
     >
@@ -46,9 +45,9 @@ export function Design() {
   return (
     <MonoChapter
       id="design-mode"
-      label="03 / Visual hierarchy"
+      label="Visual hierarchy"
+      bridge="Choosing the types settles what to draw, not how a reader should follow it."
       title="Which way should the eye go?"
-      tone="sheet"
       photo={{ ...route, position: 'left' }}
       lead="Take a straight chain of steps. A tiny bend between two boxes can look like a turn in the process. Ferrigura aligns the boxes so the main path reads straight through."
     >
@@ -89,7 +88,8 @@ export function Text() {
   return (
     <MonoChapter
       id="text"
-      label="04 / Typography"
+      label="Typography"
+      bridge="Straight paths depend on boxes, and boxes depend on their labels."
       title="The font is part of the drawing."
       photo={{ ...lettering, position: 'right' }}
       lead="A longer label changes the width of its box. That can move an entire branch. The font Ferrigura uses to measure a label goes into the file with it."
@@ -125,8 +125,10 @@ export function Modes() {
   return (
     <MonoChapter
       id="flowchart-mode"
-      label="05 / Compatibility"
+      label="Compatibility"
+      bridge="Ferrigura’s own look is one choice; a familiar Mermaid layout is the other."
       title="Keep a familiar layout."
+      align="end"
       tone="graphite"
       lead="Your team already knows where to look on a Mermaid diagram. When migrating a manual, you may want each arrow and label to stay in its familiar place."
     >
@@ -160,10 +162,10 @@ export function Schemes() {
   return (
     <MonoChapter
       id="schemes"
-      label="07 / Color"
+      label="Color"
+      bridge="With the shapes in place, the colors still have to suit the reader’s page."
       title="One file for day and night."
-      tone="sheet"
-      photo={{ ...light, position: 'right' }}
+      photo={{ ...light, position: 'left' }}
       lead="Choose light or dark when you render. With the automatic scheme, one SVG carries both palettes and follows the reader’s system setting without a script."
     >
       <SchemeSheets />

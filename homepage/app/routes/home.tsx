@@ -28,7 +28,8 @@ export const meta: ArdoMetaFunction = () => [
 export const handle = { layout: 'bare' };
 
 const install = {
-  label: '12 / Installation',
+  label: 'Installation',
+  bridge: 'You have seen what Ferrigura draws and where it runs; the rest takes one command.',
   title: 'Draw your first diagram.',
   tone: 'graphite',
   lead: (

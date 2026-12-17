@@ -133,7 +133,8 @@ export function HomepageLayouts() {
   return (
     <MonoChapter
       id="layout-engines"
-      label="06 / Layout engines"
+      label="Layout engines"
+      bridge="The layout matters most where an arrow has to turn back."
       title="Where does the feedback go?"
       lead="A failed test and a problem in production both send work back to planning. Follow the arrows back to Plan in each drawing."
     >
