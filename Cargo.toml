@@ -165,12 +165,12 @@ opt-level = 3
 
 # Release builds trade build time for size. Fat LTO in one codegen unit and stripped symbols take a
 # quarter off the published artifacts and nothing off the render time. `opt-level = "s"` is for the crates whose
-# code runs once per diagram: the parsers, the model, the renderers, the regex engine, the facade.
-# The layout engines, the browser arithmetic and the text stack below run in the inner loops and stay
-# at 3. With every crate at "s", the default-engine corpus renders 78 percent slower. This split
-# matches the speed of a build with every crate at 3 (docs/LEARNINGS.md, "The build"). A crate moves
-# between the two groups only with a benchmark of the corpus. The release snapshot test checks
-# the output under this profile.
+# code runs once per diagram: the parsers, the model, the regex engine, the facade.
+# The layout engines, the renderers, the browser arithmetic and the text stack below run in the inner
+# loops and stay at 3. With every crate at "s", the default-engine corpus renders 78 percent slower.
+# This split matches the speed of a build with every crate at 3 (docs/LEARNINGS.md, "The build"). A
+# crate moves between the two groups only with a benchmark of the corpus. The release snapshot test
+# checks the output under this profile.
 [profile.release]
 lto = "fat"
 codegen-units = 1
@@ -191,6 +191,9 @@ opt-level = 3
 [profile.release.package.ferrigura-path]
 opt-level = 3
 
+[profile.release.package.ferrigura-render]
+opt-level = 3
+
 [profile.release.package.ferrigura-tala]
 opt-level = 3
 
@@ -204,6 +207,9 @@ opt-level = 3
 opt-level = 3
 
 [profile.release.package.read-fonts]
+opt-level = 3
+
+[profile.release.package.ryu-js]
 opt-level = 3
 
 [profile.release.package.skera]
