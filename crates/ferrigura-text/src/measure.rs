@@ -121,13 +121,27 @@ pub(crate) fn for_each_fallback_run<'a, 'f, E>(
     {
         return visit(run);
     }
+    if let Ok(meta) = run.face.meta()
+        && run
+            .text
+            .as_bytes()
+            .iter()
+            .all(|&b| b < 128 && meta.covers_ascii(b))
+    {
+        return visit(run);
+    }
+    let primary_meta = run.face.meta().ok();
     let primary_charmap = run.face.font().ok().map(|font| font.charmap());
     let mut start = 0;
     let mut current: &Face = run.face;
     for (index, character) in run.text.char_indices() {
-        let covered = primary_charmap
-            .as_ref()
-            .is_some_and(|charmap| charmap.map_unicode(character).is_some());
+        let covered = if character.is_ascii() {
+            primary_meta.is_some_and(|meta| meta.covers_ascii(character as u8))
+        } else {
+            primary_charmap
+                .as_ref()
+                .is_some_and(|charmap| charmap.map_unicode(character).is_some())
+        };
         let chosen = if covered {
             run.face
         } else {
@@ -258,9 +272,69 @@ pub(crate) struct ShapedRun {
 const MAX_ENTRIES: usize = 1024;
 const MAX_BYTES: usize = 1024 * 1024;
 
+#[derive(Default, Clone, Copy)]
+struct FastBuildHasher;
+
+struct FastHasher(u64);
+
+const FX_SEED: u64 = 0x517cc1b727220a95;
+
+impl std::hash::BuildHasher for FastBuildHasher {
+    type Hasher = FastHasher;
+
+    #[inline]
+    fn build_hasher(&self) -> Self::Hasher {
+        FastHasher(0)
+    }
+}
+
+impl std::hash::Hasher for FastHasher {
+    #[inline]
+    fn write(&mut self, mut bytes: &[u8]) {
+        let mut hash = self.0;
+        while bytes.len() >= 8 {
+            let word = u64::from_ne_bytes([
+                bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+            ]);
+            hash = (hash.rotate_left(5) ^ word).wrapping_mul(FX_SEED);
+            bytes = &bytes[8..];
+        }
+        if bytes.len() >= 4 {
+            let word = u64::from(u32::from_ne_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]));
+            hash = (hash.rotate_left(5) ^ word).wrapping_mul(FX_SEED);
+            bytes = &bytes[4..];
+        }
+        if bytes.len() >= 2 {
+            let word = u64::from(u16::from_ne_bytes([bytes[0], bytes[1]]));
+            hash = (hash.rotate_left(5) ^ word).wrapping_mul(FX_SEED);
+            bytes = &bytes[2..];
+        }
+        if let Some(&b) = bytes.first() {
+            hash = (hash.rotate_left(5) ^ u64::from(b)).wrapping_mul(FX_SEED);
+        }
+        self.0 = hash;
+    }
+
+    #[inline]
+    fn write_u8(&mut self, i: u8) {
+        self.0 = (self.0.rotate_left(5) ^ u64::from(i)).wrapping_mul(FX_SEED);
+    }
+
+    #[inline]
+    fn write_usize(&mut self, i: usize) {
+        self.0 = (self.0.rotate_left(5) ^ (i as u64)).wrapping_mul(FX_SEED);
+    }
+
+    #[inline]
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
+
 #[derive(Default)]
 struct ShapeCache {
-    faces: HashMap<(usize, usize), FaceCache>,
+    // Diagrams typically touch 1-4 faces; a small linear table avoids hashing and RandomState init.
+    faces: Vec<((usize, usize), FaceCache)>,
     entries: usize,
     bytes: usize,
 }
@@ -268,7 +342,7 @@ struct ShapeCache {
 struct FaceCache {
     // Keep registered font bytes alive while their address is used as identity.
     _data: FontData,
-    runs: HashMap<String, Rc<ShapedRun>>,
+    runs: HashMap<String, Rc<ShapedRun>, FastBuildHasher>,
 }
 
 thread_local! {
@@ -307,14 +381,10 @@ pub(crate) fn shape_face(face: &Face, text: &str) -> Result<Shaped, TextError> {
     let data = face.data();
     let key = (data.as_ptr() as usize, data.len());
     if let Some(hit) = CACHE.with(|cache| {
-        cache
-            .borrow()
-            .as_ref()?
-            .faces
-            .get(&key)?
-            .runs
-            .get(text)
-            .cloned()
+        let borrow = cache.borrow();
+        let cache = borrow.as_ref()?;
+        let (_, face_cache) = cache.faces.iter().find(|(k, _)| *k == key)?;
+        face_cache.runs.get(text).cloned()
     }) {
         return Ok(Shaped::Shared(hit));
     }
@@ -329,15 +399,21 @@ pub(crate) fn shape_face(face: &Face, text: &str) -> Result<Shaped, TextError> {
             );
             if cache.entries < MAX_ENTRIES && bytes <= MAX_BYTES.saturating_sub(cache.bytes) {
                 let shaped = Rc::new(shaped);
-                cache
-                    .faces
-                    .entry(key)
-                    .or_insert_with(|| FaceCache {
-                        _data: face.data.clone(),
-                        runs: HashMap::new(),
-                    })
-                    .runs
-                    .insert(text.to_owned(), Rc::clone(&shaped));
+                let face_cache = if let Some(pos) = cache.faces.iter().position(|(k, _)| *k == key)
+                {
+                    &mut cache.faces[pos].1
+                } else {
+                    let idx = cache.faces.len();
+                    cache.faces.push((
+                        key,
+                        FaceCache {
+                            _data: face.data.clone(),
+                            runs: HashMap::with_hasher(FastBuildHasher),
+                        },
+                    ));
+                    &mut cache.faces[idx].1
+                };
+                face_cache.runs.insert(text.to_owned(), Rc::clone(&shaped));
                 cache.entries += 1;
                 cache.bytes += bytes;
                 return Shaped::Shared(shaped);

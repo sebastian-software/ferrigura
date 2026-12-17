@@ -123,6 +123,8 @@ pub(crate) struct FaceMeta {
     pub(crate) h_line: Option<(f64, f64, f64, f64)>,
     pub(crate) variation_defaults: Option<String>,
     pub(crate) outlines: OutlineTable,
+    /// Bitmask of covered ASCII code points (`0..128`) from the font's Unicode `cmap`.
+    pub(crate) ascii_coverage: [u64; 2],
 }
 
 impl FaceMeta {
@@ -133,6 +135,15 @@ impl FaceMeta {
     ) -> Self {
         let has_valid_font = shaped_font.is_some();
         let is_cff = font.cff().is_ok() || font.cff2().is_ok();
+        let mut ascii_coverage = [0u64; 2];
+        if let Some(sf) = shaped_font {
+            let charmap = sf.charmap();
+            for cp in 0u32..128 {
+                if charmap.map_unicode(cp).is_some() {
+                    ascii_coverage[(cp >> 6) as usize] |= 1u64 << (cp & 63);
+                }
+            }
+        }
         let h_line = shaped_font.and_then(|sf| {
             let metrics = sf.metrics();
             metrics.h_line().map(|line| {
@@ -170,7 +181,13 @@ impl FaceMeta {
             h_line,
             variation_defaults,
             outlines,
+            ascii_coverage,
         }
+    }
+
+    #[inline]
+    pub(crate) fn covers_ascii(&self, byte: u8) -> bool {
+        (self.ascii_coverage[(byte >> 6) as usize] >> (byte & 63)) & 1 != 0
     }
 
     fn parse(data: &[u8], shaped_font: Option<&Font>) -> Option<Self> {
