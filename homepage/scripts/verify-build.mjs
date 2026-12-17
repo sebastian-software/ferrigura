@@ -125,8 +125,10 @@ function verifyHomepage(html) {
     'id="homepage-scheme-dark"',
     // The figures, recomputed from the coverage table.
     `${coverage.types.length}</em>`,
-    `${grouped(coverage.agreed)}</em> of ${grouped(coverage.compared)}`,
-    `${grouped(coverage.parsed)}</em>`,
+    `<dd class="mono-figure">${grouped(coverage.parsed)}</dd>`,
+    `<dd class="mono-figure">${grouped(coverage.agreed)}</dd>`,
+    `Of ${grouped(coverage.compared)} comparable drawings`,
+    `<dd class="mono-figure">${grouped(coverage.notCompared)}</dd>`,
     ...coverage.types.map((row) => `${grouped(row.agreed)} of ${grouped(row.compared)}`),
     // The published anchors.
     ...[

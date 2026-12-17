@@ -12,16 +12,9 @@
   min-height: 100vh;
 }
 
-/* Room between a specimen and the reading text that follows it. */
-.fgr-gap {
-  margin-bottom: 44px;
-}
-
 /* ---------- Diagram text and drawings on facing sheets ---------- */
-.fgr-gallery,
-.fgr-file,
-.fgr-pair,
-.fgr-coverage {
+/* On the homepage the chapter's grid spaces the specimens; elsewhere a pair keeps its own room. */
+.fgr-pair {
   margin-top: 56px;
   margin-bottom: 44px;
 }
@@ -176,10 +169,7 @@
   .fgr-file .fgr-proofs.mono-proofs {
     columns: 1;
   }
-  .fgr-gallery,
-  .fgr-file,
-  .fgr-pair,
-  .fgr-coverage {
+  .fgr-pair {
     margin-top: 40px;
   }
 }
