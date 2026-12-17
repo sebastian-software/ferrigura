@@ -217,6 +217,9 @@ pub fn js_number_string(value: f64) -> String {
     if value == 0.0 {
         return "0".to_string();
     }
+    if value.is_finite() && value.fract() == 0.0 && value.abs() <= 9_007_199_254_740_991.0 {
+        return (value as i64).to_string();
+    }
     if value.fract() == 0.0 && value.abs() < 1e21 {
         return format!("{value:.0}");
     }

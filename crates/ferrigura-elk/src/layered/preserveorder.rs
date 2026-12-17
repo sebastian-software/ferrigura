@@ -15,7 +15,7 @@
 //! as the Java does for a port without one.
 
 use std::cmp::Ordering;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use crate::core::data::enums::{LongEdgeOrderingStrategy, NodeType, OrderingStrategy, PortSide};
 use crate::layered::lgraph::LGraph;
@@ -108,44 +108,149 @@ pub fn long_edge_target_node_preprocessing(graph: &LGraph, node: usize) -> HashM
     target_node_model_order
 }
 
-/// `if (!map.containsKey(key)) map.put(key, new HashSet<>()) else if (map.get(key).contains(value))`:
-/// whether the entry for `key` already holds `value`. An absent entry is created.
-fn has_entry_with(map: &mut HashMap<usize, HashSet<usize>>, key: usize, value: usize) -> bool {
-    match map.get(&key) {
-        Some(set) => set.contains(&value),
-        None => {
-            map.insert(key, HashSet::new());
-            false
+/// Sentinel for an empty slot in [`SlotTable`].
+const EMPTY_KEY: usize = usize::MAX;
+
+/// Compact open-addressing map from arbitrary `usize` graph indices to dense local slots `0..len`.
+/// Avoids cryptographic SipHash overhead in comparator hot paths.
+#[derive(Debug, Default)]
+struct SlotTable {
+    entries: Vec<(usize, usize)>,
+    len: usize,
+}
+
+impl SlotTable {
+    #[inline]
+    fn hash(key: usize) -> usize {
+        key.wrapping_mul(0x9e37_79b9_7f4a_7c15)
+    }
+
+    #[inline]
+    fn get(&self, key: usize) -> Option<usize> {
+        let cap = self.entries.len();
+        if cap == 0 {
+            return None;
         }
+        let mask = cap - 1;
+        let mut idx = (Self::hash(key) >> 32) & mask;
+        loop {
+            let (k, v) = self.entries[idx];
+            if k == key {
+                return Some(v);
+            }
+            if k == EMPTY_KEY {
+                return None;
+            }
+            idx = (idx + 1) & mask;
+        }
+    }
+
+    fn insert(&mut self, key: usize, value: usize) {
+        if (self.len + 1) * 2 > self.entries.len() {
+            self.grow();
+        }
+        let mask = self.entries.len() - 1;
+        let mut idx = (Self::hash(key) >> 32) & mask;
+        loop {
+            let entry = &mut self.entries[idx];
+            if entry.0 == EMPTY_KEY {
+                *entry = (key, value);
+                self.len += 1;
+                return;
+            }
+            idx = (idx + 1) & mask;
+        }
+    }
+
+    fn grow(&mut self) {
+        let new_cap = (self.entries.len() * 2).max(16);
+        let mut next = vec![(EMPTY_KEY, 0); new_cap];
+        let mask = new_cap - 1;
+        for &(k, v) in &self.entries {
+            if k != EMPTY_KEY {
+                let mut idx = (Self::hash(k) >> 32) & mask;
+                while next[idx].0 != EMPTY_KEY {
+                    idx = (idx + 1) & mask;
+                }
+                next[idx] = (k, v);
+            }
+        }
+        self.entries = next;
     }
 }
 
 /// The orders a comparator has established: for each node or port, the ones it is bigger
 /// than and the ones it is smaller than. Java's `biggerThan` and `smallerThan`.
+///
+/// Stored as a flat bitset matrix over dense local indices (`0..len`) so transitive closure
+/// runs as word-wise bitwise ORs instead of cloning and extending `HashSet<usize>`s.
 #[derive(Debug, Default)]
 struct Relations {
-    bigger_than: HashMap<usize, HashSet<usize>>,
-    smaller_than: HashMap<usize, HashSet<usize>>,
+    slots: SlotTable,
+    words_per_row: usize,
+    bigger_than: Vec<u64>,
+    smaller_than: Vec<u64>,
+    sb_scratch: Vec<u64>,
+    bs_scratch: Vec<u64>,
 }
 
 impl Relations {
+    #[inline]
+    fn slot(&mut self, id: usize) -> usize {
+        if let Some(slot) = self.slots.get(id) {
+            return slot;
+        }
+        let slot = self.slots.len;
+        self.slots.insert(id, slot);
+        let needed_words = (slot + 1).div_ceil(64);
+        if needed_words > self.words_per_row {
+            self.grow_words(needed_words);
+        }
+        let new_len = (slot + 1) * self.words_per_row;
+        if self.bigger_than.len() < new_len {
+            self.bigger_than.resize(new_len, 0);
+            self.smaller_than.resize(new_len, 0);
+        }
+        slot
+    }
+
+    fn grow_words(&mut self, needed_words: usize) {
+        let old_w = self.words_per_row;
+        let new_w = needed_words.max(old_w * 2).max(1);
+        let rows = self.bigger_than.len().checked_div(old_w).unwrap_or(0);
+        let mut next_big = vec![0u64; rows * new_w];
+        let mut next_small = vec![0u64; rows * new_w];
+        for r in 0..rows {
+            next_big[r * new_w..r * new_w + old_w]
+                .copy_from_slice(&self.bigger_than[r * old_w..(r + 1) * old_w]);
+            next_small[r * new_w..r * new_w + old_w]
+                .copy_from_slice(&self.smaller_than[r * old_w..(r + 1) * old_w]);
+        }
+        self.bigger_than = next_big;
+        self.smaller_than = next_small;
+        self.words_per_row = new_w;
+    }
+
+    #[inline]
+    fn has_bit(matrix: &[u64], w: usize, row: usize, col: usize) -> bool {
+        (matrix[row * w + (col >> 6)] >> (col & 63)) & 1 != 0
+    }
+
     /// The first checks of both comparators: an order established earlier answers the
     /// comparison, and each element gets its entries.
+    #[inline]
     fn known_order(&mut self, first: usize, second: usize) -> Option<Ordering> {
-        if has_entry_with(&mut self.bigger_than, first, second) {
+        let a = self.slot(first);
+        let b = self.slot(second);
+        let w = self.words_per_row;
+        if Self::has_bit(&self.bigger_than, w, a, b) {
             return Some(Ordering::Greater);
         }
-        if has_entry_with(&mut self.bigger_than, second, first) {
+        if Self::has_bit(&self.bigger_than, w, b, a) {
             return Some(Ordering::Less);
         }
-        if has_entry_with(&mut self.smaller_than, first, second) {
+        if Self::has_bit(&self.smaller_than, w, a, b) {
             return Some(Ordering::Less);
-        }
-        // Java tests `biggerThan` here, and only when `smallerThan` had the entry already.
-        let known = self.smaller_than.contains_key(&second);
-        self.smaller_than.entry(second).or_default();
-        if known && self.bigger_than[&second].contains(&first) {
-            return Some(Ordering::Greater);
         }
         None
     }
@@ -153,37 +258,87 @@ impl Relations {
     /// `updateBiggerAndSmallerAssociations`: records that `bigger` comes after `smaller`, and
     /// closes the relation over what both already relate to.
     fn record(&mut self, bigger: usize, smaller: usize) {
-        let smaller_bigger_than = self.bigger_than.get(&smaller).cloned().unwrap_or_default();
-        let bigger_smaller_than = self.smaller_than.get(&bigger).cloned().unwrap_or_default();
-        self.bigger_than.entry(bigger).or_default().insert(smaller);
-        self.smaller_than.entry(smaller).or_default().insert(bigger);
-        for &very_small in &smaller_bigger_than {
-            self.bigger_than
-                .entry(bigger)
-                .or_default()
-                .insert(very_small);
-            self.smaller_than
-                .entry(very_small)
-                .or_default()
-                .insert(bigger);
-            self.smaller_than
-                .entry(very_small)
-                .or_default()
-                .extend(bigger_smaller_than.iter().copied());
+        let b = self.slot(bigger);
+        let s = self.slot(smaller);
+        let w = self.words_per_row;
+        if w == 1 {
+            // Fast path for layers with <= 64 elements (1 word per row, zero scratch traffic).
+            let sb = self.bigger_than[s];
+            let bs = self.smaller_than[b];
+            let s_mask = sb | (1u64 << s);
+            let b_mask = bs | (1u64 << b);
+            self.bigger_than[b] |= s_mask;
+            self.smaller_than[s] |= b_mask;
+            let mut rem = sb;
+            while rem != 0 {
+                let vs = rem.trailing_zeros() as usize;
+                rem &= rem - 1;
+                self.smaller_than[vs] |= b_mask;
+            }
+            let mut rem = bs;
+            while rem != 0 {
+                let vb = rem.trailing_zeros() as usize;
+                rem &= rem - 1;
+                self.bigger_than[vb] |= s_mask;
+            }
+            return;
         }
-        for &very_big in &bigger_smaller_than {
-            self.smaller_than
-                .entry(smaller)
-                .or_default()
-                .insert(very_big);
-            self.bigger_than
-                .entry(very_big)
-                .or_default()
-                .insert(smaller);
-            self.bigger_than
-                .entry(very_big)
-                .or_default()
-                .extend(smaller_bigger_than.iter().copied());
+
+        // General path for layers with > 64 elements: snapshot source rows into reusable scratch.
+        self.sb_scratch.clear();
+        self.sb_scratch
+            .extend_from_slice(&self.bigger_than[s * w..(s + 1) * w]);
+        self.bs_scratch.clear();
+        self.bs_scratch
+            .extend_from_slice(&self.smaller_than[b * w..(b + 1) * w]);
+
+        let b_word = b >> 6;
+        let b_bit = 1u64 << (b & 63);
+        let s_word = s >> 6;
+        let s_bit = 1u64 << (s & 63);
+
+        // bigger_than[b] |= sb | {s}
+        let b_row = &mut self.bigger_than[b * w..(b + 1) * w];
+        for (dst, &src) in b_row.iter_mut().zip(self.sb_scratch.iter()) {
+            *dst |= src;
+        }
+        b_row[s_word] |= s_bit;
+
+        // smaller_than[s] |= bs | {b}
+        let s_row = &mut self.smaller_than[s * w..(s + 1) * w];
+        for (dst, &src) in s_row.iter_mut().zip(self.bs_scratch.iter()) {
+            *dst |= src;
+        }
+        s_row[b_word] |= b_bit;
+
+        // For every very_small in sb: smaller_than[very_small] |= bs | {b}
+        for (wi, &word) in self.sb_scratch.iter().enumerate() {
+            let mut rem = word;
+            let base = wi << 6;
+            while rem != 0 {
+                let vs = base + rem.trailing_zeros() as usize;
+                rem &= rem - 1;
+                let row = &mut self.smaller_than[vs * w..(vs + 1) * w];
+                for (dst, &src) in row.iter_mut().zip(self.bs_scratch.iter()) {
+                    *dst |= src;
+                }
+                row[b_word] |= b_bit;
+            }
+        }
+
+        // For every very_big in bs: bigger_than[very_big] |= sb | {s}
+        for (wi, &word) in self.bs_scratch.iter().enumerate() {
+            let mut rem = word;
+            let base = wi << 6;
+            while rem != 0 {
+                let vb = base + rem.trailing_zeros() as usize;
+                rem &= rem - 1;
+                let row = &mut self.bigger_than[vb * w..(vb + 1) * w];
+                for (dst, &src) in row.iter_mut().zip(self.sb_scratch.iter()) {
+                    *dst |= src;
+                }
+                row[s_word] |= s_bit;
+            }
         }
     }
 }
