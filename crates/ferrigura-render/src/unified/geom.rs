@@ -43,6 +43,16 @@ pub fn browser_f32(value: f64) -> f64 {
 /// parser parses it. See `svg_number`.
 #[must_use]
 pub fn path_coordinate_f32(value: f64) -> f64 {
+    // Every integer up to 2^24 is exact in f32, and every intermediate decimal prefix in
+    // `svg_number` is also an exact integer <= 2^24, so formatting and re-parsing is an identity.
+    if value.is_finite() && value.fract() == 0.0 && value.abs() <= 16_777_216.0 {
+        return value;
+    }
+    if let Some(parsed) = ferrigura_model::value::with_plain_number_text(value, |digits| {
+        f64::from(svg_number(digits))
+    }) {
+        return parsed;
+    }
     let mut text = StackText::new();
     if write!(text, "{value}").is_ok()
         && let Ok(digits) = std::str::from_utf8(text.as_bytes())
@@ -119,6 +129,19 @@ pub fn sloped_outline_height_f32(top: f64, bottom: f64) -> f64 {
 /// correctly rounded float32 of the decimal, by a fraction of a float32 ulp, on values near a tie
 /// between two float32 values, where the reference's border and tie tests are decided. The values
 /// it is checked against are in `svg_number_matches_chromium`.
+/// Precomputed `(f64::from(prev) * 0.1) as f32` powers matching Blink's iterative fractional scale.
+const SVG_FRAC_SCALES: [f32; 24] = {
+    let mut scales = [0.0_f32; 24];
+    let mut scale = 1.0_f32;
+    let mut i = 0;
+    while i < scales.len() {
+        scale = ((scale as f64) * 0.1) as f32;
+        scales[i] = scale;
+        i += 1;
+    }
+    scales
+};
+
 fn svg_number(text: &str) -> f32 {
     let (negative, body) = match text.strip_prefix('-') {
         Some(rest) => (true, rest),
@@ -129,18 +152,23 @@ fn svg_number(text: &str) -> f32 {
     for digit in integer.bytes() {
         whole = ((f64::from(whole) * 10.0) as f32) + f32::from(digit - b'0');
     }
+    if fraction.is_empty() {
+        return if negative { -whole } else { whole };
+    }
     let mut parts = 0.0_f32;
     let mut scale = 1.0_f32;
-    for digit in fraction.bytes() {
-        scale = (f64::from(scale) * 0.1) as f32;
-        let term = (f64::from(digit - b'0') * f64::from(scale)) as f32;
-        parts = (f64::from(parts) + f64::from(term)) as f32;
+    for (idx, digit) in fraction.bytes().enumerate() {
+        scale = if idx < SVG_FRAC_SCALES.len() {
+            SVG_FRAC_SCALES[idx]
+        } else {
+            (f64::from(scale) * 0.1) as f32
+        };
+        if digit != b'0' {
+            let term = (f64::from(digit - b'0') * f64::from(scale)) as f32;
+            parts = (f64::from(parts) + f64::from(term)) as f32;
+        }
     }
-    let value = if fraction.is_empty() {
-        whole
-    } else {
-        (f64::from(whole) + f64::from(parts)) as f32
-    };
+    let value = (f64::from(whole) + f64::from(parts)) as f32;
     if negative { -value } else { value }
 }
 

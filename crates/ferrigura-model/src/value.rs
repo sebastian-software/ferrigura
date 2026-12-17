@@ -339,6 +339,75 @@ impl Value {
     }
 }
 
+/// Formats an exact integer `value` into `buf` and returns the slice.
+#[inline]
+fn format_i64_stack(value: i64, buf: &mut [u8; 24]) -> &str {
+    let negative = value < 0;
+    let mut n = value.unsigned_abs();
+    let mut pos = buf.len();
+    loop {
+        pos -= 1;
+        buf[pos] = b'0' + (n % 10) as u8;
+        n /= 10;
+        if n == 0 {
+            break;
+        }
+    }
+    if negative {
+        pos -= 1;
+        buf[pos] = b'-';
+    }
+    // SAFETY-free: every byte written is ASCII ('0'..='9' or '-').
+    std::str::from_utf8(&buf[pos..]).unwrap_or("0")
+}
+
+/// Appends [`number_text`] directly into `out`, avoiding intermediate `String` allocations and
+/// `core::fmt` overhead. Exact safe integers (`|v| <= 2^53 - 1`) take a fast decimal integer path.
+#[inline]
+pub fn push_number_text(out: &mut String, value: f64) {
+    if value == 0.0 {
+        out.push('0');
+        return;
+    }
+    if value.is_finite() && value.fract() == 0.0 && value.abs() <= 9_007_199_254_740_991.0 {
+        let mut buf = [0u8; 24];
+        out.push_str(format_i64_stack(value as i64, &mut buf));
+        return;
+    }
+    out.push_str(ryu_js::Buffer::new().format(value));
+}
+
+/// Formats any `f64` as [`number_text`] onto the stack and passes the `&str` slice to `f`
+/// without allocating on the heap.
+#[inline]
+pub fn with_number_text<R>(value: f64, f: impl FnOnce(&str) -> R) -> R {
+    if value == 0.0 {
+        return f("0");
+    }
+    if value.is_finite() && value.fract() == 0.0 && value.abs() <= 9_007_199_254_740_991.0 {
+        let mut buf = [0u8; 24];
+        return f(format_i64_stack(value as i64, &mut buf));
+    }
+    let mut buf = ryu_js::Buffer::new();
+    f(buf.format(value))
+}
+
+/// Formats a finite plain-notation `f64` (`0.0` or `1e-6 <= |value| < 1e21`) into a stack buffer
+/// with Ryū-js and passes the resulting `&str` to `f`. Returns `None` when the value is non-finite
+/// or would use exponent notation.
+#[inline]
+pub fn with_plain_number_text<R>(value: f64, f: impl FnOnce(&str) -> R) -> Option<R> {
+    if value == 0.0 {
+        return Some(f("0"));
+    }
+    let abs = value.abs();
+    if !value.is_finite() || !(1e-6..1e21).contains(&abs) {
+        return None;
+    }
+    let mut buf = ryu_js::Buffer::new();
+    Some(f(buf.format(value)))
+}
+
 /// The text of a number as JavaScript writes it (`String(number)`, ECMAScript's
 /// `Number::toString`), which the reference's attributes and styles come from: the shortest digits
 /// that read back as the number, in plain notation from `1e-6` up to `1e21` and in exponent
@@ -347,6 +416,13 @@ impl Value {
 /// `ferrigura-render`, which calls it; [`NumberText`] writes the same text into a buffer.
 #[must_use]
 pub fn number_text(value: f64) -> String {
+    if value == 0.0 {
+        return "0".to_owned();
+    }
+    if value.is_finite() && value.fract() == 0.0 && value.abs() <= 9_007_199_254_740_991.0 {
+        let mut buf = [0u8; 24];
+        return format_i64_stack(value as i64, &mut buf).to_owned();
+    }
     ryu_js::Buffer::new().format(value).to_owned()
 }
 
@@ -357,6 +433,13 @@ pub struct NumberText(pub f64);
 
 impl std::fmt::Display for NumberText {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.0 == 0.0 {
+            return formatter.pad("0");
+        }
+        if self.0.is_finite() && self.0.fract() == 0.0 && self.0.abs() <= 9_007_199_254_740_991.0 {
+            let mut buf = [0u8; 24];
+            return formatter.pad(format_i64_stack(self.0 as i64, &mut buf));
+        }
         // `pad`, as a `String` argument writes itself, so a width or fill in a template applies.
         formatter.pad(ryu_js::Buffer::new().format(self.0))
     }

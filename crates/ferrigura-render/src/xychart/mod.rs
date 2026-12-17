@@ -101,8 +101,8 @@ pub fn render_with_design(
 
     let mut main = vec![Node::Element(
         Element::new("rect")
-            .with("width", js_number(config.width))
-            .with("height", js_number(config.height))
+            .with_num("width", config.width)
+            .with_num("height", config.height)
             .with("class", "background")
             .with("fill", theme.background_color.clone()),
     )];
@@ -131,10 +131,10 @@ pub fn render_with_design(
                     };
                     grid.push_child(
                         Element::new("line")
-                            .with("x1", js_number(x))
-                            .with("x2", js_number(xx))
-                            .with("y1", js_number(y))
-                            .with("y2", js_number(yy)),
+                            .with_num("x1", x)
+                            .with_num("x2", xx)
+                            .with_num("y1", y)
+                            .with_num("y2", yy),
                     );
                 }
             }
@@ -271,7 +271,7 @@ pub fn render_with_design(
                     let mut element = path_element(path);
                     if design.is_some() {
                         if plot {
-                            element.set("stroke-width", js_number(path.stroke_width.max(2.6)));
+                            element.set_num("stroke-width", path.stroke_width.max(2.6));
                             element.set("stroke-linejoin", "round");
                         } else if shape.groups().first().is_some_and(|g| g.ends_with("-axis")) {
                             element.set("opacity", "0.23");
@@ -303,8 +303,8 @@ pub fn render_with_design(
                             previous = Some((*x, *y));
                             marks.push_child(
                                 Element::new("circle")
-                                    .with("cx", js_number(*x))
-                                    .with("cy", js_number(*y))
+                                    .with_num("cx", *x)
+                                    .with_num("cy", *y)
                                     .with("r", "5")
                                     .with("fill", path.stroke_fill.clone())
                                     .with("stroke", theme.background_color.clone())
@@ -336,8 +336,8 @@ pub fn render_with_design(
                                     marks.push_child(
                                         Element::new("text")
                                             .with("class", "point-value")
-                                            .with("x", js_number(tx))
-                                            .with("y", js_number(ty))
+                                            .with_num("x", tx)
+                                            .with_num("y", ty)
                                             .with("text-anchor", "middle")
                                             .with("dominant-baseline", "middle")
                                             .with("font-size", "16")
@@ -401,7 +401,7 @@ pub fn render_with_design(
     let title = decode_entities(&diagram.acc_title);
     let description = decode_entities(&diagram.acc_descr);
     let mut root = Element::new("svg")
-        .with("id", input.id)
+        .with("id", input.id.to_owned())
         .with("xmlns", SVG_NAMESPACE);
     // `configureSvgSize(svg, height, width, true)`: the width is a percentage, the size is the style.
     configure_svg_size(&mut root, config.height, config.width, true);
@@ -512,16 +512,16 @@ fn group_children<'a>(children: &'a mut Vec<Node>, classes: &[String]) -> &'a mu
 /// A rectangle as the reference writes it: `x`, `y` (when the value is there), `width`, `height`,
 /// `fill`, `stroke` and `stroke-width`.
 fn rect_element(rect: &RectElem) -> Element {
-    let mut element = Element::new("rect").with("x", js_number(rect.x));
+    let mut element = Element::new("rect").with_num("x", rect.x);
     if let Some(y) = rect.y {
-        element.set("y", js_number(y));
+        element.set_num("y", y);
     }
     element
-        .with("width", js_number(rect.width))
-        .with("height", js_number(rect.height))
+        .with_num("width", rect.width)
+        .with_num("height", rect.height)
         .with("fill", rect.fill.clone())
         .with("stroke", rect.stroke_fill.clone())
-        .with("stroke-width", js_number(rect.stroke_width))
+        .with_num("stroke-width", rect.stroke_width)
 }
 
 /// A path: its `d`, its fill (`none` when it has none), its stroke and its width.
@@ -533,7 +533,7 @@ fn path_element(path: &PathElem) -> Element {
             path.fill.clone().unwrap_or_else(|| "none".to_owned()),
         )
         .with("stroke", path.stroke_fill.clone())
-        .with("stroke-width", js_number(path.stroke_width))
+        .with_num("stroke-width", path.stroke_width)
 }
 
 /// The markup of a text: the text escaped as the DOM serializes it, then the placeholders of
@@ -564,7 +564,7 @@ fn text_element(text: &TextElem, face: &ferrigura_text::Face) -> Element {
         .with("x", "0")
         .with("y", "0")
         .with("fill", text.fill.clone())
-        .with("font-size", js_number(text.font_size))
+        .with_num("font-size", text.font_size)
         .with("dominant-baseline", baseline)
         .with("text-anchor", anchor)
         .with(
@@ -594,8 +594,8 @@ struct DataLabel {
 impl DataLabel {
     fn element(&self, face: &ferrigura_text::Face) -> Element {
         Element::new("text")
-            .with("x", js_number(self.x))
-            .with("y", js_number(self.y))
+            .with_num("x", self.x)
+            .with_num("y", self.y)
             .with("text-anchor", self.anchor)
             .with("dominant-baseline", self.baseline)
             .with("fill", self.fill.clone())

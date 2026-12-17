@@ -409,208 +409,323 @@ fn format_time(time: Time, format: &str) -> Result<String, Thrown> {
     Ok(base_pass(&advanced, now))
 }
 
+fn push_i64(out: &mut String, value: i64) {
+    let negative = value < 0;
+    let mut n = value.unsigned_abs();
+    let mut buf = [0u8; 24];
+    let mut pos = buf.len();
+    loop {
+        pos -= 1;
+        buf[pos] = b'0' + (n % 10) as u8;
+        n /= 10;
+        if n == 0 {
+            break;
+        }
+    }
+    if negative {
+        pos -= 1;
+        buf[pos] = b'-';
+    }
+    if let Ok(s) = std::str::from_utf8(&buf[pos..]) {
+        out.push_str(s);
+    }
+}
+
+fn push_padded_i64(out: &mut String, value: i64, width: usize) {
+    let negative = value < 0;
+    let mut n = value.unsigned_abs();
+    let mut buf = [0u8; 24];
+    let mut pos = buf.len();
+    loop {
+        pos -= 1;
+        buf[pos] = b'0' + (n % 10) as u8;
+        n /= 10;
+        if n == 0 {
+            break;
+        }
+    }
+    if negative {
+        pos -= 1;
+        buf[pos] = b'-';
+    }
+    let digits_len = buf.len() - pos;
+    for _ in digits_len..width {
+        out.push('0');
+    }
+    if let Ok(s) = std::str::from_utf8(&buf[pos..]) {
+        out.push_str(s);
+    }
+}
+
 /// The tokens of `formatStr.replace(…)` in advancedFormat: `Q`, the week tokens, `Do`, `X`, `x`, `k`
 /// and the ISO week tokens; a bracketed literal stays for the base pass.
-fn advanced_pass(pattern: &str, time: Time, now: Parts) -> Result<String, Thrown> {
-    let chars: Vec<char> = pattern.chars().collect();
-    let mut out = String::new();
+fn advanced_pass(
+    pattern: &str,
+    time: Time,
+    now: Parts,
+) -> Result<std::borrow::Cow<'_, str>, Thrown> {
+    let has_advanced = pattern.as_bytes().iter().enumerate().any(|(idx, &b)| {
+        matches!(
+            b,
+            b'Q' | b'w' | b'W' | b'z' | b'g' | b'G' | b'X' | b'x' | b'k'
+        ) || (b == b'D' && pattern.as_bytes().get(idx + 1) == Some(&b'o'))
+    });
+    if !has_advanced {
+        return Ok(std::borrow::Cow::Borrowed(pattern));
+    }
+    let bytes = pattern.as_bytes();
+    let mut out = String::with_capacity(pattern.len() + 8);
     let mut i = 0;
-    while i < chars.len() {
-        let c = chars[i];
-        if c == '['
-            && let Some(end) = closing_bracket(&chars, i)
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b == b'['
+            && let Some(end) = closing_bracket_byte(bytes, i)
         {
-            out.extend(&chars[i..=end]);
+            out.push_str(&pattern[i..=end]);
             i = end + 1;
             continue;
         }
-        let next = chars.get(i + 1).copied();
-        match c {
-            'Q' => out.push_str(&((now.month + 3) / 3).to_string()),
-            'w' => {
+        let next = bytes.get(i + 1).copied();
+        match b {
+            b'Q' => {
+                push_i64(&mut out, (now.month + 3) / 3);
+                i += 1;
+            }
+            b'w' => {
                 return Err(Thrown(
                     "the week-of-year token needs the week plugin".to_owned(),
                 ));
             }
-            'W' => {
+            b'W' => {
                 let (week, _) = iso_week_and_year(now.days);
-                if next == Some('W') {
-                    out.push_str(&pad_start(&week.to_string(), 2));
-                    i += 1;
+                if next == Some(b'W') {
+                    push_padded_i64(&mut out, week, 2);
+                    i += 2;
                 } else {
-                    out.push_str(&week.to_string());
+                    push_i64(&mut out, week);
+                    i += 1;
                 }
             }
-            'z' => {
+            b'z' => {
                 return Err(Thrown(
                     "the offset-name token needs the timezone plugin".to_owned(),
                 ));
             }
-            'g' if chars[i..].starts_with(&['g', 'g', 'g', 'g']) => {
+            b'g' if bytes[i..].starts_with(b"gggg") => {
                 return Err(Thrown(
                     "the week-year token needs the week plugin".to_owned(),
                 ));
             }
-            'G' if chars[i..].starts_with(&['G', 'G', 'G', 'G']) => {
+            b'G' if bytes[i..].starts_with(b"GGGG") => {
                 let (_, year) = iso_week_and_year(now.days);
-                out.push_str(&year.to_string());
-                i += 3;
+                push_i64(&mut out, year);
+                i += 4;
             }
-            'D' if next == Some('o') => {
+            b'D' if next == Some(b'o') => {
                 out.push('[');
-                out.push_str(&ordinal(now.day));
+                push_ordinal(&mut out, now.day);
                 out.push(']');
+                i += 2;
+            }
+            b'X' => {
+                push_i64(&mut out, (time as i64).div_euclid(1000));
                 i += 1;
             }
-            'X' => out.push_str(&(time as i64).div_euclid(1000).to_string()),
-            'x' => out.push_str(&(time as i64).to_string()),
-            'k' => {
-                let twice = next == Some('k');
+            b'x' => {
+                push_i64(&mut out, time as i64);
+                i += 1;
+            }
+            b'k' => {
+                let twice = next == Some(b'k');
                 let hour = if now.hour == 0 { 24 } else { now.hour };
-                let shown = hour.to_string();
-                out.push_str(&if twice { pad_start(&shown, 2) } else { shown });
                 if twice {
+                    push_padded_i64(&mut out, hour, 2);
+                    i += 2;
+                } else {
+                    push_i64(&mut out, hour);
                     i += 1;
                 }
             }
-            _ => out.push(c),
+            _ => {
+                let ch = pattern[i..].chars().next().unwrap_or_default();
+                out.push(ch);
+                i += ch.len_utf8();
+            }
         }
-        i += 1;
     }
-    Ok(out)
+    Ok(std::borrow::Cow::Owned(out))
 }
 
-/// The index of the `]` that closes the bracket at `start`, as `\[([^\]]+)]` matches it.
-fn closing_bracket(chars: &[char], start: usize) -> Option<usize> {
-    let end = (start + 1..chars.len()).find(|&k| chars[k] == ']')?;
+/// The byte index of the `]` that closes the bracket at `start`, as `\[([^\]]+)]` matches it.
+fn closing_bracket_byte(bytes: &[u8], start: usize) -> Option<usize> {
+    let end = (start + 1..bytes.len()).find(|&k| bytes[k] == b']')?;
     (end > start + 1).then_some(end)
 }
 
 /// The tokens of the base pass (`REGEX_FORMAT`): the years, months, days, weekdays, hours, minutes,
 /// seconds, zone and milliseconds. A bracketed literal is written as its text.
 fn base_pass(text: &str, now: Parts) -> String {
-    let chars: Vec<char> = text.chars().collect();
-    let mut out = String::new();
+    let bytes = text.as_bytes();
+    let mut out = String::with_capacity(text.len() + 8);
+    let hour12 = if now.hour % 12 == 0 {
+        12
+    } else {
+        now.hour % 12
+    };
     let mut i = 0;
-    while i < chars.len() {
-        let c = chars[i];
-        if c == '['
-            && let Some(end) = closing_bracket(&chars, i)
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b == b'['
+            && let Some(end) = closing_bracket_byte(bytes, i)
         {
-            out.extend(&chars[i + 1..end]);
+            out.push_str(&text[i + 1..end]);
             i = end + 1;
             continue;
         }
-        let run = chars[i..].iter().take_while(|&&k| k == c).count();
-        let hour12 = if now.hour % 12 == 0 {
-            12
-        } else {
-            now.hour % 12
-        };
-        let (used, shown) = match c {
-            'Y' if run >= 4 => (4, pad_start(&now.year.to_string(), 4)),
-            'Y' if run >= 2 => (2, year_two_digits(now.year)),
-            'M' => {
+        if !b.is_ascii() {
+            let ch = text[i..].chars().next().unwrap_or_default();
+            out.push(ch);
+            i += ch.len_utf8();
+            continue;
+        }
+        let mut run = 1;
+        while i + run < bytes.len() && bytes[i + run] == b {
+            run += 1;
+        }
+        let used = match b {
+            b'Y' if run >= 4 => {
+                push_padded_i64(&mut out, now.year, 4);
+                4
+            }
+            b'Y' if run >= 2 => {
+                push_year_two_digits(&mut out, now.year);
+                2
+            }
+            b'M' => {
                 let used = run.min(4);
-                let shown = match used {
-                    1 => (now.month + 1).to_string(),
-                    2 => pad_start(&(now.month + 1).to_string(), 2),
-                    3 => MONTHS_SHORT[now.month as usize].to_owned(),
-                    _ => MONTHS[now.month as usize].to_owned(),
-                };
-                (used, shown)
+                match used {
+                    1 => push_i64(&mut out, now.month + 1),
+                    2 => push_padded_i64(&mut out, now.month + 1, 2),
+                    3 => out.push_str(MONTHS_SHORT[now.month as usize]),
+                    _ => out.push_str(MONTHS[now.month as usize]),
+                }
+                used
             }
-            'D' => {
+            b'D' => {
                 let used = run.min(2);
-                let shown = if used == 1 {
-                    now.day.to_string()
+                if used == 1 {
+                    push_i64(&mut out, now.day);
                 } else {
-                    pad_start(&now.day.to_string(), 2)
-                };
-                (used, shown)
+                    push_padded_i64(&mut out, now.day, 2);
+                }
+                used
             }
-            'd' => {
+            b'd' => {
                 let used = run.min(4);
                 let day = now.weekday as usize;
-                let shown = match used {
-                    1 => day.to_string(),
-                    2 => WEEKDAYS_MIN[day].to_owned(),
-                    3 => WEEKDAYS_SHORT[day].to_owned(),
-                    _ => WEEKDAYS[day].to_owned(),
-                };
-                (used, shown)
+                match used {
+                    1 => push_i64(&mut out, now.weekday),
+                    2 => out.push_str(WEEKDAYS_MIN[day]),
+                    3 => out.push_str(WEEKDAYS_SHORT[day]),
+                    _ => out.push_str(WEEKDAYS[day]),
+                }
+                used
             }
-            'H' => {
+            b'H' => {
                 let used = run.min(2);
-                let shown = if used == 1 {
-                    now.hour.to_string()
+                if used == 1 {
+                    push_i64(&mut out, now.hour);
                 } else {
-                    pad_start(&now.hour.to_string(), 2)
-                };
-                (used, shown)
+                    push_padded_i64(&mut out, now.hour, 2);
+                }
+                used
             }
-            'h' => {
+            b'h' => {
                 let used = run.min(2);
-                let shown = if used == 1 {
-                    hour12.to_string()
+                if used == 1 {
+                    push_i64(&mut out, hour12);
                 } else {
-                    pad_start(&hour12.to_string(), 2)
-                };
-                (used, shown)
+                    push_padded_i64(&mut out, hour12, 2);
+                }
+                used
             }
-            'a' => (1, if now.hour < 12 { "am" } else { "pm" }.to_owned()),
-            'A' => (1, if now.hour < 12 { "AM" } else { "PM" }.to_owned()),
-            'm' => {
+            b'a' => {
+                out.push_str(if now.hour < 12 { "am" } else { "pm" });
+                1
+            }
+            b'A' => {
+                out.push_str(if now.hour < 12 { "AM" } else { "PM" });
+                1
+            }
+            b'm' => {
                 let used = run.min(2);
-                let shown = if used == 1 {
-                    now.minute.to_string()
+                if used == 1 {
+                    push_i64(&mut out, now.minute);
                 } else {
-                    pad_start(&now.minute.to_string(), 2)
-                };
-                (used, shown)
+                    push_padded_i64(&mut out, now.minute, 2);
+                }
+                used
             }
-            's' => {
+            b's' => {
                 let used = run.min(2);
-                let shown = if used == 1 {
-                    now.second.to_string()
+                if used == 1 {
+                    push_i64(&mut out, now.second);
                 } else {
-                    pad_start(&now.second.to_string(), 2)
-                };
-                (used, shown)
+                    push_padded_i64(&mut out, now.second, 2);
+                }
+                used
             }
-            'Z' => {
+            b'Z' => {
                 let used = run.min(2);
-                let shown = if used == 1 { "+00:00" } else { "+0000" };
-                (used, shown.to_owned())
+                out.push_str(if used == 1 { "+00:00" } else { "+0000" });
+                used
             }
-            'S' if run >= 3 => (3, pad_start(&now.ms.to_string(), 3)),
-            _ => (1, c.to_string()),
+            b'S' if run >= 3 => {
+                push_padded_i64(&mut out, now.ms, 3);
+                3
+            }
+            _ => {
+                out.push(char::from(b));
+                1
+            }
         };
-        out.push_str(&shown);
         i += used;
     }
     out
 }
 
-/// `Utils.s(value, length, '0')`: the value as text, padded on the left with zeros.
-fn pad_start(text: &str, length: usize) -> String {
-    if text.len() >= length {
-        return text.to_owned();
-    }
-    let mut out = "0".repeat(length - text.len());
-    out.push_str(text);
-    out
-}
-
 /// `String(year).slice(-2)`.
-fn year_two_digits(year: i64) -> String {
-    let text = year.to_string();
-    let start = text.len().saturating_sub(2);
-    text[start..].to_owned()
+fn push_year_two_digits(out: &mut String, year: i64) {
+    let negative = year < 0;
+    let mut n = year.unsigned_abs();
+    let mut buf = [0u8; 24];
+    let mut pos = buf.len();
+    loop {
+        pos -= 1;
+        buf[pos] = b'0' + (n % 10) as u8;
+        n /= 10;
+        if n == 0 {
+            break;
+        }
+    }
+    if negative {
+        pos -= 1;
+        buf[pos] = b'-';
+    }
+    let slice_start = pos.max(buf.len() - 2);
+    if let Ok(s) = std::str::from_utf8(&buf[slice_start..]) {
+        out.push_str(s);
+    }
 }
 
 /// The English ordinal of a day, as `en` gives it (`1st`, `2nd`, `11th`, `21st`).
 fn ordinal(day: i64) -> String {
+    let mut out = String::with_capacity(4);
+    push_ordinal(&mut out, day);
+    out
+}
+
+fn push_ordinal(out: &mut String, day: i64) {
     const SUFFIX: [&str; 4] = ["th", "st", "nd", "rd"];
     let v = day % 100;
     let t = (v - 20) % 10;
@@ -621,7 +736,8 @@ fn ordinal(day: i64) -> String {
     } else {
         "th"
     };
-    format!("{day}{suffix}")
+    push_i64(out, day);
+    out.push_str(suffix);
 }
 
 /// A token of the format for the strict parse: a literal of some length, or a token that reads a

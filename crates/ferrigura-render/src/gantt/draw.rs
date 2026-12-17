@@ -2,6 +2,8 @@
 //! order the reference sets them: the excluded days, the grids, the section rows, the bars and their
 //! labels, the section labels, the today marker and the title (`ganttRenderer.js:213-222`).
 
+use std::fmt::Write as _;
+
 use ferrigura_model::theme::{ThemeTokens, Token};
 use ferrigura_text::FontStyle;
 
@@ -12,7 +14,7 @@ use super::text::label;
 use super::time::{Base, Interval, TickCount};
 use super::{Chart, Texts, dayjs};
 use crate::RenderError;
-use crate::svg::{escape, number};
+use crate::svg::{escape, escape_into, label_text_into, number, push_number};
 
 /// The units of the custom tick interval, as the reference's regular expression names them.
 const TICK_UNITS: [&str; 7] = [
@@ -302,16 +304,24 @@ impl Chart<'_> {
                     .first()
                     .zip(bottom_values.last())
                     .is_some_and(|(a, b)| utc_format("%Y%m", *a) == utc_format("%Y%m", *b));
-            out.push_str(&format!(r#"<g class="calendar" fill="var(--titleColor)" font-size="14"><path d="M0,{}H{}" stroke="var(--gridColor)"/>"#,number(y),number(self.w)));
+            out.push_str(
+                r#"<g class="calendar" fill="var(--titleColor)" font-size="14"><path d="M0,"#,
+            );
+            push_number(out, y);
+            out.push('H');
+            push_number(out, self.w);
+            out.push_str(r#"" stroke="var(--gridColor)"/>"#);
             if month {
                 let weight = crate::svg::chart_emphasis(&self.regular);
                 let name = utc_format("%B %Y", bottom_values[0]);
                 texts.push(&name, FontStyle::Normal);
-                out.push_str(&format!(
-                    r#"<text x="10" y="{}" font-weight="{weight}">{}</text>"#,
-                    number(y - 13.0),
-                    crate::svg::label_text(&name, &self.regular)
-                ));
+                out.push_str(r#"<text x="10" y=""#);
+                push_number(out, y - 13.0);
+                out.push_str(r#"" font-weight=""#);
+                out.push_str(weight);
+                out.push_str(r#"">"#);
+                label_text_into(out, &name, &self.regular);
+                out.push_str("</text>");
             }
             let mut right = if month { sp - 20.0 } else { 0.0 };
             for value in bottom_values {
@@ -324,7 +334,19 @@ impl Chart<'_> {
                 }
                 right = center + half + 10.0;
                 texts.push(&label, FontStyle::Normal);
-                out.push_str(&format!(r#"<path d="M{},{}V{}" stroke="var(--gridColor)"/><text x="{}" y="{}" text-anchor="middle">{}</text>"#,number(x),number(y),number(self.h-8.0),number(center),number(y-13.0),crate::svg::label_text(&label,&self.regular)));
+                out.push_str(r#"<path d="M"#);
+                push_number(out, x);
+                out.push(',');
+                push_number(out, y);
+                out.push('V');
+                push_number(out, self.h - 8.0);
+                out.push_str(r#"" stroke="var(--gridColor)"/><text x=""#);
+                push_number(out, center);
+                out.push_str(r#"" y=""#);
+                push_number(out, y - 13.0);
+                out.push_str(r#"" text-anchor="middle">"#);
+                label_text_into(out, &label, &self.regular);
+                out.push_str("</text>");
             }
             out.push_str("</g>");
             return Ok(());
@@ -388,27 +410,29 @@ impl Chart<'_> {
             .collect();
 
         // One background row per order, taken from the first task of that order.
-        let mut seen = std::collections::HashSet::new();
-        let mut background = String::from("<g>");
-        let gap = self.gap;
-        let tp = self.conf.top_padding as f64;
-        let rows_width = self.w - self.conf.right_padding as f64 / 2.0;
-        for &index in &without {
-            if !seen.insert(self.orders[index]) {
-                continue;
-            }
-            background.push_str(&format!(
-                "<rect x=\"0\" y=\"{}\" width=\"{}\" height=\"{}\" class=\"section section{}\"{}></rect>",
-                number(self.orders[index] as f64 * gap + tp - 2.0),
-                number(rows_width),
-                number(gap),
-                self.section_number(index),
-                self.section_fill_attribute(index),
-            ));
-        }
-        background.push_str("</g>");
         if !self.lanes {
-            out.push_str(&background);
+            let mut seen = std::collections::HashSet::with_capacity(without.len());
+            out.push_str("<g>");
+            let gap = self.gap;
+            let tp = self.conf.top_padding as f64;
+            let rows_width = self.w - self.conf.right_padding as f64 / 2.0;
+            for &index in &without {
+                if !seen.insert(self.orders[index]) {
+                    continue;
+                }
+                out.push_str("<rect x=\"0\" y=\"");
+                push_number(out, self.orders[index] as f64 * gap + tp - 2.0);
+                out.push_str("\" width=\"");
+                push_number(out, rows_width);
+                out.push_str("\" height=\"");
+                push_number(out, gap);
+                out.push_str("\" class=\"section section");
+                let _ = write!(out, "{}", self.section_number(index));
+                out.push('"');
+                out.push_str(&self.section_fill_attribute(index));
+                out.push_str("></rect>");
+            }
+            out.push_str("</g>");
         }
 
         // Allocate unique bar and `-text` label DOM IDs across tasks after resolving Mermaid entity
@@ -484,15 +508,15 @@ impl Chart<'_> {
             }
             parts.push((index, rect, text));
         }
-        let mut group = String::from("<g>");
+        out.push_str("<g>");
         for (index, rect, _) in &parts {
             if !self.is_linked(*index) {
-                group.push_str(rect);
+                out.push_str(rect);
             }
         }
         for (index, _, text) in &parts {
             if !self.is_linked(*index) {
-                group.push_str(text);
+                out.push_str(text);
             }
         }
         // A task with a link is wrapped in an anchor at the end of the group, as the sandbox
@@ -506,14 +530,15 @@ impl Chart<'_> {
                         ferrigura_syntax::url::resolve_url_entity_placeholders(url).into_owned()
                     });
                 let guarded = ferrigura_syntax::url::guard_url(&resolved, self.loose);
-                group.push_str(&format!(
-                    "<a xlink:href=\"{}\" target=\"_top\">{rect}{text}</a>",
-                    crate::svg::escape_url_attr(guarded)
-                ));
+                out.push_str("<a xlink:href=\"");
+                crate::svg::escape_url_attr_into(out, guarded);
+                out.push_str("\" target=\"_top\">");
+                out.push_str(rect);
+                out.push_str(text);
+                out.push_str("</a>");
             }
         }
-        group.push_str("</g>");
-        out.push_str(&group);
+        out.push_str("</g>");
         Ok(())
     }
 
@@ -525,7 +550,27 @@ impl Chart<'_> {
         };
 
         let canonical_svg_id = canonical_xml_attr(self.id);
-        let mut renderer_owned = std::collections::HashSet::new();
+        let has_link_normalization = self.model.links.values().any(|link| {
+            strip_fragment_marker(link)
+                .is_some_and(|fragment| fragment.contains('%') || needs_id_normalization(fragment))
+        });
+        let has_task_normalization = self
+            .model
+            .tasks
+            .iter()
+            .any(|task| needs_id_normalization(&task.id));
+        if exclude_ids.is_empty()
+            && self.model.acc_title.is_empty()
+            && self.model.acc_descr.is_empty()
+            && canonical_svg_id == self.id
+            && !has_task_normalization
+            && !has_link_normalization
+        {
+            // `renderer_owned` only contains `canonical_svg_id`, which is strictly shorter than
+            // `{canonical_svg_id}-{task.id}` and `{canonical_svg_id}-{task.id}-text`.
+            return None;
+        }
+        let mut renderer_owned = std::collections::HashSet::with_capacity(exclude_ids.len() + 3);
         renderer_owned.insert(canonical_svg_id.to_string());
         if !self.model.acc_title.is_empty() {
             renderer_owned.insert(format!("chart-title-{canonical_svg_id}"));
@@ -537,15 +582,11 @@ impl Chart<'_> {
             renderer_owned.insert(canonical_xml_attr(ex_id).into_owned());
         }
         let needs_pass = canonical_svg_id != self.id
+            || has_task_normalization
+            || has_link_normalization
             || self.model.tasks.iter().any(|task| {
-                needs_id_normalization(&task.id)
-                    || renderer_owned.contains(&format!("{canonical_svg_id}-{}", task.id))
+                renderer_owned.contains(&format!("{canonical_svg_id}-{}", task.id))
                     || renderer_owned.contains(&format!("{canonical_svg_id}-{}-text", task.id))
-            })
-            || self.model.links.values().any(|link| {
-                strip_fragment_marker(link).is_some_and(|fragment| {
-                    fragment.contains('%') || needs_id_normalization(fragment)
-                })
             });
         if !needs_pass {
             return None;
@@ -743,7 +784,6 @@ impl Chart<'_> {
         let section = self.section_number(index);
         let state = bar_state(task.active, task.done, task.crit);
         let (fill, stroke) = style::bar_tokens(self.tokens(), state, section, task.vert);
-        let mut attributes = String::new();
         // The default rendering draws a section's bars in its series color, as its rules do.
         let series = self
             .design
@@ -757,48 +797,74 @@ impl Chart<'_> {
         let critical = self.design.is_some()
             && state == Bar::ActiveCrit
             && style::series_by_section(self.tokens(), self.design);
+        let class = bar_class(task, section, state_classes(task));
+        let accented = self.lanes && series.is_some() && !task.active;
+        let radius = if accented && !task.milestone {
+            "7"
+        } else {
+            "3"
+        };
+        let mut svg = String::with_capacity(224 + self.id.len() + dom_id.len() + class.len());
+        svg.push_str("<rect id=\"");
+        escape_into(&mut svg, self.id);
+        svg.push('-');
+        escape_into(&mut svg, dom_id);
+        svg.push_str("\" rx=\"");
+        svg.push_str(radius);
+        svg.push_str("\" ry=\"");
+        svg.push_str(radius);
+        svg.push_str("\" x=\"");
+        push_number(&mut svg, x);
+        svg.push_str("\" y=\"");
+        push_number(&mut svg, y);
+        svg.push_str("\" width=\"");
+        push_number(&mut svg, width);
+        svg.push_str("\" height=\"");
+        push_number(&mut svg, height);
+        svg.push_str("\" transform-origin=\"");
+        push_number(&mut svg, origin);
+        svg.push_str("px ");
+        push_number(&mut svg, order * self.gap + tp + 0.5 * bh);
+        svg.push_str("px\" class=\"");
+        escape_into(&mut svg, &class);
+        svg.push('"');
         if let Some((tint, colour)) = series {
-            attributes.push_str(&format!(" fill=\"{tint}\" stroke=\"{colour}\""));
+            svg.push_str(" fill=\"");
+            svg.push_str(tint);
+            svg.push_str("\" stroke=\"");
+            svg.push_str(colour);
+            svg.push('"');
         } else if critical {
-            attributes.push_str(&self.colour("fill", &self.tokens().crit_bkg_color));
+            svg.push_str(&self.colour("fill", &self.tokens().crit_bkg_color));
             if let Some(token) = stroke {
-                attributes.push_str(&self.colour("stroke", token));
+                svg.push_str(&self.colour("stroke", token));
             }
         } else {
             if let Some(token) = fill {
-                attributes.push_str(&self.colour("fill", token));
+                svg.push_str(&self.colour("fill", token));
             }
             if let Some(token) = stroke {
-                attributes.push_str(&self.colour("stroke", token));
+                svg.push_str(&self.colour("stroke", token));
             }
         }
-        let class = bar_class(task, section, state_classes(task));
-        let accented = self.lanes && series.is_some() && !task.active;
-        let radius = if accented && !task.milestone { 7 } else { 3 };
         if accented {
             if task.milestone {
-                attributes.push_str(&format!(
-                    r#" style="fill:var(--series{section});stroke:none""#
-                ));
+                let _ = write!(svg, r#" style="fill:var(--series{section});stroke:none""#);
             } else {
-                attributes.push_str(r#" style="stroke:none""#);
+                svg.push_str(r#" style="stroke:none""#);
             }
         }
-        let mut svg = format!(
-            "<rect id=\"{}-{}\" rx=\"{radius}\" ry=\"{radius}\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" transform-origin=\"{}px {}px\" class=\"{}\"{}></rect>",
-            escape(self.id),
-            escape(dom_id),
-            number(x),
-            number(y),
-            number(width),
-            number(height),
-            number(origin),
-            number(order * self.gap + tp + 0.5 * bh),
-            escape(&class),
-            attributes,
-        );
+        svg.push_str("></rect>");
         if accented && !task.milestone {
-            svg.push_str(&format!(r#"<rect x="{}" y="{}" width="{}" height="{}" rx="2" fill="var(--series{section})"/>"#,number(x),number(y),number(width.clamp(0.0,4.0)),number(height)));
+            svg.push_str(r#"<rect x=""#);
+            push_number(&mut svg, x);
+            svg.push_str(r#"" y=""#);
+            push_number(&mut svg, y);
+            svg.push_str(r#"" width=""#);
+            push_number(&mut svg, width.clamp(0.0, 4.0));
+            svg.push_str(r#"" height=""#);
+            push_number(&mut svg, height);
+            let _ = write!(svg, r#"" rx="2" fill="var(--series{section})"/>"#);
         }
         (svg, crate::unified::geom::BBox::new(x, y, width, height))
     }
@@ -887,18 +953,30 @@ impl Chart<'_> {
             } else {
                 (String::new(), self.regular.clone())
             };
-        Ok(format!(
-            "<text id=\"{}-{}-text\" font-size=\"{}\" x=\"{}\" y=\"{}\" class=\"{}\"{}{}>{}</text>",
-            escape(self.id),
-            escape(dom_id),
-            number(font),
-            number(x),
-            number(y),
-            escape(&class),
-            fill,
-            custom_style,
-            crate::missing_glyphs::label_markup(&text.plain, &face, || text.xml),
-        ))
+        let mut svg = String::with_capacity(
+            128 + self.id.len() + dom_id.len() + class.len() + fill.len() + text.xml.len(),
+        );
+        svg.push_str("<text id=\"");
+        escape_into(&mut svg, self.id);
+        svg.push('-');
+        escape_into(&mut svg, dom_id);
+        svg.push_str("-text\" font-size=\"");
+        push_number(&mut svg, font);
+        svg.push_str("\" x=\"");
+        push_number(&mut svg, x);
+        svg.push_str("\" y=\"");
+        push_number(&mut svg, y);
+        svg.push_str("\" class=\"");
+        escape_into(&mut svg, &class);
+        svg.push('"');
+        svg.push_str(&fill);
+        svg.push_str(&custom_style);
+        svg.push('>');
+        crate::missing_glyphs::label_markup_into(&mut svg, &text.plain, &face, |buf| {
+            buf.push_str(&text.xml);
+        });
+        svg.push_str("</text>");
+        Ok(svg)
     }
 
     /// The class of a task's label: where the text sits relative to its bar, and which state it

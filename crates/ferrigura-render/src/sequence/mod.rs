@@ -564,7 +564,7 @@ impl<'a> Renderer<'a> {
                 if !targets.is_empty()
                     && let Some(y2) = node.get("id").and_then(|id| targets.remove(id))
                 {
-                    node.set("y2", number(y2));
+                    node.set_num("y2", y2);
                 }
             });
         }
@@ -596,10 +596,10 @@ impl<'a> Renderer<'a> {
         for gap in &self.gaps {
             mask.push_child(
                 Element::new("rect")
-                    .with("x", number(gap.x))
-                    .with("y", number(gap.y))
-                    .with("width", number(gap.width))
-                    .with("height", number(gap.height))
+                    .with_num("x", gap.x)
+                    .with_num("y", gap.y)
+                    .with_num("width", gap.width)
+                    .with_num("height", gap.height)
                     .with("rx", "4")
                     .with("fill", "black"),
             );

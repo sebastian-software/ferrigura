@@ -1,8 +1,6 @@
 //! `insertTitle` of `packages/mermaid/src/utils.ts`: the title of a diagram, centered over a box and
 //! placed `title_top_margin` above its top edge (`y = -titleTopMargin`).
 
-use crate::svg::number;
-
 use super::Element;
 use super::viewbox::BBox;
 
@@ -21,9 +19,9 @@ pub fn insert_title(
     Some(
         Element::new("text")
             .with("text-anchor", "middle")
-            .with("x", number(parent.x + parent.width / 2.0))
-            .with("y", number(-title_top_margin))
-            .with("class", css_class)
+            .with_num("x", parent.x + parent.width / 2.0)
+            .with_num("y", -title_top_margin)
+            .with("class", css_class.to_owned())
             .text(title),
     )
 }

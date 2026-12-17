@@ -23,7 +23,7 @@ use super::markdown::{MarkdownWordType, br_tag_length, lines_for_wrapping, non_m
 use crate::RenderError;
 use crate::common::decode_entities;
 use crate::fonts::FontFace;
-use crate::svg::{escape, label_text, number};
+use crate::svg::{escape_into, label_text_into, push_number};
 
 /// The line height of labels, in ems: `lh` in `createFormattedText`.
 const LINE_HEIGHT: f64 = 1.1;
@@ -169,11 +169,28 @@ impl LabelLayout {
     /// `transform` on the `<text>` of a `rectWithTitle` title and rows (`rectWithTitle.ts`).
     #[must_use]
     pub fn svg_parts(&self, text_style: &str, group: &str, text: &str) -> String {
-        format!(
-            "<g{group}>{}{}</g>",
-            self.background_rect(),
-            self.text_element_with(text_style, text, false)
-        )
+        let mut out =
+            String::with_capacity(self.estimated_svg_len() + group.len() + text.len() + 64);
+        self.write_svg_parts_into(&mut out, text_style, group, text);
+        out
+    }
+
+    pub(crate) fn write_svg_into(&self, out: &mut String, text_style: &str) {
+        self.write_svg_parts_into(out, text_style, "", "");
+    }
+
+    fn estimated_svg_len(&self) -> usize {
+        let runs: usize = self.lines.iter().map(|line| line.runs.len()).sum();
+        96 + self.lines.len() * 96 + runs * 112
+    }
+
+    fn write_svg_parts_into(&self, out: &mut String, text_style: &str, group: &str, text: &str) {
+        out.push_str("<g");
+        out.push_str(group);
+        out.push('>');
+        self.write_background_rect_into(out, "stroke: none");
+        self.write_text_element_into(out, text_style, text, false);
+        out.push_str("</g>");
     }
 
     /// [`LabelLayout::svg`] with the style of the background rectangle: `createText` gives an edge
@@ -193,56 +210,67 @@ impl LabelLayout {
         background_style: &str,
         chip: Option<(BBox, f64)>,
     ) -> String {
-        let background = match chip {
-            Some((chip, radius)) => format!(
-                r#"<rect class="background" style="{}" rx="{radius}" ry="{radius}" x="{}" y="{}" width="{}" height="{}"></rect>"#,
-                escape(background_style),
-                number(chip.x),
-                number(chip.y),
-                number(chip.width),
-                number(chip.height),
-                radius = number(radius),
-            ),
-            None => self.background_rect_with(background_style),
-        };
-        format!(
-            "<g>{background}{}</g>",
-            self.text_element_with(text_style, "", false)
-        )
+        let mut out =
+            String::with_capacity(self.estimated_svg_len() + background_style.len() + 128);
+        out.push_str("<g>");
+        match chip {
+            Some((chip, radius)) => {
+                out.push_str(r#"<rect class="background" style=""#);
+                escape_into(&mut out, background_style);
+                out.push_str(r#"" rx=""#);
+                push_number(&mut out, radius);
+                out.push_str(r#"" ry=""#);
+                push_number(&mut out, radius);
+                out.push_str(r#"" x=""#);
+                push_number(&mut out, chip.x);
+                out.push_str(r#"" y=""#);
+                push_number(&mut out, chip.y);
+                out.push_str(r#"" width=""#);
+                push_number(&mut out, chip.width);
+                out.push_str(r#"" height=""#);
+                push_number(&mut out, chip.height);
+                out.push_str(r#""></rect>"#);
+            }
+            None => self.write_background_rect_into(&mut out, background_style),
+        }
+        self.write_text_element_into(&mut out, text_style, "", false);
+        out.push_str("</g>");
+        out
     }
 
     /// The background rectangle of the label, as `createFormattedText` inserts it in every label:
     /// sized to the text plus the padding when the label has a background, else empty.
     #[must_use]
     pub fn background_rect(&self) -> String {
-        self.background_rect_with("stroke: none")
+        let mut out = String::with_capacity(112);
+        self.write_background_rect_into(&mut out, "stroke: none");
+        out
     }
 
-    /// [`LabelLayout::background_rect`] with the given style.
-    fn background_rect_with(&self, style: &str) -> String {
+    /// Appends the background rectangle with the given style directly into `out`.
+    fn write_background_rect_into(&self, out: &mut String, style: &str) {
+        out.push_str(r#"<rect class="background" style=""#);
+        escape_into(out, style);
         if let Some(background) = self.background {
-            format!(
-                r#"<rect class="background" style="{}" x="{}" y="{}" width="{}" height="{}"></rect>"#,
-                escape(style),
-                number(background.x),
-                number(background.y),
-                number(background.width),
-                number(background.height),
-            )
-        } else {
-            // An empty rectangle has no box.
-            format!(
-                r#"<rect class="background" style="{}"></rect>"#,
-                escape(style)
-            )
+            out.push_str(r#"" x=""#);
+            push_number(out, background.x);
+            out.push_str(r#"" y=""#);
+            push_number(out, background.y);
+            out.push_str(r#"" width=""#);
+            push_number(out, background.width);
+            out.push_str(r#"" height=""#);
+            push_number(out, background.height);
         }
+        out.push_str(r#""></rect>"#);
     }
 
     /// The `<text>` element of the label. `translate` is a `transform` on the element, which the
     /// ER entity's centering uses (`erBox.ts` 74-78, 90-94 of `drawRect`); `None` writes none.
     #[must_use]
     pub fn text_element(&self, text_style: &str, translate: Option<Point>) -> String {
-        self.text_element_with(text_style, &translate_attribute(translate), false)
+        let mut out = String::with_capacity(self.estimated_svg_len());
+        self.write_text_element_translated_into(&mut out, text_style, translate, false);
+        out
     }
 
     /// The `<text>` element of the label with each line as one text node, without its word tspans.
@@ -251,75 +279,116 @@ impl LabelLayout {
     /// `createText.ts` 96-112). The measure is the same, as the words are in one face.
     #[must_use]
     pub fn text_element_flat(&self, text_style: &str, translate: Option<Point>) -> String {
-        self.text_element_with(text_style, &translate_attribute(translate), true)
+        let mut out = String::with_capacity(self.estimated_svg_len());
+        self.write_text_element_translated_into(&mut out, text_style, translate, true);
+        out
     }
 
-    /// The `<text>` element with `attributes` (empty, or starting with a space) after its style.
-    fn text_element_with(&self, text_style: &str, attributes: &str, flat: bool) -> String {
+    fn write_text_element_translated_into(
+        &self,
+        out: &mut String,
+        text_style: &str,
+        translate: Option<Point>,
+        flat: bool,
+    ) {
+        let attrs = translate_attribute(translate);
+        self.write_text_element_into(out, text_style, &attrs, flat);
+    }
+
+    /// Appends the `<text>` element with `attributes` (empty, or starting with a space) after its
+    /// style directly into `out`.
+    fn write_text_element_into(
+        &self,
+        out: &mut String,
+        text_style: &str,
+        attributes: &str,
+        flat: bool,
+    ) {
         let line_class = if self.title { "title-row" } else { "row" };
-        let font_style = self
+        let first_family = self
             .lines
             .iter()
             .flat_map(|line| &line.runs)
             .next()
-            .and_then(|run| run.face.css_reference())
-            .map_or_else(
-                || text_style.to_owned(),
-                |family| format!("{text_style};font-family:{family};"),
-            );
-        let mut out = format!(
-            r#"<text y="-10.1" text-anchor="start" style="{}"{attributes}>"#,
-            escape(&font_style)
-        );
+            .and_then(|run| run.face.css_reference());
+        out.push_str(r#"<text y="-10.1" text-anchor="start" style=""#);
+        escape_into(out, text_style);
+        if let Some(family) = first_family {
+            out.push_str(";font-family:");
+            escape_into(out, &family);
+            out.push(';');
+        }
+        out.push('"');
+        out.push_str(attributes);
+        out.push('>');
         for line in &self.lines {
             // Every line starts at its own x, with `text-anchor` start, so the browser never
             // aligns it by its own measure (decision 0010).
-            out.push_str(&format!(
-                r#"<tspan class="text-outer-tspan {line_class}" x="{}" y="{}" text-anchor="start">"#,
-                number(line.runs.first().map_or(0.0, |run| run.x)),
-                number(line.baseline),
-            ));
+            out.push_str(r#"<tspan class="text-outer-tspan "#);
+            out.push_str(line_class);
+            out.push_str(r#"" x=""#);
+            push_number(out, line.runs.first().map_or(0.0, |run| run.x));
+            out.push_str(r#"" y=""#);
+            push_number(out, line.baseline);
+            out.push_str(r#"" text-anchor="start">"#);
             if flat {
-                let text: String = line.runs.iter().map(|run| run.text.as_str()).collect();
-                if let Some(run) = line.runs.first() {
-                    out.push_str(&label_text(&text, &run.face));
+                if line.runs.len() == 1 {
+                    let run = &line.runs[0];
+                    label_text_into(out, &run.text, &run.face);
+                } else if let Some(first) = line.runs.first() {
+                    let total_len: usize = line.runs.iter().map(|run| run.text.len()).sum();
+                    let mut text = String::with_capacity(total_len);
+                    for run in &line.runs {
+                        text.push_str(&run.text);
+                    }
+                    label_text_into(out, &text, &first.face);
                 }
                 out.push_str("</tspan>");
                 continue;
             }
             for run in &line.runs {
-                let weight = match run.weight {
-                    FontWeight::Normal => "normal".to_owned(),
-                    FontWeight::Bold => "bold".to_owned(),
-                    FontWeight::Number(weight) => weight.to_string(),
-                };
-                let font_family = run.face.css_reference().map_or_else(String::new, |family| {
-                    format!(" style=\"font-family:{family}\"")
-                });
-                let _ = write!(
-                    out,
-                    r#"<tspan font-style="{}" class="text-inner-tspan" font-weight="{weight}"{font_family} x="{}">{}</tspan>"#,
-                    run.style.css_keyword(),
-                    number(run.x),
-                    label_text(&run.text, &run.face),
-                );
+                out.push_str(r#"<tspan font-style=""#);
+                out.push_str(run.style.css_keyword());
+                out.push_str(r#"" class="text-inner-tspan" font-weight=""#);
+                match run.weight {
+                    FontWeight::Normal => out.push_str("normal"),
+                    FontWeight::Bold => out.push_str("bold"),
+                    FontWeight::Number(weight) => {
+                        let _ = write!(out, "{weight}");
+                    }
+                }
+                out.push('"');
+                if let Some(family) = run.face.css_reference() {
+                    out.push_str(r#" style="font-family:"#);
+                    out.push_str(&family);
+                    out.push('"');
+                }
+                out.push_str(r#" x=""#);
+                push_number(out, run.x);
+                out.push_str(r#"">"#);
+                label_text_into(out, &run.text, &run.face);
+                out.push_str("</tspan>");
             }
             out.push_str("</tspan>");
         }
         out.push_str("</text>");
-        out
     }
 }
 
 /// The `transform` attribute of a translation, with its leading space; empty for `None`.
 fn translate_attribute(translate: Option<Point>) -> String {
-    translate.map_or_else(String::new, |offset| {
-        format!(
-            r#" transform="translate({}, {})""#,
-            number(offset.x),
-            number(offset.y)
-        )
-    })
+    match translate {
+        None => String::new(),
+        Some(offset) => {
+            let mut out = String::with_capacity(48);
+            out.push_str(r#" transform="translate("#);
+            push_number(&mut out, offset.x);
+            out.push_str(", ");
+            push_number(&mut out, offset.y);
+            out.push_str(r#")""#);
+            out
+        }
+    }
 }
 
 /// Lays out a label as `createText` does.

@@ -454,10 +454,10 @@ impl Renderer<'_> {
             Element::new("path").with("d", d)
         } else {
             Element::new("line")
-                .with("x1", number(startx))
-                .with("y1", number(line_start_y))
-                .with("x2", number(stopx))
-                .with("y2", number(line_start_y))
+                .with_num("x1", startx)
+                .with_num("y1", line_start_y)
+                .with_num("x2", stopx)
+                .with_num("y2", line_start_y)
         };
 
         // The central connection is drawn after the line, for either shape (`:513`, `:537`).
@@ -547,7 +547,7 @@ impl Renderer<'_> {
                     startx - SEQUENCE_NUMBER_RADIUS + if central_any { -5.0 } else { 0.0 };
                 line_start_x += if central_shift { -7.5 } else { 0.0 };
             }
-            line.set("x1", number(line_start_x));
+            line.set_num("x1", line_start_x);
         } else if reverse {
             if stopx > startx {
                 line_stop_x = stopx - 2.0 * SEQUENCE_NUMBER_RADIUS;
@@ -556,10 +556,10 @@ impl Renderer<'_> {
                 line_start_x += if central_shift { -7.5 } else { 0.0 };
             }
             line_stop_x += if central_any { 15.0 } else { 0.0 };
-            line.set("x2", number(line_stop_x));
-            line.set("x1", number(line_start_x));
+            line.set_num("x2", line_stop_x);
+            line.set_num("x1", line_start_x);
         } else {
-            line.set("x1", number(startx + SEQUENCE_NUMBER_RADIUS));
+            line.set_num("x1", startx + SEQUENCE_NUMBER_RADIUS);
         }
 
         // The number's place: beside the actor the arrow starts from, or the one it points to.
@@ -587,10 +587,10 @@ impl Renderer<'_> {
             "12px"
         };
         let marker_line = Element::new("line")
-            .with("x1", number(autonumber_x))
-            .with("y1", number(line_start_y))
-            .with("x2", number(autonumber_x))
-            .with("y2", number(line_start_y))
+            .with_num("x1", autonumber_x)
+            .with_num("y1", line_start_y)
+            .with_num("x2", autonumber_x)
+            .with_num("y2", line_start_y)
             .with("stroke-width", "0")
             .with("marker-start", format!("url(#{}-sequencenumber)", self.id));
         let face = self
@@ -603,8 +603,8 @@ impl Renderer<'_> {
             )
             .ok();
         let text = Element::new("text")
-            .with("x", number(autonumber_x))
-            .with("y", number(line_start_y + 4.0))
+            .with_num("x", autonumber_x)
+            .with_num("y", line_start_y + 4.0)
             .with(
                 "font-family",
                 // The reference's number is regular sans, independent of messageFontWeight.
@@ -679,8 +679,8 @@ impl Renderer<'_> {
         }
         let circle = |cx: f64| {
             Element::new("circle")
-                .with("cx", number(cx))
-                .with("cy", number(line_start_y))
+                .with_num("cx", cx)
+                .with_num("cy", line_start_y)
                 .with("r", "5")
                 .with("width", "10")
                 .with("height", "10")

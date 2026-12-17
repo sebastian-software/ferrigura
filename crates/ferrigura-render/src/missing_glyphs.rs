@@ -85,6 +85,28 @@ pub(crate) fn label_markup(text: &str, face: &Face, original: impl FnOnce() -> S
     markup.unwrap_or_else(original)
 }
 
+pub(crate) fn label_markup_into(
+    out: &mut String,
+    text: &str,
+    face: &Face,
+    original: impl FnOnce(&mut String),
+) {
+    let markup = OUTPUT.with_borrow_mut(|state| {
+        let state = state.as_mut()?;
+        match substitute(state, text, face) {
+            Ok(markup) => markup,
+            Err(error) => {
+                state.error.get_or_insert(error);
+                None
+            }
+        }
+    });
+    match markup {
+        Some(markup) => out.push_str(&markup),
+        None => original(out),
+    }
+}
+
 fn substitute(state: &mut Output, text: &str, face: &Face) -> Result<Option<String>, TextError> {
     let missing = missing_glyph_positions(Run { text, face })?;
     if missing.is_empty() {

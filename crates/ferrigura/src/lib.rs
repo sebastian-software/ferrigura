@@ -637,12 +637,12 @@ impl Renderer {
         directive: &Value,
     ) -> Result<(Arc<View>, Arc<DirectiveTokens>), RenderError> {
         let kind = plugin.kind();
+        let hash = directive_hash(kind, directive);
         {
             let mut kept = lock(&self.directive_views);
-            if let Some(at) = kept
-                .iter()
-                .position(|entry| entry.kind == kind && identical(&entry.directive, directive))
-            {
+            if let Some(at) = kept.iter().position(|entry| {
+                entry.hash == hash && entry.kind == kind && identical(&entry.directive, directive)
+            }) {
                 let entry = kept.remove(at);
                 let result = (Arc::clone(&entry.view), Arc::clone(&entry.tokens));
                 kept.push(entry);
@@ -665,6 +665,7 @@ impl Renderer {
             kept.remove(0);
         }
         kept.push(DirectiveView {
+            hash,
             kind,
             directive: directive.clone(),
             view: Arc::clone(&view),
@@ -1421,16 +1422,63 @@ fn with_flowchart<T>(
 
 /// How many views of directives a renderer keeps. One that is not kept is resolved again at its next
 /// render; the output does not depend on it.
-const DIRECTIVE_VIEWS_CAPACITY: usize = 8;
+const DIRECTIVE_VIEWS_CAPACITY: usize = 128;
 
 /// A view a renderer keeps, with the diagram type, the directive it was resolved for, and any
 /// lazily resolved scheme/design tokens for that directive.
 #[derive(Debug)]
 struct DirectiveView {
+    hash: u64,
     kind: DiagramType,
     directive: Value,
     view: Arc<View>,
     tokens: Arc<DirectiveTokens>,
+}
+
+/// Deterministic 64-bit FNV-1a fingerprint of `(kind, value)` for fast cache-lookup rejection.
+/// Equality is still checked with [`identical`] on a hash match.
+fn directive_hash(kind: DiagramType, value: &Value) -> u64 {
+    const OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+    const PRIME: u64 = 0x0000_0100_0000_01b3;
+    let feed = |mut h: u64, bytes: &[u8]| -> u64 {
+        for &b in bytes {
+            h ^= u64::from(b);
+            h = h.wrapping_mul(PRIME);
+        }
+        h
+    };
+    let mut h = feed(OFFSET, kind.config_key().as_bytes());
+    let mut stack = vec![value];
+    while let Some(current) = stack.pop() {
+        match current {
+            Value::Null => h = feed(h, &[0]),
+            Value::Bool(flag) => h = feed(h, &[1, u8::from(*flag)]),
+            Value::Number(n) => {
+                h = feed(h, &[2]);
+                h = feed(h, &n.to_bits().to_le_bytes());
+            }
+            Value::String(s) => {
+                h = feed(h, &[3]);
+                h = feed(h, &(s.len() as u64).to_le_bytes());
+                h = feed(h, s.as_bytes());
+            }
+            Value::Array(items) => {
+                h = feed(h, &[4]);
+                h = feed(h, &(items.len() as u64).to_le_bytes());
+                stack.extend(items.iter().rev());
+            }
+            Value::Object(map) => {
+                h = feed(h, &[5]);
+                h = feed(h, &(map.len() as u64).to_le_bytes());
+                for (k, v) in map.iter().rev() {
+                    h = feed(h, &(k.len() as u64).to_le_bytes());
+                    h = feed(h, k.as_bytes());
+                    stack.push(v);
+                }
+            }
+        }
+    }
+    h
 }
 
 /// Lazily resolved scheme and design tokens for a cached directive, shared across cache hits.

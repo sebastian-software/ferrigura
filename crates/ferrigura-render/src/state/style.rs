@@ -123,7 +123,7 @@ pub(super) fn diagram_style_sheet(
     let stroke_neo: Cow<'_, str> = if tokens.use_gradient.truthy() {
         Cow::Owned(format!("url(#{svg_id}-gradient)"))
     } else {
-        Cow::Owned(colour(&[("nodeBorder", &tokens.node_border)]))
+        Cow::Borrowed("var(--nodeBorder)")
     };
     let radius = tokens.radius.text().unwrap_or_else(|| "5".to_owned());
 
@@ -307,9 +307,9 @@ fn write_state_rules(
         ("background", &tokens.background),
     ]);
     let alt_background = if tokens.alt_background.text().is_some() {
-        colour(&[("altBackground", &tokens.alt_background)])
+        "var(--altBackground)"
     } else {
-        ALT_BACKGROUND.to_owned()
+        ALT_BACKGROUND
     };
     let special = colour(&[("specialStateColor", &tokens.special_state_color)]);
     let inner_end = colour(&[("innerEndBackground", &tokens.inner_end_background)]);
@@ -334,7 +334,7 @@ fn write_state_rules(
     let neo_cluster_stroke: Cow<'_, str> = if tokens.use_gradient.truthy() {
         Cow::Owned(format!("url(#{}-gradient)", id.trim_start_matches('#')))
     } else {
-        Cow::Borrowed(state_border.as_str())
+        Cow::Owned(state_border.to_string())
     };
 
     write_scoped(
@@ -654,12 +654,24 @@ fn safe_look(look: &str) -> &str {
 
 /// A color of the rules: `var(--name)` for the first of the names the theme gives, else for the
 /// first name (the reference's `a || b`).
-fn colour(names: &[(&str, &Token)]) -> String {
+fn colour(names: &[(&'static str, &Token)]) -> VarDisplay {
     let name = names
         .iter()
         .find(|(_, token)| token.text().is_some())
         .map_or(names[0].0, |(name, _)| name);
-    format!("var(--{name})")
+    VarDisplay(name)
+}
+
+/// Displays `var(--{name})` directly into a formatter without allocating a `String`.
+#[derive(Clone, Copy)]
+struct VarDisplay(&'static str);
+
+impl fmt::Display for VarDisplay {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("var(--")?;
+        f.write_str(self.0)?;
+        f.write_str(")")
+    }
 }
 
 /// Appends one rule under the diagram's id: the selectors of `selectors`, each scoped to `id`.
@@ -668,9 +680,17 @@ fn write_scoped(out: &mut String, id: &str, selectors: &str, declarations: fmt::
         if index > 0 {
             out.push(',');
         }
-        let _ = write!(out, "{id} {}", selector.trim());
+        out.push_str(id);
+        out.push(' ');
+        out.push_str(selector.trim());
     }
-    let _ = write!(out, "{{{declarations}}}");
+    out.push('{');
+    if let Some(static_decl) = declarations.as_str() {
+        out.push_str(static_decl);
+    } else {
+        let _ = out.write_fmt(declarations);
+    }
+    out.push('}');
 }
 
 /// Appends the custom properties of the colors, declared on the diagram's id. With one set of

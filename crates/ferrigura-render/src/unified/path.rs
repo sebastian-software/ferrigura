@@ -13,10 +13,9 @@
 //! `docs/diagrams/flowchart.md#edges`.
 
 use std::f64::consts::PI;
-use std::fmt::Write as _;
 
 use ferrigura_jsmath::{acos, atan, atan2, cos, hypot, pow, sin};
-use ferrigura_model::value::NumberText;
+use ferrigura_model::value::push_number_text;
 
 use super::geom::{BBox, Point};
 use crate::common::d3::number::d3_rounded;
@@ -60,9 +59,10 @@ fn js_min3(a: f64, b: f64, c: f64) -> f64 {
     }
 }
 
-/// A coordinate of the pen, written as [`d3_number`] writes it.
-fn coordinate(value: f64) -> NumberText {
-    NumberText(d3_rounded(value))
+/// Writes a coordinate of the pen, rounded as [`d3_number`] writes it, directly into `out`.
+#[inline]
+fn push_coord(out: &mut String, value: f64) {
+    push_number_text(out, d3_rounded(value));
 }
 
 /// The path writer of `d3-path` with three digits (`new Path(3)`).
@@ -73,24 +73,32 @@ struct Pen {
 
 impl Pen {
     fn move_to(&mut self, x: f64, y: f64) {
-        let _ = write!(self.out, "M{},{}", coordinate(x), coordinate(y));
+        self.out.push('M');
+        push_coord(&mut self.out, x);
+        self.out.push(',');
+        push_coord(&mut self.out, y);
     }
 
     fn line_to(&mut self, x: f64, y: f64) {
-        let _ = write!(self.out, "L{},{}", coordinate(x), coordinate(y));
+        self.out.push('L');
+        push_coord(&mut self.out, x);
+        self.out.push(',');
+        push_coord(&mut self.out, y);
     }
 
     fn bezier_to(&mut self, x1: f64, y1: f64, x2: f64, y2: f64, x: f64, y: f64) {
-        let _ = write!(
-            self.out,
-            "C{},{},{},{},{},{}",
-            coordinate(x1),
-            coordinate(y1),
-            coordinate(x2),
-            coordinate(y2),
-            coordinate(x),
-            coordinate(y)
-        );
+        self.out.push('C');
+        push_coord(&mut self.out, x1);
+        self.out.push(',');
+        push_coord(&mut self.out, y1);
+        self.out.push(',');
+        push_coord(&mut self.out, x2);
+        self.out.push(',');
+        push_coord(&mut self.out, y2);
+        self.out.push(',');
+        push_coord(&mut self.out, x);
+        self.out.push(',');
+        push_coord(&mut self.out, y);
     }
 
     fn close(&mut self) {
@@ -810,18 +818,24 @@ pub(super) fn cubic_route_path(points: &[Point]) -> Option<String> {
     if cubics.is_empty() || !remaining.is_empty() {
         return None;
     }
-    let mut path = format!("M{},{}", js_number(start.x), js_number(start.y));
+    let mut path = String::with_capacity(24 + cubics.len() * 64);
+    path.push('M');
+    push_number_text(&mut path, start.x);
+    path.push(',');
+    push_number_text(&mut path, start.y);
     for [first, second, end] in cubics {
-        let _ = write!(
-            path,
-            "C{},{} {},{} {},{}",
-            js_number(first.x),
-            js_number(first.y),
-            js_number(second.x),
-            js_number(second.y),
-            js_number(end.x),
-            js_number(end.y),
-        );
+        path.push('C');
+        push_number_text(&mut path, first.x);
+        path.push(',');
+        push_number_text(&mut path, first.y);
+        path.push(' ');
+        push_number_text(&mut path, second.x);
+        path.push(',');
+        push_number_text(&mut path, second.y);
+        path.push(' ');
+        push_number_text(&mut path, end.x);
+        path.push(',');
+        push_number_text(&mut path, end.y);
     }
     Some(path)
 }
@@ -847,33 +861,40 @@ pub fn generate_rounded_path_from_ends(
         return String::new();
     }
     let size = points.len();
-    let mut path = String::new();
+    let mut path = String::with_capacity(size * 48);
     for i in 0..size {
         let curr = points[i];
         if i == 0 {
-            let _ = write!(path, "M{},{}", NumberText(curr.x), NumberText(curr.y));
+            path.push('M');
+            push_number_text(&mut path, curr.x);
+            path.push(',');
+            push_number_text(&mut path, curr.y);
         } else if i == size - 1 {
-            let _ = write!(path, "L{},{}", NumberText(curr.x), NumberText(curr.y));
+            path.push('L');
+            push_number_text(&mut path, curr.x);
+            path.push(',');
+            push_number_text(&mut path, curr.y);
         } else {
             match rounded_corner_from_ends(points, i, radius, pulled) {
                 Some(corner) => {
-                    let _ = write!(
-                        path,
-                        "L{},{}",
-                        NumberText(corner.start.x),
-                        NumberText(corner.start.y)
-                    );
-                    let _ = write!(
-                        path,
-                        "Q{},{} {},{}",
-                        NumberText(curr.x),
-                        NumberText(curr.y),
-                        NumberText(corner.end.x),
-                        NumberText(corner.end.y)
-                    );
+                    path.push('L');
+                    push_number_text(&mut path, corner.start.x);
+                    path.push(',');
+                    push_number_text(&mut path, corner.start.y);
+                    path.push('Q');
+                    push_number_text(&mut path, curr.x);
+                    path.push(',');
+                    push_number_text(&mut path, curr.y);
+                    path.push(' ');
+                    push_number_text(&mut path, corner.end.x);
+                    path.push(',');
+                    push_number_text(&mut path, corner.end.y);
                 }
                 None => {
-                    let _ = write!(path, "L{},{}", NumberText(curr.x), NumberText(curr.y));
+                    path.push('L');
+                    push_number_text(&mut path, curr.x);
+                    path.push(',');
+                    push_number_text(&mut path, curr.y);
                 }
             }
         }

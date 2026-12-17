@@ -107,16 +107,16 @@ pub fn style_text(properties: &[(&str, Option<String>)]) -> Option<String> {
 fn lifeline(actor_cnt: i64, centre: f64, center_y: f64, name: &str) -> Element {
     Element::new("line")
         .with("id", format!("actor{actor_cnt}"))
-        .with("x1", number(centre))
-        .with("y1", number(center_y))
-        .with("x2", number(centre))
+        .with_num("x1", centre)
+        .with_num("y1", center_y)
+        .with_num("x2", centre)
         .with("y2", "2000")
         .with("class", "actor-line 200")
         .with("stroke-width", "0.5px")
         .with("stroke", "#999")
-        .with("name", name)
+        .with("name", name.to_owned())
         .with("data-et", "life-line")
-        .with("data-id", name)
+        .with("data-id", name.to_owned())
 }
 
 /// A property of the actor, when it is a non-empty string (`actor.properties?.class`).
@@ -720,24 +720,24 @@ impl Renderer<'_> {
         act.push_child(
             Element::new("line")
                 .with("id", format!("actor-man-torso{cnt}"))
-                .with("x1", number(centre - radius * 2.5))
-                .with("y1", number(icon_center_y))
-                .with("x2", number(centre - 15.0))
-                .with("y2", number(icon_center_y)),
+                .with_num("x1", centre - radius * 2.5)
+                .with_num("y1", icon_center_y)
+                .with_num("x2", centre - 15.0)
+                .with_num("y2", icon_center_y),
         );
         act.push_child(
             Element::new("line")
                 .with("id", format!("actor-man-arms{cnt}"))
-                .with("x1", number(centre - radius * 2.5))
-                .with("y1", number(icon_center_y - 10.0))
-                .with("x2", number(centre - radius * 2.5))
-                .with("y2", number(icon_center_y + 10.0)),
+                .with_num("x1", centre - radius * 2.5)
+                .with_num("y1", icon_center_y - 10.0)
+                .with_num("x2", centre - radius * 2.5)
+                .with_num("y2", icon_center_y + 10.0),
         );
         act.push_child(
             Element::new("circle")
-                .with("cx", number(centre))
-                .with("cy", number(icon_center_y))
-                .with("r", number(radius)),
+                .with_num("cx", centre)
+                .with_num("cy", icon_center_y)
+                .with_num("r", radius),
         );
         if neo {
             act.set("filter", format!("url(#{}-drop-shadow)", self.id));
@@ -853,9 +853,9 @@ impl Renderer<'_> {
         };
         act.push_child(
             Element::new("circle")
-                .with("cx", number(cx))
-                .with("cy", number(cy))
-                .with("r", number(r))
+                .with_num("cx", cx)
+                .with_num("cy", cy)
+                .with_num("r", r)
                 .with("filter", filter),
         );
         act.push_child(
@@ -938,18 +938,18 @@ impl Renderer<'_> {
             .with("name", actor.name.clone());
         act.push_child(
             Element::new("circle")
-                .with("cx", number(cx))
-                .with("cy", number(cy))
-                .with("r", number(r))
-                .with("width", number(actor.width))
-                .with("height", number(row_height)),
+                .with_num("cx", cx)
+                .with_num("cy", cy)
+                .with_num("r", r)
+                .with_num("width", actor.width)
+                .with_num("height", row_height),
         );
         act.push_child(
             Element::new("line")
-                .with("x1", number(cx - r))
-                .with("x2", number(cx + r))
-                .with("y1", number(cy + r))
-                .with("y2", number(cy + r))
+                .with_num("x1", cx - r)
+                .with_num("x2", cx + r)
+                .with_num("y1", cy + r)
+                .with_num("y2", cy + r)
                 .with("stroke-width", "2"),
         );
         if neo {
@@ -1051,40 +1051,40 @@ impl Renderer<'_> {
         act.push_child(
             Element::new("line")
                 .with("id", format!("actor-man-torso{cnt}"))
-                .with("x1", number(centre))
-                .with("y1", number(gy(25.0)))
-                .with("x2", number(centre))
-                .with("y2", number(gy(45.0))),
+                .with_num("x1", centre)
+                .with_num("y1", gy(25.0))
+                .with_num("x2", centre)
+                .with_num("y2", gy(45.0)),
         );
         act.push_child(
             Element::new("line")
                 .with("id", format!("actor-man-arms{cnt}"))
-                .with("x1", number(gx(-half)))
-                .with("y1", number(gy(33.0)))
-                .with("x2", number(gx(half)))
-                .with("y2", number(gy(33.0))),
+                .with_num("x1", gx(-half))
+                .with_num("y1", gy(33.0))
+                .with_num("x2", gx(half))
+                .with_num("y2", gy(33.0)),
         );
         act.push_child(
             Element::new("line")
-                .with("x1", number(gx(-half)))
-                .with("y1", number(gy(60.0)))
-                .with("x2", number(centre))
-                .with("y2", number(gy(45.0))),
+                .with_num("x1", gx(-half))
+                .with_num("y1", gy(60.0))
+                .with_num("x2", centre)
+                .with_num("y2", gy(45.0)),
         );
         act.push_child(
             Element::new("line")
-                .with("x1", number(centre))
-                .with("y1", number(gy(45.0)))
-                .with("x2", number(gx(half - 2.0)))
-                .with("y2", number(gy(60.0))),
+                .with_num("x1", centre)
+                .with_num("y1", gy(45.0))
+                .with_num("x2", gx(half - 2.0))
+                .with_num("y2", gy(60.0)),
         );
         act.push_child(
             Element::new("circle")
-                .with("cx", number(centre))
-                .with("cy", number(gy(10.0)))
-                .with("r", number(15.0 * scale))
-                .with("width", number(actor.width))
-                .with("height", number(actor.height)),
+                .with_num("cx", centre)
+                .with_num("cy", gy(10.0))
+                .with_num("r", 15.0 * scale)
+                .with_num("width", actor.width)
+                .with_num("height", actor.height),
         );
         if band.is_none() {
             // Classic reports the glyph's fixed extent (`:1324-1327`).
@@ -1198,18 +1198,18 @@ impl Renderer<'_> {
         };
         let mut panel = Element::new("rect")
             .with("class", format!("actorPopupMenuPanel{class_suffix}"))
-            .with("x", number(rect.x))
-            .with("y", number(rect.height));
+            .with_num("x", rect.x)
+            .with_num("y", rect.height);
         if let Some(fill) = &rect.fill {
-            panel.set("fill", fill.as_str());
+            panel.set("fill", fill.clone());
         }
         if let Some(stroke) = &rect.stroke {
-            panel.set("stroke", stroke.as_str());
+            panel.set("stroke", stroke.clone());
         }
-        panel.set("width", number(menu_width));
-        panel.set("height", number(rect.height));
-        panel.set("rx", number(rect.rx.unwrap_or(0.0)));
-        panel.set("ry", number(rect.ry.unwrap_or(0.0)));
+        panel.set_num("width", menu_width);
+        panel.set_num("height", rect.height);
+        panel.set_num("rx", rect.rx.unwrap_or(0.0));
+        panel.set_num("ry", rect.ry.unwrap_or(0.0));
         let mut group = Element::new("g")
             .with("id", format!("actor{cnt}_popup"))
             .with("class", "actorPopupMenu")
@@ -1221,7 +1221,7 @@ impl Renderer<'_> {
             let target = super::model::value_text(value);
             let sanitized = ferrigura_syntax::url::sanitize_url(&target);
             let resolved = ferrigura_syntax::url::resolve_url_entity_placeholders(&sanitized);
-            let href = ferrigura_syntax::url::guard_url(&resolved, self.conf.loose);
+            let href = ferrigura_syntax::url::guard_url(&resolved, self.conf.loose).to_owned();
             let mut link = Element::new("a")
                 .with("xlink:href", href)
                 .with("target", "_blank");
@@ -1238,7 +1238,7 @@ impl Renderer<'_> {
             panel_children.push(link);
             link_y += 30.0;
         }
-        panel.set("height", number(link_y));
+        panel.set_num("height", link_y);
         group.push_child(panel);
         for child in panel_children {
             group.push_child(child);
@@ -1268,8 +1268,8 @@ fn draw_menu_item_text(
         .map(|(index, line)| {
             let dy = index as f64 * size - (size * (count - 1.0)) / 2.0;
             let mut text = Element::new("text")
-                .with("x", number(x))
-                .with("y", number(y))
+                .with_num("x", x)
+                .with_num("y", y)
                 .with(
                     "style",
                     format!(
@@ -1283,11 +1283,11 @@ fn draw_menu_item_text(
                 )
                 .child(
                     Element::new("tspan")
-                        .with("x", number(x))
-                        .with("dy", number(dy))
+                        .with_num("x", x)
+                        .with_num("dy", dy)
                         .sequence_label(line, face.as_ref()),
                 );
-            text.set("y", number(y + height / 2.0));
+            text.set_num("y", y + height / 2.0);
             text.set("dominant-baseline", "central");
             text.set("alignment-baseline", "central");
             text.set("class", "actor");
