@@ -29,6 +29,7 @@ pub mod compound;
 #[cfg(test)]
 mod connected;
 mod context;
+pub(crate) mod fast_hash;
 #[doc(hidden)]
 #[cfg(any(test, feature = "oracle-probes"))]
 pub mod flat;
@@ -66,6 +67,7 @@ pub mod quality;
 #[doc(hidden)]
 pub mod route_output;
 mod routing;
+mod worker_pool;
 pub use positioned_routes::{PositionedLayout, PositionedRoute, PositionedRouteLabel};
 #[doc(hidden)]
 pub use routing::first_positioned_rectangle_loop;

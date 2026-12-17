@@ -63,10 +63,28 @@ pub(in super::super) fn run_source_route_flavor_workers<P: Send, T: Send>(
         signals.cancel_from_origin();
     }
     let capacity = routers.len();
+    if capacity <= 1 {
+        let mut results = Vec::with_capacity(capacity);
+        let cancelled = signals.caller_cancelled.load(Ordering::Acquire);
+        for (flavor, router) in routers {
+            let result = run_worker(flavor, || worker(router, signals));
+            if result.is_err() {
+                signals.cancel();
+            }
+            results.push(result);
+        }
+        return finish_worker_responses(results, cancellation, cancelled);
+    }
     let (send, receive) = sync_channel(capacity);
     thread::scope(|threads| {
         let _stop_on_unwind = StopWorkers(signals);
-        for (index, (flavor, router)) in routers.into_iter().enumerate() {
+        let mut iter = routers.into_iter().enumerate();
+        let inline_first = if matches!(cancellation, Cancellation::None) {
+            iter.next()
+        } else {
+            None
+        };
+        for (index, (flavor, router)) in iter {
             let send = send.clone();
             let worker = &worker;
             thread::Builder::new()
@@ -79,6 +97,10 @@ pub(in super::super) fn run_source_route_flavor_workers<P: Send, T: Send>(
                         "starting edge routing flavor workers",
                     ))
                 })?;
+        }
+        if let Some((index, (flavor, router))) = inline_first {
+            let result = run_worker(flavor, || worker(router, signals));
+            let _ = send.send((index, result));
         }
         drop(send);
         collect_worker_responses(cancellation, receive, capacity, signals)

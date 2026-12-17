@@ -123,16 +123,31 @@ impl SourceOvg {
         stage: &mut SourceRouteGuard<'_>,
     ) -> Result<Vec<usize>, Error> {
         let mut result = Vec::new();
-        let mut seen = HashSet::new();
-        for &port in self.ports.get(&node).into_iter().flatten() {
-            work.step(stage)?;
-            if seen.insert(port)
-                && self.vertices[port]
-                    .owners
-                    .iter()
-                    .any(|owner| owner.node == node && owner.sides & side != 0)
-            {
-                result.push(port);
+        let ports = self.ports.get(&node).map_or(&[][..], Vec::as_slice);
+        if ports.len() <= 16 {
+            for &port in ports {
+                work.step(stage)?;
+                if !result.contains(&port)
+                    && self.vertices[port]
+                        .owners
+                        .iter()
+                        .any(|owner| owner.node == node && owner.sides & side != 0)
+                {
+                    result.push(port);
+                }
+            }
+        } else {
+            let mut seen = crate::fast_hash::FastHashSet::default();
+            for &port in ports {
+                work.step(stage)?;
+                if seen.insert(port)
+                    && self.vertices[port]
+                        .owners
+                        .iter()
+                        .any(|owner| owner.node == node && owner.sides & side != 0)
+                {
+                    result.push(port);
+                }
             }
         }
         work.check()?;

@@ -113,7 +113,7 @@ fn add_sequences_guarded(
             }
         }
     }
-    arena.replace_sequences(view, HashMap::new());
+    arena.replace_sequences(view, Default::default());
     #[cfg(test)]
     tests::guard_tests::checkpoint(tests::guard_tests::Phase::Cleared);
 

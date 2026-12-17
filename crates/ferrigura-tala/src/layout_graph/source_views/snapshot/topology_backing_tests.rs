@@ -8,8 +8,8 @@ use serde_json::json;
 
 use super::super::tests::arena;
 use super::super::{
-    ClusterView, SequenceView, SourceAbductionId, SourceEdgeAbduction, TopologySlice, TreeView,
-    edge_routes::EdgeRoute,
+    ClusterMap, ClusterView, SequenceView, SourceAbductionId, SourceEdgeAbduction, TopologySlice,
+    TreeView, edge_routes::EdgeRoute,
 };
 use super::*;
 use crate::{Point, limits::Cancellation};
@@ -216,7 +216,7 @@ fn topology_rollback_restores_initialized_group_tree_hub_and_uncle_backings() {
         arena.view_mut(root).entities.clusters = arena
             .tables
             .clusters
-            .insert(HashMap::from([(cluster_vessel, ClusterId(0))]));
+            .insert(ClusterMap::from_iter([(cluster_vessel, ClusterId(0))]));
         Err::<(), _>(rejected)
     });
     assert_eq!(result, Err(rejected));
@@ -225,7 +225,7 @@ fn topology_rollback_restores_initialized_group_tree_hub_and_uncle_backings() {
     assert!(std::ptr::eq(cluster_map_key(&arena), before_cluster_map));
     assert_eq!(
         *arena.clusters(peer),
-        HashMap::from([(cluster_vessel, ClusterId(0))])
+        ClusterMap::from_iter([(cluster_vessel, ClusterId(0))])
     );
     assert_eq!(
         capture(&arena.cluster_records[0].nodes),

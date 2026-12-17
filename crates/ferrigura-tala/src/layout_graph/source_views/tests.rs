@@ -109,7 +109,7 @@ fn copies_each_graph_owned_entity_reference() {
         .unwrap()
         .push(3);
     assert_eq!(arena.containers(root)[&Some(2)], [3]);
-    arena.replace_sequences(root, HashMap::new());
+    arena.replace_sequences(root, Default::default());
     assert_eq!(arena.sequences(target)[&5], SequenceId(0));
     assert!(arena.sequences(root).is_empty());
     assert_eq!(

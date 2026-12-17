@@ -7,10 +7,12 @@ use std::thread::LocalKey;
 
 use super::snapshot::placement_transaction::ExistingOverlaps;
 use super::{GraphArena, NodeState, ViewId};
+use crate::fast_hash::FastHashSet;
 use crate::{
     Error, Point,
     geometry::Box,
     layout_graph::{
+        Shape,
         geometry::{boxes_overlap, go_max, segment_intersects_box},
         scratch::{MAX_RETAINED_ENTRIES, Scratch, ScratchLease},
     },
@@ -18,7 +20,7 @@ use crate::{
     ovg_seed::D2ShapeKind,
 };
 
-const NODE_GAP: i64 = 20;
+pub(super) const NODE_GAP: i64 = 20;
 pub(super) const CONNECTED_NODE_GAP: i64 = 60;
 const TABLE_NODE_GAP: i64 = 120;
 pub(super) const MAX_SAFE_DELTA: f64 = 500.0;
@@ -26,7 +28,7 @@ const MAX_LINEAR_EXCEPTIONS: usize = 16;
 
 #[derive(Default)]
 struct OverlapExceptions {
-    nodes: HashSet<usize>,
+    nodes: FastHashSet<usize>,
 }
 
 thread_local! {
@@ -49,7 +51,7 @@ impl Scratch for OverlapExceptions {
 
 enum IndexedExceptions {
     Pooled(ScratchLease<OverlapExceptions>),
-    Temporary(HashSet<usize>),
+    Temporary(FastHashSet<usize>),
 }
 
 impl IndexedExceptions {
@@ -258,16 +260,39 @@ impl GraphArena {
         units: &mut i64,
     ) -> Result<i64, Error> {
         let record = &self.ordered_graph.nodes[node];
+        let node_spacing = self.source_node_spacing(node);
+        self.node_gap_counted_with(
+            node,
+            &node_spacing,
+            Box {
+                x: point.x,
+                y: point.y,
+                width: record.width,
+                height: record.height,
+            },
+            other,
+            self.node_box(other)?,
+            units,
+        )
+    }
+
+    pub(super) fn node_gap_counted_with(
+        &self,
+        node: usize,
+        node_spacing: &SourceNodeSpacing,
+        node_box: Box,
+        other: usize,
+        other_box: Option<Box>,
+        units: &mut i64,
+    ) -> Result<i64, Error> {
+        let record = &self.ordered_graph.nodes[node];
+        let nodes = self.ordered_graph.nodes.len();
+        let edges = &self.ordered_graph.edges;
         let mut connected = false;
         let mut edge_gaps = [i64::MIN; 2];
         for &slot in &record.incident_edges {
             *units += 1;
-            let edge = self
-                .ordered_graph
-                .edges
-                .get(slot)
-                .ok_or(Error::InvalidGraph)?;
-            let nodes = self.ordered_graph.nodes.len();
+            let edge = edges.get(slot).ok_or(Error::InvalidGraph)?;
             if edge.from >= nodes || edge.to >= nodes {
                 return Err(Error::InvalidGraph);
             }
@@ -283,35 +308,73 @@ impl GraphArena {
             }
         }
 
+        if node_spacing.plain && self.is_plain_spacing(other) {
+            if !connected {
+                return Ok(NODE_GAP);
+            }
+            let horizontal = CONNECTED_NODE_GAP.max(edge_gaps[0]);
+            let vertical = CONNECTED_NODE_GAP.max(edge_gaps[1]);
+            if horizontal == vertical {
+                return Ok(horizontal);
+            }
+            let facing = other_box.map_or(Facing::default(), |other| {
+                Facing::at(origin(node_box), [node_box.width, node_box.height], other)
+            });
+            return Ok(match (facing.horizontal, facing.vertical) {
+                (None, Some(_)) => vertical,
+                (Some(_), None) => horizontal,
+                _ => horizontal.min(vertical),
+            });
+        }
+
+        let other_spacing = self.source_node_spacing(other);
         Ok(SourceNodeSpacing::gap(
-            [
-                self.source_node_spacing(node),
-                self.source_node_spacing(other),
-            ],
+            node_spacing,
+            &other_spacing,
             connected,
             edge_gaps,
-            Box {
-                x: point.x,
-                y: point.y,
-                width: record.width,
-                height: record.height,
-            },
-            self.node_box(other)?,
+            node_box,
+            other_box,
         ))
     }
 
+    #[inline]
+    pub(super) fn is_plain_spacing(&self, node: usize) -> bool {
+        let state = &self.node_state[node];
+        state.raw_loop_offsets.is_none()
+            && state.loop_offsets.is_none()
+            && state.margin == [0.0; 4]
+            && !self.is_table_shape(node)
+    }
+
+    #[inline]
+    fn is_table_shape(&self, node: usize) -> bool {
+        match self.node_state[node].source_shape {
+            Some(shape) => shape == D2ShapeKind::Table,
+            None => self.ordered_graph.nodes[node].shape == Shape::Table,
+        }
+    }
+
     pub(crate) fn source_node_spacing(&self, node: usize) -> SourceNodeSpacing {
+        let state = &self.node_state[node];
+        let margin = state.margin;
+        let table = self.is_table_shape(node);
+        let loop_offsets = if state.raw_loop_offsets.is_none() && state.loop_offsets.is_none() {
+            None
+        } else {
+            state.loop_offset_values().and_then(|offsets| {
+                offsets
+                    .iter()
+                    .any(Option::is_some)
+                    .then(|| offsets.map(Option::unwrap_or_default))
+            })
+        };
+        let plain = !table && loop_offsets.is_none() && margin == [0.0; 4];
         SourceNodeSpacing {
-            margin: self.node_state[node].margin,
-            loop_offsets: self.node_state[node]
-                .loop_offset_values()
-                .and_then(|offsets| {
-                    offsets
-                        .iter()
-                        .any(Option::is_some)
-                        .then(|| offsets.map(Option::unwrap_or_default))
-                }),
-            table: self.source_shape_kind(node) == D2ShapeKind::Table,
+            margin,
+            loop_offsets,
+            table,
+            plain,
         }
     }
 }
@@ -350,6 +413,7 @@ pub(crate) struct SourceNodeSpacing {
     margin: [f64; 4],
     loop_offsets: Option<[f64; 9]>,
     table: bool,
+    pub(super) plain: bool,
 }
 
 impl SourceNodeSpacing {
@@ -361,7 +425,8 @@ impl SourceNodeSpacing {
         other: Box,
     ) -> f64 {
         Self::gap(
-            bodies,
+            &bodies[0],
+            &bodies[1],
             connected,
             minimum.map(go_int),
             candidate,
@@ -370,7 +435,8 @@ impl SourceNodeSpacing {
     }
 
     fn gap(
-        [first, second]: [Self; 2],
+        first: &Self,
+        second: &Self,
         connected: bool,
         edge_gaps: [i64; 2],
         candidate: Box,

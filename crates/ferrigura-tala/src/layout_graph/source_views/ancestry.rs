@@ -2,10 +2,10 @@
 // Source: D2 b463ea5, internal/layoutgraph/{graph,layout}.go.
 
 use std::cell::Cell;
-use std::collections::HashSet;
 use std::thread::LocalKey;
 
 use super::{GraphArena, ViewId};
+use crate::fast_hash::FastHashSet;
 use crate::layout_graph::scratch::{MAX_RETAINED_ENTRIES, Scratch, ScratchLease};
 use crate::limits::{WorkError, WorkGuard};
 
@@ -13,7 +13,7 @@ use crate::limits::{WorkError, WorkGuard};
 pub(super) struct DescendantScratch {
     pending: Vec<(usize, bool)>,
     visited: Vec<usize>,
-    seen: HashSet<usize>,
+    seen: FastHashSet<usize>,
     pub(super) descendants: Vec<usize>,
     pub(super) exceptions: Vec<usize>,
 }
@@ -215,10 +215,13 @@ impl GraphArena {
         include_group_members: bool,
         scratch: &mut DescendantScratch,
     ) -> i64 {
+        self.push_children(view, root, include_group_members, &mut scratch.pending);
+        if scratch.pending.is_empty() {
+            return 0;
+        }
         if let Some(root) = root {
             scratch.visit(root);
         }
-        self.push_children(view, root, include_group_members, &mut scratch.pending);
         let mut units = scratch.pending.len() as i64;
         while let Some((node, emit)) = scratch.pending.pop() {
             units += 1;

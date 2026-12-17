@@ -81,11 +81,13 @@ fn add_hubs_resolves_active_group_containers_before_the_raw_parent() {
         let root = graph.root();
         let entities = graph.view(root).entities;
         let containers = graph.containers_mut(root);
-        *containers = HashMap::from([
+        *containers = [
             (None, vec![0, 1]),
             (Some(0), vec![3, 7]),
             (Some(1), vec![2, 4, 5, 6]),
-        ]);
+        ]
+        .into_iter()
+        .collect();
         for (slot, parent) in [(2, 1), (3, 0), (4, 1), (5, 1), (6, 1), (7, 0)] {
             graph.ordered_graph.nodes[slot].parent = Some(parent);
         }

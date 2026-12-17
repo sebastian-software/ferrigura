@@ -15,7 +15,7 @@ use crate::geometry::Box;
 use crate::layout_graph::source_views::{
     SourceEdgeAbduction,
     container_padding::CONTAINER_PADDING,
-    scoring::{PositionedScoreSweep, SourceEdgeLengthOptions},
+    scoring::{PositionedScoreSweep, SourceEdgeLengthOptions, SymmetrySweep},
 };
 use crate::limits::{Cancellation, WorkErrorKind};
 use crate::sizeless::precision_compare;
@@ -119,6 +119,7 @@ impl SizedMoveScratch {
                     ..SourceEdgeLengthOptions::POSITIONED
                 },
             ),
+            symmetry: SymmetrySweep::new(input.node, input.abductions),
             pending: 0,
             segment: 0,
         };
@@ -268,6 +269,7 @@ struct Sweep<'a, 'b> {
     points: &'b [Point],
     counted: bool,
     scorer: PositionedScoreSweep<'b>,
+    symmetry: SymmetrySweep<'b>,
     pending: u64,
     segment: usize,
 }
@@ -395,9 +397,7 @@ impl Sweep<'_, '_> {
         let columns = self
             .arena
             .source_column_crossing_cost(node, abductions, cancellation)?;
-        let symmetry = self
-            .arena
-            .source_node_symmetry(node, abductions, cancellation)?;
+        let symmetry = self.symmetry.score(self.arena, cancellation)?;
         Ok([columns, symmetry])
     }
 

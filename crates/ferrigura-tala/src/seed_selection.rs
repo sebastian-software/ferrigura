@@ -4,9 +4,13 @@
 use std::fmt;
 use std::num::NonZeroUsize;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
-use std::sync::mpsc::sync_channel;
+use std::sync::Arc;
+use std::sync::atomic::{
+    AtomicBool, AtomicUsize, Ordering::Acquire, Ordering::Relaxed, Ordering::Release,
+};
+use std::sync::mpsc::{RecvTimeoutError, sync_channel};
 use std::thread;
+use std::time::Duration;
 
 use serde_json::Value;
 
@@ -84,6 +88,10 @@ impl LayoutRun<'_> {
         Ok(selected.result.candidate)
     }
 }
+
+/// Callback invoked by `SeedPlan::coordinate_pooled` for each seed attempt.
+pub(crate) type PooledSeedRunner<T, E> =
+    Arc<dyn Fn(usize, i64, &Arc<AtomicBool>) -> Result<Scored<T>, E> + Send + Sync>;
 
 /// Resolved seed order and upper bound for simultaneous complete attempts.
 #[derive(Debug, PartialEq, Eq)]
@@ -202,9 +210,9 @@ impl SeedPlan {
             }
         } else {
             let next = AtomicUsize::new(0);
-            let (send, receive) = sync_channel(0);
+            let (send, receive) = sync_channel(self.seeds.len());
             thread::scope(|workers| {
-                for _ in 0..self.concurrency {
+                for _ in 1..self.concurrency {
                     let send = send.clone();
                     let next = &next;
                     let attempt = &attempt;
@@ -220,6 +228,16 @@ impl SeedPlan {
                         }
                     });
                 }
+                // Run one worker on the calling thread to reuse its thread-local scratch pools
+                // and spawn one fewer OS thread per layout.
+                loop {
+                    let index = next.fetch_add(1, Relaxed);
+                    if index >= self.seeds.len() {
+                        break;
+                    }
+                    let (idx, seed, result) = attempt(index);
+                    selection.consider(idx, seed, result);
+                }
                 drop(send);
                 for (index, seed, result) in receive {
                     selection.consider(index, seed, result);
@@ -227,6 +245,120 @@ impl SeedPlan {
             });
         }
         selection.finish(cancelled())
+    }
+
+    /// Runs indexed seed attempts using the crate's persistent worker pool so
+    /// worker thread-local scratch buffers stay warm across layouts.
+    pub(crate) fn coordinate_pooled<T: Send + 'static, E: Send + 'static>(
+        &self,
+        cancelled: impl Fn() -> bool + Sync,
+        run: PooledSeedRunner<T, E>,
+    ) -> Result<Selected<T>, SelectionError<E>> {
+        let mut selection = Selection::new(self.seeds.len());
+        let stop = Arc::new(AtomicBool::new(cancelled()));
+        if self.concurrency == 1 || cfg!(target_family = "wasm") {
+            for (index, &seed) in self.seeds.iter().enumerate() {
+                if cancelled() {
+                    stop.store(true, Release);
+                }
+                let result = match catch_unwind(AssertUnwindSafe(|| run(index, seed, &stop))) {
+                    Ok(result) => result.map_err(AttemptError::Failed),
+                    Err(_) => Err(AttemptError::Panicked),
+                };
+                selection.consider(index, seed, result);
+            }
+            return selection.finish(stop.load(Acquire) || cancelled());
+        }
+
+        #[cfg(not(target_family = "wasm"))]
+        {
+            struct CancelOnDrop(Arc<AtomicBool>);
+            impl Drop for CancelOnDrop {
+                fn drop(&mut self) {
+                    self.0.store(true, Release);
+                }
+            }
+
+            let _cancel_guard = CancelOnDrop(Arc::clone(&stop));
+            let seeds: Arc<[i64]> = Arc::from(self.seeds.as_slice());
+            let total = seeds.len();
+            let next = Arc::new(AtomicUsize::new(0));
+            let (send, receive) = sync_channel(total);
+
+            for _ in 1..self.concurrency {
+                let send = send.clone();
+                let next = Arc::clone(&next);
+                let seeds = Arc::clone(&seeds);
+                let run = Arc::clone(&run);
+                let stop = Arc::clone(&stop);
+                crate::worker_pool::submit(move || {
+                    loop {
+                        let index = next.fetch_add(1, Relaxed);
+                        if index >= seeds.len() {
+                            break;
+                        }
+                        let seed = seeds[index];
+                        let result =
+                            match catch_unwind(AssertUnwindSafe(|| run(index, seed, &stop))) {
+                                Ok(result) => result.map_err(AttemptError::Failed),
+                                Err(_) => Err(AttemptError::Panicked),
+                            };
+                        if send.send((index, seed, result)).is_err() {
+                            break;
+                        }
+                    }
+                });
+            }
+            drop(send);
+
+            let mut completed = 0usize;
+            loop {
+                let index = next.fetch_add(1, Relaxed);
+                if index >= total {
+                    break;
+                }
+                if cancelled() {
+                    stop.store(true, Release);
+                }
+                let seed = seeds[index];
+                let result = match catch_unwind(AssertUnwindSafe(|| run(index, seed, &stop))) {
+                    Ok(result) => result.map_err(AttemptError::Failed),
+                    Err(_) => Err(AttemptError::Panicked),
+                };
+                selection.consider(index, seed, result);
+                completed += 1;
+            }
+
+            while completed < total {
+                if stop.load(Acquire) {
+                    match receive.recv() {
+                        Ok((index, seed, result)) => {
+                            selection.consider(index, seed, result);
+                            completed += 1;
+                        }
+                        Err(_) => break,
+                    }
+                } else {
+                    if cancelled() {
+                        stop.store(true, Release);
+                        continue;
+                    }
+                    match receive.recv_timeout(Duration::from_millis(5)) {
+                        Ok((index, seed, result)) => {
+                            selection.consider(index, seed, result);
+                            completed += 1;
+                        }
+                        Err(RecvTimeoutError::Timeout) => continue,
+                        Err(RecvTimeoutError::Disconnected) => break,
+                    }
+                }
+            }
+            selection.finish(stop.load(Acquire) || cancelled())
+        }
+        #[cfg(target_family = "wasm")]
+        {
+            unreachable!()
+        }
     }
 }
 

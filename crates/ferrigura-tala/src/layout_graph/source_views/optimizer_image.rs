@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/placement/optimizer_score_memo.go.
 
-use std::collections::HashSet;
-
 use super::{ClusterId, GraphArena, HerdId, HerdOrientation, ViewId};
+use crate::fast_hash::FastHashSet;
 use crate::layout_graph::Arrangement;
 
 #[cfg(test)]
@@ -18,7 +17,7 @@ pub(crate) struct OptimizerGraphImage {
     clusters: Vec<ClusterImage>,
     herds: Vec<HerdImage>,
     costs: [u64; 2],
-    seen: HashSet<usize>,
+    seen: FastHashSet<usize>,
 }
 
 #[derive(Clone, Copy, PartialEq)]

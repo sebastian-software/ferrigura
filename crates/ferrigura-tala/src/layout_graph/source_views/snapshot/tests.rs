@@ -2,6 +2,7 @@
 // Observer: tools/tala-pilot/trace-source-topology-snapshot-test.go.txt.
 
 use std::cell::Cell;
+use std::collections::HashSet;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use super::super::tests::arena;

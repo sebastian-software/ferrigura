@@ -260,6 +260,13 @@ fn box_overlaps_line_by(
     let right = area.right() + padding;
     let top = area.y - padding;
     let bottom = area.bottom() + padding;
+    if (first.x < left && second.x < left)
+        || (first.x > right && second.x > right)
+        || (first.y < top && second.y < top)
+        || (first.y > bottom && second.y > bottom)
+    {
+        return false;
+    }
     let contains = |p: Point| left <= p.x && p.x <= right && top <= p.y && p.y <= bottom;
     if contains(first) || contains(second) {
         return true;

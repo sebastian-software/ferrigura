@@ -2,17 +2,22 @@
 // Source: D2 b463ea5, internal/layoutgraph/placement_cost.go.
 
 use std::collections::HashMap;
+use std::ops::{Deref, DerefMut};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, PoisonError, RwLock};
 
-use super::{GraphView, RoutingCosts};
+use super::{AtomicRoutingCosts, GraphView, RoutingCosts};
+use crate::fast_hash::{FastBuildHasher, FastHashMap};
 
 /// A view owns one optional placement memo. Snapshots retain the same map,
 /// even if the view's current cache is replaced before rollback.
-pub(crate) struct EdgeLengthCache(Option<Arc<RwLock<HashMap<u64, f64>>>>);
+pub(crate) struct EdgeLengthCache(Option<Arc<RwLock<FastHashMap<u64, f64>>>>);
 
 impl Default for EdgeLengthCache {
     fn default() -> Self {
-        Self(Some(Arc::new(RwLock::new(HashMap::new()))))
+        Self(Some(Arc::new(RwLock::new(HashMap::with_hasher(
+            FastBuildHasher,
+        )))))
     }
 }
 
@@ -46,10 +51,11 @@ impl EdgeLengthCache {
         })
     }
 
-    pub(super) fn contents(&self) -> HashMap<u64, f64> {
-        self.0.as_ref().map_or_else(HashMap::new, |cache| {
-            cache.read().unwrap_or_else(PoisonError::into_inner).clone()
-        })
+    pub(super) fn contents(&self) -> FastHashMap<u64, f64> {
+        self.0.as_ref().map_or_else(
+            || HashMap::with_hasher(FastBuildHasher),
+            |cache| cache.read().unwrap_or_else(PoisonError::into_inner).clone(),
+        )
     }
 
     pub(super) fn extend(&self, entries: impl IntoIterator<Item = (u64, f64)>) {
@@ -78,42 +84,95 @@ impl EdgeLengthCache {
 
 pub(crate) struct PlacementCostSnapshot {
     cache: EdgeLengthCache,
-    values: HashMap<u64, f64>,
+    values: FastHashMap<u64, f64>,
     costs: RoutingCosts,
 }
 
+pub(crate) struct RoutingCostsGuard<'a> {
+    target: &'a mut AtomicRoutingCosts,
+    value: RoutingCosts,
+}
+
+impl Deref for RoutingCostsGuard<'_> {
+    type Target = RoutingCosts;
+
+    #[inline]
+    fn deref(&self) -> &Self::Target {
+        &self.value
+    }
+}
+
+impl DerefMut for RoutingCostsGuard<'_> {
+    #[inline]
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.value
+    }
+}
+
+impl Drop for RoutingCostsGuard<'_> {
+    #[inline]
+    fn drop(&mut self) {
+        *self.target.crossing.get_mut() = self.value.crossing.to_bits();
+        *self.target.turn.get_mut() = self.value.turn.to_bits();
+        *self.target.non_center_port.get_mut() = self.value.non_center_port.to_bits();
+    }
+}
+
 impl GraphView {
+    #[inline]
     pub(crate) fn routing_costs(&self) -> RoutingCosts {
-        *self
-            .routing_costs
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
+        RoutingCosts {
+            crossing: f64::from_bits(self.routing_costs.crossing.load(Ordering::Acquire)),
+            turn: f64::from_bits(self.routing_costs.turn.load(Ordering::Acquire)),
+            non_center_port: f64::from_bits(
+                self.routing_costs.non_center_port.load(Ordering::Acquire),
+            ),
+        }
     }
 
-    pub(crate) fn routing_costs_mut(&mut self) -> &mut RoutingCosts {
-        self.routing_costs
-            .get_mut()
-            .unwrap_or_else(PoisonError::into_inner)
+    #[inline]
+    pub(crate) fn routing_costs_mut(&mut self) -> RoutingCostsGuard<'_> {
+        let value = RoutingCosts {
+            crossing: f64::from_bits(*self.routing_costs.crossing.get_mut()),
+            turn: f64::from_bits(*self.routing_costs.turn.get_mut()),
+            non_center_port: f64::from_bits(*self.routing_costs.non_center_port.get_mut()),
+        };
+        RoutingCostsGuard {
+            target: &mut self.routing_costs,
+            value,
+        }
     }
 
+    #[inline]
     pub(super) fn initialize_routing_cost(
         &self,
-        field: fn(&mut RoutingCosts) -> &mut f64,
+        slot: fn(&AtomicRoutingCosts) -> &AtomicU64,
         compute: impl FnOnce() -> f64,
     ) -> f64 {
-        let cached = *field(&mut self.routing_costs());
+        let atomic = slot(&self.routing_costs);
+        let current_bits = atomic.load(Ordering::Acquire);
+        let cached = f64::from_bits(current_bits);
         if cached != 0.0 {
             return cached;
         }
-        let mut costs = self
-            .routing_costs
-            .write()
-            .unwrap_or_else(PoisonError::into_inner);
-        let value = field(&mut costs);
-        if *value == 0.0 {
-            *value = compute();
+        let computed = compute();
+        match atomic.compare_exchange(
+            current_bits,
+            computed.to_bits(),
+            Ordering::AcqRel,
+            Ordering::Acquire,
+        ) {
+            Ok(_) => computed,
+            Err(existing) => {
+                let value = f64::from_bits(existing);
+                if value != 0.0 {
+                    value
+                } else {
+                    atomic.store(computed.to_bits(), Ordering::Release);
+                    computed
+                }
+            }
         }
-        *value
     }
 
     pub(crate) fn reset_placement_costs(&mut self) {

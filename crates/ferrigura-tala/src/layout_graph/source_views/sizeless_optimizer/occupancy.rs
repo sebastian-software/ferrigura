@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/placement/sizeless_optimizer.go.
 
-use std::collections::HashMap;
-
 use crate::Point;
+use crate::fast_hash::FastHashMap;
 use crate::limits::{OptimizationError, OptimizationErrorKind, OptimizationWorkGuard};
 
 fn key(point: Point) -> Option<[u64; 2]> {
@@ -24,7 +23,7 @@ fn key(point: Point) -> Option<[u64; 2]> {
 
 #[derive(Clone, Default)]
 struct Entries {
-    matching: HashMap<[u64; 2], usize>,
+    matching: FastHashMap<[u64; 2], usize>,
     // NaN keys participate in map length and copy, but no lookup can match them.
     unmatched: Vec<(Point, usize)>,
 }

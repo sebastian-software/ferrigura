@@ -17,7 +17,7 @@ const SIDE_EDGE_SPACING: f64 = 40.0;
 pub(super) struct EdgeRoute {
     straight: Segment,
     diagonals: Option<[BentRoute; 2]>,
-    alternatives: Option<AlternativeRoutes>,
+    alt_inputs: Option<([Box; 2], [Point; 2], i8)>,
     grouped: bool,
 }
 
@@ -116,13 +116,11 @@ impl EdgeRoute {
                 _ => unreachable!("source cardinal direction"),
             }
         };
-        let alternatives = (!diagonal && !grouped)
-            .then(|| AlternativeRoutes::new([a, b], centers, direction))
-            .flatten();
+        let alt_inputs = (!diagonal && !grouped).then_some(([a, b], centers, direction));
         Self {
             straight,
             diagonals,
-            alternatives,
+            alt_inputs,
             grouped,
         }
     }
@@ -142,7 +140,8 @@ impl EdgeRoute {
     ) -> Result<u8, Cancelled> {
         let mut diagonal_blocks = [false; 2];
         let mut best_blocked = false;
-        let mut alternate_blocked = self.alternatives.is_none();
+        let mut alternatives: Option<Option<AlternativeRoutes>> = None;
+        let mut alternate_blocked = self.alt_inputs.is_none();
         let inspect = |obstacle| {
             if !best_blocked {
                 best_blocked = if let Some(diagonals) = self.diagonals {
@@ -157,10 +156,11 @@ impl EdgeRoute {
                 };
             }
             if best_blocked && !alternate_blocked {
-                alternate_blocked = self
-                    .alternatives
-                    .as_mut()
-                    .is_some_and(|paths| paths.blocked_by(obstacle));
+                let alt = alternatives.get_or_insert_with(|| {
+                    self.alt_inputs
+                        .and_then(|(ep, centers, dir)| AlternativeRoutes::new(ep, centers, dir))
+                });
+                alternate_blocked = alt.as_mut().is_none_or(|paths| paths.blocked_by(obstacle));
             }
             best_blocked && alternate_blocked
         };
@@ -190,7 +190,9 @@ impl EdgeRoute {
             0
         } else if self.grouped {
             2
-        } else if self.diagonals.is_some() || self.alternatives.is_some() && !alternate_blocked {
+        } else if self.diagonals.is_some()
+            || alternatives.as_ref().is_some_and(Option::is_some) && !alternate_blocked
+        {
             1
         } else {
             2
@@ -278,8 +280,18 @@ pub(super) enum ObstructionScan<'a> {
     Sweep(&'a mut ObstructionScratch, [usize; 2]),
 }
 
+#[derive(Clone, Copy)]
+struct FixedObstacle {
+    area: Box,
+    min_x: f64,
+    max_x: f64,
+    min_y: f64,
+    max_y: f64,
+    finite: bool,
+}
+
 enum SweepObstacle {
-    Fixed { slot: usize, area: Box },
+    Fixed(FixedObstacle),
     Moving(usize),
 }
 
@@ -293,6 +305,7 @@ pub(super) struct ObstructionScratch {
 #[derive(Default)]
 struct SweepEntry {
     built: bool,
+    has_moving: bool,
     obstacles: Vec<SweepObstacle>,
 }
 
@@ -317,6 +330,7 @@ impl ObstructionScratch {
         // this evaluation did not need. Every such row counted above.
         for edge in &mut self.edges {
             edge.built = false;
+            edge.has_moving = false;
             edge.obstacles.clear();
         }
         true
@@ -340,47 +354,101 @@ impl ObstructionScratch {
                 .graph
                 .expect("source mover has a live view");
             let source = ObstructionScope::new(arena, replacements, &mut self.keys);
-            entry.obstacles.extend(
-                source
-                    .keys
-                    .iter()
-                    .flat_map(|key| source.members(arena, view, key))
-                    .copied()
-                    .filter(|&slot| source.allows(arena, slot))
-                    .filter_map(|slot| {
-                        if arena.is_descendant_of(slot, mover) {
-                            Some(SweepObstacle::Moving(slot))
-                        } else {
-                            arena
-                                .node_box(slot)
-                                .expect("source obstacle is a live node")
-                                .map(|area| SweepObstacle::Fixed { slot, area })
-                        }
-                    }),
-            );
+            let mut has_moving = false;
+            for key in source.keys {
+                for &slot in source.members(arena, view, key) {
+                    if !source.allows(arena, slot) || inside_endpoint(arena, replacements, slot) {
+                        continue;
+                    }
+                    if arena.is_descendant_of(slot, mover) {
+                        has_moving = true;
+                        entry.obstacles.push(SweepObstacle::Moving(slot));
+                    } else if let Some(area) = arena
+                        .node_box(slot)
+                        .expect("source obstacle is a live node")
+                    {
+                        let x0 = area.x;
+                        let x1 = area.right();
+                        let y0 = area.y;
+                        let y1 = area.bottom();
+                        let finite =
+                            x0.is_finite() && x1.is_finite() && y0.is_finite() && y1.is_finite();
+                        entry.obstacles.push(SweepObstacle::Fixed(FixedObstacle {
+                            area,
+                            min_x: x0.min(x1),
+                            max_x: x0.max(x1),
+                            min_y: y0.min(y1),
+                            max_y: y0.max(y1),
+                            finite,
+                        }));
+                    }
+                }
+            }
+            entry.has_moving = has_moving;
             entry.built = true;
         }
-        let obstacles = &entry.obstacles;
         let envelope = obstruction_envelope(endpoints);
+        let obstacles = &entry.obstacles;
+        if !entry.has_moving {
+            if let Some([[ex0, ex1], [ey0, ey1]]) = envelope {
+                for (index, obstacle) in obstacles.iter().enumerate() {
+                    poll.at(index)?;
+                    let SweepObstacle::Fixed(fixed) = *obstacle else {
+                        continue;
+                    };
+                    if fixed.finite
+                        && (fixed.max_x < ex0
+                            || fixed.min_x > ex1
+                            || fixed.max_y < ey0
+                            || fixed.min_y > ey1)
+                    {
+                        continue;
+                    }
+                    if inspect(fixed.area) {
+                        return Ok(());
+                    }
+                }
+            } else {
+                for (index, obstacle) in obstacles.iter().enumerate() {
+                    poll.at(index)?;
+                    let SweepObstacle::Fixed(fixed) = *obstacle else {
+                        continue;
+                    };
+                    if inspect(fixed.area) {
+                        return Ok(());
+                    }
+                }
+            }
+            return Ok(());
+        }
         for (index, obstacle) in obstacles.iter().enumerate() {
             poll.at(index)?;
-            let (slot, area) = match *obstacle {
-                SweepObstacle::Fixed { slot, area } => (slot, Some(area)),
-                SweepObstacle::Moving(slot) => (
-                    slot,
-                    arena
+            let area = match *obstacle {
+                SweepObstacle::Fixed(fixed) => {
+                    if let Some([[ex0, ex1], [ey0, ey1]]) = envelope
+                        && fixed.finite
+                        && (fixed.max_x < ex0
+                            || fixed.min_x > ex1
+                            || fixed.max_y < ey0
+                            || fixed.min_y > ey1)
+                    {
+                        continue;
+                    }
+                    fixed.area
+                }
+                SweepObstacle::Moving(slot) => {
+                    let Some(area) = arena
                         .node_box(slot)
-                        .expect("source moving obstacle is a live node"),
-                ),
+                        .expect("source moving obstacle is a live node")
+                    else {
+                        continue;
+                    };
+                    if envelope.is_some_and(|limits| excludes(limits, area)) {
+                        continue;
+                    }
+                    area
+                }
             };
-            let Some(area) = area else {
-                continue;
-            };
-            if envelope.is_some_and(|limits| excludes(limits, area))
-                || inside_endpoint(arena, replacements, slot)
-            {
-                continue;
-            }
             if inspect(area) {
                 return Ok(());
             }
@@ -401,13 +469,9 @@ impl<'a> ObstructionScope<'a> {
         let [first, second] = endpoints;
         let first_parent = arena.owning_container(first);
         let second_parent = arena.owning_container(second);
-        let ancestors: Vec<_> =
-            std::iter::successors(first_parent, |&node| arena.owning_container(node)).collect();
-        let shared = std::iter::successors(second_parent, |&node| arena.owning_container(node))
-            .find(|node| ancestors.contains(node));
         keys.clear();
-        for initial in [first_parent, second_parent] {
-            let mut parent = initial;
+        if first_parent == second_parent {
+            let mut parent = first_parent;
             loop {
                 if keys.contains(&parent) {
                     break;
@@ -417,8 +481,26 @@ impl<'a> ObstructionScope<'a> {
                     break;
                 };
                 parent = arena.owning_container(slot);
-                if parent == shared {
-                    break;
+            }
+        } else {
+            let ancestors: Vec<_> =
+                std::iter::successors(first_parent, |&node| arena.owning_container(node)).collect();
+            let shared = std::iter::successors(second_parent, |&node| arena.owning_container(node))
+                .find(|node| ancestors.contains(node));
+            for initial in [first_parent, second_parent] {
+                let mut parent = initial;
+                loop {
+                    if keys.contains(&parent) {
+                        break;
+                    }
+                    keys.push(parent);
+                    let Some(slot) = parent else {
+                        break;
+                    };
+                    parent = arena.owning_container(slot);
+                    if parent == shared {
+                        break;
+                    }
                 }
             }
         }
@@ -500,32 +582,51 @@ impl GraphArena {
     }
 }
 
-fn obstruction_envelope(endpoints: [Box; 2]) -> Option<[[f64; 2]; 2]> {
-    let [a, b] = endpoints.map(|body| [[body.x, body.right()], [body.y, body.bottom()]]);
-    let bound = f64::MAX / 8.0;
-    a.into_iter()
-        .chain(b)
-        .flatten()
-        .all(|value| value >= -bound && value <= bound)
-        .then(|| {
-            [0, 1].map(|axis| {
-                [
-                    go_min(
-                        go_min(a[axis][0], a[axis][1]),
-                        go_min(b[axis][0], b[axis][1]),
-                    ),
-                    go_max(
-                        go_max(a[axis][0], a[axis][1]),
-                        go_max(b[axis][0], b[axis][1]),
-                    ),
-                ]
-            })
-        })
+#[inline]
+fn obstruction_envelope([a, b]: [Box; 2]) -> Option<[[f64; 2]; 2]> {
+    let ax0 = a.x;
+    let ax1 = a.right();
+    let ay0 = a.y;
+    let ay1 = a.bottom();
+    let bx0 = b.x;
+    let bx1 = b.right();
+    let by0 = b.y;
+    let by1 = b.bottom();
+    const BOUND: f64 = f64::MAX / 8.0;
+    if ax0.abs() <= BOUND
+        && ax1.abs() <= BOUND
+        && ay0.abs() <= BOUND
+        && ay1.abs() <= BOUND
+        && bx0.abs() <= BOUND
+        && bx1.abs() <= BOUND
+        && by0.abs() <= BOUND
+        && by1.abs() <= BOUND
+    {
+        Some([
+            [
+                ax0.min(ax1).min(bx0.min(bx1)),
+                ax0.max(ax1).max(bx0.max(bx1)),
+            ],
+            [
+                ay0.min(ay1).min(by0.min(by1)),
+                ay0.max(ay1).max(by0.max(by1)),
+            ],
+        ])
+    } else {
+        None
+    }
 }
 
+#[inline]
 fn excludes([x, y]: [[f64; 2]; 2], area: Box) -> bool {
-    let [x0, x1, y0, y1] = [area.x, area.right(), area.y, area.bottom()];
-    [x0, x1, y0, y1].into_iter().all(f64::is_finite)
+    let x0 = area.x;
+    let x1 = area.right();
+    let y0 = area.y;
+    let y1 = area.bottom();
+    x0.is_finite()
+        && x1.is_finite()
+        && y0.is_finite()
+        && y1.is_finite()
         && ((x0 < x[0] && x1 < x[0])
             || (x0 > x[1] && x1 > x[1])
             || (y0 < y[0] && y1 < y[0])

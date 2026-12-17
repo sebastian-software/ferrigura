@@ -284,7 +284,7 @@ mod tests {
         assert_eq!(graph.herd_records[0].value, 24.0);
         assert_eq!(
             graph.view(view).edge_length_cache.contents(),
-            HashMap::from([(1, 2.0), (2, 3.0)])
+            [(1, 2.0), (2, 3.0)].into_iter().collect()
         );
     }
 }

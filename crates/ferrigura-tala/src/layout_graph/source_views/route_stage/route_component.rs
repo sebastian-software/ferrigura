@@ -487,9 +487,18 @@ impl ComponentRouter<'_> {
     > {
         // Err-only callbacks may count or mutate each poll and cannot be shared
         // across threads. Preserve their local polling, as in the unscheduled
-        // source flavor loop. WebAssembly has no system threads.
+        // source flavor loop. WebAssembly has no system threads. Also run small
+        // component flavor batches inline to avoid spawning nested OS threads
+        // inside already-parallel seed workers.
+        let total_routed_edges: usize = routers
+            .iter()
+            .map(|(_, prepared)| prepared.ordered.len())
+            .sum();
+        let small_batch =
+            routers.len() <= 1 || total_routed_edges.saturating_mul(self.ovg.active.len()) <= 4_000;
         let responses = if cfg!(target_family = "wasm")
             || matches!(cancellation, Cancellation::Poll(_))
+            || small_batch
         {
             run_source_route_flavors_inline(routers, cancellation, |prepared| {
                 let work = SearchWork::resume_at_origin(prepared.progress, cancellation, budget);

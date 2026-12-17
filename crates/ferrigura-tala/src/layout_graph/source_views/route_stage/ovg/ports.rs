@@ -7,6 +7,7 @@ use std::sync::Mutex;
 
 use super::intersections::FixedOverlapEntry;
 use super::{OvgResource, SourceOvgBuild, SourceRouteGuard};
+use crate::fast_hash::{FastBuildHasher, FastHashMap};
 use crate::layout_graph::source_views::{GraphArena, ViewId};
 use crate::{Error, Point};
 use crate::{
@@ -23,15 +24,15 @@ pub(crate) use storage::{SourceOvgEdge, SourceVertexState};
 pub(crate) struct SourceOvg {
     pub(crate) inside: Vec<usize>,
     pub(crate) vertices: Vec<Vertex>,
-    pub(crate) ports: HashMap<usize, Vec<usize>>,
+    pub(crate) ports: FastHashMap<usize, Vec<usize>>,
     pub(crate) active: Vec<usize>,
-    pub(crate) centers: HashMap<usize, usize>,
+    pub(crate) centers: FastHashMap<usize, usize>,
     pub(crate) states: Vec<SourceVertexState>,
     pub(crate) edges: Vec<SourceOvgEdge>,
-    pub(crate) vertical: HashMap<u64, Vec<usize>>,
-    pub(crate) horizontal: HashMap<u64, Vec<usize>>,
+    pub(crate) vertical: FastHashMap<u64, Vec<usize>>,
+    pub(crate) horizontal: FastHashMap<u64, Vec<usize>>,
     pub(super) fixed_overlap_cache: Mutex<Vec<FixedOverlapEntry>>,
-    occupied: HashMap<(u64, u64), usize>,
+    occupied: FastHashMap<(u64, u64), usize>,
 }
 
 impl SourceOvg {
@@ -39,15 +40,15 @@ impl SourceOvg {
         Self {
             inside,
             vertices: Vec::new(),
-            ports: HashMap::new(),
+            ports: HashMap::with_hasher(FastBuildHasher),
             active: Vec::new(),
-            centers: HashMap::new(),
+            centers: HashMap::with_hasher(FastBuildHasher),
             states: Vec::new(),
             edges: Vec::new(),
-            vertical: HashMap::new(),
-            horizontal: HashMap::new(),
+            vertical: HashMap::with_hasher(FastBuildHasher),
+            horizontal: HashMap::with_hasher(FastBuildHasher),
             fixed_overlap_cache: Mutex::new(Vec::new()),
-            occupied: HashMap::new(),
+            occupied: HashMap::with_hasher(FastBuildHasher),
         }
     }
 
@@ -66,7 +67,7 @@ impl SourceOvg {
         stage: &mut SourceRouteGuard<'_>,
     ) -> Result<(), Error> {
         work.check()?;
-        let mut skip = HashSet::new();
+        let mut skip = HashSet::with_hasher(FastBuildHasher);
         for children in arena.containers(view).values() {
             work.step(stage)?;
             let mut has_edges = false;

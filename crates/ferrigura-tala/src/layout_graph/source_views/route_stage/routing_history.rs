@@ -421,6 +421,9 @@ impl WeightedHistory for RoutingHistory<'_> {
         link: usize,
         work: &mut SourceRouteSearchWork<'_, '_, '_, '_>,
     ) -> Result<f64, Error> {
+        if self.captions.is_empty() {
+            return Ok(0.0);
+        }
         let [from, to] = self.ovg.edges[link]
             .ends
             .map(|slot| self.ovg.vertices[slot].point);
