@@ -171,7 +171,7 @@ export function Modes() {
       bridge="Ferrigura’s own look is one choice; a familiar Mermaid layout is the other."
       title="Keep a familiar layout."
       align="end"
-      tone="graphite"
+      tone="steel"
       lead={
         <>
           <p>
