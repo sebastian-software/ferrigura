@@ -178,6 +178,12 @@ impl Element {
     }
 
     fn set_attr(&mut self, name: Cow<'static, str>, value: AttrValue) {
+        if self.attributes.is_empty() {
+            // Most SVG elements carry 4-8 attributes; reserving 8 avoids a 4 -> 8 reallocation.
+            self.attributes.reserve(8);
+            self.attributes.push((name, value));
+            return;
+        }
         match self
             .attributes
             .iter_mut()

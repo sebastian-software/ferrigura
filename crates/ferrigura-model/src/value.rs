@@ -361,17 +361,83 @@ fn format_i64_stack(value: i64, buf: &mut [u8; 24]) -> &str {
     std::str::from_utf8(&buf[pos..]).unwrap_or("0")
 }
 
+/// Formats `scaled / 1000.0` (with `scaled != 0` and `scaled % 1000 != 0`) into `buf` as the exact
+/// shortest ECMAScript decimal representation, trimming trailing fractional zeros.
+#[inline]
+fn format_fixed3_stack(scaled: i64, buf: &mut [u8; 24]) -> &str {
+    let negative = scaled < 0;
+    let abs = scaled.unsigned_abs();
+    let mut int_part = abs / 1000;
+    let mut frac = (abs % 1000) as u16;
+    let mut pos = buf.len();
+    let d2 = (frac % 10) as u8;
+    frac /= 10;
+    let d1 = (frac % 10) as u8;
+    let d0 = (frac / 10) as u8;
+    if d2 != 0 {
+        pos -= 1;
+        buf[pos] = b'0' + d2;
+        pos -= 1;
+        buf[pos] = b'0' + d1;
+        pos -= 1;
+        buf[pos] = b'0' + d0;
+    } else if d1 != 0 {
+        pos -= 1;
+        buf[pos] = b'0' + d1;
+        pos -= 1;
+        buf[pos] = b'0' + d0;
+    } else {
+        pos -= 1;
+        buf[pos] = b'0' + d0;
+    }
+    pos -= 1;
+    buf[pos] = b'.';
+    loop {
+        pos -= 1;
+        buf[pos] = b'0' + (int_part % 10) as u8;
+        int_part /= 10;
+        if int_part == 0 {
+            break;
+        }
+    }
+    if negative {
+        pos -= 1;
+        buf[pos] = b'-';
+    }
+    std::str::from_utf8(&buf[pos..]).unwrap_or("0")
+}
+
+/// Fast-path stack formatter for exact safe integers (`|v| <= 2^53 - 1`) and exact 3-decimal
+/// numbers (`|v| <= 1e9`, where `k / 1000.0` is guaranteed to be the unique shortest ECMAScript
+/// representation with > 4,000 ULPs of separation from any shorter decimal).
+#[inline]
+fn try_format_fast(value: f64, buf: &mut [u8; 24]) -> Option<&str> {
+    if value == 0.0 {
+        return Some("0");
+    }
+    if !value.is_finite() {
+        return None;
+    }
+    let abs = value.abs();
+    if value.fract() == 0.0 && abs <= 9_007_199_254_740_991.0 {
+        return Some(format_i64_stack(value as i64, buf));
+    }
+    if abs <= 1_000_000_000.0 {
+        let scaled = (value * 1000.0).round();
+        if scaled != 0.0 && scaled / 1000.0 == value {
+            return Some(format_fixed3_stack(scaled as i64, buf));
+        }
+    }
+    None
+}
+
 /// Appends [`number_text`] directly into `out`, avoiding intermediate `String` allocations and
-/// `core::fmt` overhead. Exact safe integers (`|v| <= 2^53 - 1`) take a fast decimal integer path.
+/// `core::fmt` overhead. Exact safe integers and exact 3-decimal numbers take a fast stack path.
 #[inline]
 pub fn push_number_text(out: &mut String, value: f64) {
-    if value == 0.0 {
-        out.push('0');
-        return;
-    }
-    if value.is_finite() && value.fract() == 0.0 && value.abs() <= 9_007_199_254_740_991.0 {
-        let mut buf = [0u8; 24];
-        out.push_str(format_i64_stack(value as i64, &mut buf));
+    let mut buf = [0u8; 24];
+    if let Some(fast) = try_format_fast(value, &mut buf) {
+        out.push_str(fast);
         return;
     }
     out.push_str(ryu_js::Buffer::new().format(value));
@@ -381,15 +447,12 @@ pub fn push_number_text(out: &mut String, value: f64) {
 /// without allocating on the heap.
 #[inline]
 pub fn with_number_text<R>(value: f64, f: impl FnOnce(&str) -> R) -> R {
-    if value == 0.0 {
-        return f("0");
+    let mut buf = [0u8; 24];
+    if let Some(fast) = try_format_fast(value, &mut buf) {
+        return f(fast);
     }
-    if value.is_finite() && value.fract() == 0.0 && value.abs() <= 9_007_199_254_740_991.0 {
-        let mut buf = [0u8; 24];
-        return f(format_i64_stack(value as i64, &mut buf));
-    }
-    let mut buf = ryu_js::Buffer::new();
-    f(buf.format(value))
+    let mut ryu = ryu_js::Buffer::new();
+    f(ryu.format(value))
 }
 
 /// Formats a finite plain-notation `f64` (`0.0` or `1e-6 <= |value| < 1e21`) into a stack buffer
@@ -404,8 +467,12 @@ pub fn with_plain_number_text<R>(value: f64, f: impl FnOnce(&str) -> R) -> Optio
     if !value.is_finite() || !(1e-6..1e21).contains(&abs) {
         return None;
     }
-    let mut buf = ryu_js::Buffer::new();
-    Some(f(buf.format(value)))
+    let mut buf = [0u8; 24];
+    if let Some(fast) = try_format_fast(value, &mut buf) {
+        return Some(f(fast));
+    }
+    let mut ryu = ryu_js::Buffer::new();
+    Some(f(ryu.format(value)))
 }
 
 /// The text of a number as JavaScript writes it (`String(number)`, ECMAScript's
@@ -416,12 +483,9 @@ pub fn with_plain_number_text<R>(value: f64, f: impl FnOnce(&str) -> R) -> Optio
 /// `ferrigura-render`, which calls it; [`NumberText`] writes the same text into a buffer.
 #[must_use]
 pub fn number_text(value: f64) -> String {
-    if value == 0.0 {
-        return "0".to_owned();
-    }
-    if value.is_finite() && value.fract() == 0.0 && value.abs() <= 9_007_199_254_740_991.0 {
-        let mut buf = [0u8; 24];
-        return format_i64_stack(value as i64, &mut buf).to_owned();
+    let mut buf = [0u8; 24];
+    if let Some(fast) = try_format_fast(value, &mut buf) {
+        return fast.to_owned();
     }
     ryu_js::Buffer::new().format(value).to_owned()
 }
@@ -433,12 +497,9 @@ pub struct NumberText(pub f64);
 
 impl std::fmt::Display for NumberText {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        if self.0 == 0.0 {
-            return formatter.pad("0");
-        }
-        if self.0.is_finite() && self.0.fract() == 0.0 && self.0.abs() <= 9_007_199_254_740_991.0 {
-            let mut buf = [0u8; 24];
-            return formatter.pad(format_i64_stack(self.0 as i64, &mut buf));
+        let mut buf = [0u8; 24];
+        if let Some(fast) = try_format_fast(self.0, &mut buf) {
+            return formatter.pad(fast);
         }
         // `pad`, as a `String` argument writes itself, so a width or fill in a template applies.
         formatter.pad(ryu_js::Buffer::new().format(self.0))
@@ -996,5 +1057,62 @@ mod tests {
         assert_eq!(depth, 2_000);
         assert_eq!(cursor, &Value::String("leaf".to_owned()));
         drop_iterative(converted);
+    }
+
+    #[test]
+    fn fast_fixed3_number_text_matches_ryu_js_exhaustively() {
+        let mut ryu = ryu_js::Buffer::new();
+        // Exhaustively verify all 400,001 3-decimal values in [-200.000, +200.000].
+        for k in -200_000_i64..=200_000_i64 {
+            let v = (k as f64) / 1000.0;
+            let expected = ryu.format(v);
+            let mut pushed = String::new();
+            push_number_text(&mut pushed, v);
+            assert_eq!(pushed, expected, "k={k}, v={v:?}");
+            assert_eq!(number_text(v), expected, "k={k}, v={v:?}");
+            with_number_text(v, |s| assert_eq!(s, expected, "k={k}"));
+            assert_eq!(format!("{}", NumberText(v)), expected, "k={k}");
+        }
+        // Boundary, large, fractional, subnormal, and special values.
+        let edge_values = [
+            0.0,
+            -0.0,
+            f64::NAN,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::MIN_POSITIVE,
+            f64::from_bits(1),
+            1e-7,
+            1e-6,
+            0.0001,
+            0.0005,
+            0.001,
+            -0.001,
+            0.125,
+            0.333,
+            1.0 / 3.0,
+            999_999_999.999,
+            -999_999_999.999,
+            1_000_000_000.0,
+            1_000_000_000.001,
+            9_007_199_254_740_991.0,
+            9_007_199_254_740_992.0,
+            1e20,
+            1e21,
+        ];
+        for v in edge_values {
+            let expected = ryu.format(v);
+            let mut pushed = String::new();
+            push_number_text(&mut pushed, v);
+            assert_eq!(pushed, expected, "v={v:?}");
+            assert_eq!(number_text(v), expected, "v={v:?}");
+            assert_eq!(format!("{}", NumberText(v)), expected, "v={v:?}");
+            let plain = with_plain_number_text(v, str::to_owned);
+            let should_be_plain = v == 0.0 || (v.is_finite() && (1e-6..1e21).contains(&v.abs()));
+            assert_eq!(plain.is_some(), should_be_plain, "v={v:?}");
+            if let Some(s) = plain {
+                assert_eq!(s, expected, "plain v={v:?}");
+            }
+        }
     }
 }

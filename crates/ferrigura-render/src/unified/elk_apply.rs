@@ -1221,19 +1221,27 @@ fn truthy_option(value: Option<f64>) -> bool {
 /// The paint order: subgraphs first, the shallowest first, then the other nodes in their order
 /// (`orderNodesForElkPaint`). The sort is stable, as the reference's is.
 fn order_nodes_for_elk_paint(nodes: &mut [Node]) {
-    let by_id: HashMap<&str, &Node> = nodes.iter().map(|node| (node.id.as_str(), node)).collect();
-    let keys: HashMap<String, (u8, usize)> = nodes
-        .iter()
-        .map(|node| {
-            let key = if node.is_group {
-                (0, group_depth(node, &by_id))
-            } else {
-                (1, 0)
-            };
-            (node.id.clone(), key)
-        })
-        .collect();
-    nodes.sort_by_key(|node| keys.get(&node.id).copied().unwrap_or((1, 0)));
+    if !nodes.iter().any(|node| node.is_group) {
+        return;
+    }
+    let mut by_id: HashMap<&str, &Node> = HashMap::with_capacity(nodes.len());
+    for node in nodes.iter() {
+        by_id.insert(node.id.as_str(), node);
+    }
+    // Preserve last-ID-wins semantics for duplicate IDs while only retaining group keys.
+    let mut group_keys: HashMap<String, usize> = HashMap::new();
+    for node in nodes.iter() {
+        if node.is_group {
+            group_keys.insert(node.id.clone(), group_depth(node, &by_id));
+        } else if !group_keys.is_empty() {
+            group_keys.remove(node.id.as_str());
+        }
+    }
+    nodes.sort_by_key(|node| {
+        group_keys
+            .get(&node.id)
+            .map_or((1u8, 0), |&depth| (0u8, depth))
+    });
 }
 
 /// How many subgraphs contain the node (`getGroupDepth`).
@@ -2338,4 +2346,45 @@ mod tests {
     #[test]
     #[ignore = "port: followMovedEndpoints is not ported (no flowchart terminal labels)"]
     fn moves_a_placed_label_with_an_endpoint_that_a_later_pass_slid_along_the_side() {}
+
+    #[test]
+    fn paint_order_preserves_last_id_wins_for_mixed_duplicate_group_and_leaf_ids() {
+        // Case 1: `[leaf A, group X, leaf X]` — later leaf X shadows group X, keeping original order.
+        let mut shadowed_leaf = vec![
+            node("A", None, false, 10.0, 10.0),
+            node("X", None, true, 20.0, 20.0),
+            node("X", None, false, 10.0, 10.0),
+        ];
+        order_nodes_for_elk_paint(&mut shadowed_leaf);
+        let summary: Vec<(&str, bool)> = shadowed_leaf
+            .iter()
+            .map(|n| (n.id.as_str(), n.is_group))
+            .collect();
+        assert_eq!(summary, vec![("A", false), ("X", true), ("X", false)]);
+
+        // Case 2: later leaf P shadows parent group P, so child group C has depth 0 instead of 1
+        // and sorts ahead of a nested group D (depth 1) under real group R.
+        let mut shadowed_parent = vec![
+            node("P", None, true, 30.0, 30.0),
+            node("R", None, true, 30.0, 30.0),
+            node("D", Some("R"), true, 20.0, 20.0),
+            node("C", Some("P"), true, 20.0, 20.0),
+            node("P", None, false, 10.0, 10.0),
+        ];
+        order_nodes_for_elk_paint(&mut shadowed_parent);
+        let ordered: Vec<(&str, bool)> = shadowed_parent
+            .iter()
+            .map(|n| (n.id.as_str(), n.is_group))
+            .collect();
+        assert_eq!(
+            ordered,
+            vec![
+                ("R", true),
+                ("C", true),
+                ("D", true),
+                ("P", true),
+                ("P", false),
+            ]
+        );
+    }
 }

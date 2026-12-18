@@ -4,7 +4,7 @@
 use ferrigura_text::{Face, measure_box};
 
 use crate::RenderError;
-use crate::svg::{escape, xml_references};
+use crate::svg::{escape_into, xml_references};
 
 /// A label's text: what the SVG writes (`xml`, with the entity references the reference's decoding
 /// leaves in it) and what the DOM reads from it (`plain`).
@@ -29,10 +29,26 @@ const CLOSE: &str = "¶ß";
 /// does not define stays as the literal text `&name;`. Every other character is escaped as it is.
 /// The XML is well-formed: a number that XML cannot hold is written as [`xml_references`] writes it.
 pub(crate) fn label(raw: &str) -> Label {
-    let mut xml = String::new();
-    let mut plain = String::new();
+    if !raw.contains(NAME_OPEN) {
+        let mut xml = String::with_capacity(raw.len());
+        escape_into(&mut xml, raw);
+        return Label {
+            xml,
+            plain: raw.to_owned(),
+        };
+    }
+    let mut xml = String::with_capacity(raw.len());
+    let mut plain = String::with_capacity(raw.len());
     let mut rest = raw;
     while !rest.is_empty() {
+        let Some(pos) = rest.find(NAME_OPEN) else {
+            push_literal(&mut xml, &mut plain, rest);
+            break;
+        };
+        if pos > 0 {
+            push_literal(&mut xml, &mut plain, &rest[..pos]);
+            rest = &rest[pos..];
+        }
         if let Some((entity, after)) = placeholder(rest) {
             match entity {
                 Entity::Number(number) => match number.parse::<u32>().ok().and_then(char::from_u32)
@@ -45,7 +61,9 @@ pub(crate) fn label(raw: &str) -> Label {
                 },
                 Entity::Name(name) => match named(name) {
                     Some(character) => {
-                        xml.push_str(&format!("&{name};"));
+                        xml.push('&');
+                        xml.push_str(name);
+                        xml.push(';');
                         plain.push(character);
                     }
                     None => push_literal(&mut xml, &mut plain, &format!("&{name};")),
@@ -54,9 +72,12 @@ pub(crate) fn label(raw: &str) -> Label {
             rest = after;
             continue;
         }
+        // Leading `NAME_OPEN` was not a valid placeholder: emit its first char and continue.
         let mut characters = rest.chars();
-        let character = characters.next().unwrap_or_default();
-        push_literal(&mut xml, &mut plain, &character.to_string());
+        if let Some(character) = characters.next() {
+            let mut buf = [0u8; 4];
+            push_literal(&mut xml, &mut plain, character.encode_utf8(&mut buf));
+        }
         rest = characters.as_str();
     }
     Label { xml, plain }
@@ -107,7 +128,7 @@ fn named(name: &str) -> Option<char> {
 
 /// Appends literal text to both the XML and the plain text.
 fn push_literal(xml: &mut String, plain: &mut String, text: &str) {
-    xml.push_str(&escape(text));
+    escape_into(xml, text);
     plain.push_str(text);
 }
 
@@ -170,7 +191,29 @@ pub(crate) fn width(sans: &Face, plain: &str, size: f64) -> Result<f64, RenderEr
 /// breaks is one space, and the spaces at either end are dropped. A label's trailing blanks are
 /// therefore not in its `getBBox`, as the reference's measurements show (`width-76.03125` for
 /// `Completed task` followed by twelve blanks).
-fn laid_out(plain: &str) -> String {
+fn laid_out(plain: &str) -> std::borrow::Cow<'_, str> {
+    let mut prev_space = false;
+    let mut clean =
+        !plain.starts_with(char::is_whitespace) && !plain.ends_with(char::is_whitespace);
+    if clean {
+        for character in plain.chars() {
+            if character == ' ' {
+                if prev_space {
+                    clean = false;
+                    break;
+                }
+                prev_space = true;
+            } else if character.is_whitespace() {
+                clean = false;
+                break;
+            } else {
+                prev_space = false;
+            }
+        }
+    }
+    if clean {
+        return std::borrow::Cow::Borrowed(plain);
+    }
     let mut out = String::with_capacity(plain.len());
     for character in plain.chars() {
         let character = if character.is_whitespace() {
@@ -183,7 +226,12 @@ fn laid_out(plain: &str) -> String {
         }
         out.push(character);
     }
-    out.trim_matches(' ').to_owned()
+    let trimmed = out.trim_matches(' ');
+    if trimmed.len() == out.len() {
+        std::borrow::Cow::Owned(out)
+    } else {
+        std::borrow::Cow::Owned(trimmed.to_owned())
+    }
 }
 
 #[cfg(test)]
@@ -210,6 +258,17 @@ mod tests {
         let label = label(&name("nbsp"));
         assert_eq!(label.plain, "&nbsp;");
         assert_eq!(label.xml, "&amp;nbsp;");
+    }
+
+    #[test]
+    fn malformed_placeholder_stays_literal_without_stalling() {
+        let raw = format!("pre {NAME_OPEN}broken & mid {} post", name("amp"));
+        let label = label(&raw);
+        assert_eq!(label.plain, format!("pre {NAME_OPEN}broken & mid & post"));
+        assert_eq!(
+            label.xml,
+            format!("pre {NAME_OPEN}broken &amp; mid &amp; post")
+        );
     }
 
     #[test]
