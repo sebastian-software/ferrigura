@@ -566,36 +566,38 @@ pub(crate) fn prepare_paths(
             .filter(|(_, edge)| !edge.cubic_route && edge.points.len() >= 2)
             .map(|(index, _)| index)
             .collect();
-        let geometries: Vec<EdgeGeom> = indices
-            .iter()
-            .map(|&index| EdgeGeom {
-                id: edges[index].id.clone(),
-                // The hops are cut into the path that `path_data` drew.
-                points: if design
-                    && edges[index].curve.as_deref().unwrap_or(&default_curve) == "rounded"
-                {
-                    without_points_on_a_line(&edges[index].points)
-                } else {
-                    edges[index].points.clone()
-                },
-                curve: edges[index].curve.clone(),
-                arrow_type_start: edges[index].arrow_type_start.clone(),
-                arrow_type_end: edges[index].arrow_type_end.clone(),
-                style: painted[index].style.clone(),
-                corner_radius: radius,
-                from_ends: design,
-            })
-            .collect();
-        let config = LineJumpConfig {
-            jump_radius: JUMP_RADIUS,
-            jump_style: style,
-        };
-        for rewrite in line_jumps::apply_jumps_owned(geometries, &config) {
-            let target = &mut painted[indices[rewrite.index]];
-            target.bbox = path_bounds(&rewrite.d).unwrap_or_default();
-            target.d = Some(rewrite.d);
-            if let Some(style) = rewrite.style {
-                target.style = style;
+        if indices.len() >= 2 {
+            let geometries: Vec<EdgeGeom> = indices
+                .iter()
+                .map(|&index| EdgeGeom {
+                    id: edges[index].id.clone(),
+                    // The hops are cut into the path that `path_data` drew.
+                    points: if design
+                        && edges[index].curve.as_deref().unwrap_or(&default_curve) == "rounded"
+                    {
+                        without_points_on_a_line(&edges[index].points)
+                    } else {
+                        edges[index].points.clone()
+                    },
+                    curve: edges[index].curve.clone(),
+                    arrow_type_start: edges[index].arrow_type_start.clone(),
+                    arrow_type_end: edges[index].arrow_type_end.clone(),
+                    style: painted[index].style.clone(),
+                    corner_radius: radius,
+                    from_ends: design,
+                })
+                .collect();
+            let config = LineJumpConfig {
+                jump_radius: JUMP_RADIUS,
+                jump_style: style,
+            };
+            for rewrite in line_jumps::apply_jumps_owned(geometries, &config) {
+                let target = &mut painted[indices[rewrite.index]];
+                target.bbox = path_bounds(&rewrite.d).unwrap_or_default();
+                target.d = Some(rewrite.d);
+                if let Some(style) = rewrite.style {
+                    target.style = style;
+                }
             }
         }
     }

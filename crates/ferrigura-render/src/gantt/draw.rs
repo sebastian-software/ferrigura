@@ -187,7 +187,7 @@ impl Chart<'_> {
         let tp = self.conf.top_padding as f64;
         let fill = self.colour("fill", &self.tokens().exclude_bkg_color);
         let mut exclude_ids = Vec::with_capacity(ranges.len());
-        let mut out_group = String::from("<g>");
+        out.push_str("<g>");
         for (index, (start, end)) in ranges.iter().copied().enumerate() {
             let x = scale.apply(dayjs::start_of_day(start)) + sp;
             let width =
@@ -196,20 +196,27 @@ impl Chart<'_> {
             let row = index as f64 * self.gap + 0.5 * self.h;
             let date = dayjs::format_date(start);
             exclude_ids.push(format!("{}-exclude-{date}", self.id));
-            out_group.push_str(&format!(
-                "<rect id=\"{}-exclude-{}\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" transform-origin=\"{}px {}px\" class=\"exclude-range\"{fill}></rect>",
-                escape(self.id),
-                escape(&date),
-                number(x),
-                number(gl),
-                number(width),
-                number(self.h - tp - gl),
-                number(origin),
-                number(row),
-            ));
+            out.push_str("<rect id=\"");
+            escape_into(out, self.id);
+            out.push_str("-exclude-");
+            escape_into(out, &date);
+            out.push_str("\" x=\"");
+            push_number(out, x);
+            out.push_str("\" y=\"");
+            push_number(out, gl);
+            out.push_str("\" width=\"");
+            push_number(out, width);
+            out.push_str("\" height=\"");
+            push_number(out, self.h - tp - gl);
+            out.push_str("\" transform-origin=\"");
+            push_number(out, origin);
+            out.push_str("px ");
+            push_number(out, row);
+            out.push_str("px\" class=\"exclude-range\"");
+            out.push_str(&fill);
+            out.push_str("></rect>");
         }
-        out_group.push_str("</g>");
-        out.push_str(&out_group);
+        out.push_str("</g>");
         Ok(exclude_ids)
     }
 
@@ -482,7 +489,19 @@ impl Chart<'_> {
                     let duration = format!("{}d", number(days));
                     if self.label_width(&duration)? + 20.0 <= bounds.width {
                         texts.push(&duration, FontStyle::Normal);
-                        text.push_str(&format!(r#"<text class="duration" fill="var(--textColor)" font-weight="{weight}" font-size="{}" dominant-baseline="central" text-anchor="middle" x="{}" y="{}">{}</text>"#,self.conf.font_size,number(bounds.x+bounds.width/2.0),number(bounds.y+bounds.height/2.0),crate::svg::label_text(&duration,&self.regular)));
+                        text.push_str(
+                            r#"<text class="duration" fill="var(--textColor)" font-weight=""#,
+                        );
+                        text.push_str(weight);
+                        text.push_str(r#"" font-size=""#);
+                        let _ = write!(text, "{}", self.conf.font_size);
+                        text.push_str(r#"" dominant-baseline="central" text-anchor="middle" x=""#);
+                        push_number(&mut text, bounds.x + bounds.width / 2.0);
+                        text.push_str(r#"" y=""#);
+                        push_number(&mut text, bounds.y + bounds.height / 2.0);
+                        text.push_str(r#"">"#);
+                        label_text_into(&mut text, &duration, &self.regular);
+                        text.push_str("</text>");
                     }
                 }
             }

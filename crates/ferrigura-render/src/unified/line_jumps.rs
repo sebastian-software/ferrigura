@@ -682,7 +682,8 @@ fn apply_jumps_normalized(rendered: &[EdgeGeom], config: &LineJumpConfig) -> Vec
             _ => continue,
         }
         let d = rewrite_edge_path(edge, jumps, config);
-        let style = rewrite_dash_array(&edge.style, path_length(&d));
+        let style =
+            dash_ends(&edge.style).and_then(|_| rewrite_dash_array(&edge.style, path_length(&d)));
         rewrites.push(Rewrite { index, d, style });
     }
     rewrites

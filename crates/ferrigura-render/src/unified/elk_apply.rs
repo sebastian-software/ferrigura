@@ -1221,19 +1221,25 @@ fn truthy_option(value: Option<f64>) -> bool {
 /// The paint order: subgraphs first, the shallowest first, then the other nodes in their order
 /// (`orderNodesForElkPaint`). The sort is stable, as the reference's is.
 fn order_nodes_for_elk_paint(nodes: &mut [Node]) {
-    let by_id: HashMap<&str, &Node> = nodes.iter().map(|node| (node.id.as_str(), node)).collect();
-    let keys: HashMap<String, (u8, usize)> = nodes
-        .iter()
-        .map(|node| {
-            let key = if node.is_group {
-                (0, group_depth(node, &by_id))
-            } else {
-                (1, 0)
-            };
-            (node.id.clone(), key)
-        })
-        .collect();
-    nodes.sort_by_key(|node| keys.get(&node.id).copied().unwrap_or((1, 0)));
+    let group_count = nodes.iter().filter(|node| node.is_group).count();
+    if group_count == 0 {
+        return;
+    }
+    let mut by_id: HashMap<&str, &Node> = HashMap::with_capacity(group_count);
+    for node in nodes.iter().filter(|node| node.is_group) {
+        by_id.insert(node.id.as_str(), node);
+    }
+    let mut keys: HashMap<String, usize> = HashMap::with_capacity(group_count);
+    for node in nodes.iter().filter(|node| node.is_group) {
+        keys.insert(node.id.clone(), group_depth(node, &by_id));
+    }
+    nodes.sort_by_key(|node| {
+        if node.is_group {
+            (0u8, keys.get(&node.id).copied().unwrap_or(0))
+        } else {
+            (1u8, 0)
+        }
+    });
 }
 
 /// How many subgraphs contain the node (`getGroupDepth`).
