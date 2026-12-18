@@ -95,11 +95,31 @@ try {
   await previewServer?.close();
 }
 
+async function verifyOverview(page, choice, example) {
+  for (const width of [375, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await choice.getByRole('button', { name: 'Overview' }).click();
+    const grid = example.locator('.fgr-overview');
+    assert.equal(await grid.getByRole('button').count(), 10);
+    assert(await grid.evaluate((element) => element.scrollWidth <= element.clientWidth));
+    for (const image of await grid.locator('img').all()) {
+      await image.scrollIntoViewIfNeeded();
+      await image.evaluate((element) => element.decode());
+    }
+    await grid.getByRole('button', { name: 'Sequence' }).click();
+    await example
+      .locator('svg[id="homepage-sequence"] .frame-wash')
+      .first()
+      .waitFor({ state: 'attached' });
+    await verifySourceColors(example, 'Sequence');
+  }
+}
+
 async function verifyExample(page, origin) {
-  await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(new URL('/', origin).href, { waitUntil: 'load' });
   const example = page.locator('#example');
   const choice = example.getByRole('group', { name: 'Diagram type', exact: true });
+  await verifyOverview(page, choice, example);
   for (const [id, label] of [
     ['class', 'Class'],
     ['gantt', 'Gantt'],

@@ -40,6 +40,41 @@
 .fgr-gallery > .mono-compare {
   margin: 20px 0 16px;
 }
+.fgr-gallery {
+  scroll-margin-top: 5rem;
+}
+.fgr-overview {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 390px), 1fr));
+  margin: 20px 0 16px;
+  gap: 1px;
+  background: var(--mono-hair);
+  border: 1px solid var(--mono-hair);
+}
+.fgr-overview button {
+  display: grid;
+  gap: 18px;
+  padding: clamp(14px, 2vw, 28px);
+  text-align: left;
+  border: 0;
+  background: var(--mono-sheet);
+  color: var(--mono-ink);
+  font: 500 15px/1.4 var(--mono-sans);
+  cursor: pointer;
+}
+.fgr-overview button:hover span,
+.fgr-overview button:focus-visible span {
+  text-decoration: underline;
+}
+.fgr-overview button:focus-visible {
+  outline: 2px solid var(--mono-ink);
+  outline-offset: -3px;
+}
+.fgr-overview img {
+  width: 100%;
+  height: clamp(165px, 24vw, 280px);
+  object-fit: contain;
+}
 .fgr-source code {
   font: inherit;
   background: transparent;
