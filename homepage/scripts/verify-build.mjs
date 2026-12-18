@@ -2,7 +2,7 @@
 // Checks the prerendered site after `ardo build`: every page wears the
 // Monografie header and footer, documentation reads in the Monografie reading
 // layout and nothing renders or bundles the retired Ferra theme,
-// the homepage carries the release, its real drawings with their credit and
+// the homepage carries the release, its drawings and
 // the figures of the coverage table, and the only local stylesheet stays
 // scoped to the homepage's specimens.
 import assert from 'node:assert/strict';
@@ -111,13 +111,11 @@ for (const page of expectedPages) {
 }
 
 function verifyHomepage(html) {
-  const renderingSource = samples.renderedWith.ferrigura;
   const required = [
     `v${site.version}`,
     'class="mono fgr-site"',
     'data-product="ferrigura"',
     'A diagram you can edit in a pull request.',
-    `Real output of Ferrigura (${renderingSource})`,
     // The drawings that stand on the page before any choice is made.
     'id="homepage-flowchart"',
     'id="homepage-design-pipeline"',

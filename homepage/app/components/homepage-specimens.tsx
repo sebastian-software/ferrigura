@@ -21,15 +21,13 @@ import schemeDark from '../data/diagrams/scheme-dark.svg?raw';
 import schemeLight from '../data/diagrams/scheme-light.svg?raw';
 import snippets from '../data/runtime-examples.json';
 import { nodeVersion, rustVersion } from '../version';
-import { grouped, renderingSource } from './homepage-data';
+import { grouped } from './homepage-data';
 import { Source } from './source';
 
 /* Every drawing here is real output of the published npm package, written by
    scripts/render-diagram-samples.mjs into app/data/; nothing is drawn by hand. */
 
 export { Source } from './source';
-
-export const credit = `Real output of Ferrigura (${renderingSource})`;
 
 // The gallery's other drawings load when a visitor asks for them; the ones on
 // the page from the start are imported above.
@@ -164,8 +162,9 @@ export function DiagramGallery() {
         />
       )}
       <MonoCaption>
-        {credit}, rendered with <code>{"renderer.render(text, { colorScheme: 'light' })"}</code>.
-        The page switches between files rendered ahead of time; no renderer runs in your browser.
+        Each file comes from one call,{' '}
+        <code>{"renderer.render(text, { colorScheme: 'light' })"}</code>. The page switches between
+        files rendered ahead of time; no renderer runs in your browser.
       </MonoCaption>
     </figure>
   );
@@ -198,8 +197,8 @@ export function FileContents() {
         ]}
       />
       <MonoCaption>
-        {credit}: the flowchart from the top of the page. The markup is indented for reading; in the
-        file it stands on one line.
+        These figures describe the flowchart from the top of the page. The label&rsquo;s markup is
+        indented here for reading; in the file it stands on one line.
       </MonoCaption>
     </figure>
   );
@@ -219,7 +218,7 @@ export function SchemeSheets() {
         </MonoSheet>
       </MonoFacing>
       <MonoCaption>
-        {credit}. The dark drawing has no ground of its own; it stands on the page behind it.
+        The dark drawing has no ground of its own; it stands on the page behind it.
       </MonoCaption>
     </figure>
   );
@@ -311,10 +310,7 @@ export function StartCards() {
           </MonoVerdict>
         </MonoCard>
       </MonoCards>
-      <MonoCredit>
-        The gallery shows SVG files drawn by Ferrigura. Each example above uses the same rendering
-        engine.
-      </MonoCredit>
+      <MonoCredit>All three share the rendering engine behind the gallery.</MonoCredit>
     </MonoWide>
   );
 }
