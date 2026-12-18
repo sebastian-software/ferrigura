@@ -1,5 +1,41 @@
 # Changelog
 
+## [0.14.0](https://github.com/sebastian-software/ferrigura/compare/v0.13.0...v0.14.0) (2026-12-18)
+
+
+### Features
+
+* **flowchart:** choose TALA for shorter feedback loops and support both looks ([#524](https://github.com/sebastian-software/ferrigura/issues/524)) ([c900e7d](https://github.com/sebastian-software/ferrigura/commit/c900e7d4e8666e88691d8ed5cb8504e0c2fdc2e1))
+* **mindmap:** taper main branches and render leaves as plain text ([#528](https://github.com/sebastian-software/ferrigura/issues/528)) ([6a9c11d](https://github.com/sebastian-software/ferrigura/commit/6a9c11d9c1e52e4ce1cb23d1d00c9f3d7e09473a))
+* **render:** align class members and highlight entity keys ([#530](https://github.com/sebastian-software/ferrigura/issues/530)) ([b7c0fdb](https://github.com/sebastian-software/ferrigura/commit/b7c0fdb7d2105479ff706d6dbc43693edb0ccbbe))
+* **render:** distinguish flowchart steps and sequence messages by role ([#529](https://github.com/sebastian-software/ferrigura/issues/529)) ([df2d693](https://github.com/sebastian-software/ferrigura/commit/df2d6939f6e29b7ad81c8c7c6a58978a26390c75))
+* **render:** refine Gantt, XY, pie and quadrant charts ([#533](https://github.com/sebastian-software/ferrigura/issues/533)) ([9ccf021](https://github.com/sebastian-software/ferrigura/commit/9ccf02139feb96f3dcc73f6863fd9e905aec7f58))
+* **render:** set group titles into borders and unify diagram notes ([#534](https://github.com/sebastian-software/ferrigura/issues/534)) ([5c0a7f9](https://github.com/sebastian-software/ferrigura/commit/5c0a7f9b7e8b8860f53a78858e265b796660c927))
+* **render:** share a blue palette across the default diagram styles ([#531](https://github.com/sebastian-software/ferrigura/issues/531)) ([c531f39](https://github.com/sebastian-software/ferrigura/commit/c531f39c5a69b4916446bd99dca22d79418768ff))
+
+
+### Bug Fixes
+
+* **deps:** update rust crates ([#520](https://github.com/sebastian-software/ferrigura/issues/520)) ([81e9a7a](https://github.com/sebastian-software/ferrigura/commit/81e9a7a15803d41afde78b052e04f3d5db44c0d3))
+* **flowchart:** keep the main path aligned through feedback loops ([#525](https://github.com/sebastian-software/ferrigura/issues/525)) ([ffee62c](https://github.com/sebastian-software/ferrigura/commit/ffee62cb742219d966bd2ea761aa8a9eae57501c))
+* **flowchart:** route decision branches through diamond tips ([#527](https://github.com/sebastian-software/ferrigura/issues/527)) ([cf840bb](https://github.com/sebastian-software/ferrigura/commit/cf840bb30bb595668dbf9dcab1b501706e4a320c))
+* **flowchart:** share one layer gap across both sides of edge labels ([#526](https://github.com/sebastian-software/ferrigura/issues/526)) ([761c4ab](https://github.com/sebastian-software/ferrigura/commit/761c4ab7f97ff8520fb5a10b793181399cf91936))
+* **render:** align class markers and tighten default graph spacing ([#521](https://github.com/sebastian-software/ferrigura/issues/521)) ([a285b49](https://github.com/sebastian-software/ferrigura/commit/a285b4974aa0439f034962666ac1c10a2456fa23))
+* **render:** shorten TALA connectors and align staggered rows ([#523](https://github.com/sebastian-software/ferrigura/issues/523)) ([d1f52b0](https://github.com/sebastian-software/ferrigura/commit/d1f52b042b259163347628470c2b307c5b468b0f))
+
+
+### Performance Improvements
+
+* cut render time across corpus and reduce TALA hotspot overhead ([#545](https://github.com/sebastian-software/ferrigura/issues/545)) ([3e7010d](https://github.com/sebastian-software/ferrigura/commit/3e7010d9fcfac41005a1720248a81a149f9a552a))
+* **elk:** cut NetworkSimplex, monitor, import, and placement allocations ([#550](https://github.com/sebastian-software/ferrigura/issues/550)) ([0cb2bcd](https://github.com/sebastian-software/ferrigura/commit/0cb2bcdbb5ed6efdf716589fd7cba4605a035611))
+* **model,ferrigura:** share default site config and views across cold renderers and avoid theme value clones ([#554](https://github.com/sebastian-software/ferrigura/issues/554)) ([5405602](https://github.com/sebastian-software/ferrigura/commit/5405602b960d5cb9c76c038c629d3f021327ecb6))
+* **model,path,render:** speed up 3-decimal formatting, axis-aligned path length, and Gantt/SVG hot paths ([#553](https://github.com/sebastian-software/ferrigura/issues/553)) ([ae33984](https://github.com/sebastian-software/ferrigura/commit/ae3398407b347051518e6745f161feb4ab374e46))
+* **render:** stream markers, accessibility, pie, and unified SVG assembly ([#549](https://github.com/sebastian-software/ferrigura/issues/549)) ([06eb206](https://github.com/sebastian-software/ferrigura/commit/06eb206194f8d27d834bd3cfa24a92264a4a6f03))
+* speed up internal hashing, SVG escaping, path bounds, and font embedding ([#548](https://github.com/sebastian-software/ferrigura/issues/548)) ([897d793](https://github.com/sebastian-software/ferrigura/commit/897d793cb83a8ab7e16b91255dbdd8c6706a85db))
+* **tala:** skip nested flavor spawns and prune overlap, obstruction, and symmetry hot loops ([#551](https://github.com/sebastian-software/ferrigura/issues/551)) ([747cf54](https://github.com/sebastian-software/ferrigura/commit/747cf54f9b7bb09fa897a83770271d1d00380dd0))
+* **text,render:** share shape cache across renders, cut label work, and use ASCII bitmask subset keys ([#552](https://github.com/sebastian-software/ferrigura/issues/552)) ([15069d3](https://github.com/sebastian-software/ferrigura/commit/15069d35c4cf039a7e4d535a18607fbd56742a23))
+* **text:** replace O(n) shape cache eviction scan with O(1) slab LRU and Arc&lt;str&gt; keys ([#555](https://github.com/sebastian-software/ferrigura/issues/555)) ([8267769](https://github.com/sebastian-software/ferrigura/commit/826776982ed587295d42d086c7096e3a0dacd5b0))
+
 ## [0.13.0](https://github.com/sebastian-software/ferrigura/compare/v0.12.1...v0.13.0) (2026-12-14)
 
 
