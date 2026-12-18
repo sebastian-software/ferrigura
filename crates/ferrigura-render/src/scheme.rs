@@ -7,15 +7,30 @@
 //! follows the viewer's. A value that is not a color, or a dark sheet whose rules do not line up
 //! with the light one, keeps the dark value under `prefers-color-scheme: dark`.
 
-use std::collections::{HashMap, HashSet};
-use std::fmt::Write as _;
-
 use ferrigura_model::theme::khroma;
+
+use crate::fast_hash::{FastBuildHasher, FastHashMap, FastHashSet};
 
 /// Declares both schemes on a standalone SVG. Inline, the SVG is never the root, so it inherits
 /// the page's `color-scheme` instead.
 const STANDALONE: &str = "svg:root{color-scheme:light dark;}";
 const DARK_MEDIA: &str = "@media (prefers-color-scheme: dark){";
+
+#[inline]
+fn push_decl(out: &mut String, property: &str, value: &str) {
+    out.push_str(property);
+    out.push(':');
+    out.push_str(value);
+    out.push(';');
+}
+
+#[inline]
+fn push_rule(out: &mut String, selector: &str, body: &str) {
+    out.push_str(selector);
+    out.push('{');
+    out.push_str(body);
+    out.push('}');
+}
 
 /// The rules of `light` with the colors of `dark` merged in as `light-dark()` values. Both sheets
 /// are flat rule lists (`selector{property:value;…}`) that the same code wrote for each scheme.
@@ -30,15 +45,20 @@ pub fn both(light: &str, dark: &str) -> String {
     let (Some(light_rules), Some(dark_rules)) = (rules(light), rules(dark)) else {
         return separate(light, dark);
     };
-    let mut dark_counts: HashMap<&str, usize> = HashMap::with_capacity(dark_rules.len());
-    let mut dark_by_key: HashMap<Key<'_>, usize> = HashMap::with_capacity(dark_rules.len());
+    let mut dark_counts: FastHashMap<&str, usize> =
+        FastHashMap::with_capacity_and_hasher(dark_rules.len(), FastBuildHasher);
+    let mut dark_by_key: FastHashMap<Key<'_>, usize> =
+        FastHashMap::with_capacity_and_hasher(dark_rules.len(), FastBuildHasher);
     for (index, rule) in dark_rules.iter().enumerate() {
         let seen = dark_counts.entry(rule.selector).or_insert(0);
         dark_by_key.insert((rule.selector, *seen), index);
         *seen += 1;
     }
     let mut dark_used = vec![false; dark_rules.len()];
-    let mut light_counts: HashMap<&str, usize> = HashMap::with_capacity(light_rules.len());
+    let mut light_counts: FastHashMap<&str, usize> =
+        FastHashMap::with_capacity_and_hasher(light_rules.len(), FastBuildHasher);
+    let mut dark_values: FastHashMap<&str, &str> = FastHashMap::default();
+    let mut light_props: FastHashSet<&str> = FastHashSet::default();
     let mut merged = String::with_capacity(STANDALONE.len() + light.len() + dark.len() / 2);
     merged.push_str(STANDALONE);
     let mut fallback = String::new();
@@ -55,53 +75,47 @@ pub fn both(light: &str, dark: &str) -> String {
         kept.clear();
         dark_only.clear();
         if let Some(dark_rule) = dark_rule {
-            let mut dark_values: HashMap<&str, &str> =
-                HashMap::with_capacity(dark_rule.declarations.len());
+            dark_values.clear();
             for &(property, value) in &dark_rule.declarations {
                 dark_values.insert(property, value);
             }
-            let mut light_props: HashSet<&str> =
-                HashSet::with_capacity(light_rule.declarations.len());
+            light_props.clear();
             for &(property, light_value) in &light_rule.declarations {
                 light_props.insert(property);
                 match dark_values.get(property).copied() {
-                    None => {
-                        let _ = write!(kept, "{property}:{light_value};");
-                    }
+                    None => push_decl(&mut kept, property, light_value),
                     Some(dark_value) if dark_value == light_value => {
-                        let _ = write!(kept, "{property}:{dark_value};");
+                        push_decl(&mut kept, property, dark_value);
                     }
-                    Some(dark_value) => match light_dark(light_value, dark_value) {
-                        Some(combined) => {
-                            let _ = write!(kept, "{property}:{combined};");
+                    Some(dark_value) => {
+                        if !push_light_dark_decl(&mut kept, property, light_value, dark_value) {
+                            push_decl(&mut dark_only, property, dark_value);
+                            push_decl(&mut kept, property, light_value);
                         }
-                        None => {
-                            let _ = write!(dark_only, "{property}:{dark_value};");
-                            let _ = write!(kept, "{property}:{light_value};");
-                        }
-                    },
+                    }
                 }
             }
             for &(property, dark_value) in &dark_rule.declarations {
                 if !light_props.contains(property) {
-                    let _ = write!(dark_only, "{property}:{dark_value};");
+                    push_decl(&mut dark_only, property, dark_value);
                 }
             }
         } else {
             for &(property, light_value) in &light_rule.declarations {
-                let _ = write!(kept, "{property}:{light_value};");
+                push_decl(&mut kept, property, light_value);
             }
         }
-        let _ = write!(merged, "{}{{{kept}}}", light_rule.selector);
+        push_rule(&mut merged, light_rule.selector, &kept);
         if !dark_only.is_empty() {
-            let _ = write!(fallback, "{}{{{dark_only}}}", light_rule.selector);
+            push_rule(&mut fallback, light_rule.selector, &dark_only);
         }
     }
     for (index, dark_rule) in dark_rules.iter().enumerate() {
         if !dark_used[index] {
-            let _ = write!(fallback, "{}{{", dark_rule.selector);
+            fallback.push_str(dark_rule.selector);
+            fallback.push('{');
             for &(property, value) in &dark_rule.declarations {
-                let _ = write!(fallback, "{property}:{value};");
+                push_decl(&mut fallback, property, value);
             }
             fallback.push('}');
         }
@@ -122,15 +136,25 @@ fn separate(light: &str, dark: &str) -> String {
     format!("{STANDALONE}{light}{DARK_MEDIA}{dark}}}")
 }
 
-/// `light-dark(light, dark)` for two colors, keeping a shared `!important`.
-fn light_dark(light: &str, dark: &str) -> Option<String> {
+/// Writes `property:light-dark(light,dark)[!important];` directly into `out` when both values
+/// are colors with matching `!important`, returning `true` if written.
+fn push_light_dark_decl(out: &mut String, property: &str, light: &str, dark: &str) -> bool {
     let (light, light_important) = split_important(light);
     let (dark, dark_important) = split_important(dark);
     if light_important != dark_important || !is_color(light) || !is_color(dark) {
-        return None;
+        return false;
     }
-    let important = if light_important { "!important" } else { "" };
-    Some(format!("light-dark({light},{dark}){important}"))
+    out.push_str(property);
+    out.push_str(":light-dark(");
+    out.push_str(light);
+    out.push(',');
+    out.push_str(dark);
+    out.push(')');
+    if light_important {
+        out.push_str("!important");
+    }
+    out.push(';');
+    true
 }
 
 fn split_important(value: &str) -> (&str, bool) {

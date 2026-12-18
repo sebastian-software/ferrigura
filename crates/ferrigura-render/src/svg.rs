@@ -81,6 +81,26 @@ const ESCAPE_BYTE_NEEDS_CHECK: [u8; 256] = {
     table
 };
 
+#[inline]
+const fn swar_has_byte(word: u64, byte: u8) -> u64 {
+    let x = word ^ u64::from_ne_bytes([byte; 8]);
+    x.wrapping_sub(0x0101_0101_0101_0101) & !x & 0x8080_8080_8080_8080
+}
+
+/// Returns `true` when all 8 bytes in `word` are printable ASCII (`0x20..=0x7f`) and none is an
+/// XML special character (`&`, `<`, `>`, `"`, `'`).
+#[inline]
+const fn swar_all_clean_ascii(word: u64) -> bool {
+    let hi = word & 0x8080_8080_8080_8080;
+    let lt20 = word.wrapping_sub(0x2020_2020_2020_2020) & !word & 0x8080_8080_8080_8080;
+    let specials = swar_has_byte(word, b'&')
+        | swar_has_byte(word, b'<')
+        | swar_has_byte(word, b'>')
+        | swar_has_byte(word, b'"')
+        | swar_has_byte(word, b'\'');
+    (hi | lt20 | specials) == 0
+}
+
 /// Appends the text to `out`, escaped as [`escape`] escapes it. The runs between the characters
 /// that need a replacement are copied whole.
 pub fn escape_into(out: &mut String, text: &str) {
@@ -89,18 +109,19 @@ pub fn escape_into(out: &mut String, text: &str) {
     let mut start = 0;
     let mut i = 0;
     while i < len {
-        // Fast 8-byte unrolled scan over clean runs (common for SVG paths, styles, and ASCII text).
+        // Fast 8-byte SWAR scan over clean printable ASCII runs without table loads.
         while i + 8 <= len {
-            let chunk = &bytes[i..i + 8];
-            let mask = ESCAPE_BYTE_NEEDS_CHECK[usize::from(chunk[0])]
-                | ESCAPE_BYTE_NEEDS_CHECK[usize::from(chunk[1])]
-                | ESCAPE_BYTE_NEEDS_CHECK[usize::from(chunk[2])]
-                | ESCAPE_BYTE_NEEDS_CHECK[usize::from(chunk[3])]
-                | ESCAPE_BYTE_NEEDS_CHECK[usize::from(chunk[4])]
-                | ESCAPE_BYTE_NEEDS_CHECK[usize::from(chunk[5])]
-                | ESCAPE_BYTE_NEEDS_CHECK[usize::from(chunk[6])]
-                | ESCAPE_BYTE_NEEDS_CHECK[usize::from(chunk[7])];
-            if mask != 0 {
+            let word = u64::from_ne_bytes([
+                bytes[i],
+                bytes[i + 1],
+                bytes[i + 2],
+                bytes[i + 3],
+                bytes[i + 4],
+                bytes[i + 5],
+                bytes[i + 6],
+                bytes[i + 7],
+            ]);
+            if !swar_all_clean_ascii(word) {
                 break;
             }
             i += 8;
@@ -697,5 +718,56 @@ mod tests {
             arc_path(5.0, 10.0, 0.0, 3.0 * PI),
             "M0,-10A10,10,0,1,1,0,10A10,10,0,1,1,0,-10M0,5A5,5,0,1,0,0,-5A5,5,0,1,0,0,5Z"
         );
+    }
+
+    #[test]
+    fn swar_escape_matches_char_reference_across_all_ascii_and_alignments() {
+        let reference = |text: &str| -> String {
+            let mut out = String::new();
+            for c in text.chars() {
+                match c {
+                    '&' => out.push_str("&amp;"),
+                    '<' => out.push_str("&lt;"),
+                    '>' => out.push_str("&gt;"),
+                    '"' => out.push_str("&quot;"),
+                    '\'' => out.push_str("&#39;"),
+                    '\u{0000}'..='\u{0008}'
+                    | '\u{000b}'
+                    | '\u{000c}'
+                    | '\u{000e}'..='\u{001f}'
+                    | '\u{fffe}'
+                    | '\u{ffff}' => out.push('\u{fffd}'),
+                    _ => out.push(c),
+                }
+            }
+            out
+        };
+
+        for byte in 0u8..=127 {
+            let ch = char::from(byte);
+            for prefix_len in 0..=16 {
+                let mut input = "a".repeat(prefix_len);
+                input.push(ch);
+                input.push_str("0123456789abcdef");
+                assert_eq!(
+                    escape(&input),
+                    reference(&input),
+                    "byte=0x{byte:02x}, prefix_len={prefix_len}"
+                );
+            }
+        }
+        for special in ['\u{fffe}', '\u{ffff}', '\u{eff0}', 'ä', '→', '🚀'] {
+            for prefix_len in 0..=10 {
+                let mut input = "x".repeat(prefix_len);
+                input.push(special);
+                input.push_str("tail01234567");
+                assert_eq!(
+                    escape(&input),
+                    reference(&input),
+                    "special=U+{:04X}, prefix_len={prefix_len}",
+                    special as u32
+                );
+            }
+        }
     }
 }
