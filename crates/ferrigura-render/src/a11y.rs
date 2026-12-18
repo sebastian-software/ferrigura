@@ -2,7 +2,7 @@
 //! `accessibility.ts` writes them. The title and the description are the first children of the root
 //! element, the title first, and the root refers to them by id.
 
-use crate::svg::escape;
+use crate::svg::escape_into;
 
 /// The role of every diagram's SVG: `graphics-document` per the SVG standard, and `document` for the
 /// browsers that only know ARIA 1.0.
@@ -11,13 +11,47 @@ pub const SVG_ROLE: &str = "graphics-document document";
 /// The id of the title element of a diagram with the given base id.
 #[must_use]
 pub fn title_id(base_id: &str) -> String {
-    format!("chart-title-{base_id}")
+    let mut out = String::with_capacity("chart-title-".len() + base_id.len());
+    out.push_str("chart-title-");
+    out.push_str(base_id);
+    out
 }
 
 /// The id of the description element of a diagram with the given base id.
 #[must_use]
 pub fn description_id(base_id: &str) -> String {
-    format!("chart-desc-{base_id}")
+    let mut out = String::with_capacity("chart-desc-".len() + base_id.len());
+    out.push_str("chart-desc-");
+    out.push_str(base_id);
+    out
+}
+
+/// Appends [`root_attributes`] directly into `out` without intermediate allocations.
+pub(crate) fn push_root_attributes_into(
+    out: &mut String,
+    base_id: &str,
+    diagram_type: &str,
+    title: &str,
+    description: &str,
+) {
+    out.push_str(" role=\"");
+    out.push_str(SVG_ROLE);
+    out.push('"');
+    if !diagram_type.is_empty() {
+        out.push_str(" aria-roledescription=\"");
+        escape_into(out, diagram_type);
+        out.push('"');
+    }
+    if !description.is_empty() {
+        out.push_str(" aria-describedby=\"chart-desc-");
+        escape_into(out, base_id);
+        out.push('"');
+    }
+    if !title.is_empty() {
+        out.push_str(" aria-labelledby=\"chart-title-");
+        escape_into(out, base_id);
+        out.push('"');
+    }
 }
 
 /// The attributes of the root `<svg>` element for the role and the names: `role`, the diagram type
@@ -31,25 +65,20 @@ pub fn root_attributes(
     title: &str,
     description: &str,
 ) -> String {
-    let mut out = format!(" role=\"{SVG_ROLE}\"");
-    if !diagram_type.is_empty() {
-        out.push_str(&format!(
-            " aria-roledescription=\"{}\"",
-            escape(diagram_type)
-        ));
-    }
-    if !description.is_empty() {
-        out.push_str(&format!(
-            " aria-describedby=\"{}\"",
-            escape(&description_id(base_id))
-        ));
-    }
-    if !title.is_empty() {
-        out.push_str(&format!(
-            " aria-labelledby=\"{}\"",
-            escape(&title_id(base_id))
-        ));
-    }
+    let mut out = String::with_capacity(
+        64 + diagram_type.len()
+            + if title.is_empty() {
+                0
+            } else {
+                32 + base_id.len()
+            }
+            + if description.is_empty() {
+                0
+            } else {
+                32 + base_id.len()
+            },
+    );
+    push_root_attributes_into(&mut out, base_id, diagram_type, title, description);
     out
 }
 
@@ -58,53 +87,84 @@ pub fn root_attributes(
 /// complete SVG output.
 #[must_use]
 pub(crate) fn children_raw(base_id: &str, title: &str, description: &str) -> String {
-    let mut out = String::new();
+    if title.is_empty() && description.is_empty() {
+        return String::new();
+    }
+    let mut out = String::with_capacity(
+        (if title.is_empty() {
+            0
+        } else {
+            34 + base_id.len() + title.len()
+        }) + (if description.is_empty() {
+            0
+        } else {
+            32 + base_id.len() + description.len()
+        }),
+    );
     if !title.is_empty() {
-        out.push_str(&format!(
-            "<title id=\"{}\">{}</title>",
-            escape(&title_id(base_id)),
-            escape(title)
-        ));
+        out.push_str("<title id=\"chart-title-");
+        escape_into(&mut out, base_id);
+        out.push_str("\">");
+        escape_into(&mut out, title);
+        out.push_str("</title>");
     }
     if !description.is_empty() {
-        out.push_str(&format!(
-            "<desc id=\"{}\">{}</desc>",
-            escape(&description_id(base_id)),
-            escape(description)
-        ));
+        out.push_str("<desc id=\"chart-desc-");
+        escape_into(&mut out, base_id);
+        out.push_str("\">");
+        escape_into(&mut out, description);
+        out.push_str("</desc>");
     }
     out
+}
+
+/// Appends [`children`] directly into `out` without intermediate allocations.
+pub(crate) fn push_children_into(out: &mut String, base_id: &str, title: &str, description: &str) {
+    if !title.is_empty() {
+        out.push_str("<title id=\"chart-title-");
+        escape_into(out, base_id);
+        out.push_str("\">");
+        if title.contains("ﬂ°") || title.contains("¶ß") {
+            let resolved = crate::common::shown_text(title);
+            escape_into(out, &resolved);
+        } else {
+            escape_into(out, title);
+        }
+        out.push_str("</title>");
+    }
+    if !description.is_empty() {
+        out.push_str("<desc id=\"chart-desc-");
+        escape_into(out, base_id);
+        out.push_str("\">");
+        if description.contains("ﬂ°") || description.contains("¶ß") {
+            let resolved = crate::common::shown_text(description);
+            escape_into(out, &resolved);
+        } else {
+            escape_into(out, description);
+        }
+        out.push_str("</desc>");
+    }
 }
 
 /// The `<title>` and `<desc>` children of the root element, the title first, for the texts that are
 /// not empty.
 #[must_use]
 pub fn children(base_id: &str, title: &str, description: &str) -> String {
-    let mut out = String::new();
-    if !title.is_empty() {
-        let resolved = if title.contains("ﬂ°") || title.contains("¶ß") {
-            std::borrow::Cow::Owned(crate::common::shown_text(title))
-        } else {
-            std::borrow::Cow::Borrowed(title)
-        };
-        out.push_str(&format!(
-            "<title id=\"{}\">{}</title>",
-            escape(&title_id(base_id)),
-            escape(&resolved)
-        ));
+    if title.is_empty() && description.is_empty() {
+        return String::new();
     }
-    if !description.is_empty() {
-        let resolved = if description.contains("ﬂ°") || description.contains("¶ß") {
-            std::borrow::Cow::Owned(crate::common::shown_text(description))
+    let mut out = String::with_capacity(
+        (if title.is_empty() {
+            0
         } else {
-            std::borrow::Cow::Borrowed(description)
-        };
-        out.push_str(&format!(
-            "<desc id=\"{}\">{}</desc>",
-            escape(&description_id(base_id)),
-            escape(&resolved)
-        ));
-    }
+            34 + base_id.len() + title.len()
+        }) + (if description.is_empty() {
+            0
+        } else {
+            32 + base_id.len() + description.len()
+        }),
+    );
+    push_children_into(&mut out, base_id, title, description);
     out
 }
 

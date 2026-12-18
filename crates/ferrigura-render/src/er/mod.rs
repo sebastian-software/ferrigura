@@ -18,9 +18,8 @@ use ferrigura_text::{
 };
 
 use crate::RenderError;
-use crate::a11y;
 use crate::flowchart::style::look_defs_for;
-use crate::svg::{escape, number, xlink_declaration};
+use crate::svg::number;
 use crate::unified::geom::BBox;
 use crate::unified::markers;
 use crate::unified::pipeline::{self, Measured, cover};
@@ -75,10 +74,11 @@ pub fn render(input: &Context<'_, ErDiagram, Section<'_>>) -> Result<String, Ren
     let mut measured = measure(input, &config)?;
     pipeline::lay_out_for_render(&mut measured, &config)?;
     let id = input.id;
-    let painted = pipeline::paint_for_diagram(
+    let painted = pipeline::paint_with_animation(
         &measured,
         id,
         &config,
+        None,
         pipeline::A11yIds {
             title: !input.diagram.acc_title.is_empty(),
             description: !input.diagram.acc_descr.is_empty(),
@@ -144,22 +144,7 @@ pub fn render(input: &Context<'_, ErDiagram, Section<'_>>) -> Result<String, Ren
         drawn.width + VIEWBOX_PADDING * 2.0,
         drawn.height + VIEWBOX_PADDING * 2.0,
     );
-    let size_attributes = if input.section.er.use_max_width {
-        format!(
-            "width=\"100%\" style=\"max-width: {}px;\"",
-            number(view_width)
-        )
-    } else {
-        format!(
-            "height=\"{}\" width=\"{}\"",
-            number(view_height),
-            number(view_width)
-        )
-    };
     let diagram = input.diagram;
-    let accessibility = a11y::children(id, &diagram.acc_title, &diagram.acc_descr);
-    let accessible_attributes =
-        a11y::root_attributes(id, "er", &diagram.acc_title, &diagram.acc_descr);
     let design = input.section.design;
     let style = style::style_sheet(id, input.theme, input.globals, &families, design);
     // `insertMarkers` with `data4Layout.markers` (`erRenderer-unified.ts` 32-41): the `neo` set for
@@ -176,16 +161,22 @@ pub fn render(input: &Context<'_, ErDiagram, Section<'_>>) -> Result<String, Ren
     } else {
         markers::er_markers(id, input.globals.look == "neo", &stroke_width, &background)
     };
-    Ok(format!(
-        "<svg xmlns=\"http://www.w3.org/2000/svg\"{xlink} id=\"{id}\" {size_attributes} class=\"erDiagram\" viewBox=\"{x} {y} {w} {h}\"{accessible_attributes}>{accessibility}<style>{style}</style><g>{marker_defs}{root}{coloured_markers}</g>{title_svg}{defs}</svg>",
-        id = escape(id),
-        xlink = xlink_declaration(painted.links),
-        x = number(drawn.x - VIEWBOX_PADDING),
-        y = number(drawn.y - VIEWBOX_PADDING),
-        w = number(view_width),
-        h = number(view_height),
-        root = painted.root,
-        coloured_markers = painted.coloured_markers,
-        defs = look_defs_for(id, input.theme, input.globals, design),
-    ))
+    let defs = look_defs_for(id, input.theme, input.globals, design);
+    Ok(pipeline::assemble_svg(&pipeline::SvgDocument {
+        id,
+        svg_class: "erDiagram",
+        aria_role_description: "er",
+        acc_title: &diagram.acc_title,
+        acc_descr: &diagram.acc_descr,
+        use_max_width: input.section.er.use_max_width,
+        view_x: drawn.x - VIEWBOX_PADDING,
+        view_y: drawn.y - VIEWBOX_PADDING,
+        view_width,
+        view_height,
+        style: &style,
+        markers: &marker_defs,
+        painted: &painted,
+        title_svg: &title_svg,
+        defs: &defs,
+    }))
 }

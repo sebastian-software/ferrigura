@@ -29,9 +29,7 @@ use ferrigura_text::{
 };
 
 use crate::RenderError;
-use crate::a11y;
 use crate::context::Context;
-use crate::svg::{escape, xlink_declaration};
 use crate::unified::geom::BBox;
 use crate::unified::pipeline::{self, Measured, cover};
 use crate::unified::{Config, Section, edges, markers};
@@ -167,22 +165,7 @@ fn paint_measured(
     let padding = config.section.flowchart.diagram_padding as f64;
     let drawn = bounds.unwrap_or_default();
     let (view_width, view_height) = (drawn.width + padding * 2.0, drawn.height + padding * 2.0);
-    let size_attributes = if config.section.flowchart.use_max_width {
-        format!(
-            "width=\"100%\" style=\"max-width: {}px;\"",
-            NumberText(view_width)
-        )
-    } else {
-        format!(
-            "height=\"{}\" width=\"{}\"",
-            NumberText(view_height),
-            NumberText(view_width)
-        )
-    };
     let diagram = input.diagram;
-    let accessibility = a11y::children(id, &diagram.acc_title, &diagram.acc_descr);
-    let accessible_attributes =
-        a11y::root_attributes(id, "flowchart-v2", &diagram.acc_title, &diagram.acc_descr);
     let style = style::style_sheet_with_overrides(
         id,
         input.theme,
@@ -192,39 +175,25 @@ fn paint_measured(
         input.section.design,
         overridden,
     );
-    let header = format!(
-        "<svg xmlns=\"http://www.w3.org/2000/svg\"{xlink} id=\"{id}\" {size_attributes} class=\"flowchart\" viewBox=\"{x} {y} {w} {h}\"{accessible_attributes}>",
-        id = escape(id),
-        xlink = xlink_declaration(painted.links),
-        x = NumberText(drawn.x - padding),
-        y = NumberText(drawn.y - padding),
-        w = NumberText(view_width),
-        h = NumberText(view_height),
-    );
     let markers = edges::markers_for(id, input.section.design.is_some());
     let defs = style::look_defs_for(id, input.theme, input.globals, input.section.design);
-    let before = [
-        header.as_str(),
-        &accessibility,
-        "<style>",
-        &style,
-        "</style><g>",
-        &markers,
-    ];
-    let root = painted.root.slices();
-    let after = [
-        painted.coloured_markers.as_str(),
-        "</g>",
-        &title_svg,
-        &defs,
-        "</svg>",
-    ];
-    let slices = before.into_iter().chain(root).chain(after);
-    let mut svg = String::with_capacity(slices.clone().map(str::len).sum());
-    for part in slices {
-        svg.push_str(part);
-    }
-    Ok(svg)
+    Ok(pipeline::assemble_svg(&pipeline::SvgDocument {
+        id,
+        svg_class: "flowchart",
+        aria_role_description: "flowchart-v2",
+        acc_title: &diagram.acc_title,
+        acc_descr: &diagram.acc_descr,
+        use_max_width: config.section.flowchart.use_max_width,
+        view_x: drawn.x - padding,
+        view_y: drawn.y - padding,
+        view_width,
+        view_height,
+        style: &style,
+        markers: &markers,
+        painted: &painted,
+        title_svg: &title_svg,
+        defs: &defs,
+    }))
 }
 
 /// The font size of the title: `.flowchartTitleText` in the flowchart styles.
