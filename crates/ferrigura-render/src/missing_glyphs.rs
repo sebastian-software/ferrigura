@@ -1,14 +1,14 @@
 //! Missing glyphs in visible SVG text. Layout-only probes never enter this scope.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 use std::fmt::Write as _;
 
 use ferrigura_text::{
     Face, MissingGlyph, NOTDEF_MARKER, Run, TextError, missing_glyph_positions, notdef_font_css,
 };
 
-use crate::{RenderError, svg::escape_into};
+use crate::{RenderError, fast_hash::FastHashMap, svg::escape_into};
 
 struct Output {
     embed: bool,
@@ -17,7 +17,7 @@ struct Output {
     seen: HashSet<(String, char)>,
     warnings: Vec<MissingGlyph>,
     // Keep source bytes alive with the pointer key. CSS order is independent of pointer values.
-    faces: HashMap<(usize, usize), (Face, String)>,
+    faces: FastHashMap<(usize, usize), (Face, String)>,
     rules: BTreeMap<String, String>,
 }
 
@@ -44,7 +44,7 @@ pub fn with_glyph_output(
         error: None,
         seen: HashSet::new(),
         warnings: Vec::new(),
-        faces: HashMap::new(),
+        faces: FastHashMap::default(),
         rules: BTreeMap::new(),
     });
     let _restore = Restore(OUTPUT.replace(state));

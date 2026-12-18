@@ -19,7 +19,9 @@ mod direction;
 pub(in crate::layered) mod segment;
 mod splitter;
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::VecDeque;
+
+use crate::fast_hash::{FastHashMap as HashMap, FastHashSet as HashSet};
 
 use crate::core::data::enums::PortSide;
 use crate::java::random::Random;
@@ -80,7 +82,7 @@ impl OrthogonalRoutingGenerator {
         random: &mut Option<Random>,
     ) -> Result<i32, LayoutError> {
         let mut arena = Arena::default();
-        let mut port_to_segment: HashMap<usize, usize> = HashMap::new();
+        let mut port_to_segment: HashMap<usize, usize> = HashMap::default();
         let mut edge_segments: Vec<usize> = Vec::new();
 
         // Segments for the east output ports of the left layer, and for the west output ports of
@@ -127,7 +129,7 @@ impl OrthogonalRoutingGenerator {
 
         // Set the bend points with the coordinates of the routing slots.
         let mut rank_count = -1;
-        let mut created_junctions: HashSet<direction::JunctionKey> = HashSet::new();
+        let mut created_junctions: HashSet<direction::JunctionKey> = HashSet::default();
         for &segment in &edge_segments {
             // Straight edges take no slot and need no bend points.
             let data = &arena.segments[segment];

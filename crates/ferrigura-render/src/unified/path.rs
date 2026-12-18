@@ -1238,27 +1238,40 @@ impl PathGeometry {
     /// every curve. `None` for a path without segments.
     #[must_use]
     pub fn bounds(&self) -> Option<BBox> {
-        let mut points: Vec<Point> = Vec::with_capacity(2 * self.segments.len());
+        let mut bounds: Option<(f64, f64, f64, f64)> = None;
+        let mut include = |point: Point| {
+            let x = super::geom::path_coordinate_f32(point.x);
+            let y = super::geom::path_coordinate_f32(point.y);
+            match &mut bounds {
+                Some((left, top, right, bottom)) => {
+                    *left = left.min(x);
+                    *top = top.min(y);
+                    *right = right.max(x);
+                    *bottom = bottom.max(y);
+                }
+                None => bounds = Some((x, y, x, y)),
+            }
+        };
         for &segment in &self.segments {
             match segment {
-                Segment::Move(p) => points.push(p),
+                Segment::Move(p) => include(p),
                 Segment::Line(a, b) => {
-                    points.push(a);
-                    points.push(b);
+                    include(a);
+                    include(b);
                 }
                 Segment::Quadratic(p0, c, p1) => {
-                    points.push(p0);
-                    points.push(p1);
-                    for t in quadratic_extremes(p0, c, p1) {
-                        points.push(quadratic_point(p0, c, p1, t));
-                    }
+                    include(p0);
+                    include(p1);
+                    for_each_quadratic_extreme(p0, c, p1, |t| {
+                        include(quadratic_point(p0, c, p1, t));
+                    });
                 }
                 Segment::Cubic(p0, c1, c2, p1) => {
-                    points.push(p0);
-                    points.push(p1);
-                    for t in cubic_extremes(p0, c1, c2, p1) {
-                        points.push(cubic_point(p0, c1, c2, p1, t));
-                    }
+                    include(p0);
+                    include(p1);
+                    for_each_cubic_extreme(p0, c1, c2, p1, |t| {
+                        include(cubic_point(p0, c1, c2, p1, t));
+                    });
                 }
                 Segment::Arc {
                     from,
@@ -1269,13 +1282,13 @@ impl PathGeometry {
                     large,
                     sweep,
                 } => {
-                    points.push(from);
-                    points.push(to);
-                    points.extend(arc_extremes(from, to, rx, ry, rotation, large, sweep));
+                    include(from);
+                    include(to);
+                    for_each_arc_extreme(from, to, rx, ry, rotation, large, sweep, &mut include);
                 }
             }
         }
-        BBox::from_points(points)
+        bounds.map(|(left, top, right, bottom)| BBox::new(left, top, right - left, bottom - top))
     }
 
     /// The length of the path, as `getTotalLength` gives it, computed by composite Simpson rules
@@ -1347,18 +1360,16 @@ fn quadratic_point(p0: Point, c: Point, p1: Point, t: f64) -> Point {
     )
 }
 
-fn quadratic_extremes(p0: Point, c: Point, p1: Point) -> Vec<f64> {
-    let mut out = Vec::new();
+fn for_each_quadratic_extreme(p0: Point, c: Point, p1: Point, mut visit: impl FnMut(f64)) {
     for (a, b, d) in [(p0.x, c.x, p1.x), (p0.y, c.y, p1.y)] {
         let denominator = a - 2.0 * b + d;
         if denominator != 0.0 {
             let t = (a - b) / denominator;
             if t > 0.0 && t < 1.0 {
-                out.push(t);
+                visit(t);
             }
         }
     }
-    out
 }
 
 fn cubic_point(p0: Point, c1: Point, c2: Point, p1: Point, t: f64) -> Point {
@@ -1373,9 +1384,8 @@ fn cubic_point(p0: Point, c1: Point, c2: Point, p1: Point, t: f64) -> Point {
     )
 }
 
-/// The roots in `(0, 1)` of the derivative of a cubic, per coordinate.
-fn cubic_extremes(p0: Point, c1: Point, c2: Point, p1: Point) -> Vec<f64> {
-    let mut out = Vec::new();
+/// Visits the roots in `(0, 1)` of the derivative of a cubic, per coordinate, without allocation.
+fn for_each_cubic_extreme(p0: Point, c1: Point, c2: Point, p1: Point, mut visit: impl FnMut(f64)) {
     for (a0, a1, a2, a3) in [(p0.x, c1.x, c2.x, p1.x), (p0.y, c1.y, c2.y, p1.y)] {
         let v0 = a1 - a0;
         let v1 = a2 - a1;
@@ -1383,24 +1393,29 @@ fn cubic_extremes(p0: Point, c1: Point, c2: Point, p1: Point) -> Vec<f64> {
         let a = v0 - 2.0 * v1 + v2;
         let b = 2.0 * (v1 - v0);
         let c = v0;
-        let roots = if a.abs() < 1e-12 {
-            if b.abs() < 1e-12 {
-                Vec::new()
-            } else {
-                vec![-c / b]
+        if a.abs() < 1e-12 {
+            if b.abs() >= 1e-12 {
+                let t = -c / b;
+                if t > 0.0 && t < 1.0 {
+                    visit(t);
+                }
             }
         } else {
             let disc = b * b - 4.0 * a * c;
-            if disc < 0.0 {
-                Vec::new()
-            } else {
+            if disc >= 0.0 {
                 let root = disc.sqrt();
-                vec![(-b + root) / (2.0 * a), (-b - root) / (2.0 * a)]
+                let denom = 2.0 * a;
+                let t1 = (-b + root) / denom;
+                if t1 > 0.0 && t1 < 1.0 {
+                    visit(t1);
+                }
+                let t2 = (-b - root) / denom;
+                if t2 > 0.0 && t2 < 1.0 {
+                    visit(t2);
+                }
             }
-        };
-        out.extend(roots.into_iter().filter(|t| *t > 0.0 && *t < 1.0));
+        }
     }
-    out
 }
 
 /// The center parametrisation of an elliptical arc (SVG implementation notes F.6.5), for an axis
@@ -1445,8 +1460,9 @@ fn arc_parameters(
     Some((centre, theta1, delta, rx, ry))
 }
 
-/// The points of an arc at its extremes (the axis-aligned extremes that lie on the arc).
-fn arc_extremes(
+/// Visits the points of an arc at its axis-aligned extremes that lie on the arc.
+#[allow(clippy::too_many_arguments)]
+fn for_each_arc_extreme(
     from: Point,
     to: Point,
     rx: f64,
@@ -1454,13 +1470,13 @@ fn arc_extremes(
     rotation: f64,
     large: bool,
     sweep: bool,
-) -> Vec<Point> {
+    mut visit: impl FnMut(Point),
+) {
     let Some((centre, theta1, delta, rx, ry)) =
         arc_parameters(from, to, rx, ry, large, sweep).filter(|_| rotation == 0.0)
     else {
-        return Vec::new();
+        return;
     };
-    let mut out = Vec::new();
     for angle in [0.0, PI / 2.0, PI, 3.0 * PI / 2.0] {
         let offset = (angle - theta1).rem_euclid(2.0 * PI);
         let on_arc = if delta >= 0.0 {
@@ -1469,13 +1485,12 @@ fn arc_extremes(
             (2.0 * PI - offset) % (2.0 * PI) <= -delta
         };
         if on_arc {
-            out.push(Point::new(
+            visit(Point::new(
                 centre.x + rx * cos(angle),
                 centre.y + ry * sin(angle),
             ));
         }
     }
-    out
 }
 
 fn arc_length(

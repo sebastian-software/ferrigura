@@ -14,6 +14,7 @@ pub mod common;
 pub mod context;
 pub mod design;
 pub mod er;
+pub(crate) mod fast_hash;
 pub mod flowchart;
 pub mod fonts;
 pub mod gantt;

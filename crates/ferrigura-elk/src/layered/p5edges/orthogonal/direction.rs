@@ -13,7 +13,7 @@
 //! `==` on both coordinates, and its `hashCode` differs for -0.0 and 0.0, so bit equality agrees
 //! with Java for every value routing produces.
 
-use std::collections::HashSet;
+use crate::fast_hash::FastHashSet as HashSet;
 
 use crate::core::data::enums::PortSide;
 use crate::core::math::KVector;

@@ -22,6 +22,7 @@ use super::geom::{BBox, Point};
 use super::markdown::{MarkdownWordType, br_tag_length, lines_for_wrapping, non_markdown_to_lines};
 use crate::RenderError;
 use crate::common::decode_entities;
+use crate::fast_hash::FastHashMap;
 use crate::fonts::FontFace;
 use crate::svg::{escape_into, label_text_into, push_number};
 
@@ -650,8 +651,8 @@ fn measure_label(
             } else {
                 // Cache only original words. Wrapping also tries transient prefixes and
                 // suffixes of oversized words; retaining those could use quadratic space.
-                let mut advances: HashMap<*const Face, HashMap<&str, [Option<f64>; 2]>> =
-                    HashMap::new();
+                let mut advances: FastHashMap<*const Face, HashMap<&str, [Option<f64>; 2]>> =
+                    FastHashMap::default();
                 for (index, word) in words.iter().enumerate() {
                     let entry = advances
                         .entry(std::ptr::from_ref(word.face))

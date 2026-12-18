@@ -16,7 +16,7 @@
 //! as `double`, so `Double.floatValue()` in `insertSorted` changes nothing and the sorted
 //! insertion compares doubles.
 
-use std::collections::HashMap;
+use crate::fast_hash::FastHashMap as HashMap;
 
 use crate::layered::lgraph::LGraph;
 
@@ -442,7 +442,7 @@ mod tests {
 
         let mut arena = Arena::default();
         let segment = arena.new_segment();
-        let mut map = HashMap::new();
+        let mut map = HashMap::default();
         add_port_positions(&mut arena, &graph, segment, 0, &mut map);
         assert_eq!(map.len(), count);
         assert_eq!(arena.segments[segment].ports.len(), count);

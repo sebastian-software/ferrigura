@@ -18,7 +18,7 @@
 //! subset bytes and their weight and style, so a different subset gets a different name.
 
 use std::borrow::Borrow;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, LazyLock, Mutex};
@@ -30,6 +30,7 @@ use read_fonts::{FontRef, TableProvider};
 use skera::{DEFAULT_LAYOUT_FEATURES, Plan, SubsetFlags, subset_font};
 
 use crate::error::TextError;
+use crate::fast_hash::FastHashMap;
 use crate::fonts::{Face, FontFamily, FontStyle};
 use crate::measure::{Run, for_each_fallback_run};
 
@@ -41,7 +42,7 @@ pub struct SubsetCache(Mutex<CacheState>);
 
 #[derive(Default)]
 struct CacheState {
-    entries: HashMap<CacheKey, CacheEntry>,
+    entries: FastHashMap<CacheKey, CacheEntry>,
     bytes: usize,
     clock: u64,
 }
@@ -262,46 +263,32 @@ pub struct EmbeddedFamily {
 ///
 /// Returns an error if a face cannot be parsed or subsetting fails.
 pub fn embed_runs(runs: &[Run<'_, '_>]) -> Result<Vec<EmbeddedFamily>, TextError> {
-    let SelectedRuns {
-        stretches,
-        faces,
-        metric_faces,
-    } = select_runs(runs)?;
     let names_only = FONT_SOURCES.with_borrow(Option::is_some);
-    let mut embedded = Vec::new();
+    let mut buckets = collect_face_buckets(runs, !names_only)?;
+    let mut embedded = Vec::with_capacity(buckets.len());
     let mut index = 0;
-    while index < faces.len() {
+    while index < buckets.len() {
         let first = index;
-        let primary = faces[index];
+        let primary = buckets[index].face;
         let mut subsets = Vec::new();
-        while index < faces.len()
-            && same_family(primary, faces[index])
+        while index < buckets.len()
+            && same_family(primary, buckets[index].face)
             && (primary.family() != FontFamily::Registered
-                || (primary.weight().css_value() == faces[index].weight().css_value()
-                    && primary.style() == faces[index].style()))
+                || (primary.weight().css_value() == buckets[index].face.weight().css_value()
+                    && primary.style() == buckets[index].face.style()))
         {
-            let face = faces[index];
+            let bucket = &mut buckets[index];
+            let face = bucket.face;
             index += 1;
             if names_only {
                 continue;
             }
-            let mut ascii_mask = [0u64; 2];
-            let mut non_ascii: Vec<char> = Vec::new();
-            for run in stretches.iter().filter(|run| same_face(run.face, face)) {
-                for ch in run.text.chars() {
-                    if ch.is_ascii() {
-                        let b = ch as u8;
-                        ascii_mask[(b >> 6) as usize] |= 1u64 << (b & 63);
-                    } else {
-                        non_ascii.push(ch);
-                    }
-                }
-            }
+            let ascii_mask = bucket.ascii_mask;
             let has_collapsed_ws =
                 (ascii_mask[0] & ((1u64 << b'\n') | (1u64 << b'\r') | (1u64 << b'\t'))) != 0;
             let mut characters = Vec::with_capacity(
                 (ascii_mask[0].count_ones() + ascii_mask[1].count_ones()) as usize
-                    + non_ascii.len()
+                    + bucket.non_ascii.len()
                     + 1,
             );
             for (word_idx, &word) in ascii_mask.iter().enumerate() {
@@ -313,13 +300,13 @@ pub fn embed_runs(runs: &[Run<'_, '_>]) -> Result<Vec<EmbeddedFamily>, TextError
                     characters.push(char::from((base + bit) as u8));
                 }
             }
-            if !non_ascii.is_empty() {
-                non_ascii.sort_unstable();
-                non_ascii.dedup();
-                characters.extend(non_ascii);
+            if !bucket.non_ascii.is_empty() {
+                bucket.non_ascii.sort_unstable();
+                bucket.non_ascii.dedup();
+                characters.extend(bucket.non_ascii.iter().copied());
             }
             if (ascii_mask[0] & (1u64 << b' ')) == 0
-                && (metric_faces.iter().any(|metric| same_face(metric, face))
+                && (bucket.is_metric_only
                     || has_collapsed_ws
                     || (!characters.is_empty()
                         && characters.iter().all(|&character| !face.covers(character))))
@@ -332,7 +319,7 @@ pub fn embed_runs(runs: &[Run<'_, '_>]) -> Result<Vec<EmbeddedFamily>, TextError
         let (name, css) = if names_only {
             (
                 primary.family_name().to_owned(),
-                external_rules(&faces[first..index]),
+                external_rules(&buckets[first..index]),
             )
         } else {
             let name = family_name(primary.family(), &subsets);
@@ -354,8 +341,9 @@ pub fn embed_runs(runs: &[Run<'_, '_>]) -> Result<Vec<EmbeddedFamily>, TextError
     }
     let mut variables = std::collections::BTreeMap::new();
     for index in 0..embedded.len() {
-        let primary = faces
+        let primary = buckets
             .iter()
+            .map(|b| b.face)
             .find(|face| matches_embedded(face, &embedded[index]));
         // Bind host names only inside the stylesheet, never inside label attributes.
         // A selected fallback may also be the first family of the diagram's base style.
@@ -364,55 +352,54 @@ pub fn embed_runs(runs: &[Run<'_, '_>]) -> Result<Vec<EmbeddedFamily>, TextError
             embedded[index].css_family = format!("var({variable})");
             continue;
         }
-        let fallback_names: Vec<String> = if embedded[index].family == FontFamily::Registered {
-            primary
-                .into_iter()
-                .flat_map(|face| face.registered_fallbacks())
-                .filter_map(|fallback| {
-                    embedded
+        let mut css_family = String::with_capacity(embedded[index].name.len() + 2);
+        push_quoted_css(&mut css_family, &embedded[index].name, false);
+        if embedded[index].family == FontFamily::Registered {
+            if let Some(face) = primary {
+                for fallback in face.registered_fallbacks() {
+                    if let Some(family) = embedded
                         .iter()
                         .find(|family| matches_embedded(fallback, family))
-                        .map(|family| family.name.clone())
-                })
-                .collect()
+                    {
+                        css_family.push_str(", ");
+                        push_quoted_css(&mut css_family, &family.name, false);
+                    }
+                }
+            }
         } else if matches!(embedded[index].family, FontFamily::Sans | FontFamily::Mono) {
-            [
+            for fallback in [
                 FontFamily::Arrows,
                 FontFamily::TextSymbols,
                 FontFamily::Emoji,
-            ]
-            .iter()
-            .filter_map(|fallback| {
-                embedded
-                    .iter()
-                    .find(|family| family.family == *fallback)
-                    .map(|family| family.name.clone())
-            })
-            .collect()
-        } else {
-            Vec::new()
-        };
-        embedded[index].css_family = std::iter::once(embedded[index].name.clone())
-            .chain(fallback_names)
-            .map(|name| quoted_family(&name))
-            .collect::<Vec<_>>()
-            .join(", ");
+            ] {
+                if let Some(family) = embedded.iter().find(|family| family.family == fallback) {
+                    css_family.push_str(", ");
+                    push_quoted_css(&mut css_family, &family.name, false);
+                }
+            }
+        }
+        embedded[index].css_family = css_family;
     }
     // Bind original requested faces, not only the stretches: all glyphs may have fallen back.
     for run in runs {
         let Some(variable) = run.face.css_variable() else {
             continue;
         };
-        let names: Vec<_> = std::iter::once(run.face)
+        let mut names = String::new();
+        for face in std::iter::once(run.face)
             .chain(run.face.registered_fallbacks().iter().map(AsRef::as_ref))
-            .filter_map(|face| {
-                embedded
-                    .iter()
-                    .find(|family| matches_embedded(face, family))
-                    .map(|family| quoted_family(&family.name))
-            })
-            .collect();
-        variables.insert(variable.to_owned(), names.join(", "));
+        {
+            if let Some(family) = embedded
+                .iter()
+                .find(|family| matches_embedded(face, family))
+            {
+                if !names.is_empty() {
+                    names.push_str(", ");
+                }
+                push_quoted_css(&mut names, &family.name, false);
+            }
+        }
+        variables.insert(variable.to_owned(), names);
     }
     if let Some(first) = embedded.first_mut() {
         first.variables = variables.into_iter().collect();
@@ -421,10 +408,11 @@ pub fn embed_runs(runs: &[Run<'_, '_>]) -> Result<Vec<EmbeddedFamily>, TextError
 }
 
 /// The selected designs are in stable order, independent of the host source list.
-fn external_rules(faces: &[&Face]) -> String {
+fn external_rules(buckets: &[FaceBucket<'_>]) -> String {
     FONT_SOURCES.with_borrow(|sources| {
         let mut css = String::new();
-        for face in faces {
+        for bucket in buckets {
+            let face = bucket.face;
             let Some(source) = sources
                 .as_deref()
                 .unwrap_or_default()
@@ -438,14 +426,16 @@ fn external_rules(faces: &[&Face]) -> String {
             else {
                 continue;
             };
+            css.push_str("@font-face{font-family:");
+            push_quoted_css(&mut css, face.family_name(), false);
             let _ = write!(
                 css,
-                "@font-face{{font-family:{};font-weight:{};font-style:{};src:url({})}}",
-                quoted_family(face.family_name()),
+                ";font-weight:{};font-style:{};src:url(",
                 source.weight,
                 source.style.css_keyword(),
-                quoted_css(&source.url, true),
             );
+            push_quoted_css(&mut css, &source.url, true);
+            css.push_str(")}");
         }
         css
     })
@@ -454,11 +444,12 @@ fn external_rules(faces: &[&Face]) -> String {
 /// Quote a family as a single CSS string. Hex escapes keep punctuation, controls and XML
 /// delimiters inert even when the SVG is inlined in HTML. The space terminates each escape.
 fn quoted_family(name: &str) -> String {
-    quoted_css(name, false)
+    let mut quoted = String::with_capacity(name.len() + 2);
+    push_quoted_css(&mut quoted, name, false);
+    quoted
 }
 
-fn quoted_css(name: &str, url: bool) -> String {
-    let mut quoted = String::with_capacity(name.len() + 2);
+fn push_quoted_css(quoted: &mut String, name: &str, url: bool) {
     quoted.push('"');
     for c in name.chars() {
         if c.is_alphanumeric()
@@ -471,71 +462,106 @@ fn quoted_css(name: &str, url: bool) -> String {
         }
     }
     quoted.push('"');
-    quoted
 }
 
-/// The actual fallback stretches and faces selected for a set of measured runs. Keeping this
-/// separate from serialization lets font output share the same selection without subsetting.
-struct SelectedRuns<'a, 'f> {
-    stretches: Vec<Run<'a, 'f>>,
-    faces: Vec<&'f Face>,
-    metric_faces: Vec<&'f Face>,
+/// Per-face character coverage accumulated in a single pass over fallback runs.
+struct FaceBucket<'f> {
+    face: &'f Face,
+    ascii_mask: [u64; 2],
+    non_ascii: Vec<char>,
+    is_metric_only: bool,
 }
 
-fn select_runs<'a, 'f>(runs: &[Run<'a, 'f>]) -> Result<SelectedRuns<'a, 'f>, TextError> {
-    // The stretches each run is set in, after the fallback to the symbol face: a subset holds the
-    // characters drawn in its face, and no other.
-    let mut stretches = Vec::with_capacity(runs.len());
+fn cmp_ascii_case_insensitive(a: &str, b: &str) -> std::cmp::Ordering {
+    a.bytes()
+        .map(|byte| byte.to_ascii_lowercase())
+        .cmp(b.bytes().map(|byte| byte.to_ascii_lowercase()))
+}
+
+fn collect_face_buckets<'f>(
+    runs: &[Run<'_, 'f>],
+    collect_chars: bool,
+) -> Result<Vec<FaceBucket<'f>>, TextError> {
+    let mut buckets: Vec<FaceBucket<'f>> = Vec::with_capacity(4);
     for run in runs {
         let _ = for_each_fallback_run::<std::convert::Infallible>(*run, |stretch| {
-            stretches.push(stretch);
+            let bucket = if let Some(existing) = buckets
+                .iter_mut()
+                .find(|bucket| same_face(bucket.face, stretch.face))
+            {
+                existing
+            } else {
+                buckets.push(FaceBucket {
+                    face: stretch.face,
+                    ascii_mask: [0; 2],
+                    non_ascii: Vec::new(),
+                    is_metric_only: false,
+                });
+                let last = buckets.len() - 1;
+                &mut buckets[last]
+            };
+            if collect_chars {
+                for ch in stretch.text.chars() {
+                    if ch.is_ascii() {
+                        let b = ch as u8;
+                        bucket.ascii_mask[(b >> 6) as usize] |= 1u64 << (b & 63);
+                    } else {
+                        bucket.non_ascii.push(ch);
+                    }
+                }
+            }
             Ok(())
         });
     }
-    let mut faces: Vec<&Face> = stretches.iter().map(|run| run.face).collect();
     // SVG line boxes use the first family's metrics even when every character falls back.
     // Keep supplied primary faces in the cascade; a space gives the metrics-only subset a cmap.
-    let metric_faces: Vec<&Face> = runs
-        .iter()
-        .map(|run| run.face)
-        .filter(|face| face.family() == FontFamily::Registered)
-        .filter(|face| !faces.iter().any(|drawn| same_face(face, drawn)))
-        .collect();
-    faces.extend(metric_faces.iter().copied());
-    faces.sort_by_key(|face| {
-        (
-            family_order(face.family()),
-            if face.family() == FontFamily::Registered {
-                face.family_name().to_ascii_lowercase()
-            } else {
-                String::new()
-            },
-            face.weight().css_value(),
-            match face.style() {
-                FontStyle::Normal => 0,
-                FontStyle::Italic => 1,
-            },
-        )
+    for run in runs {
+        if run.face.family() == FontFamily::Registered
+            && !buckets.iter().any(|drawn| same_face(run.face, drawn.face))
+        {
+            buckets.push(FaceBucket {
+                face: run.face,
+                ascii_mask: [0; 2],
+                non_ascii: Vec::new(),
+                is_metric_only: true,
+            });
+        }
+    }
+    buckets.sort_by(|a, b| {
+        let fa = a.face;
+        let fb = b.face;
+        family_order(fa.family())
+            .cmp(&family_order(fb.family()))
+            .then_with(|| {
+                if fa.family() == FontFamily::Registered && fb.family() == FontFamily::Registered {
+                    cmp_ascii_case_insensitive(fa.family_name(), fb.family_name())
+                } else {
+                    std::cmp::Ordering::Equal
+                }
+            })
+            .then_with(|| fa.weight().css_value().cmp(&fb.weight().css_value()))
+            .then_with(|| {
+                let sa = u8::from(fa.style() == FontStyle::Italic);
+                let sb = u8::from(fb.style() == FontStyle::Italic);
+                sa.cmp(&sb)
+            })
     });
-    faces.dedup_by(|a, b| same_face(a, b));
-    for pair in faces.windows(2) {
-        if same_family(pair[0], pair[1])
-            && pair[0].weight().css_value() == pair[1].weight().css_value()
-            && pair[0].style() == pair[1].style()
+    for pair in buckets.windows(2) {
+        let a = pair[0].face;
+        let b = pair[1].face;
+        if same_family(a, b)
+            && a.weight().css_value() == b.weight().css_value()
+            && a.style() == b.style()
         {
             return Err(TextError::Registration(format!(
                 "cannot embed different font data for family {:?}, weight {}, style {} in one SVG",
-                pair[0].family_name(),
-                pair[0].weight().css_value(),
-                pair[0].style().css_keyword()
+                a.family_name(),
+                a.weight().css_value(),
+                a.style().css_keyword()
             )));
         }
     }
-    Ok(SelectedRuns {
-        stretches,
-        faces,
-        metric_faces,
-    })
+    Ok(buckets)
 }
 
 /// The subset of `face` to the characters of `text`, with the default layout features, the legacy
@@ -949,7 +975,7 @@ pub(crate) fn parse_variation_defaults(font: &FontRef<'_>) -> Option<String> {
 
 #[cfg(test)]
 mod selection_tests {
-    use super::select_runs;
+    use super::collect_face_buckets;
     use crate::{FontRegistry, FontStyle, FontWeight, Run};
 
     #[test]
@@ -980,25 +1006,21 @@ mod selection_tests {
             text: "→",
             face: &primary,
         }];
-        let selected = select_runs(&runs).unwrap();
-        assert_eq!(selected.stretches.len(), 1);
-        assert_eq!(selected.stretches[0].text, "→");
-        assert_eq!(selected.stretches[0].face.family_name(), "arrows");
-        assert_eq!(selected.metric_faces.len(), 1);
-        assert_eq!(selected.metric_faces[0].family_name(), "primary");
-        assert_eq!(selected.faces.len(), 2);
-        assert!(
-            selected
-                .faces
-                .iter()
-                .any(|face| face.family_name() == "primary")
-        );
-        assert!(
-            selected
-                .faces
-                .iter()
-                .any(|face| face.family_name() == "arrows")
-        );
+        let buckets = collect_face_buckets(&runs, true).unwrap();
+        assert_eq!(buckets.len(), 2);
+        let arrows = buckets
+            .iter()
+            .find(|bucket| bucket.face.family_name() == "arrows")
+            .unwrap();
+        assert!(!arrows.is_metric_only);
+        assert_eq!(arrows.non_ascii, vec!['→']);
+        let primary_bucket = buckets
+            .iter()
+            .find(|bucket| bucket.face.family_name() == "primary")
+            .unwrap();
+        assert!(primary_bucket.is_metric_only);
+        assert_eq!(primary_bucket.ascii_mask, [0; 2]);
+        assert!(primary_bucket.non_ascii.is_empty());
     }
 }
 

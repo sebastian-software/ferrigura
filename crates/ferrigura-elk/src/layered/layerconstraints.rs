@@ -9,7 +9,7 @@
 //! `LAST` nodes into the first and last layers, with the label dummies on their edges, and puts the
 //! hidden nodes into layers of their own before and after them.
 
-use std::collections::HashMap;
+use crate::fast_hash::FastHashMap as HashMap;
 
 use crate::core::data::JavaEnum;
 use crate::core::data::enums::{LayerConstraint, NodeType, PortSide};
@@ -196,7 +196,7 @@ fn can_reverse_incoming(graph: &LGraph, target_constraint: LayerConstraint, edge
 pub fn preprocess(graph: &mut LGraph) -> Result<(), LayoutError> {
     let mut hidden = Vec::new();
     let mut kept = Vec::new();
-    let mut connections: HashMap<usize, HiddenNodeConnections> = HashMap::new();
+    let mut connections: HashMap<usize, HiddenNodeConnections> = HashMap::default();
     for node in graph.layerless_nodes.clone() {
         if matches!(
             constraint(graph, node),
