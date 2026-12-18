@@ -11,8 +11,8 @@
 //! to the hyperedge created first, which is the order this port keeps. This is an assumption about
 //! GWT's `hashCode`, not something the Java source states.
 
+use crate::fast_hash::FastHashMap as HashMap;
 use std::cmp::Ordering;
-use std::collections::HashMap;
 
 use crate::core::data::enums::PortSide;
 use crate::java::sort;
@@ -143,7 +143,7 @@ pub(super) fn count_crossings(
     // order; a merged one stays in place, marked dead, as the Java set removes it.
     let mut hyperedges: Vec<Hyperedge> = Vec::new();
     let mut alive: Vec<bool> = Vec::new();
-    let mut port_to_hyperedge: HashMap<usize, usize> = HashMap::new();
+    let mut port_to_hyperedge: HashMap<usize, usize> = HashMap::default();
     for &node in left {
         for &source_port in &layout.node_ports[node] {
             for &edge in net.outgoing(source_port) {

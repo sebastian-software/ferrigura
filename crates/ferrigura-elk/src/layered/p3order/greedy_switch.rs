@@ -19,7 +19,7 @@
 //! and its node from switching, and `NorthSouthEdgeNeighbouringNodeCrossingsCounter` counts the
 //! crossings of the implicit edges between the dummies and their nodes' ports.
 
-use std::collections::HashMap;
+use crate::fast_hash::FastHashMap as HashMap;
 
 use crate::core::data::enums::{NodeType, PortSide};
 use crate::java::sort;
@@ -342,7 +342,7 @@ struct NorthSouthEdgeNeighbouringNodeCrossingsCounter {
 impl NorthSouthEdgeNeighbouringNodeCrossingsCounter {
     /// `new` with `initializePortPositions`: the southern, then the northern ports of each node.
     fn new(net: &Net, layout: &Layout, nodes: &[usize]) -> Self {
-        let mut port_positions = HashMap::new();
+        let mut port_positions = HashMap::default();
         for &node in nodes {
             for side in [PortSide::SOUTH, PortSide::NORTH] {
                 for (id, port) in
@@ -572,7 +572,7 @@ struct BetweenLayerEdgeTwoNodeCrossingsCounter {
 impl BetweenLayerEdgeTwoNodeCrossingsCounter {
     /// The constructor with `setPortPositionsForNeighbouringLayers`.
     fn new(net: &Net, layout: &Layout, free: usize) -> Self {
-        let mut port_positions = HashMap::new();
+        let mut port_positions = HashMap::default();
         let mut set_positions_for_layer = |layer: usize, side: PortSide| {
             let mut port_id = 0;
             for &node in &layout.order[layer] {

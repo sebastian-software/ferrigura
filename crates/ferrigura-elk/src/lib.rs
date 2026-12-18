@@ -20,6 +20,7 @@ pub mod common;
 pub mod core;
 pub mod elkjs_0_12;
 pub mod error;
+pub(crate) mod fast_hash;
 pub mod graph;
 pub mod java;
 pub mod json;

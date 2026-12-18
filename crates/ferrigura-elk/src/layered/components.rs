@@ -15,7 +15,7 @@
 //! Not ported: external ports (a component's port sides), the model order placers (the component
 //! ordering option must be NONE), and the components compactor (COMPACTION_CONNECTED_COMPONENTS).
 
-use std::collections::HashMap;
+use crate::fast_hash::FastHashMap as HashMap;
 
 use crate::core::data::OptionId;
 use crate::core::data::enums::GraphProperties;
@@ -121,9 +121,9 @@ fn transplant(
     members: &[usize],
     into: &mut LGraph,
 ) -> Result<Vec<usize>, LayoutError> {
-    let mut port_map: HashMap<usize, usize> = HashMap::new();
-    let mut edge_map: HashMap<usize, usize> = HashMap::new();
-    let mut label_map: HashMap<LabelId, LabelId> = HashMap::new();
+    let mut port_map: HashMap<usize, usize> = HashMap::default();
+    let mut edge_map: HashMap<usize, usize> = HashMap::default();
+    let mut label_map: HashMap<LabelId, LabelId> = HashMap::default();
     let mut new_nodes = Vec::with_capacity(members.len());
     for &old in members {
         let source = &from.nodes[old];

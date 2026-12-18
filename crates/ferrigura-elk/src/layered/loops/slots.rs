@@ -6,7 +6,9 @@
 //! trunks do not cross, and labels that overlap get different slots. The crossing graph is built on
 //! the hyperedge segments of the orthogonal router, and its cycles are broken by the same code.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::VecDeque;
+
+use crate::fast_hash::FastHashSet as HashSet;
 
 use crate::core::data::enums::PortSide;
 use crate::java::sort::sort_by;

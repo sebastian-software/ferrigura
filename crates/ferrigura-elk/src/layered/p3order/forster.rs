@@ -15,7 +15,7 @@
 //! only by the semi-interactive processor, which is not ported, so the pass between normal nodes
 //! does not run.
 
-use std::collections::HashMap;
+use crate::fast_hash::{FastBuildHasher, FastHashMap as HashMap};
 
 use crate::core::data::enums::NodeType;
 use crate::layered::LayoutError;
@@ -183,7 +183,7 @@ impl ForsterConstraintResolver {
     /// `new ForsterConstraintResolver` with its `initAtNodeLevel` calls: the members of each layout
     /// unit, in the order of the layers.
     pub(super) fn new(net: &Net, layout: &Layout) -> Self {
-        let mut layout_units: HashMap<usize, Vec<usize>> = HashMap::new();
+        let mut layout_units: HashMap<usize, Vec<usize>> = HashMap::default();
         let mut has_successor_constraints = false;
         let nodes = &net.graph().nodes;
         for &node in layout.order.iter().flatten() {
@@ -246,7 +246,7 @@ impl ForsterConstraintResolver {
         }
         let mut groups = Groups {
             arena: Vec::with_capacity(nodes.len()),
-            of_node: HashMap::with_capacity(nodes.len()),
+            of_node: HashMap::with_capacity_and_hasher(nodes.len(), FastBuildHasher),
             states,
         };
         let mut list: Vec<usize> = nodes.iter().map(|&node| groups.group_of(node)).collect();
