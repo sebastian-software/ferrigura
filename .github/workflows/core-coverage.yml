@@ -12,6 +12,9 @@ concurrency:
   group: core-coverage-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  FERRIGURA_FONT_DIR: ${{ github.workspace }}/crates/ferrigura-text/tests/fixtures/defaults/fonts
+
 jobs:
   coverage:
     runs-on: ubuntu-latest
