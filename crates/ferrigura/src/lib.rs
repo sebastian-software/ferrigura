@@ -682,6 +682,27 @@ impl Renderer {
     /// The view of a diagram type with no directive, resolved at its first render.
     fn view(&self, plugin: Plugin) -> Result<Arc<View>, RenderError> {
         let kind = plugin.kind();
+        if self.site.is_default() && self.fonts.is_none() {
+            // Default site + default fonts produce the exact same immutable view across every
+            // renderer; cache it per diagram type process-wide so cold renderers skip config
+            // cloning and lenient schema parsing.
+            type DefaultViews = Mutex<HashMap<DiagramType, Result<Arc<View>, String>>>;
+            static DEFAULT_VIEWS: LazyLock<DefaultViews> =
+                LazyLock::new(|| Mutex::new(HashMap::new()));
+            let known = lock(&DEFAULT_VIEWS).get(&kind).cloned();
+            let resolved = match known {
+                Some(resolved) => resolved,
+                None => {
+                    let resolved =
+                        View::resolve(&self.site, plugin, &Value::empty_object(), false, |theme| {
+                            self.site_tokens(theme)
+                        })
+                        .map(Arc::new);
+                    lock(&DEFAULT_VIEWS).entry(kind).or_insert(resolved).clone()
+                }
+            };
+            return resolved.map_err(RenderError::Config);
+        }
         let known = lock(&self.views).get(&kind).cloned();
         let resolved = match known {
             Some(resolved) => resolved,
@@ -935,8 +956,12 @@ impl RendererBuilder {
         let limits = parse_limits(site.settings());
         let overrides = site.user_theme_variables(&Value::empty_object());
         let configuration = {
-            let mut configuration = serde_json::to_string(&self.config)
-                .unwrap_or_else(|_| canonical_value_json(&self.config));
+            let mut configuration = if is_empty_object(&self.config) {
+                "{}".to_owned()
+            } else {
+                serde_json::to_string(&self.config)
+                    .unwrap_or_else(|_| canonical_value_json(&self.config))
+            };
             if let Some(fingerprint) = font_fingerprint {
                 configuration.push_str(&format!(";fonts={fingerprint:016x}"));
             }
@@ -1938,6 +1963,28 @@ mod view_tests {
 
     fn json(value: serde_json::Value) -> Value {
         Value::from(value)
+    }
+
+    #[test]
+    fn default_renderers_share_process_wide_views_and_isolate_custom_sites() {
+        let first = Renderer::new(&Value::empty_object());
+        let second = Renderer::new(&Value::empty_object());
+        let custom = Renderer::new(&json(serde_json::json!({ "theme": "dark" })));
+        let custom_fonts = Renderer::builder(&Value::empty_object())
+            .with(diagrams::flowchart())
+            .font("CustomSans", SANS)
+            .expect("valid font")
+            .build();
+        let plugin = diagrams::flowchart();
+
+        let v1 = first.view(plugin).expect("default view");
+        let v2 = second.view(plugin).expect("default view");
+        let v_custom = custom.view(plugin).expect("custom site view");
+        let v_fonts = custom_fonts.view(plugin).expect("custom fonts view");
+
+        assert!(Arc::ptr_eq(&v1, &v2));
+        assert!(!Arc::ptr_eq(&v1, &v_custom));
+        assert!(!Arc::ptr_eq(&v1, &v_fonts));
     }
 
     const SANS: &[u8] = include_bytes!(
