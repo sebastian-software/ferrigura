@@ -39,11 +39,11 @@ pub use embed::{
 };
 pub use error::TextError;
 pub use fonts::{Face, FontFamily, FontStyle, FontWeight, face};
-#[doc(hidden)]
-pub use measure::checked_fallback_runs;
 pub use measure::{
     Run, fallback_faces, fallback_runs, layout_width, measure, measure_data, measure_line,
 };
+#[doc(hidden)]
+pub use measure::{SharedShapeCache, checked_fallback_runs, with_shape_cache};
 pub use metrics::{FontMetrics, TextBox, font_metrics, text_box};
 #[doc(hidden)]
 pub use missing::{NOTDEF_MARKER, missing_glyph_positions, notdef_font_css};

@@ -48,7 +48,7 @@ struct CacheState {
 }
 
 trait CacheKeyRef {
-    fn parts(&self) -> (usize, usize, &[char]);
+    fn parts(&self) -> (usize, usize, [u64; 2], &[char]);
 }
 
 impl PartialEq for dyn CacheKeyRef + '_ {
@@ -61,10 +61,11 @@ impl Eq for dyn CacheKeyRef + '_ {}
 
 impl Hash for dyn CacheKeyRef + '_ {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        let (addr, len, chars) = self.parts();
+        let (addr, len, ascii_mask, non_ascii) = self.parts();
         addr.hash(state);
         len.hash(state);
-        chars.hash(state);
+        ascii_mask.hash(state);
+        non_ascii.hash(state);
     }
 }
 
@@ -72,12 +73,18 @@ impl Hash for dyn CacheKeyRef + '_ {
 struct CacheKey {
     data_address: usize,
     data_len: usize,
-    characters: Arc<[char]>,
+    ascii_mask: [u64; 2],
+    non_ascii: Arc<[char]>,
 }
 
 impl CacheKeyRef for CacheKey {
-    fn parts(&self) -> (usize, usize, &[char]) {
-        (self.data_address, self.data_len, &self.characters)
+    fn parts(&self) -> (usize, usize, [u64; 2], &[char]) {
+        (
+            self.data_address,
+            self.data_len,
+            self.ascii_mask,
+            &self.non_ascii,
+        )
     }
 }
 
@@ -91,10 +98,11 @@ impl Eq for CacheKey {}
 
 impl Hash for CacheKey {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        let (addr, len, chars) = self.parts();
+        let (addr, len, ascii_mask, non_ascii) = self.parts();
         addr.hash(state);
         len.hash(state);
-        chars.hash(state);
+        ascii_mask.hash(state);
+        non_ascii.hash(state);
     }
 }
 
@@ -107,12 +115,18 @@ impl<'a> Borrow<dyn CacheKeyRef + 'a> for CacheKey {
 struct LookupKey<'a> {
     data_address: usize,
     data_len: usize,
-    characters: &'a [char],
+    ascii_mask: [u64; 2],
+    non_ascii: &'a [char],
 }
 
 impl CacheKeyRef for LookupKey<'_> {
-    fn parts(&self) -> (usize, usize, &[char]) {
-        (self.data_address, self.data_len, self.characters)
+    fn parts(&self) -> (usize, usize, [u64; 2], &[char]) {
+        (
+            self.data_address,
+            self.data_len,
+            self.ascii_mask,
+            self.non_ascii,
+        )
     }
 }
 
@@ -283,38 +297,32 @@ pub fn embed_runs(runs: &[Run<'_, '_>]) -> Result<Vec<EmbeddedFamily>, TextError
             if names_only {
                 continue;
             }
-            let ascii_mask = bucket.ascii_mask;
+            let mut ascii_mask = bucket.ascii_mask;
             let has_collapsed_ws =
                 (ascii_mask[0] & ((1u64 << b'\n') | (1u64 << b'\r') | (1u64 << b'\t'))) != 0;
-            let mut characters = Vec::with_capacity(
-                (ascii_mask[0].count_ones() + ascii_mask[1].count_ones()) as usize
-                    + bucket.non_ascii.len()
-                    + 1,
-            );
-            for (word_idx, &word) in ascii_mask.iter().enumerate() {
-                let mut rem = word;
-                let base = (word_idx as u32) << 6;
-                while rem != 0 {
-                    let bit = rem.trailing_zeros();
-                    rem &= rem - 1;
-                    characters.push(char::from((base + bit) as u8));
-                }
-            }
             if !bucket.non_ascii.is_empty() {
                 bucket.non_ascii.sort_unstable();
                 bucket.non_ascii.dedup();
-                characters.extend(bucket.non_ascii.iter().copied());
             }
-            if (ascii_mask[0] & (1u64 << b' ')) == 0
-                && (bucket.is_metric_only
-                    || has_collapsed_ws
-                    || (!characters.is_empty()
-                        && characters.iter().all(|&character| !face.covers(character))))
-            {
-                let pos = characters.partition_point(|&c| c < ' ');
-                characters.insert(pos, ' ');
+            if (ascii_mask[0] & (1u64 << b' ')) == 0 {
+                let has_any = (ascii_mask[0] | ascii_mask[1]) != 0 || !bucket.non_ascii.is_empty();
+                let all_uncovered = has_any
+                    && face.meta().map_or(true, |meta| {
+                        (ascii_mask[0] & meta.ascii_coverage[0]) == 0
+                            && (ascii_mask[1] & meta.ascii_coverage[1]) == 0
+                    })
+                    && bucket
+                        .non_ascii
+                        .iter()
+                        .all(|&character| !face.covers(character));
+                if bucket.is_metric_only || has_collapsed_ws || all_uncovered {
+                    ascii_mask[0] |= 1u64 << b' ';
+                }
             }
-            subsets.push((face, cached_subset(face, &characters)?));
+            subsets.push((
+                face,
+                cached_subset_parts(face, ascii_mask, &bucket.non_ascii)?,
+            ));
         }
         let (name, css) = if names_only {
             (
@@ -612,10 +620,29 @@ fn family_order(family: FontFamily) -> u8 {
 /// text with a line break or a tab needs the space glyph even when it has no space of its own.
 const COLLAPSED_WHITE_SPACE: [char; 3] = ['\n', '\r', '\t'];
 
+#[cfg(test)]
 fn cached_subset(face: &Face, characters: &[char]) -> Result<SubsetData, TextError> {
+    let mut ascii_mask = [0u64; 2];
+    let mut non_ascii = Vec::new();
+    for &ch in characters {
+        if ch.is_ascii() {
+            let b = ch as u8;
+            ascii_mask[(b >> 6) as usize] |= 1u64 << (b & 63);
+        } else {
+            non_ascii.push(ch);
+        }
+    }
+    cached_subset_parts(face, ascii_mask, &non_ascii)
+}
+
+fn cached_subset_parts(
+    face: &Face,
+    ascii_mask: [u64; 2],
+    non_ascii: &[char],
+) -> Result<SubsetData, TextError> {
     let cache = ACTIVE_CACHE.with(|active| active.borrow().clone());
     let Some(cache) = cache else {
-        return subset_sorted_characters(face, characters).map(SubsetData::Uncached);
+        return subset_character_parts(face, ascii_mask, non_ascii).map(SubsetData::Uncached);
     };
     let (data_address, data_owner) = match &face.data {
         crate::fonts::FontData::Default(_) => (face.data().as_ptr() as usize, None),
@@ -627,7 +654,8 @@ fn cached_subset(face: &Face, characters: &[char]) -> Result<SubsetData, TextErr
     let lookup = LookupKey {
         data_address,
         data_len,
-        characters,
+        ascii_mask,
+        non_ascii,
     };
     // A base64 copy saves an encode on a hit, but evicting another subset to
     // store it costs a fresh subset operation. Use only spare space for copies.
@@ -642,11 +670,11 @@ fn cached_subset(face: &Face, characters: &[char]) -> Result<SubsetData, TextErr
         }
         CACHE_BUDGET.saturating_sub(state.bytes)
     };
-    let mut subset_bytes = subset_sorted_characters(face, characters)?;
+    let mut subset_bytes = subset_character_parts(face, ascii_mask, non_ascii)?;
     // Discard the subset writer's spare capacity before charging the cache.
     subset_bytes.shrink_to_fit();
     let base_charge = ENTRY_OVERHEAD
-        .saturating_add(std::mem::size_of_val(characters))
+        .saturating_add(std::mem::size_of_val(non_ascii))
         .saturating_add(subset_bytes.capacity());
     if base_charge > CACHE_BUDGET {
         return Ok(SubsetData::Uncached(subset_bytes));
@@ -660,14 +688,15 @@ fn cached_subset(face: &Face, characters: &[char]) -> Result<SubsetData, TextErr
         include_base64,
     ));
     let charge = ENTRY_OVERHEAD
-        .saturating_add(std::mem::size_of_val(characters))
+        .saturating_add(std::mem::size_of_val(non_ascii))
         .saturating_add(subset.bytes.capacity())
         .saturating_add(subset.base64.as_ref().map_or(0, String::capacity));
     if charge <= CACHE_BUDGET {
         let key = CacheKey {
             data_address,
             data_len,
-            characters: Arc::from(characters),
+            ascii_mask,
+            non_ascii: Arc::from(non_ascii),
         };
         let mut state = cache.0.lock().unwrap_or_else(|e| e.into_inner());
         if !state.entries.contains_key(&key) {
@@ -730,6 +759,31 @@ static PLAN_SETS: LazyLock<StaticPlanSets> = LazyLock::new(|| {
     }
 });
 
+fn subset_character_parts(
+    face: &Face,
+    ascii_mask: [u64; 2],
+    non_ascii: &[char],
+) -> Result<Vec<u8>, TextError> {
+    let mut unicodes = IntSet::empty();
+    for (word_idx, &word) in ascii_mask.iter().enumerate() {
+        let mut rem = word;
+        let base = (word_idx as u32) << 6;
+        while rem != 0 {
+            let bit = rem.trailing_zeros();
+            rem &= rem - 1;
+            unicodes.insert(base + bit);
+        }
+    }
+    for &character in non_ascii {
+        unicodes.insert(u32::from(character));
+    }
+    if (ascii_mask[0] & ((1u64 << b'\n') | (1u64 << b'\r') | (1u64 << b'\t'))) != 0 {
+        unicodes.insert(u32::from(' '));
+    }
+    subset_data(face.data(), &unicodes, &PLAN_SETS.embed_name_ids)
+}
+
+#[cfg(test)]
 fn subset_sorted_characters(face: &Face, characters: &[char]) -> Result<Vec<u8>, TextError> {
     let mut unicodes = IntSet::empty();
     for character in characters {
@@ -1159,7 +1213,7 @@ mod cache_tests {
         let cache = Arc::new(SubsetCache::default());
         let chars = ['a', 'b'];
         let raw = subset_sorted_characters(regular(), &chars).unwrap();
-        let charge = ENTRY_OVERHEAD + std::mem::size_of_val(&chars) + raw.len();
+        let charge = ENTRY_OVERHEAD + raw.len();
         // Simulate a cache with exactly enough space for the raw payload.
         cache.0.lock().unwrap().bytes = CACHE_BUDGET - charge;
         with_subset_cache(&cache, || {

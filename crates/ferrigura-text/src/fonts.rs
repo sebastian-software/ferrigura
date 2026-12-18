@@ -325,6 +325,9 @@ impl Face {
 
     /// The parsed font, read from the data on first use.
     pub(crate) fn font(&self) -> Result<&Font, TextError> {
+        if let Some(font) = self.font.get() {
+            return font.as_ref().ok_or(TextError::InvalidFont);
+        }
         // A missing cache may be populated later. Never memoize a failed load.
         let default = match &self.data {
             FontData::Default(index) => Some(crate::defaults::bytes(*index)?),

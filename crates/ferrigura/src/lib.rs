@@ -243,6 +243,7 @@ pub struct Renderer {
     /// Explicit host fonts; `None` preserves the verified defaults.
     fonts: Option<Arc<FontRegistry>>,
     subset_cache: Arc<ferrigura_text::SubsetCache>,
+    shape_cache: Arc<ferrigura_text::SharedShapeCache>,
 }
 
 impl Renderer {
@@ -314,13 +315,19 @@ impl Renderer {
         Ok(type_warnings(&view.effective))
     }
 
+    fn with_caches<T>(&self, render: impl FnOnce() -> T) -> T {
+        ferrigura_text::with_subset_cache(&self.subset_cache, || {
+            ferrigura_text::with_shape_cache(&self.shape_cache, render)
+        })
+    }
+
     /// Renders a diagram with the options given. See [`render_with`].
     ///
     /// # Errors
     ///
     /// Returns the errors of [`render_with`].
     pub fn render_with(&self, text: &str, options: &RenderOptions) -> Result<String, RenderError> {
-        ferrigura_text::with_subset_cache(&self.subset_cache, || {
+        self.with_caches(|| {
             self.render_with_cache(text, options, None, false)
                 .map(|(svg, _)| svg)
         })
@@ -341,7 +348,7 @@ impl Renderer {
         options: &RenderOptions,
         engine: LayoutEngine,
     ) -> Result<String, RenderError> {
-        ferrigura_text::with_subset_cache(&self.subset_cache, || {
+        self.with_caches(|| {
             self.render_with_cache(text, options, Some(engine), false)
                 .map(|(svg, _)| svg)
         })
@@ -358,9 +365,7 @@ impl Renderer {
         options: &RenderOptions,
         engine: Option<LayoutEngine>,
     ) -> Result<(String, Vec<MissingGlyph>), RenderError> {
-        ferrigura_text::with_subset_cache(&self.subset_cache, || {
-            self.render_with_cache(text, options, engine, true)
-        })
+        self.with_caches(|| self.render_with_cache(text, options, engine, true))
     }
 
     fn render_with_cache(
@@ -953,6 +958,7 @@ impl RendererBuilder {
             plugins,
             fonts,
             subset_cache: Arc::default(),
+            shape_cache: Arc::default(),
         }
     }
 }
