@@ -254,6 +254,22 @@ impl SeedPlan {
         cancelled: impl Fn() -> bool + Sync,
         run: PooledSeedRunner<T, E>,
     ) -> Result<Selected<T>, SelectionError<E>> {
+        #[cfg(not(target_family = "wasm"))]
+        {
+            self.coordinate_pooled_with(cancelled, run, crate::worker_pool::try_submit)
+        }
+        #[cfg(target_family = "wasm")]
+        {
+            self.coordinate_pooled_inline(cancelled, run)
+        }
+    }
+
+    #[cfg(target_family = "wasm")]
+    fn coordinate_pooled_inline<T: Send + 'static, E: Send + 'static>(
+        &self,
+        cancelled: impl Fn() -> bool + Sync,
+        run: PooledSeedRunner<T, E>,
+    ) -> Result<Selected<T>, SelectionError<E>> {
         let mut selection = Selection::new(self.seeds.len());
         let stop = Arc::new(AtomicBool::new(cancelled()));
         let caller_poll = || {
@@ -266,7 +282,39 @@ impl SeedPlan {
             }
             false
         };
-        if self.concurrency == 1 || cfg!(target_family = "wasm") {
+        for (index, &seed) in self.seeds.iter().enumerate() {
+            if caller_poll() {
+                break;
+            }
+            let result = match catch_unwind(AssertUnwindSafe(|| run(index, seed, &caller_poll))) {
+                Ok(result) => result.map_err(AttemptError::Failed),
+                Err(_) => Err(AttemptError::Panicked),
+            };
+            selection.consider(index, seed, result);
+        }
+        selection.finish(stop.load(Acquire) || cancelled())
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    fn coordinate_pooled_with<T: Send + 'static, E: Send + 'static>(
+        &self,
+        cancelled: impl Fn() -> bool + Sync,
+        run: PooledSeedRunner<T, E>,
+        submit: impl Fn(Box<dyn FnOnce() + Send + 'static>) -> bool,
+    ) -> Result<Selected<T>, SelectionError<E>> {
+        let mut selection = Selection::new(self.seeds.len());
+        let stop = Arc::new(AtomicBool::new(cancelled()));
+        let caller_poll = || {
+            if stop.load(Acquire) {
+                return true;
+            }
+            if cancelled() {
+                stop.store(true, Release);
+                return true;
+            }
+            false
+        };
+        if self.concurrency == 1 {
             for (index, &seed) in self.seeds.iter().enumerate() {
                 if caller_poll() {
                     break;
@@ -281,96 +329,87 @@ impl SeedPlan {
             return selection.finish(stop.load(Acquire) || cancelled());
         }
 
-        #[cfg(not(target_family = "wasm"))]
-        {
-            struct CancelOnDrop(Arc<AtomicBool>);
-            impl Drop for CancelOnDrop {
-                fn drop(&mut self) {
-                    self.0.store(true, Release);
-                }
+        struct CancelOnDrop(Arc<AtomicBool>);
+        impl Drop for CancelOnDrop {
+            fn drop(&mut self) {
+                self.0.store(true, Release);
             }
-
-            let _cancel_guard = CancelOnDrop(Arc::clone(&stop));
-            let seeds: Arc<[i64]> = Arc::from(self.seeds.as_slice());
-            let total = seeds.len();
-            let next = Arc::new(AtomicUsize::new(0));
-            let (send, receive) = sync_channel(total);
-
-            for _ in 1..self.concurrency {
-                let send = send.clone();
-                let next = Arc::clone(&next);
-                let seeds = Arc::clone(&seeds);
-                let run = Arc::clone(&run);
-                let stop = Arc::clone(&stop);
-                let _ = crate::worker_pool::try_submit(move || {
-                    let worker_poll = || stop.load(Acquire);
-                    loop {
-                        let index = next.fetch_add(1, Relaxed);
-                        if index >= seeds.len() {
-                            break;
-                        }
-                        let seed = seeds[index];
-                        let result =
-                            match catch_unwind(AssertUnwindSafe(|| run(index, seed, &worker_poll)))
-                            {
-                                Ok(result) => result.map_err(AttemptError::Failed),
-                                Err(_) => Err(AttemptError::Panicked),
-                            };
-                        if send.send((index, seed, result)).is_err() {
-                            break;
-                        }
-                    }
-                });
-            }
-            drop(send);
-
-            let mut completed = 0usize;
-            loop {
-                let index = next.fetch_add(1, Relaxed);
-                if index >= total {
-                    break;
-                }
-                let _ = caller_poll();
-                let seed = seeds[index];
-                let result = match catch_unwind(AssertUnwindSafe(|| run(index, seed, &caller_poll)))
-                {
-                    Ok(result) => result.map_err(AttemptError::Failed),
-                    Err(_) => Err(AttemptError::Panicked),
-                };
-                selection.consider(index, seed, result);
-                completed += 1;
-            }
-
-            while completed < total {
-                if stop.load(Acquire) {
-                    match receive.recv() {
-                        Ok((index, seed, result)) => {
-                            selection.consider(index, seed, result);
-                            completed += 1;
-                        }
-                        Err(_) => break,
-                    }
-                } else {
-                    if cancelled() {
-                        stop.store(true, Release);
-                        continue;
-                    }
-                    match receive.recv_timeout(Duration::from_millis(5)) {
-                        Ok((index, seed, result)) => {
-                            selection.consider(index, seed, result);
-                            completed += 1;
-                        }
-                        Err(RecvTimeoutError::Timeout) => continue,
-                        Err(RecvTimeoutError::Disconnected) => break,
-                    }
-                }
-            }
-            selection.finish(stop.load(Acquire) || cancelled())
         }
-        #[cfg(target_family = "wasm")]
-        {
-            unreachable!()
+
+        let _cancel_guard = CancelOnDrop(Arc::clone(&stop));
+        let seeds: Arc<[i64]> = Arc::from(self.seeds.as_slice());
+        let total = seeds.len();
+        let next = Arc::new(AtomicUsize::new(0));
+        let (send, receive) = sync_channel(total);
+
+        for _ in 1..self.concurrency {
+            let send = send.clone();
+            let next = Arc::clone(&next);
+            let seeds = Arc::clone(&seeds);
+            let run = Arc::clone(&run);
+            let stop = Arc::clone(&stop);
+            let _ = submit(Box::new(move || {
+                let worker_poll = || stop.load(Acquire);
+                loop {
+                    let index = next.fetch_add(1, Relaxed);
+                    if index >= seeds.len() {
+                        break;
+                    }
+                    let seed = seeds[index];
+                    let result =
+                        match catch_unwind(AssertUnwindSafe(|| run(index, seed, &worker_poll))) {
+                            Ok(result) => result.map_err(AttemptError::Failed),
+                            Err(_) => Err(AttemptError::Panicked),
+                        };
+                    if send.send((index, seed, result)).is_err() {
+                        break;
+                    }
+                }
+            }));
         }
+        drop(send);
+
+        let mut completed = 0usize;
+        loop {
+            let index = next.fetch_add(1, Relaxed);
+            if index >= total {
+                break;
+            }
+            let _ = caller_poll();
+            let seed = seeds[index];
+            let result = match catch_unwind(AssertUnwindSafe(|| run(index, seed, &caller_poll))) {
+                Ok(result) => result.map_err(AttemptError::Failed),
+                Err(_) => Err(AttemptError::Panicked),
+            };
+            selection.consider(index, seed, result);
+            completed += 1;
+        }
+
+        while completed < total {
+            if stop.load(Acquire) {
+                match receive.recv() {
+                    Ok((index, seed, result)) => {
+                        selection.consider(index, seed, result);
+                        completed += 1;
+                    }
+                    Err(_) => break,
+                }
+            } else {
+                if cancelled() {
+                    stop.store(true, Release);
+                    continue;
+                }
+                match receive.recv_timeout(Duration::from_millis(5)) {
+                    Ok((index, seed, result)) => {
+                        selection.consider(index, seed, result);
+                        completed += 1;
+                    }
+                    Err(RecvTimeoutError::Timeout) => continue,
+                    Err(RecvTimeoutError::Disconnected) => break,
+                }
+            }
+        }
+        selection.finish(stop.load(Acquire) || cancelled())
     }
 }
 

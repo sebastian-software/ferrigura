@@ -114,6 +114,13 @@ impl From<String> for AttrValue {
     }
 }
 
+impl From<&String> for AttrValue {
+    #[inline]
+    fn from(value: &String) -> Self {
+        Self::from(value.as_str())
+    }
+}
+
 impl From<Cow<'static, str>> for AttrValue {
     #[inline]
     fn from(value: Cow<'static, str>) -> Self {
@@ -414,10 +421,12 @@ mod tests {
         let dynamic = String::from("12.5");
         let borrowed: &str = dynamic.as_str();
         let from_borrowed = Element::new("rect").with("x", borrowed);
+        let from_string_ref = Element::new("rect").with("x", &dynamic);
         let from_owned = Element::new("rect").with("x", dynamic.clone());
         let from_static = Element::new("rect").with("x", Cow::Borrowed("12.5"));
         let from_num = Element::new("rect").with_num("x", 12.5);
 
+        assert_eq!(from_borrowed, from_string_ref);
         assert_eq!(from_borrowed, from_owned);
         assert_eq!(from_borrowed, from_static);
         assert_eq!(from_borrowed, from_num);
