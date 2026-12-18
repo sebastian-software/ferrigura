@@ -8,8 +8,11 @@ use std::sync::Arc;
 use std::sync::atomic::{
     AtomicBool, AtomicUsize, Ordering::Acquire, Ordering::Relaxed, Ordering::Release,
 };
-use std::sync::mpsc::{RecvTimeoutError, sync_channel};
+#[cfg(not(target_family = "wasm"))]
+use std::sync::mpsc::RecvTimeoutError;
+use std::sync::mpsc::sync_channel;
 use std::thread;
+#[cfg(not(target_family = "wasm"))]
 use std::time::Duration;
 
 use serde_json::Value;
@@ -342,13 +345,14 @@ impl SeedPlan {
         let next = Arc::new(AtomicUsize::new(0));
         let (send, receive) = sync_channel(total);
 
+        let mut dispatched = 0usize;
         for _ in 1..self.concurrency {
             let send = send.clone();
             let next = Arc::clone(&next);
             let seeds = Arc::clone(&seeds);
             let run = Arc::clone(&run);
             let stop = Arc::clone(&stop);
-            let _ = submit(Box::new(move || {
+            if submit(Box::new(move || {
                 let worker_poll = || stop.load(Acquire);
                 loop {
                     let index = next.fetch_add(1, Relaxed);
@@ -365,24 +369,30 @@ impl SeedPlan {
                         break;
                     }
                 }
-            }));
+            })) {
+                dispatched += 1;
+            }
         }
         drop(send);
 
         let mut completed = 0usize;
-        loop {
-            let index = next.fetch_add(1, Relaxed);
-            if index >= total {
-                break;
+        {
+            let _parallel_seed = (dispatched > 0).then(crate::worker_pool::enter_parallel_seed);
+            loop {
+                let index = next.fetch_add(1, Relaxed);
+                if index >= total {
+                    break;
+                }
+                let _ = caller_poll();
+                let seed = seeds[index];
+                let result = match catch_unwind(AssertUnwindSafe(|| run(index, seed, &caller_poll)))
+                {
+                    Ok(result) => result.map_err(AttemptError::Failed),
+                    Err(_) => Err(AttemptError::Panicked),
+                };
+                selection.consider(index, seed, result);
+                completed += 1;
             }
-            let _ = caller_poll();
-            let seed = seeds[index];
-            let result = match catch_unwind(AssertUnwindSafe(|| run(index, seed, &caller_poll))) {
-                Ok(result) => result.map_err(AttemptError::Failed),
-                Err(_) => Err(AttemptError::Panicked),
-            };
-            selection.consider(index, seed, result);
-            completed += 1;
         }
 
         while completed < total {

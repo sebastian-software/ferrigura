@@ -136,7 +136,7 @@ impl GraphArena {
         &self,
         flavor: SourceRouteFlavor,
         edges: &mut [usize],
-        clustered: &HashSet<usize>,
+        clustered: &crate::fast_hash::FastHashSet<usize>,
     ) -> Result<(), Error> {
         let endpoints = |edge: usize| {
             let edge = &self.ordered_graph.edges[edge];

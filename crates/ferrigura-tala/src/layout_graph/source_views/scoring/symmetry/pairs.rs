@@ -22,8 +22,10 @@ impl Evaluation<'_, '_> {
         matched.fill(false);
         let center = self.body(node);
         let axis = center_point(center);
+        let [x, y] = bounds(center);
         let parent = self.raw_parent(node);
         let own_siblings = self.children(view, parent);
+        let exact_poll = self.poll.is_exact_poll();
         let mut score = 0.0;
         for (i, &first) in neighbors.iter().enumerate() {
             self.poll.at(i)?;
@@ -38,6 +40,8 @@ impl Evaluation<'_, '_> {
             };
             let first_body = self.body(first);
             let first_area = first_body.width * first_body.height;
+            let [a, b] = bounds(first_body);
+            let tolerance = self.arena.view(self.view(first)).cell_size;
             let mut best = None;
             let mut best_value = 0.0;
             for (j, &second) in neighbors.iter().enumerate().skip(i + 1) {
@@ -50,9 +54,6 @@ impl Evaluation<'_, '_> {
                 if first_area > 2.0 * second_area || second_area > 2.0 * first_area {
                     continue;
                 }
-                let tolerance = self.arena.view(self.view(first)).cell_size;
-                let [x, y] = bounds(center);
-                let [a, b] = bounds(first_body);
                 let [c, d] = bounds(second_body);
                 let value = if mirrored(axis.x, [a, b], [c, d], tolerance) {
                     alignment_value(y, b, d)
@@ -61,9 +62,12 @@ impl Evaluation<'_, '_> {
                 } else {
                     continue;
                 };
+                if !exact_poll && value <= best_value {
+                    continue;
+                }
                 if self.obstructed(
                     [node, first, second],
-                    [center, first_body, second_body],
+                    [axis, center_point(first_body), center_point(second_body)],
                     [own_siblings, other_siblings],
                 )? {
                     continue;
@@ -89,22 +93,23 @@ impl Evaluation<'_, '_> {
     fn obstructed(
         &self,
         nodes: [usize; 3],
-        bodies: [Box; 3],
+        points: [Point; 3],
         rows: [&[usize]; 2],
     ) -> Result<bool, Cancelled> {
         let view = self.view(nodes[0]);
-        let envelope = Envelope::new(bodies);
-        let mut points = None;
+        let envelope = Envelope::from_points(points);
+        let [center, first, second] = points;
         for siblings in rows {
             for (index, &sibling) in siblings.iter().enumerate() {
                 self.poll.at(index)?;
+                if self.arena.node_state[sibling].graph != Some(view) || nodes.contains(&sibling) {
+                    continue;
+                }
                 let Some(body) = self.arena.node_box(sibling).expect("valid obstacle slot") else {
                     continue;
                 };
                 let area = bounds(body);
                 if envelope.excludes(area)
-                    || self.arena.node_state[sibling].graph != Some(view)
-                    || nodes.contains(&sibling)
                     || nodes
                         .iter()
                         .any(|&node| self.arena.is_descendant_of(node, sibling))
@@ -114,8 +119,6 @@ impl Evaluation<'_, '_> {
                 {
                     continue;
                 }
-                let [center, first, second] =
-                    *points.get_or_insert_with(|| bodies.map(center_point));
                 if segment_intersects_box(Some(center), Some(first), Some(area))
                     || segment_intersects_box(Some(center), Some(second), Some(area))
                 {
@@ -140,15 +143,15 @@ struct Envelope {
 }
 
 impl Envelope {
-    fn new(bodies: [Box; 3]) -> Self {
+    fn from_points(points: [Point; 3]) -> Self {
         let mut limits = [[f64::INFINITY, f64::NEG_INFINITY]; 2];
         let mut usable = true;
-        for body in bodies {
-            for (axis, [start, end]) in bounds(body).into_iter().enumerate() {
-                const LIMIT: f64 = f64::MAX / 8.0;
-                usable &= (-LIMIT..=LIMIT).contains(&start) && (-LIMIT..=LIMIT).contains(&end);
-                limits[axis][0] = limits[axis][0].min(start).min(end);
-                limits[axis][1] = limits[axis][1].max(start).max(end);
+        const LIMIT: f64 = f64::MAX / 8.0;
+        for point in points {
+            for (axis, coord) in [point.x, point.y].into_iter().enumerate() {
+                usable &= (-LIMIT..=LIMIT).contains(&coord);
+                limits[axis][0] = limits[axis][0].min(coord);
+                limits[axis][1] = limits[axis][1].max(coord);
             }
         }
         Self { limits, usable }

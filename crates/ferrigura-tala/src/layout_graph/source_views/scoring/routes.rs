@@ -9,7 +9,9 @@ use super::{GraphArena, ViewId, ancestry::ScoringAncestry, source_mul_add};
 use crate::Point;
 use crate::context::Cancelled;
 use crate::geometry::Box;
-use crate::layout_graph::geometry::{go_max, go_min, interval_gap, segment_intersects_box};
+use crate::layout_graph::geometry::{
+    go_max, go_min, interval_gap, segment_intersects_normalized_box,
+};
 use crate::placement_cost::poll::ScoringPoll;
 
 const SIDE_EDGE_SPACING: f64 = 40.0;
@@ -142,17 +144,21 @@ impl EdgeRoute {
         let mut best_blocked = false;
         let mut alternatives: Option<Option<AlternativeRoutes>> = None;
         let mut alternate_blocked = self.alt_inputs.is_none();
-        let inspect = |obstacle| {
+        let mut inspect_normalized = |obstacle: NormalizedObstacle| {
             if !best_blocked {
                 best_blocked = if let Some(diagonals) = self.diagonals {
                     for (blocked, path) in diagonal_blocks.iter_mut().zip(diagonals) {
-                        if !*blocked && path.into_iter().any(|segment| blocks(obstacle, segment)) {
+                        if !*blocked
+                            && path
+                                .into_iter()
+                                .any(|segment| obstacle.blocks_segment(segment))
+                        {
                             *blocked = true;
                         }
                     }
                     diagonal_blocks.into_iter().all(|blocked| blocked)
                 } else {
-                    blocks(obstacle, self.straight)
+                    obstacle.blocks_segment(self.straight)
                 };
             }
             if best_blocked && !alternate_blocked {
@@ -160,7 +166,9 @@ impl EdgeRoute {
                     self.alt_inputs
                         .and_then(|(ep, centers, dir)| AlternativeRoutes::new(ep, centers, dir))
                 });
-                alternate_blocked = alt.as_mut().is_none_or(|paths| paths.blocked_by(obstacle));
+                alternate_blocked = alt
+                    .as_mut()
+                    .is_none_or(|paths| paths.blocked_by_normalized(obstacle));
             }
             best_blocked && alternate_blocked
         };
@@ -172,7 +180,9 @@ impl EdgeRoute {
                     endpoints,
                     poll,
                     scratch,
-                    inspect,
+                    |obstacle| {
+                        NormalizedObstacle::from_box(obstacle).is_some_and(&mut inspect_normalized)
+                    },
                 )?;
             }
             ObstructionScan::Sweep(scratch, mover_and_edge) => {
@@ -182,7 +192,7 @@ impl EdgeRoute {
                     replacements,
                     endpoints,
                     poll,
-                    inspect,
+                    inspect_normalized,
                 )?;
             }
         }
@@ -265,13 +275,72 @@ impl AlternativeRoutes {
         })
     }
 
-    fn blocked_by(&mut self, obstacle: Box) -> bool {
+    fn blocked_by_normalized(&mut self, obstacle: NormalizedObstacle) -> bool {
         for (blocked, path) in self.blocked.iter_mut().zip(self.paths) {
             if !*blocked && let Some(path) = path {
-                *blocked = path.into_iter().any(|segment| blocks(obstacle, segment));
+                *blocked = path
+                    .into_iter()
+                    .any(|segment| obstacle.blocks_segment(segment));
             }
         }
         self.blocked.into_iter().all(|blocked| blocked)
+    }
+}
+
+#[derive(Clone, Copy)]
+struct NormalizedObstacle {
+    left: f64,
+    right: f64,
+    top: f64,
+    bottom: f64,
+}
+
+impl NormalizedObstacle {
+    #[inline]
+    fn from_box(area: Box) -> Option<Self> {
+        let (mut left, mut right) = (area.x, area.right());
+        let (mut top, mut bottom) = (area.y, area.bottom());
+        if left > right {
+            std::mem::swap(&mut left, &mut right);
+        }
+        if top > bottom {
+            std::mem::swap(&mut top, &mut bottom);
+        }
+        if left.is_nan() || right.is_nan() || top.is_nan() || bottom.is_nan() {
+            return None;
+        }
+        Some(Self {
+            left,
+            right,
+            top,
+            bottom,
+        })
+    }
+
+    #[inline]
+    fn from_fixed(fixed: FixedObstacle) -> Option<Self> {
+        if fixed.finite {
+            Some(Self {
+                left: fixed.min_x,
+                right: fixed.max_x,
+                top: fixed.min_y,
+                bottom: fixed.max_y,
+            })
+        } else {
+            Self::from_box(fixed.area)
+        }
+    }
+
+    #[inline]
+    fn blocks_segment(self, [first, second]: Segment) -> bool {
+        segment_intersects_normalized_box(
+            first,
+            second,
+            self.left,
+            self.right,
+            self.top,
+            self.bottom,
+        )
     }
 }
 
@@ -343,7 +412,7 @@ impl ObstructionScratch {
         replacements: [usize; 2],
         endpoints: [Box; 2],
         poll: &ScoringPoll<'_>,
-        mut inspect: impl FnMut(Box) -> bool,
+        mut inspect: impl FnMut(NormalizedObstacle) -> bool,
     ) -> Result<(), Cancelled> {
         if self.edges.len() <= edge {
             self.edges.resize_with(edge + 1, SweepEntry::default);
@@ -404,7 +473,9 @@ impl ObstructionScratch {
                     {
                         continue;
                     }
-                    if inspect(fixed.area) {
+                    if let Some(normalized) = NormalizedObstacle::from_fixed(fixed)
+                        && inspect(normalized)
+                    {
                         return Ok(());
                     }
                 }
@@ -414,7 +485,9 @@ impl ObstructionScratch {
                     let SweepObstacle::Fixed(fixed) = *obstacle else {
                         continue;
                     };
-                    if inspect(fixed.area) {
+                    if let Some(normalized) = NormalizedObstacle::from_fixed(fixed)
+                        && inspect(normalized)
+                    {
                         return Ok(());
                     }
                 }
@@ -423,7 +496,7 @@ impl ObstructionScratch {
         }
         for (index, obstacle) in obstacles.iter().enumerate() {
             poll.at(index)?;
-            let area = match *obstacle {
+            let normalized = match *obstacle {
                 SweepObstacle::Fixed(fixed) => {
                     if let Some([[ex0, ex1], [ey0, ey1]]) = envelope
                         && fixed.finite
@@ -434,7 +507,7 @@ impl ObstructionScratch {
                     {
                         continue;
                     }
-                    fixed.area
+                    NormalizedObstacle::from_fixed(fixed)
                 }
                 SweepObstacle::Moving(slot) => {
                     let Some(area) = arena
@@ -446,10 +519,12 @@ impl ObstructionScratch {
                     if envelope.is_some_and(|limits| excludes(limits, area)) {
                         continue;
                     }
-                    area
+                    NormalizedObstacle::from_box(area)
                 }
             };
-            if inspect(area) {
+            if let Some(normalized) = normalized
+                && inspect(normalized)
+            {
                 return Ok(());
             }
         }
@@ -631,14 +706,6 @@ fn excludes([x, y]: [[f64; 2]; 2], area: Box) -> bool {
             || (x0 > x[1] && x1 > x[1])
             || (y0 < y[0] && y1 < y[0])
             || (y0 > y[1] && y1 > y[1]))
-}
-
-fn blocks(area: Box, [first, second]: Segment) -> bool {
-    segment_intersects_box(
-        Some(first),
-        Some(second),
-        Some([[area.x, area.right()], [area.y, area.bottom()]]),
-    )
 }
 
 pub(super) fn box_center(area: Box) -> Point {

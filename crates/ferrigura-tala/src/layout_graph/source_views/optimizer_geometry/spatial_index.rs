@@ -237,6 +237,14 @@ impl OptimizerSpatialIndex {
             },
             work,
         )?;
+        let node_box = crate::geometry::Box {
+            x: point.x,
+            y: point.y,
+            width: body.width,
+            height: body.height,
+        };
+        let mut cached_node_spacing = None;
+        let mut cached_plain_max_gap = None;
         for &index in &self.candidates {
             work.step()?;
             let obstacle = nodes[index];
@@ -258,7 +266,43 @@ impl OptimizerSpatialIndex {
                 continue;
             };
             work.add(body.incident_edges.len() as u64)?;
-            let gap = arena.node_gap_counted(node, obstacle, point, &mut 0)? as f64;
+            let node_spacing =
+                cached_node_spacing.get_or_insert_with(|| arena.source_node_spacing(node));
+            if node_spacing.plain && arena.is_plain_spacing(obstacle) {
+                let max_gap = match cached_plain_max_gap {
+                    Some(gap) => gap,
+                    None => {
+                        let gap = arena.plain_max_gap(node)?;
+                        cached_plain_max_gap = Some(gap);
+                        gap
+                    }
+                };
+                let obs_right = obstacle_box.right();
+                let obs_bottom = obstacle_box.bottom();
+                if !(point.x < obs_right + max_gap
+                    && right + max_gap > obstacle_box.x
+                    && point.y < obs_bottom + max_gap
+                    && bottom + max_gap > obstacle_box.y)
+                {
+                    continue;
+                }
+                let min_gap = super::super::overlap::NODE_GAP as f64;
+                if point.x < obs_right + min_gap
+                    && right + min_gap > obstacle_box.x
+                    && point.y < obs_bottom + min_gap
+                    && bottom + min_gap > obstacle_box.y
+                {
+                    return Ok(true);
+                }
+            }
+            let gap = arena.node_gap_counted_with(
+                node,
+                node_spacing,
+                node_box,
+                obstacle,
+                Some(obstacle_box),
+                &mut 0,
+            )? as f64;
             if point.x < obstacle_box.right() + gap
                 && right + gap > obstacle_box.x
                 && point.y < obstacle_box.bottom() + gap

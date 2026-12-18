@@ -8,11 +8,35 @@
 
 #[cfg(not(target_family = "wasm"))]
 mod imp {
+    use std::cell::Cell;
     use std::collections::VecDeque;
     use std::io;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Condvar, Mutex, OnceLock};
     use std::thread;
+
+    thread_local! {
+        static PARALLEL_SEED_ACTIVE: Cell<bool> = const { Cell::new(false) };
+    }
+
+    pub(crate) struct ParallelSeedGuard {
+        previous: bool,
+    }
+
+    impl Drop for ParallelSeedGuard {
+        fn drop(&mut self) {
+            PARALLEL_SEED_ACTIVE.with(|flag| flag.set(self.previous));
+        }
+    }
+
+    pub(crate) fn enter_parallel_seed() -> ParallelSeedGuard {
+        let previous = PARALLEL_SEED_ACTIVE.with(|flag| flag.replace(true));
+        ParallelSeedGuard { previous }
+    }
+
+    pub(crate) fn in_parallel_seed() -> bool {
+        PARALLEL_SEED_ACTIVE.with(Cell::get)
+    }
 
     type Job = Box<dyn FnOnce() + Send + 'static>;
 
@@ -132,6 +156,7 @@ mod imp {
                 guard.pop_front()
             };
             if let Some(job) = job {
+                let _parallel = enter_parallel_seed();
                 let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
             }
         }
@@ -146,7 +171,12 @@ mod imp {
 }
 
 #[cfg(not(target_family = "wasm"))]
-pub(crate) use imp::try_submit;
+pub(crate) use imp::{enter_parallel_seed, in_parallel_seed, try_submit};
+
+#[cfg(target_family = "wasm")]
+pub(crate) fn in_parallel_seed() -> bool {
+    false
+}
 
 #[cfg(all(test, not(target_family = "wasm")))]
 mod tests {
@@ -212,5 +242,39 @@ mod tests {
             .is_ok()
         );
         assert_eq!(rx.recv().unwrap(), 42);
+    }
+
+    #[test]
+    fn parallel_seed_flag_tracks_guard_and_pooled_workers_and_resets_on_panic() {
+        assert!(!super::in_parallel_seed());
+        {
+            let _guard = super::enter_parallel_seed();
+            assert!(super::in_parallel_seed());
+            let _nested = super::enter_parallel_seed();
+            assert!(super::in_parallel_seed());
+        }
+        assert!(!super::in_parallel_seed());
+
+        let _ = std::panic::catch_unwind(|| {
+            let _guard = super::enter_parallel_seed();
+            assert!(super::in_parallel_seed());
+            panic!("simulated seed panic");
+        });
+        assert!(!super::in_parallel_seed());
+
+        let pool = WorkerPool::with_spawner(1, 4, |_, runner| {
+            thread::Builder::new()
+                .name("ferrigura-tala-flag-worker".to_owned())
+                .spawn(runner)
+                .map(|_| ())
+        });
+        let (tx, rx) = channel();
+        assert!(
+            pool.try_submit(Box::new(move || {
+                let _ = tx.send(super::in_parallel_seed());
+            }))
+            .is_ok()
+        );
+        assert!(rx.recv().unwrap());
     }
 }

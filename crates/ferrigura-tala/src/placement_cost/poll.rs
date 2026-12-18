@@ -81,6 +81,11 @@ impl<'a> ScoringPoll<'a> {
         self.checkpoints.get()
     }
 
+    #[inline]
+    pub(crate) fn is_exact_poll(&self) -> bool {
+        matches!(self.cancellation, Cancellation::Poll(_))
+    }
+
     fn step(&self) -> usize {
         let point = self.checkpoints.get().wrapping_add(1);
         self.checkpoints.set(point);
