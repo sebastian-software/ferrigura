@@ -499,6 +499,7 @@ impl ComponentRouter<'_> {
         let responses = if cfg!(target_family = "wasm")
             || matches!(cancellation, Cancellation::Poll(_))
             || small_batch
+            || crate::worker_pool::in_parallel_seed()
         {
             run_source_route_flavors_inline(routers, cancellation, |prepared| {
                 let work = SearchWork::resume_at_origin(prepared.progress, cancellation, budget);
@@ -584,7 +585,7 @@ fn prepare_router<'a>(
 ) -> Result<(Vec<usize>, RoutingHistory<'a>), Error> {
     let mut ordered = edges.to_vec();
     work.add(ordered.len())?;
-    let mut cluster_nodes = HashSet::new();
+    let mut cluster_nodes = crate::fast_hash::FastHashSet::default();
     for cluster in arena.clusters(view).values() {
         RouteScan::step(work)?;
         for &node in &arena.cluster_records[cluster.0].nodes {

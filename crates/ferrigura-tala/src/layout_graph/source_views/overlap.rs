@@ -276,6 +276,25 @@ impl GraphArena {
         )
     }
 
+    /// Validates `node`'s incident edges and returns the maximum spacing any
+    /// plain-spacing neighbor can require.
+    pub(super) fn plain_max_gap(&self, node: usize) -> Result<f64, Error> {
+        let record = &self.ordered_graph.nodes[node];
+        let nodes = self.ordered_graph.nodes.len();
+        let edges = &self.ordered_graph.edges;
+        let mut max_gap = CONNECTED_NODE_GAP;
+        for &slot in &record.incident_edges {
+            let edge = edges.get(slot).ok_or(Error::InvalidGraph)?;
+            if edge.from >= nodes || edge.to >= nodes {
+                return Err(Error::InvalidGraph);
+            }
+            max_gap = max_gap
+                .max(go_int(edge.min_width))
+                .max(go_int(edge.min_height));
+        }
+        Ok(max_gap as f64)
+    }
+
     pub(super) fn node_gap_counted_with(
         &self,
         node: usize,

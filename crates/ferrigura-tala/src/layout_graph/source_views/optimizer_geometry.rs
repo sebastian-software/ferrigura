@@ -223,6 +223,7 @@ impl GraphArena {
         };
         let has_exceptions = !exceptions.is_empty();
         let mut cached_node_spacing = None;
+        let mut cached_plain_max_gap = None;
         for &obstacle in &self.view(view).nodes {
             charge(1)?;
             if obstacle == node {
@@ -254,6 +255,33 @@ impl GraphArena {
             charge(body.incident_edges.len() as u64)?;
             let node_spacing =
                 cached_node_spacing.get_or_insert_with(|| self.source_node_spacing(node));
+            if node_spacing.plain && self.is_plain_spacing(obstacle) {
+                let max_gap = match cached_plain_max_gap {
+                    Some(gap) => gap,
+                    None => {
+                        let gap = self.plain_max_gap(node)?;
+                        cached_plain_max_gap = Some(gap);
+                        gap
+                    }
+                };
+                let obs_right = obstacle_box.right();
+                let obs_bottom = obstacle_box.bottom();
+                if !(target.x < obs_right + max_gap
+                    && right + max_gap > obstacle_box.x
+                    && target.y < obs_bottom + max_gap
+                    && bottom + max_gap > obstacle_box.y)
+                {
+                    continue;
+                }
+                let min_gap = super::overlap::NODE_GAP as f64;
+                if target.x < obs_right + min_gap
+                    && right + min_gap > obstacle_box.x
+                    && target.y < obs_bottom + min_gap
+                    && bottom + min_gap > obstacle_box.y
+                {
+                    return Ok(true);
+                }
+            }
             let padding = self.node_gap_counted_with(
                 node,
                 node_spacing,

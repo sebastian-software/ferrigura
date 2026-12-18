@@ -375,6 +375,20 @@ pub(crate) fn segment_intersects_box(
     if [left, right, top, bottom].into_iter().any(f64::is_nan) {
         return false;
     }
+    segment_intersects_normalized_box(first, second, left, right, top, bottom)
+}
+
+/// Tests whether `[first, second]` intersects a box whose bounds are already
+/// normalized (`left <= right`, `top <= bottom`) and non-NaN.
+#[inline]
+pub(crate) fn segment_intersects_normalized_box(
+    first: Point,
+    second: Point,
+    left: f64,
+    right: f64,
+    top: f64,
+    bottom: f64,
+) -> bool {
     if (first.x < left && second.x < left)
         || (first.x > right && second.x > right)
         || (first.y < top && second.y < top)
@@ -385,6 +399,34 @@ pub(crate) fn segment_intersects_box(
     let contains = |p: Point| left <= p.x && p.x <= right && top <= p.y && p.y <= bottom;
     if contains(first) || contains(second) {
         return true;
+    }
+
+    if first.y == second.y && first.y.is_finite() {
+        // Horizontal finite segment: the rejection above guarantees `top <= first.y <= bottom`,
+        // so the Y slab is a no-op and only the X slab can clip the segment.
+        let delta = second.x - first.x;
+        if delta == 0.0 {
+            return left <= first.x && first.x <= right;
+        }
+        let mut one = (left - first.x) / delta;
+        let mut two = (right - first.x) / delta;
+        if one > two {
+            std::mem::swap(&mut one, &mut two);
+        }
+        return go_max(0.0, one) < go_min(1.0, two);
+    }
+    if first.x == second.x && first.x.is_finite() {
+        // Vertical finite segment: symmetric to the horizontal case.
+        let delta = second.y - first.y;
+        if delta == 0.0 {
+            return top <= first.y && first.y <= bottom;
+        }
+        let mut one = (top - first.y) / delta;
+        let mut two = (bottom - first.y) / delta;
+        if one > two {
+            std::mem::swap(&mut one, &mut two);
+        }
+        return go_max(0.0, one) < go_min(1.0, two);
     }
 
     let mut enter = 0.0;

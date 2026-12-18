@@ -124,7 +124,7 @@ impl GraphArena {
                 edge.from
             };
             let original = [node, adjacent];
-            let replacements = if options.include_node_sizes {
+            let replacements = if options.include_node_sizes && !abductions.is_empty() {
                 resolve_abduction(abductions, used, original, poll)?
             } else {
                 original

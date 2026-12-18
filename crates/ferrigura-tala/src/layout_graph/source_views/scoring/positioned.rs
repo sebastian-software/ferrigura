@@ -237,14 +237,18 @@ impl GraphArena {
                 if turns != 0 {
                     distance += turn_cost() * f64::from(turns);
                 }
+                // `source_turn_cost` lazily populates `view.routing_costs.turn`, so keep it
+                // evaluated even when neither endpoint belongs to a cluster.
                 let turn = turn_cost();
-                self.add_source_cluster_arrangement_penalty(
-                    replacements,
-                    endpoints,
-                    relative,
-                    turn,
-                    &mut distance,
-                );
+                if grouped[0] || grouped[1] {
+                    self.add_source_cluster_arrangement_penalty(
+                        replacements,
+                        endpoints,
+                        relative,
+                        turn,
+                        &mut distance,
+                    );
+                }
             } else {
                 self.add_source_incident_column_penalties(
                     view,
@@ -266,17 +270,19 @@ impl GraphArena {
 
             let edge = &self.ordered_graph.edges[incidence.slot];
             let directed = edge.source_arrow != edge.target_arrow;
-            let [from, to] = replacements;
-            let outer = if self.ordered_graph.nodes[from].parent
-                != self.ordered_graph.nodes[to].parent
-                && self.raw_scoring_depth(from) > self.raw_scoring_depth(to)
-            {
-                to
-            } else {
-                from
-            };
             if options.penalize_direction
-                && (directed || self.source_scoring_container_direction(outer))
+                && (directed || {
+                    let [from, to] = replacements;
+                    let outer = if self.ordered_graph.nodes[from].parent
+                        != self.ordered_graph.nodes[to].parent
+                        && self.raw_scoring_depth(from) > self.raw_scoring_depth(to)
+                    {
+                        to
+                    } else {
+                        from
+                    };
+                    self.source_scoring_container_direction(outer)
+                })
             {
                 let from = if edge.source_arrow && directed {
                     edge.to
