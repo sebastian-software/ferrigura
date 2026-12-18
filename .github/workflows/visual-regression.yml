@@ -1,0 +1,97 @@
+name: Visual regression
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: visual-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      changed: ${{ steps.diff.outputs.changed }}
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+      FERRIGURA_OFFLINE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: .baseline
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: tools/port/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: tools/port/.node-version
+      - run: pnpm -C tools/port install --frozen-lockfile --ignore-scripts
+      - run: pnpm -C tools/port exec playwright install --with-deps chromium
+      - run: node --test tools/port/visual/compare.test.mjs
+      - name: Render the base and proposed merge with the same cases
+        run: |
+          cargo build --locked --manifest-path .baseline/Cargo.toml -p ferrigura-cli --target-dir "$RUNNER_TEMP/base"
+          node tools/port/visual/render.mjs "$RUNNER_TEMP/base/debug/ferrigura" "$RUNNER_TEMP/before"
+          cargo build --locked -p ferrigura-cli --target-dir "$RUNNER_TEMP/merge"
+          node tools/port/visual/render.mjs "$RUNNER_TEMP/merge/debug/ferrigura" "$RUNNER_TEMP/after"
+      - name: Compare exact pixels
+        id: diff
+        run: |
+          node tools/port/visual/compare.mjs "$RUNNER_TEMP/before" "$RUNNER_TEMP/after" "$RUNNER_TEMP/report"
+          cd "$RUNNER_TEMP/report"
+          jq -er '"changed=\(.changed > 0)"' summary.json >> "$GITHUB_OUTPUT"
+          jq -r '"\([.comparisons[] | select(.changed > 0)] | length) of \(.comparisons | length) renderings changed (\(.changed) pixels). Download visual-diff and open index.html."' summary.json >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: visual-diff
+          path: ${{ runner.temp }}/report/
+          if-no-files-found: error
+          retention-days: 14
+
+  review:
+    if: needs.compare.outputs.changed == 'true' && vars.VISUAL_REVIEW_REQUIRED == 'true'
+    needs: compare
+    environment: visual-review
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - run: echo "Visual differences accepted for $GITHUB_SHA"
+
+  # Require only this check. A failed comparison cannot become a skipped success.
+  visual-regression:
+    if: always()
+    needs: [compare, review]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Check comparison and any required approval
+        env:
+          COMPARE: ${{ needs.compare.result }}
+          CHANGED: ${{ needs.compare.outputs.changed }}
+          REQUIRED: ${{ vars.VISUAL_REVIEW_REQUIRED }}
+          REVIEW: ${{ needs.review.result }}
+        run: |
+          test "$COMPARE" = success
+          case "$CHANGED" in
+            false) echo "No visual changes" ;;
+            true)
+              if [ "$REQUIRED" = true ]; then
+                test "$REVIEW" = success
+              else
+                echo "::notice::Visual review runs in report-only mode"
+              fi ;;
+            *) exit 1 ;;
+          esac
