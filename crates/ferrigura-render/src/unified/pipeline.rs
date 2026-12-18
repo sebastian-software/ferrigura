@@ -104,6 +104,105 @@ impl PaintedParts<'_> {
     }
 }
 
+pub(crate) struct SvgDocument<'a> {
+    pub id: &'a str,
+    pub svg_class: &'a str,
+    pub aria_role_description: &'a str,
+    pub acc_title: &'a str,
+    pub acc_descr: &'a str,
+    pub use_max_width: bool,
+    pub view_x: f64,
+    pub view_y: f64,
+    pub view_width: f64,
+    pub view_height: f64,
+    pub style: &'a str,
+    pub markers: &'a str,
+    pub painted: &'a PaintedParts<'a>,
+    pub title_svg: &'a str,
+    pub defs: &'a str,
+}
+
+/// Assembles a complete unified SVG document in a single pre-sized buffer without intermediate
+/// header, size-attribute, accessibility, or concatenated-root allocations.
+pub(crate) fn assemble_svg(doc: &SvgDocument<'_>) -> String {
+    let root_slices = doc.painted.root.slices();
+    let root_len: usize = root_slices.iter().map(|s| s.len()).sum();
+    let a11y_est = 96
+        + doc.aria_role_description.len()
+        + if doc.acc_title.is_empty() {
+            0
+        } else {
+            64 + doc.id.len() * 2 + doc.acc_title.len()
+        }
+        + if doc.acc_descr.is_empty() {
+            0
+        } else {
+            64 + doc.id.len() * 2 + doc.acc_descr.len()
+        };
+    let cap = 220
+        + doc.id.len()
+        + doc.svg_class.len()
+        + a11y_est
+        + doc.style.len()
+        + doc.markers.len()
+        + root_len
+        + doc.painted.coloured_markers.len()
+        + doc.title_svg.len()
+        + doc.defs.len();
+    let mut svg = String::with_capacity(cap);
+    svg.push_str("<svg xmlns=\"http://www.w3.org/2000/svg\"");
+    if doc.painted.links {
+        svg.push_str(" xmlns:xlink=\"http://www.w3.org/1999/xlink\"");
+    }
+    svg.push_str(" id=\"");
+    crate::svg::escape_into(&mut svg, doc.id);
+    svg.push_str("\" ");
+    if doc.use_max_width {
+        svg.push_str("width=\"100%\" style=\"max-width: ");
+        crate::svg::push_number(&mut svg, doc.view_width);
+        svg.push_str("px;\"");
+    } else {
+        svg.push_str("height=\"");
+        crate::svg::push_number(&mut svg, doc.view_height);
+        svg.push_str("\" width=\"");
+        crate::svg::push_number(&mut svg, doc.view_width);
+        svg.push('"');
+    }
+    svg.push_str(" class=\"");
+    svg.push_str(doc.svg_class);
+    svg.push_str("\" viewBox=\"");
+    crate::svg::push_number(&mut svg, doc.view_x);
+    svg.push(' ');
+    crate::svg::push_number(&mut svg, doc.view_y);
+    svg.push(' ');
+    crate::svg::push_number(&mut svg, doc.view_width);
+    svg.push(' ');
+    crate::svg::push_number(&mut svg, doc.view_height);
+    svg.push('"');
+    crate::a11y::push_root_attributes_into(
+        &mut svg,
+        doc.id,
+        doc.aria_role_description,
+        doc.acc_title,
+        doc.acc_descr,
+    );
+    svg.push('>');
+    crate::a11y::push_children_into(&mut svg, doc.id, doc.acc_title, doc.acc_descr);
+    svg.push_str("<style>");
+    svg.push_str(doc.style);
+    svg.push_str("</style><g>");
+    svg.push_str(doc.markers);
+    for slice in root_slices {
+        svg.push_str(slice);
+    }
+    svg.push_str(&doc.painted.coloured_markers);
+    svg.push_str("</g>");
+    svg.push_str(doc.title_svg);
+    svg.push_str(doc.defs);
+    svg.push_str("</svg>");
+    svg
+}
+
 impl Painted<'_> {
     /// Every label that was drawn: the cluster titles, then the node and edge labels.
     pub fn all_labels(&self) -> impl Iterator<Item = &LabelLayout> {
@@ -1463,10 +1562,9 @@ pub(crate) fn paint_with_animation<'a>(
         // `insertEdgeLabel` runs for an edge with a label or a terminal label (`hasEdgeLabel`,
         // `edges.js` 55-62): without text, the label has no position, and its background sits beside it.
         if edge.label.is_empty() && !edge.terminals.is_empty() {
-            edge_labels.push_str(&format!(
-                "<g class=\"edgeLabel\"><g class=\"label\" data-id=\"{}\" transform=\"translate(0, 0)\"><text y=\"-10.1\" text-anchor=\"middle\"><tspan class=\"text-outer-tspan row\" x=\"0\" y=\"-0.1em\" dy=\"1.1em\" text-anchor=\"middle\"></tspan></text></g></g><g><rect class=\"background\" style=\"stroke: none\"></rect></g>",
-                crate::svg::escape(resolved_edge_id),
-            ));
+            edge_labels.push_str("<g class=\"edgeLabel\"><g class=\"label\" data-id=\"");
+            crate::svg::escape_into(&mut edge_labels, resolved_edge_id);
+            edge_labels.push_str("\" transform=\"translate(0, 0)\"><text y=\"-10.1\" text-anchor=\"middle\"><tspan class=\"text-outer-tspan row\" x=\"0\" y=\"-0.1em\" dy=\"1.1em\" text-anchor=\"middle\"></tspan></text></g></g><g><rect class=\"background\" style=\"stroke: none\"></rect></g>");
         }
         // The terminal labels of an edge follow its center label in `edgeLabels` (`insertEdgeLabel`).
         for terminal_label in &edge.terminals {

@@ -13,9 +13,8 @@ use ferrigura_text::{
 };
 
 use crate::RenderError;
-use crate::a11y;
 use crate::context::Context;
-use crate::svg::{escape, number, xlink_declaration};
+use crate::svg::number;
 use crate::unified::geom::BBox;
 use crate::unified::markers;
 use crate::unified::pipeline::{self, cover};
@@ -47,10 +46,11 @@ pub fn render(input: &Context<'_, ClassDiagram, Section<'_>>) -> Result<String, 
     }
     let mut measured = pipeline::measure(data, &config)?;
     pipeline::lay_out_for_render(&mut measured, &config)?;
-    let painted = pipeline::paint_for_diagram(
+    let painted = pipeline::paint_with_animation(
         &measured,
         id,
         &config,
+        None,
         pipeline::A11yIds {
             title: !diagram.acc_title.is_empty(),
             description: !diagram.acc_descr.is_empty(),
@@ -116,40 +116,31 @@ pub fn render(input: &Context<'_, ClassDiagram, Section<'_>>) -> Result<String, 
         drawn.width + VIEWPORT_PADDING * 2.0,
         drawn.height + VIEWPORT_PADDING * 2.0,
     );
-    // `conf.useMaxWidth ?? true` of the state section (`classRenderer-v3-unified.ts` 75).
-    let size_attributes = if input.section.state.use_max_width {
-        format!(
-            "width=\"100%\" style=\"max-width: {}px;\"",
-            number(view_width)
-        )
-    } else {
-        format!(
-            "height=\"{}\" width=\"{}\"",
-            number(view_height),
-            number(view_width)
-        )
-    };
-    let accessibility = a11y::children(id, &diagram.acc_title, &diagram.acc_descr);
-    let accessible_attributes =
-        a11y::root_attributes(id, "classDiagram", &diagram.acc_title, &diagram.acc_descr);
     let style = style::style_sheet(id, input.theme, input.globals, &families, design);
     let markers = if design.is_some() {
         markers::design_class_markers(id)
     } else {
         markers::class_markers(id)
     };
-    Ok(format!(
-        "<svg xmlns=\"http://www.w3.org/2000/svg\"{xlink} id=\"{id}\" {size_attributes} class=\"classDiagram\" viewBox=\"{x} {y} {w} {h}\"{accessible_attributes}>{accessibility}<style>{style}</style><g>{markers}{root}{coloured_markers}</g>{title_svg}{defs}</svg>",
-        id = escape(id),
-        xlink = xlink_declaration(painted.links),
-        x = number(drawn.x - VIEWPORT_PADDING),
-        y = number(drawn.y - VIEWPORT_PADDING),
-        w = number(view_width),
-        h = number(view_height),
-        root = painted.root,
-        coloured_markers = painted.coloured_markers,
-        defs = style::defs(id, input.theme, input.globals, design),
-    ))
+    let defs = style::defs(id, input.theme, input.globals, design);
+    Ok(pipeline::assemble_svg(&pipeline::SvgDocument {
+        id,
+        svg_class: "classDiagram",
+        aria_role_description: "classDiagram",
+        acc_title: &diagram.acc_title,
+        acc_descr: &diagram.acc_descr,
+        // `conf.useMaxWidth ?? true` of the state section (`classRenderer-v3-unified.ts` 75).
+        use_max_width: input.section.state.use_max_width,
+        view_x: drawn.x - VIEWPORT_PADDING,
+        view_y: drawn.y - VIEWPORT_PADDING,
+        view_width,
+        view_height,
+        style: &style,
+        markers: &markers,
+        painted: &painted,
+        title_svg: &title_svg,
+        defs: &defs,
+    }))
 }
 
 /// Turns each relation whose whole or general end is its second one, in the default rendering

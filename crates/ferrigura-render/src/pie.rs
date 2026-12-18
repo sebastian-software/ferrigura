@@ -24,7 +24,8 @@ use crate::RenderError;
 use crate::a11y;
 use crate::context::{Context, ThemeView};
 use crate::svg::{
-    arc_path, escape, escape_css_tail_in_place, font_faces_capacity, font_faces_css_into, number,
+    arc_path, escape_css_tail_in_place, escape_into, font_faces_capacity, font_faces_css_into,
+    label_text_into, number, push_number,
 };
 
 const MARGIN: f64 = 40.0;
@@ -296,38 +297,45 @@ pub fn render_with_design(
         )
     });
 
-    let mut body = String::new();
+    let mut body = String::with_capacity(256 + sections.len() * 320);
     // `appendDivSvgG` leaves an empty group before the diagram's own elements (`mermaidAPI.ts:418`).
-    body.push_str("<g></g>");
-    body.push_str(&format!(
-        "<g transform=\"translate({},{})\">",
-        number(center_x),
-        number(center_y)
-    ));
-    let pie_open = pie_transform.as_ref().map_or_else(
-        || "<g>".to_owned(),
-        |transform| format!("<g transform=\"{transform}\">"),
-    );
-    body.push_str(&pie_open);
-    body.push_str(&format!(
-        "<circle class=\"pieOuterCircle\" cx=\"0\" cy=\"0\" r=\"{}\"{}/>",
-        number(radius + outer_stroke_width / 2.0),
-        attribute("stroke", &tokens.pie_outer_stroke_color),
-    ));
+    body.push_str("<g></g><g transform=\"translate(");
+    push_number(&mut body, center_x);
+    body.push(',');
+    push_number(&mut body, center_y);
+    body.push_str(")\">");
+    if let Some(transform) = pie_transform.as_deref() {
+        body.push_str("<g transform=\"");
+        body.push_str(transform);
+        body.push_str("\">");
+    } else {
+        body.push_str("<g>");
+    }
+    body.push_str("<circle class=\"pieOuterCircle\" cx=\"0\" cy=\"0\" r=\"");
+    push_number(&mut body, radius + outer_stroke_width / 2.0);
+    body.push('"');
+    push_attribute(&mut body, "stroke", &tokens.pie_outer_stroke_color);
+    body.push_str("/>");
+    let mut elem = String::new();
     for arc in &visible {
-        let mut class = format!("pieCircle {}", slot_class(arc.index));
-        if config.highlight_slice == "hover" {
-            class.push_str(" highlightedOnHover");
-        } else if config.highlight_slice == arc.section.label {
-            class.push_str(" highlighted");
-        }
-        let svg = format!(
-            "<path class=\"{class}\" d=\"{}\"{}{}/>",
-            arc_path(inner_radius, radius, arc.start, arc.end),
-            attribute("fill", slot_color(tokens, arc.index)),
-            attribute("stroke", &tokens.pie_stroke_color),
-        );
+        let write_slice = |out: &mut String| {
+            out.push_str("<path class=\"pieCircle ");
+            out.push_str(slot_class(arc.index));
+            if config.highlight_slice == "hover" {
+                out.push_str(" highlightedOnHover");
+            } else if config.highlight_slice == arc.section.label {
+                out.push_str(" highlighted");
+            }
+            out.push_str("\" d=\"");
+            out.push_str(&arc_path(inner_radius, radius, arc.start, arc.end));
+            out.push('"');
+            push_attribute(out, "fill", slot_color(tokens, arc.index));
+            push_attribute(out, "stroke", &tokens.pie_stroke_color);
+            out.push_str("/>");
+        };
         if let Some(drawing) = &mut drawing {
+            elem.clear();
+            write_slice(&mut elem);
             let length = radius * (arc.end - arc.start);
             let timing = drawing.next(length)?;
             let half = radius / 2.0;
@@ -355,7 +363,7 @@ pub fn render_with_design(
                 number(y2 + stroke_padding * sin(arc.end))
             );
             body.push_str(&drawing.masked(
-                &svg,
+                &elem,
                 &d,
                 timing,
                 radius + stroke_padding.max(outer_stroke_width) * 4.0,
@@ -363,35 +371,45 @@ pub fn render_with_design(
             ));
             sector_times[arc.index] = Some(timing);
         } else {
-            body.push_str(&svg);
+            write_slice(&mut body);
         }
     }
     if ring && !sum.is_empty() {
         let width = measure_box(&sans, &sum, 44.0)?.width().max(1.0);
         let size = 44.0 * (inner_radius * 1.65 / width).min(1.0);
-        let _ = write!(
-            body,
-            r#"<text class="pie-total" text-anchor="middle" dominant-baseline="central" font-size="{}" font-weight="{weight}" fill="var(--pieTitleTextColor)" font-family="{}">{}</text>"#,
-            number(size),
-            escape(&family_name),
-            crate::svg::label_text(&sum, &sans)
+        body.push_str(
+            r#"<text class="pie-total" text-anchor="middle" dominant-baseline="central" font-size=""#,
         );
+        push_number(&mut body, size);
+        body.push_str("\" font-weight=\"");
+        body.push_str(weight);
+        body.push_str("\" fill=\"var(--pieTitleTextColor)\" font-family=\"");
+        escape_into(&mut body, &family_name);
+        body.push_str("\">");
+        label_text_into(&mut body, &sum, &sans);
+        body.push_str("</text>");
     }
     for (arc, text) in visible.iter().zip(&slice_labels).filter(|_| !ring) {
         let middle = (arc.start + arc.end) / 2.0 - PI / 2.0;
         let (cx, cy) = (label_radius * cos(middle), label_radius * sin(middle));
         let width = layout_width(measure(&sans, text, section_size)?);
-        let svg = format!(
-            "<text class=\"slice\"{} x=\"{}\" y=\"{}\">{}</text>",
-            attribute("fill", &tokens.pie_section_text_color),
-            number(cx - width / 2.0),
-            number(cy),
-            crate::svg::label_text(text, &sans)
-        );
+        let write_label = |out: &mut String| {
+            out.push_str("<text class=\"slice\"");
+            push_attribute(out, "fill", &tokens.pie_section_text_color);
+            out.push_str(" x=\"");
+            push_number(out, cx - width / 2.0);
+            out.push_str("\" y=\"");
+            push_number(out, cy);
+            out.push_str("\">");
+            label_text_into(out, text, &sans);
+            out.push_str("</text>");
+        };
         if let Some(drawing) = &mut drawing {
+            elem.clear();
+            write_label(&mut elem);
             let timing = sector_times[arc.index].unwrap();
             body.push_str(&drawing.fade(
-                &svg,
+                &elem,
                 crate::animation::Timing {
                     start: timing.start + timing.duration * 0.65,
                     duration: 80.0_f64.min(timing.duration * 0.35),
@@ -399,7 +417,7 @@ pub fn render_with_design(
                 "label",
             ));
         } else {
-            body.push_str(&svg);
+            write_label(&mut body);
         }
     }
     body.push_str("</g>");
@@ -409,17 +427,22 @@ pub fn render_with_design(
     } else {
         -title_advance / 2.0
     };
-    body.push_str(&format!(
-        "<text class=\"pieTitleText\"{} x=\"{}\" y=\"{}\">{}</text>",
-        attribute("fill", &tokens.pie_title_text_color),
-        number(title_x),
-        number(if ring {
+    body.push_str("<text class=\"pieTitleText\"");
+    push_attribute(&mut body, "fill", &tokens.pie_title_text_color);
+    body.push_str(" x=\"");
+    push_number(&mut body, title_x);
+    body.push_str("\" y=\"");
+    push_number(
+        &mut body,
+        if ring {
             title_size + 10.0 - center_y
         } else {
             -(HEIGHT - 50.0) / 2.0
-        }),
-        crate::svg::label_text(title, &sans)
-    ));
+        },
+    );
+    body.push_str("\">");
+    label_text_into(&mut body, title, &sans);
+    body.push_str("</text>");
 
     let legend_end = sector_times
         .iter()
@@ -427,89 +450,127 @@ pub fn render_with_design(
         .map(|timing| timing.end())
         .fold(0.0, f64::max);
     for (index, label) in legend_labels.iter().enumerate() {
-        let svg = if ring {
-            let (value, percent) = &values[index];
-            let y = (index as f64 + 0.5) * legend_height - legend_offset;
-            let separator = if index == 0 {
-                String::new()
+        let write_legend = |out: &mut String| {
+            if ring {
+                let (value, percent) = &values[index];
+                let y = (index as f64 + 0.5) * legend_height - legend_offset;
+                out.push_str("<g class=\"legend\" transform=\"translate(");
+                push_number(out, legend_x);
+                out.push(',');
+                push_number(out, y);
+                out.push_str(")\" dominant-baseline=\"central\">");
+                if index != 0 {
+                    out.push_str("<path d=\"M0,");
+                    push_number(out, -legend_height / 2.0);
+                    out.push('h');
+                    push_number(out, percent_x);
+                    out.push_str("\" stroke=\"var(--pieLegendTextColor)\" opacity=\".14\"/>");
+                }
+                out.push_str("<rect class=\"");
+                out.push_str(slot_class(index));
+                out.push_str("\" y=\"-6\" width=\"12\" height=\"12\" rx=\"3\"");
+                push_attribute(out, "fill", slot_color(tokens, index));
+                out.push_str("/><text x=\"24\">");
+                label_text_into(out, label, &sans);
+                out.push_str("</text><text x=\"");
+                push_number(out, value_x);
+                out.push_str("\" text-anchor=\"end\" font-weight=\"");
+                out.push_str(weight);
+                out.push_str("\">");
+                label_text_into(out, value, &sans);
+                out.push_str("</text><text class=\"slice\" x=\"");
+                push_number(out, percent_x);
+                out.push_str("\" text-anchor=\"end\" opacity=\".8\">");
+                label_text_into(out, percent, &sans);
+                out.push_str("</text></g>");
             } else {
-                format!(
-                    r#"<path d="M0,{}h{}" stroke="var(--pieLegendTextColor)" opacity=".14"/>"#,
-                    number(-legend_height / 2.0),
-                    number(percent_x)
-                )
-            };
-            format!(
-                r#"<g class="legend" transform="translate({},{})" dominant-baseline="central">{separator}<rect class="{}" y="-6" width="12" height="12" rx="3"{}/><text x="24">{}</text><text x="{}" text-anchor="end" font-weight="{weight}">{}</text><text class="slice" x="{}" text-anchor="end" opacity=".8">{}</text></g>"#,
-                number(legend_x),
-                number(y),
-                slot_class(index),
-                attribute("fill", slot_color(tokens, index)),
-                crate::svg::label_text(label, &sans),
-                number(value_x),
-                crate::svg::label_text(value, &sans),
-                number(percent_x),
-                crate::svg::label_text(percent, &sans)
-            )
-        } else {
-            format!(
-                "<g class=\"legend\" transform=\"{}\"><rect class=\"{}\" width=\"{}\" height=\"{}\"{}{}/><text{} x=\"{}\" y=\"{}\">{}</text></g>",
-                legend_transform(index),
-                slot_class(index),
-                number(LEGEND_RECT_SIZE),
-                number(LEGEND_RECT_SIZE),
-                attribute("fill", slot_color(tokens, index)),
-                attribute("stroke", slot_color(tokens, index)),
-                attribute("fill", &tokens.pie_legend_text_color),
-                number(LEGEND_RECT_SIZE + LEGEND_SPACING),
-                number(LEGEND_RECT_SIZE - LEGEND_SPACING),
-                crate::svg::label_text(label, &sans),
-            )
+                out.push_str("<g class=\"legend\" transform=\"");
+                out.push_str(&legend_transform(index));
+                out.push_str("\"><rect class=\"");
+                out.push_str(slot_class(index));
+                out.push_str("\" width=\"");
+                push_number(out, LEGEND_RECT_SIZE);
+                out.push_str("\" height=\"");
+                push_number(out, LEGEND_RECT_SIZE);
+                out.push('"');
+                push_attribute(out, "fill", slot_color(tokens, index));
+                push_attribute(out, "stroke", slot_color(tokens, index));
+                out.push_str("/><text");
+                push_attribute(out, "fill", &tokens.pie_legend_text_color);
+                out.push_str(" x=\"");
+                push_number(out, LEGEND_RECT_SIZE + LEGEND_SPACING);
+                out.push_str("\" y=\"");
+                push_number(out, LEGEND_RECT_SIZE - LEGEND_SPACING);
+                out.push_str("\">");
+                label_text_into(out, label, &sans);
+                out.push_str("</text></g>");
+            }
         };
         if let Some(drawing) = &mut drawing {
+            elem.clear();
+            write_legend(&mut elem);
             // Entries for omitted, sub-percent sectors remain available after the drawing.
             let timing = sector_times[index].unwrap_or(crate::animation::Timing {
                 start: legend_end,
                 duration: 80.0,
             });
-            body.push_str(&drawing.legend(&svg, timing));
+            body.push_str(&drawing.legend(&elem, timing));
         } else {
-            body.push_str(&svg);
+            write_legend(&mut body);
         }
     }
     body.push_str("</g>");
 
-    let size_attributes = if input.section.use_max_width {
-        format!(
-            "width=\"100%\" style=\"max-width: {}px;\"",
-            number(total_width)
-        )
-    } else {
-        format!(
-            "height=\"{}\" width=\"{}\"",
-            number(chart_height),
-            number(total_width)
-        )
-    };
     let style = style_element(input.id, input.theme, &family_name, &families);
-    let accessibility =
-        a11y::children(input.id, &input.diagram.acc_title, &input.diagram.acc_descr);
-    let accessible_attributes = a11y::root_attributes(
+    if let Some(drawing) = drawing {
+        body.push_str(&drawing.finish());
+    }
+    let mut svg = String::with_capacity(
+        220 + input.id.len()
+            + input.diagram.acc_title.len()
+            + input.diagram.acc_descr.len()
+            + style.len()
+            + body.len(),
+    );
+    svg.push_str("<svg xmlns=\"http://www.w3.org/2000/svg\" id=\"");
+    escape_into(&mut svg, input.id);
+    svg.push_str("\" ");
+    if input.section.use_max_width {
+        svg.push_str("width=\"100%\" style=\"max-width: ");
+        push_number(&mut svg, total_width);
+        svg.push_str("px;\"");
+    } else {
+        svg.push_str("height=\"");
+        push_number(&mut svg, chart_height);
+        svg.push_str("\" width=\"");
+        push_number(&mut svg, total_width);
+        svg.push('"');
+    }
+    svg.push_str(" viewBox=\"");
+    push_number(&mut svg, view_box_x);
+    svg.push_str(" 0 ");
+    push_number(&mut svg, total_width);
+    svg.push(' ');
+    push_number(&mut svg, chart_height);
+    svg.push('"');
+    a11y::push_root_attributes_into(
+        &mut svg,
         input.id,
         "pie",
         &input.diagram.acc_title,
         &input.diagram.acc_descr,
     );
-    if let Some(drawing) = drawing {
-        body.push_str(&drawing.finish());
-    }
-    Ok(format!(
-        "<svg xmlns=\"http://www.w3.org/2000/svg\" id=\"{id}\" {size_attributes} viewBox=\"{x} 0 {w} {h}\"{accessible_attributes}>{accessibility}{style}{body}</svg>",
-        id = escape(input.id),
-        x = number(view_box_x),
-        w = number(total_width),
-        h = number(chart_height),
-    ))
+    svg.push('>');
+    a11y::push_children_into(
+        &mut svg,
+        input.id,
+        &input.diagram.acc_title,
+        &input.diagram.acc_descr,
+    );
+    svg.push_str(&style);
+    svg.push_str(&body);
+    svg.push_str("</svg>");
+    Ok(svg)
 }
 
 /// The slices with their angles, as `d3-shape`'s pie makes them: the slices that are at least one
@@ -546,10 +607,30 @@ fn pie_arcs(sections: &[PieSection], total: f64) -> Vec<Slice<'_>> {
         .collect()
 }
 
+const SLOT_CLASSES: [&str; SLICE_COLORS] = [
+    "pie-slot-0",
+    "pie-slot-1",
+    "pie-slot-2",
+    "pie-slot-3",
+    "pie-slot-4",
+    "pie-slot-5",
+    "pie-slot-6",
+    "pie-slot-7",
+    "pie-slot-8",
+    "pie-slot-9",
+    "pie-slot-10",
+    "pie-slot-11",
+];
+
+const PIE_TOKEN_NAMES: [&str; SLICE_COLORS] = [
+    "pie1", "pie2", "pie3", "pie4", "pie5", "pie6", "pie7", "pie8", "pie9", "pie10", "pie11",
+    "pie12",
+];
+
 /// The class of a slice's color slot: the slot is the position among the sections, wrapping around
 /// after twelve colors.
-fn slot_class(index: usize) -> String {
-    format!("pie-slot-{}", index % SLICE_COLORS)
+fn slot_class(index: usize) -> &'static str {
+    SLOT_CLASSES[index % SLICE_COLORS]
 }
 
 /// The color of the slot of a slice: `pie1` to `pie12`, wrapping around after twelve colors.
@@ -557,13 +638,16 @@ fn slot_color(tokens: &ThemeTokens, index: usize) -> &Token {
     tokens.pie.get(index % SLICE_COLORS + 1)
 }
 
-/// The presentation attribute of a color token, with a leading space, or nothing when the theme
-/// does not set the token.
-fn attribute(name: &str, token: &Token) -> String {
-    token
-        .text()
-        .map(|colour| format!(" {name}=\"{}\"", escape(&colour)))
-        .unwrap_or_default()
+/// Appends the presentation attribute of a color token, with a leading space, or nothing when the
+/// theme does not set the token.
+fn push_attribute(out: &mut String, name: &str, token: &Token) {
+    if let Some(color) = token.text() {
+        out.push(' ');
+        out.push_str(name);
+        out.push_str("=\"");
+        escape_into(out, &color);
+        out.push('"');
+    }
 }
 
 /// Room for the pie rules besides its font faces and `<style>` tags: about 3 KiB.
@@ -571,26 +655,31 @@ const STYLE_RULES_CAPACITY: usize = 4 * 1024;
 
 /// Appends the CSS custom property declarations of the color tokens of a set of tokens.
 fn write_declarations(out: &mut String, tokens: &ThemeTokens) {
-    for (name, token) in color_tokens(tokens) {
-        if let Some(color) = token.text() {
-            let _ = write!(out, "--{name}: {color};");
-        }
-    }
-}
-
-/// Every color token with its name: the five text and stroke colors, and the twelve slice colors.
-fn color_tokens(tokens: &ThemeTokens) -> Vec<(String, &Token)> {
-    [
+    let base = [
         ("pieStrokeColor", &tokens.pie_stroke_color),
         ("pieOuterStrokeColor", &tokens.pie_outer_stroke_color),
         ("pieTitleTextColor", &tokens.pie_title_text_color),
         ("pieSectionTextColor", &tokens.pie_section_text_color),
         ("pieLegendTextColor", &tokens.pie_legend_text_color),
-    ]
-    .into_iter()
-    .map(|(name, token)| (name.to_owned(), token))
-    .chain((1..=SLICE_COLORS).map(|index| (tokens.pie.name(index), tokens.pie.get(index))))
-    .collect()
+    ];
+    for (name, token) in base {
+        if let Some(color) = token.text() {
+            out.push_str("--");
+            out.push_str(name);
+            out.push_str(": ");
+            out.push_str(&color);
+            out.push(';');
+        }
+    }
+    for (i, name) in PIE_TOKEN_NAMES.iter().enumerate() {
+        if let Some(color) = tokens.pie.get(i + 1).text() {
+            out.push_str("--");
+            out.push_str(name);
+            out.push_str(": ");
+            out.push_str(&color);
+            out.push(';');
+        }
+    }
 }
 
 /// The `<style>` element: the color tokens of the themes, the diagram's rules as `pieStyles.ts`

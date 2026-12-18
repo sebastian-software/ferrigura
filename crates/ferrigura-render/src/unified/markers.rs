@@ -9,7 +9,7 @@
 //! as a presentation attribute, as the reference writes it: the color is the edge's own, not a
 //! theme token.
 
-use crate::svg::{escape, number};
+use crate::svg::{escape_into, push_number};
 
 /// The diagram type that the reference puts in every marker id and class.
 pub const FLOWCHART: &str = "flowchart-v2";
@@ -269,13 +269,24 @@ pub fn marker_id(
     start: bool,
     margin: bool,
 ) -> String {
+    let name = kind.name();
     let position = if start { "Start" } else { "End" };
     let suffix = if margin && kind.has_margin() {
         "-margin"
     } else {
         ""
     };
-    format!("{svg_id}_{diagram_type}-{}{position}{suffix}", kind.name())
+    let mut out = String::with_capacity(
+        svg_id.len() + 1 + diagram_type.len() + 1 + name.len() + position.len() + suffix.len(),
+    );
+    out.push_str(svg_id);
+    out.push('_');
+    out.push_str(diagram_type);
+    out.push('-');
+    out.push_str(name);
+    out.push_str(position);
+    out.push_str(suffix);
+    out
 }
 
 /// The id of the copy of a marker that carries a stroke color: the marker's id, then the color
@@ -283,76 +294,103 @@ pub fn marker_id(
 /// reference's regular expression does).
 #[must_use]
 pub fn coloured_id(marker_id: &str, colour: &str) -> String {
-    let mut sanitized = String::new();
+    let mut out = String::with_capacity(marker_id.len() + 1 + colour.len());
+    out.push_str(marker_id);
+    out.push('_');
     for c in colour.chars() {
         if c.is_ascii_alphanumeric() {
-            sanitized.push(c);
+            out.push(c);
         } else {
             for _ in 0..c.len_utf16() {
-                sanitized.push('_');
+                out.push('_');
             }
         }
     }
-    format!("{marker_id}_{sanitized}")
+    out
 }
 
-fn definition_xml(
-    id: &str,
+fn push_definition_xml(
+    out: &mut String,
+    svg_id: &str,
     diagram_type: &str,
+    id_override: Option<&str>,
     definition: &Definition,
-    colour: Option<&str>,
-) -> String {
-    let class = match definition.kind {
-        Kind::Cross => format!("marker cross {diagram_type}"),
-        _ => format!("marker {diagram_type}"),
-    };
-    let style = if definition.dash {
-        format!(
-            "stroke-width: {}; stroke-dasharray: 1, 0;",
-            definition.stroke_width
-        )
+    color: Option<&str>,
+) {
+    out.push_str("<marker id=\"");
+    if let Some(id) = id_override {
+        escape_into(out, id);
     } else {
-        format!("stroke-width: {};", definition.stroke_width)
+        escape_into(out, svg_id);
+        out.push('_');
+        escape_into(out, diagram_type);
+        out.push('-');
+        out.push_str(definition.name);
+    }
+    out.push_str("\" class=\"");
+    match definition.kind {
+        Kind::Cross => out.push_str("marker cross "),
+        _ => out.push_str("marker "),
+    }
+    out.push_str(diagram_type);
+    out.push_str("\" viewBox=\"");
+    out.push_str(definition.view_box);
+    out.push_str("\" refX=\"");
+    out.push_str(definition.ref_x);
+    out.push_str("\" refY=\"");
+    out.push_str(definition.ref_y);
+    out.push_str("\" markerUnits=\"userSpaceOnUse\" markerWidth=\"");
+    out.push_str(definition.width);
+    out.push_str("\" markerHeight=\"");
+    out.push_str(definition.height);
+    out.push_str("\" orient=\"auto\">");
+    let push_style = |out: &mut String| {
+        out.push_str("stroke-width: ");
+        out.push_str(definition.stroke_width);
+        if definition.dash {
+            out.push_str("; stroke-dasharray: 1, 0;");
+        } else {
+            out.push(';');
+        }
     };
-    // A colored copy puts the color on the children that the reference's
-    // `querySelectorAll('path, circle, line')` finds: paths and circles, not polygons. A point also
-    // takes it as its fill.
-    let paint = |fills: bool| -> String {
-        match colour {
-            Some(colour) => {
-                let colour = escape(colour);
-                let fill = if fills {
-                    format!(" fill=\"{colour}\"")
-                } else {
-                    String::new()
-                };
-                format!(" stroke=\"{colour}\"{fill}")
+    let push_paint = |out: &mut String, fills: bool| {
+        if let Some(color) = color {
+            out.push_str(" stroke=\"");
+            escape_into(out, color);
+            out.push('"');
+            if fills {
+                out.push_str(" fill=\"");
+                escape_into(out, color);
+                out.push('"');
             }
-            None => String::new(),
         }
     };
-    let child = match definition.child {
-        Child::Path(d) => format!(
-            "<path d=\"{d}\" class=\"arrowMarkerPath\" style=\"{style}\"{}/>",
-            paint(definition.kind.fills())
-        ),
+    match definition.child {
+        Child::Path(d) => {
+            out.push_str("<path d=\"");
+            out.push_str(d);
+            out.push_str("\" class=\"arrowMarkerPath\" style=\"");
+            push_style(out);
+            out.push('"');
+            push_paint(out, definition.kind.fills());
+            out.push_str("/>");
+        }
         Child::Polygon(points) => {
-            format!("<polygon points=\"{points}\" class=\"arrowMarkerPath\" style=\"{style}\"/>")
+            out.push_str("<polygon points=\"");
+            out.push_str(points);
+            out.push_str("\" class=\"arrowMarkerPath\" style=\"");
+            push_style(out);
+            out.push_str("\"/>");
         }
-        Child::Circle => format!(
-            "<circle cx=\"5\" cy=\"5\" r=\"5\" class=\"arrowMarkerPath\" style=\"{style}\"{}/>",
-            paint(false)
-        ),
-    };
-    format!(
-        "<marker id=\"{}\" class=\"{class}\" viewBox=\"{}\" refX=\"{}\" refY=\"{}\" markerUnits=\"userSpaceOnUse\" markerWidth=\"{}\" markerHeight=\"{}\" orient=\"auto\">{child}</marker>",
-        escape(id),
-        definition.view_box,
-        definition.ref_x,
-        definition.ref_y,
-        definition.width,
-        definition.height,
-    )
+        Child::Circle => {
+            out.push_str("<circle cx=\"5\" cy=\"5\" r=\"5\" class=\"arrowMarkerPath\" style=\"");
+            push_style(out);
+            out.push('"');
+            push_paint(out, false);
+            out.push_str("/>");
+        }
+    }
+    out.push_str("</marker>");
 }
 
 /// The arrowheads of the default rendering (`docs/decisions/0023-the-default-rendering.md`), in the
@@ -413,14 +451,13 @@ pub fn markers(svg_id: &str, diagram_type: &str) -> String {
 /// [`markers`], with the arrowheads of the default rendering when `design` is set.
 #[must_use]
 pub fn markers_for(svg_id: &str, diagram_type: &str, design: bool) -> String {
-    DEFINITIONS
-        .iter()
-        .map(|definition| {
-            let id = format!("{svg_id}_{diagram_type}-{}", definition.name);
-            let definition = definition_of(definition.name, design).unwrap_or(definition);
-            definition_xml(&id, diagram_type, definition, None)
-        })
-        .collect()
+    let mut out =
+        String::with_capacity(DEFINITIONS.len() * (260 + svg_id.len() + diagram_type.len()));
+    for definition in &DEFINITIONS {
+        let definition = definition_of(definition.name, design).unwrap_or(definition);
+        push_definition_xml(&mut out, svg_id, diagram_type, None, definition, None);
+    }
+    out
 }
 
 /// The four `point` markers of a diagram, as `insertMarkers(element, ['point'], type, id)` writes them
@@ -428,14 +465,11 @@ pub fn markers_for(svg_id: &str, diagram_type: &str, design: bool) -> String {
 /// (`<svgId>_<type>-pointEnd`, and so on). The mindmap appends them to its root group.
 #[must_use]
 pub fn point_markers(svg_id: &str, diagram_type: &str) -> String {
-    DEFINITIONS
-        .iter()
-        .take(4)
-        .map(|definition| {
-            let id = format!("{svg_id}_{diagram_type}-{}", definition.name);
-            definition_xml(&id, diagram_type, definition, None)
-        })
-        .collect()
+    let mut out = String::with_capacity(4 * (260 + svg_id.len() + diagram_type.len()));
+    for definition in DEFINITIONS.iter().take(4) {
+        push_definition_xml(&mut out, svg_id, diagram_type, None, definition, None);
+    }
+    out
 }
 
 /// The barb markers of the state diagram, as `insertMarkers` writes them for the look: `barb` (the
@@ -444,17 +478,30 @@ pub fn point_markers(svg_id: &str, diagram_type: &str) -> String {
 /// The ids are `<svgId>_<diagramType>-barbEnd` and `-barbEnd-margin`.
 #[must_use]
 pub fn barb_markers(svg_id: &str, diagram_type: &str, neo: bool, transition_color: &str) -> String {
-    let id = escape(&format!("{svg_id}_{diagram_type}-barbEnd"));
+    let mut out = String::with_capacity(
+        if neo { 460 } else { 220 }
+            + (svg_id.len() + diagram_type.len()) * if neo { 2 } else { 1 }
+            + transition_color.len(),
+    );
+    out.push_str("<defs><marker id=\"");
+    escape_into(&mut out, svg_id);
+    out.push('_');
+    escape_into(&mut out, diagram_type);
+    out.push_str(
+        "-barbEnd\" refX=\"19\" refY=\"7\" markerWidth=\"20\" markerHeight=\"14\" markerUnits=\"",
+    );
     if !neo {
-        return format!(
-            "<defs><marker id=\"{id}\" refX=\"19\" refY=\"7\" markerWidth=\"20\" markerHeight=\"14\" markerUnits=\"userSpaceOnUse\" orient=\"auto\"><path d=\"M 19,7 L9,13 L14,7 L9,1 Z\"></path></marker></defs>"
-        );
+        out.push_str("userSpaceOnUse\" orient=\"auto\"><path d=\"M 19,7 L9,13 L14,7 L9,1 Z\"></path></marker></defs>");
+        return out;
     }
-    format!(
-        "<defs><marker id=\"{id}\" refX=\"19\" refY=\"7\" markerWidth=\"20\" markerHeight=\"14\" markerUnits=\"strokeWidth\" orient=\"auto\"><path d=\"M 19,7 L11,14 L13,7 L11,0 Z\"></path></marker></defs>\
-         <defs><marker id=\"{id}-margin\" refX=\"17\" refY=\"7\" markerWidth=\"20\" markerHeight=\"14\" markerUnits=\"userSpaceOnUse\" orient=\"auto\"><path d=\"M 19,7 L11,14 L13,7 L11,0 Z\" fill=\"{}\"></path></marker></defs>",
-        escape(transition_color),
-    )
+    out.push_str("strokeWidth\" orient=\"auto\"><path d=\"M 19,7 L11,14 L13,7 L11,0 Z\"></path></marker></defs><defs><marker id=\"");
+    escape_into(&mut out, svg_id);
+    out.push('_');
+    escape_into(&mut out, diagram_type);
+    out.push_str("-barbEnd-margin\" refX=\"17\" refY=\"7\" markerWidth=\"20\" markerHeight=\"14\" markerUnits=\"userSpaceOnUse\" orient=\"auto\"><path d=\"M 19,7 L11,14 L13,7 L11,0 Z\" fill=\"");
+    escape_into(&mut out, transition_color);
+    out.push_str("\"></path></marker></defs>");
+    out
 }
 
 /// The barb markers of the state diagram in the default rendering
@@ -465,16 +512,24 @@ pub fn barb_markers(svg_id: &str, diagram_type: &str, neo: bool, transition_colo
 /// ends at the tip. The color comes from the style sheet.
 #[must_use]
 pub fn design_barb_markers(svg_id: &str, diagram_type: &str, neo: bool) -> String {
-    let id = format!("{svg_id}_{diagram_type}-barbEnd");
-    let marker = |id: &str, ref_x: &str| {
-        format!(
-            "<defs><marker id=\"{}\" viewBox=\"0 0 10 9\" refX=\"{ref_x}\" refY=\"4.5\" markerWidth=\"10\" markerHeight=\"9\" markerUnits=\"userSpaceOnUse\" orient=\"auto\"><path d=\"{DESIGN_HEAD}\"></path></marker></defs>",
-            escape(id)
-        )
+    let mut out = String::with_capacity(
+        if neo { 460 } else { 230 } + (svg_id.len() + diagram_type.len()) * if neo { 2 } else { 1 },
+    );
+    let push_marker = |out: &mut String, suffix: &str, ref_x: &str| {
+        out.push_str("<defs><marker id=\"");
+        escape_into(out, svg_id);
+        out.push('_');
+        escape_into(out, diagram_type);
+        out.push_str(suffix);
+        out.push_str("\" viewBox=\"0 0 10 9\" refX=\"");
+        out.push_str(ref_x);
+        out.push_str("\" refY=\"4.5\" markerWidth=\"10\" markerHeight=\"9\" markerUnits=\"userSpaceOnUse\" orient=\"auto\"><path d=\"");
+        out.push_str(DESIGN_HEAD);
+        out.push_str("\"></path></marker></defs>");
     };
-    let mut out = marker(&id, "10");
+    push_marker(&mut out, "-barbEnd", "10");
     if neo {
-        out.push_str(&marker(&format!("{id}-margin"), "8"));
+        push_marker(&mut out, "-barbEnd-margin", "8");
     }
     out
 }
@@ -486,13 +541,18 @@ const DESIGN_HEAD: &str = "M 0 0 L 10 4.5 L 0 9 L 2.25 4.5 z";
 /// The name of a marker in `markers.js` (`pointEnd-margin`, `crossStart`, ...), from its kind,
 /// its end and whether it is the neo margin variant.
 fn definition_name(kind: Kind, start: bool, margin: bool) -> String {
+    let name = kind.name();
     let position = if start { "Start" } else { "End" };
     let suffix = if margin && kind.has_margin() {
         "-margin"
     } else {
         ""
     };
-    format!("{}{position}{suffix}", kind.name())
+    let mut out = String::with_capacity(name.len() + position.len() + suffix.len());
+    out.push_str(name);
+    out.push_str(position);
+    out.push_str(suffix);
+    out
 }
 
 /// The copy of a marker with a stroke color, as `addEdgeMarker` makes it: the same definition
@@ -524,7 +584,16 @@ pub fn coloured_marker_for(
     let original = marker_id(svg_id, diagram_type, kind, start, margin);
     let id = coloured_id(&original, colour);
     let definition = definition_of(&name, design).unwrap_or(&DEFINITIONS[0]);
-    definition_xml(&id, diagram_type, definition, Some(colour))
+    let mut out = String::with_capacity(280 + id.len() + diagram_type.len() + colour.len() * 2);
+    push_definition_xml(
+        &mut out,
+        svg_id,
+        diagram_type,
+        Some(&id),
+        definition,
+        Some(colour),
+    );
+    out
 }
 
 /// The cardinality markers of an ER diagram in the default rendering
@@ -534,65 +603,97 @@ pub fn coloured_marker_for(
 /// the page background to hide the line behind it.
 #[must_use]
 pub fn design_er_markers(svg_id: &str) -> String {
-    let mut out = String::new();
+    let mut out = String::with_capacity(8 * (280 + svg_id.len()));
+    let push_bar = |out: &mut String, sign: f64, distance: f64| {
+        let x = sign * distance;
+        out.push_str("M ");
+        push_number(out, x);
+        out.push_str(",-");
+        push_number(out, DESIGN_ER_BAR_HALF);
+        out.push_str(" L ");
+        push_number(out, x);
+        out.push(',');
+        push_number(out, DESIGN_ER_BAR_HALF);
+    };
+    let push_foot = |out: &mut String, sign: f64| {
+        let apex = sign * DESIGN_ER_FOOT_LENGTH;
+        let outline = sign * 0.0;
+        out.push_str("M ");
+        push_number(out, apex);
+        out.push_str(",0 L ");
+        push_number(out, outline);
+        out.push_str(",-");
+        push_number(out, DESIGN_ER_FOOT_HALF);
+        out.push_str(" M ");
+        push_number(out, apex);
+        out.push_str(",0 L ");
+        push_number(out, outline);
+        out.push_str(",0 M ");
+        push_number(out, apex);
+        out.push_str(",0 L ");
+        push_number(out, outline);
+        out.push(',');
+        push_number(out, DESIGN_ER_FOOT_HALF);
+    };
+    let push_ring = |out: &mut String, sign: f64, distance: f64| {
+        out.push_str("<circle class=\"design-ring\" cx=\"");
+        push_number(out, sign * (distance + DESIGN_ER_RING_RADIUS));
+        out.push_str("\" cy=\"0\" r=\"");
+        push_number(out, DESIGN_ER_RING_RADIUS);
+        out.push_str("\"/>");
+    };
     for kind in [
         Kind::OnlyOne,
         Kind::ZeroOrOne,
         Kind::OneOrMore,
         Kind::ZeroOrMore,
     ] {
+        let name = kind.name();
         for start in [true, false] {
             // A start marker's x axis points away from its entity, an end marker's into it.
             let sign = if start { 1.0 } else { -1.0 };
-            let x = |distance: f64| number(sign * distance);
-            let bar = |distance: f64| {
-                format!(
-                    "M {x},-{half} L {x},{half}",
-                    x = x(distance),
-                    half = number(DESIGN_ER_BAR_HALF),
-                )
-            };
-            let foot = format!(
-                "M {apex},0 L {outline},-{half} M {apex},0 L {outline},0 M {apex},0 L {outline},{half}",
-                apex = x(DESIGN_ER_FOOT_LENGTH),
-                outline = x(0.0),
-                half = number(DESIGN_ER_FOOT_HALF),
-            );
-            let ring = |distance: f64| {
-                format!(
-                    "<circle class=\"design-ring\" cx=\"{}\" cy=\"0\" r=\"{}\"/>",
-                    x(distance + DESIGN_ER_RING_RADIUS),
-                    number(DESIGN_ER_RING_RADIUS),
-                )
-            };
-            let line = |d: String| format!("<path class=\"design-line\" d=\"{d}\"/>");
-            let children = match kind {
-                Kind::OnlyOne => line(format!(
-                    "{} {}",
-                    bar(DESIGN_ER_NEAR),
-                    bar(DESIGN_ER_NEAR + DESIGN_ER_BAR_GAP)
-                )),
-                Kind::ZeroOrOne => format!(
-                    "{}{}",
-                    line(bar(DESIGN_ER_NEAR)),
-                    ring(DESIGN_ER_NEAR + DESIGN_ER_BAR_GAP)
-                ),
-                Kind::OneOrMore => line(format!(
-                    "{foot} {}",
-                    bar(DESIGN_ER_FOOT_LENGTH + DESIGN_ER_BAR_GAP)
-                )),
-                _ => format!(
-                    "{}{}",
-                    line(foot.clone()),
-                    ring(DESIGN_ER_FOOT_LENGTH + DESIGN_ER_RING_GAP)
-                ),
-            };
             let position = if start { "Start" } else { "End" };
-            out.push_str(&format!(
-                "<defs><marker id=\"{}\" class=\"marker {name} {ER}\" viewBox=\"-32 -10 64 20\" refX=\"0\" refY=\"0\" markerWidth=\"64\" markerHeight=\"20\" orient=\"auto\" markerUnits=\"userSpaceOnUse\">{children}</marker></defs>",
-                escape(&format!("{svg_id}_{ER}-{}{position}", kind.name())),
-                name = kind.name(),
-            ));
+            out.push_str("<defs><marker id=\"");
+            escape_into(&mut out, svg_id);
+            out.push('_');
+            out.push_str(ER);
+            out.push('-');
+            out.push_str(name);
+            out.push_str(position);
+            out.push_str("\" class=\"marker ");
+            out.push_str(name);
+            out.push(' ');
+            out.push_str(ER);
+            out.push_str("\" viewBox=\"-32 -10 64 20\" refX=\"0\" refY=\"0\" markerWidth=\"64\" markerHeight=\"20\" orient=\"auto\" markerUnits=\"userSpaceOnUse\">");
+            match kind {
+                Kind::OnlyOne => {
+                    out.push_str("<path class=\"design-line\" d=\"");
+                    push_bar(&mut out, sign, DESIGN_ER_NEAR);
+                    out.push(' ');
+                    push_bar(&mut out, sign, DESIGN_ER_NEAR + DESIGN_ER_BAR_GAP);
+                    out.push_str("\"/>");
+                }
+                Kind::ZeroOrOne => {
+                    out.push_str("<path class=\"design-line\" d=\"");
+                    push_bar(&mut out, sign, DESIGN_ER_NEAR);
+                    out.push_str("\"/>");
+                    push_ring(&mut out, sign, DESIGN_ER_NEAR + DESIGN_ER_BAR_GAP);
+                }
+                Kind::OneOrMore => {
+                    out.push_str("<path class=\"design-line\" d=\"");
+                    push_foot(&mut out, sign);
+                    out.push(' ');
+                    push_bar(&mut out, sign, DESIGN_ER_FOOT_LENGTH + DESIGN_ER_BAR_GAP);
+                    out.push_str("\"/>");
+                }
+                _ => {
+                    out.push_str("<path class=\"design-line\" d=\"");
+                    push_foot(&mut out, sign);
+                    out.push_str("\"/>");
+                    push_ring(&mut out, sign, DESIGN_ER_FOOT_LENGTH + DESIGN_ER_RING_GAP);
+                }
+            }
+            out.push_str("</marker></defs>");
         }
     }
     out
@@ -765,50 +866,72 @@ const ER_DEFINITIONS: [ErDefinition; 8] = [
 /// neo set takes its stroke width from the theme; the classic set has none.
 #[must_use]
 pub fn er_markers(svg_id: &str, neo: bool, stroke_width: &str, background: &str) -> String {
-    let mut out = String::new();
+    let mut out = String::with_capacity(ER_DEFINITIONS.len() * (280 + svg_id.len()));
     for definition in &ER_DEFINITIONS {
+        let name = definition.kind.name();
         let position = if definition.start { "Start" } else { "End" };
-        let id = format!("{svg_id}_{ER}-{}{position}", definition.kind.name());
-        let class = format!("marker {} {ER}", definition.kind.name());
-        let units = if neo {
-            " markerUnits=\"userSpaceOnUse\""
-        } else {
-            ""
-        };
-        let stroke = if neo {
-            format!(" stroke-width=\"{}\"", escape(stroke_width))
-        } else {
-            String::new()
-        };
-        let children: String = definition
-            .children
-            .iter()
-            .map(|child| match *child {
-                ErChild::Path(d) => format!("<path d=\"{d}\"{stroke}/>"),
+        out.push_str("<defs><marker id=\"");
+        escape_into(&mut out, svg_id);
+        out.push('_');
+        out.push_str(ER);
+        out.push('-');
+        out.push_str(name);
+        out.push_str(position);
+        out.push_str("\" class=\"marker ");
+        out.push_str(name);
+        out.push(' ');
+        out.push_str(ER);
+        out.push_str("\" refX=\"");
+        push_number(&mut out, definition.ref_x);
+        out.push_str("\" refY=\"");
+        push_number(&mut out, definition.ref_y);
+        out.push_str("\" markerWidth=\"");
+        push_number(&mut out, definition.width);
+        out.push_str("\" markerHeight=\"");
+        push_number(&mut out, definition.height);
+        out.push_str("\" orient=\"auto\"");
+        if neo {
+            out.push_str(" markerUnits=\"userSpaceOnUse\"");
+        }
+        out.push('>');
+        for child in definition.children {
+            match *child {
+                ErChild::Path(d) => {
+                    out.push_str("<path d=\"");
+                    out.push_str(d);
+                    out.push('"');
+                    if neo {
+                        out.push_str(" stroke-width=\"");
+                        escape_into(&mut out, stroke_width);
+                        out.push('"');
+                    }
+                    out.push_str("/>");
+                }
                 ErChild::Circle { x, neo_x, y, r } => {
                     let (fill, cx) = if neo {
                         (background, neo_x)
                     } else {
                         ("white", x)
                     };
-                    format!(
-                        "<circle fill=\"{}\" cx=\"{}\" cy=\"{}\"{stroke} r=\"{}\"/>",
-                        escape(fill),
-                        number(cx),
-                        number(y),
-                        number(r),
-                    )
+                    out.push_str("<circle fill=\"");
+                    escape_into(&mut out, fill);
+                    out.push_str("\" cx=\"");
+                    push_number(&mut out, cx);
+                    out.push_str("\" cy=\"");
+                    push_number(&mut out, y);
+                    out.push('"');
+                    if neo {
+                        out.push_str(" stroke-width=\"");
+                        escape_into(&mut out, stroke_width);
+                        out.push('"');
+                    }
+                    out.push_str(" r=\"");
+                    push_number(&mut out, r);
+                    out.push_str("\"/>");
                 }
-            })
-            .collect();
-        out.push_str(&format!(
-            "<defs><marker id=\"{}\" class=\"{class}\" refX=\"{}\" refY=\"{}\" markerWidth=\"{}\" markerHeight=\"{}\" orient=\"auto\"{units}>{children}</marker></defs>",
-            escape(&id),
-            number(definition.ref_x),
-            number(definition.ref_y),
-            number(definition.width),
-            number(definition.height),
-        ));
+            }
+        }
+        out.push_str("</marker></defs>");
     }
     out
 }
@@ -987,57 +1110,126 @@ pub const CLASS: &str = "classDiagram";
 /// the neo variant (`edgeMarker.ts` 59-69, 99-100).
 #[must_use]
 pub fn class_marker_id(svg_id: &str, kind: ClassKind, start: bool, margin: bool) -> String {
+    let name = kind.name();
     let position = if start { "Start" } else { "End" };
     let suffix = if margin { "-margin" } else { "" };
-    format!("{svg_id}_{CLASS}-{}{position}{suffix}", kind.name())
+    let mut out = String::with_capacity(
+        svg_id.len() + 1 + CLASS.len() + 1 + name.len() + position.len() + suffix.len(),
+    );
+    out.push_str(svg_id);
+    out.push('_');
+    out.push_str(CLASS);
+    out.push('-');
+    out.push_str(name);
+    out.push_str(position);
+    out.push_str(suffix);
+    out
 }
 
-/// One class marker: its `<marker>` with the attributes `markers.js` sets, and its child. `view_box`
-/// is the marker's own (the margin polygons of extension have one); `in_defs` wraps the marker in
-/// its own `<defs>`, as `markers.js` does for all but one marker.
-struct ClassMarker {
-    id: String,
+fn push_class_marker_id_escaped(
+    out: &mut String,
+    svg_id: &str,
+    kind: ClassKind,
+    start: bool,
+    margin: bool,
+) {
+    escape_into(out, svg_id);
+    out.push('_');
+    out.push_str(CLASS);
+    out.push('-');
+    out.push_str(kind.name());
+    out.push_str(if start { "Start" } else { "End" });
+    if margin {
+        out.push_str("-margin");
+    }
+}
+
+enum ClassChild {
+    Path {
+        d: &'static str,
+        stroke_width: Option<&'static str>,
+        view_box: Option<&'static str>,
+    },
+    Raw(&'static str),
+    Circle {
+        stroke_width: Option<&'static str>,
+    },
+}
+
+#[allow(clippy::too_many_arguments)]
+fn push_class_marker(
+    out: &mut String,
+    svg_id: &str,
+    kind: ClassKind,
+    start: bool,
+    margin: bool,
     class: &'static str,
     ref_x: &'static str,
     ref_y: &'static str,
     width: &'static str,
     height: &'static str,
     view_box: Option<&'static str>,
-    child: String,
+    child: ClassChild,
     in_defs: bool,
-}
-
-impl ClassMarker {
-    fn xml(&self) -> String {
-        let view_box = self
-            .view_box
-            .map_or_else(String::new, |view_box| format!(" viewBox=\"{view_box}\""));
-        let marker = format!(
-            "<marker id=\"{}\" class=\"{}\" refX=\"{}\" refY=\"{}\" markerWidth=\"{}\" markerHeight=\"{}\" orient=\"auto\" markerUnits=\"userSpaceOnUse\"{view_box}>{}</marker>",
-            escape(&self.id),
-            self.class,
-            self.ref_x,
-            self.ref_y,
-            self.width,
-            self.height,
-            self.child,
-        );
-        if self.in_defs {
-            format!("<defs>{marker}</defs>")
-        } else {
-            marker
+) {
+    if in_defs {
+        out.push_str("<defs>");
+    }
+    out.push_str("<marker id=\"");
+    push_class_marker_id_escaped(out, svg_id, kind, start, margin);
+    out.push_str("\" class=\"");
+    out.push_str(class);
+    out.push_str("\" refX=\"");
+    out.push_str(ref_x);
+    out.push_str("\" refY=\"");
+    out.push_str(ref_y);
+    out.push_str("\" markerWidth=\"");
+    out.push_str(width);
+    out.push_str("\" markerHeight=\"");
+    out.push_str(height);
+    out.push_str("\" orient=\"auto\" markerUnits=\"userSpaceOnUse\"");
+    if let Some(vb) = view_box {
+        out.push_str(" viewBox=\"");
+        out.push_str(vb);
+        out.push('"');
+    }
+    out.push('>');
+    match child {
+        ClassChild::Path {
+            d,
+            stroke_width,
+            view_box,
+        } => {
+            out.push_str("<path");
+            if let Some(sw) = stroke_width {
+                out.push_str(" style=\"stroke-width: ");
+                out.push_str(sw);
+                out.push_str(";\"");
+            }
+            if let Some(vb) = view_box {
+                out.push_str(" viewBox=\"");
+                out.push_str(vb);
+                out.push('"');
+            }
+            out.push_str(" d=\"");
+            out.push_str(d);
+            out.push_str("\"/>");
+        }
+        ClassChild::Raw(raw) => out.push_str(raw),
+        ClassChild::Circle { stroke_width } => {
+            out.push_str("<circle fill=\"transparent\" cx=\"7\" cy=\"7\" r=\"6\"");
+            if let Some(sw) = stroke_width {
+                out.push_str(" stroke-width=\"");
+                out.push_str(sw);
+                out.push('"');
+            }
+            out.push_str("/>");
         }
     }
-}
-
-/// A path child of a class marker: its path data, its `stroke-width` as a style, and the marker's
-/// own viewBox when the path has one (`composition` margin, `markers.js` 105-119).
-fn class_path(d: &str, stroke_width: Option<&str>, view_box: Option<&str>) -> String {
-    let style = stroke_width.map_or_else(String::new, |width| {
-        format!(" style=\"stroke-width: {width};\"")
-    });
-    let view_box = view_box.map_or_else(String::new, |view_box| format!(" viewBox=\"{view_box}\""));
-    format!("<path{style}{view_box} d=\"{d}\"/>")
+    out.push_str("</marker>");
+    if in_defs {
+        out.push_str("</defs>");
+    }
 }
 
 /// The diamond of `aggregation` and `composition`, and the arrow head of `dependency`, as
@@ -1050,8 +1242,6 @@ const DIAMOND: &str = "M 18,7 L9,13 L1,7 L9,1 Z";
 /// but the extension's start-margin marker sit in a `<defs>` of their own.
 #[must_use]
 pub fn class_markers(svg_id: &str) -> String {
-    let id =
-        |kind: ClassKind, start: bool, margin: bool| class_marker_id(svg_id, kind, start, margin);
     let class = |kind: ClassKind| -> &'static str {
         match kind {
             ClassKind::Aggregation => "marker aggregation classDiagram",
@@ -1061,198 +1251,225 @@ pub fn class_markers(svg_id: &str) -> String {
             ClassKind::Lollipop => "marker lollipop classDiagram",
         }
     };
-    let mut out = String::new();
-    let mut push = |marker: ClassMarker| out.push_str(&marker.xml());
+    let mut out = String::with_capacity(20 * (250 + svg_id.len()));
 
     // aggregation (markers.js 136-194)
     let kind = ClassKind::Aggregation;
-    for (start, margin, ref_x, width, height, stroke) in [
+    for (start, margin, ref_x, width, height, stroke_width) in [
         (true, false, "18", "190", "240", None),
         (false, false, "1", "20", "28", None),
         (true, true, "15", "190", "240", Some("2")),
         (false, true, "1", "20", "28", Some("2")),
     ] {
-        push(ClassMarker {
-            id: id(kind, start, margin),
-            class: class(kind),
+        push_class_marker(
+            &mut out,
+            svg_id,
+            kind,
+            start,
+            margin,
+            class(kind),
             ref_x,
-            ref_y: "7",
+            "7",
             width,
             height,
-            view_box: None,
-            child: class_path(DIAMOND, stroke, None),
-            in_defs: true,
-        });
+            None,
+            ClassChild::Path {
+                d: DIAMOND,
+                stroke_width,
+                view_box: None,
+            },
+            true,
+        );
     }
 
     // extension (markers.js 12-75): the start-margin marker is appended to `elem` itself.
     let kind = ClassKind::Extension;
-    push(ClassMarker {
-        id: id(kind, true, false),
-        class: class(kind),
-        ref_x: "18",
-        ref_y: "7",
-        width: "20",
-        height: "28",
-        view_box: None,
-        child: class_path("M 1,7 L18,13 V 1 Z", None, None),
-        in_defs: true,
-    });
-    push(ClassMarker {
-        id: id(kind, false, false),
-        class: class(kind),
-        ref_x: "1",
-        ref_y: "7",
-        width: "20",
-        height: "28",
-        view_box: None,
-        child: class_path("M 1,1 V 13 L18,7 Z", None, None),
-        in_defs: true,
-    });
-    push(ClassMarker {
-        id: id(kind, true, true),
-        class: class(kind),
-        ref_x: "18",
-        ref_y: "7",
-        width: "20",
-        height: "28",
-        view_box: Some("0 0 20 14"),
-        child:
-            "<polygon style=\"stroke-width: 2; stroke-dasharray: 0;\" points=\"10,7 18,13 18,1\"/>"
-                .to_owned(),
-        in_defs: false,
-    });
-    push(ClassMarker {
-        id: id(kind, false, true),
-        class: class(kind),
-        ref_x: "9",
-        ref_y: "7",
-        width: "20",
-        height: "28",
-        view_box: Some("0 0 20 14"),
-        child:
-            "<polygon style=\"stroke-width: 2; stroke-dasharray: 0;\" points=\"10,1 10,13 18,7\"/>"
-                .to_owned(),
-        in_defs: true,
-    });
+    push_class_marker(
+        &mut out,
+        svg_id,
+        kind,
+        true,
+        false,
+        class(kind),
+        "18",
+        "7",
+        "20",
+        "28",
+        None,
+        ClassChild::Path {
+            d: "M 1,7 L18,13 V 1 Z",
+            stroke_width: None,
+            view_box: None,
+        },
+        true,
+    );
+    push_class_marker(
+        &mut out,
+        svg_id,
+        kind,
+        false,
+        false,
+        class(kind),
+        "1",
+        "7",
+        "20",
+        "28",
+        None,
+        ClassChild::Path {
+            d: "M 1,1 V 13 L18,7 Z",
+            stroke_width: None,
+            view_box: None,
+        },
+        true,
+    );
+    push_class_marker(
+        &mut out,
+        svg_id,
+        kind,
+        true,
+        true,
+        class(kind),
+        "18",
+        "7",
+        "20",
+        "28",
+        Some("0 0 20 14"),
+        ClassChild::Raw(
+            "<polygon style=\"stroke-width: 2; stroke-dasharray: 0;\" points=\"10,7 18,13 18,1\"/>",
+        ),
+        false,
+    );
+    push_class_marker(
+        &mut out,
+        svg_id,
+        kind,
+        false,
+        true,
+        class(kind),
+        "9",
+        "7",
+        "20",
+        "28",
+        Some("0 0 20 14"),
+        ClassChild::Raw(
+            "<polygon style=\"stroke-width: 2; stroke-dasharray: 0;\" points=\"10,1 10,13 18,7\"/>",
+        ),
+        true,
+    );
 
     // composition (markers.js 76-135)
     let kind = ClassKind::Composition;
-    push(ClassMarker {
-        id: id(kind, true, false),
-        class: class(kind),
-        ref_x: "18",
-        ref_y: "7",
-        width: "190",
-        height: "240",
-        view_box: None,
-        child: class_path(DIAMOND, None, None),
-        in_defs: true,
-    });
-    push(ClassMarker {
-        id: id(kind, false, false),
-        class: class(kind),
-        ref_x: "1",
-        ref_y: "7",
-        width: "20",
-        height: "28",
-        view_box: None,
-        child: class_path(DIAMOND, None, None),
-        in_defs: true,
-    });
-    push(ClassMarker {
-        id: id(kind, true, true),
-        class: class(kind),
-        ref_x: "15",
-        ref_y: "7",
-        width: "190",
-        height: "240",
-        view_box: None,
-        child: class_path(DIAMOND, Some("0"), Some("0 0 15 15")),
-        in_defs: true,
-    });
-    push(ClassMarker {
-        id: id(kind, false, true),
-        class: class(kind),
-        ref_x: "3.5",
-        ref_y: "7",
-        width: "20",
-        height: "28",
-        view_box: None,
-        child: class_path(DIAMOND, Some("0"), None),
-        in_defs: true,
-    });
+    for (start, margin, ref_x, width, height, stroke_width, path_view_box) in [
+        (true, false, "18", "190", "240", None, None),
+        (false, false, "1", "20", "28", None, None),
+        (true, true, "15", "190", "240", Some("0"), Some("0 0 15 15")),
+        (false, true, "3.5", "20", "28", Some("0"), None),
+    ] {
+        push_class_marker(
+            &mut out,
+            svg_id,
+            kind,
+            start,
+            margin,
+            class(kind),
+            ref_x,
+            "7",
+            width,
+            height,
+            None,
+            ClassChild::Path {
+                d: DIAMOND,
+                stroke_width,
+                view_box: path_view_box,
+            },
+            true,
+        );
+    }
 
     // dependency (markers.js 195-252)
     let kind = ClassKind::Dependency;
-    push(ClassMarker {
-        id: id(kind, true, false),
-        class: class(kind),
-        ref_x: "6",
-        ref_y: "7",
-        width: "190",
-        height: "240",
-        view_box: None,
-        child: class_path("M 5,7 L9,13 L1,7 L9,1 Z", None, None),
-        in_defs: true,
-    });
-    push(ClassMarker {
-        id: id(kind, false, false),
-        class: class(kind),
-        ref_x: "13",
-        ref_y: "7",
-        width: "20",
-        height: "28",
-        view_box: None,
-        child: class_path("M 18,7 L9,13 L14,7 L9,1 Z", None, None),
-        in_defs: true,
-    });
-    push(ClassMarker {
-        id: id(kind, true, true),
-        class: class(kind),
-        ref_x: "4",
-        ref_y: "7",
-        width: "190",
-        height: "240",
-        view_box: None,
-        child: class_path("M 5,7 L9,13 L1,7 L9,1 Z", Some("0"), None),
-        in_defs: true,
-    });
-    push(ClassMarker {
-        id: id(kind, false, true),
-        class: class(kind),
-        ref_x: "16",
-        ref_y: "7",
-        width: "20",
-        height: "28",
-        view_box: None,
-        child: class_path("M 18,7 L9,13 L14,7 L9,1 Z", Some("0"), None),
-        in_defs: true,
-    });
+    for (start, margin, ref_x, width, height, d, stroke_width) in [
+        (
+            true,
+            false,
+            "6",
+            "190",
+            "240",
+            "M 5,7 L9,13 L1,7 L9,1 Z",
+            None,
+        ),
+        (
+            false,
+            false,
+            "13",
+            "20",
+            "28",
+            "M 18,7 L9,13 L14,7 L9,1 Z",
+            None,
+        ),
+        (
+            true,
+            true,
+            "4",
+            "190",
+            "240",
+            "M 5,7 L9,13 L1,7 L9,1 Z",
+            Some("0"),
+        ),
+        (
+            false,
+            true,
+            "16",
+            "20",
+            "28",
+            "M 18,7 L9,13 L14,7 L9,1 Z",
+            Some("0"),
+        ),
+    ] {
+        push_class_marker(
+            &mut out,
+            svg_id,
+            kind,
+            start,
+            margin,
+            class(kind),
+            ref_x,
+            "7",
+            width,
+            height,
+            None,
+            ClassChild::Path {
+                d,
+                stroke_width,
+                view_box: None,
+            },
+            true,
+        );
+    }
 
     // lollipop (markers.js 253-321)
     let kind = ClassKind::Lollipop;
-    for (start, margin, ref_x, stroke) in [
+    for (start, margin, ref_x, stroke_width) in [
         (true, false, "13", None),
         (false, false, "1", None),
         (true, true, "13", Some("2")),
         (false, true, "1", Some("2")),
     ] {
-        let stroke_width =
-            stroke.map_or_else(String::new, |width| format!(" stroke-width=\"{width}\""));
-        push(ClassMarker {
-            id: id(kind, start, margin),
-            class: class(kind),
+        push_class_marker(
+            &mut out,
+            svg_id,
+            kind,
+            start,
+            margin,
+            class(kind),
             ref_x,
-            ref_y: "7",
-            width: "190",
-            height: "240",
-            view_box: None,
-            child: format!(
-                "<circle fill=\"transparent\" cx=\"7\" cy=\"7\" r=\"6\"{stroke_width}/>"
-            ),
-            in_defs: true,
-        });
+            "7",
+            "190",
+            "240",
+            None,
+            ClassChild::Circle { stroke_width },
+            true,
+        );
     }
     out
 }
@@ -1267,7 +1484,7 @@ pub fn class_markers(svg_id: &str) -> String {
 /// colors.
 #[must_use]
 pub fn design_class_markers(svg_id: &str) -> String {
-    let mut out = String::new();
+    let mut out = String::with_capacity(20 * (250 + svg_id.len()));
     for kind in [
         ClassKind::Aggregation,
         ClassKind::Extension,
@@ -1275,49 +1492,76 @@ pub fn design_class_markers(svg_id: &str) -> String {
         ClassKind::Dependency,
         ClassKind::Lollipop,
     ] {
+        let name = kind.name();
         for (start, margin) in [(true, false), (false, false), (true, true), (false, true)] {
             // A start marker points away from its box: its shape is the end's, mirrored.
             let sign = if start { -1.0 } else { 1.0 };
-            let x = |value: f64| number(sign * value);
-            let child = match kind {
-                ClassKind::Extension => format!(
-                    "<path class=\"design-hollow\" d=\"M {},-{half} L {},0 L {},{half} Z\"/>",
-                    x(0.0),
-                    x(DESIGN_CLASS_OFFSET),
-                    x(0.0),
-                    half = number(DESIGN_TRIANGLE_HALF_WIDTH),
-                ),
-                ClassKind::Aggregation | ClassKind::Composition => format!(
-                    "<path class=\"{}\" d=\"M {},0 L {},-{half} L {},0 L {},{half} Z\"/>",
-                    if kind == ClassKind::Composition {
-                        "design-filled"
+            out.push_str("<defs><marker id=\"");
+            push_class_marker_id_escaped(&mut out, svg_id, kind, start, margin);
+            out.push_str("\" class=\"marker ");
+            out.push_str(name);
+            out.push(' ');
+            out.push_str(CLASS);
+            out.push_str("\" viewBox=\"-20 -10 40 20\" refX=\"0\" refY=\"0\" markerWidth=\"40\" markerHeight=\"20\" orient=\"auto\" markerUnits=\"userSpaceOnUse\">");
+            match kind {
+                ClassKind::Extension => {
+                    out.push_str("<path class=\"design-hollow\" d=\"M ");
+                    push_number(&mut out, sign * 0.0);
+                    out.push_str(",-");
+                    push_number(&mut out, DESIGN_TRIANGLE_HALF_WIDTH);
+                    out.push_str(" L ");
+                    push_number(&mut out, sign * DESIGN_CLASS_OFFSET);
+                    out.push_str(",0 L ");
+                    push_number(&mut out, sign * 0.0);
+                    out.push(',');
+                    push_number(&mut out, DESIGN_TRIANGLE_HALF_WIDTH);
+                    out.push_str(" Z\"/>");
+                }
+                ClassKind::Aggregation | ClassKind::Composition => {
+                    out.push_str(if kind == ClassKind::Composition {
+                        "<path class=\"design-filled\" d=\"M "
                     } else {
-                        "design-hollow"
-                    },
-                    x(0.0),
-                    x(DESIGN_CLASS_OFFSET / 2.0),
-                    x(DESIGN_CLASS_OFFSET),
-                    x(DESIGN_CLASS_OFFSET / 2.0),
-                    half = number(DESIGN_DIAMOND_HALF_WIDTH),
-                ),
-                ClassKind::Dependency => format!(
-                    "<path class=\"design-open\" d=\"M {},-4.5 L {},0 L {},4.5 M 0,0 L {},0\"/>",
-                    x(DESIGN_DEPENDENCY_OFFSET - DESIGN_ARROW_LENGTH),
-                    x(DESIGN_DEPENDENCY_OFFSET),
-                    x(DESIGN_DEPENDENCY_OFFSET - DESIGN_ARROW_LENGTH),
-                    x(DESIGN_DEPENDENCY_OFFSET),
-                ),
-                ClassKind::Lollipop => format!(
-                    "<circle class=\"design-hollow\" cx=\"{}\" cy=\"0\" r=\"{}\"/>",
-                    x(DESIGN_LOLLIPOP_OFFSET / 2.0),
-                    number(DESIGN_LOLLIPOP_OFFSET / 2.0),
-                ),
-            };
-            out.push_str(&format!(
-                "<defs><marker id=\"{}\" class=\"marker {} {CLASS}\" viewBox=\"-20 -10 40 20\" refX=\"0\" refY=\"0\" markerWidth=\"40\" markerHeight=\"20\" orient=\"auto\" markerUnits=\"userSpaceOnUse\">{child}</marker></defs>",
-                escape(&class_marker_id(svg_id, kind, start, margin)),
-                kind.name(),
-            ));
+                        "<path class=\"design-hollow\" d=\"M "
+                    });
+                    push_number(&mut out, sign * 0.0);
+                    out.push_str(",0 L ");
+                    push_number(&mut out, sign * (DESIGN_CLASS_OFFSET / 2.0));
+                    out.push_str(",-");
+                    push_number(&mut out, DESIGN_DIAMOND_HALF_WIDTH);
+                    out.push_str(" L ");
+                    push_number(&mut out, sign * DESIGN_CLASS_OFFSET);
+                    out.push_str(",0 L ");
+                    push_number(&mut out, sign * (DESIGN_CLASS_OFFSET / 2.0));
+                    out.push(',');
+                    push_number(&mut out, DESIGN_DIAMOND_HALF_WIDTH);
+                    out.push_str(" Z\"/>");
+                }
+                ClassKind::Dependency => {
+                    out.push_str("<path class=\"design-open\" d=\"M ");
+                    push_number(
+                        &mut out,
+                        sign * (DESIGN_DEPENDENCY_OFFSET - DESIGN_ARROW_LENGTH),
+                    );
+                    out.push_str(",-4.5 L ");
+                    push_number(&mut out, sign * DESIGN_DEPENDENCY_OFFSET);
+                    out.push_str(",0 L ");
+                    push_number(
+                        &mut out,
+                        sign * (DESIGN_DEPENDENCY_OFFSET - DESIGN_ARROW_LENGTH),
+                    );
+                    out.push_str(",4.5 M 0,0 L ");
+                    push_number(&mut out, sign * DESIGN_DEPENDENCY_OFFSET);
+                    out.push_str(",0\"/>");
+                }
+                ClassKind::Lollipop => {
+                    out.push_str("<circle class=\"design-hollow\" cx=\"");
+                    push_number(&mut out, sign * (DESIGN_LOLLIPOP_OFFSET / 2.0));
+                    out.push_str("\" cy=\"0\" r=\"");
+                    push_number(&mut out, DESIGN_LOLLIPOP_OFFSET / 2.0);
+                    out.push_str("\"/>");
+                }
+            }
+            out.push_str("</marker></defs>");
         }
     }
     out
