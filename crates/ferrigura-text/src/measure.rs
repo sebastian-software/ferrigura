@@ -272,64 +272,7 @@ pub(crate) struct ShapedRun {
 const MAX_ENTRIES: usize = 1024;
 const MAX_BYTES: usize = 1024 * 1024;
 
-#[derive(Default, Clone, Copy)]
-struct FastBuildHasher;
-
-struct FastHasher(u64);
-
-const FX_SEED: u64 = 0x517cc1b727220a95;
-
-impl std::hash::BuildHasher for FastBuildHasher {
-    type Hasher = FastHasher;
-
-    #[inline]
-    fn build_hasher(&self) -> Self::Hasher {
-        FastHasher(0)
-    }
-}
-
-impl std::hash::Hasher for FastHasher {
-    #[inline]
-    fn write(&mut self, mut bytes: &[u8]) {
-        let mut hash = self.0;
-        while bytes.len() >= 8 {
-            let word = u64::from_ne_bytes([
-                bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
-            ]);
-            hash = (hash.rotate_left(5) ^ word).wrapping_mul(FX_SEED);
-            bytes = &bytes[8..];
-        }
-        if bytes.len() >= 4 {
-            let word = u64::from(u32::from_ne_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]));
-            hash = (hash.rotate_left(5) ^ word).wrapping_mul(FX_SEED);
-            bytes = &bytes[4..];
-        }
-        if bytes.len() >= 2 {
-            let word = u64::from(u16::from_ne_bytes([bytes[0], bytes[1]]));
-            hash = (hash.rotate_left(5) ^ word).wrapping_mul(FX_SEED);
-            bytes = &bytes[2..];
-        }
-        if let Some(&b) = bytes.first() {
-            hash = (hash.rotate_left(5) ^ u64::from(b)).wrapping_mul(FX_SEED);
-        }
-        self.0 = hash;
-    }
-
-    #[inline]
-    fn write_u8(&mut self, i: u8) {
-        self.0 = (self.0.rotate_left(5) ^ u64::from(i)).wrapping_mul(FX_SEED);
-    }
-
-    #[inline]
-    fn write_usize(&mut self, i: usize) {
-        self.0 = (self.0.rotate_left(5) ^ (i as u64)).wrapping_mul(FX_SEED);
-    }
-
-    #[inline]
-    fn finish(&self) -> u64 {
-        self.0
-    }
-}
+use crate::fast_hash::FastBuildHasher;
 
 #[derive(Default)]
 struct ShapeCache {

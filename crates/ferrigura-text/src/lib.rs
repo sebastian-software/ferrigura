@@ -24,6 +24,7 @@ pub mod bbox;
 pub mod defaults;
 pub mod embed;
 mod error;
+pub(crate) mod fast_hash;
 pub mod fonts;
 mod kern;
 pub mod measure;

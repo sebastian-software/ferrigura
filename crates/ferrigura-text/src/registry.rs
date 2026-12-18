@@ -3,8 +3,8 @@
 //! A resolved face owns its font bytes and fallback faces through [`Arc`]. Borrowing that face for
 //! a [`crate::Run`] or [`crate::Word`] does not require a static font or keep the registry alive.
 
+use crate::fast_hash::FastHashMap;
 use std::borrow::{Borrow, Cow};
-use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::io::Read;
 use std::path::Path;
@@ -99,7 +99,7 @@ struct ResolveEntry {
 
 #[derive(Default)]
 struct ResolveCacheState {
-    entries: HashMap<ResolveKey, ResolveEntry>,
+    entries: FastHashMap<ResolveKey, ResolveEntry>,
     key_bytes: usize,
     seq: u64,
 }
