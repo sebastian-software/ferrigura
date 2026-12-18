@@ -613,16 +613,26 @@ fn measure_label(
                 let face = face_for_kind(word.kind);
                 let text = rendered_word(&word.content, index != 0);
                 if same_size {
-                    let (advance, ink) =
-                        measure_line_metrics(&[Run { text: &text, face }], wrap_size)?;
-                    first_pass.push(advance);
-                    whole_width += advance;
-                    line_pieces.push(Piece::Measured {
-                        text,
-                        face,
-                        width: advance,
-                        ink,
-                    });
+                    match measure_line_metrics(&[Run { text: &text, face }], wrap_size) {
+                        Ok((advance, ink)) => {
+                            first_pass.push(advance);
+                            whole_width += advance;
+                            line_pieces.push(Piece::Measured {
+                                text,
+                                face,
+                                width: advance,
+                                ink,
+                            });
+                        }
+                        Err(_) => {
+                            // Fall back to advance-only measurement so outline errors on words
+                            // that wrap away are deferred to placement, matching the two-pass path.
+                            let advance = layout_width(measure(face, &text, wrap_size)?);
+                            first_pass.push(advance);
+                            whole_width += advance;
+                            line_pieces.push(Piece::Unmeasured { text, face });
+                        }
+                    }
                 } else {
                     let advance = layout_width(measure(face, &text, wrap_size)?);
                     first_pass.push(advance);

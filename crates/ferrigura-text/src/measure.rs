@@ -485,6 +485,15 @@ fn shared_face_identity(face: &Face) -> (usize, usize, Option<Weak<Vec<u8>>>) {
     }
 }
 
+fn local_charge(text: &str, shaped: &ShapedRun) -> usize {
+    256usize.saturating_add(text.len()).saturating_add(
+        shaped
+            .glyphs
+            .capacity()
+            .saturating_mul(std::mem::size_of::<PlacedGlyph>()),
+    )
+}
+
 pub(crate) fn shape_face(face: &Face, text: &str) -> Result<Shaped, TextError> {
     let data = face.data();
     let key = (data.as_ptr() as usize, data.len());
@@ -521,26 +530,26 @@ pub(crate) fn shape_face(face: &Face, text: &str) -> Result<Shaped, TextError> {
                         return None;
                     }
                     entry.used = now;
-                    Some((Arc::clone(&entry.shaped), entry.charge))
+                    Some(Arc::clone(&entry.shaped))
                 })
         };
-        if let Some((hit, bytes)) = hit {
-            insert_local_cache(face, key, text, &hit, bytes);
+        if let Some(hit) = hit {
+            let local_bytes = local_charge(text, &hit);
+            insert_local_cache(face, key, text, &hit, local_bytes);
             return Ok(Shaped::Shared(hit));
         }
     }
 
     let shaped = shape_run(face.font()?, Some(&face.plans), text)?;
-    let glyph_bytes = shaped
-        .glyphs
-        .capacity()
-        .saturating_mul(std::mem::size_of::<PlacedGlyph>());
-    let local_bytes = 256usize
-        .saturating_add(text.len())
-        .saturating_add(glyph_bytes);
+    let local_bytes = local_charge(text, &shaped);
     let shared_charge = SHARED_ENTRY_OVERHEAD
         .saturating_add(text.len())
-        .saturating_add(glyph_bytes);
+        .saturating_add(
+            shaped
+                .glyphs
+                .capacity()
+                .saturating_mul(std::mem::size_of::<PlacedGlyph>()),
+        );
 
     let has_local = CACHE.with(|cache| cache.borrow().is_some());
     let fits_shared = shared_cache.is_some() && shared_charge <= SHARED_MAX_BYTES;
