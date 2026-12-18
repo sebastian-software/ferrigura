@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/placementcost/edge_length.go.
 
+use crate::fast_hash::{FastBuildHasher, FastHashMap};
 use crate::layout_graph::scratch::{MAX_RETAINED_ENTRIES, Scratch, ScratchLease};
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::thread::LocalKey;
 
-use super::{GraphArena, SourceEdgeAbduction, SourceEdgeLengthOptions, routes::ObstructionScratch};
+use super::{
+    super::ClusterId, GraphArena, SourceEdgeAbduction, SourceEdgeLengthOptions,
+    routes::ObstructionScratch,
+};
 use crate::context::Cancelled;
 use crate::layout_graph::{Arrangement, Direction, LayoutEdge};
 use crate::placement_cost::poll::{ScoringPoll, poll_slice};
@@ -34,8 +38,8 @@ pub(super) struct EdgeScratch {
     pub(super) obstructions: ObstructionScratch,
     used: Vec<bool>,
     inherited: Vec<SourceEdgeAbduction>,
-    vessel_order: Vec<usize>,
-    label_counts: HashMap<[i64; 2], usize>,
+    vessel_order: Vec<(usize, ClusterId)>,
+    label_counts: FastHashMap<[i64; 2], usize>,
 }
 
 thread_local! {
@@ -93,11 +97,14 @@ impl GraphArena {
             explicit
         } else {
             let clusters = self.clusters(view);
-            vessel_order.extend(clusters.keys().copied());
-            vessel_order.sort_unstable_by_key(|&vessel| self.ordered_graph.nodes[vessel].id);
-            for (index, &vessel) in vessel_order.iter().enumerate() {
-                poll.at(index)?;
-                inherited.extend_from_slice(&self.cluster_records[clusters[&vessel].0].abductions);
+            if !clusters.is_empty() {
+                vessel_order.extend(clusters.iter().map(|(&vessel, &cluster)| (vessel, cluster)));
+                vessel_order
+                    .sort_unstable_by_key(|&(vessel, _)| self.ordered_graph.nodes[vessel].id);
+                for (index, &(_, cluster)) in vessel_order.iter().enumerate() {
+                    poll.at(index)?;
+                    inherited.extend_from_slice(&self.cluster_records[cluster.0].abductions);
+                }
             }
             inherited.as_slice()
         };
@@ -181,7 +188,7 @@ impl GraphArena {
         &self,
         edges: &mut [PreparedIncident],
         labeled: usize,
-        counts: &mut HashMap<[i64; 2], usize>,
+        counts: &mut FastHashMap<[i64; 2], usize>,
     ) {
         if labeled == 0 {
             return;
@@ -248,7 +255,13 @@ fn preferred_labeled_direction(
     edges: &[PreparedIncident],
     poll: &ScoringPoll<'_>,
 ) -> Result<Option<(i8, f64)>, Cancelled> {
-    let mut counts = HashMap::<_, (usize, usize)>::new();
+    if edges.len() <= 2 {
+        for index in 0..edges.len() {
+            poll.at(index)?;
+        }
+        return Ok(None);
+    }
+    let mut counts: FastHashMap<usize, (usize, usize)> = HashMap::with_hasher(FastBuildHasher);
     let mut last = None;
     for (index, incident) in edges.iter().enumerate() {
         poll.at(index)?;

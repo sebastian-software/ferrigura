@@ -2,6 +2,7 @@
 // Source: D2 b463ea5, internal/placement/{sized_optimizer,optimizer_placements}.go.
 
 use super::*;
+use crate::fast_hash::FastHashSet;
 use crate::layout_graph::source_views::preflight::REFERENCE_LIMIT;
 use crate::sizeless::MAX_PLACEMENT_CANDIDATES;
 
@@ -20,7 +21,7 @@ pub(crate) struct SizedCandidateRequest {
 #[derive(Default)]
 pub(crate) struct SizedCandidatesScratch {
     window: CellWindow,
-    seen: HashSet<[u32; 2]>,
+    seen: FastHashSet<[u32; 2]>,
     retained: usize,
     points: Vec<Point>,
     rows: Vec<PlacementRow>,

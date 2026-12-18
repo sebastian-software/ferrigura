@@ -235,3 +235,160 @@ fn cancellation_joins_workers_before_rejecting_completed_candidate() {
         assert!(exited.load(SeqCst));
     });
 }
+
+#[test]
+fn coordinate_pooled_cancels_mid_inline_single_seed() {
+    let plan = SeedPlan::new(None, Some(&[1]), 1).unwrap();
+    let polls = Arc::new(AtomicUsize::new(0));
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let polls_for_runner = Arc::clone(&polls);
+    let cancelled_for_runner = Arc::clone(&cancelled);
+
+    let runner: PooledSeedRunner<i64, &'static str> = Arc::new(move |_, seed, should_stop| {
+        for step in 0..100 {
+            polls_for_runner.fetch_add(1, SeqCst);
+            if step == 3 {
+                cancelled_for_runner.store(true, SeqCst);
+            }
+            if should_stop() {
+                return Err("cancelled");
+            }
+        }
+        Ok(Scored {
+            score: score(1., 1.),
+            candidate: seed,
+        })
+    });
+
+    let result = plan.coordinate_pooled(|| cancelled.load(SeqCst), runner);
+    assert_eq!(result, Err(SelectionError::Cancelled));
+    assert!(
+        polls.load(SeqCst) < 10,
+        "inline attempt should observe cancellation immediately, polled {} times",
+        polls.load(SeqCst)
+    );
+}
+
+#[test]
+#[cfg(not(target_family = "wasm"))]
+fn coordinate_pooled_cancels_inline_and_propagates_to_pooled_workers() {
+    use std::sync::{Condvar, Mutex};
+
+    let plan = SeedPlan::new(None, Some(&[1, 2]), 2).unwrap();
+    let caller_thread = thread::current().id();
+    let arrived = Arc::new((Mutex::new(0usize), Condvar::new()));
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let caller_observed_stop = Arc::new(AtomicBool::new(false));
+    let worker_observed_stop = Arc::new(AtomicBool::new(false));
+
+    let arrived_for_runner = Arc::clone(&arrived);
+    let cancelled_for_runner = Arc::clone(&cancelled);
+    let caller_stop_for_runner = Arc::clone(&caller_observed_stop);
+    let worker_stop_for_runner = Arc::clone(&worker_observed_stop);
+
+    let runner: PooledSeedRunner<i64, &'static str> = Arc::new(move |_index, seed, should_stop| {
+        let on_caller = thread::current().id() == caller_thread;
+        {
+            let (lock, cvar) = &*arrived_for_runner;
+            let mut count = lock.lock().unwrap();
+            *count += 1;
+            cvar.notify_all();
+            let deadline = std::time::Instant::now() + Duration::from_secs(5);
+            while *count < 2 {
+                let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+                assert!(!remaining.is_zero(), "timed out waiting for worker startup");
+                let (guard, timeout) = cvar.wait_timeout(count, remaining).unwrap();
+                count = guard;
+                if timeout.timed_out() && *count < 2 {
+                    panic!("timed out waiting for worker and caller to run concurrently");
+                }
+            }
+        }
+
+        if on_caller {
+            // Trigger cancellation during the caller's inline attempt; polling `should_stop()`
+            // must observe it immediately and propagate `stop` to the worker thread.
+            cancelled_for_runner.store(true, SeqCst);
+            if should_stop() {
+                caller_stop_for_runner.store(true, SeqCst);
+                return Err("cancelled");
+            }
+            panic!("caller inline attempt did not observe cancellation immediately");
+        }
+
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while std::time::Instant::now() < deadline {
+            if should_stop() {
+                worker_stop_for_runner.store(true, SeqCst);
+                return Err("cancelled");
+            }
+            thread::sleep(Duration::from_millis(1));
+        }
+        Ok(Scored {
+            score: score(1., 1.),
+            candidate: seed,
+        })
+    });
+
+    let handles = Mutex::new(Vec::new());
+    let result = plan.coordinate_pooled_with(
+        || cancelled.load(SeqCst),
+        runner,
+        |job| {
+            let handle = thread::Builder::new()
+                .name("ferrigura-tala-cancel-test".to_owned())
+                .spawn(job)
+                .expect("spawn isolated test worker");
+            handles.lock().unwrap().push(handle);
+            true
+        },
+    );
+    for handle in handles.into_inner().unwrap() {
+        handle.join().unwrap();
+    }
+
+    assert_eq!(result, Err(SelectionError::Cancelled));
+    assert!(caller_observed_stop.load(SeqCst));
+    assert!(worker_observed_stop.load(SeqCst));
+}
+
+#[test]
+fn coordinate_pooled_matches_serial_with_ties_panics_repeated_and_concurrent_callers() {
+    let plan = SeedPlan::new(None, Some(&[10, 20, 30, 40, 50]), 4).unwrap();
+    let serial_plan = SeedPlan::new(None, Some(&[10, 20, 30, 40, 50]), 1).unwrap();
+
+    let eval = |seed: i64| -> Result<Scored<i64>, &'static str> {
+        match seed {
+            20 => panic!("simulated panic in seed 20"),
+            40 => Err("simulated error in seed 40"),
+            // Seeds 10, 30, and 50 tie on score; highest index (seed 50) must win deterministically.
+            _ => Ok(Scored {
+                score: score(2., 50.),
+                candidate: seed,
+            }),
+        }
+    };
+
+    let expected = serial_plan
+        .coordinate(|| false, |_, seed| eval(seed))
+        .unwrap();
+    assert_eq!(expected.seed, 50);
+
+    // Repeated renders across concurrent callers sharing the global persistent pool.
+    thread::scope(|scope| {
+        let mut handles = Vec::new();
+        for _ in 0..4 {
+            handles.push(scope.spawn(|| {
+                for _ in 0..5 {
+                    let runner: PooledSeedRunner<i64, &'static str> =
+                        Arc::new(move |_, seed, _| eval(seed));
+                    let actual = plan.coordinate_pooled(|| false, runner).unwrap();
+                    assert_eq!(actual, expected);
+                }
+            }));
+        }
+        for handle in handles {
+            handle.join().unwrap();
+        }
+    });
+}

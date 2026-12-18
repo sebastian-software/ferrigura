@@ -175,11 +175,9 @@ pub fn draw_text(data: &TextData<'_>) -> Result<Vec<Element>, RenderError> {
             }
             _ => data.y,
         };
-        let mut element = Element::new("text")
-            .with("x", number(x))
-            .with("y", number(y));
+        let mut element = Element::new("text").with_num("x", x).with_num("y", y);
         if let Some(anchor) = &anchor {
-            element.set("text-anchor", anchor.as_str());
+            element.set("text-anchor", anchor.clone());
             // The baseline is set only when the anchor was mapped (`dominantBaseline` in the
             // reference), so the attribute is absent for any other anchor.
             if let Some(baseline) = dominant {
@@ -188,11 +186,11 @@ pub fn draw_text(data: &TextData<'_>) -> Result<Vec<Element>, RenderError> {
             }
         }
         element.set("style", font_style(data.font));
-        element.set("class", data.class);
+        element.set("class", data.class.to_owned());
         if let Some(dy) = data.dy {
-            element.set("dy", dy);
+            element.set("dy", dy.to_owned());
         } else if dy != 0.0 {
-            element.set("dy", number(dy));
+            element.set_num("dy", dy);
         }
         let text = if line.is_empty() {
             ZERO_WIDTH_SPACE
@@ -202,7 +200,7 @@ pub fn draw_text(data: &TextData<'_>) -> Result<Vec<Element>, RenderError> {
         if data.tspan {
             element.push_child(
                 Element::new("tspan")
-                    .with("x", number(x))
+                    .with_num("x", x)
                     .sequence_label(text, Some(&face)),
             );
         } else {
@@ -246,22 +244,22 @@ pub fn draw_label_by_tspan(
             let dy = index as f64 * size - (size * (count - 1.0)) / 2.0;
             let centre = x + width / 2.0;
             Element::new("text")
-                .with("x", number(centre))
-                .with("y", number(y))
+                .with_num("x", centre)
+                .with_num("y", y)
                 .with(
                     "style",
                     format!("text-anchor: middle; {}", font_style(font)),
                 )
                 .child(
                     Element::new("tspan")
-                        .with("x", number(centre))
-                        .with("dy", number(dy))
+                        .with_num("x", centre)
+                        .with_num("dy", dy)
                         .sequence_label(line, face.as_ref()),
                 )
-                .with("y", number(y + height / 2.0))
+                .with_num("y", y + height / 2.0)
                 .with("dominant-baseline", "central")
                 .with("alignment-baseline", "central")
-                .with("class", class)
+                .with("class", class.to_owned())
         })
         .collect()
 }

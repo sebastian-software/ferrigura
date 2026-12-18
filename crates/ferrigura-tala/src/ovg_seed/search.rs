@@ -6,8 +6,7 @@
 // Ported from D2 TALA v0.10.0 at b463ea5d47272f4da6e1e08012dbb15a6a4dbcde.
 // See internal/routing/{ovg_edge_router,turns,tuning}.go and lib/geo/math.go.
 
-use std::collections::HashSet;
-
+use crate::fast_hash::FastHashSet;
 use crate::limits::Cancellation;
 use crate::{Error, NodeGeometry, Point};
 
@@ -416,13 +415,21 @@ impl SearchScratch {
     ) -> Result<Vec<usize>, Error> {
         let [source, target] = endpoints;
         let mut sequence = Vec::new();
-        let mut visited = HashSet::new();
+        let mut visited: Option<FastHashSet<usize>> = None;
         let mut current = Some(target);
         let mut previous = None;
         while let Some(node) = current {
             work.step()?;
-            if !visited.insert(node) {
+            if let Some(seen) = &mut visited {
+                if !seen.insert(node) {
+                    break;
+                }
+            } else if sequence.contains(&node) {
                 break;
+            } else if sequence.len() >= 16 {
+                let mut seen: FastHashSet<usize> = sequence.iter().copied().collect();
+                seen.insert(node);
+                visited = Some(seen);
             }
             sequence.push(node);
             let arrivals = self.arrivals[node].ok_or(Error::InvalidGraph)?;

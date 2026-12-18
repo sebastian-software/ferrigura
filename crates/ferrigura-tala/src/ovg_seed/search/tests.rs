@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use super::*;
 use crate::ovg_seed::{LinkedVisibility, Vertex};
 

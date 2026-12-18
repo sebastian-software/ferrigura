@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/routing/ovg_edge_set.go.
 
-use super::{
-    Direction, Error, HashSet, RouteScan, Segment, VertexIdentity, source_segments_intersect,
-};
+use super::{Direction, Error, RouteScan, Segment, VertexIdentity, source_segments_intersect};
+use crate::fast_hash::FastHashSet;
 
 #[derive(Default)]
 pub(super) struct RouteSegments {
-    identities: HashSet<[VertexIdentity; 2]>,
+    identities: FastHashSet<[VertexIdentity; 2]>,
     axes: [Vec<Line>; 2],
 }
 

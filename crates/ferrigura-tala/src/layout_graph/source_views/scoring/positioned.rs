@@ -157,6 +157,10 @@ impl GraphArena {
             .graph
             .expect("source node owns a graph");
         let cell_size = self.view(view).cell_size;
+        let has_edge_columns = !self.edge_columns.is_empty();
+        let has_endpoint_labels = !self.edge_endpoint_labels.is_empty();
+        let mut cached_turn_cost: Option<f64> = None;
+        let mut turn_cost = || *cached_turn_cost.get_or_insert_with(|| self.source_turn_cost(view));
         let mut total = 0.0;
         for (index, incidence) in setup.edges.iter().enumerate() {
             poll.at(index)?;
@@ -171,11 +175,14 @@ impl GraphArena {
             };
             let endpoints = [first.unwrap(), second.unwrap()];
             let grouped = replacements.map(|node| self.node_state[node].cluster.is_some());
-            let columns = self
-                .edge_columns
-                .get(&incidence.slot)
-                .copied()
-                .unwrap_or_default();
+            let columns = if has_edge_columns {
+                self.edge_columns
+                    .get(&incidence.slot)
+                    .copied()
+                    .unwrap_or_default()
+            } else {
+                [None; 2]
+            };
             let between_columns = columns.iter().all(Option::is_some);
             let mut route =
                 EdgeRoute::new(endpoints, relative, grouped.into_iter().any(|group| group));
@@ -203,7 +210,7 @@ impl GraphArena {
                 };
                 box_distance(endpoints[0], corner)
                     + box_distance(endpoints[1], corner)
-                    + self.source_turn_cost(view)
+                    + turn_cost()
             } else {
                 placement_box_distance(endpoints[0], endpoints[1])
             };
@@ -212,7 +219,7 @@ impl GraphArena {
                 return Ok(total + distance);
             }
             if misaligned_containers(self, node, incidence.adjacent) {
-                distance += self.source_turn_cost(view);
+                distance += turn_cost();
             }
             if !between_columns {
                 let turns = route.obstruction_turns(
@@ -228,9 +235,9 @@ impl GraphArena {
                     },
                 )?;
                 if turns != 0 {
-                    distance += self.source_turn_cost(view) * f64::from(turns);
+                    distance += turn_cost() * f64::from(turns);
                 }
-                let turn = self.source_turn_cost(view);
+                let turn = turn_cost();
                 self.add_source_cluster_arrangement_penalty(
                     replacements,
                     endpoints,
@@ -293,13 +300,14 @@ impl GraphArena {
             }
 
             let horizontal = relative.abs() == 2;
-            let has_large_terminal = self
-                .edge_endpoint_labels
-                .get(&incidence.slot)
-                .is_some_and(|labels| labels.has_large_caption());
+            let has_large_terminal = has_endpoint_labels
+                && self
+                    .edge_endpoint_labels
+                    .get(&incidence.slot)
+                    .is_some_and(|labels| labels.has_large_caption());
             if has_large_terminal {
                 if !horizontal {
-                    distance = source_mul_add(10.0, self.source_turn_cost(view), distance);
+                    distance = source_mul_add(10.0, turn_cost(), distance);
                 }
             } else if edge.label.is_some()
                 && (!options.penalize_direction || !matches!(setup.direction, Some(0 | 4)))
@@ -307,7 +315,7 @@ impl GraphArena {
                 && !horizontal
             {
                 let count = u32::try_from(incidence.labels).expect("bounded source edge count");
-                distance = source_mul_add(f64::from(count), self.source_turn_cost(view), distance);
+                distance = source_mul_add(f64::from(count), turn_cost(), distance);
             }
             total += distance;
             if above(total) {

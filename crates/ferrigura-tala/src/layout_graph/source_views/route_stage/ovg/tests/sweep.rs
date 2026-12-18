@@ -118,7 +118,7 @@ fn observe(fixture: &Fixture, attempt: Attempt) -> Observation {
         .stage
         .map(|_| [stage.used(), work.pending_stage_work]);
     // Zero is the canonical Rust map key for both signed zeros.
-    let index = |row: std::collections::HashMap<u64, Vec<usize>>| -> BTreeMap<_, _> {
+    let index = |row: crate::fast_hash::FastHashMap<u64, Vec<usize>>| -> BTreeMap<_, _> {
         row.into_iter()
             .map(|(key, edges)| (format!("{key:016x}"), edges))
             .collect()

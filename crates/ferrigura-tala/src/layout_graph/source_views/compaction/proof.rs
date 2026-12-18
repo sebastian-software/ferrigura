@@ -435,7 +435,7 @@ impl ScheduleEdit {
                 point.y = -0.0;
             }
             Self::Routing { field, value } => {
-                let costs = arena.view_mut(view).routing_costs_mut();
+                let mut costs = arena.view_mut(view).routing_costs_mut();
                 match field {
                     0 => costs.crossing = value,
                     1 => costs.turn = value,

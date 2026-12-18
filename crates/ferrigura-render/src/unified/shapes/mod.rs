@@ -52,7 +52,7 @@ use super::label::{self, Anchor, LabelLayout, LabelSpec};
 use crate::RenderError;
 use crate::common::decode_entities;
 use crate::design::{Role, Roles};
-use crate::svg::{escape, escape_url_attr, number};
+use crate::svg::{escape, escape_into, escape_url_attr_into, push_number};
 use registry::Kind;
 
 /// Whether the shape uses its resolved layout direction.
@@ -342,51 +342,51 @@ pub(crate) fn node_svg_with_resolved(
     dom_id: &str,
     remapped_link: Option<&str>,
 ) -> String {
+    let mut out = String::with_capacity(shape.svg.len() + shape.after_label.len() + 256);
+    write_node_svg_with_resolved(
+        &mut out,
+        node,
+        shape,
+        svg_id,
+        links,
+        loose,
+        dom_id,
+        remapped_link,
+    );
+    out
+}
+
+/// Appends the SVG of a positioned node directly into `out`, avoiding intermediate allocations
+/// for the node wrapper, label group, transform, and unreplaced shape markup.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn write_node_svg_with_resolved(
+    out: &mut String,
+    node: &Node,
+    shape: &ShapeOutput,
+    svg_id: &str,
+    links: LinkForm,
+    loose: bool,
+    dom_id: &str,
+    remapped_link: Option<&str>,
+) {
     let kind = registry::resolve_node(node);
     let styles = util::styles2string(node);
-    let escaped_svg_id = escape(svg_id);
-    let shape_svg = shape.svg.replace(
-        &format!("filter:url(#{SVG_ID_TOKEN}-drop-shadow-small)"),
-        &format!("filter:url(#{escaped_svg_id}-drop-shadow-small)"),
-    );
+    let shape_svg: std::borrow::Cow<'_, str> = if shape.svg.contains(SVG_ID_TOKEN) {
+        let escaped_svg_id = escape(svg_id);
+        let from = format!("filter:url(#{SVG_ID_TOKEN}-drop-shadow-small)");
+        let to = format!("filter:url(#{escaped_svg_id}-drop-shadow-small)");
+        std::borrow::Cow::Owned(shape.svg.replace(&from, &to))
+    } else {
+        std::borrow::Cow::Borrowed(&shape.svg)
+    };
     let after_label = &shape.after_label;
-
-    let mut label_svg = String::new();
-    if let (Some(label), Some(offset)) = (&shape.label, shape.label_offset) {
-        let style = match kind {
-            // `collapsedGroup.ts` leaves the node's `labelStyle` as the DB set it (empty), so
-            // `labelHelper` writes that and not the compiled label styles.
-            Some(Kind::CollapsedGroup) => util::attribute("style", &node.label_style),
-            Some(kind) if kind.sets_label_style() => util::attribute("style", &styles.label),
-            _ => String::new(),
-        };
-        // `note.ts` gives its label group a class of its own.
-        let label_class = if kind == Some(Kind::Note) {
-            "label noteLabel"
-        } else {
-            "label"
-        };
-        label_svg = format!(
-            "<g class=\"{label_class}\"{style} transform=\"translate({}, {})\"><rect></rect>{}</g>",
-            number(offset.x),
-            number(offset.y),
-            label.svg(&util::node_text_style(&styles.label)),
-        );
-    }
 
     let raw_class = kind.map_or_else(|| util::node_classes(node), |kind| kind.group_class(node));
     let class = crate::common::resolve_entity_placeholders(&raw_class);
-    let id = format!("{svg_id}-{dom_id}");
     let x = node.x.unwrap_or(0.0);
     let y = node.y.unwrap_or(0.0);
-    let transform = format!("translate({}, {})", number(x), number(y));
-    let data_look = util::attribute("data-look", &node.look);
     let group_attributes = &shape.group_attributes;
     let colour_slot = &shape.colour_slot;
-    let title = node.tooltip.as_deref().map_or_else(String::new, |tooltip| {
-        let resolved = crate::common::resolve_entity_placeholders(tooltip);
-        format!(" title=\"{}\"", escape_url_attr(&resolved))
-    });
 
     let resolved_link = if remapped_link.is_some() {
         None
@@ -398,33 +398,120 @@ pub(crate) fn node_svg_with_resolved(
     let link = remapped_link
         .or(resolved_link.as_deref())
         .map(|link| guard_url(link, loose));
+
+    let push_transform = |out: &mut String| {
+        out.push_str(" transform=\"translate(");
+        push_number(out, x);
+        out.push_str(", ");
+        push_number(out, y);
+        out.push_str(")\"");
+    };
+    let push_data_look = |out: &mut String| {
+        out.push_str(" data-look=\"");
+        escape_into(out, &node.look);
+        out.push('"');
+    };
+    let push_title = |out: &mut String| {
+        if let Some(tooltip) = node.tooltip.as_deref() {
+            let resolved = crate::common::resolve_entity_placeholders(tooltip);
+            out.push_str(" title=\"");
+            escape_url_attr_into(out, &resolved);
+            out.push('"');
+        }
+    };
+    let push_id = |out: &mut String| {
+        out.push_str("\" id=\"");
+        escape_into(out, svg_id);
+        out.push('-');
+        escape_into(out, dom_id);
+        out.push('"');
+    };
+
+    let mut close_anchor = false;
     match link {
         // The state diagram wraps a clicked node after its render (`stateRenderer-v3-unified.ts`
         // 80-133): the anchor has no transform, and the tooltip is on the anchor and on the node.
-        Some(link) if links == LinkForm::PostRender => format!(
-            "<a xlink:href=\"{}\"{title}><g class=\"{}\" id=\"{}\"{colour_slot}{data_look} transform=\"{transform}\"{title}>{shape_svg}{label_svg}{after_label}</g></a>",
-            escape_url_attr(link),
-            escape(&class),
-            escape(&id),
-        ),
+        Some(link) if links == LinkForm::PostRender => {
+            close_anchor = true;
+            out.push_str("<a xlink:href=\"");
+            escape_url_attr_into(out, link);
+            out.push('"');
+            push_title(out);
+            out.push_str("><g class=\"");
+            escape_into(out, &class);
+            push_id(out);
+            out.push_str(colour_slot);
+            push_data_look(out);
+            push_transform(out);
+            push_title(out);
+            out.push('>');
+        }
         // With a link the `<a>` takes the look and the position, and the `<g>` the class and id.
         Some(link) => {
-            let target = node
-                .link_target
-                .as_deref()
-                .map_or_else(String::new, |target| util::attribute("target", target));
-            format!(
-                "<a xlink:href=\"{}\"{target}{data_look} transform=\"{transform}\"><g class=\"{}\" id=\"{}\"{colour_slot}{group_attributes}{title}>{shape_svg}{label_svg}{after_label}</g></a>",
-                escape_url_attr(link),
-                escape(&class),
-                escape(&id),
-            )
+            close_anchor = true;
+            out.push_str("<a xlink:href=\"");
+            escape_url_attr_into(out, link);
+            out.push('"');
+            if let Some(target) = node.link_target.as_deref() {
+                out.push_str(" target=\"");
+                escape_into(out, target);
+                out.push('"');
+            }
+            push_data_look(out);
+            push_transform(out);
+            out.push_str("><g class=\"");
+            escape_into(out, &class);
+            push_id(out);
+            out.push_str(colour_slot);
+            out.push_str(group_attributes);
+            push_title(out);
+            out.push('>');
         }
-        None => format!(
-            "<g class=\"{}\" id=\"{}\"{colour_slot}{data_look}{group_attributes} transform=\"{transform}\"{title}>{shape_svg}{label_svg}{after_label}</g>",
-            escape(&class),
-            escape(&id),
-        ),
+        None => {
+            out.push_str("<g class=\"");
+            escape_into(out, &class);
+            push_id(out);
+            out.push_str(colour_slot);
+            push_data_look(out);
+            out.push_str(group_attributes);
+            push_transform(out);
+            push_title(out);
+            out.push('>');
+        }
+    }
+
+    out.push_str(&shape_svg);
+    if let (Some(label), Some(offset)) = (&shape.label, shape.label_offset) {
+        let label_class = if kind == Some(Kind::Note) {
+            "label noteLabel"
+        } else {
+            "label"
+        };
+        out.push_str("<g class=\"");
+        out.push_str(label_class);
+        out.push('"');
+        let label_style_val = match kind {
+            Some(Kind::CollapsedGroup) => Some(node.label_style.as_str()),
+            Some(kind) if kind.sets_label_style() => Some(styles.label.as_str()),
+            _ => None,
+        };
+        if let Some(val) = label_style_val {
+            out.push_str(" style=\"");
+            escape_into(out, val);
+            out.push('"');
+        }
+        out.push_str(" transform=\"translate(");
+        push_number(out, offset.x);
+        out.push_str(", ");
+        push_number(out, offset.y);
+        out.push_str(")\"><rect></rect>");
+        label.write_svg_into(out, &util::node_text_style(&styles.label));
+        out.push_str("</g>");
+    }
+    out.push_str(after_label);
+    out.push_str("</g>");
+    if close_anchor {
+        out.push_str("</a>");
     }
 }
 

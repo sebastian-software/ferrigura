@@ -19,12 +19,12 @@ pub(crate) fn annotation(x: f64, y: f64, width: f64, height: f64) -> Element {
     let inset = (height / 4.0).min(5.0);
     let rect = |dy, w, h, radius, fill| {
         Element::new("rect")
-            .with("x", number(x))
-            .with("y", number(y + dy))
-            .with("width", number(w))
-            .with("height", number(h))
-            .with("rx", number(radius))
-            .with("ry", number(radius))
+            .with_num("x", x)
+            .with_num("y", y + dy)
+            .with_num("width", w)
+            .with_num("height", h)
+            .with_num("rx", radius)
+            .with_num("ry", radius)
             .with(
                 "style",
                 format!(
@@ -147,30 +147,30 @@ pub struct TextObject {
 #[must_use]
 pub fn draw_rect(rect: &RectData) -> Element {
     let mut element = Element::new("rect")
-        .with("x", number(rect.x))
-        .with("y", number(rect.y));
+        .with_num("x", rect.x)
+        .with_num("y", rect.y);
     if let Some(fill) = &rect.fill {
-        element.set("fill", fill.as_str());
+        element.set("fill", fill.clone());
     }
     if let Some(stroke) = &rect.stroke {
-        element.set("stroke", stroke.as_str());
+        element.set("stroke", stroke.clone());
     }
-    element.set("width", number(rect.width));
-    element.set("height", number(rect.height));
+    element.set_num("width", rect.width);
+    element.set_num("height", rect.height);
     if let Some(name) = non_empty(rect.name.as_deref()) {
-        element.set("name", name);
+        element.set("name", name.to_owned());
     }
     if let Some(rx) = non_zero(rect.rx) {
-        element.set("rx", number(rx));
+        element.set_num("rx", rx);
     }
     if let Some(ry) = non_zero(rect.ry) {
-        element.set("ry", number(ry));
+        element.set_num("ry", ry);
     }
     for (name, value) in &rect.attrs {
-        element.set(name.clone(), value.as_str());
+        element.set(name.clone(), value.clone());
     }
     if let Some(class) = non_empty(rect.class.as_deref()) {
-        element.set("class", class);
+        element.set("class", class.to_owned());
     }
     element
 }
@@ -198,18 +198,18 @@ pub fn draw_background_rect(bounds: &Bound) -> Element {
 pub fn draw_text(data: &TextData) -> Element {
     let text = split_line_breaks(&data.text).join(" ");
     let mut element = Element::new("text")
-        .with("x", number(data.x))
-        .with("y", number(data.y))
+        .with_num("x", data.x)
+        .with_num("y", data.y)
         .with("class", "legend");
     if let Some(anchor) = non_empty(data.anchor.as_deref()) {
         element.set("style", format!("text-anchor: {anchor};"));
     }
     if let Some(class) = non_empty(data.class.as_deref()) {
-        element.set("class", class);
+        element.set("class", class.to_owned());
     }
     element.child(
         Element::new("tspan")
-            .with("x", number(data.x + data.text_margin * 2.0))
+            .with_num("x", data.x + data.text_margin * 2.0)
             .text(text),
     )
 }
@@ -226,10 +226,10 @@ pub fn draw_image(x: f64, y: f64, link: &str) -> Element {
 pub(crate) fn draw_image_with_security(x: f64, y: f64, link: &str, loose: bool) -> Element {
     let sanitized = sanitize_url(link);
     let resolved = ferrigura_syntax::url::resolve_url_entity_placeholders(&sanitized);
-    let guarded = ferrigura_syntax::url::guard_image_url(&resolved, loose);
+    let guarded = ferrigura_syntax::url::guard_image_url(&resolved, loose).to_owned();
     Element::new("image")
-        .with("x", number(x))
-        .with("y", number(y))
+        .with_num("x", x)
+        .with_num("y", y)
         .with("xlink:href", guarded)
 }
 
@@ -240,8 +240,8 @@ pub fn draw_embedded_image(x: f64, y: f64, link: &str) -> Element {
     let sanitized = sanitize_url(link);
     let resolved = ferrigura_syntax::url::resolve_url_entity_placeholders(&sanitized);
     Element::new("use")
-        .with("x", number(x))
-        .with("y", number(y))
+        .with_num("x", x)
+        .with_num("y", y)
         .with("xlink:href", format!("#{resolved}"))
 }
 

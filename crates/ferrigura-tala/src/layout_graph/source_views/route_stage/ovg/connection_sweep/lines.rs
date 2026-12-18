@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/routing/ovg_lines.go.
 
-use std::collections::HashMap;
-
 use super::{SourceOvg, coordinate};
+use crate::fast_hash::FastHashMap;
 use crate::{
     ovg_seed::point_key,
     ovg_seed::scratch_pool::{MAX_POOLED_ROUTE_SEARCH_NODES, RouteScratchPool},
@@ -115,7 +114,7 @@ struct CountedLine {
 #[derive(Default)]
 struct LineGrouping {
     assignment: Vec<Option<usize>>,
-    index: HashMap<u64, usize>,
+    index: FastHashMap<u64, usize>,
     lines: Vec<CountedLine>,
     order: Vec<usize>,
 }

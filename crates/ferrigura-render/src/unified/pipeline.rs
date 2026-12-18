@@ -1293,7 +1293,7 @@ pub(crate) fn paint_with_animation<'a>(
         painted_clusters.push(cluster);
     }
 
-    let mut nodes = String::new();
+    let mut nodes = String::with_capacity(data.nodes.len() * 512);
     let mut node_parts = Vec::new();
     let mut links = false;
     let loose = config.globals.security_level == "loose";
@@ -1326,19 +1326,28 @@ pub(crate) fn paint_with_animation<'a>(
                 .as_deref()
                 .and_then(|link| ids.remap_fragment(link))
         });
-        let svg = shapes::node_svg_with_resolved(
-            node,
-            shape,
-            id,
-            link_form,
-            loose,
-            dom_id,
-            remapped_link.as_deref(),
-        );
         if animation.is_some() {
+            let svg = shapes::node_svg_with_resolved(
+                node,
+                shape,
+                id,
+                link_form,
+                loose,
+                dom_id,
+                remapped_link.as_deref(),
+            );
             node_parts.push((index, svg));
         } else {
-            nodes.push_str(&svg);
+            shapes::write_node_svg_with_resolved(
+                &mut nodes,
+                node,
+                shape,
+                id,
+                link_form,
+                loose,
+                dom_id,
+                remapped_link.as_deref(),
+            );
         }
         labels.extend(shape.label.as_ref());
         labels.extend(shape.texts.iter());
@@ -1352,7 +1361,7 @@ pub(crate) fn paint_with_animation<'a>(
             edge.id.clone_from(&ids.edge_ids[index]);
         }
     }
-    let mut edge_paths = String::new();
+    let mut edge_paths = String::with_capacity(data.edges.len() * 320);
     let mut coloured_markers = String::new();
     let paths = edges::prepare_paths(
         &path_edges,
@@ -1397,15 +1406,19 @@ pub(crate) fn paint_with_animation<'a>(
         })
         .transpose()?;
     for (index, mut path) in paths.into_iter().enumerate() {
-        let animated = animator
-            .as_mut()
-            .map(|animator| animator.path(index, &mut path));
-        let path = edges::finish_path(path, animated);
-        cover(&mut bounds, path.bbox);
-        edge_paths.push_str(&path.svg);
-        coloured_markers.push_str(&path.markers);
+        if let Some(animator) = animator.as_mut() {
+            let animated = Some(animator.path(index, &mut path));
+            let path = edges::finish_path(path, animated);
+            cover(&mut bounds, path.bbox);
+            edge_paths.push_str(&path.svg);
+            coloured_markers.push_str(&path.markers);
+        } else {
+            let bbox =
+                edges::write_finished_path_into(&path, &mut edge_paths, &mut coloured_markers);
+            cover(&mut bounds, bbox);
+        }
     }
-    let mut edge_labels = String::new();
+    let mut edge_labels = String::with_capacity(measured.edge_labels.len() * 320);
     // Edge labels and group titles use the same gap mask.
     let frames: Vec<BBox> = if config.section.design.is_some() {
         painted_clusters

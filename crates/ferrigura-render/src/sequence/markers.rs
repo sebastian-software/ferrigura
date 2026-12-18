@@ -13,7 +13,7 @@ use crate::common::Element;
 use crate::design::Tone;
 
 /// The `defs` of a symbol with one path: the icons of the diagram (`insertDatabaseIcon` …).
-fn symbol(id: String, width: Option<&str>, path: &str, fill_rule: bool) -> Element {
+fn symbol(id: String, width: Option<&'static str>, path: &'static str, fill_rule: bool) -> Element {
     let mut symbol = Element::new("symbol").with("id", id);
     if fill_rule {
         symbol.set("fill-rule", "evenodd");
@@ -48,19 +48,19 @@ fn marker(
     ref_x: f64,
     ref_y: f64,
     size: (f64, f64),
-    orient: &str,
+    orient: &'static str,
     units: bool,
     path: Element,
 ) -> Element {
     let mut marker = Element::new("marker")
         .with("id", id)
-        .with("refX", crate::svg::number(ref_x))
-        .with("refY", crate::svg::number(ref_y));
+        .with_num("refX", ref_x)
+        .with_num("refY", ref_y);
     if units {
         marker.set("markerUnits", "userSpaceOnUse");
     }
-    marker.set("markerWidth", crate::svg::number(size.0));
-    marker.set("markerHeight", crate::svg::number(size.1));
+    marker.set_num("markerWidth", size.0);
+    marker.set_num("markerHeight", size.1);
     marker.set("orient", orient);
     marker.push_child(path);
     Element::new("defs").child(marker)
@@ -78,7 +78,7 @@ pub fn arrow_markers(
     design: bool,
     line_types: impl Iterator<Item = LineType>,
 ) -> Vec<Element> {
-    let path = |d: &str| Element::new("path").with("d", d);
+    let path = |d: &'static str| Element::new("path").with("d", d);
     let arrowhead = if design {
         marker(
             format!("{id}-arrowhead"),

@@ -78,6 +78,14 @@ fn lay_out_with_notes_beside(
     measured: &mut Measured,
     config: &Config<'_>,
 ) -> Result<(), RenderError> {
+    if !measured
+        .data
+        .nodes
+        .iter()
+        .any(|node| node.css_classes.contains("statediagram-note"))
+    {
+        return pipeline::lay_out_for_render(measured, config);
+    }
     let original = measured.data.clone();
     let sizes = composite_sizes(measured, config)?;
     let mut kept = std::collections::HashSet::new();

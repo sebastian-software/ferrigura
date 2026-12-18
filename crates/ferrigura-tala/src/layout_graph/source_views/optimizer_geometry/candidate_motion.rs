@@ -2,6 +2,7 @@
 // Source: D2 b463ea5, internal/placement/{candidate_movement,optimizer_move_scratch}.go.
 
 use super::*;
+use crate::fast_hash::FastHashSet;
 use std::collections::HashMap;
 
 type NullableChildRows = [Option<Vec<Option<usize>>>; 3];
@@ -81,7 +82,7 @@ impl PositionSnapshot {
 
 #[derive(Default)]
 pub(super) struct DescendantScratch {
-    seen: HashSet<usize>,
+    seen: FastHashSet<usize>,
     pending: Vec<usize>,
     descendants: Vec<usize>,
     source_children: MovementChildRows,
@@ -95,9 +96,15 @@ impl DescendantScratch {
         work: &mut OptimizationWorkGuard<'_>,
     ) -> Result<&[usize], GuardedOptimizerError> {
         let view = arena.node_state[node].graph.ok_or(Error::InvalidGraph)?;
-        self.seen.clear();
         self.pending.clear();
         self.descendants.clear();
+        if self.source_children.0.is_empty() {
+            let lists = arena.optimizer_child_lists(view, node);
+            if lists[0].is_empty() && lists[1].is_empty() && lists[2].is_empty() {
+                return Ok(&self.descendants);
+            }
+        }
+        self.seen.clear();
         self.seen.insert(node);
         self.push_children(arena, view, node, work)?;
         while !self.pending.is_empty() {
@@ -116,7 +123,9 @@ impl DescendantScratch {
         node: usize,
         work: &mut OptimizationWorkGuard<'_>,
     ) -> Result<(), GuardedOptimizerError> {
-        let source = self.source_children.0.get(&(view, node));
+        let source = (!self.source_children.0.is_empty())
+            .then(|| self.source_children.0.get(&(view, node)))
+            .flatten();
         for (kind, children) in arena
             .optimizer_child_lists(view, node)
             .into_iter()

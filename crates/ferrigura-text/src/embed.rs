@@ -21,7 +21,7 @@ use std::borrow::Borrow;
 use std::collections::{BTreeSet, HashMap};
 use std::fmt::Write as _;
 use std::hash::{Hash, Hasher};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use base64::Engine;
 use read_fonts::collections::IntSet;
@@ -285,22 +285,48 @@ pub fn embed_runs(runs: &[Run<'_, '_>]) -> Result<Vec<EmbeddedFamily>, TextError
             if names_only {
                 continue;
             }
-            let mut characters: Vec<char> = stretches
-                .iter()
-                .filter(|run| same_face(run.face, face))
-                .flat_map(|run| run.text.chars())
-                .collect();
-            if metric_faces.iter().any(|metric| same_face(metric, face))
-                || characters
-                    .iter()
-                    .any(|character| COLLAPSED_WHITE_SPACE.contains(character))
-                || !characters.is_empty()
-                    && characters.iter().all(|&character| !face.covers(character))
-            {
-                characters.push(' ');
+            let mut ascii_mask = [0u64; 2];
+            let mut non_ascii: Vec<char> = Vec::new();
+            for run in stretches.iter().filter(|run| same_face(run.face, face)) {
+                for ch in run.text.chars() {
+                    if ch.is_ascii() {
+                        let b = ch as u8;
+                        ascii_mask[(b >> 6) as usize] |= 1u64 << (b & 63);
+                    } else {
+                        non_ascii.push(ch);
+                    }
+                }
             }
-            characters.sort_unstable();
-            characters.dedup();
+            let has_collapsed_ws =
+                (ascii_mask[0] & ((1u64 << b'\n') | (1u64 << b'\r') | (1u64 << b'\t'))) != 0;
+            let mut characters = Vec::with_capacity(
+                (ascii_mask[0].count_ones() + ascii_mask[1].count_ones()) as usize
+                    + non_ascii.len()
+                    + 1,
+            );
+            for (word_idx, &word) in ascii_mask.iter().enumerate() {
+                let mut rem = word;
+                let base = (word_idx as u32) << 6;
+                while rem != 0 {
+                    let bit = rem.trailing_zeros();
+                    rem &= rem - 1;
+                    characters.push(char::from((base + bit) as u8));
+                }
+            }
+            if !non_ascii.is_empty() {
+                non_ascii.sort_unstable();
+                non_ascii.dedup();
+                characters.extend(non_ascii);
+            }
+            if (ascii_mask[0] & (1u64 << b' ')) == 0
+                && (metric_faces.iter().any(|metric| same_face(metric, face))
+                    || has_collapsed_ws
+                    || (!characters.is_empty()
+                        && characters.iter().all(|&character| !face.covers(character))))
+            {
+                let pos = characters.partition_point(|&c| c < ' ');
+                characters.insert(pos, ' ');
+            }
             subsets.push((face, cached_subset(face, &characters)?));
         }
         let (name, css) = if names_only {
@@ -649,6 +675,35 @@ fn cached_subset(face: &Face, characters: &[char]) -> Result<SubsetData, TextErr
     Ok(SubsetData::Cached(subset))
 }
 
+/// Static `skera` plan sets reused across every font subset call.
+struct StaticPlanSets {
+    empty_gids: IntSet<read_fonts::types::GlyphId>,
+    scripts: IntSet<Tag>,
+    features: IntSet<Tag>,
+    languages: IntSet<u16>,
+    no_tables: IntSet<Tag>,
+    embed_name_ids: IntSet<NameId>,
+}
+
+static PLAN_SETS: LazyLock<StaticPlanSets> = LazyLock::new(|| {
+    let mut scripts = IntSet::empty();
+    scripts.invert();
+    let mut features = IntSet::empty();
+    features.extend(DEFAULT_LAYOUT_FEATURES.iter().copied());
+    let mut languages = IntSet::empty();
+    languages.insert(0x0409);
+    let mut embed_name_ids = IntSet::empty();
+    embed_name_ids.insert_range(NameId::from(0)..=NameId::from(6));
+    StaticPlanSets {
+        empty_gids: IntSet::empty(),
+        scripts,
+        features,
+        languages,
+        no_tables: IntSet::empty(),
+        embed_name_ids,
+    }
+});
+
 fn subset_sorted_characters(face: &Face, characters: &[char]) -> Result<Vec<u8>, TextError> {
     let mut unicodes = IntSet::empty();
     for character in characters {
@@ -660,10 +715,7 @@ fn subset_sorted_characters(face: &Face, characters: &[char]) -> Result<Vec<u8>,
     {
         unicodes.insert(u32::from(' '));
     }
-    // The name records 0 to 6 in English, which is what a browser needs for the family.
-    let mut name_ids = IntSet::empty();
-    name_ids.insert_range(NameId::from(0)..=NameId::from(6));
-    subset_data(face.data(), &unicodes, &name_ids)
+    subset_data(face.data(), &unicodes, &PLAN_SETS.embed_name_ids)
 }
 
 fn subset_characters(face: &Face, characters: &BTreeSet<char>) -> Result<Vec<u8>, TextError> {
@@ -677,10 +729,7 @@ fn subset_characters(face: &Face, characters: &BTreeSet<char>) -> Result<Vec<u8>
     {
         unicodes.insert(u32::from(' '));
     }
-    // The name records 0 to 6 in English, which is what a browser needs for the family.
-    let mut name_ids = IntSet::empty();
-    name_ids.insert_range(NameId::from(0)..=NameId::from(6));
-    subset_data(face.data(), &unicodes, &name_ids)
+    subset_data(face.data(), &unicodes, &PLAN_SETS.embed_name_ids)
 }
 
 /// Cuts a font file to the characters given, for the default faces (the cut `cut_font` names).
@@ -720,25 +769,17 @@ fn subset_data(
             "OpenType-SVG fonts are not supported".into(),
         ));
     }
-    // Every script and the default layout features, so kerning and ligatures are kept.
-    let mut scripts = IntSet::empty();
-    scripts.invert();
-    let mut features = IntSet::empty();
-    features.extend(DEFAULT_LAYOUT_FEATURES.iter().copied());
-    let mut languages = IntSet::empty();
-    languages.insert(0x0409);
-    // No table is dropped: the legacy `kern` table stays, as it does in the spike. Hinting goes.
-    let no_tables: IntSet<Tag> = IntSet::empty();
+    let sets = &*PLAN_SETS;
     let plan = Plan::new(
-        &IntSet::empty(),
+        &sets.empty_gids,
         unicodes,
         &font,
         SubsetFlags::SUBSET_FLAGS_NO_HINTING,
-        &no_tables,
-        &scripts,
-        &features,
+        &sets.no_tables,
+        &sets.scripts,
+        &sets.features,
         name_ids,
-        &languages,
+        &sets.languages,
     );
     let subset = subset_font(&font, &plan).map_err(|error| TextError::Subset(error.to_string()))?;
     crate::kern::restore(&font, subset, &plan)

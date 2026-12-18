@@ -213,34 +213,55 @@ impl GraphArena {
         let body = &self.ordered_graph.nodes[node];
         let right = target.x + body.width;
         let bottom = target.y + body.height;
+        let reach_right = right + MAX_SAFE_DELTA;
+        let reach_bottom = bottom + MAX_SAFE_DELTA;
+        let node_box = crate::geometry::Box {
+            x: target.x,
+            y: target.y,
+            width: body.width,
+            height: body.height,
+        };
+        let has_exceptions = !exceptions.is_empty();
+        let mut cached_node_spacing = None;
         for &obstacle in &self.view(view).nodes {
             charge(1)?;
             if obstacle == node {
                 continue;
             }
-            let mut excluded = false;
-            for &exception in exceptions {
-                charge(1)?;
-                if exception == obstacle {
-                    excluded = true;
-                    break;
+            if has_exceptions {
+                let mut excluded = false;
+                for &exception in exceptions {
+                    charge(1)?;
+                    if exception == obstacle {
+                        excluded = true;
+                        break;
+                    }
                 }
-            }
-            if excluded {
-                continue;
+                if excluded {
+                    continue;
+                }
             }
             let Some(obstacle_box) = self.node_box(obstacle)? else {
                 continue;
             };
             if target.x > obstacle_box.right() + MAX_SAFE_DELTA
-                || right + MAX_SAFE_DELTA < obstacle_box.x
+                || reach_right < obstacle_box.x
                 || target.y > obstacle_box.bottom() + MAX_SAFE_DELTA
-                || bottom + MAX_SAFE_DELTA < obstacle_box.y
+                || reach_bottom < obstacle_box.y
             {
                 continue;
             }
             charge(body.incident_edges.len() as u64)?;
-            let padding = self.node_gap_counted(node, obstacle, target, &mut 0)? as f64;
+            let node_spacing =
+                cached_node_spacing.get_or_insert_with(|| self.source_node_spacing(node));
+            let padding = self.node_gap_counted_with(
+                node,
+                node_spacing,
+                node_box,
+                obstacle,
+                Some(obstacle_box),
+                &mut 0,
+            )? as f64;
             if target.x < obstacle_box.right() + padding
                 && right + padding > obstacle_box.x
                 && target.y < obstacle_box.bottom() + padding

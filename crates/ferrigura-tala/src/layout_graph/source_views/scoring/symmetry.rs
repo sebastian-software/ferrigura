@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/placementcost/symmetry.go.
 
+use crate::fast_hash::{FastBuildHasher, FastHashMap, FastHashSet};
 use crate::layout_graph::scratch::{MAX_RETAINED_ENTRIES, Scratch, ScratchLease};
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
@@ -20,6 +21,174 @@ const SYMMETRY_SET_THRESHOLD: usize = 32;
 const MAX_NEIGHBOR_DISTANCE: f64 = 1200.0;
 const MAX_SYMMETRY_WORKSPACE_ENTRIES: usize = 4 * MAX_RETAINED_ENTRIES;
 
+struct CachedTopology {
+    children: Vec<usize>,
+    adjacent: Vec<usize>,
+}
+
+/// Reuses static symmetry topology and scratch buffers across one node's
+/// candidate sweep in signal-cancellation mode.
+pub(in crate::layout_graph::source_views) struct SymmetrySweep<'a> {
+    node: usize,
+    abductions: Option<&'a [SourceEdgeAbduction]>,
+    workspace: Option<SourceSymmetryWorkspace>,
+    topology: FastHashMap<usize, CachedTopology>,
+}
+
+impl<'a> SymmetrySweep<'a> {
+    pub(in crate::layout_graph::source_views) fn new(
+        node: usize,
+        abductions: Option<&'a [SourceEdgeAbduction]>,
+    ) -> Self {
+        Self {
+            node,
+            abductions,
+            workspace: None,
+            topology: FastHashMap::default(),
+        }
+    }
+
+    pub(in crate::layout_graph::source_views) fn score(
+        &mut self,
+        arena: &GraphArena,
+        cancellation: Cancellation<'_>,
+    ) -> Result<f64, Cancelled> {
+        if !matches!(cancellation, Cancellation::Signal(_)) {
+            return arena.source_node_symmetry(self.node, self.abductions, cancellation);
+        }
+        let poll = ScoringPoll::new(cancellation)?;
+        let workspace = self
+            .workspace
+            .get_or_insert_with(|| SourceSymmetryWorkspace::new(false));
+        let request = Evaluation {
+            arena,
+            abductions: self.abductions,
+            poll: &poll,
+        };
+        Self::evaluate_cached(&request, self.node, true, workspace, &mut self.topology)
+    }
+
+    fn evaluate_cached(
+        request: &Evaluation<'_, '_>,
+        node: usize,
+        check_neighbors: bool,
+        workspace: &mut SourceSymmetryWorkspace,
+        topology: &mut FastHashMap<usize, CachedTopology>,
+    ) -> Result<f64, Cancelled> {
+        let mut frame = workspace.buffers.frames.pop().unwrap_or_default();
+        let result = (|| -> Result<f64, Cancelled> {
+            let view = request.view(node);
+            frame.children.clear();
+            frame.adjacent.clear();
+            frame.matched.clear();
+            if let Some(cached) = topology.get(&node) {
+                frame.children.extend_from_slice(&cached.children);
+                if !cached.adjacent.is_empty() {
+                    let body = request.body(node);
+                    for (index, &candidate) in cached.adjacent.iter().enumerate() {
+                        request.poll.at(index)?;
+                        if pairs::distance(body, request.body(candidate)) <= MAX_NEIGHBOR_DISTANCE {
+                            frame.adjacent.push(candidate);
+                        }
+                    }
+                }
+            } else {
+                frame.clear(request.abductions.unwrap_or_default().len());
+                let is_container = request.arena.node_state[node].is_container;
+                if is_container {
+                    request.add_children(node, view, &mut frame, workspace.set_threshold)?;
+                }
+                for (index, &edge) in request.arena.ordered_graph.nodes[node]
+                    .incident_edges
+                    .iter()
+                    .enumerate()
+                {
+                    request.poll.at(index)?;
+                    let adjacent = request.adjacent(node, edge);
+                    if is_container
+                        && request.connected_to_child(node, adjacent, &mut frame.used)?
+                    {
+                        continue;
+                    }
+                    let peer =
+                        request.neighbor_replacement(node, adjacent, view, &mut frame.used)?;
+                    frame.add(
+                        request.active_vessel(peer).unwrap_or(peer),
+                        false,
+                        workspace.set_threshold,
+                    );
+                }
+                for (index, edge) in request.abductions.unwrap_or_default().iter().enumerate() {
+                    request.poll.at(index)?;
+                    let mut connected = None;
+                    if edge.original_from == Some(node) {
+                        connected =
+                            request.abducted_neighbor(edge.original_to, edge.current_to, view);
+                    }
+                    if edge.original_to == Some(node) {
+                        connected =
+                            request.abducted_neighbor(edge.original_from, edge.current_from, view);
+                    }
+                    if let Some(connected) = connected {
+                        frame.add(connected, false, workspace.set_threshold);
+                    }
+                }
+                topology.insert(
+                    node,
+                    CachedTopology {
+                        children: frame.children.clone(),
+                        adjacent: frame.adjacent.clone(),
+                    },
+                );
+                if !frame.adjacent.is_empty() {
+                    let body = request.body(node);
+                    let mut retained = 0;
+                    for index in 0..frame.adjacent.len() {
+                        request.poll.at(retained)?;
+                        let candidate = frame.adjacent[index];
+                        if pairs::distance(body, request.body(candidate)) > MAX_NEIGHBOR_DISTANCE {
+                            continue;
+                        }
+                        frame.adjacent[retained] = candidate;
+                        retained += 1;
+                    }
+                    frame.adjacent.truncate(retained);
+                }
+            }
+
+            let mut score = 0.0;
+            for (index, &child) in frame.children.iter().enumerate() {
+                request.poll.at(index)?;
+                request.poll.check()?;
+                score +=
+                    Self::evaluate_cached(request, child, check_neighbors, workspace, topology)?;
+            }
+            frame.matched.resize(frame.adjacent.len(), false);
+            score += request.pair_score(node, view, &frame.adjacent, &mut frame.matched)?;
+            if check_neighbors {
+                for (index, (&neighbor, &matched)) in
+                    frame.adjacent.iter().zip(&frame.matched).enumerate()
+                {
+                    request.poll.at(index)?;
+                    if !matched {
+                        request.poll.check()?;
+                        score +=
+                            Self::evaluate_cached(request, neighbor, false, workspace, topology)?;
+                    }
+                }
+            }
+            let max_score = frame.children.len() + frame.adjacent.len();
+            if max_score == 0 {
+                return Ok(0.0);
+            }
+            request.poll.check()?;
+            Ok(score / max_score as f64)
+        })();
+        workspace.buffers.frames.push(frame);
+        result
+    }
+}
+
 pub(crate) struct SourceSymmetryWorkspace {
     buffers: ScratchLease<SymmetryBuffers>,
     memo_neighbors: bool,
@@ -29,7 +198,7 @@ pub(crate) struct SourceSymmetryWorkspace {
 #[derive(Default)]
 struct SymmetryBuffers {
     frames: Vec<Frame>,
-    memo: HashMap<usize, f64>,
+    memo: FastHashMap<usize, f64>,
 }
 
 thread_local! {
@@ -52,7 +221,7 @@ impl Scratch for SymmetryBuffers {
             frame.reset_for_pool();
         }
         if self.memo.capacity() > MAX_RETAINED_ENTRIES {
-            self.memo = HashMap::new();
+            self.memo = HashMap::with_hasher(FastBuildHasher);
         } else {
             self.memo.clear();
         }
@@ -66,7 +235,7 @@ struct Frame {
     children: Vec<usize>,
     adjacent: Vec<usize>,
     matched: Vec<bool>,
-    set: Option<HashSet<usize>>,
+    set: Option<FastHashSet<usize>>,
 }
 
 impl Frame {
@@ -135,7 +304,7 @@ impl Frame {
         let len = self.children.len() + self.adjacent.len();
         if len == threshold.saturating_add(1) {
             self.set
-                .get_or_insert_with(HashSet::new)
+                .get_or_insert_with(|| HashSet::with_hasher(FastBuildHasher))
                 .extend(self.children.iter().chain(&self.adjacent).copied());
         } else if len > threshold {
             self.set
@@ -413,19 +582,26 @@ impl Evaluation<'_, '_> {
         view: ViewId,
         used: &mut [bool],
     ) -> Result<usize, Cancelled> {
+        let node_opt = Some(node);
+        let adjacent_opt = Some(adjacent);
         for (index, edge) in self.abductions.unwrap_or_default().iter().enumerate() {
             self.poll.at(index)?;
-            if used[index]
-                || self.is_vessel(edge.current_from, view)
-                || self.is_vessel(edge.current_to, view)
-            {
+            if used[index] {
                 continue;
             }
-            if edge.current_from == Some(node) && edge.current_to == Some(adjacent) {
+            if edge.current_from == node_opt && edge.current_to == adjacent_opt {
+                if self.is_vessel(edge.current_from, view) || self.is_vessel(edge.current_to, view)
+                {
+                    continue;
+                }
                 used[index] = true;
                 return Ok(edge.original_to.unwrap_or(adjacent));
             }
-            if edge.current_from == Some(adjacent) && edge.current_to == Some(node) {
+            if edge.current_from == adjacent_opt && edge.current_to == node_opt {
+                if self.is_vessel(edge.current_from, view) || self.is_vessel(edge.current_to, view)
+                {
+                    continue;
+                }
                 used[index] = true;
                 return Ok(edge.original_from.unwrap_or(adjacent));
             }
@@ -461,10 +637,12 @@ impl Evaluation<'_, '_> {
             })
     }
 
+    #[inline]
     fn is_vessel(&self, node: Option<usize>, view: ViewId) -> bool {
         node.is_some_and(|node| {
             self.arena.node_state[node].is_cluster_vessel
-                || self.arena.sequences(view).contains_key(&node)
+                || (!self.arena.sequences(view).is_empty()
+                    && self.arena.sequences(view).contains_key(&node))
         })
     }
 

@@ -7,7 +7,7 @@ use ferrigura_model::theme::Token;
 use ferrigura_model::value::Value;
 
 use super::{Intersect, ShapeInput};
-use crate::svg::{escape, number};
+use crate::svg::number;
 use crate::unified::data::Node;
 use crate::unified::geom::{BBox, Point};
 use crate::unified::label::{Anchor, LabelLayout};
@@ -338,36 +338,53 @@ pub(super) fn override_colours(
 /// The attribute `name="value"` with its leading space, the value escaped.
 #[must_use]
 pub(super) fn attribute(name: &str, value: &str) -> String {
-    format!(" {name}=\"{}\"", escape(value))
+    let mut out = String::with_capacity(name.len() + value.len() + 4);
+    push_attribute(&mut out, name, value);
+    out
+}
+
+/// Appends ` name="escaped"` directly into `out`.
+pub(super) fn push_attribute(out: &mut String, name: &str, value: &str) {
+    out.push(' ');
+    out.push_str(name);
+    out.push_str("=\"");
+    crate::svg::escape_into(out, value);
+    out.push('"');
 }
 
 /// A list of points as an SVG `points` attribute: `x,y x,y ...`.
 #[must_use]
 pub(super) fn points_attribute(points: &[Point]) -> String {
-    points
-        .iter()
-        .map(|point| format!("{},{}", number(point.x), number(point.y)))
-        .collect::<Vec<_>>()
-        .join(" ")
+    let mut out = String::with_capacity(points.len() * 20);
+    for (index, point) in points.iter().enumerate() {
+        if index > 0 {
+            out.push(' ');
+        }
+        crate::svg::push_number(&mut out, point.x);
+        out.push(',');
+        crate::svg::push_number(&mut out, point.y);
+    }
+    out
 }
 
 /// `createPathFromPoints` (`shapes/util.ts:252-256`): `M x,y L x,y ... Z`.
 #[must_use]
 pub(super) fn create_path_from_points(points: &[Point]) -> String {
-    let mut pieces: Vec<String> = points
-        .iter()
-        .enumerate()
-        .map(|(index, point)| {
-            format!(
-                "{}{},{}",
-                if index == 0 { "M" } else { "L" },
-                number(point.x),
-                number(point.y)
-            )
-        })
-        .collect();
-    pieces.push("Z".to_owned());
-    pieces.join(" ")
+    let mut out = String::with_capacity(points.len() * 22 + 2);
+    for (index, point) in points.iter().enumerate() {
+        if index > 0 {
+            out.push(' ');
+        }
+        out.push(if index == 0 { 'M' } else { 'L' });
+        crate::svg::push_number(&mut out, point.x);
+        out.push(',');
+        crate::svg::push_number(&mut out, point.y);
+    }
+    if !points.is_empty() {
+        out.push(' ');
+    }
+    out.push('Z');
+    out
 }
 
 /// `generateCirclePoints` (`shapes/util.ts:295-323`): `count` points over the arc from

@@ -180,8 +180,8 @@ fn transform_edge(json: &JsonEdge) -> Result<ElkEdge, LayoutError> {
 
 /// `transformProperties`: `layoutOptions` if present, else `properties`.
 ///
-/// Every value is converted to its text before the first option is set, so a value that has no
-/// text is reported even when an earlier key names an option type that is not ported.
+/// Every value is validated before the first option is set, so a value that has no text is
+/// reported even when an earlier key names an option type that is not ported.
 fn transform_properties(
     layout_options: Option<&LayoutOptions>,
     properties: Option<&LayoutOptions>,
@@ -190,24 +190,71 @@ fn transform_properties(
     let Some(options) = layout_options.or(properties) else {
         return Ok(());
     };
-    let texts = options
-        .values()
-        .map(string_val)
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|error| LayoutError::Format(error.message().to_string()))?;
+    for value in options.values() {
+        match value {
+            serde_json::Value::String(_) | serde_json::Value::Bool(_) => {}
+            serde_json::Value::Number(number) if number.as_f64().is_some() => {}
+            other => {
+                if let Err(error) = string_val(other) {
+                    return Err(LayoutError::Format(error.message().to_string()));
+                }
+            }
+        }
+    }
     holder.reserve(options.len());
-    for (key, text) in options.keys().zip(&texts) {
-        set_option(holder, key, text)?;
+    for (key, value) in options {
+        set_option_value(holder, key, value)?;
     }
     Ok(())
 }
 
 /// `setOption`: suffix lookup, then parse; unknown keys and unparsable text are ignored.
-fn set_option(holder: &mut PropertyHolder, key: &str, text: &str) -> Result<(), LayoutError> {
+fn set_option_value(
+    holder: &mut PropertyHolder,
+    key: &str,
+    value: &serde_json::Value,
+) -> Result<(), LayoutError> {
     let Some(option) = option_by_suffix(key) else {
         return Ok(());
     };
-    match parse_value(option.spec(), text) {
+    let spec = option.spec();
+    let parsed = match (spec.kind, value) {
+        (crate::core::data::OptionKind::Double, serde_json::Value::Number(number)) => {
+            if let Some(float) = number.as_f64() {
+                let normalized = if float == 0.0 { 0.0 } else { float };
+                Ok(Some(crate::core::data::OptionValue::Double(normalized)))
+            } else {
+                Ok(None)
+            }
+        }
+        (crate::core::data::OptionKind::Int, serde_json::Value::Number(number)) => {
+            if let Some(float) = number.as_f64()
+                && float.is_finite()
+                && float.fract() == 0.0
+                && float >= f64::from(i32::MIN)
+                && float <= f64::from(i32::MAX)
+            {
+                Ok(Some(crate::core::data::OptionValue::Int(float as i32)))
+            } else {
+                Ok(None)
+            }
+        }
+        (crate::core::data::OptionKind::Boolean, serde_json::Value::Bool(flag)) => {
+            Ok(Some(crate::core::data::OptionValue::Boolean(*flag)))
+        }
+        (crate::core::data::OptionKind::Boolean, serde_json::Value::Number(_))
+        | (
+            crate::core::data::OptionKind::Int | crate::core::data::OptionKind::Double,
+            serde_json::Value::Bool(_),
+        ) => Ok(None),
+        (_, serde_json::Value::String(text)) => parse_value(spec, text),
+        _ => {
+            let text = string_val(value)
+                .map_err(|error| LayoutError::Format(error.message().to_string()))?;
+            parse_value(spec, &text)
+        }
+    };
+    match parsed {
         Ok(Some(value)) => {
             holder.set(option, Some(value));
             Ok(())

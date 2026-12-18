@@ -2,9 +2,9 @@
 //! `labelRect`. Ports of `shapes/squareRect.ts`, `roundedRect.ts`, `drawRect.ts`, `text.ts` and
 //! `labelRect.ts`. See `docs/diagrams/flowchart.md#shapes`.
 
-use super::util::{self, Part, attribute, label_helper, styles2string};
+use super::util::{self, Part, label_helper, push_attribute, styles2string};
 use super::{Intersect, ShapeInput};
-use crate::svg::number;
+use crate::svg::push_number;
 use crate::unified::data::FlowchartStyle;
 use crate::unified::geom::{BBox, Point};
 
@@ -76,17 +76,25 @@ fn draw_rect(
     } else {
         radius
     };
-    let radius = radius.map_or_else(String::new, |radius| {
-        format!(" rx=\"{0}\" ry=\"{0}\"", number(radius))
-    });
-    let svg = format!(
-        "<rect class=\"basic label-container\"{}{radius} x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\"/>",
-        attribute("style", &styles.node),
-        number(x),
-        number(y),
-        number(total_width),
-        number(total_height),
-    );
+    let mut svg = String::with_capacity(112 + styles.node.len());
+    svg.push_str("<rect class=\"basic label-container\"");
+    push_attribute(&mut svg, "style", &styles.node);
+    if let Some(radius) = radius {
+        svg.push_str(" rx=\"");
+        push_number(&mut svg, radius);
+        svg.push_str("\" ry=\"");
+        push_number(&mut svg, radius);
+        svg.push('"');
+    }
+    svg.push_str(" x=\"");
+    push_number(&mut svg, x);
+    svg.push_str("\" y=\"");
+    push_number(&mut svg, y);
+    svg.push_str("\" width=\"");
+    push_number(&mut svg, total_width);
+    svg.push_str("\" height=\"");
+    push_number(&mut svg, total_height);
+    svg.push_str("\"/>");
     let bbox = BBox::new(x, y, total_width, total_height);
     Part::with_centered_label(svg, bbox, Intersect::Rect, label)
 }
@@ -101,14 +109,18 @@ pub(super) fn text(input: &ShapeInput<'_>) -> Part {
     let total_height = (label.bbox.height + node.padding).max(node.height.unwrap_or(0.0));
     let x = -total_width / 2.0;
     let y = -total_height / 2.0;
-    let svg = format!(
-        "<rect class=\"text\"{} rx=\"0\" ry=\"0\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\"/>",
-        attribute("style", &styles.node),
-        number(x),
-        number(y),
-        number(total_width),
-        number(total_height),
-    );
+    let mut svg = String::with_capacity(112 + styles.node.len());
+    svg.push_str("<rect class=\"text\"");
+    push_attribute(&mut svg, "style", &styles.node);
+    svg.push_str(" rx=\"0\" ry=\"0\" x=\"");
+    push_number(&mut svg, x);
+    svg.push_str("\" y=\"");
+    push_number(&mut svg, y);
+    svg.push_str("\" width=\"");
+    push_number(&mut svg, total_width);
+    svg.push_str("\" height=\"");
+    push_number(&mut svg, total_height);
+    svg.push_str("\"/>");
     let bbox = BBox::new(x, y, total_width, total_height);
     Part::with_centered_label(svg, bbox, Intersect::Rect, label)
 }

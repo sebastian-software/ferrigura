@@ -445,13 +445,31 @@ impl PlacementTransaction {
             scratch.exceptions.extend(ancestors);
         }
 
-        let exceptions: HashSet<_> = scratch.exceptions.iter().copied().collect();
-        let existing_near = self.existing.index.get(&node).map(|&index| {
-            self.existing.near[index]
-                .iter()
-                .map(|&slot| self.existing.nodes[slot])
-                .collect::<HashSet<_>>()
+        let exceptions_set = if scratch.exceptions.len() > 16 {
+            Some(
+                scratch
+                    .exceptions
+                    .iter()
+                    .copied()
+                    .collect::<crate::fast_hash::FastHashSet<_>>(),
+            )
+        } else {
+            None
+        };
+        let existing_near_slots = self
+            .existing
+            .index
+            .get(&node)
+            .map(|&index| self.existing.near[index].as_slice());
+        let existing_near_set = existing_near_slots.and_then(|slots| {
+            (slots.len() > 16).then(|| {
+                slots
+                    .iter()
+                    .map(|&slot| self.existing.nodes[slot])
+                    .collect::<crate::fast_hash::FastHashSet<_>>()
+            })
         });
+        let mut cached_node_spacing = None;
         for (position, &other_index) in candidates.iter().enumerate() {
             let other = nodes[other_index];
             let indexed = self
@@ -461,14 +479,17 @@ impl PlacementTransaction {
                 .is_some_and(|&indexed| {
                     indexed != node
                         && self.geometry.body(arena, indexed).is_some()
-                        && exceptions.contains(&indexed)
+                        && match &exceptions_set {
+                            Some(set) => set.contains(&indexed),
+                            None => scratch.exceptions.contains(&indexed),
+                        }
                 });
-            if indexed
-                || existing_near
-                    .as_ref()
-                    .is_some_and(|near| near.contains(&other))
-                || node == other
-            {
+            let is_existing_near = match (&existing_near_set, existing_near_slots) {
+                (Some(set), _) => set.contains(&other),
+                (None, Some(slots)) => slots.iter().any(|&slot| self.existing.nodes[slot] == other),
+                (None, None) => false,
+            };
+            if indexed || is_existing_near || node == other {
                 continue;
             }
             let Some(other_area) = arena.node_box(other)? else {
@@ -478,13 +499,14 @@ impl PlacementTransaction {
                 continue;
             }
             let mut units = 0;
-            let delta = arena.node_gap_counted(
+            let node_spacing =
+                cached_node_spacing.get_or_insert_with(|| arena.source_node_spacing(node));
+            let delta = arena.node_gap_counted_with(
                 node,
+                node_spacing,
+                area,
                 other,
-                Point {
-                    x: area.x,
-                    y: area.y,
-                },
+                Some(other_area),
                 &mut units,
             );
             batch.units += units;
@@ -529,13 +551,23 @@ impl ExistingOverlaps {
             if row.is_empty() || dirty.is_some_and(|dirty| !dirty.contains(&self.nodes[i])) {
                 continue;
             }
-            let exact: HashSet<_> = self.exact[i].iter().copied().collect();
+            let exact_row = self.exact[i].as_slice();
+            let exact_set = (exact_row.len() > 16).then(|| {
+                exact_row
+                    .iter()
+                    .copied()
+                    .collect::<crate::fast_hash::FastHashSet<_>>()
+            });
             for &j in row {
                 // The reverse pair is counted here only when its endpoint
                 // is unchanged and therefore omitted from the dirty scan.
                 units +=
                     1 + usize::from(dirty.is_some_and(|dirty| !dirty.contains(&self.nodes[j])));
-                if !exact.contains(&j) && self.exact_pair_overlaps(arena, i, j)? {
+                let is_exact = match &exact_set {
+                    Some(set) => set.contains(&j),
+                    None => exact_row.contains(&j),
+                };
+                if !is_exact && self.exact_pair_overlaps(arena, i, j)? {
                     regression = true;
                 }
             }
@@ -566,7 +598,13 @@ impl ExistingOverlaps {
                 return batch.flush_result(Err(error));
             }
             let first = self.nodes[i];
-            let exact: HashSet<_> = self.exact[i].iter().copied().collect();
+            let exact_row = self.exact[i].as_slice();
+            let exact_set = (exact_row.len() > 16).then(|| {
+                exact_row
+                    .iter()
+                    .copied()
+                    .collect::<crate::fast_hash::FastHashSet<_>>()
+            });
             for &j in row {
                 let second = self.nodes[j];
                 if dirty.is_some_and(|dirty| !dirty.contains(&first) && !dirty.contains(&second)) {
@@ -576,7 +614,11 @@ impl ExistingOverlaps {
                 if let Err(error) = poll.err() {
                     return batch.flush_result(Err(error));
                 }
-                if !exact.contains(&j) && self.exact_pair_overlaps(arena, i, j)? {
+                let is_exact = match &exact_set {
+                    Some(set) => set.contains(&j),
+                    None => exact_row.contains(&j),
+                };
+                if !is_exact && self.exact_pair_overlaps(arena, i, j)? {
                     return batch.flush_result(Ok(true));
                 }
             }
@@ -598,12 +640,27 @@ pub(super) fn ancestors(
     work: &mut WorkGuard<'_>,
 ) -> Result<Vec<usize>, Error> {
     let mut path = Vec::new();
-    let mut seen = HashSet::from([node]);
+    let mut seen: Option<crate::fast_hash::FastHashSet<usize>> = None;
     let mut units = 1;
     let mut ancestor = arena.ancestry_parent(node);
     while let Some(current) = ancestor {
         units += 1;
-        if !seen.insert(current) || seen.len() > crate::layout_graph::MAX_NODES {
+        let duplicate = if let Some(set) = seen.as_mut() {
+            !set.insert(current)
+        } else if current == node || path.contains(&current) {
+            true
+        } else {
+            if path.len() == 16 {
+                let mut set =
+                    HashSet::with_capacity_and_hasher(32, crate::fast_hash::FastBuildHasher);
+                set.insert(node);
+                set.extend(path.iter().copied());
+                set.insert(current);
+                seen = Some(set);
+            }
+            false
+        };
+        if duplicate || path.len() + 2 > crate::layout_graph::MAX_NODES {
             charge(work, units)?;
             return Err(Error::InvalidGraph);
         }
@@ -646,7 +703,7 @@ fn post_state_candidates(
     }
     let mut batch = Batch::new(work);
     let mut boxes = Vec::with_capacity(nodes.len());
-    let mut invalid = Vec::new();
+    let mut invalid = Vec::with_capacity(nodes.len());
     for (index, &node) in nodes.iter().enumerate() {
         if let Err(error) = poll.err() {
             batch.units += (index + 1) as i64;
@@ -708,7 +765,7 @@ fn post_state_candidates(
                 })
                 .then_with(|| a.cmp(&b))
         });
-        let mut active = Vec::new();
+        let mut active = Vec::with_capacity(placed.len());
         for (current, area) in placed {
             batch.step();
             let mut kept = 0;

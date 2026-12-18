@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{
-    Arc, RwLock,
+    Arc,
     atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering},
 };
 
@@ -12,6 +12,7 @@ use serde::Deserialize;
 use super::Arrangement;
 use super::StepPaint;
 use super::{Direction, LayoutEdge, LayoutGraph};
+use crate::fast_hash::{FastBuildHasher, FastHashMap};
 use crate::{Point, layout_graph::Appearance, ovg_seed::D2ShapeKind, route_output::Anchor};
 
 mod abduction;
@@ -207,12 +208,19 @@ pub(crate) struct LongDistanceNeighborRequirements {
 }
 
 #[derive(Default)]
+pub(crate) struct AtomicRoutingCosts {
+    pub(super) crossing: AtomicU64,
+    pub(super) turn: AtomicU64,
+    pub(super) non_center_port: AtomicU64,
+}
+
+#[derive(Default)]
 pub(crate) struct GraphView {
     pub(crate) nodes: Vec<usize>,
     pub(crate) edges: Vec<usize>,
     pub(crate) cell_size: f64,
     pub(crate) is_root_hierarchy: bool,
-    routing_costs: RwLock<RoutingCosts>,
+    routing_costs: AtomicRoutingCosts,
     pub(crate) edge_length_cache: EdgeLengthCache,
     placement_storage: TransactionStorage,
     entities: GraphEntities,
@@ -280,8 +288,10 @@ struct GraphEntities {
     common_uncle_siblings: Option<usize>,
 }
 
-type ContainerMap = HashMap<Option<usize>, Vec<usize>>;
-type SequenceMap = HashMap<usize, SequenceId>;
+type ContainerMap = FastHashMap<Option<usize>, Vec<usize>>;
+type ClusterMap = FastHashMap<usize, ClusterId>;
+type SequenceMap = FastHashMap<usize, SequenceId>;
+type DirectionMap = FastHashMap<Option<usize>, Direction>;
 type CommonUncleSiblings = HashMap<usize, Arc<TopologySlice<usize>>>;
 type TreeMap = HashMap<Option<usize>, TopologySlice<TreeId>>;
 type HubMap = HashMap<usize, TopologySlice<usize>>;
@@ -289,12 +299,12 @@ type HubMap = HashMap<usize, TopologySlice<usize>>;
 #[derive(Default)]
 struct GraphTables {
     containers: Tables<ContainerMap>,
-    clusters: Tables<HashMap<usize, ClusterId>>,
+    clusters: Tables<ClusterMap>,
     trees: Tables<TreeMap>,
     node_to_tree: Tables<HashMap<usize, TreeId>>,
     sequences: Tables<SequenceMap>,
     hubs: Tables<HubMap>,
-    directions: Tables<HashMap<Option<usize>, Direction>>,
+    directions: Tables<DirectionMap>,
     common_uncle_siblings: Tables<CommonUncleSiblings>,
 }
 
@@ -325,12 +335,16 @@ impl<T> Tables<T> {
 impl GraphTables {
     fn empty_entities(&mut self) -> GraphEntities {
         GraphEntities {
-            containers: self.containers.insert(HashMap::new()),
-            clusters: self.clusters.insert(HashMap::new()),
+            containers: self
+                .containers
+                .insert(HashMap::with_hasher(FastBuildHasher)),
+            clusters: self.clusters.insert(HashMap::with_hasher(FastBuildHasher)),
             trees: self.trees.insert(HashMap::new()),
-            sequences: self.sequences.insert(HashMap::new()),
+            sequences: self.sequences.insert(HashMap::with_hasher(FastBuildHasher)),
             hubs: self.hubs.insert(HashMap::new()),
-            directions: self.directions.insert(HashMap::new()),
+            directions: self
+                .directions
+                .insert(HashMap::with_hasher(FastBuildHasher)),
             // NewGraph leaves these two map references nil.
             node_to_tree: None,
             common_uncle_siblings: None,
@@ -616,26 +630,23 @@ impl GraphArena {
         self.ordered_graph.nodes[owner].parent
     }
 
-    pub(crate) fn directions(&self, view: ViewId) -> &HashMap<Option<usize>, Direction> {
+    pub(crate) fn directions(&self, view: ViewId) -> &DirectionMap {
         self.tables
             .directions
             .get(self.view(view).entities.directions)
     }
 
-    pub(crate) fn directions_mut(
-        &mut self,
-        view: ViewId,
-    ) -> &mut HashMap<Option<usize>, Direction> {
+    pub(crate) fn directions_mut(&mut self, view: ViewId) -> &mut DirectionMap {
         self.tables
             .directions
             .get_mut(self.views[view.0].entities.directions)
     }
 
-    pub(crate) fn clusters(&self, view: ViewId) -> &HashMap<usize, ClusterId> {
+    pub(crate) fn clusters(&self, view: ViewId) -> &ClusterMap {
         self.tables.clusters.get(self.view(view).entities.clusters)
     }
 
-    pub(crate) fn clusters_mut(&mut self, view: ViewId) -> &mut HashMap<usize, ClusterId> {
+    pub(crate) fn clusters_mut(&mut self, view: ViewId) -> &mut ClusterMap {
         self.tables
             .clusters
             .get_mut(self.views[view.0].entities.clusters)

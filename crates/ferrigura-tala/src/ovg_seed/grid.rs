@@ -240,7 +240,8 @@ fn index_lines(
     work: &mut impl RouteScan,
     source_polls: bool,
 ) -> Result<Vec<Line>, Error> {
-    let mut lines: HashMap<u64, Line> = HashMap::new();
+    let mut lines: crate::fast_hash::FastHashMap<u64, Line> =
+        HashMap::with_hasher(crate::fast_hash::FastBuildHasher);
     for (link, &segment) in segments.iter().enumerate() {
         if segment.direction() != Some(direction) {
             continue;
@@ -272,12 +273,14 @@ fn index_lines(
         let intervals = &mut line.intervals;
         reserve_grid_sort(work, intervals.len(), source_polls)?;
         work.steps(intervals.len())?;
-        if source_polls {
-            let mut order: Vec<_> = (0..intervals.len()).collect();
-            crate::go_sort::sort(&mut order, |a, b| intervals[a].start < intervals[b].start);
-            *intervals = order.into_iter().map(|index| intervals[index]).collect();
-        } else {
-            intervals.sort_by(|a, b| a.start.partial_cmp(&b.start).unwrap());
+        if intervals.len() > 1 {
+            if source_polls {
+                let mut order: Vec<_> = (0..intervals.len()).collect();
+                crate::go_sort::sort(&mut order, |a, b| intervals[a].start < intervals[b].start);
+                *intervals = order.into_iter().map(|index| intervals[index]).collect();
+            } else {
+                intervals.sort_by(|a, b| a.start.partial_cmp(&b.start).unwrap());
+            }
         }
         let mut max_end = f64::NEG_INFINITY;
         for interval in intervals {

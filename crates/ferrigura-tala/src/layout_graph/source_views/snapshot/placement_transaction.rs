@@ -197,7 +197,7 @@ impl PlacementTransaction {
 #[derive(Default)]
 pub(in crate::layout_graph::source_views) struct ExistingOverlaps {
     nodes: Vec<usize>,
-    index: HashMap<usize, usize>,
+    index: crate::fast_hash::FastHashMap<usize, usize>,
     near: Vec<Vec<usize>>,
     exact: Vec<Vec<usize>>,
 }
@@ -248,7 +248,8 @@ impl ExistingOverlaps {
             }
         }
         step(work)?;
-        let mut visited = HashSet::with_capacity(placed.len());
+        let mut visited =
+            HashSet::with_capacity_and_hasher(placed.len(), crate::fast_hash::FastBuildHasher);
         let deduplicate = placed.iter().any(|&(node, _, _)| !visited.insert(node));
         placed.sort_by(|&(a, i, first), &(b, j, second)| {
             first

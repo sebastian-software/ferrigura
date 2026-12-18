@@ -101,7 +101,7 @@ pub fn render_with_design(
     // The accessible texts keep the placeholders: the whole-SVG pass decodes them in `markup`.
     let title_text = &input.diagram.acc_title;
     let description = &input.diagram.acc_descr;
-    let mut root = Element::new("svg").with("id", input.id);
+    let mut root = Element::new("svg").with("id", input.id.to_owned());
     // `configureSvgSize(svg, height, width, useMaxWidth)` (`quadrantRenderer.ts` 49-52). The
     // reference's root takes the width first, then the namespace, then the other size attribute.
     let sizes = calculate_svg_size_attrs(
@@ -295,10 +295,10 @@ fn quadrants_group(quadrants: &[Quadrant], face: &ferrigura_text::Face, design: 
                     } else {
                         Element::new("rect")
                     })
-                    .with("x", js_number(quadrant.x))
-                    .with("y", js_number(quadrant.y))
-                    .with("width", js_number(quadrant.width))
-                    .with("height", js_number(quadrant.height))
+                    .with_num("x", quadrant.x)
+                    .with_num("y", quadrant.y)
+                    .with_num("width", quadrant.width)
+                    .with_num("height", quadrant.height)
                     .with_optional("fill", quadrant.fill.as_deref()),
                 )
                 .child(if design {
@@ -330,10 +330,10 @@ fn line_element(line: &Line) -> Element {
     }
     declarations.push(format!("stroke-width: {};", js_number(line.stroke_width)));
     Element::new("line")
-        .with("x1", js_number(line.x1))
-        .with("y1", js_number(line.y1))
-        .with("x2", js_number(line.x2))
-        .with("y2", js_number(line.y2))
+        .with_num("x1", line.x1)
+        .with_num("y1", line.y1)
+        .with_num("x2", line.x2)
+        .with_num("y2", line.y2)
         .with("style", declarations.join(" "))
 }
 
@@ -441,21 +441,21 @@ fn data_points_group(points: &[Point], face: &ferrigura_text::Face, design: bool
         let mut circle = Element::new("circle");
         // A coordinate the scale cannot read is `undefined`, and d3 removes the attribute.
         if let Some(x) = point.x {
-            circle.set("cx", js_number(x));
+            circle.set_num("cx", x);
         }
         if let Some(y) = point.y {
-            circle.set("cy", js_number(y));
+            circle.set_num("cy", y);
         }
         if design {
             group.push_child(
                 circle
                     .clone()
-                    .with("r", js_number(point.radius + 6.0))
+                    .with_num("r", point.radius + 6.0)
                     .with_optional("fill", point.fill.as_deref())
                     .with("fill-opacity", "0.14"),
             );
         }
-        circle.set("r", js_number(point.radius));
+        circle.set_num("r", point.radius);
         circle.set_optional("fill", point.fill.as_deref());
         circle.set_optional("stroke", point.stroke_color.as_deref());
         circle.set("stroke-width", point.stroke_width.clone());
@@ -513,7 +513,7 @@ fn text_element(text: &Text, face: &ferrigura_text::Face) -> Element {
         .with("x", "0")
         .with("y", "0")
         .with_optional("fill", text.fill.as_deref())
-        .with("font-size", js_number(text.font_size))
+        .with_num("font-size", text.font_size)
         .with("dominant-baseline", baseline)
         .with("text-anchor", anchor)
         .with("transform", transform)
@@ -535,7 +535,7 @@ impl OptionalAttribute for Element {
 
     fn set_optional(&mut self, name: &'static str, value: Option<&str>) {
         if let Some(value) = value {
-            self.set(name, value);
+            self.set(name, value.to_owned());
         }
     }
 }

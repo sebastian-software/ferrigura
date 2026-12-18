@@ -47,6 +47,12 @@ pub(crate) fn label_text(text: &str, face: &ferrigura_text::Face) -> String {
     crate::missing_glyphs::label_markup(text, face, || escape(text))
 }
 
+/// Appends [`label_text`] directly into `out`, avoiding an intermediate `String` in the common
+/// case where all characters are covered.
+pub(crate) fn label_text_into(out: &mut String, text: &str, face: &ferrigura_text::Face) {
+    crate::missing_glyphs::label_markup_into(out, text, face, |buf| escape_into(buf, text));
+}
+
 /// Writes a visible label whose XML spelling can differ from its decoded text.
 pub(crate) fn label_markup(raw: &str, face: &ferrigura_text::Face) -> String {
     let xml = entity_markup(raw);
@@ -54,23 +60,79 @@ pub(crate) fn label_markup(raw: &str, face: &ferrigura_text::Face) -> String {
     crate::missing_glyphs::label_markup(&plain, face, || xml)
 }
 
+/// Lookup table marking bytes that require inspection in [`escape_into`]: XML specials
+/// (`&`, `<`, `>`, `"`, `'`), invalid XML 1.0 ASCII controls (`0x00..=0x1f` except `\t`, `\n`,
+/// `\r`), and `0xef` (the leading byte of U+FFFE and U+FFFF in UTF-8).
+const ESCAPE_BYTE_NEEDS_CHECK: [u8; 256] = {
+    let mut table = [0u8; 256];
+    let mut b = 0usize;
+    while b < 0x20 {
+        if b != b'\t' as usize && b != b'\n' as usize && b != b'\r' as usize {
+            table[b] = 1;
+        }
+        b += 1;
+    }
+    table[b'&' as usize] = 1;
+    table[b'<' as usize] = 1;
+    table[b'>' as usize] = 1;
+    table[b'"' as usize] = 1;
+    table[b'\'' as usize] = 1;
+    table[0xef] = 1;
+    table
+};
+
 /// Appends the text to `out`, escaped as [`escape`] escapes it. The runs between the characters
 /// that need a replacement are copied whole.
 pub fn escape_into(out: &mut String, text: &str) {
+    let bytes = text.as_bytes();
+    let len = bytes.len();
     let mut start = 0;
-    for (at, c) in text.char_indices() {
-        let replacement = match c {
-            '&' => "&amp;",
-            '<' => "&lt;",
-            '>' => "&gt;",
-            '"' => "&quot;",
-            '\'' => "&#39;",
-            other if !is_xml_char(other) => "\u{fffd}",
-            _ => continue,
+    let mut i = 0;
+    while i < len {
+        // Fast 8-byte unrolled scan over clean runs (common for SVG paths, styles, and ASCII text).
+        while i + 8 <= len {
+            let chunk = &bytes[i..i + 8];
+            let mask = ESCAPE_BYTE_NEEDS_CHECK[usize::from(chunk[0])]
+                | ESCAPE_BYTE_NEEDS_CHECK[usize::from(chunk[1])]
+                | ESCAPE_BYTE_NEEDS_CHECK[usize::from(chunk[2])]
+                | ESCAPE_BYTE_NEEDS_CHECK[usize::from(chunk[3])]
+                | ESCAPE_BYTE_NEEDS_CHECK[usize::from(chunk[4])]
+                | ESCAPE_BYTE_NEEDS_CHECK[usize::from(chunk[5])]
+                | ESCAPE_BYTE_NEEDS_CHECK[usize::from(chunk[6])]
+                | ESCAPE_BYTE_NEEDS_CHECK[usize::from(chunk[7])];
+            if mask != 0 {
+                break;
+            }
+            i += 8;
+        }
+        while i < len && ESCAPE_BYTE_NEEDS_CHECK[usize::from(bytes[i])] == 0 {
+            i += 1;
+        }
+        if i >= len {
+            break;
+        }
+        let b = bytes[i];
+        let (replacement, step) = match b {
+            b'&' => ("&amp;", 1),
+            b'<' => ("&lt;", 1),
+            b'>' => ("&gt;", 1),
+            b'"' => ("&quot;", 1),
+            b'\'' => ("&#39;", 1),
+            0x00..=0x1f => ("\u{fffd}", 1),
+            // In valid UTF-8, the only non-ASCII scalars outside XML 1.0's Char production are
+            // U+FFFE (EF BF BE) and U+FFFF (EF BF BF).
+            0xef if i + 2 < len && bytes[i + 1] == 0xbf && matches!(bytes[i + 2], 0xbe | 0xbf) => {
+                ("\u{fffd}", 3)
+            }
+            _ => {
+                i += 1;
+                continue;
+            }
         };
-        out.push_str(&text[start..at]);
+        out.push_str(&text[start..i]);
         out.push_str(replacement);
-        start = at + c.len_utf8();
+        i += step;
+        start = i;
     }
     out.push_str(&text[start..]);
 }
@@ -239,6 +301,12 @@ pub(crate) fn escape_css_tail_in_place(out: &mut String, from: usize) {
 #[must_use]
 pub fn number(value: f64) -> String {
     ferrigura_model::value::number_text(value)
+}
+
+/// Appends [`number`] directly into `out` without allocating an intermediate `String`.
+#[inline]
+pub(crate) fn push_number(out: &mut String, value: f64) {
+    ferrigura_model::value::push_number_text(out, value);
 }
 
 /// Exact byte length of [`font_faces`] for `id` and `families`, used to pre-size a stylesheet

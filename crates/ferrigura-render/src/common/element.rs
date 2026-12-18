@@ -21,11 +21,121 @@ enum Content {
     Raw(String),
 }
 
+/// An attribute value stored without heap allocation for short strings, static strings,
+/// and numeric values.
+#[derive(Debug, Clone)]
+pub struct AttrValue(AttrValueInner);
+
+#[derive(Debug, Clone)]
+enum AttrValueInner {
+    /// A static string literal.
+    Static(&'static str),
+    /// A short ASCII-only value (such as a formatted number) stored inline; needs no XML escaping.
+    InlineSafe { len: u8, bytes: [u8; 22] },
+    /// A short UTF-8 string stored inline; escaped on output.
+    Inline { len: u8, bytes: [u8; 22] },
+    /// A dynamically allocated string.
+    Owned(String),
+}
+
+impl AttrValue {
+    #[inline]
+    fn from_number(value: f64) -> Self {
+        ferrigura_model::value::with_number_text(value, |text| {
+            let src = text.as_bytes();
+            if src.len() <= 22 {
+                let mut bytes = [0u8; 22];
+                bytes[..src.len()].copy_from_slice(src);
+                Self(AttrValueInner::InlineSafe {
+                    len: src.len() as u8,
+                    bytes,
+                })
+            } else {
+                Self(AttrValueInner::Owned(text.to_owned()))
+            }
+        })
+    }
+
+    /// The string value of this attribute.
+    #[inline]
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        match &self.0 {
+            AttrValueInner::Static(s) => s,
+            AttrValueInner::InlineSafe { len, bytes } | AttrValueInner::Inline { len, bytes } => {
+                std::str::from_utf8(&bytes[..usize::from(*len)]).unwrap_or("")
+            }
+            AttrValueInner::Owned(s) => s.as_str(),
+        }
+    }
+
+    #[inline]
+    fn len(&self) -> usize {
+        match &self.0 {
+            AttrValueInner::Static(s) => s.len(),
+            AttrValueInner::InlineSafe { len, .. } | AttrValueInner::Inline { len, .. } => {
+                usize::from(*len)
+            }
+            AttrValueInner::Owned(s) => s.len(),
+        }
+    }
+}
+
+impl PartialEq for AttrValue {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        self.as_str() == other.as_str()
+    }
+}
+
+impl Eq for AttrValue {}
+
+impl From<&str> for AttrValue {
+    #[inline]
+    fn from(value: &str) -> Self {
+        let src = value.as_bytes();
+        if src.len() <= 22 {
+            let mut bytes = [0u8; 22];
+            bytes[..src.len()].copy_from_slice(src);
+            Self(AttrValueInner::Inline {
+                len: src.len() as u8,
+                bytes,
+            })
+        } else {
+            Self(AttrValueInner::Owned(value.to_owned()))
+        }
+    }
+}
+
+impl From<String> for AttrValue {
+    #[inline]
+    fn from(value: String) -> Self {
+        Self(AttrValueInner::Owned(value))
+    }
+}
+
+impl From<&String> for AttrValue {
+    #[inline]
+    fn from(value: &String) -> Self {
+        Self::from(value.as_str())
+    }
+}
+
+impl From<Cow<'static, str>> for AttrValue {
+    #[inline]
+    fn from(value: Cow<'static, str>) -> Self {
+        match value {
+            Cow::Borrowed(s) => Self(AttrValueInner::Static(s)),
+            Cow::Owned(s) => Self(AttrValueInner::Owned(s)),
+        }
+    }
+}
+
 /// An SVG element: its tag, its attributes in the order they were set, its text and its children.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Element {
     tag: &'static str,
-    attributes: Vec<(Cow<'static, str>, String)>,
+    attributes: Vec<(Cow<'static, str>, AttrValue)>,
     content: Content,
     children: Vec<Element>,
 }
@@ -44,15 +154,30 @@ impl Element {
 
     /// Sets an attribute, as a builder: see [`Element::set`].
     #[must_use]
-    pub fn with(mut self, name: impl Into<Cow<'static, str>>, value: impl Into<String>) -> Self {
+    pub fn with(mut self, name: impl Into<Cow<'static, str>>, value: impl Into<AttrValue>) -> Self {
         self.set(name, value);
         self
     }
 
+    /// Sets a numeric attribute without heap allocation, as a builder: see [`Element::set_num`].
+    #[must_use]
+    pub fn with_num(mut self, name: impl Into<Cow<'static, str>>, value: f64) -> Self {
+        self.set_num(name, value);
+        self
+    }
+
     /// Sets an attribute. A name that is already set keeps its place and takes the new value.
-    pub fn set(&mut self, name: impl Into<Cow<'static, str>>, value: impl Into<String>) {
-        let name = name.into();
-        let value = value.into();
+    pub fn set(&mut self, name: impl Into<Cow<'static, str>>, value: impl Into<AttrValue>) {
+        self.set_attr(name.into(), value.into());
+    }
+
+    /// Sets a numeric attribute formatted with JavaScript number text, stored inline without
+    /// allocating a `String`.
+    pub fn set_num(&mut self, name: impl Into<Cow<'static, str>>, value: f64) {
+        self.set_attr(name.into(), AttrValue::from_number(value));
+    }
+
+    fn set_attr(&mut self, name: Cow<'static, str>, value: AttrValue) {
         match self
             .attributes
             .iter_mut()
@@ -153,11 +278,27 @@ impl Element {
         }
     }
 
+    /// Lower bound on serialized byte length to pre-size the output buffer once.
+    fn estimated_len(&self) -> usize {
+        let mut len = self.tag.len() * 2 + 5;
+        for (name, value) in &self.attributes {
+            len += name.len() + value.len() + 4;
+        }
+        len += match &self.content {
+            Content::Empty => 0,
+            Content::Text(s) | Content::Raw(s) | Content::SequenceLabel(s, _) => s.len(),
+        };
+        for child in &self.children {
+            len += child.estimated_len();
+        }
+        len
+    }
+
     /// The markup of the element: the attributes in order, then the text and the children. An
     /// element with neither text nor children is written with `/>`.
     #[must_use]
     pub fn render(&self) -> String {
-        let mut out = String::new();
+        let mut out = String::with_capacity(self.estimated_len());
         self.render_into(&mut out);
         out
     }
@@ -170,10 +311,18 @@ impl Element {
             out.push(' ');
             out.push_str(name);
             out.push_str("=\"");
-            if matches!(name.as_ref(), "xlink:href" | "href") {
-                escape_url_attr_into(out, value);
-            } else {
-                escape_into(out, value);
+            match &value.0 {
+                AttrValueInner::InlineSafe { .. } => out.push_str(value.as_str()),
+                AttrValueInner::Static(_)
+                | AttrValueInner::Inline { .. }
+                | AttrValueInner::Owned(_) => {
+                    let s = value.as_str();
+                    if matches!(name.as_ref(), "xlink:href" | "href") {
+                        escape_url_attr_into(out, s);
+                    } else {
+                        escape_into(out, s);
+                    }
+                }
             }
             out.push('"');
         }
@@ -186,11 +335,26 @@ impl Element {
             Content::Empty => {}
             Content::Text(text) => escape_into(out, text),
             Content::SequenceLabel(text, face) => {
-                let xml = crate::svg::entity_markup(text);
-                let plain = ferrigura_syntax::sanitize::decode_references(&xml);
-                out.push_str(&crate::missing_glyphs::label_markup(&plain, face, || {
-                    crate::svg::escape(text)
-                }));
+                // Fast path: when there is no `&`, entity placeholder, or XML-disallowed byte,
+                // `decode_references(&entity_markup(text))` equals `text` and we avoid 4-5 String
+                // allocations per label.
+                let plain_fast = !text.contains('&')
+                    && !text.contains("ﬂ°")
+                    && !text.contains("¶ß")
+                    && !text
+                        .bytes()
+                        .any(|b| (b < 0x20 && !matches!(b, b'\t' | b'\n' | b'\r')) || b == 0xef);
+                if plain_fast {
+                    crate::missing_glyphs::label_markup_into(out, text, face, |buf| {
+                        escape_into(buf, text);
+                    });
+                } else {
+                    let xml = crate::svg::entity_markup(text);
+                    let plain = ferrigura_syntax::sanitize::decode_references(&xml);
+                    crate::missing_glyphs::label_markup_into(out, &plain, face, |buf| {
+                        escape_into(buf, text);
+                    });
+                }
             }
             Content::Raw(text) => out.push_str(text),
         }
@@ -250,5 +414,22 @@ mod tests {
     fn children_follow_the_text() {
         let group = Element::new("g").child(Element::new("rect").with("x", "1"));
         assert_eq!(group.render(), "<g><rect x=\"1\"/></g>");
+    }
+
+    #[test]
+    fn attributes_accept_borrowed_strings_and_compare_by_value() {
+        let dynamic = String::from("12.5");
+        let borrowed: &str = dynamic.as_str();
+        let from_borrowed = Element::new("rect").with("x", borrowed);
+        let from_string_ref = Element::new("rect").with("x", &dynamic);
+        let from_owned = Element::new("rect").with("x", dynamic.clone());
+        let from_static = Element::new("rect").with("x", Cow::Borrowed("12.5"));
+        let from_num = Element::new("rect").with_num("x", 12.5);
+
+        assert_eq!(from_borrowed, from_string_ref);
+        assert_eq!(from_borrowed, from_owned);
+        assert_eq!(from_borrowed, from_static);
+        assert_eq!(from_borrowed, from_num);
+        assert_eq!(from_num.render(), "<rect x=\"12.5\"/>");
     }
 }

@@ -21,6 +21,7 @@ pub(super) use positioned::PositionedScoreSweep;
 pub(crate) use positioned::source_table_port_distance;
 #[cfg(any(test, feature = "oracle-probes"))]
 pub use positioned::sweep_proof::{SourceScoreSweepInput, source_score_sweep_checkpoint};
+pub(super) use symmetry::SymmetrySweep;
 mod prepare;
 mod routes;
 mod sizeless;
@@ -253,11 +254,10 @@ impl GraphArena {
         }))
     }
 
+    #[inline]
     pub(crate) fn source_turn_cost(&self, view: ViewId) -> f64 {
-        self.view(view).initialize_routing_cost(
-            |costs| &mut costs.turn,
-            || self.compute_source_turn_cost(view),
-        )
+        self.view(view)
+            .initialize_routing_cost(|costs| &costs.turn, || self.compute_source_turn_cost(view))
     }
 
     pub(super) fn source_turn_cost_value(&self, view: ViewId) -> f64 {
@@ -275,9 +275,10 @@ impl GraphArena {
             * self.source_max_edge_length(view)
     }
 
+    #[inline]
     pub(crate) fn source_crossing_cost(&self, view: ViewId) -> f64 {
         self.view(view).initialize_routing_cost(
-            |costs| &mut costs.crossing,
+            |costs| &costs.crossing,
             || {
                 CROSSING_COST_WEIGHT
                     * self.view(view).edges.len() as f64
@@ -333,7 +334,7 @@ impl GraphArena {
             return if cached == 0.0 { 0.0 } else { cached };
         }
         graph.initialize_routing_cost(
-            |costs| &mut costs.non_center_port,
+            |costs| &costs.non_center_port,
             || self.compute_source_non_center_port_cost(view),
         )
     }

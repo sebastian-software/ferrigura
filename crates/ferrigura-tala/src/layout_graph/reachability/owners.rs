@@ -3,10 +3,11 @@
 
 use std::borrow::Borrow;
 use std::cell::Cell;
-use std::collections::{HashMap, HashSet, hash_map::Entry};
+use std::collections::hash_map::Entry;
 use std::hash::Hash;
 use std::thread::LocalKey;
 
+use crate::fast_hash::{FastHashMap, FastHashSet};
 use crate::layout_graph::{
     ancestry::{Ownership, is_descendant_of},
     scratch::{MAX_RETAINED_ENTRIES, Scratch, ScratchLease},
@@ -27,22 +28,22 @@ pub(crate) struct OwnerViews<'a, Node> {
 
 struct ConnectedScratch<Node> {
     queue: Vec<Node>,
-    queued: HashSet<Node>,
-    excluded: HashSet<Node>,
-    excluded_children: HashMap<Node, bool>,
-    first_owner: HashMap<Node, Node>,
-    extra_owners: HashMap<Node, Vec<Node>>,
+    queued: FastHashSet<Node>,
+    excluded: FastHashSet<Node>,
+    excluded_children: FastHashMap<Node, bool>,
+    first_owner: FastHashMap<Node, Node>,
+    extra_owners: FastHashMap<Node, Vec<Node>>,
 }
 
 impl<Node> Default for ConnectedScratch<Node> {
     fn default() -> Self {
         Self {
             queue: Vec::new(),
-            queued: HashSet::new(),
-            excluded: HashSet::new(),
-            excluded_children: HashMap::new(),
-            first_owner: HashMap::new(),
-            extra_owners: HashMap::new(),
+            queued: FastHashSet::default(),
+            excluded: FastHashSet::default(),
+            excluded_children: FastHashMap::default(),
+            first_owner: FastHashMap::default(),
+            extra_owners: FastHashMap::default(),
         }
     }
 }

@@ -2,7 +2,10 @@
 // Source: D2 b463ea5, internal/routing/{ovg,ovg_fastpath,ovg_resource}.go.
 
 use std::collections::{HashMap, HashSet};
+use std::hash::BuildHasher;
 use std::sync::{Arc, PoisonError};
+
+use crate::fast_hash::FastHashMap;
 
 use super::{
     OvgResource, SourceOvgBuild, SourceRouteGuard, fast_geometry::SegmentBox, ports::SourceOvg,
@@ -31,8 +34,8 @@ impl SourceOvg {
         stage: &mut SourceRouteGuard<'_>,
     ) -> Result<(), Error> {
         work.check()?;
-        let mut x_values = HashMap::new();
-        let mut y_values = HashMap::new();
+        let mut x_values = FastHashMap::default();
+        let mut y_values = FastHashMap::default();
         for &slot in &self.active {
             work.step(stage)?;
             let vertex = &self.vertices[slot];
@@ -43,12 +46,12 @@ impl SourceOvg {
         self.add_rank_intersections(arena, view, x_values, y_values, work, stage)
     }
 
-    pub(crate) fn add_rank_intersections(
+    pub(crate) fn add_rank_intersections<S: BuildHasher>(
         &mut self,
         arena: &GraphArena,
         view: ViewId,
-        x_values: HashMap<u64, f64>,
-        y_values: HashMap<u64, f64>,
+        x_values: HashMap<u64, f64, S>,
+        y_values: HashMap<u64, f64, S>,
         work: &mut SourceOvgBuild<'_>,
         stage: &mut SourceRouteGuard<'_>,
     ) -> Result<(), Error> {
@@ -120,8 +123,8 @@ fn coordinate_key(value: f64) -> u64 {
     if value == 0.0 { 0 } else { value.to_bits() }
 }
 
-fn sorted_coordinates(
-    values: HashMap<u64, f64>,
+fn sorted_coordinates<S: BuildHasher>(
+    values: HashMap<u64, f64, S>,
     work: &mut SourceOvgBuild<'_>,
     stage: &mut SourceRouteGuard<'_>,
 ) -> Result<Vec<f64>, Error> {
@@ -170,8 +173,8 @@ struct Axis {
 }
 
 pub(super) struct PortIndex {
-    columns: HashMap<u64, Axis>,
-    rows: HashMap<u64, Axis>,
+    columns: FastHashMap<u64, Axis>,
+    rows: FastHashMap<u64, Axis>,
     owners: Vec<Owner>,
 }
 
@@ -217,8 +220,8 @@ impl PortIndex {
         stage: &mut SourceRouteGuard<'_>,
     ) -> Result<Self, Error> {
         let slots = ovg.ordered_port_owners(arena);
-        let mut columns = HashMap::<u64, Axis>::new();
-        let mut rows = HashMap::<u64, Axis>::new();
+        let mut columns = FastHashMap::<u64, Axis>::default();
+        let mut rows = FastHashMap::<u64, Axis>::default();
         let mut owners = Vec::with_capacity(slots.len());
         for slot in slots {
             work.step(stage)?;
@@ -264,7 +267,7 @@ impl PortIndex {
     }
 
     fn sort_axes(
-        axes: &mut HashMap<u64, Axis>,
+        axes: &mut FastHashMap<u64, Axis>,
         work: &mut SourceOvgBuild<'_>,
         stage: &mut SourceRouteGuard<'_>,
     ) -> Result<(), Error> {
@@ -280,7 +283,7 @@ impl PortIndex {
     }
 
     fn find_blockers(
-        axes: &mut HashMap<u64, Axis>,
+        axes: &mut FastHashMap<u64, Axis>,
         orientation: usize,
         arena: &GraphArena,
         active: &[usize],
@@ -609,8 +612,8 @@ mod fastpath_tests {
     fn source_ovg_parallel_candidate_evaluation_reports_panics() {
         let arena = crate::layout_graph::source_views::tests::arena(0, &[]);
         let index = PortIndex {
-            columns: HashMap::new(),
-            rows: HashMap::new(),
+            columns: FastHashMap::default(),
+            rows: FastHashMap::default(),
             owners: Vec::new(),
         };
         let xs = [0.0, 5.0];

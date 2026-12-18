@@ -1,20 +1,22 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/routing/{route_search_index,ovg_crossing}.go.
 
-use std::{collections::HashMap, ptr, sync::Arc};
+use std::{ptr, sync::Arc};
 
 use super::{Point, PointKey, SourceOvg, point_key};
+use crate::fast_hash::FastHashMap;
 use crate::{layout_graph::source_views::route_stage::ovg::ports::SourceOvgEdge, ovg_seed::Vertex};
 
 pub(in crate::layout_graph::source_views::route_stage) struct PointClasses {
-    by_point: HashMap<PointKey, usize>,
+    by_point: FastHashMap<PointKey, usize>,
     by_index: Vec<usize>,
     size: usize,
 }
 
 impl PointClasses {
     pub(in crate::layout_graph::source_views::route_stage) fn new(ovg: &SourceOvg) -> Self {
-        let mut by_point = HashMap::with_capacity(ovg.active.len());
+        let mut by_point =
+            FastHashMap::with_capacity_and_hasher(ovg.active.len(), Default::default());
         let mut by_index = Vec::with_capacity(ovg.active.len());
         let mut size = 0;
         for &slot in &ovg.active {
@@ -70,9 +72,9 @@ pub(super) struct RouteSearchIndex<'a> {
     classes: Arc<PointClasses>,
     class_slots: Vec<Option<usize>>,
     class_routes: Vec<Vec<usize>>,
-    detached_points: HashMap<PointKey, Vec<usize>>,
+    detached_points: FastHashMap<PointKey, Vec<usize>>,
     links: Vec<LinkState>,
-    detached_links: HashMap<usize, LinkState>,
+    detached_links: FastHashMap<usize, LinkState>,
 }
 
 impl<'a> RouteSearchIndex<'a> {
@@ -83,11 +85,11 @@ impl<'a> RouteSearchIndex<'a> {
             classes,
             class_slots,
             class_routes: Vec::new(),
-            detached_points: HashMap::new(),
+            detached_points: FastHashMap::default(),
             links: std::iter::repeat_with(LinkState::default)
                 .take(ovg.edges.len())
                 .collect(),
-            detached_links: HashMap::new(),
+            detached_links: FastHashMap::default(),
         }
     }
 

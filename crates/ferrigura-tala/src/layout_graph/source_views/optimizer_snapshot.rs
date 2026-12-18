@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/placement/optimization_guard.go.
 
-use std::collections::HashSet;
-
 use super::{ClusterId, GraphArena, HerdAssignment, HerdId, PlacementCostSnapshot, ViewId};
+use crate::fast_hash::FastHashSet;
 use crate::layout_graph::{Arrangement, MAX_NODES};
 use crate::limits::{OptimizationError, OptimizationWorkGuard};
 use crate::{Error, Point};
@@ -36,9 +35,9 @@ pub(crate) struct OptimizerMutationSnapshot {
     clusters: Vec<ClusterMutation>,
     herds: Vec<(HerdId, HerdAssignment)>,
     costs: Option<PlacementCostSnapshot>,
-    seen_nodes: HashSet<usize>,
-    seen_clusters: HashSet<ClusterId>,
-    seen_herds: HashSet<HerdId>,
+    seen_nodes: FastHashSet<usize>,
+    seen_clusters: FastHashSet<ClusterId>,
+    seen_herds: FastHashSet<HerdId>,
 }
 
 impl OptimizerMutationSnapshot {

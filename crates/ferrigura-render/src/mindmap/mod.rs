@@ -184,7 +184,7 @@ pub fn render_with_overrides(
     // the box of the drawing, with `mindmap.padding` on each side.
     let bounds = painted.bounds.unwrap_or_default();
     let mut root = Element::new("svg")
-        .with("id", input.id)
+        .with("id", input.id.to_owned())
         .with("xmlns", SVG_NAMESPACE)
         .with("class", "mindmapDiagram");
     setup_graph_viewbox(

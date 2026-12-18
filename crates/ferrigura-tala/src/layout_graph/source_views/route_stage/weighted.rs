@@ -6,6 +6,7 @@ use std::collections::HashSet;
 use super::ovg::{ports::SourceOvg, source_ovg_distance};
 use super::route_search_work::SourceRouteSearchWork;
 use super::{Error, GraphArena, SourceRouteWork, ViewId};
+use crate::fast_hash::FastHashSet;
 use crate::geometry::Box;
 use crate::layout_graph::source_views::RoutingCosts;
 use crate::ovg_seed::search::{
@@ -74,8 +75,10 @@ pub(crate) struct WeightedRouter<'a> {
 #[derive(Default)]
 pub(crate) struct WeightedState {
     scratch: RouterSearchScratch,
-    fixed_overlaps: Option<HashSet<usize>>,
+    fixed_overlaps: Option<FastHashSet<usize>>,
     node_labels: Option<NodeLabelBoxes>,
+    occupied: Vec<usize>,
+    overlapping: Vec<usize>,
 }
 
 impl WeightedRouter<'_> {
@@ -118,6 +121,8 @@ impl WeightedRouter<'_> {
             cost: self.costs.turn,
             even_arranged_source_cluster: ends.even_cluster,
         };
+        state.occupied.clear();
+        state.overlapping.clear();
         let mut policy = EdgePolicy {
             router: self,
             ends,
@@ -125,8 +130,8 @@ impl WeightedRouter<'_> {
             history,
             turns: &turns,
             fixed_overlaps: state.fixed_overlaps.as_ref().expect("cached overlaps"),
-            occupied: Vec::new(),
-            overlapping: Vec::new(),
+            occupied: &mut state.occupied,
+            overlapping: &mut state.overlapping,
             occupied_shareable: true,
             node_label_count,
             node_labels: state.node_labels.as_mut(),
@@ -183,9 +188,9 @@ struct EdgePolicy<'a, H> {
     edge: usize,
     history: &'a mut H,
     turns: &'a TurnPolicy<'a>,
-    fixed_overlaps: &'a HashSet<usize>,
-    occupied: Vec<usize>,
-    overlapping: Vec<usize>,
+    fixed_overlaps: &'a FastHashSet<usize>,
+    occupied: &'a mut Vec<usize>,
+    overlapping: &'a mut Vec<usize>,
     occupied_shareable: bool,
     node_label_count: usize,
     node_labels: Option<&'a mut NodeLabelBoxes>,
@@ -207,7 +212,7 @@ impl<H: WeightedHistory> WeightedPolicy<RouteWork<'_, '_, '_, '_>> for EdgePolic
         }
         self.occupied_shareable =
             self.router
-                .overlaps_routes(self.edge, &self.occupied, &self.ends.clusters, work)?;
+                .overlaps_routes(self.edge, self.occupied, &self.ends.clusters, work)?;
         Ok(())
     }
 
@@ -228,12 +233,22 @@ impl<H: WeightedHistory> WeightedPolicy<RouteWork<'_, '_, '_, '_>> for EdgePolic
         let [source, target] = self.ends.centers;
         let [owner, destination] = self.ends.owners;
         let [start, end] = [from, to].map(|slot| self.router.vertex_point(slot));
-        let [source_role, target_role] = [
-            port_role(self.router.ovg, from, owner),
-            port_role(self.router.ovg, to, destination),
-        ];
+        let from_owners = &self.router.ovg.vertices[from].owners;
+        let to_owners = &self.router.ovg.vertices[to].owners;
+        let source_role = if from_owners.is_empty() {
+            None
+        } else {
+            from_owners.iter().find(|role| role.node == owner)
+        };
+        let (target_role, to_source_port) = if to_owners.is_empty() {
+            (None, None)
+        } else {
+            (
+                to_owners.iter().find(|role| role.node == destination),
+                to_owners.iter().find(|role| role.node == owner),
+            )
+        };
         let target_is_port = target_role.is_some();
-        let to_source_port = port_role(self.router.ovg, to, owner);
         if source_role
             .is_some_and(|role| !direction_allowed(role.sides, start, end, self.ends.overlap))
             || target_role.is_some_and(|role| {
@@ -282,11 +297,21 @@ impl<H: WeightedHistory> WeightedPolicy<RouteWork<'_, '_, '_, '_>> for EdgePolic
         {
             distance += costs.turn * 4.0;
         }
-        if share_port_owner(self.router.ovg, from, to) {
+        if !from_owners.is_empty()
+            && !to_owners.is_empty()
+            && from_owners
+                .iter()
+                .any(|role| to_owners.iter().any(|other| other.node == role.node))
+        {
             distance += costs.turn * 4.0;
         }
         if to == target {
-            distance = self.port_cost(1, from, port_role(self.router.ovg, from, destination));
+            let from_dest_role = if from_owners.is_empty() {
+                None
+            } else {
+                from_owners.iter().find(|role| role.node == destination)
+            };
+            distance = self.port_cost(1, from, from_dest_role);
         } else if states[to].center {
             distance = BASICALLY_INFINITY;
         } else {
@@ -340,6 +365,7 @@ impl<H: WeightedHistory> WeightedPolicy<RouteWork<'_, '_, '_, '_>> for EdgePolic
         }
         if from != source
             && to != target
+            && !states[to].near.is_empty()
             && self
                 .ends
                 .owners
@@ -394,7 +420,7 @@ impl<H: WeightedHistory> EdgePolicy<'_, H> {
             }
             blocked = !self.router.overlaps_routes(
                 self.edge,
-                &self.overlapping,
+                self.overlapping,
                 &self.ends.clusters,
                 work,
             )?;
@@ -427,20 +453,6 @@ impl<H: WeightedHistory> EdgePolicy<'_, H> {
             cost
         })
     }
-}
-
-fn port_role(ovg: &SourceOvg, slot: usize, owner: usize) -> Option<&PortOwner> {
-    ovg.vertices[slot]
-        .owners
-        .iter()
-        .find(|role| role.node == owner)
-}
-
-fn share_port_owner(ovg: &SourceOvg, from: usize, to: usize) -> bool {
-    ovg.vertices[from]
-        .owners
-        .iter()
-        .any(|role| port_role(ovg, to, role.node).is_some())
 }
 
 fn direction_allowed(sides: u8, port: Point, outward: Point, overlap: bool) -> bool {

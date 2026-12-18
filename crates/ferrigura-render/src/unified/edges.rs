@@ -7,10 +7,8 @@
 //! marker offsets. The other curves come from d3's line with the marker accessors, as the
 //! reference draws a straight fallback edge. Node clipping is off for ELK (`skipIntersect`).
 
-use std::fmt::Write as _;
-
 use base64::Engine as _;
-use ferrigura_model::value::{NumberText, Value};
+use ferrigura_model::value::{Value, push_number_text};
 
 use super::Section;
 use super::data::{Edge, LayoutData};
@@ -23,7 +21,7 @@ use super::path::{
     fix_corners, generate_rounded_path, js_number, line_with_offset, marker_offset2, path_bounds,
 };
 use crate::RenderError;
-use crate::svg::escape;
+use crate::svg::{escape, escape_into};
 
 /// A painted edge path.
 #[derive(Debug, Clone, PartialEq)]
@@ -240,12 +238,13 @@ fn without_declarations(style: &str, name: &str) -> String {
 pub fn data_points(points: &[Point]) -> String {
     let push_number = |json: &mut String, value: f64| {
         if value.is_finite() {
-            let _ = write!(json, "{}", NumberText(value));
+            push_number_text(json, value);
         } else {
             json.push_str("null");
         }
     };
-    let mut json = String::from("[");
+    let mut json = String::with_capacity(points.len() * 28 + 2);
+    json.push('[');
     for (index, point) in points.iter().enumerate() {
         if index > 0 {
             json.push(',');
@@ -651,23 +650,52 @@ fn paint_edge(
             .map(|animation| format!("edge-animation-{animation}"))
             .unwrap_or_default()
     };
-    let class_styles = edge.css_compiled_styles.join(";");
     let margin = draws_margin_markers(edge);
 
-    let styles: String = edge.style.iter().map(|style| format!("{style};")).collect();
-    let path_style = format!(
-        "{}{}",
-        if class_styles.is_empty() {
-            styles.clone()
-        } else {
-            format!("{class_styles};{styles};")
-        },
-        std::iter::once(";".to_owned())
-            .chain(edge.style.iter().map(|style| format!(";{style}")))
-            .collect::<String>()
-    );
+    let path_style = if edge.css_compiled_styles.is_empty() && edge.style.is_empty() {
+        ";".to_owned()
+    } else {
+        let mut s = String::with_capacity(32);
+        for (idx, cs) in edge.css_compiled_styles.iter().enumerate() {
+            if idx > 0 {
+                s.push(';');
+            }
+            s.push_str(cs);
+        }
+        let has_class_styles = !s.is_empty();
+        if has_class_styles {
+            s.push(';');
+        }
+        for st in &edge.style {
+            s.push_str(st);
+            s.push(';');
+        }
+        if has_class_styles {
+            s.push(';');
+        }
+        s.push(';');
+        for st in &edge.style {
+            s.push(';');
+            s.push_str(st);
+        }
+        s
+    };
 
-    let mut class = format!(" {stroke}");
+    let mut class = String::with_capacity(
+        1 + stroke.len()
+            + if edge.classes.is_empty() {
+                0
+            } else {
+                1 + edge.classes.len()
+            }
+            + if animation.is_empty() {
+                0
+            } else {
+                1 + animation.len()
+            },
+    );
+    class.push(' ');
+    class.push_str(&stroke);
     if !edge.classes.is_empty() {
         class.push(' ');
         class.push_str(&edge.classes);
@@ -677,23 +705,28 @@ fn paint_edge(
         class.push_str(&animation);
     }
 
-    let mut style = path_style.clone();
-    if margin {
+    let style = if margin {
         let length = geometry.length();
         let start_offset = marker_offset2(&edge.arrow_type_start).unwrap_or(0.0);
         let end_offset = marker_offset2(&edge.arrow_type_end).unwrap_or(0.0);
-        let dash = if matches!(edge.pattern.as_str(), "dotted" | "dashed") {
-            generate_dash_array(length, start_offset, end_offset)
+        let mut out = String::with_capacity(64 + path_style.len());
+        out.push_str("stroke-dasharray: ");
+        if matches!(edge.pattern.as_str(), "dotted" | "dashed") {
+            out.push_str(&generate_dash_array(length, start_offset, end_offset));
         } else {
-            format!(
-                "0 {} {} {}",
-                js_number(start_offset),
-                js_number(length - start_offset - end_offset),
-                js_number(end_offset)
-            )
-        };
-        style = format!("stroke-dasharray: {dash}; stroke-dashoffset: 0;{path_style}");
-    }
+            out.push_str("0 ");
+            push_number_text(&mut out, start_offset);
+            out.push(' ');
+            push_number_text(&mut out, length - start_offset - end_offset);
+            out.push(' ');
+            push_number_text(&mut out, end_offset);
+        }
+        out.push_str("; stroke-dashoffset: 0;");
+        out.push_str(&path_style);
+        out
+    } else {
+        path_style.clone()
+    };
 
     let colour = stroke_color(&path_style).filter(|colour| !colour.trim().is_empty());
     let mut markers_out = String::new();
@@ -746,32 +779,64 @@ fn paint_edge(
     }
 }
 
-/// The `<path>` element of a painted edge.
-pub(crate) fn format_path(painted: &Painted) -> String {
-    let mut path = String::from("<path");
+/// Appends the `<path>` element of a painted edge directly into `out`.
+pub(crate) fn write_path_into(out: &mut String, painted: &Painted) {
+    out.push_str("<path");
     if let Some(d) = &painted.d {
-        let _ = write!(path, " d=\"{}\"", escape(d));
+        out.push_str(" d=\"");
+        escape_into(out, d);
+        out.push('"');
     }
-    let _ = write!(path, " id=\"{}\"", escape(&painted.path_id));
-    let _ = write!(path, " class=\"{}\"", escape(&painted.class));
-    let _ = write!(path, " style=\"{}\"", escape(&painted.style));
-    let _ = write!(
-        path,
-        " data-edge=\"true\" data-et=\"edge\" data-id=\"{}\" data-points=\"{}\"",
-        escape(&painted.id),
-        painted.points
-    );
+    out.push_str(" id=\"");
+    escape_into(out, &painted.path_id);
+    out.push_str("\" class=\"");
+    escape_into(out, &painted.class);
+    out.push_str("\" style=\"");
+    escape_into(out, &painted.style);
+    out.push_str("\" data-edge=\"true\" data-et=\"edge\" data-id=\"");
+    escape_into(out, &painted.id);
+    out.push_str("\" data-points=\"");
+    out.push_str(&painted.points);
+    out.push('"');
     if !painted.look.is_empty() {
-        let _ = write!(path, " data-look=\"{}\"", escape(&painted.look));
+        out.push_str(" data-look=\"");
+        escape_into(out, &painted.look);
+        out.push('"');
     }
     if let Some(marker) = &painted.marker_start {
-        let _ = write!(path, " marker-start=\"{}\"", escape(marker));
+        out.push_str(" marker-start=\"");
+        escape_into(out, marker);
+        out.push('"');
     }
     if let Some(marker) = &painted.marker_end {
-        let _ = write!(path, " marker-end=\"{}\"", escape(marker));
+        out.push_str(" marker-end=\"");
+        escape_into(out, marker);
+        out.push('"');
     }
-    path.push_str("/>");
+    out.push_str("/>");
+}
+
+/// The `<path>` element of a painted edge.
+pub(crate) fn format_path(painted: &Painted) -> String {
+    let mut path = String::with_capacity(
+        160 + painted.d.as_ref().map_or(0, String::len)
+            + painted.points.len()
+            + painted.style.len(),
+    );
+    write_path_into(&mut path, painted);
     path
+}
+
+/// Appends an un-animated painted edge directly into `edge_paths` and `colored_markers`, returning
+/// its bounding box without allocating an intermediate `EdgePath` SVG string.
+pub(crate) fn write_finished_path_into(
+    painted: &Painted,
+    edge_paths: &mut String,
+    colored_markers: &mut String,
+) -> BBox {
+    write_path_into(edge_paths, painted);
+    colored_markers.push_str(&painted.markers);
+    painted.bbox
 }
 
 /// Paints an edge's label at its laid-out position, as `positionRenderedEdgeLabel` does: the
@@ -1329,5 +1394,56 @@ mod tests {
     fn dash_array_is_capped() {
         let huge = generate_dash_array(1e10, 0.0, 4.0);
         assert!(huge.len() < 100_000);
+    }
+
+    #[test]
+    fn empty_string_css_compiled_styles_matches_join_semantics() {
+        let mut created = std::collections::HashSet::new();
+        let make_edge = |css_compiled_styles: Vec<String>, style: Vec<String>| Edge {
+            id: "e1".to_owned(),
+            css_compiled_styles,
+            style,
+            points: vec![Point::new(0.0, 0.0), Point::new(10.0, 0.0)],
+            ..Edge::default()
+        };
+        let empty = paint_edge(
+            &make_edge(vec![], vec![]),
+            "svg",
+            markers::FLOWCHART,
+            "basis",
+            5.0,
+            false,
+            &mut created,
+        );
+        let single_empty = paint_edge(
+            &make_edge(vec![String::new()], vec![]),
+            "svg",
+            markers::FLOWCHART,
+            "basis",
+            5.0,
+            false,
+            &mut created,
+        );
+        assert_eq!(single_empty.style, empty.style);
+
+        let with_style_empty = paint_edge(
+            &make_edge(vec![], vec!["stroke:red".to_owned()]),
+            "svg",
+            markers::FLOWCHART,
+            "basis",
+            5.0,
+            false,
+            &mut created,
+        );
+        let with_style_single_empty = paint_edge(
+            &make_edge(vec![String::new()], vec!["stroke:red".to_owned()]),
+            "svg",
+            markers::FLOWCHART,
+            "basis",
+            5.0,
+            false,
+            &mut created,
+        );
+        assert_eq!(with_style_single_empty.style, with_style_empty.style);
     }
 }

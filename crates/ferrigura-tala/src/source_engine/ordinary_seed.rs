@@ -2,7 +2,7 @@
 // Source: D2 b463ea5, d2talalayout/{layout,seedgraph,result}.go.
 
 use std::collections::HashSet;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -17,7 +17,9 @@ use crate::layout_graph::{
 };
 use crate::limits::{CancelReason, Cancellation};
 use crate::quality::LayoutScore;
-use crate::seed_selection::{AttemptError, LayoutRun, Scored, SeedPlan, Selected, SelectionError};
+use crate::seed_selection::{
+    AttemptError, LayoutRun, PooledSeedRunner, Scored, SeedPlan, Selected, SelectionError,
+};
 use crate::{Error, Graph, Options};
 
 #[cfg(any(test, feature = "oracle-probes"))]
@@ -290,8 +292,8 @@ pub(crate) fn layout_measured(graph: &Graph, run: &LayoutRun<'_>) -> Result<Sour
     let cancellation = Cancellation::Signal(&poll);
     let translated = LayoutGraph::translate_with_cancellation(graph, cancellation)?;
     let bindings = SourceLayoutBindings::new(graph, &translated)?;
-    let arena = GraphArena::from_layout_graph(translated);
-    let selected = run_local_seeds(&arena, &run.plan, run.cancelled, |_, _| {})?;
+    let arena = Arc::new(GraphArena::from_layout_graph(translated));
+    let selected = run_local_seeds_pooled(Arc::clone(&arena), &run.plan, run.cancelled)?;
     let (selected, _) = refine_selection(
         supports_measured_route_refinement(graph),
         LayoutScope::Whole {
@@ -303,6 +305,30 @@ pub(crate) fn layout_measured(graph: &Graph, run: &LayoutRun<'_>) -> Result<Sour
         cancellation,
     )?;
     project_selection(&bindings, &selected.result.candidate, cancellation)
+}
+
+fn run_local_seeds_pooled(
+    input: Arc<GraphArena>,
+    plan: &SeedPlan,
+    cancelled: impl Fn() -> bool + Sync,
+) -> Result<Selected<SourceSeed>, Error> {
+    let runner: PooledSeedRunner<SourceSeed, Error> = Arc::new(move |_index, seed, should_stop| {
+        let poll = || should_stop().then_some(crate::limits::CancelReason::Cancelled);
+        let cancellation = Cancellation::Signal(&poll);
+        let workspace = SourceStartup::run_seed(&input, seed, None, cancellation, false)?;
+        SourceSeed::evaluate(workspace, &input, cancellation)
+    });
+    plan.coordinate_pooled(&cancelled, runner)
+        .map_err(|error| match error {
+            SelectionError::Cancelled => Error::Cancelled,
+            SelectionError::AllFailed(failures) => failures
+                .into_iter()
+                .find_map(|failure| match failure.error {
+                    AttemptError::Failed(error) => Some(error),
+                    AttemptError::Panicked => None,
+                })
+                .unwrap_or(Error::InvalidGraph),
+        })
 }
 
 fn supports_measured_route_refinement(graph: &Graph) -> bool {

@@ -20,10 +20,10 @@ use crate::svg::number;
 /// One side of a block's frame in the reference's drawing, or a section's divider.
 fn frame_line(x1: f64, y1: f64, x2: f64, y2: f64) -> Element {
     Element::new("line")
-        .with("x1", number(x1))
-        .with("y1", number(y1))
-        .with("x2", number(x2))
-        .with("y2", number(y2))
+        .with_num("x1", x1)
+        .with_num("y1", y1)
+        .with_num("x2", x2)
+        .with_num("y2", y2)
         .with("class", "loopLine")
 }
 
@@ -275,11 +275,11 @@ impl Renderer<'_> {
             .with("data-id", format!("i{end_id}"));
         let mut wash = Element::new("rect")
             .with("class", "frame-wash")
-            .with("x", number(startx))
-            .with("y", number(starty))
-            .with("width", number(stopx - startx))
-            .with("height", number(stopy - starty))
-            .with("rx", number(FRAME_RADIUS));
+            .with_num("x", startx)
+            .with_num("y", starty)
+            .with_num("width", stopx - startx)
+            .with_num("height", stopy - starty)
+            .with_num("rx", FRAME_RADIUS);
         if let Some(role) = super::design::frame_role(label) {
             group.set("data-role", role);
             wash.set("data-role", role);
@@ -316,11 +316,11 @@ impl Renderer<'_> {
         group.push_child(Element::new("path").with("d", d).with("class", "labelBox"));
         group.push_child(
             Element::new("rect")
-                .with("x", number(startx))
-                .with("y", number(starty))
-                .with("width", number(stopx - startx))
-                .with("height", number(stopy - starty))
-                .with("rx", number(FRAME_RADIUS))
+                .with_num("x", startx)
+                .with_num("y", starty)
+                .with_num("width", stopx - startx)
+                .with_num("height", stopy - starty)
+                .with_num("rx", FRAME_RADIUS)
                 .with("class", "loopLine"),
         );
 

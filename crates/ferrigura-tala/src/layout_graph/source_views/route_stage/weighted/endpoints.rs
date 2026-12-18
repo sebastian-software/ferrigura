@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/routing/{ovg_edge_router,route_search_guard}.go.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use super::{
     BASICALLY_INFINITY, Box, Error, Orientation, Point, RouteScan, RouteWork, WeightedHistory,
     WeightedRouter, point_key,
 };
+use crate::fast_hash::FastHashSet;
 use crate::layout_graph::Arrangement;
 use crate::node_shape::D2ShapeKind;
 
@@ -18,14 +19,14 @@ pub(super) struct RouteEndpoints {
     pub(super) overlap: bool,
     pub(super) share_ancestry: bool,
     pub(super) clusters: [HashSet<usize>; 2],
-    pub(super) facing: [HashSet<PointKey>; 2],
+    pub(super) facing: [FastHashSet<PointKey>; 2],
     pub(super) prefer_facing: bool,
-    pub(super) blocked: [HashSet<PointKey>; 2],
+    pub(super) blocked: [FastHashSet<PointKey>; 2],
     pub(super) allow_sharing: [bool; 2],
     pub(super) sharing_cost: f64,
-    pub(super) duplicate_ports: [HashSet<PointKey>; 2],
-    pub(super) shared_ports: [HashSet<PointKey>; 2],
-    pub(super) symmetrical: HashSet<usize>,
+    pub(super) duplicate_ports: [FastHashSet<PointKey>; 2],
+    pub(super) shared_ports: [FastHashSet<PointKey>; 2],
+    pub(super) symmetrical: FastHashSet<usize>,
     pub(super) arrow_labels: [bool; 2],
     pub(super) non_ancestors: Vec<usize>,
     pub(super) directed: bool,
@@ -113,7 +114,7 @@ impl RouteEndpoints {
         let [first, second] =
             [0, 1].map(|side| PortInventory::new(router, owners[side], bodies[side]));
         let inventory = [first?, second?];
-        let mut facing = [HashSet::new(), HashSet::new()];
+        let mut facing = [FastHashSet::default(), FastHashSet::default()];
         if prefer_facing {
             for side in 0..2 {
                 for point in inventory[side].facing(orientations[side]) {
@@ -122,22 +123,26 @@ impl RouteEndpoints {
                 }
             }
         }
-        let mut blocked = [HashSet::new(), HashSet::new()];
+        let mut blocked = [FastHashSet::default(), FastHashSet::default()];
         let mut sharing_cost = BASICALLY_INFINITY;
         if columns == [None, None] {
             work.reserve_product(port_rows[0].len() as u64, port_rows[1].len() as u64)?;
             if !share_ancestry {
-                let point_keys: [HashSet<_>; 2] = inventory
-                    .each_ref()
-                    .map(|row| row.points.iter().copied().map(point_key).collect());
-                let overlap: HashSet<_> = point_keys[0]
-                    .intersection(&point_keys[1])
-                    .copied()
-                    .collect();
-                blocked = [overlap.clone(), overlap];
+                let first_keys: FastHashSet<_> =
+                    inventory[0].points.iter().copied().map(point_key).collect();
+                let mut overlap = FastHashSet::default();
+                for &point in &inventory[1].points {
+                    let key = point_key(point);
+                    if first_keys.contains(&key) {
+                        overlap.insert(key);
+                    }
+                }
+                if !overlap.is_empty() {
+                    blocked = [overlap.clone(), overlap];
+                }
             }
         } else {
-            let mut allowed = [HashSet::new(), HashSet::new()];
+            let mut allowed = [FastHashSet::default(), FastHashSet::default()];
             // tablePorts derives both lists before the router constrains either endpoint.
             for side in 0..2 {
                 if let Some(column) = columns[side] {
@@ -181,9 +186,9 @@ impl RouteEndpoints {
                 }
             }
         }
-        let mut used = [HashSet::new(), HashSet::new()];
-        let mut duplicate_ports = [HashSet::new(), HashSet::new()];
-        let mut shared_ports = [HashSet::new(), HashSet::new()];
+        let mut used = [FastHashSet::default(), FastHashSet::default()];
+        let mut duplicate_ports = [FastHashSet::default(), FastHashSet::default()];
+        let mut shared_ports = [FastHashSet::default(), FastHashSet::default()];
         for center in centers {
             RouteScan::step(work)?;
             for &route in history.routes_at(center) {
@@ -221,13 +226,17 @@ impl RouteEndpoints {
         }
         RouteScan::check(work)?;
         RouteScan::add(work, port_rows[0].len() + port_rows[1].len())?;
-        let mut symmetrical = HashSet::new();
+        let mut symmetrical = FastHashSet::default();
         for side in 0..2 {
-            let mirrors = inventory[side].mirrors();
+            if used[side].is_empty() {
+                RouteScan::steps(work, port_rows[side].len())?;
+                continue;
+            }
             for &port in port_rows[side] {
                 RouteScan::step(work)?;
-                if let Some(mirror) = mirrors.get(&point_key(router.vertex_point(port)))
-                    && used[side].contains(mirror)
+                if let Some(mirror) =
+                    inventory[side].mirror_of(point_key(router.vertex_point(port)))
+                    && used[side].contains(&mirror)
                 {
                     symmetrical.insert(port);
                 }
@@ -327,7 +336,7 @@ impl PortInventory {
         (index < self.lengths[side]).then(|| self.lengths[..side].iter().sum::<usize>() + index)
     }
 
-    fn mirrors(&self) -> HashMap<PointKey, PointKey> {
+    fn mirror_of(&self, key: PointKey) -> Option<PointKey> {
         use D2ShapeKind::*;
         let opposite: &[[usize; 2]] = match self.shape {
             Table if self.columns != 0 => &[],
@@ -341,20 +350,24 @@ impl PortInventory {
             C4Person => &[[1, 6], [3, 8]],
             _ => &[[1, 7], [4, 10]],
         };
-        let mut points = HashMap::new();
+        let mut found = None;
         for &[a, b] in opposite {
-            let [a, b] = [a, b].map(|index| point_key(self.points[index]));
-            points.insert(a, b);
-            points.insert(b, a);
+            let [ka, kb] = [a, b].map(|index| point_key(self.points[index]));
+            if ka == key {
+                found = Some(kb);
+            }
+            if kb == key {
+                found = Some(ka);
+            }
         }
-        points
+        found
     }
 }
 
 pub(super) fn fixed_overlaps(
     router: &WeightedRouter<'_>,
     work: &mut RouteWork<'_, '_, '_, '_>,
-) -> Result<HashSet<usize>, Error> {
+) -> Result<FastHashSet<usize>, Error> {
     let nodes = &router.arena.view(router.view).nodes;
     let mut fixed = Vec::with_capacity(nodes.len() / 4);
     for &node in nodes {
@@ -363,7 +376,7 @@ pub(super) fn fixed_overlaps(
             fixed.push(node);
         }
     }
-    let mut overlaps = HashSet::new();
+    let mut overlaps = FastHashSet::default();
     for node in fixed {
         RouteScan::step(work)?;
         if overlaps.contains(&node) {

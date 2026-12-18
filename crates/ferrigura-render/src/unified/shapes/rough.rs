@@ -19,13 +19,11 @@
 //! `docs/diagrams/flowchart.md#shapes`.
 
 use std::f64::consts::PI;
-use std::fmt::Write as _;
 
 use ferrigura_jsmath::{asin, cos, pow, sin, tan};
-use ferrigura_model::value::NumberText;
 
 use super::util::attribute;
-use crate::svg::escape;
+use crate::svg::{escape_into, push_number};
 use crate::unified::geom::{BBox, Point};
 
 /// rough.js's default `curveStepCount`.
@@ -842,38 +840,77 @@ pub(super) fn attributed(outline: &Outline, attrs: &Attrs<'_>) -> String {
     let style = attrs
         .style
         .map_or_else(String::new, |style| attribute("style", style));
-    let mut out = String::new();
+    let est = outline.fill.as_ref().map_or(0, |f| f.len() * 28 + 96)
+        + outline.stroke.as_ref().map_or(0, |s| s.len() * 40 + 112);
+    let mut out = String::with_capacity(est);
     if let Some(fill) = &outline.fill {
-        let colour = attrs
-            .fill
-            .map(|fill| {
-                let rule = if fill.evenodd {
-                    " fill-rule=\"evenodd\""
-                } else {
-                    ""
-                };
-                format!(" fill=\"{}\"{rule}", escape(fill.colour))
-            })
-            .unwrap_or_default();
-        let _ = write!(
-            out,
-            "<path d=\"{}\" stroke=\"none\" stroke-width=\"0\"{colour}{style}/>",
-            data(fill),
-        );
+        out.push_str("<path d=\"");
+        push_data_into(&mut out, fill);
+        out.push_str("\" stroke=\"none\" stroke-width=\"0\"");
+        if let Some(fill_attr) = attrs.fill {
+            out.push_str(" fill=\"");
+            escape_into(&mut out, fill_attr.colour);
+            out.push('"');
+            if fill_attr.evenodd {
+                out.push_str(" fill-rule=\"evenodd\"");
+            }
+        }
+        out.push_str(&style);
+        out.push_str("/>");
     }
     if let Some(stroke) = &outline.stroke {
-        let colour = attrs
-            .stroke
-            .map(|stroke| format!(" stroke=\"{}\"", escape(stroke)))
-            .unwrap_or_default();
-        let _ = write!(
-            out,
-            "<path d=\"{}\" fill=\"none\"{colour} stroke-width=\"{}\" stroke-dasharray=\"0 0\"{style}/>",
-            data(stroke),
-            escape(attrs.stroke_width),
-        );
+        out.push_str("<path d=\"");
+        push_data_into(&mut out, stroke);
+        out.push_str("\" fill=\"none\"");
+        if let Some(colour) = attrs.stroke {
+            out.push_str(" stroke=\"");
+            escape_into(&mut out, colour);
+            out.push('"');
+        }
+        out.push_str(" stroke-width=\"");
+        escape_into(&mut out, attrs.stroke_width);
+        out.push_str("\" stroke-dasharray=\"0 0\"");
+        out.push_str(&style);
+        out.push_str("/>");
     }
     out
+}
+
+/// Appends the SVG path `d` data of `ops` directly into `out`, as `opsToPath` writes it.
+fn push_data_into(out: &mut String, ops: &[Op]) {
+    for (index, op) in ops.iter().enumerate() {
+        if index > 0 {
+            out.push(' ');
+        }
+        match *op {
+            Op::Move(point) => {
+                out.push('M');
+                push_number(out, point.x);
+                out.push(' ');
+                push_number(out, point.y);
+            }
+            Op::Line(point) => {
+                out.push('L');
+                push_number(out, point.x);
+                out.push(' ');
+                push_number(out, point.y);
+            }
+            Op::Curve(c1, c2, end) => {
+                out.push('C');
+                push_number(out, c1.x);
+                out.push(' ');
+                push_number(out, c1.y);
+                out.push_str(", ");
+                push_number(out, c2.x);
+                out.push(' ');
+                push_number(out, c2.y);
+                out.push_str(", ");
+                push_number(out, end.x);
+                out.push(' ');
+                push_number(out, end.y);
+            }
+        }
+    }
 }
 
 /// The data of an op list, as `opsToPath` writes it.
@@ -882,26 +919,7 @@ pub(super) fn data(ops: &[Op]) -> String {
     // A move or a line writes about 20 bytes and a curve about 60, so this estimate saves most
     // of the regrowth without reserving much more than a plain line list needs.
     let mut out = String::with_capacity(ops.len() * 32);
-    for op in ops {
-        if !out.is_empty() {
-            out.push(' ');
-        }
-        // Writing to a `String` cannot fail.
-        let _ = match *op {
-            Op::Move(point) => write!(out, "M{} {}", NumberText(point.x), NumberText(point.y)),
-            Op::Line(point) => write!(out, "L{} {}", NumberText(point.x), NumberText(point.y)),
-            Op::Curve(c1, c2, end) => write!(
-                out,
-                "C{} {}, {} {}, {} {}",
-                NumberText(c1.x),
-                NumberText(c1.y),
-                NumberText(c2.x),
-                NumberText(c2.y),
-                NumberText(end.x),
-                NumberText(end.y),
-            ),
-        };
-    }
+    push_data_into(&mut out, ops);
     out
 }
 

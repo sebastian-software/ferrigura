@@ -231,7 +231,7 @@ fn source_labeled_pair_count_matches_the_original_map_and_reuses_rows() {
         }
         let n_labeled = expected.values().sum();
         for _ in 0..2 {
-            graph.source_count_labeled_pairs(&mut rows, n_labeled, &mut HashMap::new());
+            graph.source_count_labeled_pairs(&mut rows, n_labeled, &mut Default::default());
             assert_eq!(rows.len(), count);
             for row in &rows {
                 assert_eq!(

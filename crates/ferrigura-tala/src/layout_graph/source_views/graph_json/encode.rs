@@ -693,7 +693,7 @@ impl<'a> Serializer<'a, '_, '_> {
         node.map_or(0, |slot| self.arena.ordered_graph.nodes[slot].id)
     }
 
-    fn sorted_keys<V>(&self, rows: &HashMap<usize, V>) -> Vec<usize> {
+    fn sorted_keys<V, S>(&self, rows: &HashMap<usize, V, S>) -> Vec<usize> {
         let mut keys: Vec<_> = rows.keys().copied().collect();
         keys.sort_unstable_by_key(|&slot| self.node_id(Some(slot)));
         keys

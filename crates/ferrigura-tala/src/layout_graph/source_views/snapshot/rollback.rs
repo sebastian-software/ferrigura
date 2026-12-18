@@ -11,7 +11,7 @@ use crate::layout_graph::{LayoutEdge, LayoutNode};
 use crate::limits::WorkGuard;
 
 use super::super::{
-    ClusterId, ClusterView, CommonUncleSiblings, ContainerMap, Direction, EdgeEndpointLabels,
+    ClusterMap, ClusterView, CommonUncleSiblings, ContainerMap, DirectionMap, EdgeEndpointLabels,
     EdgeLabelState, EdgeRouteMetadata, GraphEntities, HerdAssignment, HierarchyView, HubMap,
     NodeState, SequenceEdgeFacts, SequenceMap, SequenceView, SlotHint, Tables, TreeId, TreeMap,
     TreeView,
@@ -128,12 +128,12 @@ struct GraphState {
     is_root_hierarchy: bool,
     entities: GraphEntities,
     containers: TableState<ContainerMap>,
-    clusters: TableState<HashMap<usize, ClusterId>>,
+    clusters: TableState<ClusterMap>,
     sequences: TableState<SequenceMap>,
     trees: TableState<TreeMap>,
     node_to_tree: TableState<HashMap<usize, TreeId>>,
     hubs: TableState<HubMap>,
-    directions: TableState<HashMap<Option<usize>, Direction>>,
+    directions: TableState<DirectionMap>,
     common_uncle_siblings: TableState<CommonUncleSiblings>,
     nodes: Slots<LayoutNode>,
     node_state: Slots<NodeState>,
@@ -427,9 +427,9 @@ pub(super) fn copy_slice<T: Clone>(source: &Vec<T>) -> Vec<T> {
     working
 }
 
-fn copy_slice_map<K: Copy + Eq + Hash, V: Clone>(
-    source: &HashMap<K, Vec<V>>,
-) -> HashMap<K, Vec<V>> {
+fn copy_slice_map<K: Copy + Eq + Hash, V: Clone, S: std::hash::BuildHasher + Default>(
+    source: &HashMap<K, Vec<V>, S>,
+) -> HashMap<K, Vec<V>, S> {
     source
         .iter()
         .map(|(&key, values)| (key, copy_slice(values)))

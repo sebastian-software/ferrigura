@@ -2,11 +2,11 @@
 // Source: D2 b463ea5, internal/layoutgraph/{transaction,transaction_snapshot}.go.
 
 use std::cell::Cell;
-use std::collections::HashSet;
 use std::hash::Hash;
 use std::thread::LocalKey;
 
 use super::{ClusterId, GraphArena, HierarchyId, SequenceId, SourceEdgeAbduction, TreeId, ViewId};
+use crate::fast_hash::FastHashSet;
 use crate::layout_graph::{
     MAX_EDGES, MAX_NODES,
     scratch::{MAX_RETAINED_ENTRIES, Scratch, ScratchLease},
@@ -26,6 +26,9 @@ mod slots;
 #[derive(Default)]
 struct GeometryRecordStack {
     nodes: Vec<usize>,
+    seen_marks: Vec<u32>,
+    seen_gen: u32,
+    seen_overflow: FastHashSet<usize>,
 }
 
 thread_local! {
@@ -38,10 +41,14 @@ impl Scratch for GeometryRecordStack {
     }
 
     fn reset_for_pool(&mut self) -> bool {
-        if self.nodes.capacity() > MAX_RETAINED_ENTRIES {
+        if self.nodes.capacity() > MAX_RETAINED_ENTRIES
+            || self.seen_marks.capacity() > MAX_RETAINED_ENTRIES
+            || self.seen_overflow.capacity() > MAX_RETAINED_ENTRIES
+        {
             return false;
         }
         self.nodes.clear();
+        self.seen_overflow.clear();
         true
     }
 }
@@ -77,7 +84,7 @@ impl SnapshotError {
 }
 
 struct Queue<T> {
-    seen: HashSet<T>,
+    seen: FastHashSet<T>,
     order: Vec<T>,
     cursor: usize,
 }
@@ -85,7 +92,7 @@ struct Queue<T> {
 impl<T> Default for Queue<T> {
     fn default() -> Self {
         Self {
-            seen: HashSet::new(),
+            seen: FastHashSet::default(),
             order: Vec::new(),
             cursor: 0,
         }
@@ -257,22 +264,47 @@ impl GraphArena {
             }
         }
 
-        let mut seen = HashSet::with_capacity(view.nodes.len());
         let mut order = Vec::with_capacity(view.nodes.len());
         let mut scratch = ScratchLease::<GeometryRecordStack>::new();
-        let stack = &mut scratch.nodes;
+        let node_cap = self.node_state.len();
+        if scratch.seen_marks.len() < node_cap {
+            scratch.seen_marks.resize(node_cap, 0);
+        }
+        scratch.seen_gen = scratch.seen_gen.wrapping_add(1);
+        if scratch.seen_gen == 0 {
+            scratch.seen_marks.fill(0);
+            scratch.seen_gen = 1;
+        }
+        let seen_gen = scratch.seen_gen;
+        let GeometryRecordStack {
+            nodes: stack,
+            seen_marks,
+            seen_overflow,
+            ..
+        } = &mut *scratch;
+        let mut seen_count = 0usize;
         let mut visit =
             |node: Option<usize>, charge: &mut dyn FnMut(i64) -> Result<(), SnapshotError>| {
                 stack.extend(node);
                 while let Some(node) = stack.pop() {
-                    if seen.contains(&node) {
+                    let already = if let Some(slot) = seen_marks.get(node) {
+                        *slot == seen_gen
+                    } else {
+                        seen_overflow.contains(&node)
+                    };
+                    if already {
                         continue;
                     }
-                    if seen.len() == MAX_NODES {
+                    if seen_count == MAX_NODES {
                         return Err(SnapshotError::CollectionLimit("geometry node"));
                     }
                     charge(1)?;
-                    seen.insert(node);
+                    if let Some(slot) = seen_marks.get_mut(node) {
+                        *slot = seen_gen;
+                    } else {
+                        seen_overflow.insert(node);
+                    }
+                    seen_count += 1;
                     order.push(node);
                     if let Some(children) = containers
                         .get(&Some(node))

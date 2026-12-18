@@ -185,7 +185,7 @@ mod tests {
         assert_eq!(arena.view(view).routing_costs().turn, 22.0);
         assert_eq!(
             arena.view(view).edge_length_cache.contents(),
-            HashMap::from([(3, 8.0), (6, 9.0)])
+            [(3, 8.0), (6, 9.0)].into_iter().collect()
         );
 
         let mut limited = WorkGuard::new(Cancellation::None, "CostJournal", 1).unwrap();
