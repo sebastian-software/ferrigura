@@ -5,14 +5,16 @@ import {
   MonoProductPage,
   type MonoProductPageProps,
 } from 'ferramenta-family/monografie';
-import { opening } from 'ferramenta-family/photography/ferrigura';
+import { banner, opening } from 'ferramenta-family/photography/ferrigura';
 import { displayName, WORKSHOP } from 'ferramenta-family/registry';
 
 import { Alternatives, Checked, Family, Runtimes } from '../components/feature-sections';
 import { Focus } from '../components/focus-section';
-import { tool } from '../components/homepage-data';
+import { grouped, tool } from '../components/homepage-data';
 import { HomepageLayouts } from '../components/layout-comparison';
 import { Design, Explainer, Modes, Schemes, Text } from '../components/story-sections';
+import coverage from '../data/coverage.json';
+import samples from '../data/diagram-samples.json';
 import { nodeVersion, releaseLine, rustVersion } from '../version';
 
 // oxlint-disable-next-line react/only-export-components -- Ardo reads route metadata.
@@ -31,7 +33,6 @@ const install = {
   label: 'Installation',
   bridge: 'You have seen what Ferrigura draws and where it runs; the rest takes one command.',
   title: 'Draw your first diagram.',
-  tone: 'graphite',
   lead: (
     <>
       <p id="start">
@@ -74,6 +75,7 @@ export default function HomePage() {
         hero={{
           product: 'ferrigura',
           photo: opening,
+          banner,
           instrumentLabel: opening.alt,
           kicker: `${tool.what} · ${releaseLine} · Rust, Node.js and CLI`,
           title: displayName(tool),
@@ -86,9 +88,36 @@ export default function HomePage() {
               <a href="#example">Explore ten diagrams&nbsp;↓</a>
             </>
           ),
+          figures: [
+            {
+              value: coverage.types.length,
+              label: 'Mermaid diagram types, drawn to SVG without a browser',
+              href: '#types',
+            },
+            {
+              value: samples.file.htmlElements,
+              label:
+                'HTML elements in the sample flowchart’s SVG: its labels stay selectable SVG text',
+              href: '#text',
+            },
+            {
+              value: grouped(coverage.agreed),
+              label: `compat drawings within 0.05 pixels of Mermaid ${coverage.mermaid}, of ${grouped(coverage.compared)} compared`,
+              href: '#checked',
+            },
+            {
+              value: install.commands.length,
+              label: 'ways to run one Rust engine: a crate, a Node.js addon and a command line',
+              href: '#runtimes',
+            },
+          ],
         }}
         guide="/guide/getting-started/"
         install={install}
+        close={{
+          line: 'Edit the Mermaid. Ship the SVG.',
+          text: 'Ferrigura draws the diagram during your build, from Rust, Node.js or the command line. The guides cover the rest: fonts for offline builds, the choice of layout engine and draw animation.',
+        }}
         links={
           <MonoActions>
             <a href="/reference/npm/">Node.js API</a>

@@ -149,11 +149,9 @@ async function verifyMagazine(page) {
       })
     )
   );
-  assert.equal(sources.length, 6);
-  assert.equal(new Set(sources).size, 6);
-  const opening = page.locator('.mono-hero-art img');
-  assert.equal(await opening.count(), 1);
-  assert.equal(await opening.evaluate((image) => image.closest('a, button') === null), true);
+  assert.equal(sources.length, 5);
+  assert.equal(new Set(sources).size, 5);
+  await verifyBanner(page, sources);
   const views = page.getByRole('group', { name: 'Diagram view' });
   for (const name of ['Source', 'SVG', 'Both']) {
     await views.getByRole('button', { name, exact: true }).click();
@@ -165,6 +163,26 @@ async function verifyMagazine(page) {
     await page.locator('#install .mono-command code').textContent(),
     'cargo install --locked ferrigura-cli'
   );
+}
+
+/** The opening photograph is the banner, with the heading on its left side and the figures below. */
+async function verifyBanner(page, sources) {
+  const opening = page.locator('.mono-banner img.mono-banner-photo');
+  assert.equal(await opening.count(), 1);
+  assert.equal(await opening.evaluate((image) => image.closest('a, button') === null), true);
+  const banner = await opening.evaluate(async (image) => {
+    await image.decode();
+    return image.currentSrc;
+  });
+  assert(!sources.includes(banner), 'The banner repeats a chapter photograph');
+  assert.equal(await page.locator('.mono-banner .mono-banner-copy h1').count(), 1);
+  // Each figure under the banner leads to the chapter that proves it.
+  const figures = await page
+    .locator('.mono-hero-after .mono-hero-figures a')
+    .evaluateAll((links) => links.map((link) => link.getAttribute('href')));
+  assert.equal(figures.length, 4);
+  for (const href of figures)
+    assert.equal(await page.locator(`.mono-chapter${href}`).count(), 1, `${href} is no chapter`);
 }
 
 async function checkCycle(homeComparison) {
