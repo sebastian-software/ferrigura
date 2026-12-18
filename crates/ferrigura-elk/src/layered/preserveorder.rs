@@ -121,8 +121,8 @@ struct SlotTable {
 
 impl SlotTable {
     #[inline]
-    fn hash(key: usize) -> usize {
-        key.wrapping_mul(0x9e37_79b9_7f4a_7c15)
+    fn hash_index(key: usize, mask: usize) -> usize {
+        (((key as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 32) as usize) & mask
     }
 
     #[inline]
@@ -132,7 +132,7 @@ impl SlotTable {
             return None;
         }
         let mask = cap - 1;
-        let mut idx = (Self::hash(key) >> 32) & mask;
+        let mut idx = Self::hash_index(key, mask);
         loop {
             let (k, v) = self.entries[idx];
             if k == key {
@@ -150,7 +150,7 @@ impl SlotTable {
             self.grow();
         }
         let mask = self.entries.len() - 1;
-        let mut idx = (Self::hash(key) >> 32) & mask;
+        let mut idx = Self::hash_index(key, mask);
         loop {
             let entry = &mut self.entries[idx];
             if entry.0 == EMPTY_KEY {
@@ -168,7 +168,7 @@ impl SlotTable {
         let mask = new_cap - 1;
         for &(k, v) in &self.entries {
             if k != EMPTY_KEY {
-                let mut idx = (Self::hash(k) >> 32) & mask;
+                let mut idx = Self::hash_index(k, mask);
                 while next[idx].0 != EMPTY_KEY {
                     idx = (idx + 1) & mask;
                 }
@@ -707,4 +707,37 @@ fn previous_layer_source(graph: &LGraph, node: usize) -> Option<usize> {
         }
     }
     source
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn relations_transitive_closure_across_bitset_word_boundaries() {
+        for count in [63usize, 64, 65, 129] {
+            let mut relations = Relations::default();
+            // Use sparse, non-contiguous graph IDs to exercise SlotTable hashing and growth.
+            let ids: Vec<usize> = (0..count).map(|i| i * 17 + 5).collect();
+            for pair in ids.windows(2) {
+                relations.record(pair[1], pair[0]);
+            }
+            for i in 0..count {
+                for j in (i + 1)..count {
+                    assert_eq!(
+                        relations.known_order(ids[j], ids[i]),
+                        Some(Ordering::Greater),
+                        "count={count}, i={i}, j={j}"
+                    );
+                    assert_eq!(
+                        relations.known_order(ids[i], ids[j]),
+                        Some(Ordering::Less),
+                        "count={count}, i={i}, j={j}"
+                    );
+                }
+            }
+            // Unrelated ID remains unknown.
+            assert_eq!(relations.known_order(ids[0], 999_999), None);
+        }
+    }
 }

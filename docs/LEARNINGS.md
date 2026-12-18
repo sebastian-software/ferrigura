@@ -306,15 +306,11 @@ The workspace's many integration tests each link a binary. Full test debug infor
 
 ## The build
 
-### Size optimization costs render time in the layout, renderer and text crates
+### Size optimization costs render time only in the layout and text crates
 
-A release build with `opt-level = "s"` for every crate is about a third smaller than one at `opt-level = 3` and renders the default-engine corpus 78 percent slower; `"z"` is about half the size and 101 percent slower. The time goes to the crates that run in the inner loops: the layout engines (`ferrigura-elk`, `ferrigura-cose`, `ferrigura-tala`), the renderer (`ferrigura-render`), the browser arithmetic (`ferrigura-jsmath`, `ferrigura-path`), the number formatter (`ryu-js`) and the text stack (`ferrigura-text`, HarfRust, skera and the font crates). With those at 3 and every other crate at `"s"`, the corpus renders as fast as at 3 throughout (the runs differ by a percent either way), and the artifacts are smaller than with fat LTO alone. Fat LTO in one codegen unit takes 15 percent off on its own and costs no render time; it costs build time, about four times that of a build without it. The profile does not change the SVG: the corpus renders byte for byte the same under every profile measured, so the snapshot test, which runs under the release profile, is the check when the profile changes. **Where:** `Cargo.toml`, `[profile.release]` and its package overrides.
+A release build with `opt-level = "s"` for every crate is about a third smaller than one at `opt-level = 3` and renders the default-engine corpus 78 percent slower; `"z"` is about half the size and 101 percent slower. The time goes to the crates that run in the inner loops: the layout engines (`ferrigura-elk`, `ferrigura-cose`, `ferrigura-tala`), the browser arithmetic (`ferrigura-jsmath`, `ferrigura-path`) and the text stack (`ferrigura-text`, HarfRust, skera and the font crates). With those at 3 and every other crate at `"s"`, the corpus renders as fast as at 3 throughout (the runs differ by a percent either way), and the artifacts are 14 percent smaller than with fat LTO alone. Fat LTO in one codegen unit takes 15 percent off on its own and costs no render time; it costs build time, about four times that of a build without it. The profile does not change the SVG: the corpus renders byte for byte the same under every profile measured, so the snapshot test, which runs under the release profile, is the check when the profile changes. **Where:** `Cargo.toml`, `[profile.release]` and its package overrides.
 
-Setting `ferrigura-render` to `opt-level = 3` in the release profile cuts the
-warm `pr-check` median across 105 fixtures from 118.4 us to 109.1 us (7.9 percent)
-and total render time from 19.48 ms to 18.22 ms (6.5 percent), while the stripped
-CLI on macOS arm64 with an Apple M1 Ultra and Rust 1.100.1 grows by 516 KiB
-(3.8 percent). Every fixture produces the same SVG bytes under both profiles.
+Keeping `ferrigura-render` at `opt-level = "s"` matters for the Linux x64 npm package size budget: moving it to `opt-level = 3` cuts the warm `pr-check` median across 105 fixtures from 118.4 us to 109.1 us (7.9 percent), but adds 516 KiB to the stripped arm64 binary and pushes the packed `linux-x64-gnu` (16.21 MB) and `linux-x64-musl` (16.04 MB) packages over their 16 MB budget.
 
 Setting `ferrigura-tala` to `opt-level = 3` in the release profile cuts the
 sum of median render times across 65 fixtures in `tools/tala-pilot/fixtures` from 1.91 s to 1.53 s

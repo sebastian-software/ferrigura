@@ -110,6 +110,35 @@ impl Hasher for FastHasher {
 
     #[inline]
     fn finish(&self) -> u64 {
-        self.0
+        // Avalanche high bits down so keys with many trailing zeros (such as integer-valued
+        // IEEE-754 `f64` coordinate bits) distribute evenly across low bucket-index bits.
+        let mut h = self.0;
+        h ^= h >> 33;
+        h = h.wrapping_mul(0xff51_afd7_ed55_8ccd);
+        h ^ (h >> 33)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+    use std::hash::BuildHasher;
+
+    use super::FastBuildHasher;
+
+    #[test]
+    fn integer_valued_f64_keys_distribute_across_low_bits() {
+        let builder = FastBuildHasher;
+        let mut low_buckets = HashSet::new();
+        for i in 0..4096 {
+            let bits = (i as f64).to_bits();
+            let h = builder.hash_one(bits);
+            low_buckets.insert(h & 0xfff);
+        }
+        assert!(
+            low_buckets.len() > 2000,
+            "expected > 2000 distinct 12-bit buckets for 4096 f64 keys, got {}",
+            low_buckets.len()
+        );
     }
 }

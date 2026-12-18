@@ -656,13 +656,13 @@ fn paint_edge(
         ";".to_owned()
     } else {
         let mut s = String::with_capacity(32);
-        let has_class_styles = !edge.css_compiled_styles.is_empty();
         for (idx, cs) in edge.css_compiled_styles.iter().enumerate() {
             if idx > 0 {
                 s.push(';');
             }
             s.push_str(cs);
         }
+        let has_class_styles = !s.is_empty();
         if has_class_styles {
             s.push(';');
         }
@@ -827,15 +827,15 @@ pub(crate) fn format_path(painted: &Painted) -> String {
     path
 }
 
-/// Appends an un-animated painted edge directly into `edge_paths` and `coloured_markers`, returning
+/// Appends an un-animated painted edge directly into `edge_paths` and `colored_markers`, returning
 /// its bounding box without allocating an intermediate `EdgePath` SVG string.
 pub(crate) fn write_finished_path_into(
     painted: &Painted,
     edge_paths: &mut String,
-    coloured_markers: &mut String,
+    colored_markers: &mut String,
 ) -> BBox {
     write_path_into(edge_paths, painted);
-    coloured_markers.push_str(&painted.markers);
+    colored_markers.push_str(&painted.markers);
     painted.bbox
 }
 
@@ -1394,5 +1394,56 @@ mod tests {
     fn dash_array_is_capped() {
         let huge = generate_dash_array(1e10, 0.0, 4.0);
         assert!(huge.len() < 100_000);
+    }
+
+    #[test]
+    fn empty_string_css_compiled_styles_matches_join_semantics() {
+        let mut created = std::collections::HashSet::new();
+        let make_edge = |css_compiled_styles: Vec<String>, style: Vec<String>| Edge {
+            id: "e1".to_owned(),
+            css_compiled_styles,
+            style,
+            points: vec![Point::new(0.0, 0.0), Point::new(10.0, 0.0)],
+            ..Edge::default()
+        };
+        let empty = paint_edge(
+            &make_edge(vec![], vec![]),
+            "svg",
+            markers::FLOWCHART,
+            "basis",
+            5.0,
+            false,
+            &mut created,
+        );
+        let single_empty = paint_edge(
+            &make_edge(vec![String::new()], vec![]),
+            "svg",
+            markers::FLOWCHART,
+            "basis",
+            5.0,
+            false,
+            &mut created,
+        );
+        assert_eq!(single_empty.style, empty.style);
+
+        let with_style_empty = paint_edge(
+            &make_edge(vec![], vec!["stroke:red".to_owned()]),
+            "svg",
+            markers::FLOWCHART,
+            "basis",
+            5.0,
+            false,
+            &mut created,
+        );
+        let with_style_single_empty = paint_edge(
+            &make_edge(vec![String::new()], vec!["stroke:red".to_owned()]),
+            "svg",
+            markers::FLOWCHART,
+            "basis",
+            5.0,
+            false,
+            &mut created,
+        );
+        assert_eq!(with_style_single_empty.style, with_style_empty.style);
     }
 }

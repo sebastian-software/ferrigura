@@ -2,7 +2,7 @@
 // Source: D2 b463ea5, d2talalayout/{layout,seedgraph,result}.go.
 
 use std::collections::HashSet;
-use std::sync::{Arc, Mutex, atomic::Ordering};
+use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -312,11 +312,8 @@ fn run_local_seeds_pooled(
     plan: &SeedPlan,
     cancelled: impl Fn() -> bool + Sync,
 ) -> Result<Selected<SourceSeed>, Error> {
-    let runner: PooledSeedRunner<SourceSeed, Error> = Arc::new(move |_index, seed, stop| {
-        let poll = || {
-            stop.load(Ordering::Acquire)
-                .then_some(crate::limits::CancelReason::Cancelled)
-        };
+    let runner: PooledSeedRunner<SourceSeed, Error> = Arc::new(move |_index, seed, should_stop| {
+        let poll = || should_stop().then_some(crate::limits::CancelReason::Cancelled);
         let cancellation = Cancellation::Signal(&poll);
         let workspace = SourceStartup::run_seed(&input, seed, None, cancellation, false)?;
         SourceSeed::evaluate(workspace, &input, cancellation)

@@ -33,7 +33,7 @@ In Rust, a renderer made with `Renderer::builder` registers the plugins it is gi
 
 ## How the release build is tuned
 
-The release profile in `Cargo.toml` links with fat LTO in one codegen unit, strips the symbols and compiles the code that runs once per diagram for size. ELK, cose-bilkent, browser arithmetic and the text stack use speed optimizations. TALA uses the size setting. The command-line tool aborts on a panic and carries no unwinding tables; the addon keeps them, so a panic becomes a JavaScript exception. The [learnings](/architecture/learnings/#size-optimization-costs-render-time-only-in-the-layout-and-text-crates) have the measurements.
+The release profile in `Cargo.toml` links with fat LTO in one codegen unit, strips the symbols and compiles the code that runs once per diagram for size. ELK, cose-bilkent, TALA, browser arithmetic and the text stack use speed optimizations. Both the command-line tool and the addon keep unwinding tables: TALA uses unwinding to report internal invariant failures as render errors, and the addon turns panics into JavaScript exceptions. The [learnings](/architecture/learnings/#size-optimization-costs-render-time-only-in-the-layout-and-text-crates) have the measurements.
 
 Each npm platform package has a size budget that its checks enforce, set per target a few megabytes above its addon ([decision 0016](/architecture/decisions/0016-npm-packages-via-napi/)). A Windows DLL keeps its symbols in a separate PDB file, so stripping does not shrink it, and x86-64 code is larger than arm64: the Windows x64 package is the largest.
 

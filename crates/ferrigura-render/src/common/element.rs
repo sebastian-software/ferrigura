@@ -21,13 +21,19 @@ enum Content {
     Raw(String),
 }
 
-/// An attribute value stored without heap allocation for static strings and short numeric values.
-#[derive(Debug, Clone, PartialEq)]
-enum AttrValue {
+/// An attribute value stored without heap allocation for short strings, static strings,
+/// and numeric values.
+#[derive(Debug, Clone)]
+pub struct AttrValue(AttrValueInner);
+
+#[derive(Debug, Clone)]
+enum AttrValueInner {
     /// A static string literal.
     Static(&'static str),
     /// A short ASCII-only value (such as a formatted number) stored inline; needs no XML escaping.
     InlineSafe { len: u8, bytes: [u8; 22] },
+    /// A short UTF-8 string stored inline; escaped on output.
+    Inline { len: u8, bytes: [u8; 22] },
     /// A dynamically allocated string.
     Owned(String),
 }
@@ -40,34 +46,71 @@ impl AttrValue {
             if src.len() <= 22 {
                 let mut bytes = [0u8; 22];
                 bytes[..src.len()].copy_from_slice(src);
-                Self::InlineSafe {
+                Self(AttrValueInner::InlineSafe {
                     len: src.len() as u8,
                     bytes,
-                }
+                })
             } else {
-                Self::Owned(text.to_owned())
+                Self(AttrValueInner::Owned(text.to_owned()))
             }
         })
     }
 
+    /// The string value of this attribute.
     #[inline]
-    fn as_str(&self) -> &str {
-        match self {
-            Self::Static(s) => s,
-            Self::InlineSafe { len, bytes } => {
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        match &self.0 {
+            AttrValueInner::Static(s) => s,
+            AttrValueInner::InlineSafe { len, bytes } | AttrValueInner::Inline { len, bytes } => {
                 std::str::from_utf8(&bytes[..usize::from(*len)]).unwrap_or("")
             }
-            Self::Owned(s) => s.as_str(),
+            AttrValueInner::Owned(s) => s.as_str(),
         }
     }
 
     #[inline]
     fn len(&self) -> usize {
-        match self {
-            Self::Static(s) => s.len(),
-            Self::InlineSafe { len, .. } => usize::from(*len),
-            Self::Owned(s) => s.len(),
+        match &self.0 {
+            AttrValueInner::Static(s) => s.len(),
+            AttrValueInner::InlineSafe { len, .. } | AttrValueInner::Inline { len, .. } => {
+                usize::from(*len)
+            }
+            AttrValueInner::Owned(s) => s.len(),
         }
+    }
+}
+
+impl PartialEq for AttrValue {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        self.as_str() == other.as_str()
+    }
+}
+
+impl Eq for AttrValue {}
+
+impl From<&str> for AttrValue {
+    #[inline]
+    fn from(value: &str) -> Self {
+        let src = value.as_bytes();
+        if src.len() <= 22 {
+            let mut bytes = [0u8; 22];
+            bytes[..src.len()].copy_from_slice(src);
+            Self(AttrValueInner::Inline {
+                len: src.len() as u8,
+                bytes,
+            })
+        } else {
+            Self(AttrValueInner::Owned(value.to_owned()))
+        }
+    }
+}
+
+impl From<String> for AttrValue {
+    #[inline]
+    fn from(value: String) -> Self {
+        Self(AttrValueInner::Owned(value))
     }
 }
 
@@ -75,8 +118,8 @@ impl From<Cow<'static, str>> for AttrValue {
     #[inline]
     fn from(value: Cow<'static, str>) -> Self {
         match value {
-            Cow::Borrowed(s) => Self::Static(s),
-            Cow::Owned(s) => Self::Owned(s),
+            Cow::Borrowed(s) => Self(AttrValueInner::Static(s)),
+            Cow::Owned(s) => Self(AttrValueInner::Owned(s)),
         }
     }
 }
@@ -104,11 +147,7 @@ impl Element {
 
     /// Sets an attribute, as a builder: see [`Element::set`].
     #[must_use]
-    pub fn with(
-        mut self,
-        name: impl Into<Cow<'static, str>>,
-        value: impl Into<Cow<'static, str>>,
-    ) -> Self {
+    pub fn with(mut self, name: impl Into<Cow<'static, str>>, value: impl Into<AttrValue>) -> Self {
         self.set(name, value);
         self
     }
@@ -121,8 +160,8 @@ impl Element {
     }
 
     /// Sets an attribute. A name that is already set keeps its place and takes the new value.
-    pub fn set(&mut self, name: impl Into<Cow<'static, str>>, value: impl Into<Cow<'static, str>>) {
-        self.set_attr(name.into(), AttrValue::from(value.into()));
+    pub fn set(&mut self, name: impl Into<Cow<'static, str>>, value: impl Into<AttrValue>) {
+        self.set_attr(name.into(), value.into());
     }
 
     /// Sets a numeric attribute formatted with JavaScript number text, stored inline without
@@ -265,16 +304,12 @@ impl Element {
             out.push(' ');
             out.push_str(name);
             out.push_str("=\"");
-            match value {
-                AttrValue::InlineSafe { .. } => out.push_str(value.as_str()),
-                AttrValue::Static(s) => {
-                    if matches!(name.as_ref(), "xlink:href" | "href") {
-                        escape_url_attr_into(out, s);
-                    } else {
-                        escape_into(out, s);
-                    }
-                }
-                AttrValue::Owned(s) => {
+            match &value.0 {
+                AttrValueInner::InlineSafe { .. } => out.push_str(value.as_str()),
+                AttrValueInner::Static(_)
+                | AttrValueInner::Inline { .. }
+                | AttrValueInner::Owned(_) => {
+                    let s = value.as_str();
                     if matches!(name.as_ref(), "xlink:href" | "href") {
                         escape_url_attr_into(out, s);
                     } else {
@@ -372,5 +407,20 @@ mod tests {
     fn children_follow_the_text() {
         let group = Element::new("g").child(Element::new("rect").with("x", "1"));
         assert_eq!(group.render(), "<g><rect x=\"1\"/></g>");
+    }
+
+    #[test]
+    fn attributes_accept_borrowed_strings_and_compare_by_value() {
+        let dynamic = String::from("12.5");
+        let borrowed: &str = dynamic.as_str();
+        let from_borrowed = Element::new("rect").with("x", borrowed);
+        let from_owned = Element::new("rect").with("x", dynamic.clone());
+        let from_static = Element::new("rect").with("x", Cow::Borrowed("12.5"));
+        let from_num = Element::new("rect").with_num("x", 12.5);
+
+        assert_eq!(from_borrowed, from_owned);
+        assert_eq!(from_borrowed, from_static);
+        assert_eq!(from_borrowed, from_num);
+        assert_eq!(from_num.render(), "<rect x=\"12.5\"/>");
     }
 }

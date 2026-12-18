@@ -91,7 +91,7 @@ impl LayoutRun<'_> {
 
 /// Callback invoked by `SeedPlan::coordinate_pooled` for each seed attempt.
 pub(crate) type PooledSeedRunner<T, E> =
-    Arc<dyn Fn(usize, i64, &Arc<AtomicBool>) -> Result<Scored<T>, E> + Send + Sync>;
+    Arc<dyn Fn(usize, i64, &(dyn Fn() -> bool + Sync)) -> Result<Scored<T>, E> + Send + Sync>;
 
 /// Resolved seed order and upper bound for simultaneous complete attempts.
 #[derive(Debug, PartialEq, Eq)]
@@ -256,12 +256,23 @@ impl SeedPlan {
     ) -> Result<Selected<T>, SelectionError<E>> {
         let mut selection = Selection::new(self.seeds.len());
         let stop = Arc::new(AtomicBool::new(cancelled()));
+        let caller_poll = || {
+            if stop.load(Acquire) {
+                return true;
+            }
+            if cancelled() {
+                stop.store(true, Release);
+                return true;
+            }
+            false
+        };
         if self.concurrency == 1 || cfg!(target_family = "wasm") {
             for (index, &seed) in self.seeds.iter().enumerate() {
-                if cancelled() {
-                    stop.store(true, Release);
+                if caller_poll() {
+                    break;
                 }
-                let result = match catch_unwind(AssertUnwindSafe(|| run(index, seed, &stop))) {
+                let result = match catch_unwind(AssertUnwindSafe(|| run(index, seed, &caller_poll)))
+                {
                     Ok(result) => result.map_err(AttemptError::Failed),
                     Err(_) => Err(AttemptError::Panicked),
                 };
@@ -291,7 +302,8 @@ impl SeedPlan {
                 let seeds = Arc::clone(&seeds);
                 let run = Arc::clone(&run);
                 let stop = Arc::clone(&stop);
-                crate::worker_pool::submit(move || {
+                let _ = crate::worker_pool::try_submit(move || {
+                    let worker_poll = || stop.load(Acquire);
                     loop {
                         let index = next.fetch_add(1, Relaxed);
                         if index >= seeds.len() {
@@ -299,7 +311,8 @@ impl SeedPlan {
                         }
                         let seed = seeds[index];
                         let result =
-                            match catch_unwind(AssertUnwindSafe(|| run(index, seed, &stop))) {
+                            match catch_unwind(AssertUnwindSafe(|| run(index, seed, &worker_poll)))
+                            {
                                 Ok(result) => result.map_err(AttemptError::Failed),
                                 Err(_) => Err(AttemptError::Panicked),
                             };
@@ -317,11 +330,10 @@ impl SeedPlan {
                 if index >= total {
                     break;
                 }
-                if cancelled() {
-                    stop.store(true, Release);
-                }
+                let _ = caller_poll();
                 let seed = seeds[index];
-                let result = match catch_unwind(AssertUnwindSafe(|| run(index, seed, &stop))) {
+                let result = match catch_unwind(AssertUnwindSafe(|| run(index, seed, &caller_poll)))
+                {
                     Ok(result) => result.map_err(AttemptError::Failed),
                     Err(_) => Err(AttemptError::Panicked),
                 };
