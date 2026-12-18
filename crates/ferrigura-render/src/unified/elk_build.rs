@@ -188,7 +188,11 @@ pub fn build(data: &LayoutData, config: &Config<'_>) -> ElkInput {
         if data.diagram_type == super::markers::ER {
             crate::er::give_markers_room(&mut graph);
         }
-        state.group_padding = Some(crate::design::GROUP_SIDE_PADDING);
+        state.group_padding = Some(if section.roles == crate::design::Roles::Class {
+            28.0
+        } else {
+            crate::design::GROUP_SIDE_PADDING
+        });
     }
     ElkInput { graph, state }
 }
@@ -1090,6 +1094,21 @@ fn configure_subgraph_nodes(
     children_by_id: &HashMap<String, Vec<String>>,
     warnings: &mut Vec<String>,
 ) {
+    let legends = section.design.is_some()
+        && section.roles != crate::design::Roles::Class
+        && section
+            .flowchart
+            .sub_graph_title_margin
+            .as_ref()
+            .and_then(|margin| margin.top)
+            .unwrap_or_default()
+            == 0;
+    let attached: HashSet<_> = data
+        .edges
+        .iter()
+        .filter(|_| legends)
+        .flat_map(|edge| [&edge.start, &edge.end])
+        .collect();
     for node in &data.nodes {
         let Some(&position) = index.get(&node.id) else {
             continue;
@@ -1101,6 +1120,11 @@ fn configure_subgraph_nodes(
             decide_container_algorithm(arena[position].raw_algorithm.as_ref(), warnings);
         let work = &mut arena[position];
         work.container_algorithm = container;
+        // A legend shares the border. Keep a full title row when an edge terminates
+        // on the group and may force the title inside the frame.
+        if legends && !attached.contains(&node.id) {
+            work.label_data.height = (work.label_data.height - 22.0).max(0.0);
+        }
         work.labels.insert(
             0,
             JsonLabel {

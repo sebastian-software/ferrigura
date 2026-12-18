@@ -109,6 +109,9 @@ impl<'a> Renderer<'a> {
         if design.is_some() {
             let weight = conf.actor_font.weight;
             design::measures(&mut conf, explicit("fontSize"));
+            if !explicit("boxMargin") && conf.box_margin == 10.0 {
+                conf.box_margin = 36.0;
+            }
             if explicit("actorFontWeight") {
                 conf.actor_font.weight = weight;
             }
@@ -136,7 +139,10 @@ impl<'a> Renderer<'a> {
             gaps: Vec::new(),
             memo: TextMemo::new(),
             layout,
-            bounds: Bounds::default(),
+            bounds: Bounds {
+                pin_legends: design.is_some(),
+                ..Bounds::default()
+            },
             actor_cnt: -1,
             sequence_numbers: false,
             front: Vec::new(),

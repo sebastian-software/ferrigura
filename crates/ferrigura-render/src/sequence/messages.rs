@@ -176,7 +176,13 @@ impl Renderer<'_> {
             total_offset += 30.0;
             let dx = get_max(&[Some(text_width / 2.0), Some(self.conf.width / 2.0)]);
             let top = self.bounds.vertical_pos - 10.0 + total_offset;
-            let bottom = self.bounds.vertical_pos + 30.0 + total_offset;
+            // The default frame clears the turn itself. The row advance already includes
+            // room for the turn, so adding it again leaves a second blank row.
+            let bottom = if self.design.is_some() {
+                line_start_y + if self.conf.right_angles { 25.0 } else { 22.0 }
+            } else {
+                self.bounds.vertical_pos + 30.0 + total_offset
+            };
             self.bounds
                 .insert(box_margin, model.startx - dx, top, model.stopx + dx, bottom);
         } else {

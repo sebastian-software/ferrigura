@@ -45,14 +45,10 @@ pub const ACTOR_MARGIN: f64 = 40.0;
 /// widest participant's box and [`ACTOR_MARGIN`], unless a label between them needs more.
 pub const MIN_PITCH: f64 = 314.0;
 
-/// The room at the left and the right of a frame's keyword in its tag.
-pub const TAG_SIDE_ROOM: f64 = 10.0;
-
-/// The height of a frame's tag.
-pub const TAG_HEIGHT: f64 = 26.0;
-
-/// The room between a frame's tag and its title, and the inset of a section's title.
-pub const TITLE_GAP: f64 = 10.0;
+/// Distance between the outer frame and the legend.
+pub const LEGEND_INSET: f64 = 24.0;
+/// Distance between the keyword and its condition.
+pub const TITLE_GAP: f64 = 12.0;
 
 /// The room a label's gap in the lifelines leaves around its text.
 pub const GAP_PADDING: f64 = 4.0;

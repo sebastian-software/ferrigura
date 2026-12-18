@@ -79,8 +79,8 @@
       "id": "delivery",
       "isGroup": true,
       "label": "Delivery",
-      "labelHeight": 17.0,
-      "labelWidth": 48.796875,
+      "labelHeight": 22.0,
+      "labelWidth": 62.734375,
       "parentId": null,
       "shape": "rect",
       "width": 0.0
@@ -91,8 +91,8 @@
       "id": "product",
       "isGroup": true,
       "label": "Library service",
-      "labelHeight": 17.0,
-      "labelWidth": 89.9375,
+      "labelHeight": 22.0,
+      "labelWidth": 115.640625,
       "parentId": null,
       "shape": "rect",
       "width": 0.0
@@ -103,8 +103,8 @@
       "id": "stock",
       "isGroup": true,
       "label": "Branch inventory",
-      "labelHeight": 17.0,
-      "labelWidth": 102.765625,
+      "labelHeight": 22.0,
+      "labelWidth": 132.109375,
       "parentId": "product",
       "shape": "rect",
       "width": 0.0
@@ -115,15 +115,15 @@
       "id": "intake",
       "isGroup": true,
       "label": "Reader requests",
-      "labelHeight": 17.0,
-      "labelWidth": 100.84375,
+      "labelHeight": 22.0,
+      "labelWidth": 129.65625,
       "parentId": "product",
       "shape": "rect",
       "width": 0.0
     },
     {
       "direction": null,
-      "height": 58.0,
+      "height": 46.0,
       "id": "portal",
       "isGroup": false,
       "label": "Reader portal",
@@ -131,7 +131,7 @@
       "labelWidth": 0.0,
       "parentId": "intake",
       "shape": "squareRect",
-      "width": 179.6875
+      "width": 155.6875
     },
     {
       "direction": null,
@@ -143,11 +143,11 @@
       "labelWidth": 0.0,
       "parentId": "intake",
       "shape": "squareRect",
-      "width": 202.84375
+      "width": 178.84375
     },
     {
       "direction": null,
-      "height": 58.0,
+      "height": 46.0,
       "id": "queue",
       "isGroup": false,
       "label": "Transfer queue",
@@ -155,7 +155,7 @@
       "labelWidth": 0.0,
       "parentId": "stock",
       "shape": "squareRect",
-      "width": 190.8125
+      "width": 166.8125
     },
     {
       "direction": null,
@@ -167,7 +167,7 @@
       "labelWidth": 0.0,
       "parentId": "stock",
       "shape": "squareRect",
-      "width": 192.703125
+      "width": 168.703125
     },
     {
       "direction": null,
@@ -179,11 +179,11 @@
       "labelWidth": 0.0,
       "parentId": "delivery",
       "shape": "squareRect",
-      "width": 222.078125
+      "width": 198.078125
     },
     {
       "direction": null,
-      "height": 77.80000305175781,
+      "height": 65.80000305175781,
       "id": "alert",
       "isGroup": false,
       "label": "Reader notification",
@@ -191,7 +191,7 @@
       "labelWidth": 0.0,
       "parentId": "delivery",
       "shape": "squareRect",
-      "width": 160.421875
+      "width": 136.421875
     }
   ]
 }

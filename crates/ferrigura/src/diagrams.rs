@@ -268,7 +268,7 @@ fn render_sequence(
         prepared.design,
         &|key| match key {
             "fontSize" => settings.iter().any(|config| config.get(key).is_some()),
-            "mirrorActors" | "actorFontWeight" | "messageFontWeight" => {
+            "boxMargin" | "mirrorActors" | "actorFontWeight" | "messageFontWeight" => {
                 settings.iter().any(|config| {
                     config
                         .get("sequence")

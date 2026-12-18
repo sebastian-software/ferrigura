@@ -6,27 +6,27 @@ An entity relationship diagram draws entities with their attributes and the rela
 
 The default renderer uses the [shared layout pipeline](./flowchart.md#default-look) and the [default rendering rules](../decisions/0023-the-default-rendering.md). Use `compat` for the reference rendering.
 
-| Element            | Default                                                                                         |
-| ------------------ | ----------------------------------------------------------------------------------------------- |
-| Entity box         | Flat outline with a 13 px corner radius, 10 px horizontal padding and a minimum width of 150 px |
-| Name               | Left-aligned on a blue header, with 12 px above and below                                       |
-| Attribute rows     | At least 32 px tall. Only the header has a dividing line.                                       |
-| Columns            | Name, type, keys and comment. Only populated columns take space.                                |
-| Attribute name     | 87.5% of the base size                                                                          |
-| Type               | Muted monospace, with literal angle brackets around generic parameters                          |
-| Keys               | Separate right-aligned badges for PK (green), FK (blue) and UK (amber), including combined keys |
-| Comment            | At 0.875 of the font size, muted                                                                |
-| Text               | Plain: entities decoded, no Markdown, so `*id` keeps its asterisk                               |
-| Entities           | Neutral: no role and no palette slot, whatever the theme                                        |
-| Relation           | `lineColor` at the edge's 1.5 px; identifying solid, non-identifying dashed (5 on, 4 off)       |
-| Exactly one        | Two bars 5 px apart                                                                             |
-| Zero or one        | A bar and a ring                                                                                |
-| One or more        | A crow's foot and a bar                                                                         |
-| Zero or more       | A crow's foot and a ring                                                                        |
-| Straight end       | ELK reserves 40 px before the first turn                                                        |
-| Relationship label | Above a straight horizontal line outside groups, otherwise in a gap in the line                 |
-| Relation to itself | A loop 40 px out from the entity                                                                |
-| Subgraph           | Neutral `clusterBkg`, corner radius 12, no shadow, the same top border legend as a flowchart    |
+| Element            | Default                                                                                              |
+| ------------------ | ---------------------------------------------------------------------------------------------------- |
+| Entity box         | Flat outline with a 13 px corner radius, 10 px horizontal padding and a minimum width of 150 px      |
+| Name               | Left-aligned on a blue header, with 12 px above and below                                            |
+| Attribute rows     | At least 32 px tall. Only the header has a dividing line.                                            |
+| Columns            | Name, type, keys and comment. Only populated columns take space.                                     |
+| Attribute name     | 87.5% of the base size                                                                               |
+| Type               | Muted monospace, with literal angle brackets around generic parameters                               |
+| Keys               | Separate right-aligned badges for PK (green), FK (blue) and UK (amber), including combined keys      |
+| Comment            | At 0.875 of the font size, muted                                                                     |
+| Text               | Plain: entities decoded, no Markdown, so `*id` keeps its asterisk                                    |
+| Entities           | Neutral: no role and no palette slot, whatever the theme                                             |
+| Relation           | `lineColor` at the edge's 1.5 px; identifying solid, non-identifying dashed (5 on, 4 off)            |
+| Exactly one        | Two bars 5 px apart                                                                                  |
+| Zero or one        | A bar and a ring                                                                                     |
+| One or more        | A crow's foot and a bar                                                                              |
+| Zero or more       | A crow's foot and a ring                                                                             |
+| Straight end       | ELK reserves 40 px before the first turn                                                             |
+| Relationship label | Above a straight horizontal line outside groups, otherwise in a gap in the line                      |
+| Relation to itself | A loop 40 px out from the entity                                                                     |
+| Subgraph           | Neutral `clusterBkg`, corner radius 12, no shadow, a top border legend inset by 24 as in a flowchart |
 
 The line stops 4 px short of the outline. The three prongs of a crow's foot meet 13 px back from that endpoint. The ring has a radius of 4.25 px and a fill matching the page background.
 

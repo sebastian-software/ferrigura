@@ -83,11 +83,11 @@
       "labelWidth": 0.0,
       "parentId": null,
       "shape": "squareRect",
-      "width": 152.0
+      "width": 104.0
     },
     {
       "direction": null,
-      "height": 58.0,
+      "height": 46.0,
       "id": "Code",
       "isGroup": false,
       "label": "Code",
@@ -95,11 +95,11 @@
       "labelWidth": 0.0,
       "parentId": null,
       "shape": "squareRect",
-      "width": 152.0
+      "width": 104.0
     },
     {
       "direction": null,
-      "height": 58.0,
+      "height": 46.0,
       "id": "Build",
       "isGroup": false,
       "label": "Build",
@@ -107,7 +107,7 @@
       "labelWidth": 0.0,
       "parentId": null,
       "shape": "squareRect",
-      "width": 152.0
+      "width": 104.0
     },
     {
       "direction": null,
@@ -119,11 +119,11 @@
       "labelWidth": 0.0,
       "parentId": null,
       "shape": "squareRect",
-      "width": 152.0
+      "width": 104.0
     },
     {
       "direction": null,
-      "height": 58.0,
+      "height": 46.0,
       "id": "Ship",
       "isGroup": false,
       "label": "Ship",
@@ -131,11 +131,11 @@
       "labelWidth": 0.0,
       "parentId": null,
       "shape": "squareRect",
-      "width": 152.0
+      "width": 104.0
     },
     {
       "direction": null,
-      "height": 58.0,
+      "height": 46.0,
       "id": "Watch",
       "isGroup": false,
       "label": "Watch",
@@ -143,7 +143,7 @@
       "labelWidth": 0.0,
       "parentId": null,
       "shape": "squareRect",
-      "width": 152.0
+      "width": 104.0
     }
   ]
 }

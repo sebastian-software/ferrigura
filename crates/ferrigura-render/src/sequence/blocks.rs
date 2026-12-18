@@ -253,22 +253,57 @@ impl Renderer<'_> {
     }
 
     /// A block's frame in the default rendering (`docs/diagrams/sequence.md#default-look`): one
-    /// rounded outline colored by the frame's role, sections divided by a dashed hairline, the
-    /// keyword in a tag that fills the frame's corner, and the title beside the tag, at the left,
-    /// in the tag's row. A section's title starts below its divider at the title's column. The
-    /// titles interrupt the lifelines behind them.
+    /// interrupted border and section rules. One gap covers both keyword and condition.
     fn draw_frame(
         &mut self,
         block: &mut Block,
         label: &str,
         end_id: &str,
     ) -> Result<(), RenderError> {
-        use super::design::{FRAME_RADIUS, Gap, TAG_HEIGHT, TAG_SIDE_ROOM, TITLE_GAP};
+        use super::design::{FRAME_RADIUS, Gap, LEGEND_INSET, TITLE_GAP};
         let font = self.conf.message_font.clone();
-        let startx = block.extent.startx.unwrap_or(f64::NAN);
-        let stopx = block.extent.stopx.unwrap_or(f64::NAN);
+        let title = block.title.as_deref().unwrap_or_default();
+        let keyword = super::text::dimensions(&mut self.memo, label, &font)?;
+        let caption = super::text::dimensions(&mut self.memo, title, &font)?;
+        let width = keyword.width
+            + if title.is_empty() {
+                0.0
+            } else {
+                TITLE_GAP + caption.width
+            };
+        let mut required = width;
+        let mut sections = Vec::with_capacity(block.sections.len());
+        let section_word = match label {
+            "alt" => "else",
+            "par" => "and",
+            "critical" => "option",
+            _ => "",
+        };
+        for (index, section) in block.sections.iter().enumerate() {
+            let desc = block.section_titles.get(index).map_or("", String::as_str);
+            let name = super::text::dimensions(&mut self.memo, section_word, &font)?;
+            let info = super::text::dimensions(&mut self.memo, desc, &font)?;
+            let length = name.width
+                + if desc.is_empty() {
+                    0.0
+                } else {
+                    TITLE_GAP + info.width
+                };
+            let y = section.y;
+            required = required.max(length);
+            sections.push((y, desc, length, name.width, info.height));
+        }
+        let left = block.extent.startx.unwrap_or(f64::NAN);
+        let right = block.extent.stopx.unwrap_or(f64::NAN);
+        let extra = (required + 2.0 * LEGEND_INSET - (right - left)).max(0.0) / 2.0;
+        let startx = left - extra;
+        let stopx = right + extra;
         let starty = block.extent.starty.unwrap_or(f64::NAN);
         let stopy = block.extent.stopy.unwrap_or(f64::NAN);
+        if extra > 0.0 {
+            self.bounds
+                .insert(self.conf.box_margin, startx, starty, stopx, stopy);
+        }
 
         let mut group = Element::new("g")
             .with("data-et", "control-structure")
@@ -286,34 +321,13 @@ impl Renderer<'_> {
         }
         // Keep the tint behind messages, nested titles and activations.
         self.lower(wash);
-        for section in &block.sections {
-            group.push_child(
-                frame_line(startx, section.y, stopx, section.y)
-                    .with("style", "stroke-dasharray: 4, 4;"),
-            );
-        }
-
-        // The tag fills the frame's corner, so its outer edges are the frame's, and turns softly
-        // at its own inner corner. The outline is drawn over it.
-        let keyword = super::text::dimensions(&mut self.memo, label, &font)?;
-        let tag_width = keyword.width + 2.0 * TAG_SIDE_ROOM;
-        let (right, bottom) = (startx + tag_width, starty + TAG_HEIGHT);
-        let inner = 8.0;
-        let d = format!(
-            "M {},{} V {} A {r},{r} 0 0 1 {},{} H {} V {} A {inner},{inner} 0 0 1 {},{} Z",
-            number(startx),
-            number(bottom),
-            number(starty + FRAME_RADIUS),
-            number(startx + FRAME_RADIUS),
-            number(starty),
-            number(right),
-            number(bottom - inner),
-            number(right - inner),
-            number(bottom),
-            r = number(FRAME_RADIUS),
-            inner = number(inner),
+        let opening = 7.0;
+        let stroke = format!(
+            "stroke-dasharray:{} {} {} 0",
+            number(LEGEND_INSET - FRAME_RADIUS - opening),
+            number(width + 2.0 * opening),
+            number(2.0 * (stopx - startx + stopy - starty))
         );
-        group.push_child(Element::new("path").with("d", d).with("class", "labelBox"));
         group.push_child(
             Element::new("rect")
                 .with_num("x", startx)
@@ -321,42 +335,53 @@ impl Renderer<'_> {
                 .with_num("width", stopx - startx)
                 .with_num("height", stopy - starty)
                 .with_num("rx", FRAME_RADIUS)
+                .with("style", stroke)
                 .with("class", "loopLine"),
         );
-
-        // The texts stand on the middle of the tag's row: a line's baseline is a little below
-        // the middle, at the font's x-height.
-        let baseline = |row_top: f64| row_top + TAG_HEIGHT / 2.0 + 0.35 * font.size;
-        let mut texts: Vec<(String, f64, f64, &'static str, &'static str)> = vec![(
-            label.to_owned(),
-            startx + tag_width / 2.0,
-            baseline(starty),
-            "middle",
-            "labelText",
-        )];
-        let column = right + TITLE_GAP;
-        let title = block.title.clone().unwrap_or_default();
+        let x = startx + LEGEND_INSET;
+        let baseline = |y: f64| y + 0.35 * font.size;
+        let line = super::text::line_height(&font)?;
+        let mut texts = vec![(label, x, baseline(starty), "labelText")];
         if !title.is_empty() {
-            texts.push((title, column, baseline(starty), "start", "loopText"));
+            texts.push((
+                title,
+                x + keyword.width + TITLE_GAP,
+                baseline(starty),
+                "loopText",
+            ));
         }
-        for (index, section_title) in block.section_titles.clone().iter().enumerate() {
-            let Some(section) = block.sections.get(index) else {
-                continue;
-            };
-            if !section_title.is_empty() {
+        self.gaps.push(Gap::around(
+            x,
+            starty - line / 2.0,
+            width,
+            caption.height.max(line),
+        ));
+        for (y, desc, length, name_width, info_height) in sections {
+            for (a, b) in [(startx, x - opening), (x + length + opening, stopx)] {
+                if a < b {
+                    group.push_child(frame_line(a, y, b, y).with("style", "stroke-dasharray:4 4;"));
+                }
+            }
+            self.gaps.push(Gap::around(
+                x,
+                y - line / 2.0,
+                length,
+                info_height.max(line),
+            ));
+            texts.push((section_word, x, baseline(y), "labelText"));
+            if !desc.is_empty() {
                 texts.push((
-                    section_title.clone(),
-                    column,
-                    baseline(section.y),
-                    "start",
+                    desc,
+                    x + name_width + TITLE_GAP,
+                    baseline(y),
                     "sectionTitle",
                 ));
             }
         }
-        let line = super::text::line_height(&font)?;
-        for (index, (content, x, y, anchor, class)) in texts.into_iter().enumerate() {
+        for (content, x, y, class) in texts {
+            let anchor = "start";
             let data = TextData {
-                text: &content,
+                text: content,
                 x,
                 y,
                 width: None,
@@ -370,15 +395,6 @@ impl Renderer<'_> {
             };
             for element in draw_text(&data)? {
                 group.push_child(element);
-            }
-            if index > 0 {
-                let size = super::text::dimensions(&mut self.memo, &content, &font)?;
-                self.gaps.push(Gap::around(
-                    x,
-                    y - 0.35 * font.size - line / 2.0,
-                    size.width,
-                    size.height,
-                ));
             }
         }
         block.height = js_round(stopy - starty);
@@ -399,6 +415,13 @@ impl Renderer<'_> {
     ) -> Result<(), RenderError> {
         let padding = self.conf.wrap_padding;
         let label_box_height = self.conf.label_box_height;
+        let legend =
+            self.design.is_some() && !matches!(&action, BlockAction::Open { fill: Some(_) });
+        let post_margin = if legend {
+            post_margin.min(8.0)
+        } else {
+            post_margin
+        };
         self.bounds.bump(pre_margin);
         let mut height_adjust = post_margin;
         let id = self.layout.messages[msg_index].id.clone();
@@ -408,7 +431,7 @@ impl Renderer<'_> {
             && let Some(&loop_width) = loop_widths.get(&id)
         {
             let font = self.conf.message_font.clone();
-            // The default rendering's title stands beside its tag, without the reference's
+            // The default rendering's title shares the border with its keyword, without the reference's
             // brackets.
             let bracketed = if self.design.is_some() {
                 text.clone()
@@ -418,7 +441,11 @@ impl Renderer<'_> {
             let wrapped = super::text::wrap(
                 &mut self.memo,
                 &bracketed,
-                loop_width - 2.0 * padding,
+                if self.design.is_some() {
+                    (loop_width + 2.0 * self.conf.box_margin).max(160.0)
+                } else {
+                    loop_width - 2.0 * padding
+                },
                 &font,
             )?;
             {
@@ -429,7 +456,11 @@ impl Renderer<'_> {
             }
             let dims = super::text::dimensions(&mut self.memo, &wrapped, &font)?;
             let total_offset = get_max(&[Some(dims.height), Some(label_box_height)]);
-            height_adjust = post_margin + total_offset;
+            height_adjust = if legend {
+                (dims.height - font.size).max(0.0) + post_margin
+            } else {
+                post_margin + total_offset
+            };
         }
         let msg = self.layout.messages[msg_index].clone();
         match action {

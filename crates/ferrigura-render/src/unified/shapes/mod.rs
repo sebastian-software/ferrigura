@@ -263,7 +263,11 @@ pub fn node_label(
         anchor,
         wrap_in_style: true,
         styles: &declarations,
-        font_size: util::theme_number(&config.theme.font_size).unwrap_or(config.globals.font_size),
+        font_size: if node.is_group && config.section.design.is_some() {
+            clusters::legend_size(config)
+        } else {
+            util::theme_number(&config.theme.font_size).unwrap_or(config.globals.font_size)
+        },
         title: false,
     };
     // The reference's `labelHelper` takes the label's box from `text.getBBox()` (shapes/util.ts
