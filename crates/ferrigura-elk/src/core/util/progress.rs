@@ -12,6 +12,8 @@
 //! Source: `org.eclipse.elk.core.util.BasicProgressMonitor` (elkjs 0.9.3
 //! `lib/elk-worker.js`, `$begin`, `$doSubTask`, `$done_0`, `collectLogs`).
 
+use std::borrow::Cow;
+
 use serde_json::{Map, Value};
 
 /// A handle to one monitor in a [`ProgressMonitor`] tree.
@@ -20,7 +22,7 @@ pub struct Monitor(usize);
 
 #[derive(Debug)]
 struct Node {
-    task_name: Option<String>,
+    task_name: Option<Cow<'static, str>>,
     closed: bool,
     logs: Vec<String>,
     children: Vec<usize>,
@@ -30,6 +32,7 @@ struct Node {
 #[derive(Debug)]
 pub struct ProgressMonitor {
     nodes: Vec<Node>,
+    recording_tree: bool,
     recording_logs: bool,
 }
 
@@ -46,10 +49,23 @@ impl ProgressMonitor {
     pub fn new(logging: bool) -> (Self, Monitor) {
         let mut monitor = ProgressMonitor {
             nodes: Vec::new(),
+            recording_tree: true,
             recording_logs: logging,
         };
         let root = monitor.push_node();
         (monitor, root)
+    }
+
+    /// A no-op monitor for callers that discard the trace tree and disable logging.
+    pub(crate) fn discard() -> (Self, Monitor) {
+        (
+            ProgressMonitor {
+                nodes: Vec::new(),
+                recording_tree: false,
+                recording_logs: false,
+            },
+            Monitor(0),
+        )
     }
 
     fn push_node(&mut self) -> Monitor {
@@ -67,11 +83,42 @@ impl ProgressMonitor {
         self.recording_logs
     }
 
+    /// Whether this monitor records the task hierarchy.
+    pub(crate) fn is_recording_tree(&self) -> bool {
+        self.recording_tree
+    }
+
     /// `begin(name, work)`: names the monitor if it has no name yet.
     ///
     /// Returns `false` when the monitor was already named; that is not an error
     /// in Java and is not one here.
     pub fn begin(&mut self, monitor: Monitor, name: &str, _total_work: f64) -> bool {
+        if !self.recording_tree {
+            return true;
+        }
+        self.begin_cow(monitor, Cow::Owned(name.to_string()), _total_work)
+    }
+
+    /// Like [`Self::begin`] for a static task name, avoiding a heap allocation.
+    pub(crate) fn begin_static(
+        &mut self,
+        monitor: Monitor,
+        name: &'static str,
+        total_work: f64,
+    ) -> bool {
+        self.begin_cow(monitor, Cow::Borrowed(name), total_work)
+    }
+
+    /// Like [`Self::begin`] for an owned or borrowed task name.
+    pub(crate) fn begin_cow(
+        &mut self,
+        monitor: Monitor,
+        name: Cow<'static, str>,
+        _total_work: f64,
+    ) -> bool {
+        if !self.recording_tree {
+            return true;
+        }
         let node = &mut self.nodes[monitor.0];
         if node.closed {
             panic!("The task is already done.");
@@ -79,12 +126,15 @@ impl ProgressMonitor {
         if node.task_name.is_some() {
             return false;
         }
-        node.task_name = Some(name.to_string());
+        node.task_name = Some(name);
         true
     }
 
     /// `subTask(work)`: a new child monitor, or `None` once `monitor` is done.
     pub fn sub_task(&mut self, monitor: Monitor, _work: f64) -> Option<Monitor> {
+        if !self.recording_tree {
+            return Some(Monitor(0));
+        }
         if self.nodes[monitor.0].closed {
             return None;
         }
@@ -95,6 +145,9 @@ impl ProgressMonitor {
 
     /// `done()`: closes the monitor. Panics if it was never begun, as Java does.
     pub fn done(&mut self, monitor: Monitor) {
+        if !self.recording_tree {
+            return;
+        }
         let node = &mut self.nodes[monitor.0];
         if node.task_name.is_none() {
             panic!("The task has not begun yet.");
@@ -111,13 +164,32 @@ impl ProgressMonitor {
 
     /// The tree below `root`, as `collectLogs` writes it.
     pub fn trace(&self, root: Monitor) -> TraceNode {
+        if !self.recording_tree {
+            return TraceNode {
+                name: None,
+                logs: Vec::new(),
+                children: Vec::new(),
+            };
+        }
         self.trace_of(root.0)
+    }
+
+    /// Consumes the monitor and returns the tree below `root` without cloning its strings or logs.
+    pub(crate) fn into_trace(mut self, root: Monitor) -> TraceNode {
+        if !self.recording_tree {
+            return TraceNode {
+                name: None,
+                logs: Vec::new(),
+                children: Vec::new(),
+            };
+        }
+        self.take_trace_of(root.0)
     }
 
     fn trace_of(&self, index: usize) -> TraceNode {
         let node = &self.nodes[index];
         TraceNode {
-            name: node.task_name.clone(),
+            name: node.task_name.as_deref().map(str::to_string),
             logs: if self.recording_logs {
                 node.logs.clone()
             } else {
@@ -128,6 +200,25 @@ impl ProgressMonitor {
                 .iter()
                 .map(|&child| self.trace_of(child))
                 .collect(),
+        }
+    }
+
+    fn take_trace_of(&mut self, index: usize) -> TraceNode {
+        let name = self.nodes[index].task_name.take().map(Cow::into_owned);
+        let logs = if self.recording_logs {
+            std::mem::take(&mut self.nodes[index].logs)
+        } else {
+            Vec::new()
+        };
+        let child_indices = std::mem::take(&mut self.nodes[index].children);
+        let children = child_indices
+            .into_iter()
+            .map(|child| self.take_trace_of(child))
+            .collect();
+        TraceNode {
+            name,
+            logs,
+            children,
         }
     }
 }
@@ -202,6 +293,39 @@ mod tests {
         assert_eq!(
             pm.trace(unnamed).to_json(),
             serde_json::json!({ "name": null })
+        );
+    }
+
+    #[test]
+    fn into_trace_matches_trace_and_discard_is_noop() {
+        let (mut pm, root) = ProgressMonitor::new(true);
+        assert!(pm.begin_static(root, "root", 1.0));
+        let child = pm.sub_task(root, 1.0).unwrap();
+        assert!(pm.begin(child, "child", 1.0));
+        pm.log(child, "note");
+        pm.done(child);
+        pm.done(root);
+        let cloned = pm.trace(root);
+        let moved = pm.into_trace(root);
+        assert_eq!(cloned, moved);
+
+        let (mut noop, root) = ProgressMonitor::discard();
+        assert!(!noop.is_logging_enabled());
+        assert!(!noop.is_recording_tree());
+        assert!(noop.begin_static(root, "ignored", 1.0));
+        let sub = noop.sub_task(root, 1.0).unwrap();
+        assert!(noop.begin(sub, "also ignored", 1.0));
+        noop.log(sub, "dropped");
+        noop.done(sub);
+        noop.done(root);
+        assert!(noop.nodes.is_empty());
+        assert_eq!(
+            noop.into_trace(root),
+            TraceNode {
+                name: None,
+                logs: Vec::new(),
+                children: Vec::new(),
+            }
         );
     }
 }

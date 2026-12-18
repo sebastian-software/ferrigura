@@ -35,7 +35,22 @@ impl PropertyHolder {
     }
 
     /// The position of `id` in `values`, or where it would be inserted.
+    #[inline]
     fn position(&self, id: OptionId) -> Result<usize, usize> {
+        let len = self.values.len();
+        if len == 0 {
+            return Err(0);
+        }
+        if len <= 8 {
+            for (index, (key, _)) in self.values.iter().enumerate() {
+                match key.cmp(&id) {
+                    std::cmp::Ordering::Less => continue,
+                    std::cmp::Ordering::Equal => return Ok(index),
+                    std::cmp::Ordering::Greater => return Err(index),
+                }
+            }
+            return Err(len);
+        }
         self.values.binary_search_by_key(&id, |(key, _)| *key)
     }
 
@@ -140,6 +155,10 @@ impl PropertyHolder {
 
     /// All values set on this holder, for copying (`copyProperties`).
     pub fn copy_from(&mut self, other: &PropertyHolder) {
+        if self.values.is_empty() {
+            self.values.clone_from(&other.values);
+            return;
+        }
         for (id, value) in &other.values {
             self.set(*id, Some(value.clone()));
         }
@@ -233,5 +252,45 @@ mod tests {
             ]
         );
         assert_eq!(target.get(late), Some(&OptionValue::Double(1.0)));
+    }
+
+    #[test]
+    fn lookup_and_copy_match_across_small_and_large_holders() {
+        use crate::core::data::OPTIONS;
+        let ids: Vec<OptionId> = [11, 2, 9, 0, 7, 4, 10, 1, 8, 5, 3, 6]
+            .into_iter()
+            .map(|i| option_by_id(OPTIONS[i].id).expect("registered option"))
+            .collect();
+        let mut holder = PropertyHolder::new();
+        for (step, &id) in ids.iter().enumerate() {
+            holder.set(id, Some(OptionValue::Int(step as i32)));
+            assert!(holder.has(id));
+            assert_eq!(holder.get(id), Some(&OptionValue::Int(step as i32)));
+            // Every previously inserted key stays reachable across the linear/binary threshold.
+            for (prev_step, &prev_id) in ids[..=step].iter().enumerate() {
+                assert_eq!(
+                    holder.get(prev_id),
+                    Some(&OptionValue::Int(prev_step as i32))
+                );
+            }
+        }
+        // Empty target takes the clone fast path; non-empty target merges.
+        let mut empty_target = PropertyHolder::new();
+        empty_target.copy_from(&holder);
+        assert_eq!(empty_target, holder);
+
+        let mut merged_target = PropertyHolder::new();
+        merged_target.set(ids[0], Some(OptionValue::Int(999)));
+        merged_target.copy_from(&holder);
+        assert_eq!(merged_target, holder);
+
+        // Removing back across the threshold keeps remaining entries intact.
+        for &id in &ids[..6] {
+            holder.set(id, None);
+            assert!(!holder.has(id));
+        }
+        for (idx, &id) in ids[6..].iter().enumerate() {
+            assert_eq!(holder.get(id), Some(&OptionValue::Int((idx + 6) as i32)));
+        }
     }
 }

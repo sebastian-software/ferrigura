@@ -202,12 +202,21 @@ fn owned_layout_matches_borrowed_graph_trace_and_errors() {
             let owned = ferrigura_elk::layout_owned(input.clone(), logging);
             match (borrowed, owned) {
                 (Ok(borrowed), Ok(owned)) => {
+                    let borrowed_json = serde_json::to_value(&borrowed.graph).unwrap();
                     assert_eq!(
-                        serde_json::to_value(borrowed.graph).unwrap(),
-                        serde_json::to_value(owned.graph).unwrap(),
+                        borrowed_json,
+                        serde_json::to_value(&owned.graph).unwrap(),
                         "{name}"
                     );
                     assert_eq!(borrowed.trace.to_json(), owned.trace.to_json(), "{name}");
+                    if !logging {
+                        let graph_only = ferrigura_elk::layout_graph_owned(input.clone()).unwrap();
+                        assert_eq!(
+                            borrowed_json,
+                            serde_json::to_value(&graph_only).unwrap(),
+                            "{name}"
+                        );
+                    }
                 }
                 (Err(borrowed), Err(owned)) => {
                     assert_eq!(borrowed.to_string(), owned.to_string(), "{name}")

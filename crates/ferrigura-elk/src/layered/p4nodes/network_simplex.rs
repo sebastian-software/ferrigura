@@ -130,7 +130,7 @@ pub fn place(
     progress: &mut ProgressMonitor,
     monitor: Monitor,
 ) -> Result<(), LayoutError> {
-    progress.begin(monitor, "Network simplex node placement", 1.0);
+    progress.begin_static(monitor, "Network simplex node placement", 1.0);
 
     let favor_straight_edges = graph
         .properties
@@ -146,7 +146,7 @@ pub fn place(
 
     if favor_straight_edges {
         let pm = sub_task(progress, monitor)?;
-        progress.begin(pm, "Straight Edges Pre-Processing", 1.0);
+        progress.begin_static(pm, "Straight Edges Pre-Processing", 1.0);
         placer.prefer_straight_edges();
         progress.done(pm);
     }
@@ -168,7 +168,7 @@ pub fn place(
     // nodes that may resize where space permits: their size edges were collected before
     if !placer.flexible_where_space.is_empty() {
         let pm = sub_task(progress, monitor)?;
-        progress.begin(pm, "Flexible Where Space Processing", 1.0);
+        progress.begin_static(pm, "Flexible Where Space Processing", 1.0);
 
         placer.insert_flexible_where_space_auxiliary_edges();
         // now the nodes may resize -> alter the weights
@@ -189,7 +189,7 @@ pub fn place(
     // post process 'two paths' that have been identified during the call of preferStraightEdges
     if favor_straight_edges {
         let pm = sub_task(progress, monitor)?;
-        progress.begin(pm, "Straight Edges Post-Processing", 1.0);
+        progress.begin_static(pm, "Straight Edges Post-Processing", 1.0);
         placer.post_process_two_paths();
         progress.done(pm);
     }
@@ -228,9 +228,9 @@ impl<'a> Placer<'a> {
         let spacings = Spacings::for_graph(graph);
         Placer {
             graph,
-            ng: NGraph::new(),
+            ng: NGraph::with_capacity(node_count + edge_count, node_count + 2 * edge_count),
             port_map: vec![None; port_count],
-            origins: Vec::new(),
+            origins: Vec::with_capacity(node_count + edge_count),
             order,
             node_layer,
             index_in_layer,

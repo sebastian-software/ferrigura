@@ -36,6 +36,15 @@ pub fn layout_owned(graph: JsonNode, logging: bool) -> Result<Layout, LayoutErro
     run(|| crate::layout_owned(graph, logging))
 }
 
+/// Like [`crate::layout_graph_owned`], with the elkjs 0.12 changes.
+///
+/// # Errors
+///
+/// Returns an error if the graph cannot be imported or laid out.
+pub fn layout_graph_owned(graph: JsonNode) -> Result<JsonNode, LayoutError> {
+    run(|| crate::layout_graph_owned(graph))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
