@@ -113,9 +113,7 @@ impl<F: FnMut(Verb)> Builder<F> {
 
     /// `EmitSegment` of `SVGPathBuilder`.
     pub(crate) fn emit(&mut self, segment: &Segment) {
-        let Some(kind) = segment.kind else {
-            return;
-        };
+        let kind = segment.kind;
         let rel = segment.rel;
         let current = self.current;
         // The absolute point of the segment: the target, plus the current point when it is relative.
