@@ -12,7 +12,7 @@ import samples from '../data/diagram-samples.json';
 import designDark from '../data/diagrams/design-decision-dark.svg?raw';
 import designLight from '../data/diagrams/design-decision.svg?raw';
 import firstDesigned from '../data/diagrams/design-pipeline.svg?raw';
-import { credit, Drawing, Source } from './homepage-specimens';
+import { Drawing, Source } from './homepage-specimens';
 
 /* The drawings of Ferrigura's default look, written by scripts/render-diagram-samples.mjs into
    app/data/ like every other drawing of the page. Mermaid's geometry for the same samples stands on
@@ -83,8 +83,9 @@ export function DesignSheets() {
         </MonoSheet>
       </div>
       <MonoCaption>
-        {credit}, rendered without options. The same samples beside Mermaid&rsquo;s geometry stand
-        on the <Link to="/comparisons/default-look/">comparison page</Link>.
+        Each example uses the default rendering, with no options set. The{' '}
+        <Link to="/comparisons/default-look/">comparison page</Link> shows the same samples beside
+        Mermaid&rsquo;s geometry.
       </MonoCaption>
       <MonoTableView summary="Show the diagram text">
         <Source label={`${sample.label}: the diagram text`}>{sample.source}</Source>
@@ -107,7 +108,7 @@ export function DesignSchemeSheets() {
         </MonoSheet>
       </MonoFacing>
       <MonoCaption>
-        {credit}. Each set is checked for contrast: 4.5 to 1 for text, 3 to 1 for lines.
+        Each set is checked for contrast: 4.5 to 1 for text, 3 to 1 for lines.
       </MonoCaption>
     </figure>
   );

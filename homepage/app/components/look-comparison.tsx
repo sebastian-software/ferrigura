@@ -8,7 +8,7 @@ import {
 } from 'ferramenta-family/monografie';
 
 import samples from '../data/diagram-samples.json';
-import { credit, Drawing, Source } from './homepage-specimens';
+import { Drawing, Source } from './homepage-specimens';
 
 /* The comparison page's drawings: each sample of the default look beside the same text drawn in
    compat, Mermaid's geometry. Written by scripts/render-diagram-samples.mjs into app/data/. */
@@ -59,7 +59,7 @@ export function LookComparison() {
         </MonoSheet>
       </MonoFacing>
       <MonoCaption>
-        {credit}, the same diagram text rendered twice. Only the option differs.
+        Both drawings come from the same diagram text. Only the <code>compat</code> option differs.
       </MonoCaption>
       <MonoTableView summary="Show the diagram text">
         <Source label={`${sample.label}: the diagram text for both drawings`}>
