@@ -186,6 +186,12 @@ fn host_limits_apply_to_raw_text_and_edges() {
     );
     for invalid in ["-1", "1.5", "null", "\"1\""] {
         assert!(
+            render(text, &value(&format!(r#"{{"maxTextSize":{invalid}}}"#)))
+                .unwrap_err()
+                .to_string()
+                .contains("maxTextSize")
+        );
+        assert!(
             render(text, &value(&format!(r#"{{"maxEdges":{invalid}}}"#)))
                 .unwrap_err()
                 .to_string()
@@ -233,5 +239,158 @@ fn malformed_source_and_options_keep_error_precedence() {
             .unwrap_err()
             .to_string()
             .contains("invalid id")
+    );
+}
+
+#[test]
+fn quadrant_chart_syntax_error_is_reported() {
+    let renderer = Renderer::new(&Value::empty_object());
+    let err = renderer
+        .render("quadrantChart\n  point A: [not-a-coord]\n")
+        .unwrap_err();
+    assert!(matches!(err, ferrigura::Error::Parse(_)), "{err:?}");
+}
+
+#[test]
+fn flowchart_probes_return_elk_stages_and_reject_invalid_inputs() {
+    let stages = ferrigura::probes::flowchart_elk_stages(
+        FLOWCHART,
+        &Value::empty_object(),
+        &RenderOptions::default(),
+    )
+    .expect("flowchart ELK probe succeeds");
+    assert!(stages["elkInput"].is_object());
+    assert!(stages["elkOutput"].is_object());
+
+    let not_flow = ferrigura::probes::flowchart_elk_stages(
+        PIE,
+        &Value::empty_object(),
+        &RenderOptions::default(),
+    )
+    .unwrap_err();
+    assert!(
+        matches!(not_flow, ferrigura::Error::Parse(ref e) if e.message == "not a flowchart"),
+        "{not_flow:?}"
+    );
+
+    let too_long = ferrigura::probes::flowchart_elk_stages(
+        FLOWCHART,
+        &value(r#"{"maxTextSize": 5}"#),
+        &RenderOptions::default(),
+    )
+    .unwrap_err();
+    assert!(
+        matches!(too_long, ferrigura::Error::Options(_)),
+        "{too_long:?}"
+    );
+
+    let bad_id = ferrigura::probes::flowchart_elk_stages(
+        FLOWCHART,
+        &Value::empty_object(),
+        &RenderOptions {
+            id: Some("123bad".to_owned()),
+            ..RenderOptions::default()
+        },
+    )
+    .unwrap_err();
+    assert!(matches!(bad_id, ferrigura::Error::Options(_)), "{bad_id:?}");
+}
+
+#[test]
+fn config_warnings_propagates_limit_detection_plugin_and_directive_errors() {
+    let limited = Renderer::new(&value(r#"{"maxTextSize": 5}"#));
+    assert!(matches!(
+        limited.config_warnings(PIE),
+        Err(ferrigura::Error::Options(_))
+    ));
+
+    let full = Renderer::new(&Value::empty_object());
+    assert!(matches!(
+        full.config_warnings("not a diagram"),
+        Err(ferrigura::Error::Parse(_))
+    ));
+
+    let pie_only = Renderer::builder(&Value::empty_object())
+        .with(ferrigura::diagrams::pie())
+        .build();
+    assert!(matches!(
+        pie_only.config_warnings(FLOWCHART),
+        Err(ferrigura::Error::Unsupported(_))
+    ));
+
+    let bad_directive =
+        "%%{init: {\"grid\": {\"placements\": {\"a\": {\"row\": 1.5}}}}}%%\npie\n  \"A\" : 1\n";
+    assert!(matches!(
+        full.config_warnings(bad_directive),
+        Err(ferrigura::Error::Parse(_))
+    ));
+    assert!(matches!(
+        full.render(bad_directive),
+        Err(ferrigura::Error::Parse(_))
+    ));
+}
+
+#[test]
+fn canonical_json_fallback_and_null_directives_hash_and_cache_cleanly() {
+    // Nesting beyond serde_json's 128-level recursion limit forces `canonical_value_json` during
+    // Renderer::build; include booleans, a number, and a multi-element array at the leaf.
+    let mut leaf = std::collections::BTreeMap::new();
+    leaf.insert("nan".to_owned(), Value::Number(f64::NAN));
+    leaf.insert("yes".to_owned(), Value::Bool(true));
+    leaf.insert("no".to_owned(), Value::Bool(false));
+    leaf.insert(
+        "list".to_owned(),
+        Value::Array(vec![Value::Null, Value::Number(1.0)]),
+    );
+    let mut nested = Value::Object(leaf);
+    for _ in 0..135 {
+        let mut outer = std::collections::BTreeMap::new();
+        outer.insert("n".to_owned(), nested);
+        nested = Value::Object(outer);
+    }
+    let renderer = Renderer::new(&nested);
+    let directed = "%%{init: {\"theme\": null}}%%\npie\n  \"A\" : 1\n";
+    let first = renderer.render(directed).expect("first render");
+    let second = renderer.render(directed).expect("cached render");
+    assert_eq!(first, second);
+    assert!(first.starts_with("<svg "));
+}
+
+#[test]
+#[ignore = "spawned by missing_default_fonts_returns_a_text_error in a clean child process"]
+fn missing_default_fonts_child() {
+    let err = Renderer::new(&Value::empty_object())
+        .render(PIE)
+        .unwrap_err();
+    assert!(
+        matches!(err, ferrigura::Error::Text(_)),
+        "expected Text error without default fonts, got {err:?}"
+    );
+}
+
+#[test]
+fn missing_default_fonts_returns_a_text_error() {
+    let empty_dir =
+        std::env::temp_dir().join(format!("ferrigura-empty-fonts-{}", std::process::id()));
+    std::fs::create_dir_all(&empty_dir).expect("create temp dir");
+    let exe = std::env::current_exe().expect("current test binary");
+    let output = std::process::Command::new(exe)
+        .args([
+            "--exact",
+            "missing_default_fonts_child",
+            "--ignored",
+            "--nocapture",
+        ])
+        .env("FERRIGURA_FONT_DIR", &empty_dir)
+        .env("HOME", &empty_dir)
+        .env("XDG_CACHE_HOME", &empty_dir)
+        .output()
+        .expect("spawn child test process");
+    let _ = std::fs::remove_dir_all(&empty_dir);
+    assert!(
+        output.status.success(),
+        "child test failed:\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
     );
 }
