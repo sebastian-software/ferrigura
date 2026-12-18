@@ -31,12 +31,6 @@
 .fgr-stacked > .mono-facing {
   grid-template-columns: minmax(0, 1fr);
 }
-.fgr-stacked > .mono-facing::before {
-  display: none;
-}
-.fgr-stacked > .mono-facing .mono-sheet + .mono-sheet {
-  border-top: 1px solid var(--mono-hair);
-}
 .fgr-gallery > .mono-compare {
   margin: 20px 0 16px;
 }
@@ -115,9 +109,14 @@
   margin: 16px 0 0;
   font: 400 13.5px/1.4 var(--mono-sans);
 }
-/* The dark scheme stands on the page's darkest ink; the drawing brings no ground. */
+/* The dark scheme stands on the page's darkest ink; the drawing brings no ground.
+   Its ring keeps the hairline and shadow but drops the paper's light top edge. */
 .fgr-pair .fgr-dark {
   background: var(--mono-ink);
+  box-shadow:
+    0 0 0 1px var(--mono-hair-2),
+    0 18px 36px -28px rgba(38, 35, 31, 0.55),
+    0 2px 4px rgba(38, 35, 31, 0.05);
 }
 .fgr-pair .fgr-dark .mono-sheet-head {
   color: var(--mono-steel);
@@ -333,9 +332,6 @@
 /* The long return routes need the full page width to keep their labels readable. */
 .fgr-layout-pair[data-layout='delivery-cycle'] > .mono-facing {
   grid-template-columns: minmax(0, 1fr);
-}
-.fgr-layout-pair[data-layout='delivery-cycle'] > .mono-facing::before {
-  display: none;
 }
 /* The layout comparison uses standalone SVG files, sized independently. */
 .fgr-layout-pair .fgr-layout-drawing {
