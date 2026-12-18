@@ -83,28 +83,38 @@ fn decode(data: &[u8]) -> Result<Faces, String> {
         .collect()
 }
 
-fn cache_root() -> Result<PathBuf, String> {
-    if let Some(dir) = env::var_os("FERRIGURA_FONT_CACHE").filter(|d| !d.is_empty()) {
+#[cfg(windows)]
+const CACHE_ENV: &str = "LOCALAPPDATA";
+#[cfg(not(windows))]
+const CACHE_ENV: &str = "XDG_CACHE_HOME";
+
+#[cfg(target_os = "macos")]
+const HOME_CACHE_DIR: &str = "Library/Caches";
+#[cfg(not(target_os = "macos"))]
+const HOME_CACHE_DIR: &str = ".cache";
+
+fn cache_root_from(
+    font_cache: Option<std::ffi::OsString>,
+    base_env: Option<std::ffi::OsString>,
+    home: Option<PathBuf>,
+) -> Result<PathBuf, String> {
+    if let Some(dir) = font_cache.filter(|d| !d.is_empty()) {
         return Ok(dir.into());
     }
-    let base = env::var_os(if cfg!(windows) {
-        "LOCALAPPDATA"
-    } else {
-        "XDG_CACHE_HOME"
-    })
-    .map(PathBuf::from)
-    .filter(|p| p.is_absolute())
-    .or_else(|| {
-        env::home_dir().map(|home| {
-            home.join(if cfg!(target_os = "macos") {
-                "Library/Caches"
-            } else {
-                ".cache"
-            })
-        })
-    })
-    .ok_or("set FERRIGURA_FONT_CACHE to a writable cache directory")?;
+    let base = base_env
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| home.map(|home| home.join(HOME_CACHE_DIR)))
+        .ok_or("set FERRIGURA_FONT_CACHE to a writable cache directory")?;
     Ok(base.join("ferrigura"))
+}
+
+fn cache_root() -> Result<PathBuf, String> {
+    cache_root_from(
+        env::var_os("FERRIGURA_FONT_CACHE"),
+        env::var_os(CACHE_ENV),
+        env::home_dir(),
+    )
 }
 
 fn read_cache(path: &Path) -> Result<Option<Faces>, String> {
@@ -134,7 +144,12 @@ fn read_cache(path: &Path) -> Result<Option<Faces>, String> {
     decode(&data).map(Some)
 }
 
-fn cached(root: &Path, fetch: impl FnOnce() -> Result<Vec<u8>, String>) -> Result<Faces, String> {
+static NEXT_TEMP_ID: AtomicU64 = AtomicU64::new(0);
+
+fn cached_dyn(
+    root: &Path,
+    fetch: &mut dyn FnMut() -> Result<Vec<u8>, String>,
+) -> Result<Faces, String> {
     let path = root.join(format!("{SHA256}.json"));
     let read = || read_cache(&path).map_err(|e| format!("{}: {e}", path.display()));
     if let Some(faces) = read()? {
@@ -143,12 +158,11 @@ fn cached(root: &Path, fetch: impl FnOnce() -> Result<Vec<u8>, String>) -> Resul
     let data = fetch()?;
     let faces = decode(&data)?;
     fs::create_dir_all(root).map_err(|e| format!("{}: {e}", root.display()))?;
-    static NEXT: AtomicU64 = AtomicU64::new(0);
     let (temp, mut file) = loop {
         let temp = root.join(format!(
             ".defaults-{}-{}.tmp",
             std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
+            NEXT_TEMP_ID.fetch_add(1, Ordering::Relaxed)
         ));
         match fs::File::create_new(&temp) {
             Ok(file) => break (temp, file),
@@ -192,7 +206,12 @@ pub fn ensure_with(fetch: impl FnOnce() -> Result<Vec<u8>, String>) -> Result<()
         }
         directory(Path::new(&dir))
     } else {
-        cache_root().and_then(|root| cached(&root, fetch))
+        let mut fetch = Some(fetch);
+        cache_root().and_then(|root| {
+            cached_dyn(&root, &mut || {
+                fetch.take().map_or_else(|| Err(String::new()), |f| f())
+            })
+        })
     };
     let faces = result.map_err(TextError::Registration)?;
     let _ = FONTS.set(faces);
@@ -270,18 +289,13 @@ mod tests {
     impl Scratch {
         fn new() -> Self {
             static NEXT: AtomicU64 = AtomicU64::new(0);
-            loop {
-                let path = env::temp_dir().join(format!(
-                    "ferrigura-defaults-{}-{}",
-                    std::process::id(),
-                    NEXT.fetch_add(1, Ordering::Relaxed)
-                ));
-                match fs::create_dir(&path) {
-                    Ok(()) => return Self(path),
-                    Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
-                    Err(e) => panic!("cannot create test directory: {e}"),
-                }
-            }
+            let path = env::temp_dir().join(format!(
+                "ferrigura-defaults-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+            fs::create_dir(&path).expect("create unique scratch directory");
+            Self(path)
         }
 
         fn object(&self) -> PathBuf {
@@ -319,7 +333,8 @@ mod tests {
                     let data = base64::engine::general_purpose::STANDARD.encode(bytes);
                     let file = serde_json::to_string(&name).unwrap();
                     fonts.push(format!(r#"{{"fileName":{file},"data":"{data}"}}"#));
-                } else if name.ends_with(".md") || name.ends_with(".txt") {
+                } else {
+                    assert!(name.ends_with(".md") || name.ends_with(".txt"));
                     notice(format!("fonts/{name}"));
                 }
             }
@@ -334,6 +349,17 @@ mod tests {
         })
     }
 
+    fn cached(
+        root: &Path,
+        mut fetch: impl FnMut() -> Result<Vec<u8>, String>,
+    ) -> Result<Faces, String> {
+        cached_dyn(root, &mut fetch)
+    }
+
+    fn unexpected_fetch() -> Result<Vec<u8>, String> {
+        Err("unexpected fetch".into())
+    }
+
     #[test]
     fn cold_and_warm_caches_match_every_pinned_local_face() {
         let root = Scratch::new();
@@ -345,8 +371,9 @@ mod tests {
             assert!(bytes == &expected[index]);
         }
         assert!(fs::read(root.object()).unwrap() == package());
-        let warm = cached(&root.0, || panic!("warm cache fetched again")).unwrap();
+        let warm = cached(&root.0, unexpected_fetch).unwrap();
         assert!(warm == faces);
+        assert!(unexpected_fetch().is_err());
     }
 
     #[test]
@@ -356,8 +383,8 @@ mod tests {
         assert_eq!(error, "offline");
         let mut tampered = package().to_vec();
         tampered[SIZE / 2] ^= 1;
-        for data in [package()[..SIZE - 1].to_vec(), tampered] {
-            let error = cached(&root.0, || Ok(data)).unwrap_err();
+        for mut data in [package()[..SIZE - 1].to_vec(), tampered] {
+            let error = cached(&root.0, || Ok(std::mem::take(&mut data))).unwrap_err();
             assert!(error.contains("integrity"), "{error}");
         }
         assert_eq!(fs::read_dir(&root.0).unwrap().count(), 0);
@@ -374,7 +401,7 @@ mod tests {
         oversized.push(0);
         for data in [package()[..SIZE - 1].to_vec(), tampered, oversized] {
             fs::write(root.object(), &data).unwrap();
-            let error = cached(&root.0, || panic!("unexpected fetch")).unwrap_err();
+            let error = cached(&root.0, unexpected_fetch).unwrap_err();
             assert!(error.contains("integrity"), "{error}");
             assert!(fs::read(root.object()).unwrap() == data);
         }
@@ -420,5 +447,98 @@ mod tests {
         assert!(error.contains("integrity"), "{error}");
         assert_eq!(fs::read(root.object()).unwrap(), b"corrupt winner");
         assert_eq!(fs::read_dir(&root.0).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn cache_root_and_directory_validation_cover_every_error_and_fallback() {
+        use std::ffi::OsString;
+
+        // cache_root_from priority: explicit env > absolute XDG/LOCALAPPDATA > home > error.
+        assert_eq!(
+            cache_root_from(Some(OsString::from("/custom/cache")), None, None).unwrap(),
+            PathBuf::from("/custom/cache")
+        );
+        assert_eq!(
+            cache_root_from(
+                Some(OsString::new()),
+                Some(OsString::from("/xdg/base")),
+                Some(PathBuf::from("/home/u")),
+            )
+            .unwrap(),
+            PathBuf::from("/xdg/base/ferrigura")
+        );
+        assert_eq!(
+            cache_root_from(
+                None,
+                Some(OsString::from("relative/ignored")),
+                Some(PathBuf::from("/home/u")),
+            )
+            .unwrap(),
+            PathBuf::from("/home/u")
+                .join(HOME_CACHE_DIR)
+                .join("ferrigura")
+        );
+        assert!(cache_root_from(None, None, None).is_err());
+        assert!(cache_root().is_ok());
+
+        // directory() / load_directory() reject missing files and tampered digests.
+        let empty = Scratch::new();
+        assert!(load_directory(&empty.0).is_err());
+        let tampered = Scratch::new();
+        for face in FACES {
+            let src = fixture_directory().join(face.file_name());
+            let mut bytes = fs::read(&src).unwrap();
+            if face.file_name() == FACES[0].file_name() {
+                bytes[0] ^= 1;
+            }
+            fs::write(tampered.0.join(face.file_name()), bytes).unwrap();
+        }
+        let err = load_directory(&tampered.0).unwrap_err().to_string();
+        assert!(err.contains("integrity check failed"), "{err}");
+
+        // read_cache rejects a directory at the cache object path and a symlink (Unix O_NOFOLLOW).
+        let dir_obj = Scratch::new();
+        fs::create_dir(dir_obj.object()).unwrap();
+        let err = cached(&dir_obj.0, unexpected_fetch).unwrap_err();
+        assert!(err.contains("not a regular font cache file"), "{err}");
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::{PermissionsExt, symlink};
+
+            let link_obj = Scratch::new();
+            symlink(fixture_directory(), link_obj.object()).unwrap();
+            assert!(cached(&link_obj.0, unexpected_fetch).is_err());
+
+            // create_dir_all fails when the parent directory is read-only.
+            let ro_parent = Scratch::new();
+            fs::set_permissions(&ro_parent.0, fs::Permissions::from_mode(0o555)).unwrap();
+            let mkdir_err =
+                cached(&ro_parent.0.join("sub"), || Ok(package().to_vec())).unwrap_err();
+            fs::set_permissions(&ro_parent.0, fs::Permissions::from_mode(0o755)).unwrap();
+            assert!(!mkdir_err.is_empty());
+
+            // Pre-existing temp files trigger the AlreadyExists retry loop cleanly even under
+            // concurrent tests advancing NEXT_TEMP_ID.
+            let retry = Scratch::new();
+            let base_id = NEXT_TEMP_ID.load(Ordering::Relaxed);
+            for offset in 0..16 {
+                let colliding = retry.0.join(format!(
+                    ".defaults-{}-{}.tmp",
+                    std::process::id(),
+                    base_id + offset
+                ));
+                fs::write(&colliding, b"taken").unwrap();
+            }
+            let faces = cached(&retry.0, || Ok(package().to_vec())).unwrap();
+            assert_eq!(faces.len(), HASHES.len());
+
+            // Read-only cache directory fails create_new with PermissionDenied.
+            let ro = Scratch::new();
+            fs::set_permissions(&ro.0, fs::Permissions::from_mode(0o555)).unwrap();
+            let err = cached(&ro.0, || Ok(package().to_vec())).unwrap_err();
+            fs::set_permissions(&ro.0, fs::Permissions::from_mode(0o755)).unwrap();
+            assert!(!err.is_empty());
+        }
     }
 }

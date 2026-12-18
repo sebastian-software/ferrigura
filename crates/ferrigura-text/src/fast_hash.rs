@@ -69,32 +69,7 @@ impl Hasher for FastHasher {
     }
 
     #[inline]
-    fn write_u64(&mut self, i: u64) {
-        self.mix(i);
-    }
-
-    #[inline]
     fn write_usize(&mut self, i: usize) {
-        self.mix(i as u64);
-    }
-
-    #[inline]
-    fn write_i8(&mut self, i: i8) {
-        self.mix(i as u8 as u64);
-    }
-
-    #[inline]
-    fn write_i16(&mut self, i: i16) {
-        self.mix(i as u16 as u64);
-    }
-
-    #[inline]
-    fn write_i32(&mut self, i: i32) {
-        self.mix(i as u32 as u64);
-    }
-
-    #[inline]
-    fn write_i64(&mut self, i: i64) {
         self.mix(i as u64);
     }
 

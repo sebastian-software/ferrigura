@@ -26,6 +26,8 @@ jobs:
             features: ''
           - crate: ferrigura-cose
             features: ''
+          - crate: ferrigura-text
+            features: ''
           - crate: ferrigura
             features: tala
     steps:

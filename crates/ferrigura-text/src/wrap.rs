@@ -56,6 +56,14 @@ pub fn measure_words(
     size: f64,
     shown: impl Fn(&str) -> String,
 ) -> Result<f64, TextError> {
+    measure_words_dyn(words, size, &shown)
+}
+
+fn measure_words_dyn(
+    words: &[Word],
+    size: f64,
+    shown: &dyn Fn(&str) -> String,
+) -> Result<f64, TextError> {
     let mut total = 0.0;
     for (index, word) in words.iter().enumerate() {
         let shown = shown(&word.text);
@@ -83,6 +91,15 @@ pub fn split_word_to_fit_width<'a, F>(
 where
     F: FnMut(&[Word]) -> Result<bool, TextError>,
 {
+    split_word_to_fit_width_dyn(word, fits)
+}
+
+type WordPredicate<'a> = dyn FnMut(&[Word]) -> Result<bool, TextError> + 'a;
+
+fn split_word_to_fit_width_dyn<'a>(
+    word: &Word<'a>,
+    fits: &mut WordPredicate<'_>,
+) -> Result<(Word<'a>, Word<'a>), TextError> {
     let (used, _) = fit_word_prefix(&word.text, word.face, fits)?;
     let rest = Word {
         text: word.text[used.text.len()..].to_owned(),
@@ -92,14 +109,11 @@ where
 }
 
 /// Returns the first line of the word and whether the entire input fit.
-fn fit_word_prefix<'a, F>(
+fn fit_word_prefix<'a>(
     text: &str,
     face: &'a Face,
-    fits: &mut F,
-) -> Result<(Word<'a>, bool), TextError>
-where
-    F: FnMut(&[Word]) -> Result<bool, TextError>,
-{
+    fits: &mut WordPredicate<'_>,
+) -> Result<(Word<'a>, bool), TextError> {
     let mut used = Word {
         text: String::new(),
         face,
@@ -135,7 +149,7 @@ pub fn split_line_to_fit_width<'a, F>(
 where
     F: FnMut(&[Word]) -> Result<bool, TextError>,
 {
-    split_line_keeping_words(line, fits, None::<&mut F>)
+    split_line_keeping_words_dyn(line, fits, None)
 }
 
 /// [`split_line_to_fit_width`] with an optional second test, `whole`: a word that does not fit on
@@ -148,12 +162,21 @@ where
 pub fn split_line_keeping_words<'a, F, G>(
     line: &[Word<'a>],
     fits: &mut F,
-    mut whole: Option<&mut G>,
+    whole: Option<&mut G>,
 ) -> Result<Vec<Vec<Word<'a>>>, TextError>
 where
     F: FnMut(&[Word]) -> Result<bool, TextError>,
     G: FnMut(&[Word]) -> Result<bool, TextError>,
 {
+    let whole: Option<&mut WordPredicate<'_>> = whole.map(|f| f as &mut WordPredicate<'_>);
+    split_line_keeping_words_dyn(line, fits, whole)
+}
+
+fn split_line_keeping_words_dyn<'a>(
+    line: &[Word<'a>],
+    fits: &mut WordPredicate<'_>,
+    mut whole: Option<&mut WordPredicate<'_>>,
+) -> Result<Vec<Vec<Word<'a>>>, TextError> {
     if line.iter().any(|word| word.text.contains('\n')) {
         return Err(TextError::NewlineInLine);
     }
@@ -247,10 +270,7 @@ where
     F: FnMut(&[Word]) -> Result<bool, TextError>,
     G: FnMut(&[Word]) -> Result<bool, TextError>,
 {
-    if fits(line)? {
-        return Ok(vec![line.to_vec()]);
-    }
-    split_line_keeping_words(line, &mut fits, Some(&mut whole))
+    fit_line_dyn(line, &mut fits, Some(&mut whole))
 }
 
 /// `createFormattedText` in `createText.ts`: a line that fits is kept as it is, including an empty
@@ -263,10 +283,18 @@ pub fn fit_line<'a, F>(line: &[Word<'a>], mut fits: F) -> Result<Vec<Vec<Word<'a
 where
     F: FnMut(&[Word]) -> Result<bool, TextError>,
 {
+    fit_line_dyn(line, &mut fits, None)
+}
+
+fn fit_line_dyn<'a>(
+    line: &[Word<'a>],
+    fits: &mut WordPredicate<'_>,
+    whole: Option<&mut WordPredicate<'_>>,
+) -> Result<Vec<Vec<Word<'a>>>, TextError> {
     if fits(line)? {
         return Ok(vec![line.to_vec()]);
     }
-    split_line_to_fit_width(line, &mut fits)
+    split_line_keeping_words_dyn(line, fits, whole)
 }
 
 /// Wraps one line of text, with no line breaks in it, into lines no wider than `max_width` pixels,
@@ -325,10 +353,11 @@ mod tests {
     #[test]
     fn split_word_in_place_handles_graphemes_empty_and_single_grapheme_overflow() {
         // Empty word stays empty.
-        let (first, rest) =
-            split_word_to_fit_width(&word(""), &mut |w| Ok(w[0].text.chars().count() <= 3))
-                .unwrap();
+        let mut fits_three = |w: &[Word]| Ok(w[0].text.chars().count() <= 3);
+        let (first, rest) = split_word_to_fit_width(&word(""), &mut fits_three).unwrap();
         assert_eq!((first.text.as_str(), rest.text.as_str()), ("", ""));
+        let (first, rest) = split_word_to_fit_width(&word("abcd"), &mut fits_three).unwrap();
+        assert_eq!((first.text.as_str(), rest.text.as_str()), ("abc", "d"));
 
         // Multi-codepoint grapheme clusters are never split mid-cluster, and an oversized first
         // grapheme still makes progress.
@@ -374,9 +403,16 @@ mod tests {
 
     #[test]
     fn split_line_rejects_embedded_newline() {
+        let mut always_fits = |_: &[Word]| Ok(true);
+        assert_eq!(
+            split_line_to_fit_width(&[word("ok")], &mut always_fits)
+                .unwrap()
+                .len(),
+            1
+        );
         let line = vec![word("ok"), word("bad\nword")];
         assert!(matches!(
-            split_line_to_fit_width(&line, &mut |_| Ok(true)),
+            split_line_to_fit_width(&line, &mut always_fits),
             Err(TextError::NewlineInLine)
         ));
     }
@@ -407,10 +443,11 @@ mod tests {
             let mut measured_bytes = 0;
             let mut fits = |words: &[Word]| {
                 measured_bytes += words.iter().map(|word| word.text.len()).sum::<usize>();
-                Ok(measure_words(words, 16.0, str::to_owned)? <= 120.0)
+                Ok(measure_words(words, 16.0, str::to_owned).unwrap() <= 120.0)
             };
-            let whole =
-                &mut |words: &[Word]| Ok(measure_words(words, 16.0, str::to_owned)? <= 480.0);
+            let whole = &mut |words: &[Word]| {
+                Ok(measure_words(words, 16.0, str::to_owned).unwrap() <= 480.0)
+            };
             let wrapped =
                 split_line_keeping_words(&line, &mut fits, keep_words.then_some(whole)).unwrap();
             let text: String = wrapped
