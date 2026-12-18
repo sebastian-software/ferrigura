@@ -294,11 +294,183 @@ impl std::fmt::Debug for SharedShapeCache {
     }
 }
 
-#[derive(Default)]
+const LRU_NONE: usize = usize::MAX;
+
+struct LruSlot {
+    key: SharedKey,
+    // A weak handle keeps the Arc allocation address unique without retaining the font bytes.
+    data_owner: Option<Weak<Vec<u8>>>,
+    shaped: Arc<ShapedRun>,
+    charge: usize,
+    prev: usize,
+    next: usize,
+}
+
 struct SharedShapeState {
-    entries: FastHashMap<SharedKey, SharedEntry>,
+    entries: FastHashMap<SharedKey, usize>,
+    slots: Vec<Option<LruSlot>>,
+    free: Vec<usize>,
+    head: usize,
+    tail: usize,
     bytes: usize,
-    clock: u64,
+}
+
+impl Default for SharedShapeState {
+    fn default() -> Self {
+        Self {
+            entries: FastHashMap::default(),
+            slots: Vec::new(),
+            free: Vec::new(),
+            head: LRU_NONE,
+            tail: LRU_NONE,
+            bytes: 0,
+        }
+    }
+}
+
+impl SharedShapeState {
+    fn unlink(&mut self, idx: usize) {
+        let Some((prev, next)) = self
+            .slots
+            .get(idx)
+            .and_then(Option::as_ref)
+            .map(|slot| (slot.prev, slot.next))
+        else {
+            return;
+        };
+        if prev != LRU_NONE {
+            if let Some(prev_slot) = self.slots.get_mut(prev).and_then(Option::as_mut) {
+                prev_slot.next = next;
+            }
+        } else {
+            self.head = next;
+        }
+        if next != LRU_NONE {
+            if let Some(next_slot) = self.slots.get_mut(next).and_then(Option::as_mut) {
+                next_slot.prev = prev;
+            }
+        } else {
+            self.tail = prev;
+        }
+        if let Some(slot) = self.slots.get_mut(idx).and_then(Option::as_mut) {
+            slot.prev = LRU_NONE;
+            slot.next = LRU_NONE;
+        }
+    }
+
+    fn push_front(&mut self, idx: usize) {
+        let old_head = self.head;
+        if let Some(slot) = self.slots.get_mut(idx).and_then(Option::as_mut) {
+            slot.prev = LRU_NONE;
+            slot.next = old_head;
+        }
+        if old_head != LRU_NONE {
+            if let Some(head_slot) = self.slots.get_mut(old_head).and_then(Option::as_mut) {
+                head_slot.prev = idx;
+            }
+        } else {
+            self.tail = idx;
+        }
+        self.head = idx;
+    }
+
+    fn touch(&mut self, idx: usize) {
+        if self.head != idx {
+            self.unlink(idx);
+            self.push_front(idx);
+        }
+    }
+
+    fn free_slot(&mut self, idx: usize) -> Option<LruSlot> {
+        self.unlink(idx);
+        let slot = self.slots.get_mut(idx).and_then(Option::take)?;
+        self.bytes = self.bytes.saturating_sub(slot.charge);
+        self.free.push(idx);
+        Some(slot)
+    }
+
+    fn evict_tail(&mut self) -> bool {
+        let idx = self.tail;
+        if idx == LRU_NONE {
+            return false;
+        }
+        if let Some(slot) = self.free_slot(idx) {
+            self.entries.remove(&slot.key);
+            true
+        } else {
+            false
+        }
+    }
+
+    fn get(&mut self, lookup: &dyn SharedKeyRef) -> Option<(Arc<str>, Arc<ShapedRun>)> {
+        let &idx = self.entries.get(lookup)?;
+        let stale = self
+            .slots
+            .get(idx)
+            .and_then(Option::as_ref)
+            .is_none_or(|slot| {
+                slot.data_owner
+                    .as_ref()
+                    .is_some_and(|weak| weak.strong_count() == 0)
+            });
+        if stale {
+            if let Some(slot) = self.free_slot(idx) {
+                self.entries.remove(&slot.key);
+            }
+            return None;
+        }
+        let result = self
+            .slots
+            .get(idx)
+            .and_then(Option::as_ref)
+            .map(|slot| (Arc::clone(&slot.key.text), Arc::clone(&slot.shaped)))?;
+        self.touch(idx);
+        Some(result)
+    }
+
+    fn insert(
+        &mut self,
+        key: SharedKey,
+        data_owner: Option<Weak<Vec<u8>>>,
+        shaped: Arc<ShapedRun>,
+        charge: usize,
+    ) {
+        if let Some(old_idx) = self.entries.remove(&key) {
+            let _ = self.free_slot(old_idx);
+        }
+        while self.entries.len() >= SHARED_MAX_ENTRIES
+            || self.bytes.saturating_add(charge) > SHARED_MAX_BYTES
+        {
+            if !self.evict_tail() {
+                break;
+            }
+        }
+        let slot = LruSlot {
+            key: key.clone(),
+            data_owner,
+            shaped,
+            charge,
+            prev: LRU_NONE,
+            next: LRU_NONE,
+        };
+        let idx = if let Some(free_idx) = self.free.pop() {
+            if let Some(cell) = self.slots.get_mut(free_idx) {
+                *cell = Some(slot);
+                free_idx
+            } else {
+                let i = self.slots.len();
+                self.slots.push(Some(slot));
+                i
+            }
+        } else {
+            let i = self.slots.len();
+            self.slots.push(Some(slot));
+            i
+        };
+        self.push_front(idx);
+        self.bytes = self.bytes.saturating_add(charge);
+        self.entries.insert(key, idx);
+    }
 }
 
 trait SharedKeyRef {
@@ -370,14 +542,6 @@ impl SharedKeyRef for SharedLookupKey<'_> {
     }
 }
 
-struct SharedEntry {
-    // A weak handle keeps the Arc allocation address unique without retaining the font bytes.
-    data_owner: Option<Weak<Vec<u8>>>,
-    shaped: Arc<ShapedRun>,
-    charge: usize,
-    used: u64,
-}
-
 #[derive(Default)]
 struct ShapeCache {
     // Diagrams typically touch 1-4 faces; a small linear table avoids hashing and RandomState init.
@@ -389,7 +553,7 @@ struct ShapeCache {
 struct FaceCache {
     // Keep registered font bytes alive while their address is used as identity.
     _data: FontData,
-    runs: HashMap<String, Arc<ShapedRun>, FastBuildHasher>,
+    runs: HashMap<Arc<str>, Arc<ShapedRun>, FastBuildHasher>,
 }
 
 thread_local! {
@@ -444,7 +608,7 @@ impl std::ops::Deref for Shaped {
 fn insert_local_cache(
     face: &Face,
     key: (usize, usize),
-    text: &str,
+    text: Arc<str>,
     shaped: &Arc<ShapedRun>,
     bytes: usize,
 ) {
@@ -466,7 +630,7 @@ fn insert_local_cache(
                 ));
                 &mut cache.faces[idx].1
             };
-            face_cache.runs.insert(text.to_owned(), Arc::clone(shaped));
+            face_cache.runs.insert(text, Arc::clone(shaped));
             cache.entries += 1;
             cache.bytes += bytes;
         }
@@ -516,26 +680,11 @@ pub(crate) fn shape_face(face: &Face, text: &str) -> Result<Shaped, TextError> {
         };
         let hit = {
             let mut state = shared.0.lock().unwrap_or_else(PoisonError::into_inner);
-            state.clock = state.clock.wrapping_add(1);
-            let now = state.clock;
-            state
-                .entries
-                .get_mut(&lookup as &dyn SharedKeyRef)
-                .and_then(|entry| {
-                    if entry
-                        .data_owner
-                        .as_ref()
-                        .is_some_and(|weak| weak.strong_count() == 0)
-                    {
-                        return None;
-                    }
-                    entry.used = now;
-                    Some(Arc::clone(&entry.shaped))
-                })
+            state.get(&lookup)
         };
-        if let Some(hit) = hit {
+        if let Some((text_key, hit)) = hit {
             let local_bytes = local_charge(text, &hit);
-            insert_local_cache(face, key, text, &hit, local_bytes);
+            insert_local_cache(face, key, text_key, &hit, local_bytes);
             return Ok(Shaped::Shared(hit));
         }
     }
@@ -558,6 +707,7 @@ pub(crate) fn shape_face(face: &Face, text: &str) -> Result<Shaped, TextError> {
     }
 
     let shaped = Arc::new(shaped);
+    let text_arc: Arc<str> = Arc::from(text);
     if let Some(ref shared) = shared_cache
         && shared_charge <= SHARED_MAX_BYTES
     {
@@ -565,43 +715,14 @@ pub(crate) fn shape_face(face: &Face, text: &str) -> Result<Shaped, TextError> {
         let shared_key = SharedKey {
             data_address,
             data_len,
-            text: Arc::from(text),
+            text: Arc::clone(&text_arc),
         };
         let mut state = shared.0.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(old) = state.entries.remove(&shared_key) {
-            state.bytes = state.bytes.saturating_sub(old.charge);
-        }
-        while state.entries.len() >= SHARED_MAX_ENTRIES
-            || state.bytes.saturating_add(shared_charge) > SHARED_MAX_BYTES
-        {
-            let Some(oldest) = state
-                .entries
-                .iter()
-                .min_by_key(|(_, entry)| entry.used)
-                .map(|(k, _)| k.clone())
-            else {
-                break;
-            };
-            if let Some(entry) = state.entries.remove(&oldest) {
-                state.bytes = state.bytes.saturating_sub(entry.charge);
-            }
-        }
-        state.clock = state.clock.wrapping_add(1);
-        let used = state.clock;
-        state.bytes = state.bytes.saturating_add(shared_charge);
-        state.entries.insert(
-            shared_key,
-            SharedEntry {
-                data_owner,
-                shaped: Arc::clone(&shaped),
-                charge: shared_charge,
-                used,
-            },
-        );
+        state.insert(shared_key, data_owner, Arc::clone(&shaped), shared_charge);
     }
 
     if has_local {
-        insert_local_cache(face, key, text, &shaped, local_bytes);
+        insert_local_cache(face, key, text_arc, &shaped, local_bytes);
     }
     Ok(Shaped::Shared(shaped))
 }
@@ -832,7 +953,35 @@ mod tests {
         });
         let state = bounded.0.lock().unwrap();
         assert!(state.entries.len() <= SHARED_MAX_ENTRIES);
+        assert!(state.slots.len() <= SHARED_MAX_ENTRIES);
         assert!(state.bytes <= SHARED_MAX_BYTES);
+        drop(state);
+
+        // Verify O(1) LRU promotes hits ahead of older entries during eviction.
+        let lru = Arc::new(SharedShapeCache::default());
+        with_shape_cache(&lru, || {
+            let kept = shape_face(face, "keep_hot").unwrap();
+            let _ = shape_face(face, "evict_cold").unwrap();
+            // Fill to capacity minus 2, touch `keep_hot`, then insert 2 more entries to force
+            // eviction of `evict_cold` while retaining `keep_hot`.
+            for i in 0..(SHARED_MAX_ENTRIES - 2) {
+                let _ = shape_face(face, &format!("fill_{i}")).unwrap();
+            }
+            let touched = shape_face(face, "keep_hot").unwrap();
+            assert!(
+                matches!((&kept, &touched), (super::Shaped::Shared(a), super::Shaped::Shared(b)) if Arc::ptr_eq(a, b))
+            );
+            let _ = shape_face(face, "overflow_1").unwrap();
+            let _ = shape_face(face, "overflow_2").unwrap();
+            let still_kept = shape_face(face, "keep_hot").unwrap();
+            assert!(
+                matches!((&kept, &still_kept), (super::Shaped::Shared(a), super::Shaped::Shared(b)) if Arc::ptr_eq(a, b))
+            );
+        });
+        let state = lru.0.lock().unwrap();
+        assert_eq!(state.entries.len(), SHARED_MAX_ENTRIES);
+        assert_eq!(state.slots.len(), SHARED_MAX_ENTRIES);
+        assert!(state.free.is_empty());
     }
 
     #[test]
