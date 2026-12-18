@@ -55,7 +55,7 @@ fn do_layout(
     progress: &mut ProgressMonitor,
     monitor: Monitor,
 ) -> Result<(), LayoutError> {
-    progress.begin(monitor, "Layered layout", 1.0);
+    progress.begin_static(monitor, "Layered layout", 1.0);
     configurator::prepare(graph)?;
     if !components::separates(graph) {
         layout_component(graph, progress, monitor)?;
@@ -73,7 +73,7 @@ fn do_layout(
             for part in &mut parts {
                 // `layout(comp, theMonitor.subTask(compWork))`: a component is a task of its own.
                 let sub = sub_task(progress, monitor)?;
-                progress.begin(sub, "Component Layout", 1.0);
+                progress.begin_static(sub, "Component Layout", 1.0);
                 part.random = random.take();
                 layout_component(part, progress, sub)?;
                 random = part.random.take();
@@ -124,15 +124,15 @@ fn do_compound_layout(
     progress: &mut ProgressMonitor,
     monitor: Monitor,
 ) -> Result<(), LayoutError> {
-    progress.begin(monitor, "Layered layout", 2.0);
+    progress.begin_static(monitor, "Layered layout", 2.0);
     let pre = sub_task(progress, monitor)?;
-    progress.begin(pre, "Compound graph preprocessor", 1.0);
+    progress.begin_static(pre, "Compound graph preprocessor", 1.0);
     compound::preprocess(graphs)?;
     progress.done(pre);
     let hierarchical = sub_task(progress, monitor)?;
     hierarchical_layout(graphs, progress, hierarchical)?;
     let post = sub_task(progress, monitor)?;
-    progress.begin(post, "Compound graph postprocessor", 1.0);
+    progress.begin_static(post, "Compound graph postprocessor", 1.0);
     compound::postprocess(graphs)?;
     progress.done(post);
     progress.done(monitor);
@@ -154,7 +154,7 @@ fn hierarchical_layout(
         configurator::prepare(&mut graphs[index])?;
         work += graphs[index].processors.len();
     }
-    progress.begin(monitor, "Recursive hierarchical layout", work as f64);
+    progress.begin_static(monitor, "Recursive hierarchical layout", work as f64);
     // The next processor of each graph, as the Java's iterators keep it.
     let mut next = vec![0; graphs.len()];
     let root = 0;
@@ -255,8 +255,12 @@ fn run_compound_step(
 ) -> Result<(), LayoutError> {
     use crate::core::data::enums::IntermediateProcessorStrategy as S;
     if step == Step::Intermediate(S::HIERARCHICAL_NODE_RESIZER) {
-        let name = intermediate::task_name(S::HIERARCHICAL_NODE_RESIZER, &graphs[index])?;
-        progress.begin(monitor, &name, 1.0);
+        let name = intermediate::task_name_cow(
+            S::HIERARCHICAL_NODE_RESIZER,
+            &graphs[index],
+            progress.is_recording_tree(),
+        )?;
+        progress.begin_cow(monitor, name, 1.0);
         intermediate::resize_hierarchical_graph(graphs, index)?;
         progress.done(monitor);
         return Ok(());
@@ -273,8 +277,8 @@ fn run_hierarchical_step(
 ) -> Result<(), LayoutError> {
     match step {
         Step::Phase(phase @ PhaseStep::CrossingMinimization(_)) => {
-            let name = phase.task_name(&graphs[0])?;
-            progress.begin(monitor, &name, 1.0);
+            let name = phase.task_name_str()?;
+            progress.begin_static(monitor, name, 1.0);
             crate::layered::p3order::sweep_compound(graphs)?;
             progress.done(monitor);
             Ok(())

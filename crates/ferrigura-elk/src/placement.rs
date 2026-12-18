@@ -155,7 +155,10 @@ impl Layers {
     /// If this optional refinement fails, keep the current positions.
     #[must_use]
     pub fn solve(&self, weights: &[f64]) -> Vec<f64> {
-        let mut network = NGraph::new();
+        let mut network = NGraph::with_capacity(
+            self.nodes.len() + self.edges.len(),
+            self.nodes.len() + 2 * self.edges.len(),
+        );
         let mut rep = vec![usize::MAX; self.nodes.len()];
         for members in &self.layers {
             for (index, &node) in members.iter().enumerate() {
@@ -236,6 +239,25 @@ pub fn layout_with<P: Placement + 'static>(
     }
     let _reset = Reset(PLACEMENT.with(|cell| cell.borrow_mut().replace(Box::new(placement))));
     crate::layout(graph, logging)
+}
+
+/// Like [`layout_with`], taking ownership of the graph and skipping trace collection.
+///
+/// # Errors
+///
+/// Returns an error if the graph cannot be imported or laid out.
+pub fn layout_graph_with_owned<P: Placement + 'static>(
+    graph: json::JsonNode,
+    placement: P,
+) -> Result<json::JsonNode, LayoutError> {
+    struct Reset(Option<Box<dyn Placement>>);
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            PLACEMENT.with(|cell| *cell.borrow_mut() = self.0.take());
+        }
+    }
+    let _reset = Reset(PLACEMENT.with(|cell| cell.borrow_mut().replace(Box::new(placement))));
+    crate::layout_graph_owned(graph)
 }
 
 /// Whether the caller wants a label-only layer to share one gap.

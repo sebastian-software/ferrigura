@@ -26,23 +26,41 @@ use crate::json::{JsonEdge, JsonLabel, JsonNode, JsonPort, LayoutOptions, string
 /// `transformNode` for the root, with no parent, and then the edges of every level.
 pub fn import_graph(root: &JsonNode) -> Result<ElkNode, LayoutError> {
     let mut elk = transform_node(root)?;
+    let mut path_arena = Vec::new();
     let mut paths = HashMap::new();
-    index_nodes(&elk, &mut Vec::new(), &mut paths);
-    transform_edges(root, &mut elk, &paths)?;
+    index_nodes(root, &mut Vec::new(), &mut path_arena, &mut paths);
+    transform_edges(root, &mut elk, &path_arena, &paths)?;
     Ok(elk)
 }
 
-/// The path of child indices from the root to each node, by id. A repeated id keeps the first node.
-/// A port is indexed by the path of its node: `ElkGraphUtil.connectableShapeToNode` gives an edge end
-/// at a port the port's node.
-fn index_nodes(node: &ElkNode, path: &mut Vec<usize>, paths: &mut HashMap<String, Vec<usize>>) {
-    paths.entry(node.id.clone()).or_insert_with(|| path.clone());
+/// The path of child indices from the root to each node, by id, stored as `(start, len)` spans in
+/// `path_arena`. A repeated id keeps the first node. A port is indexed by the path of its node:
+/// `ElkGraphUtil.connectableShapeToNode` gives an edge end at a port the port's node.
+fn index_nodes<'a>(
+    node: &'a JsonNode,
+    path: &mut Vec<usize>,
+    path_arena: &mut Vec<usize>,
+    paths: &mut HashMap<&'a str, (usize, usize)>,
+) {
+    let mut span = None;
+    let mut store_path = || {
+        *span.get_or_insert_with(|| {
+            let start = path_arena.len();
+            path_arena.extend_from_slice(path);
+            (start, path.len())
+        })
+    };
+    paths
+        .entry(node.id.as_str())
+        .or_insert_with(&mut store_path);
     for port in &node.ports {
-        paths.entry(port.id.clone()).or_insert_with(|| path.clone());
+        paths
+            .entry(port.id.as_str())
+            .or_insert_with(&mut store_path);
     }
     for (index, child) in node.children.iter().enumerate() {
         path.push(index);
-        index_nodes(child, path, paths);
+        index_nodes(child, path, path_arena, paths);
         path.pop();
     }
 }
@@ -52,15 +70,16 @@ fn index_nodes(node: &ElkNode, path: &mut Vec<usize>, paths: &mut HashMap<String
 fn transform_edges(
     json: &JsonNode,
     root: &mut ElkNode,
-    paths: &HashMap<String, Vec<usize>>,
+    path_arena: &[usize],
+    paths: &HashMap<&str, (usize, usize)>,
 ) -> Result<(), LayoutError> {
     for edge in &json.edges {
         let elk_edge = transform_edge(edge)?;
-        let container = edge_container(&elk_edge, paths)?;
-        node_at_mut(root, &container)?.edges.push(elk_edge);
+        let container = edge_container(&elk_edge, path_arena, paths)?;
+        node_at_mut(root, container)?.edges.push(elk_edge);
     }
     for child in &json.children {
-        transform_edges(child, root, paths)?;
+        transform_edges(child, root, path_arena, paths)?;
     }
     Ok(())
 }
@@ -68,38 +87,42 @@ fn transform_edges(
 /// `ElkGraphUtil.findBestEdgeContainment` for an edge with one source and one target: the parent of
 /// the two when they are siblings, the source or the target when one contains the other, and the
 /// lowest common ancestor otherwise. A self loop is contained by the node's parent.
-fn edge_container(
+fn edge_container<'a>(
     edge: &ElkEdge,
-    paths: &HashMap<String, Vec<usize>>,
-) -> Result<Vec<usize>, LayoutError> {
+    path_arena: &'a [usize],
+    paths: &HashMap<&str, (usize, usize)>,
+) -> Result<&'a [usize], LayoutError> {
     let (Some(source), Some(target)) = (edge.sources.first(), edge.targets.first()) else {
         return Err(LayoutError::Unsupported(format!(
             "edge {} without a source or a target",
             edge.id
         )));
     };
-    let (Some(source_path), Some(target_path)) = (paths.get(source), paths.get(target)) else {
+    let (Some(&(s_start, s_len)), Some(&(t_start, t_len))) =
+        (paths.get(source.as_str()), paths.get(target.as_str()))
+    else {
         return Err(LayoutError::Unsupported(format!(
             "edge {} to a node outside the graph",
             edge.id
         )));
     };
+    let source_path = &path_arena[s_start..s_start + s_len];
+    let target_path = &path_arena[t_start..t_start + t_len];
     if source_path == target_path {
-        let mut parent = source_path.clone();
-        if parent.pop().is_none() {
+        if source_path.is_empty() {
             return Err(LayoutError::Unsupported(format!(
                 "a self loop on the root, edge {}",
                 edge.id
             )));
         }
-        return Ok(parent);
+        return Ok(&source_path[..source_path.len() - 1]);
     }
     let common = source_path
         .iter()
         .zip(target_path)
         .take_while(|(a, b)| a == b)
         .count();
-    Ok(source_path[..common].to_vec())
+    Ok(&source_path[..common])
 }
 
 /// The node at a path of child indices from `root`.
@@ -129,10 +152,12 @@ fn transform_node(json: &JsonNode) -> Result<ElkNode, LayoutError> {
         ));
     }
     node.shape = shape_layout(json.x, json.y, json.width, json.height);
+    node.ports.reserve(json.ports.len());
     for port in &json.ports {
         node.ports.push(transform_port(port)?);
     }
     node.labels = transform_labels(&json.labels)?;
+    node.children.reserve(json.children.len());
     for child in &json.children {
         node.children.push(transform_node(child)?);
     }

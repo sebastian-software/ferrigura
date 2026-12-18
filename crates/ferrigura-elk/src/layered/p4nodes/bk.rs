@@ -47,7 +47,7 @@ pub fn place(
     progress: &mut ProgressMonitor,
     monitor: Monitor,
 ) -> Result<(), LayoutError> {
-    progress.begin(monitor, "Brandes & Koepf node placement", 1.0);
+    progress.begin_static(monitor, "Brandes & Koepf node placement", 1.0);
 
     let ni = NeighborhoodInformation::build_for(graph);
     let positions = node_positions(graph, &ni, progress, monitor)?;

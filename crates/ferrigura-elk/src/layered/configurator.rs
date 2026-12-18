@@ -239,12 +239,12 @@ fn assemble(graph: &LGraph) -> Result<Vec<Step>, LayoutError> {
     config.add_all(&phase_independent(graph)?);
     let mut steps = Vec::new();
     for (index, phase) in phases.iter().enumerate() {
-        for processor in config.processors_before(index) {
+        for &processor in config.processors_before_slice(index) {
             steps.push(Step::Intermediate(processor));
         }
         steps.push(Step::Phase(*phase));
     }
-    for processor in config.processors_after(PHASES - 1) {
+    for &processor in config.processors_after_slice(PHASES - 1) {
         steps.push(Step::Intermediate(processor));
     }
     Ok(steps)

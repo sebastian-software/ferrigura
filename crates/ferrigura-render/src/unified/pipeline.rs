@@ -559,9 +559,9 @@ pub(crate) fn lay_out_for_render(
     }
     validate_hierarchy(&measured.data)?;
     let elk = elk_build::build_for_layout(&measured.data, config);
-    let layout = ferrigura_elk::elkjs_0_12::layout_owned(elk.graph, false)
+    let graph = ferrigura_elk::elkjs_0_12::layout_graph_owned(elk.graph)
         .map_err(|error| RenderError::Layout(error.to_string()))?;
-    apply_layout(measured, config, &layout.graph, &elk.state);
+    apply_layout(measured, config, &graph, &elk.state);
     Ok(())
 }
 
@@ -600,6 +600,14 @@ fn lay_out_with_loops(
     sizes: &HashMap<String, (f64, f64)>,
     mut adjust: impl FnMut(&mut JsonNode, &mut LayoutData, &mut elk_build::ElkState) -> bool,
 ) -> Result<bool, RenderError> {
+    if !measured
+        .data
+        .edges
+        .iter()
+        .any(|edge| edge.start == edge.end)
+    {
+        return lay_out_once(measured, config, adjust);
+    }
     let original = measured.data.clone();
     let (mut kept, mut turned) = (
         std::collections::HashSet::new(),
@@ -722,10 +730,9 @@ fn lay_out_once(
 ) -> Result<bool, RenderError> {
     validate_hierarchy(&measured.data)?;
     let elk = elk_build::build_for_layout(&measured.data, config);
-    let mut layout = if own_placement(config) {
-        ferrigura_elk::placement::layout_with(
-            &elk.graph,
-            false,
+    let mut graph = if own_placement(config) {
+        ferrigura_elk::placement::layout_graph_with_owned(
+            elk.graph,
             crate::flowchart::placement::Axes {
                 share_label_gap: matches!(
                     measured.data.diagram_type.as_str(),
@@ -735,14 +742,14 @@ fn lay_out_once(
             },
         )
     } else {
-        ferrigura_elk::elkjs_0_12::layout_owned(elk.graph, false)
+        ferrigura_elk::elkjs_0_12::layout_graph_owned(elk.graph)
     }
     .map_err(|error| RenderError::Layout(error.to_string()))?;
     let mut state = elk.state;
-    if !adjust(&mut layout.graph, &mut measured.data, &mut state) {
+    if !adjust(&mut graph, &mut measured.data, &mut state) {
         return Ok(false);
     }
-    apply_layout(measured, config, &layout.graph, &state);
+    apply_layout(measured, config, &graph, &state);
     Ok(true)
 }
 

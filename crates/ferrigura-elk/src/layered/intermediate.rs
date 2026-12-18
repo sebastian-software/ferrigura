@@ -35,6 +35,16 @@ pub fn task_name(
     strategy: IntermediateProcessorStrategy,
     graph: &LGraph,
 ) -> Result<String, LayoutError> {
+    task_name_cow(strategy, graph, true).map(std::borrow::Cow::into_owned)
+}
+
+/// Borrowed or formatted task name of an intermediate processor. When `record` is false, dynamic
+/// names skip property reads and string formatting while still rejecting unsupported strategies.
+pub(crate) fn task_name_cow(
+    strategy: IntermediateProcessorStrategy,
+    graph: &LGraph,
+    record: bool,
+) -> Result<std::borrow::Cow<'static, str>, LayoutError> {
     use IntermediateProcessorStrategy as S;
     let fixed = match strategy {
         S::DIRECTION_PREPROCESSOR => "Graph transformation (TO_INPUT_DIRECTION)",
@@ -76,18 +86,28 @@ pub fn task_name(
         S::LABEL_DUMMY_SWITCHER => "Label dummy switching",
         S::LABEL_DUMMY_REMOVER => "Label dummy removal",
         S::LABEL_SIDE_SELECTOR => {
+            if !record {
+                return Ok(std::borrow::Cow::Borrowed(""));
+            }
             let mode = graph
                 .properties
                 .enum_of::<EdgeLabelSideSelection>(options::EDGE_LABELS_SIDE_SELECTION)
                 .map_or("null", JavaEnum::java_name);
-            return Ok(format!("Label side selection ({mode})"));
+            return Ok(std::borrow::Cow::Owned(format!(
+                "Label side selection ({mode})"
+            )));
         }
         S::SORT_BY_INPUT_ORDER_OF_MODEL => {
+            if !record {
+                return Ok(std::borrow::Cow::Borrowed(""));
+            }
             let order = graph
                 .properties
                 .enum_of::<OrderingStrategy>(options::CONSIDER_MODEL_ORDER_STRATEGY)
                 .map_or("NONE", JavaEnum::java_name);
-            return Ok(format!("Sort By Input Model {order}"));
+            return Ok(std::borrow::Cow::Owned(format!(
+                "Sort By Input Model {order}"
+            )));
         }
         other => {
             return Err(LayoutError::Unsupported(format!(
@@ -96,7 +116,7 @@ pub fn task_name(
             )));
         }
     };
-    Ok(fixed.to_string())
+    Ok(std::borrow::Cow::Borrowed(fixed))
 }
 
 /// Runs one intermediate processor: its task, under `monitor`.
@@ -106,8 +126,8 @@ pub fn run(
     progress: &mut ProgressMonitor,
     monitor: Monitor,
 ) -> Result<(), LayoutError> {
-    let name = task_name(strategy, graph)?;
-    progress.begin(monitor, &name, 1.0);
+    let name = task_name_cow(strategy, graph, progress.is_recording_tree())?;
+    progress.begin_cow(monitor, name, 1.0);
     match strategy {
         IntermediateProcessorStrategy::DIRECTION_PREPROCESSOR => {
             crate::layered::graph_transformer::transform(

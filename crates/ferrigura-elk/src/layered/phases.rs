@@ -47,6 +47,11 @@ pub enum PhaseStep {
 impl PhaseStep {
     /// The task name the phase logs, where its `begin` call has a fixed string.
     pub fn task_name(self, _graph: &LGraph) -> Result<String, LayoutError> {
+        self.task_name_str().map(str::to_string)
+    }
+
+    /// Static task name of the phase, avoiding a heap allocation on every run.
+    pub(crate) fn task_name_str(self) -> Result<&'static str, LayoutError> {
         let name = match self {
             PhaseStep::CycleBreaking(CycleBreakingStrategy::DEPTH_FIRST) => {
                 "Depth-first cycle removal"
@@ -68,7 +73,7 @@ impl PhaseStep {
             PhaseStep::Layering(LayeringStrategy::STRETCH_WIDTH) => "StretchWidth layering",
             PhaseStep::Layering(LayeringStrategy::INTERACTIVE) => "Interactive node layering",
             PhaseStep::CrossingMinimization(CrossingMinimizationStrategy::LAYER_SWEEP) => {
-                return Ok(format!("Minimize Crossings {}", CROSS_MIN_TYPE));
+                "Minimize Crossings BARYCENTER"
             }
             PhaseStep::CrossingMinimization(other) => {
                 return Err(LayoutError::Unsupported(format!(
@@ -97,7 +102,7 @@ impl PhaseStep {
                 )));
             }
         };
-        Ok(name.to_string())
+        Ok(name)
     }
 
     /// Runs the phase's task under `monitor`. Only the nodes-only behavior exists so far.
@@ -119,8 +124,8 @@ impl PhaseStep {
             crate::placement::run(graph);
             return Ok(());
         }
-        let name = self.task_name(graph)?;
-        progress.begin(monitor, &name, 1.0);
+        let name = self.task_name_str()?;
+        progress.begin_static(monitor, name, 1.0);
         if self == PhaseStep::Layering(LayeringStrategy::NETWORK_SIMPLEX) {
             p2layers::network_simplex_layering(graph, progress, monitor)?;
         }
@@ -252,7 +257,3 @@ fn cycle_breaking(graph: &mut LGraph, strategy: CycleBreakingStrategy) -> Result
         ))),
     }
 }
-
-/// `crossMinType` of `LayerSweepCrossingMinimizer` for graphs without hierarchical
-/// ports; the other heuristics need options Mermaid never sets.
-const CROSS_MIN_TYPE: &str = "BARYCENTER";

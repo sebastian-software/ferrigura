@@ -11,10 +11,10 @@
 //! `.` boundary or as the whole id. Parsing follows `LayoutOptionData.parseValue`:
 //! a value that does not parse gives no value, and the option is left unset.
 
-use std::collections::HashMap;
 use std::sync::LazyLock;
 
 use crate::core::math::{KVector, Spacing};
+use crate::fast_hash::FastHashMap;
 
 pub mod enums;
 pub mod property;
@@ -172,7 +172,9 @@ pub fn option_by_id(id: &str) -> Option<OptionId> {
 pub fn option_by_suffix(suffix: &str) -> Option<OptionId> {
     // Every graph element names its options by suffix, so the suffixes of all ids
     // are indexed once instead of matched against the whole registry per key.
-    static SUFFIXES: LazyLock<[HashMap<&'static str, SuffixMatch>; 2]> = LazyLock::new(|| {
+    // The table is compile-time fixed and read-only, so deterministic fast hashing
+    // carries no HashDoS risk.
+    static SUFFIXES: LazyLock<[FastHashMap<&'static str, SuffixMatch>; 2]> = LazyLock::new(|| {
         [
             suffix_index(|spec| std::slice::from_ref(&spec.id)),
             suffix_index(|spec| spec.legacy_ids),
@@ -182,7 +184,7 @@ pub fn option_by_suffix(suffix: &str) -> Option<OptionId> {
         return None;
     }
     let [current, legacy] = &*SUFFIXES;
-    let unique = |index: &HashMap<&'static str, SuffixMatch>| match index.get(suffix) {
+    let unique = |index: &FastHashMap<&'static str, SuffixMatch>| match index.get(suffix) {
         Some(SuffixMatch::Unique(option)) => Some(*option),
         Some(SuffixMatch::Ambiguous) | None => None,
     };
@@ -200,8 +202,8 @@ enum SuffixMatch {
 /// tail after a `.`, with the one option it names or with [`SuffixMatch::Ambiguous`].
 fn suffix_index(
     ids_of: impl Fn(&'static OptionSpec) -> &'static [&'static str],
-) -> HashMap<&'static str, SuffixMatch> {
-    let mut index = HashMap::new();
+) -> FastHashMap<&'static str, SuffixMatch> {
+    let mut index = FastHashMap::default();
     for (position, spec) in OPTIONS.iter().enumerate() {
         let option = OptionId(position as u16);
         for &id in ids_of(spec) {

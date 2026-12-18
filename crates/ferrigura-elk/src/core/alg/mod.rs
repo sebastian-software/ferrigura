@@ -10,12 +10,10 @@
 //! Each set is ordered by the enum ordinal of its processors, which is what
 //! `EnumBasedFactoryComparator` sorts by, so the set's own order never matters.
 
-use std::collections::BTreeSet;
-
 /// `LayoutProcessorConfiguration<P, G>`, with `F` the processor factory enum.
 #[derive(Debug, Clone)]
 pub struct LayoutProcessorConfiguration<F: Ord + Copy> {
-    slots: Vec<BTreeSet<F>>,
+    slots: Vec<Vec<F>>,
     current: Option<usize>,
 }
 
@@ -23,8 +21,14 @@ impl<F: Ord + Copy> LayoutProcessorConfiguration<F> {
     /// `create()` for a configuration over `phases` phases.
     pub fn new(phases: usize) -> Self {
         LayoutProcessorConfiguration {
-            slots: vec![BTreeSet::new(); phases + 1],
+            slots: vec![Vec::new(); phases + 1],
             current: None,
+        }
+    }
+
+    fn insert_sorted(slot: &mut Vec<F>, processor: F) {
+        if let Err(pos) = slot.binary_search(&processor) {
+            slot.insert(pos, processor);
         }
     }
 
@@ -49,40 +53,52 @@ impl<F: Ord + Copy> LayoutProcessorConfiguration<F> {
         let index = self
             .current
             .expect("Did not call before(...) or after(...) before calling add(...).");
-        self.slots[index].insert(processor);
+        Self::insert_sorted(&mut self.slots[index], processor);
         self
     }
 
     /// `addBefore(phase, processor)`.
     pub fn add_before(&mut self, phase: usize, processor: F) -> &mut Self {
         self.current = None;
-        self.slots[phase].insert(processor);
+        Self::insert_sorted(&mut self.slots[phase], processor);
         self
     }
 
     /// `addAfter(phase, processor)`.
     pub fn add_after(&mut self, phase: usize, processor: F) -> &mut Self {
         self.current = None;
-        self.slots[phase + 1].insert(processor);
+        Self::insert_sorted(&mut self.slots[phase + 1], processor);
         self
     }
 
     /// `addAll(configuration)`: slot-wise union.
     pub fn add_all(&mut self, other: &LayoutProcessorConfiguration<F>) -> &mut Self {
         for (slot, source) in self.slots.iter_mut().zip(&other.slots) {
-            slot.extend(source.iter().copied());
+            for &processor in source {
+                Self::insert_sorted(slot, processor);
+            }
         }
         self
     }
 
     /// `processorsBefore(phase)`: the processors of slot `phase`, in ordinal order.
     pub fn processors_before(&self, phase: usize) -> Vec<F> {
-        self.slots[phase].iter().copied().collect()
+        self.slots[phase].clone()
     }
 
     /// `processorsAfter(phase)`: the processors of slot `phase + 1`, in ordinal order.
     pub fn processors_after(&self, phase: usize) -> Vec<F> {
-        self.slots[phase + 1].iter().copied().collect()
+        self.slots[phase + 1].clone()
+    }
+
+    /// Slice of processors before `phase`, in ordinal order.
+    pub(crate) fn processors_before_slice(&self, phase: usize) -> &[F] {
+        &self.slots[phase]
+    }
+
+    /// Slice of processors after `phase`, in ordinal order.
+    pub(crate) fn processors_after_slice(&self, phase: usize) -> &[F] {
+        &self.slots[phase + 1]
     }
 }
 
@@ -117,5 +133,24 @@ mod tests {
         config.after(0).add(Factory::Third);
         assert_eq!(config.processors_before(0), vec![Factory::Second]);
         assert_eq!(config.processors_after(0), vec![Factory::Third]);
+    }
+
+    #[test]
+    fn duplicate_inserts_and_add_all_stay_sorted_and_deduplicated() {
+        let mut left = LayoutProcessorConfiguration::new(2);
+        left.add_before(0, Factory::Third)
+            .add_before(0, Factory::First)
+            .add_before(0, Factory::Third);
+        let mut right = LayoutProcessorConfiguration::new(2);
+        right
+            .add_before(0, Factory::Second)
+            .add_before(0, Factory::First)
+            .add_after(1, Factory::Third);
+        left.add_all(&right);
+        assert_eq!(
+            left.processors_before(0),
+            vec![Factory::First, Factory::Second, Factory::Third]
+        );
+        assert_eq!(left.processors_after(1), vec![Factory::Third]);
     }
 }

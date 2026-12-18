@@ -74,8 +74,6 @@ pub struct NNode {
     internal_id: usize,
     /// Java `treeNode`: whether the node is part of the tight tree.
     tree_node: bool,
-    /// Java `unknownCutvalues`: the tree edges whose cut value is not determined yet.
-    unknown_cutvalues: Vec<usize>,
 }
 
 impl NNode {
@@ -157,6 +155,15 @@ impl NGraph {
     /// An empty graph.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// An empty graph with pre-allocated arenas for `nodes` nodes and `edges` edges.
+    pub fn with_capacity(nodes: usize, edges: usize) -> Self {
+        NGraph {
+            node_order: Vec::with_capacity(nodes),
+            nodes: Vec::with_capacity(nodes),
+            edges: Vec::with_capacity(edges),
+        }
     }
 
     /// Java `NNode.create(graph)`: appends `node` to the node list and returns its index.
@@ -318,23 +325,25 @@ impl NGraph {
     fn find_con_comp_representatives(&self) -> Vec<usize> {
         let mut cc_rep = Vec::new();
         let mut mark = vec![false; self.node_order.len()];
+        let mut stack = Vec::new();
         for &node in &self.node_order {
             if !mark[self.nodes[node].internal_id] {
                 cc_rep.push(node);
-                self.dfs(node, &mut mark);
+                self.dfs(node, &mut mark, &mut stack);
             }
         }
         cc_rep
     }
 
     /// Java `dfs(node, mark)`.
-    fn dfs(&self, start: usize, mark: &mut [bool]) {
+    fn dfs(&self, start: usize, mark: &mut [bool], stack: &mut Vec<(usize, usize)>) {
         let start_id = self.nodes[start].internal_id;
         if mark[start_id] {
             return;
         }
         mark[start_id] = true;
-        let mut stack = vec![(start, 0usize)];
+        stack.clear();
+        stack.push((start, 0usize));
         while let Some((node, next_k)) = stack.last_mut() {
             let node = *node;
             if *next_k < self.connected_len(node) {
@@ -500,8 +509,18 @@ pub struct NetworkSimplex<'a> {
     epoch: u32,
     /// The nodes of that component.
     small: Vec<usize>,
-    /// The stack of the search of [`Self::split`].
+    /// The stack of the search of [`Self::split`] and [`Self::tight_tree_dfs`].
     stack: Vec<(usize, usize)>,
+    /// Reusable stack for [`Self::postorder_traversal`].
+    po_stack: Vec<(usize, usize, i32)>,
+    /// Reusable buffers for [`Self::cutvalues`]: remaining unknown tree edge count and XOR of edge
+    /// indices per node `internal_id`, plus the leaf queue.
+    cut_unknown_count: Vec<usize>,
+    cut_unknown_xor: Vec<usize>,
+    cut_leafs: Vec<usize>,
+    /// Reusable ancestor-walk buffers for [`Self::pivot`].
+    pivot_paths: [Vec<usize>; 2],
+    pivot_old_sizes: Vec<i32>,
     /// The number of nodes in the subtree of each node, by internal id.
     size: Vec<i32>,
     /// The marks of the walks of [`Self::pivot`] up the tree: `walk_epoch` for the walk from the
@@ -542,6 +561,12 @@ impl<'a> NetworkSimplex<'a> {
             epoch: 0,
             small: Vec::new(),
             stack: Vec::new(),
+            po_stack: Vec::new(),
+            cut_unknown_count: Vec::new(),
+            cut_unknown_xor: Vec::new(),
+            cut_leafs: Vec::new(),
+            pivot_paths: [Vec::new(), Vec::new()],
+            pivot_old_sizes: Vec::new(),
             size: Vec::new(),
             walked: Vec::new(),
             walk_epoch: 0,
@@ -579,7 +604,7 @@ impl<'a> NetworkSimplex<'a> {
 
     /// Java `execute()`: determines the optimal layering, with a monitor nobody reads.
     pub fn execute(&mut self) -> Result<(), LayoutError> {
-        let (mut progress, monitor) = ProgressMonitor::new(false);
+        let (mut progress, monitor) = ProgressMonitor::discard();
         self.execute_with_monitor(&mut progress, monitor)
     }
 
@@ -590,7 +615,7 @@ impl<'a> NetworkSimplex<'a> {
         progress: &mut ProgressMonitor,
         monitor: Monitor,
     ) -> Result<(), LayoutError> {
-        progress.begin(monitor, "Network simplex", 1.0);
+        progress.begin_static(monitor, "Network simplex", 1.0);
 
         if self.graph.node_order.is_empty() {
             progress.done(monitor);
@@ -728,7 +753,7 @@ impl<'a> NetworkSimplex<'a> {
         self.sources = Vec::new();
 
         // determine edges and re-index nodes
-        let mut the_edges = Vec::new();
+        let mut the_edges = Vec::with_capacity(self.graph.edges.len());
         for (index, &node) in self.graph.node_order.iter().enumerate() {
             self.graph.nodes[node].internal_id = index;
             // add node to sources
@@ -763,14 +788,24 @@ impl<'a> NetworkSimplex<'a> {
         {
             self.exact &= !self.java_only;
         }
-        self.parent_edge = vec![NONE; num_nodes];
-        self.mark = vec![0; num_nodes];
+        if self.exact {
+            self.parent_edge = vec![NONE; num_nodes];
+            self.mark = vec![0; num_nodes];
+            self.size = vec![0; num_nodes];
+            self.walked = vec![0; num_nodes];
+        } else {
+            self.parent_edge = Vec::new();
+            self.mark = Vec::new();
+            self.size = Vec::new();
+            self.walked = Vec::new();
+        }
         self.epoch = 0;
         self.small = Vec::new();
-        self.size = vec![0; num_nodes];
-        self.walked = vec![0; num_nodes];
         self.walk_epoch = 0;
         self.negative = BTreeSet::new();
+        self.cut_unknown_count = vec![0; num_nodes];
+        self.cut_unknown_xor = vec![0; num_nodes];
+        self.cut_leafs = Vec::new();
         self.drift = 0;
         self.edges = the_edges;
         self.tree_edges = TreeEdges::with_len(num_edges);
@@ -792,6 +827,12 @@ impl<'a> NetworkSimplex<'a> {
         self.mark = Vec::new();
         self.small = Vec::new();
         self.stack = Vec::new();
+        self.po_stack = Vec::new();
+        self.cut_unknown_count = Vec::new();
+        self.cut_unknown_xor = Vec::new();
+        self.cut_leafs = Vec::new();
+        self.pivot_paths = [Vec::new(), Vec::new()];
+        self.pivot_old_sizes = Vec::new();
         self.size = Vec::new();
         self.walked = Vec::new();
         self.negative = BTreeSet::new();
@@ -858,8 +899,9 @@ impl<'a> NetworkSimplex<'a> {
 
         let mut roots: VecDeque<usize> = initial_root_nodes.into();
         while let Some(node) = roots.pop_front() {
-            let outgoing = self.graph.nodes[node].outgoing.clone();
-            for edge in outgoing {
+            let out_len = self.graph.nodes[node].outgoing.len();
+            for k in 0..out_len {
+                let edge = self.graph.nodes[node].outgoing[k];
                 let target = self.graph.edges[edge].target;
                 let candidate = self.graph.nodes[node]
                     .layer
@@ -1121,7 +1163,9 @@ impl<'a> NetworkSimplex<'a> {
     fn tight_tree_dfs(&mut self, start: usize) -> usize {
         let mut node_count = 1;
         self.graph.nodes[start].tree_node = true;
-        let mut stack = vec![(start, 0usize)];
+        let mut stack = std::mem::take(&mut self.stack);
+        stack.clear();
+        stack.push((start, 0usize));
         while let Some((node, next_k)) = stack.last_mut() {
             let node = *node;
             if *next_k < self.graph.connected_len(node) {
@@ -1151,6 +1195,7 @@ impl<'a> NetworkSimplex<'a> {
                 stack.pop();
             }
         }
+        self.stack = stack;
         node_count
     }
 
@@ -1177,9 +1222,14 @@ impl<'a> NetworkSimplex<'a> {
     /// Java `postorderTraversal(node)`: numbers the tree in postorder and returns the lowest
     /// number reachable below `node`.
     fn postorder_traversal(&mut self, start: usize) -> i32 {
-        let start_id = self.graph.nodes[start].internal_id;
-        self.parent_edge[start_id] = NONE;
-        let mut stack = vec![(start, 0usize, i32::MAX)];
+        let exact = self.exact;
+        if exact {
+            let start_id = self.graph.nodes[start].internal_id;
+            self.parent_edge[start_id] = NONE;
+        }
+        let mut stack = std::mem::take(&mut self.po_stack);
+        stack.clear();
+        stack.push((start, 0usize, i32::MAX));
         let mut result = i32::MAX;
         while let Some((node, next_k, lowest)) = stack.last_mut() {
             let node = *node;
@@ -1190,7 +1240,9 @@ impl<'a> NetworkSimplex<'a> {
                 if self.graph.edges[edge].tree_edge && !self.edge_visited[id] {
                     self.edge_visited[id] = true;
                     let other = self.graph.edges[edge].other(node);
-                    self.parent_edge[self.graph.nodes[other].internal_id] = edge;
+                    if exact {
+                        self.parent_edge[self.graph.nodes[other].internal_id] = edge;
+                    }
                     stack.push((other, 0, i32::MAX));
                 }
             } else {
@@ -1199,7 +1251,9 @@ impl<'a> NetworkSimplex<'a> {
                 let node_id = self.graph.nodes[node].internal_id;
                 self.po_id[node_id] = self.post_order;
                 self.lowest_po_id[node_id] = lowest.min(self.post_order);
-                self.size[node_id] = self.post_order - self.lowest_po_id[node_id] + 1;
+                if exact {
+                    self.size[node_id] = self.post_order - self.lowest_po_id[node_id] + 1;
+                }
 
                 self.post_order = self.post_order.wrapping_add(1);
                 let child_lowest = self.lowest_po_id[node_id];
@@ -1210,49 +1264,48 @@ impl<'a> NetworkSimplex<'a> {
                 }
             }
         }
+        self.po_stack = stack;
         result
     }
 
-    /// Java `isInHead(node, edge)`: whether `node` is in the head component of `edge`, the
-    /// component of the target. Otherwise it is in the tail component.
-    fn is_in_head(&self, node: usize, edge: usize) -> bool {
+    /// Precomputed head-component test for one tree edge `edge`, algebraically identical to
+    /// [`Self::is_in_head`]: the intersection of `[lowest_po_id[source], po_id[source]]` and
+    /// `[lowest_po_id[target], po_id[target]]` is `[low, high]`.
+    fn head_bounds(&self, edge: usize) -> (i32, i32, bool) {
         let source = self.graph.nodes[self.graph.edges[edge].source].internal_id;
         let target = self.graph.nodes[self.graph.edges[edge].target].internal_id;
-        let n = self.graph.nodes[node].internal_id;
+        let low = self.lowest_po_id[source].max(self.lowest_po_id[target]);
+        let high = self.po_id[source].min(self.po_id[target]);
+        let root_in_head = self.po_id[source] < self.po_id[target];
+        (low, high, root_in_head)
+    }
 
-        if self.lowest_po_id[source] <= self.po_id[n]
-            && self.po_id[n] <= self.po_id[source]
-            && self.lowest_po_id[target] <= self.po_id[n]
-            && self.po_id[n] <= self.po_id[target]
-        {
-            // node is in a descending path in the DFS-Tree
-            if self.po_id[source] < self.po_id[target] {
-                // root is in the head component
-                return false;
-            }
-            return true;
-        }
-        if self.po_id[source] < self.po_id[target] {
-            // root is in the head component
-            return true;
-        }
-        false
+    /// Evaluates a precomputed [`Self::head_bounds`] triple for `node`.
+    #[inline]
+    fn is_in_head_fast(&self, node: usize, low: i32, high: i32, root_in_head: bool) -> bool {
+        let po = self.po_id[self.graph.nodes[node].internal_id];
+        let in_both = low <= po && po <= high;
+        in_both != root_in_head
     }
 
     /// Java `cutvalues()`: the cut value of every tree edge, starting from the leafs of the tree.
     fn cutvalues(&mut self) {
-        // determine incident tree edges for each node
-        let mut leafs = Vec::new();
+        // determine incident tree edges for each node using count + XOR of edge indices
+        let mut leafs = std::mem::take(&mut self.cut_leafs);
+        leafs.clear();
         for &node in &self.graph.node_order {
-            let mut tree_edge_count = 0;
-            self.graph.nodes[node].unknown_cutvalues.clear();
+            let node_id = self.graph.nodes[node].internal_id;
+            let mut tree_edge_count = 0usize;
+            let mut tree_edge_xor = 0usize;
             for k in 0..self.graph.connected_len(node) {
                 let edge = self.graph.connected_at(node, k);
                 if self.graph.edges[edge].tree_edge {
-                    self.graph.nodes[node].unknown_cutvalues.push(edge);
                     tree_edge_count += 1;
+                    tree_edge_xor ^= edge;
                 }
             }
+            self.cut_unknown_count[node_id] = tree_edge_count;
+            self.cut_unknown_xor[node_id] = tree_edge_xor;
             if tree_edge_count == 1 {
                 leafs.push(node);
             }
@@ -1261,9 +1314,10 @@ impl<'a> NetworkSimplex<'a> {
         // determine cut values
         for &first in &leafs {
             let mut node = first;
-            while self.graph.nodes[node].unknown_cutvalues.len() == 1 {
+            while self.cut_unknown_count[self.graph.nodes[node].internal_id] == 1 {
                 // one tree edge with undetermined cut value is incident
-                let to_determine = self.graph.nodes[node].unknown_cutvalues[0];
+                let node_id = self.graph.nodes[node].internal_id;
+                let to_determine = self.cut_unknown_xor[node_id];
                 let determine_id = self.graph.edges[to_determine].internal_id;
                 self.cutvalue[determine_id] = self.graph.edges[to_determine].weight;
                 let source = self.graph.edges[to_determine].source;
@@ -1301,20 +1355,19 @@ impl<'a> NetworkSimplex<'a> {
                     }
                 }
 
-                // remove edge from 'unknownCutvalues'
-                remove_value(
-                    &mut self.graph.nodes[source].unknown_cutvalues,
-                    to_determine,
-                );
-                remove_value(
-                    &mut self.graph.nodes[target].unknown_cutvalues,
-                    to_determine,
-                );
+                // remove edge from both endpoints' unknown sets
+                let source_id = self.graph.nodes[source].internal_id;
+                let target_id = self.graph.nodes[target].internal_id;
+                self.cut_unknown_count[source_id] -= 1;
+                self.cut_unknown_xor[source_id] ^= to_determine;
+                self.cut_unknown_count[target_id] -= 1;
+                self.cut_unknown_xor[target_id] ^= to_determine;
 
                 // proceed with next node
                 node = if source == node { target } else { source };
             }
         }
+        self.cut_leafs = leafs;
     }
 
     /// Java `leaveEdge()`: a tree edge with a negative cut value, or `None` if the layering is
@@ -1342,12 +1395,19 @@ impl<'a> NetworkSimplex<'a> {
             "The input edge is not a tree edge."
         );
 
+        let (low, high, root_in_head) = self.head_bounds(leave);
         let mut replace = None;
         let mut rep_slack = i32::MAX;
         for &edge in &self.edges {
-            let source = self.graph.edges[edge].source;
-            let target = self.graph.edges[edge].target;
-            if self.is_in_head(source, leave) && !self.is_in_head(target, leave) {
+            let edge_ref = &self.graph.edges[edge];
+            if edge_ref.tree_edge {
+                continue;
+            }
+            let source = edge_ref.source;
+            let target = edge_ref.target;
+            if self.is_in_head_fast(source, low, high, root_in_head)
+                && !self.is_in_head_fast(target, low, high, root_in_head)
+            {
                 // edge is to consider
                 let slack = self.slack(edge);
                 if slack < rep_slack {
@@ -1374,17 +1434,19 @@ impl<'a> NetworkSimplex<'a> {
         // update tree
         let leave_id = self.graph.edges[leave].internal_id;
         let enter_id = self.graph.edges[enter].internal_id;
+        let (low, high, root_in_head) = self.head_bounds(leave);
         self.graph.edges[leave].tree_edge = false;
         self.tree_edges.remove(leave_id);
         self.graph.edges[enter].tree_edge = true;
         self.tree_edges.insert(enter_id);
         let enter_target = self.graph.edges[enter].target;
         let mut delta = self.slack(enter);
-        if !self.is_in_head(enter_target, leave) {
+        if !self.is_in_head_fast(enter_target, low, high, root_in_head) {
             delta = delta.wrapping_neg();
         }
-        for &node in &self.graph.node_order {
-            if !self.is_in_head(node, leave) {
+        for index in 0..self.graph.node_order.len() {
+            let node = self.graph.node_order[index];
+            if !self.is_in_head_fast(node, low, high, root_in_head) {
                 let layer = &mut self.graph.nodes[node].layer;
                 *layer = layer.wrapping_add(delta);
             }
@@ -1500,7 +1562,11 @@ impl<'a> NetworkSimplex<'a> {
             self.walk_epoch = 2;
         }
         let marks = [self.walk_epoch, self.walk_epoch + 1];
-        let mut paths = [vec![enter_source], vec![enter_target]];
+        let mut paths = std::mem::take(&mut self.pivot_paths);
+        paths[0].clear();
+        paths[1].clear();
+        paths[0].push(enter_source);
+        paths[1].push(enter_target);
         self.walked[self.graph.nodes[enter_source].internal_id] = marks[0];
         self.walked[self.graph.nodes[enter_target].internal_id] = marks[1];
         let mut turn = 0;
@@ -1575,10 +1641,13 @@ impl<'a> NetworkSimplex<'a> {
             let id = id_of(self, node);
             self.size[id] += moved;
         }
-        let old: Vec<i32> = paths[side][..=turn]
-            .iter()
-            .map(|&node| self.size[id_of(self, node)])
-            .collect();
+        let mut old = std::mem::take(&mut self.pivot_old_sizes);
+        old.clear();
+        old.extend(
+            paths[side][..=turn]
+                .iter()
+                .map(|&node| self.size[id_of(self, node)]),
+        );
         let mut above = 0;
         for index in (1..=turn).rev() {
             let new = old[index] - old[index - 1] + above;
@@ -1586,6 +1655,8 @@ impl<'a> NetworkSimplex<'a> {
             self.size[id] = new;
             above = new;
         }
+        self.pivot_old_sizes = old;
+        self.pivot_paths = paths;
         let id = id_of(self, hanging);
         self.size[id] = moved;
 

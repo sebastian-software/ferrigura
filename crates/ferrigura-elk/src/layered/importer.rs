@@ -19,6 +19,7 @@ use crate::core::data::property::PropertyHolder;
 use crate::core::data::{JavaEnum, OptionId, OptionValue};
 use crate::core::math::KVector;
 use crate::error::LayoutError;
+use crate::fast_hash::FastHashMap;
 use crate::graph::{ElkEdge, ElkNode, ElkPort};
 use crate::layered::graph_util::{create_port, note_port_side};
 use crate::layered::lgraph::{
@@ -43,6 +44,7 @@ pub fn import_level(
     chain: &str,
 ) -> Result<LGraph, LayoutError> {
     let mut graph = create_graph(root, parent, chain)?;
+    graph.nodes.reserve(root.children.len());
     let needs_model_order = needs_model_order_based_on_parent(root);
     let mut model_order = 0;
     // The layered ports of this level's nodes, by their ELK ids.
@@ -250,7 +252,7 @@ pub fn import_compound(
     let direction = top.properties.value_or_default(options::DIRECTION).cloned();
     let mut graphs = vec![top];
     // Where each ELK node went, by its path of child indices from `root`: its graph and its index.
-    let mut node_map: HashMap<Vec<usize>, (usize, usize)> = HashMap::new();
+    let mut node_map: FastHashMap<Vec<usize>, (usize, usize)> = FastHashMap::default();
     // `elkGraphQueue`: the ELK nodes, breadth first, with the graph each one becomes a node of.
     let mut queue: VecDeque<(Vec<usize>, usize)> = (0..root.children.len())
         .map(|index| (vec![index], 0))
@@ -317,10 +319,12 @@ pub fn import_compound(
         let index = transform_node(elk_node, properties, graph, node_model_order)?;
         graph.layerless_nodes.push(index);
         node_map.insert(path.clone(), (graph_index, index));
-        let mut ports = HashMap::new();
-        import_ports(elk_node, index, &mut graphs[graph_index], &mut ports)?;
-        for (id, port) in ports {
-            port_map.insert(id, (path.clone(), graph_index, port));
+        if !elk_node.ports.is_empty() {
+            let mut ports = HashMap::new();
+            import_ports(elk_node, index, &mut graphs[graph_index], &mut ports)?;
+            for (id, port) in ports {
+                port_map.insert(id, (path.clone(), graph_index, port));
+            }
         }
         if let Some(mut nested) = nested {
             let nested_index = graphs.len();
@@ -410,7 +414,7 @@ fn collect_paths<'a>(
 fn import_compound_edges(
     root: &ElkNode,
     graphs: &mut [LGraph],
-    node_map: &HashMap<Vec<usize>, (usize, usize)>,
+    node_map: &FastHashMap<Vec<usize>, (usize, usize)>,
     port_map: &HashMap<String, (Vec<usize>, usize, usize)>,
 ) -> Result<(), LayoutError> {
     let mut paths = HashMap::new();

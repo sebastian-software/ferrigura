@@ -32,7 +32,7 @@ pub fn layout(
     progress: &mut ProgressMonitor,
     monitor: Monitor,
 ) -> Result<(), LayoutError> {
-    progress.begin(monitor, "Recursive Graph Layout", 1.0);
+    progress.begin_static(monitor, "Recursive Graph Layout", 1.0);
     let chain = root.id.clone();
     layout_recursively(root, None, None, &chain, progress, monitor)?;
     progress.done(monitor);
