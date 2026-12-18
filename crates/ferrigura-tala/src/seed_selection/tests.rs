@@ -270,6 +270,7 @@ fn coordinate_pooled_cancels_mid_inline_single_seed() {
 }
 
 #[test]
+#[cfg(not(target_family = "wasm"))]
 fn coordinate_pooled_cancels_inline_and_propagates_to_pooled_workers() {
     use std::sync::{Condvar, Mutex};
 
