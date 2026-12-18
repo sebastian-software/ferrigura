@@ -25,6 +25,11 @@ pub(crate) struct Vars {
 }
 
 impl Vars {
+    /// `this[key]`: a borrowed reference to the property, `None` when it is not set.
+    pub(crate) fn get_ref(&self, key: &str) -> Option<&Value> {
+        self.properties.get(key)
+    }
+
     /// `this[key]`: a copy of the property, `undefined` when it is not set.
     pub(crate) fn get(&self, key: &str) -> Js {
         self.properties.get(key).cloned()
@@ -34,7 +39,11 @@ impl Vars {
     pub(crate) fn set(&mut self, key: &str, value: Js) {
         match value {
             Some(value) => {
-                self.properties.insert(key.to_owned(), value);
+                if let Some(slot) = self.properties.get_mut(key) {
+                    *slot = value;
+                } else {
+                    self.properties.insert(key.to_owned(), value);
+                }
             }
             None => {
                 self.properties.remove(key);
@@ -59,7 +68,7 @@ impl Vars {
 
     /// Whether `this[key]` is truthy.
     pub(crate) fn truthy(&self, key: &str) -> bool {
-        truthy(&self.get(key))
+        truthy_ref(self.get_ref(key))
     }
 
     /// `this[key] = this[key] || fallback()`. The fallback is computed only when the property is
@@ -89,14 +98,14 @@ impl Vars {
 
     /// `this[key] = this[key] ?? 'text'`.
     pub(crate) fn nullish_text(&mut self, key: &str, value: &str) {
-        if nullish(&self.get(key)) {
+        if nullish_ref(self.get_ref(key)) {
             self.text(key, value);
         }
     }
 
     /// `this[key] = this[key] ?? this[other]`.
     pub(crate) fn nullish_key(&mut self, key: &str, other: &str) {
-        if nullish(&self.get(key)) {
+        if nullish_ref(self.get_ref(key)) {
             let value = self.get(other);
             self.set(key, value);
         }
@@ -108,7 +117,7 @@ impl Vars {
         key: &str,
         fallback: impl FnOnce(&Vars) -> Res<Js>,
     ) -> Res<()> {
-        if nullish(&self.get(key)) {
+        if nullish_ref(self.get_ref(key)) {
             let value = fallback(self)?;
             self.set(key, value);
         }
@@ -141,8 +150,8 @@ pub(crate) fn text_array(items: &[&str]) -> Js {
     ))
 }
 
-/// JavaScript truthiness: `undefined`, `null`, `false`, zero, NaN and the empty string are falsy.
-pub(crate) fn truthy(value: &Js) -> bool {
+/// JavaScript truthiness on a borrowed property reference.
+pub(crate) fn truthy_ref(value: Option<&Value>) -> bool {
     match value {
         None | Some(Value::Null) => false,
         Some(Value::Bool(flag)) => *flag,
@@ -152,21 +161,27 @@ pub(crate) fn truthy(value: &Js) -> bool {
     }
 }
 
-/// Whether a value is `undefined` or `null`, which is what `??` looks at.
-pub(crate) fn nullish(value: &Js) -> bool {
+/// JavaScript truthiness: `undefined`, `null`, `false`, zero, NaN and the empty string are falsy.
+pub(crate) fn truthy(value: &Js) -> bool {
+    truthy_ref(value.as_ref())
+}
+
+/// Whether a borrowed property reference is `undefined` or `null`, which is what `??` looks at.
+pub(crate) fn nullish_ref(value: Option<&Value>) -> bool {
     matches!(value, None | Some(Value::Null))
 }
 
 /// `a || b || c`: the first truthy value of the keys, or the last key's value when none is truthy.
 pub(crate) fn first_truthy(vars: &Vars, keys: &[&str]) -> Js {
-    let mut value = None;
+    let mut last = None;
     for key in keys {
-        value = vars.get(key);
-        if truthy(&value) {
-            return value;
+        let value = vars.get_ref(key);
+        if truthy_ref(value) {
+            return value.cloned();
         }
+        last = value;
     }
-    value
+    last.cloned()
 }
 
 /// `value[key]` for a number key, as JavaScript reads it. An array or a string gives the element or

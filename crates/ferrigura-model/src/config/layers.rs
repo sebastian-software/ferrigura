@@ -4,7 +4,7 @@
 //! `utils.ts`; the order of the layers is the one `mermaidAPI` applies.
 
 use std::collections::BTreeMap as Map;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, LazyLock, OnceLock};
 
 use ferroni::Regex;
 
@@ -61,6 +61,40 @@ pub enum ResolvedThemeVariables {
     Custom(Value),
 }
 
+struct DefaultSiteBase {
+    merged: Value,
+    first_layer: Arc<Value>,
+    secure: Arc<[String]>,
+    site_theme: String,
+}
+
+static DEFAULT_SITE_BASE: LazyLock<DefaultSiteBase> = LazyLock::new(|| {
+    let mut merged = Value::empty_object();
+    assign_with_depth(&mut merged, cached_defaults(), 2);
+    let secure: Arc<[String]> = Arc::from(secure_keys(&merged));
+    let site_theme = theme_name(&merged, "default");
+    let mut first_layer = Value::empty_object();
+    assign_with_depth(&mut first_layer, &merged, 2);
+    DefaultSiteBase {
+        merged,
+        first_layer: Arc::new(first_layer),
+        secure,
+        site_theme,
+    }
+});
+
+#[derive(Debug, Clone)]
+enum FirstLayer {
+    /// Process-wide default `first_layer` paired with per-top-level-key deltas for an object
+    /// `settings` configuration.
+    Shared {
+        base: Arc<Value>,
+        overrides: Map<String, Value>,
+    },
+    /// Full computed `first_layer` for non-object `settings` values (such as arrays).
+    Full(Arc<Value>),
+}
+
 /// The site configuration: what `initialize` gives, merged onto the defaults, with the values that
 /// the layers below read. A renderer resolves it once, so that a render merges only the diagram's own
 /// front matter and directives on top of it, with [`SiteConfig::effective`] or
@@ -70,10 +104,10 @@ pub struct SiteConfig {
     /// What the user passed to `initialize`, or an empty object: the reference's `site_delta`.
     settings: Value,
     /// `merged` merged onto an empty object, the first layer of every diagram's configuration. It
-    /// does not depend on the diagram, so it is merged once and copied for each one.
-    first_layer: Value,
+    /// does not depend on the diagram, so it is shared across renders and copied only as needed.
+    first_layer: FirstLayer,
     /// The keys that a diagram may not set, from the merged `secure` list.
-    secure: Vec<String>,
+    secure: Arc<[String]>,
     /// The theme name of the merged site configuration (`theme_name(&merged, "default")`).
     site_theme: String,
     /// Cached `themeVariables` for `Theme::ReduxColor` with the site's `themeVariables` overrides.
@@ -91,7 +125,20 @@ impl PartialEq for SiteConfig {
 impl Drop for SiteConfig {
     fn drop(&mut self) {
         drop_iterative(std::mem::take(&mut self.settings));
-        drop_iterative(std::mem::take(&mut self.first_layer));
+        match &mut self.first_layer {
+            FirstLayer::Shared { overrides, .. } => {
+                for (_, value) in std::mem::take(overrides) {
+                    drop_iterative(value);
+                }
+            }
+            FirstLayer::Full(full) => {
+                let placeholder = Arc::new(Value::Null);
+                let prev = std::mem::replace(full, placeholder);
+                if let Ok(value) = Arc::try_unwrap(prev) {
+                    drop_iterative(value);
+                }
+            }
+        }
         if let Some(vars) = self.light_theme_variables.take()
             && let Ok(vars) = Arc::try_unwrap(vars)
         {
@@ -113,20 +160,97 @@ impl SiteConfig {
         let settings = site
             .map(|value| value.clone_bounded(MAX_DEPTH))
             .unwrap_or_else(Value::empty_object);
-        let mut merged = Value::empty_object();
-        assign_with_depth(&mut merged, cached_defaults(), 2);
+        let base = &*DEFAULT_SITE_BASE;
+        if let Value::Object(settings_map) = &settings {
+            if settings_map.is_empty() {
+                return Self {
+                    settings,
+                    first_layer: FirstLayer::Shared {
+                        base: Arc::clone(&base.first_layer),
+                        overrides: Map::new(),
+                    },
+                    secure: Arc::clone(&base.secure),
+                    site_theme: base.site_theme.clone(),
+                    light_theme_variables: OnceLock::new(),
+                    dark_theme_variables: OnceLock::new(),
+                };
+            }
+            let mut overrides = Map::new();
+            let mut secure: Option<Arc<[String]>> = None;
+            let mut site_theme: Option<String> = None;
+            for (key, src_value) in settings_map {
+                if src_value.is_null() {
+                    continue;
+                }
+                let mut single_merged = Map::new();
+                if let Some(base_val) = base.merged.get(key) {
+                    single_merged.insert(key.clone(), base_val.clone());
+                }
+                let mut single_merged_val = Value::Object(single_merged);
+                let mut single_src = Map::new();
+                single_src.insert(key.clone(), src_value.clone());
+                assign_with_depth(&mut single_merged_val, &Value::Object(single_src), 2);
+                if key == "secure" {
+                    secure = Some(Arc::from(secure_keys(&single_merged_val)));
+                } else if key == "theme" {
+                    site_theme = Some(theme_name(&single_merged_val, "default"));
+                }
+                let mut single_first = Value::empty_object();
+                assign_with_depth(&mut single_first, &single_merged_val, 2);
+                if let Value::Object(mut map) = single_first
+                    && let Some(val) = map.remove(key)
+                {
+                    overrides.insert(key.clone(), val);
+                }
+            }
+            return Self {
+                settings,
+                first_layer: FirstLayer::Shared {
+                    base: Arc::clone(&base.first_layer),
+                    overrides,
+                },
+                secure: secure.unwrap_or_else(|| Arc::clone(&base.secure)),
+                site_theme: site_theme.unwrap_or_else(|| base.site_theme.clone()),
+                light_theme_variables: OnceLock::new(),
+                dark_theme_variables: OnceLock::new(),
+            };
+        }
+        let mut merged = base.merged.clone();
         assign_with_depth(&mut merged, &settings, 2);
-        let secure = secure_keys(&merged);
+        let secure: Arc<[String]> = Arc::from(secure_keys(&merged));
         let site_theme = theme_name(&merged, "default");
         let mut first_layer = Value::empty_object();
         assign_with_depth(&mut first_layer, &merged, 2);
         Self {
             settings,
-            first_layer,
+            first_layer: FirstLayer::Full(Arc::new(first_layer)),
             secure,
             site_theme,
             light_theme_variables: OnceLock::new(),
             dark_theme_variables: OnceLock::new(),
+        }
+    }
+
+    /// Whether the site configuration carries no settings overrides (an empty object).
+    #[must_use]
+    pub fn is_default(&self) -> bool {
+        is_empty_object(&self.settings)
+    }
+
+    fn clone_first_layer(&self) -> Value {
+        match &self.first_layer {
+            FirstLayer::Shared { base, overrides } => {
+                let mut value = (**base).clone();
+                if !overrides.is_empty()
+                    && let Value::Object(map) = &mut value
+                {
+                    for (key, val) in overrides {
+                        map.insert(key.clone(), val.clone());
+                    }
+                }
+                value
+            }
+            FirstLayer::Full(full) => (**full).clone(),
         }
     }
 
@@ -171,7 +295,7 @@ impl SiteConfig {
     pub fn effective(&self, diagram_key: Option<&str>, directive: &Value) -> Value {
         let defaults = cached_defaults();
         let (mut config, resolved) = if is_empty_object(directive) {
-            let mut config = self.first_layer.clone();
+            let mut config = self.clone_first_layer();
             resolve_appearance(&mut config, &[&self.settings, defaults], diagram_key);
             let theme = Theme::from_name(
                 config
@@ -182,7 +306,7 @@ impl SiteConfig {
             (config, ResolvedThemeVariables::Site(theme))
         } else {
             let (directive, sum) = self.prepare_directive(directive);
-            let mut config = self.first_layer.clone();
+            let mut config = self.clone_first_layer();
             assign_with_depth(&mut config, &sum, 2);
             resolve_appearance(
                 &mut config,
@@ -219,13 +343,33 @@ impl SiteConfig {
                 && (Some(key) == diagram_key || sections.contains(&key) || is_top_key(key))
         };
         let mut config = match &self.first_layer {
-            Value::Object(map) => Value::Object(
-                map.iter()
-                    .filter(|(key, _)| include_key(key))
-                    .map(|(key, value)| (key.clone(), value.clone()))
-                    .collect(),
-            ),
-            other => other.clone(),
+            FirstLayer::Shared { base, overrides } => match base.as_ref() {
+                Value::Object(map) => {
+                    let mut selected = Map::new();
+                    for (key, value) in map {
+                        if include_key(key) {
+                            let effective_value = overrides.get(key).unwrap_or(value);
+                            selected.insert(key.clone(), effective_value.clone());
+                        }
+                    }
+                    for (key, value) in overrides {
+                        if include_key(key) && !map.contains_key(key) {
+                            selected.insert(key.clone(), value.clone());
+                        }
+                    }
+                    Value::Object(selected)
+                }
+                other => other.clone(),
+            },
+            FirstLayer::Full(full) => match full.as_ref() {
+                Value::Object(map) => Value::Object(
+                    map.iter()
+                        .filter(|(key, _)| include_key(key))
+                        .map(|(key, value)| (key.clone(), value.clone()))
+                        .collect(),
+                ),
+                other => other.clone(),
+            },
         };
         if is_empty_object(directive) {
             resolve_appearance(&mut config, &[&self.settings, defaults], diagram_key);
@@ -1198,5 +1342,53 @@ mod tests {
         }
         assert!(depth <= MAX_DEPTH);
         assert!(cursor.is_none());
+    }
+
+    #[test]
+    fn shared_site_base_matches_full_two_pass_merge_across_edge_cases() {
+        let cases = [
+            None,
+            Some(json!({})),
+            Some(json!({ "htmlLabels": false })),
+            Some(json!({ "theme": "dark", "secure": ["fontSize"], "customKey": 42 })),
+            Some(
+                json!({ "theme": null, "secure": null, "flowchart": { "nodeSpacing": 99, "padding": null } }),
+            ),
+            Some(json!({ "theme": { "bad": true }, "flowchart": "not-an-object" })),
+            Some(json!([{ "theme": "forest" }, { "htmlLabels": false }])),
+            Some(json!(123)),
+            Some(json!(null)),
+        ];
+        for site in cases {
+            let resolved = SiteConfig::new(site.as_ref());
+            let settings = site
+                .as_ref()
+                .map(|v| v.clone_bounded(MAX_DEPTH))
+                .unwrap_or_else(Value::empty_object);
+            let mut merged = Value::empty_object();
+            assign_with_depth(&mut merged, cached_defaults(), 2);
+            assign_with_depth(&mut merged, &settings, 2);
+            let expected_secure = secure_keys(&merged);
+            let expected_theme = theme_name(&merged, "default");
+            let mut expected_first = Value::empty_object();
+            assign_with_depth(&mut expected_first, &merged, 2);
+
+            assert_eq!(
+                resolved.clone_first_layer(),
+                expected_first,
+                "site={site:?}"
+            );
+            assert_eq!(
+                &*resolved.secure,
+                expected_secure.as_slice(),
+                "site={site:?}"
+            );
+            assert_eq!(resolved.site_theme, expected_theme, "site={site:?}");
+            assert_eq!(
+                resolved.is_default(),
+                site.as_ref().is_none_or(is_empty_object),
+                "site={site:?}"
+            );
+        }
     }
 }
