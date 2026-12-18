@@ -138,9 +138,6 @@ fn concat(a: Matrix, b: Matrix) -> Matrix {
     if a.is_identity() {
         return b;
     }
-    if b.is_identity() {
-        return a;
-    }
     let (am, bm) = (a.m, b.m);
     if am[1] == 0.0 && am[3] == 0.0 && bm[1] == 0.0 && bm[3] == 0.0 {
         return Matrix {
@@ -171,12 +168,10 @@ fn is_integer(x: f32) -> bool {
     x == x.floor()
 }
 
-/// The conic of `SkPathBuilder::conicTo` (`SkPathBuilder.cpp` 202-215): a conic with a weight of one is a
-/// quadratic, and a weight that is not positive is a line.
+/// The conic of `SkPathBuilder::conicTo` (`SkPathBuilder.cpp` 202-215): a conic with a weight of
+/// one is a quadratic. Arc weights here satisfy `w >= 0.5` because each segment is at most 120°.
 fn conic_verb(control: Point, end: Point, weight: f32) -> Verb {
-    if weight <= 0.0 {
-        Verb::Line(end)
-    } else if weight == 1.0 {
+    if weight == 1.0 {
         Verb::Quad(control, end)
     } else {
         Verb::Conic(control, end, weight)
@@ -293,9 +288,9 @@ pub(crate) fn arc_to(
         && is_integer(end.x)
         && is_integer(end.y);
 
-    debug_assert!((0..=3).contains(&segments));
+    debug_assert!((1..=3).contains(&segments));
     let mut len = 0;
-    for _ in 0..segments {
+    for index in 0..segments {
         let end_theta = start_theta + theta_width;
         let (sin_end, cos_end) = sin_cos_snap(end_theta);
         let mut on_circle = Point {
@@ -315,19 +310,15 @@ pub(crate) fn arc_to(
                 point.y = round_scalar(point.y);
             }
         }
-        verbs[len] = conic_verb(mapped[0], mapped[1], w);
+        // The last point of the arc is the end point itself, whatever the rounding of the conics.
+        let target = if index + 1 == segments {
+            end
+        } else {
+            mapped[1]
+        };
+        verbs[len] = conic_verb(mapped[0], target, w);
         len += 1;
         start_theta = end_theta;
-    }
-
-    // The last point of the arc is the end point itself, whatever the rounding of the conics.
-    if len > 0 {
-        let last = len - 1;
-        match verbs[last] {
-            Verb::Conic(control, _, weight) => verbs[last] = Verb::Conic(control, end, weight),
-            Verb::Quad(control, _) => verbs[last] = Verb::Quad(control, end),
-            _ => {}
-        }
     }
     (verbs, len)
 }

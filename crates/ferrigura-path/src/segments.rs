@@ -29,9 +29,9 @@ pub(crate) enum Kind {
 
 /// One segment of the path data, as its numbers are stored: `p1` and `p2` are the control points,
 /// `target` the end. A horizontal or vertical segment keeps its number in `target.x` or `target.y`.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug)]
 pub(crate) struct Segment {
-    pub(crate) kind: Option<Kind>,
+    pub(crate) kind: Kind,
     pub(crate) rel: bool,
     pub(crate) p1: Point,
     pub(crate) p2: Point,
@@ -76,8 +76,19 @@ fn is_number_start(c: u8) -> bool {
 }
 
 /// The numbers of a segment of `kind`, in the order `ParseSegment` reads them. `None` where it fails.
-fn read_numbers(kind: Kind, s: &[u8], pos: &mut usize) -> Option<Segment> {
-    let mut segment = Segment::default();
+fn read_numbers(kind: Kind, rel: bool, s: &[u8], pos: &mut usize) -> Option<Segment> {
+    let mut segment = Segment {
+        kind,
+        rel,
+        p1: Point::default(),
+        p2: Point::default(),
+        target: Point::default(),
+        rx: 0.0,
+        ry: 0.0,
+        angle: 0.0,
+        large: false,
+        sweep: false,
+    };
     let point = |pos: &mut usize| -> Option<Point> {
         Some(Point {
             x: parse_number(s, pos)?,
@@ -151,11 +162,9 @@ pub(crate) fn for_each(d: &str, mut visit: impl FnMut(&Segment)) {
             }
         };
         previous = Some(command);
-        let Some(mut segment) = read_numbers(command.0, s, &mut pos) else {
+        let Some(segment) = read_numbers(command.0, command.1, s, &mut pos) else {
             break;
         };
-        segment.kind = Some(command.0);
-        segment.rel = command.1;
         visit(&segment);
     }
 }

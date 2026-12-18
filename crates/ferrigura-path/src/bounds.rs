@@ -59,13 +59,9 @@ fn unit_quad_roots(a: f32, b: f32, c: f32) -> ([f32; 2], usize) {
         roots[len] = r;
         len += 1;
     }
-    if len == 2 {
-        if roots[0] > roots[1] {
-            roots.swap(0, 1);
-        } else if roots[0] == roots[1] {
-            // A double root is one root.
-            len = 1;
-        }
+    if len == 2 && roots[0] == roots[1] {
+        // A double root is one root.
+        len = 1;
     }
     (roots, len)
 }
@@ -172,25 +168,19 @@ impl TightBounds {
     }
 
     pub(crate) fn push(&mut self, verb: Verb) {
-        if !self.has_bounds {
-            // A path starts with a move.
-            let Verb::Move(first) = verb else {
-                return;
-            };
-            self.left = first.x;
-            self.top = first.y;
-            self.right = first.x;
-            self.bottom = first.y;
-            self.current = first;
-            self.sub_path_start = first;
-            self.has_bounds = true;
-            return;
-        }
         match verb {
             Verb::Move(point) => {
+                if !self.has_bounds {
+                    self.left = point.x;
+                    self.top = point.y;
+                    self.right = point.x;
+                    self.bottom = point.y;
+                    self.has_bounds = true;
+                } else {
+                    self.include(point);
+                }
                 self.sub_path_start = point;
                 self.current = point;
-                self.include(point);
             }
             Verb::Line(point) => {
                 self.current = point;
@@ -250,26 +240,22 @@ impl TightBounds {
 fn rect_f(left: f32, top: f32, right: f32, bottom: f32) -> [f32; 4] {
     let mut width = right - left;
     if left + width != right {
-        width = next_up(width);
+        width = next_up_positive(width);
     }
     let mut height = bottom - top;
     if top + height != bottom {
-        height = next_up(height);
+        height = next_up_positive(height);
     }
     [left, top, width, height]
 }
 
-/// `std::nextafter(x, +infinity)` for a float, saturating at the largest float as `BoundingRect` does.
-fn next_up(x: f32) -> f32 {
+/// `std::nextafter(x, +infinity)` for a positive extent, saturating at `f32::MAX` as
+/// `BoundingRect` does. `TightBounds` keeps `left <= right` and `top <= bottom`, so any extent
+/// where `origin + extent != limit` is strictly positive or `+infinity`.
+fn next_up_positive(x: f32) -> f32 {
     if x.is_infinite() {
-        return if x > 0.0 { f32::MAX } else { -f32::MAX };
-    }
-    if x == 0.0 {
-        return f32::from_bits(1);
-    }
-    if x > 0.0 {
-        f32::from_bits(x.to_bits() + 1)
+        f32::MAX
     } else {
-        f32::from_bits(x.to_bits() - 1)
+        f32::from_bits(x.to_bits() + 1)
     }
 }
