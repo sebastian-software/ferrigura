@@ -3,10 +3,13 @@
 //! The width of a run is the sum of its shaped advances, so kerning and ligatures are included,
 //! as they are in the browser. Shaping a run never crosses the run's own boundaries.
 
+use std::borrow::Borrow;
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::rc::Rc;
-use std::sync::{Arc, OnceLock, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
+use std::hash::{Hash, Hasher};
+use std::sync::{
+    Arc, Mutex, OnceLock, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard, Weak,
+};
 
 use harfrust::font::Font;
 use harfrust::{Buffer, Direction, ShapeOptions, ShapePlan, ShapePlanKey, ShaperFont, shape};
@@ -271,8 +274,109 @@ pub(crate) struct ShapedRun {
 
 const MAX_ENTRIES: usize = 1024;
 const MAX_BYTES: usize = 1024 * 1024;
+const SHARED_MAX_ENTRIES: usize = 2048;
+const SHARED_MAX_BYTES: usize = 1024 * 1024;
+const SHARED_ENTRY_OVERHEAD: usize = 192;
 
-use crate::fast_hash::FastBuildHasher;
+use crate::fast_hash::{FastBuildHasher, FastHashMap};
+
+/// Shaped runs retained by one reusable renderer across renders.
+///
+/// The budget bounds both entry count and estimated heap bytes; registered font data is tracked
+/// with a weak handle so dropped font registries are never kept alive.
+#[derive(Default)]
+#[doc(hidden)]
+pub struct SharedShapeCache(Mutex<SharedShapeState>);
+
+impl std::fmt::Debug for SharedShapeCache {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SharedShapeCache").finish_non_exhaustive()
+    }
+}
+
+#[derive(Default)]
+struct SharedShapeState {
+    entries: FastHashMap<SharedKey, SharedEntry>,
+    bytes: usize,
+    clock: u64,
+}
+
+trait SharedKeyRef {
+    fn parts(&self) -> (usize, usize, &str);
+}
+
+impl PartialEq for dyn SharedKeyRef + '_ {
+    fn eq(&self, other: &Self) -> bool {
+        self.parts() == other.parts()
+    }
+}
+
+impl Eq for dyn SharedKeyRef + '_ {}
+
+impl Hash for dyn SharedKeyRef + '_ {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        let (addr, len, text) = self.parts();
+        addr.hash(state);
+        len.hash(state);
+        text.hash(state);
+    }
+}
+
+#[derive(Clone)]
+struct SharedKey {
+    data_address: usize,
+    data_len: usize,
+    text: Arc<str>,
+}
+
+impl SharedKeyRef for SharedKey {
+    fn parts(&self) -> (usize, usize, &str) {
+        (self.data_address, self.data_len, &self.text)
+    }
+}
+
+impl PartialEq for SharedKey {
+    fn eq(&self, other: &Self) -> bool {
+        self.parts() == other.parts()
+    }
+}
+
+impl Eq for SharedKey {}
+
+impl Hash for SharedKey {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        let (addr, len, text) = self.parts();
+        addr.hash(state);
+        len.hash(state);
+        text.hash(state);
+    }
+}
+
+impl<'a> Borrow<dyn SharedKeyRef + 'a> for SharedKey {
+    fn borrow(&self) -> &(dyn SharedKeyRef + 'a) {
+        self
+    }
+}
+
+struct SharedLookupKey<'a> {
+    data_address: usize,
+    data_len: usize,
+    text: &'a str,
+}
+
+impl SharedKeyRef for SharedLookupKey<'_> {
+    fn parts(&self) -> (usize, usize, &str) {
+        (self.data_address, self.data_len, self.text)
+    }
+}
+
+struct SharedEntry {
+    // A weak handle keeps the Arc allocation address unique without retaining the font bytes.
+    data_owner: Option<Weak<Vec<u8>>>,
+    shaped: Arc<ShapedRun>,
+    charge: usize,
+    used: u64,
+}
 
 #[derive(Default)]
 struct ShapeCache {
@@ -285,11 +389,28 @@ struct ShapeCache {
 struct FaceCache {
     // Keep registered font bytes alive while their address is used as identity.
     _data: FontData,
-    runs: HashMap<String, Rc<ShapedRun>, FastBuildHasher>,
+    runs: HashMap<String, Arc<ShapedRun>, FastBuildHasher>,
 }
 
 thread_local! {
     static CACHE: RefCell<Option<ShapeCache>> = const { RefCell::new(None) };
+    static ACTIVE_SHARED_CACHE: RefCell<Option<Arc<SharedShapeCache>>> = const { RefCell::new(None) };
+}
+
+/// Runs a render with a shared cross-render shape cache, restoring any outer scope on return or
+/// unwind.
+#[doc(hidden)]
+pub fn with_shape_cache<T>(cache: &Arc<SharedShapeCache>, render: impl FnOnce() -> T) -> T {
+    struct Restore(Option<Arc<SharedShapeCache>>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            ACTIVE_SHARED_CACHE.with(|active| *active.borrow_mut() = self.0.take());
+        }
+    }
+    let previous =
+        ACTIVE_SHARED_CACHE.with(|active| active.borrow_mut().replace(Arc::clone(cache)));
+    let _restore = Restore(previous);
+    render()
 }
 
 /// Runs one render with a bounded cache of shaped runs. Nested scopes are independent.
@@ -307,7 +428,7 @@ pub fn render_scope<T>(f: impl FnOnce() -> T) -> T {
 
 pub(crate) enum Shaped {
     Owned(ShapedRun),
-    Shared(Rc<ShapedRun>),
+    Shared(Arc<ShapedRun>),
 }
 
 impl std::ops::Deref for Shaped {
@@ -318,6 +439,59 @@ impl std::ops::Deref for Shaped {
             Self::Shared(run) => run,
         }
     }
+}
+
+fn insert_local_cache(
+    face: &Face,
+    key: (usize, usize),
+    text: &str,
+    shaped: &Arc<ShapedRun>,
+    bytes: usize,
+) {
+    CACHE.with(|cache| {
+        if let Some(cache) = cache.borrow_mut().as_mut()
+            && cache.entries < MAX_ENTRIES
+            && bytes <= MAX_BYTES.saturating_sub(cache.bytes)
+        {
+            let face_cache = if let Some(pos) = cache.faces.iter().position(|(k, _)| *k == key) {
+                &mut cache.faces[pos].1
+            } else {
+                let idx = cache.faces.len();
+                cache.faces.push((
+                    key,
+                    FaceCache {
+                        _data: face.data.clone(),
+                        runs: HashMap::with_hasher(FastBuildHasher),
+                    },
+                ));
+                &mut cache.faces[idx].1
+            };
+            face_cache.runs.insert(text.to_owned(), Arc::clone(shaped));
+            cache.entries += 1;
+            cache.bytes += bytes;
+        }
+    });
+}
+
+fn shared_face_identity(face: &Face) -> (usize, usize, Option<Weak<Vec<u8>>>) {
+    let data_len = face.data().len();
+    match &face.data {
+        FontData::Default(_) => (face.data().as_ptr() as usize, data_len, None),
+        FontData::Registered(data) => (
+            Arc::as_ptr(data) as usize,
+            data_len,
+            Some(Arc::downgrade(data)),
+        ),
+    }
+}
+
+fn local_charge(text: &str, shaped: &ShapedRun) -> usize {
+    256usize.saturating_add(text.len()).saturating_add(
+        shaped
+            .glyphs
+            .capacity()
+            .saturating_mul(std::mem::size_of::<PlacedGlyph>()),
+    )
 }
 
 pub(crate) fn shape_face(face: &Face, text: &str) -> Result<Shaped, TextError> {
@@ -331,39 +505,105 @@ pub(crate) fn shape_face(face: &Face, text: &str) -> Result<Shaped, TextError> {
     }) {
         return Ok(Shaped::Shared(hit));
     }
+
+    let shared_cache = ACTIVE_SHARED_CACHE.with(|active| active.borrow().clone());
+    if let Some(ref shared) = shared_cache {
+        let (data_address, data_len, _) = shared_face_identity(face);
+        let lookup = SharedLookupKey {
+            data_address,
+            data_len,
+            text,
+        };
+        let hit = {
+            let mut state = shared.0.lock().unwrap_or_else(PoisonError::into_inner);
+            state.clock = state.clock.wrapping_add(1);
+            let now = state.clock;
+            state
+                .entries
+                .get_mut(&lookup as &dyn SharedKeyRef)
+                .and_then(|entry| {
+                    if entry
+                        .data_owner
+                        .as_ref()
+                        .is_some_and(|weak| weak.strong_count() == 0)
+                    {
+                        return None;
+                    }
+                    entry.used = now;
+                    Some(Arc::clone(&entry.shaped))
+                })
+        };
+        if let Some(hit) = hit {
+            let local_bytes = local_charge(text, &hit);
+            insert_local_cache(face, key, text, &hit, local_bytes);
+            return Ok(Shaped::Shared(hit));
+        }
+    }
+
     let shaped = shape_run(face.font()?, Some(&face.plans), text)?;
-    Ok(CACHE.with(|cache| {
-        if let Some(cache) = cache.borrow_mut().as_mut() {
-            let bytes = 256usize.saturating_add(text.len()).saturating_add(
-                shaped
-                    .glyphs
-                    .capacity()
-                    .saturating_mul(std::mem::size_of::<PlacedGlyph>()),
-            );
-            if cache.entries < MAX_ENTRIES && bytes <= MAX_BYTES.saturating_sub(cache.bytes) {
-                let shaped = Rc::new(shaped);
-                let face_cache = if let Some(pos) = cache.faces.iter().position(|(k, _)| *k == key)
-                {
-                    &mut cache.faces[pos].1
-                } else {
-                    let idx = cache.faces.len();
-                    cache.faces.push((
-                        key,
-                        FaceCache {
-                            _data: face.data.clone(),
-                            runs: HashMap::with_hasher(FastBuildHasher),
-                        },
-                    ));
-                    &mut cache.faces[idx].1
-                };
-                face_cache.runs.insert(text.to_owned(), Rc::clone(&shaped));
-                cache.entries += 1;
-                cache.bytes += bytes;
-                return Shaped::Shared(shaped);
+    let local_bytes = local_charge(text, &shaped);
+    let shared_charge = SHARED_ENTRY_OVERHEAD
+        .saturating_add(text.len())
+        .saturating_add(
+            shaped
+                .glyphs
+                .capacity()
+                .saturating_mul(std::mem::size_of::<PlacedGlyph>()),
+        );
+
+    let has_local = CACHE.with(|cache| cache.borrow().is_some());
+    let fits_shared = shared_cache.is_some() && shared_charge <= SHARED_MAX_BYTES;
+    if !has_local && !fits_shared {
+        return Ok(Shaped::Owned(shaped));
+    }
+
+    let shaped = Arc::new(shaped);
+    if let Some(ref shared) = shared_cache
+        && shared_charge <= SHARED_MAX_BYTES
+    {
+        let (data_address, data_len, data_owner) = shared_face_identity(face);
+        let shared_key = SharedKey {
+            data_address,
+            data_len,
+            text: Arc::from(text),
+        };
+        let mut state = shared.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(old) = state.entries.remove(&shared_key) {
+            state.bytes = state.bytes.saturating_sub(old.charge);
+        }
+        while state.entries.len() >= SHARED_MAX_ENTRIES
+            || state.bytes.saturating_add(shared_charge) > SHARED_MAX_BYTES
+        {
+            let Some(oldest) = state
+                .entries
+                .iter()
+                .min_by_key(|(_, entry)| entry.used)
+                .map(|(k, _)| k.clone())
+            else {
+                break;
+            };
+            if let Some(entry) = state.entries.remove(&oldest) {
+                state.bytes = state.bytes.saturating_sub(entry.charge);
             }
         }
-        Shaped::Owned(shaped)
-    }))
+        state.clock = state.clock.wrapping_add(1);
+        let used = state.clock;
+        state.bytes = state.bytes.saturating_add(shared_charge);
+        state.entries.insert(
+            shared_key,
+            SharedEntry {
+                data_owner,
+                shaped: Arc::clone(&shaped),
+                charge: shared_charge,
+                used,
+            },
+        );
+    }
+
+    if has_local {
+        insert_local_cache(face, key, text, &shaped, local_bytes);
+    }
+    Ok(Shaped::Shared(shaped))
 }
 
 /// The most shape plans one face keeps. Labels need one plan per script they are written in, so a
@@ -494,23 +734,105 @@ mod tests {
             let first = shape_face(face, "office →").unwrap();
             let hit = shape_face(face, "office →").unwrap();
             assert!(
-                matches!((&first, &hit), (super::Shaped::Shared(a), super::Shaped::Shared(b)) if std::rc::Rc::ptr_eq(a, b))
+                matches!((&first, &hit), (super::Shaped::Shared(a), super::Shaped::Shared(b)) if std::sync::Arc::ptr_eq(a, b))
             );
             let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 render_scope(|| {
                     let inner = shape_face(face, "office →").unwrap();
                     assert!(
-                        matches!((&first, &inner), (super::Shaped::Shared(a), super::Shaped::Shared(b)) if !std::rc::Rc::ptr_eq(a, b))
+                        matches!((&first, &inner), (super::Shaped::Shared(a), super::Shaped::Shared(b)) if !std::sync::Arc::ptr_eq(a, b))
                     );
                     panic!("test unwind");
                 })
             }));
             let restored = shape_face(face, "office →").unwrap();
             assert!(
-                matches!((&first, &restored), (super::Shaped::Shared(a), super::Shaped::Shared(b)) if std::rc::Rc::ptr_eq(a, b))
+                matches!((&first, &restored), (super::Shaped::Shared(a), super::Shaped::Shared(b)) if std::sync::Arc::ptr_eq(a, b))
             );
         });
         CACHE.with(|cache| assert!(cache.borrow().is_none()));
+    }
+
+    #[test]
+    fn shared_shape_cache_reuses_across_renders_stays_bounded_and_releases_registered_fonts() {
+        use std::sync::Arc;
+
+        use super::{
+            ACTIVE_SHARED_CACHE, SHARED_MAX_BYTES, SHARED_MAX_ENTRIES, SharedShapeCache,
+            render_scope, shape_face, with_shape_cache,
+        };
+        use crate::FontRegistry;
+
+        let shared = Arc::new(SharedShapeCache::default());
+        let face = fixture_face(FontFamily::Sans, FontWeight::Normal, FontStyle::Normal);
+
+        // Two separate render scopes share the exact same Arc<ShapedRun>.
+        let first = with_shape_cache(&shared, || {
+            render_scope(|| shape_face(face, "Hello").unwrap())
+        });
+        let second = with_shape_cache(&shared, || {
+            render_scope(|| shape_face(face, "Hello").unwrap())
+        });
+        assert!(
+            matches!((&first, &second), (super::Shaped::Shared(a), super::Shaped::Shared(b)) if Arc::ptr_eq(a, b))
+        );
+
+        // Nested scope restores cleanly after panic.
+        let inner = Arc::new(SharedShapeCache::default());
+        with_shape_cache(&shared, || {
+            let _ = std::panic::catch_unwind(|| with_shape_cache(&inner, || panic!("unwind")));
+            ACTIVE_SHARED_CACHE.with(|active| {
+                assert!(Arc::ptr_eq(active.borrow().as_ref().unwrap(), &shared));
+            });
+        });
+        ACTIVE_SHARED_CACHE.with(|active| assert!(active.borrow().is_none()));
+
+        // Registered font bytes are held weakly and dropped when the registry drops.
+        let weak = {
+            let mut registry = FontRegistry::new();
+            registry
+                .register(
+                    "custom",
+                    face.data().to_vec(),
+                    FontWeight::Normal,
+                    FontStyle::Normal,
+                )
+                .unwrap();
+            let registered = registry
+                .resolve("custom", FontWeight::Normal, FontStyle::Normal)
+                .unwrap();
+            let weak = match &registered.data {
+                crate::fonts::FontData::Registered(data) => Arc::downgrade(data),
+                _ => unreachable!(),
+            };
+            with_shape_cache(&shared, || {
+                assert_eq!(
+                    *shape_face(&registered, "custom").unwrap(),
+                    *shape_face(face, "custom").unwrap()
+                );
+            });
+            weak
+        };
+        assert!(weak.upgrade().is_none());
+
+        // Eviction respects both entry and byte limits under concurrent threads.
+        let bounded = Arc::new(SharedShapeCache::default());
+        std::thread::scope(|scope| {
+            for t in 0..4 {
+                let bounded = &bounded;
+                scope.spawn(move || {
+                    with_shape_cache(bounded, || {
+                        for i in 0..600 {
+                            let label = format!("t{t}_word_{i}");
+                            let _ = shape_face(face, &label).unwrap();
+                        }
+                    });
+                });
+            }
+        });
+        let state = bounded.0.lock().unwrap();
+        assert!(state.entries.len() <= SHARED_MAX_ENTRIES);
+        assert!(state.bytes <= SHARED_MAX_BYTES);
     }
 
     #[test]

@@ -497,7 +497,7 @@ fn measure_label(
     };
 
     let width = spec.width;
-    let fonts = spec
+    let fonts: Cow<'_, crate::fonts::FontContext> = spec
         .styles
         .iter()
         .flat_map(|style| style.split(';'))
@@ -508,10 +508,9 @@ fn measure_label(
             strip_suffix_ignore_case(value, "!important").map_or(value, str::trim_end)
         })
         .next_back()
-        .map_or_else(
-            || spec.fonts.clone(),
-            |family| spec.fonts.with_family(family),
-        );
+        .map_or(Cow::Borrowed(&spec.fonts), |family| {
+            Cow::Owned(spec.fonts.with_family(family))
+        });
     let normal = if type_column {
         match fonts.mono(FontWeight::Normal, style) {
             Err(ferrigura_text::TextError::Registration(_)) => {
@@ -573,26 +572,76 @@ fn measure_label(
         }
     };
 
-    let pieces: Vec<Vec<(String, &FontFace)>> = if width == f64::INFINITY && wrap_size.is_finite() {
+    enum Piece<'f> {
+        Unmeasured {
+            text: String,
+            face: &'f FontFace,
+        },
+        Measured {
+            text: String,
+            face: &'f FontFace,
+            width: f64,
+            ink: ferrigura_text::Extent,
+        },
+    }
+
+    let same_size = wrap_size == font_size;
+    let pieces: Vec<Vec<Piece<'_>>> = if width == f64::INFINITY && wrap_size.is_finite() {
         lines
             .iter()
             .map(|line| {
                 line.iter()
                     .enumerate()
-                    .map(|(index, word)| {
-                        (
-                            rendered_word(&word.content, index != 0),
-                            face_for_kind(word.kind),
-                        )
+                    .map(|(index, word)| Piece::Unmeasured {
+                        text: rendered_word(&word.content, index != 0),
+                        face: face_for_kind(word.kind),
                     })
                     .collect()
             })
             .collect()
     } else {
-        let mut pieces: Vec<Vec<(String, &FontFace)>> = Vec::with_capacity(lines.len());
+        let mut pieces: Vec<Vec<Piece<'_>>> = Vec::with_capacity(lines.len());
         for line in &lines {
             if line.is_empty() && width >= 0.0 {
                 pieces.push(Vec::new());
+                continue;
+            }
+            let mut first_pass = Vec::with_capacity(line.len());
+            let mut line_pieces = Vec::with_capacity(line.len());
+            let mut whole_width = 0.0;
+            for (index, word) in line.iter().enumerate() {
+                let face = face_for_kind(word.kind);
+                let text = rendered_word(&word.content, index != 0);
+                if same_size {
+                    match measure_line_metrics(&[Run { text: &text, face }], wrap_size) {
+                        Ok((advance, ink)) => {
+                            first_pass.push(advance);
+                            whole_width += advance;
+                            line_pieces.push(Piece::Measured {
+                                text,
+                                face,
+                                width: advance,
+                                ink,
+                            });
+                        }
+                        Err(_) => {
+                            // Fall back to advance-only measurement so outline errors on words
+                            // that wrap away are deferred to placement, matching the two-pass path.
+                            let advance = layout_width(measure(face, &text, wrap_size)?);
+                            first_pass.push(advance);
+                            whole_width += advance;
+                            line_pieces.push(Piece::Unmeasured { text, face });
+                        }
+                    }
+                } else {
+                    let advance = layout_width(measure(face, &text, wrap_size)?);
+                    first_pass.push(advance);
+                    whole_width += advance;
+                    line_pieces.push(Piece::Unmeasured { text, face });
+                }
+            }
+            if whole_width <= width {
+                pieces.push(line_pieces);
                 continue;
             }
             let words: Vec<Word> = line
@@ -602,28 +651,6 @@ fn measure_label(
                     face: face_for_kind(word.kind),
                 })
                 .collect();
-            let mut first_pass = Vec::with_capacity(words.len());
-            let mut whole_width = 0.0;
-            for (index, word) in words.iter().enumerate() {
-                let advance = measure_word(word, index != 0, wrap_size)?;
-                first_pass.push(advance);
-                whole_width += advance;
-            }
-            if whole_width <= width {
-                pieces.push(
-                    words
-                        .iter()
-                        .enumerate()
-                        .map(|(index, word)| {
-                            (
-                                rendered_word(&word.text, index != 0),
-                                font_face_for(word.face),
-                            )
-                        })
-                        .collect(),
-                );
-                continue;
-            }
             let wrapped_lines = if words.len() == 1 {
                 let is_original = |line: &[Word]| {
                     line.len() == 1
@@ -699,11 +726,9 @@ fn measure_label(
                     wrapped_line
                         .iter()
                         .enumerate()
-                        .map(|(index, word)| {
-                            (
-                                rendered_word(&word.text, index != 0),
-                                font_face_for(word.face),
-                            )
+                        .map(|(index, word)| Piece::Unmeasured {
+                            text: rendered_word(&word.text, index != 0),
+                            face: font_face_for(word.face),
                         })
                         .collect(),
                 );
@@ -712,14 +737,84 @@ fn measure_label(
         pieces
     };
 
-    let (lines, bbox) = place(&pieces, font_size, spec.anchor)?;
+    let (lines, bbox) = {
+        let mut placed_lines = Vec::with_capacity(pieces.len());
+        let mut bbox: Option<BBox> = None;
+        let mut last_metrics: Option<(*const Face, ferrigura_text::TextBox)> = None;
+        for (index, line) in pieces.into_iter().enumerate() {
+            let baseline = font_size * (1.0 + LINE_HEIGHT * index as f64);
+            let mut widths = Vec::with_capacity(line.len());
+            let mut width_sum = 0.0;
+            let mut blank = true;
+            for piece in line {
+                let (text, face, run_width, ink) = match piece {
+                    Piece::Measured {
+                        text,
+                        face,
+                        width: run_width,
+                        ink,
+                    } => (text, face, run_width, ink),
+                    Piece::Unmeasured { text, face } => {
+                        let (run_width, ink) =
+                            measure_line_metrics(&[Run { text: &text, face }], font_size)?;
+                        (text, face, run_width, ink)
+                    }
+                };
+                if blank && text.bytes().any(|b| b != b' ') {
+                    blank = false;
+                }
+                width_sum += run_width;
+                widths.push((text, face, run_width, ink));
+            }
+            let mut x = match spec.anchor {
+                Anchor::Middle => -width_sum / 2.0,
+                Anchor::Start | Anchor::Origin => 0.0,
+            };
+            let mut runs = Vec::with_capacity(widths.len());
+            for (text, face, run_width, ink) in widths {
+                let face_ptr = std::ptr::from_ref::<Face>(face);
+                let metrics = match last_metrics {
+                    Some((ptr, metrics)) if ptr == face_ptr => metrics,
+                    _ => {
+                        let metrics = text_box(face, font_size)?;
+                        last_metrics = Some((face_ptr, metrics));
+                        metrics
+                    }
+                };
+                let run_box = BBox::new(
+                    x + ink.left,
+                    baseline - metrics.ascent,
+                    ink.width(),
+                    metrics.height,
+                );
+                if !blank {
+                    bbox = Some(bbox.map_or(run_box, |so_far| so_far.union(run_box)));
+                }
+                runs.push(LabelRun {
+                    face: face.clone(),
+                    text,
+                    weight: face.weight(),
+                    style: face.style(),
+                    x,
+                    width: run_width,
+                });
+                x += run_width;
+            }
+            placed_lines.push(LabelLine {
+                runs,
+                width: width_sum,
+                baseline,
+            });
+        }
+        (placed_lines, bbox.unwrap_or_default())
+    };
     let background = if spec.add_background && !spec.text.is_empty() {
         // The reference measures the background before the label style is applied to the text,
         // so the rectangle is the box of the unstyled text.
         let unstyled = if font_size == spec.font_size {
             bbox
         } else {
-            place_bbox(&pieces, spec.font_size, spec.anchor)?
+            place_bbox(&lines, spec.font_size, spec.anchor)?
         };
         Some(BBox::new(
             unstyled.x - BACKGROUND_PADDING,
@@ -772,86 +867,44 @@ fn measure_line_uncached(line: &[Word<'_>], size: f64) -> Result<f64, TextError>
     Ok(total)
 }
 
-/// Places the lines at `size` pixels, anchored on `x = 0` as `anchor` says, and returns them with the
-/// box of their text. Each run is as wide as Chromium lays it out ([`layout_width`]), so every run
-/// starts on the 1/64 px grid where the run before it ends, and a line's width is the sum of its
-/// runs. A centered line starts at minus half its width, a start-anchored line at zero. The box is the
-/// union of the runs' boxes, each from the run's ascent to its descent horizontally from its
-/// [`ferrigura_text::measure_box`] (the advance, and the glyph outlines where they reach past it), as `getBBox` takes
-/// it; a line without words has no box, so an empty line adds no height.
-fn place(
-    pieces: &[Vec<(String, &FontFace)>],
-    size: f64,
-    anchor: Anchor,
-) -> Result<(Vec<LabelLine>, BBox), TextError> {
-    let mut lines = Vec::with_capacity(pieces.len());
+/// Computes the exact bounding box of laid-out lines at a different `size` (such as an unstyled
+/// edge-label background box) without reconstructing [`LabelLine`] runs.
+fn place_bbox(lines: &[LabelLine], size: f64, anchor: Anchor) -> Result<BBox, TextError> {
     let mut bbox: Option<BBox> = None;
-    for (index, line) in pieces.iter().enumerate() {
+    let mut last_metrics: Option<(*const Face, ferrigura_text::TextBox)> = None;
+    for (index, line) in lines.iter().enumerate() {
         let baseline = size * (1.0 + LINE_HEIGHT * index as f64);
-        let mut widths = Vec::with_capacity(line.len());
-        for (text, face) in line {
-            widths.push(measure_line_metrics(&[Run { text, face }], size)?);
-        }
-        let width: f64 = widths.iter().map(|(width, _)| *width).sum();
-        let mut x = match anchor {
-            Anchor::Middle => -width / 2.0,
-            Anchor::Start | Anchor::Origin => 0.0,
-        };
-        // A line of spaces alone has no glyph to box: SVG text collapses its leading and trailing
-        // spaces, so the `getBBox` of its `<text>` is empty (`er-diagram/nightly-check`, blank labels).
-        let blank = line.iter().all(|(text, _)| text.chars().all(|c| c == ' '));
-        let mut runs = Vec::with_capacity(line.len());
-        for ((text, face), (run_width, ink)) in line.iter().zip(widths) {
-            let metrics = text_box(face, size)?;
-            let run_box = BBox::new(
-                x + ink.left,
-                baseline - metrics.ascent,
-                ink.width(),
-                metrics.height,
-            );
-            if !blank {
-                bbox = Some(bbox.map_or(run_box, |so_far| so_far.union(run_box)));
+        let mut widths = Vec::with_capacity(line.runs.len());
+        let mut width = 0.0;
+        let mut blank = true;
+        for run in &line.runs {
+            let (run_width, ink) = measure_line_metrics(
+                &[Run {
+                    text: &run.text,
+                    face: &run.face,
+                }],
+                size,
+            )?;
+            if blank && run.text.bytes().any(|b| b != b' ') {
+                blank = false;
             }
-            runs.push(LabelRun {
-                face: (*face).clone(),
-                text: text.clone(),
-                weight: face.weight(),
-                style: face.style(),
-                x,
-                width: run_width,
-            });
-            x += run_width;
+            width += run_width;
+            widths.push((&run.face, run_width, ink));
         }
-        lines.push(LabelLine {
-            runs,
-            width,
-            baseline,
-        });
-    }
-    Ok((lines, bbox.unwrap_or_default()))
-}
-
-/// Computes the exact bounding box of [`place`] without constructing [`LabelLine`] runs.
-fn place_bbox(
-    pieces: &[Vec<(String, &FontFace)>],
-    size: f64,
-    anchor: Anchor,
-) -> Result<BBox, TextError> {
-    let mut bbox: Option<BBox> = None;
-    for (index, line) in pieces.iter().enumerate() {
-        let baseline = size * (1.0 + LINE_HEIGHT * index as f64);
-        let mut widths = Vec::with_capacity(line.len());
-        for (text, face) in line {
-            widths.push(measure_line_metrics(&[Run { text, face }], size)?);
-        }
-        let width: f64 = widths.iter().map(|(width, _)| *width).sum();
         let mut x = match anchor {
             Anchor::Middle => -width / 2.0,
             Anchor::Start | Anchor::Origin => 0.0,
         };
-        let blank = line.iter().all(|(text, _)| text.chars().all(|c| c == ' '));
-        for ((_, face), (run_width, ink)) in line.iter().zip(widths) {
-            let metrics = text_box(face, size)?;
+        for (face, run_width, ink) in widths {
+            let face_ptr = std::ptr::from_ref::<Face>(face);
+            let metrics = match last_metrics {
+                Some((ptr, metrics)) if ptr == face_ptr => metrics,
+                _ => {
+                    let metrics = text_box(face, size)?;
+                    last_metrics = Some((face_ptr, metrics));
+                    metrics
+                }
+            };
             let run_box = BBox::new(
                 x + ink.left,
                 baseline - metrics.ascent,
