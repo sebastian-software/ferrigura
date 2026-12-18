@@ -108,13 +108,12 @@ impl RectD {
     }
 }
 
-/// `Transform` with the extents of layout-base's defaults (both 1) as the tree path uses them.
+/// `Transform` with the unit extents (`1.0, 1.0`) of layout-base's defaults as the tree path uses
+/// them.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Transform {
     world_org: PointD,
     device_org: PointD,
-    world_ext: PointD,
-    device_ext: PointD,
 }
 
 impl Transform {
@@ -123,32 +122,15 @@ impl Transform {
         Transform {
             world_org,
             device_org,
-            world_ext: PointD::new(1.0, 1.0),
-            device_ext: PointD::new(1.0, 1.0),
         }
     }
 
-    /// `inverseTransformX` (`Transform.js`): the world x of a device x.
-    fn inverse_x(&self, x: f64) -> f64 {
-        if self.device_ext.x != 0.0 {
-            self.world_org.x + ((x - self.device_org.x) * self.world_ext.x / self.device_ext.x)
-        } else {
-            0.0
-        }
-    }
-
-    /// `inverseTransformY`.
-    fn inverse_y(&self, y: f64) -> f64 {
-        if self.device_ext.y != 0.0 {
-            self.world_org.y + ((y - self.device_org.y) * self.world_ext.y / self.device_ext.y)
-        } else {
-            0.0
-        }
-    }
-
-    /// `inverseTransformPoint`.
+    /// `inverseTransformPoint` (`Transform.js`) with unit world and device extents.
     pub(crate) fn inverse_transform_point(&self, point: PointD) -> PointD {
-        PointD::new(self.inverse_x(point.x), self.inverse_y(point.y))
+        PointD::new(
+            self.world_org.x + (point.x - self.device_org.x),
+            self.world_org.y + (point.y - self.device_org.y),
+        )
     }
 }
 
@@ -209,12 +191,32 @@ fn decide_directions(rect_a: &RectD, rect_b: &RectD) -> (f64, f64) {
     (x, y)
 }
 
+/// The four sides of a rectangle (`1..=4` in `IGeometry.getCardinalDirection`).
+#[derive(Clone, Copy)]
+enum Cardinal {
+    Top,
+    Right,
+    Bottom,
+    Left,
+}
+
+impl Cardinal {
+    fn next_clockwise(self) -> Cardinal {
+        match self {
+            Cardinal::Top => Cardinal::Right,
+            Cardinal::Right => Cardinal::Bottom,
+            Cardinal::Bottom => Cardinal::Left,
+            Cardinal::Left => Cardinal::Top,
+        }
+    }
+}
+
 /// `IGeometry.getCardinalDirection` (`IGeometry.js` 428-437).
-fn cardinal_direction(slope: f64, slope_prime: f64, line: i32) -> i32 {
+fn cardinal_direction(slope: f64, slope_prime: f64, line: Cardinal) -> Cardinal {
     if slope > slope_prime {
         line
     } else {
-        1 + line % 4
+        line.next_clockwise()
     }
 }
 
@@ -260,10 +262,9 @@ pub(crate) fn intersection_clip(rect_a: &RectD, rect_b: &RectD) -> (bool, [f64; 
         if p1x > p2x {
             result = [top_left_ax, p1y, top_right_bx, p2y];
             return (false, result);
-        } else if p1x < p2x {
-            result = [top_right_ax, p1y, top_left_bx, p2y];
-            return (false, result);
         }
+        result = [top_right_ax, p1y, top_left_bx, p2y];
+        return (false, result);
     } else {
         let slope_a = rect_a.height / rect_a.width;
         let slope_b = rect_b.height / rect_b.width;
@@ -316,69 +317,216 @@ pub(crate) fn intersection_clip(rect_a: &RectD, rect_b: &RectD) -> (bool, [f64; 
         let (cardinal_a, cardinal_b) = if p1x > p2x {
             if p1y > p2y {
                 (
-                    cardinal_direction(slope_a, slope_prime, 4),
-                    cardinal_direction(slope_b, slope_prime, 2),
+                    cardinal_direction(slope_a, slope_prime, Cardinal::Left),
+                    cardinal_direction(slope_b, slope_prime, Cardinal::Right),
                 )
             } else {
                 (
-                    cardinal_direction(-slope_a, slope_prime, 3),
-                    cardinal_direction(-slope_b, slope_prime, 1),
+                    cardinal_direction(-slope_a, slope_prime, Cardinal::Bottom),
+                    cardinal_direction(-slope_b, slope_prime, Cardinal::Top),
                 )
             }
         } else if p1y > p2y {
             (
-                cardinal_direction(-slope_a, slope_prime, 1),
-                cardinal_direction(-slope_b, slope_prime, 3),
+                cardinal_direction(-slope_a, slope_prime, Cardinal::Top),
+                cardinal_direction(-slope_b, slope_prime, Cardinal::Bottom),
             )
         } else {
             (
-                cardinal_direction(slope_a, slope_prime, 2),
-                cardinal_direction(slope_b, slope_prime, 4),
+                cardinal_direction(slope_a, slope_prime, Cardinal::Right),
+                cardinal_direction(slope_b, slope_prime, Cardinal::Left),
             )
         };
 
         if !clip_a_found {
             match cardinal_a {
-                1 => {
+                Cardinal::Top => {
                     result[1] = top_left_ay;
                     result[0] = p1x + (-half_height_a) / slope_prime;
                 }
-                2 => {
+                Cardinal::Right => {
                     result[0] = bottom_right_ax;
                     result[1] = p1y + half_width_a * slope_prime;
                 }
-                3 => {
+                Cardinal::Bottom => {
                     result[1] = bottom_left_ay;
                     result[0] = p1x + half_height_a / slope_prime;
                 }
-                4 => {
+                Cardinal::Left => {
                     result[0] = bottom_left_ax;
                     result[1] = p1y + (-half_width_a) * slope_prime;
                 }
-                _ => {}
             }
         }
         if !clip_b_found {
             match cardinal_b {
-                1 => {
+                Cardinal::Top => {
                     result[3] = top_left_by;
                     result[2] = p2x + (-half_height_b) / slope_prime;
                 }
-                2 => {
+                Cardinal::Right => {
                     result[2] = bottom_right_bx;
                     result[3] = p2y + half_width_b * slope_prime;
                 }
-                3 => {
+                Cardinal::Bottom => {
                     result[3] = bottom_left_by;
                     result[2] = p2x + half_height_b / slope_prime;
                 }
-                4 => {
+                Cardinal::Left => {
                     result[2] = bottom_left_bx;
                     result[3] = p2y + (-half_width_b) * slope_prime;
                 }
-                _ => {}
             }
         }
     }
     (false, result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn js_min_and_js_max_follow_ecmascript_zero_and_nan_rules() {
+        assert!(js_min(f64::NAN, 1.0).is_nan());
+        assert!(js_min(1.0, f64::NAN).is_nan());
+        assert!(js_min(-0.0, 0.0).is_sign_negative());
+        assert!(js_min(0.0, -0.0).is_sign_negative());
+        assert_eq!(js_min(-2.0, 3.0), -2.0);
+        assert_eq!(js_min(3.0, -2.0), -2.0);
+
+        assert!(js_max(f64::NAN, 1.0).is_nan());
+        assert!(js_max(1.0, f64::NAN).is_nan());
+        assert!(js_max(-0.0, 0.0).is_sign_positive());
+        assert!(js_max(0.0, -0.0).is_sign_positive());
+        assert_eq!(js_max(-2.0, 3.0), 3.0);
+        assert_eq!(js_max(3.0, -2.0), 3.0);
+    }
+
+    #[test]
+    fn intersection_clip_hits_exact_corners_on_positive_and_negative_diagonals() {
+        // Two 20x10 rectangles have diagonal slope 0.5 and -0.5.
+        let origin = RectD::new(-10.0, -5.0, 20.0, 10.0);
+
+        // Positive slope (+0.5): origin -> bottom-right (center at (40, 20)).
+        let br = RectD::new(30.0, 15.0, 20.0, 10.0);
+        assert_eq!(
+            intersection_clip(&origin, &br),
+            (false, [10.0, 5.0, 30.0, 15.0])
+        );
+        assert_eq!(
+            intersection_clip(&br, &origin),
+            (false, [30.0, 15.0, 10.0, 5.0])
+        );
+
+        // Negative slope (-0.5): origin -> top-right (center at (40, -20)).
+        let tr = RectD::new(30.0, -25.0, 20.0, 10.0);
+        assert_eq!(
+            intersection_clip(&origin, &tr),
+            (false, [10.0, -5.0, 30.0, -15.0])
+        );
+        assert_eq!(
+            intersection_clip(&tr, &origin),
+            (false, [30.0, -15.0, 10.0, -5.0])
+        );
+
+        // Mixed aspect ratios: only rectangle A hits a corner, while B clips an edge.
+        let square = RectD::new(30.0, 10.0, 20.0, 20.0);
+        let (overlapping, clip) = intersection_clip(&origin, &square);
+        assert!(!overlapping);
+        assert_eq!([clip[0], clip[1]], [10.0, 5.0]);
+        assert_eq!(clip[2], 30.0);
+        assert_eq!(clip[3], 15.0);
+
+        // Reversed: only rectangle B hits a corner, while A clips an edge.
+        let (overlapping, clip) = intersection_clip(&square, &origin);
+        assert!(!overlapping);
+        assert_eq!(clip[0], 30.0);
+        assert_eq!(clip[1], 15.0);
+        assert_eq!([clip[2], clip[3]], [10.0, 5.0]);
+    }
+
+    #[test]
+    fn intersection_clip_handles_overlap_axes_and_all_quadrant_sides() {
+        let a = RectD::new(-10.0, -5.0, 20.0, 10.0); // center (0, 0), slope 0.5
+
+        // Overlapping rectangles return their centers.
+        let overlap = RectD::new(-5.0, -5.0, 20.0, 10.0);
+        assert_eq!(
+            intersection_clip(&a, &overlap),
+            (true, [0.0, 0.0, 5.0, 0.0])
+        );
+
+        // Vertically aligned (above and below).
+        let below = RectD::new(-10.0, 15.0, 20.0, 10.0); // center (0, 20)
+        assert_eq!(
+            intersection_clip(&a, &below),
+            (false, [0.0, 5.0, 0.0, 15.0])
+        );
+        assert_eq!(
+            intersection_clip(&below, &a),
+            (false, [0.0, 15.0, 0.0, 5.0])
+        );
+
+        // Horizontally aligned (left and right).
+        let right = RectD::new(20.0, -5.0, 20.0, 10.0); // center (30, 0)
+        assert_eq!(
+            intersection_clip(&a, &right),
+            (false, [10.0, 0.0, 20.0, 0.0])
+        );
+        assert_eq!(
+            intersection_clip(&right, &a),
+            (false, [20.0, 0.0, 10.0, 0.0])
+        );
+
+        // Coincident centers with negative dimensions do not intersect and return zero clip.
+        let neg = RectD::new(5.0, 5.0, -10.0, -10.0);
+        assert_eq!(intersection_clip(&neg, &neg), (false, [0.0, 0.0, 0.0, 0.0]));
+
+        // General slopes in all four quadrants, covering both steeper and shallower than 0.5 so
+        // every side (top, right, bottom, left) of both rectangles is exercised analytically.
+        // Shallow (+0.25): right of A, left of B (and reversed).
+        let br_shallow = RectD::new(30.0, 5.0, 20.0, 10.0); // center (40, 10)
+        assert_eq!(
+            intersection_clip(&a, &br_shallow),
+            (false, [10.0, 2.5, 30.0, 7.5])
+        );
+        assert_eq!(
+            intersection_clip(&br_shallow, &a),
+            (false, [30.0, 7.5, 10.0, 2.5])
+        );
+
+        // Steep (+1.0): bottom of A, top of B (and reversed).
+        let br_steep = RectD::new(10.0, 15.0, 20.0, 10.0); // center (20, 20)
+        assert_eq!(
+            intersection_clip(&a, &br_steep),
+            (false, [5.0, 5.0, 15.0, 15.0])
+        );
+        assert_eq!(
+            intersection_clip(&br_steep, &a),
+            (false, [15.0, 15.0, 5.0, 5.0])
+        );
+
+        // Shallow (-0.25): right of A, left of B (and reversed).
+        let tr_shallow = RectD::new(30.0, -15.0, 20.0, 10.0); // center (40, -10)
+        assert_eq!(
+            intersection_clip(&a, &tr_shallow),
+            (false, [10.0, -2.5, 30.0, -7.5])
+        );
+        assert_eq!(
+            intersection_clip(&tr_shallow, &a),
+            (false, [30.0, -7.5, 10.0, -2.5])
+        );
+
+        // Steep (-1.0): top of A, bottom of B (and reversed).
+        let tr_steep = RectD::new(10.0, -25.0, 20.0, 10.0); // center (20, -20)
+        assert_eq!(
+            intersection_clip(&a, &tr_steep),
+            (false, [5.0, -5.0, 15.0, -15.0])
+        );
+        assert_eq!(
+            intersection_clip(&tr_steep, &a),
+            (false, [15.0, -15.0, 5.0, -5.0])
+        );
+    }
 }

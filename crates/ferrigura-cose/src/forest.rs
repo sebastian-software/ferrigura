@@ -26,10 +26,9 @@ impl LGraph {
             let mut to_be_visited: VecDeque<usize> = VecDeque::from([unprocessed[0]]);
             while !to_be_visited.is_empty() && is_forest {
                 let current = to_be_visited.pop_front().expect("queue is not empty");
-                if !in_visited[current] {
-                    in_visited[current] = true;
-                    visited.push(current);
-                }
+                debug_assert!(!in_visited[current]);
+                in_visited[current] = true;
+                visited.push(current);
                 for &e in &self.nodes[current].edges {
                     let neighbor = self.edges[e].other_end(current);
                     if parents[current] != Some(neighbor) {
@@ -46,31 +45,27 @@ impl LGraph {
             if !is_forest {
                 return Vec::new();
             }
-            for value in &visited {
-                if let Some(index) = unprocessed.iter().position(|u| u == value) {
-                    unprocessed.remove(index);
-                }
-            }
+            unprocessed.retain(|u| !in_visited[*u]);
             flat_forest.push(visited);
         }
         flat_forest
     }
 
-    /// `Layout.findCenterOfTree` (`Layout.js` 587-661): the center of a tree, by peeling leaves.
+    /// `Layout.findCenterOfTree` (`Layout.js` 587-661): the center of a non-empty tree, by peeling
+    /// leaves.
     ///
     /// The loop over `list` removes the node it visits, so every other node is skipped in each
     /// round (`Layout.js` 624-631). That quirk gives a different center for many trees: the path
     /// `a-b-c-d-e` gives `b`, and a star gives one of its leaves. It is reproduced on purpose.
-    pub(crate) fn find_center_of_tree(&self, nodes: &[usize]) -> Option<usize> {
+    /// Removing every other element from `k >= 2` nodes leaves `floor(k / 2) >= 1` nodes, so
+    /// `list` never empties.
+    pub(crate) fn find_center_of_tree(&self, nodes: &[usize]) -> usize {
+        debug_assert!(!nodes.is_empty());
         let mut list: Vec<usize> = nodes.to_vec();
         let mut removed: Vec<usize> = Vec::new();
         let mut remaining = vec![0_i64; self.nodes.len()];
-        let mut found = false;
-        let mut center = None;
-        if list.len() == 1 || list.len() == 2 {
-            found = true;
-            center = list.first().copied();
-        }
+        let mut found = list.len() <= 2;
+        let mut center = list[0];
         for &node in &list {
             let degree = self.neighbors(node).len() as i64;
             remaining[node] = degree;
@@ -82,10 +77,7 @@ impl LGraph {
             let mut temp: Vec<usize> = Vec::new();
             let mut i = 0;
             while i < list.len() {
-                let node = list[i];
-                if let Some(index) = list.iter().position(|&x| x == node) {
-                    list.remove(index);
-                }
+                let node = list.remove(i);
                 for neighbor in self.neighbors(node) {
                     if !removed.contains(&neighbor) {
                         let new_degree = remaining[neighbor] - 1;
@@ -98,12 +90,9 @@ impl LGraph {
                 i += 1;
             }
             removed.extend(temp);
-            if list.is_empty() {
-                return None;
-            }
-            if list.len() == 1 || list.len() == 2 {
+            if list.len() <= 2 {
                 found = true;
-                center = Some(list[0]);
+                center = list[0];
             }
         }
         center
@@ -111,7 +100,7 @@ impl LGraph {
 
     /// `CoSELayout.positionNodesRadially` (`CoSELayout.js` 292-325): the trees, in rows of
     /// `ceil(sqrt(count))`, each placed radially and moved to its cell.
-    pub(crate) fn position_nodes_radially(&mut self, forest: &[Vec<usize>]) -> Option<()> {
+    pub(crate) fn position_nodes_radially(&mut self, forest: &[Vec<usize>]) {
         let number_of_columns = (forest.len() as f64).sqrt().ceil() as usize;
         let mut height = 0.0_f64;
         let mut current_y = 0.0_f64;
@@ -126,7 +115,7 @@ impl LGraph {
                 }
                 height = 0.0;
             }
-            let center = self.find_center_of_tree(tree)?;
+            let center = self.find_center_of_tree(tree);
             let starting_point = PointD::new(current_x, current_y);
             point = self.radial_layout(tree, center, starting_point);
             if point.y > height {
@@ -138,7 +127,6 @@ impl LGraph {
             WORLD_CENTER_X - point.x / 2.0,
             WORLD_CENTER_Y - point.y / 2.0,
         ));
-        Some(())
     }
 
     /// `CoSELayout.radialLayout` (`CoSELayout.js` 327-344): places one tree around its center, then
@@ -168,60 +156,43 @@ impl LGraph {
         distance: f64,
         radial_separation: f64,
     ) {
-        let mut half_interval = ((end_angle - start_angle) + 1.0) / 2.0;
-        if half_interval < 0.0 {
-            half_interval += 180.0;
-        }
+        let half_interval = ((end_angle - start_angle) + 1.0) / 2.0;
         let node_angle = (half_interval + start_angle) % 360.0;
         let teta = (node_angle * TWO_PI) / 360.0;
         let x = distance * ferrigura_jsmath::cos(teta);
         let y = distance * ferrigura_jsmath::sin(teta);
         self.set_center(node, x, y);
 
-        let mut neighbor_edges: Vec<usize> = self.nodes[node].edges.clone();
-        let mut child_count = neighbor_edges.len() as f64;
-        if parent.is_some() {
-            child_count -= 1.0;
-        }
-        let mut inc_edges_count = neighbor_edges.len();
-        let mut edges = self.edges_between(node, parent);
-        while edges.len() > 1 {
-            let temp = edges.remove(0);
-            if let Some(index) = neighbor_edges.iter().position(|&e| e == temp) {
-                neighbor_edges.remove(index);
-            }
-            inc_edges_count -= 1;
-            child_count -= 1.0;
-        }
-        let start_index = if parent.is_some() {
-            let index = neighbor_edges
+        // `LGraph::build` drops parallel edges, so a non-root node has exactly one edge to its
+        // parent; starting right after that edge and stepping `inc_edges_count - 1` times visits
+        // every child edge in cyclic order without revisiting the parent.
+        let neighbor_edges: Vec<usize> = self.nodes[node].edges.clone();
+        let inc_edges_count = neighbor_edges.len();
+        let (child_count, start_index) = if let Some(parent_node) = parent {
+            let parent_index = neighbor_edges
                 .iter()
-                .position(|&e| Some(e) == edges.first().copied())
-                .map_or(-1_i64, |index| index as i64);
-            ((index + 1) as usize) % inc_edges_count
+                .position(|&e| self.edges[e].other_end(node) == parent_node)
+                .expect("parent edge is incident with child");
+            (inc_edges_count - 1, (parent_index + 1) % inc_edges_count)
         } else {
-            0
+            (inc_edges_count, 0)
         };
 
-        let step_angle = (end_angle - start_angle).abs() / child_count;
-        let mut branch_count = 0.0_f64;
-        let mut i = start_index;
-        while branch_count != child_count {
+        let step_angle = (end_angle - start_angle).abs() / child_count as f64;
+        for step in 0..child_count {
+            let i = (start_index + step) % inc_edges_count;
             let current = self.edges[neighbor_edges[i]].other_end(node);
-            if Some(current) != parent {
-                let child_start = (start_angle + branch_count * step_angle) % 360.0;
-                let child_end = (child_start + step_angle) % 360.0;
-                self.branch_radial_layout(
-                    current,
-                    Some(node),
-                    child_start,
-                    child_end,
-                    distance + radial_separation,
-                    radial_separation,
-                );
-                branch_count += 1.0;
-            }
-            i = (i + 1) % inc_edges_count;
+            let branch_count = step as f64;
+            let child_start = (start_angle + branch_count * step_angle) % 360.0;
+            let child_end = (child_start + step_angle) % 360.0;
+            self.branch_radial_layout(
+                current,
+                Some(node),
+                child_start,
+                child_end,
+                distance + radial_separation,
+                radial_separation,
+            );
         }
     }
 
@@ -301,14 +272,14 @@ mod tests {
     fn center_of_a_path_is_its_second_node() {
         // a-b-c-d-e: the splice in findCenterOfTree skips every other node, so the center is b.
         let g = graph(5, &[(0, 1), (1, 2), (2, 3), (3, 4)]);
-        assert_eq!(g.find_center_of_tree(&[0, 1, 2, 3, 4]), Some(1));
+        assert_eq!(g.find_center_of_tree(&[0, 1, 2, 3, 4]), 1);
     }
 
     #[test]
     fn center_of_a_star_is_its_first_leaf() {
         // The center s has four leaves; the quirk gives leaf 1, not s.
         let g = graph(5, &[(0, 1), (0, 2), (0, 3), (0, 4)]);
-        assert_eq!(g.find_center_of_tree(&[0, 1, 2, 3, 4]), Some(1));
+        assert_eq!(g.find_center_of_tree(&[0, 1, 2, 3, 4]), 1);
     }
 
     #[test]
