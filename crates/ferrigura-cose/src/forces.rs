@@ -209,14 +209,7 @@ impl Engine {
     fn add_node_to_grid(&mut self, v: usize, left: f64, top: f64, cell_x: f64, cell_y: f64) {
         let grid_x = self.grid.size_x();
         let grid_y = self.grid.size_y();
-        if grid_x == 0 || grid_y == 0 {
-            let node = &mut self.graph.nodes[v];
-            node.start_x = 0;
-            node.finish_x = -2;
-            node.start_y = 0;
-            node.finish_y = -2;
-            return;
-        }
+        debug_assert!(grid_x > 0 && grid_y > 0);
         let max_x = (grid_x - 1) as i64;
         let max_y = (grid_y - 1) as i64;
         let rect = self.graph.nodes[v].rect;
@@ -249,10 +242,7 @@ impl Engine {
         if (self.total_iterations % GRID_CALCULATION_CHECK_PERIOD == 1 && grid_update_allowed)
             || force_surrounding_update
         {
-            let n = self.graph.nodes.len();
-            if self.surrounding_marks.len() < n {
-                self.surrounding_marks.resize(n, false);
-            }
+            debug_assert_eq!(self.surrounding_marks.len(), self.graph.nodes.len());
             let mut surrounding = std::mem::take(&mut self.graph.nodes[a].surrounding);
             surrounding.clear();
             let rect_a = self.graph.nodes[a].rect;

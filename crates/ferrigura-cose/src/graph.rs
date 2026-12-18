@@ -81,12 +81,14 @@ impl LEdge {
 
     /// `getOtherEnd`: the end of the edge that is not `node`.
     pub(crate) fn other_end(&self, node: usize) -> usize {
+        debug_assert!(
+            self.source == node || self.target == node,
+            "node {node} is not incident with this edge"
+        );
         if self.source == node {
             self.target
-        } else if self.target == node {
-            self.source
         } else {
-            panic!("node {node} is not incident with this edge");
+            self.source
         }
     }
 }
@@ -134,7 +136,7 @@ impl LGraph {
             let target = *index
                 .get(edge.target.as_str())
                 .ok_or_else(|| Error::UnknownNode(edge.target.clone()))?;
-            if source == target || !graph.edges_between(source, Some(target)).is_empty() {
+            if source == target || graph.has_edge_between(source, target) {
                 continue;
             }
             let id = graph.edges.len();
@@ -145,31 +147,23 @@ impl LGraph {
         Ok(graph)
     }
 
-    /// `getEdgesBetween` (`LNode.js` 103-117): the edges of `node` that end at `other`, in the
-    /// order of `node.edges`. `None` matches nothing, as the null parent of a root does.
-    pub(crate) fn edges_between(&self, node: usize, other: Option<usize>) -> Vec<usize> {
+    /// Whether an edge already connects `node` and `other`.
+    fn has_edge_between(&self, node: usize, other: usize) -> bool {
+        self.nodes[node].edges.iter().any(|&e| {
+            let edge = &self.edges[e];
+            edge.source == other || edge.target == other
+        })
+    }
+
+    /// `getNeighborsList` (`LNode.js` 184-206): the neighbors in the order of `node.edges`.
+    /// [`Self::build`] drops self-loops and parallel edges, so every incident edge reaches a
+    /// distinct neighbor.
+    pub(crate) fn neighbors(&self, node: usize) -> Vec<usize> {
         self.nodes[node]
             .edges
             .iter()
-            .copied()
-            .filter(|&e| {
-                let edge = &self.edges[e];
-                Some(edge.source) == other || Some(edge.target) == other
-            })
+            .map(|&e| self.edges[e].other_end(node))
             .collect()
-    }
-
-    /// `getNeighborsList` (`LNode.js` 184-206): the neighbors in the order of `node.edges`, each
-    /// once (a Set).
-    pub(crate) fn neighbors(&self, node: usize) -> Vec<usize> {
-        let mut neighbors: Vec<usize> = Vec::new();
-        for &e in &self.nodes[node].edges {
-            let other = self.edges[e].other_end(node);
-            if !neighbors.contains(&other) {
-                neighbors.push(other);
-            }
-        }
-        neighbors
     }
 
     /// The number of nodes with no edge. Their group is the tiling path, which is not ported.
@@ -180,12 +174,10 @@ impl LGraph {
             .count()
     }
 
-    /// `LGraph.updateConnected` (`LGraph.js` 448-508) for the flat root: whether a walk from the
-    /// first node reaches every node.
+    /// `LGraph.updateConnected` (`LGraph.js` 448-508) for a non-empty flat root: whether a walk
+    /// from the first node reaches every node.
     pub(crate) fn is_connected(&self) -> bool {
-        if self.nodes.is_empty() {
-            return true;
-        }
+        debug_assert!(!self.nodes.is_empty());
         let mut visited = vec![false; self.nodes.len()];
         let mut count = 1;
         visited[0] = true;

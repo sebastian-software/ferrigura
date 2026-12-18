@@ -92,9 +92,7 @@ impl Engine {
         if forest.is_empty() {
             return Err(Error::NotAForest);
         }
-        self.graph
-            .position_nodes_radially(&forest)
-            .ok_or(Error::NotAForest)?;
+        self.graph.position_nodes_radially(&forest);
         self.init_spring_embedder();
         self.run_spring_embedder();
         Ok(())
