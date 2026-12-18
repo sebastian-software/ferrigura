@@ -210,3 +210,17 @@ fn shared_keeps_one_renderer_per_configuration_and_plugin_set() {
     assert!(!Arc::ptr_eq(&all, &first));
     assert!(ferrigura::render(FLOWCHART, &config).is_ok());
 }
+
+#[test]
+fn plugin_debug_names_the_diagram_kind_and_with_all_replaces_partial_registration() {
+    let debug = format!("{:?}", diagrams::pie());
+    assert!(debug.contains("Plugin"), "{debug}");
+    assert!(debug.contains("Pie"), "{debug}");
+
+    let renderer = Renderer::builder(&Value::empty_object())
+        .with(diagrams::pie())
+        .with_all()
+        .build();
+    assert!(renderer.render(PIE).is_ok());
+    assert!(renderer.render(FLOWCHART).is_ok());
+}

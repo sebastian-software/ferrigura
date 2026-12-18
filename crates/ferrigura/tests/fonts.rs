@@ -702,3 +702,178 @@ fn invalid_font_sources_fail_before_rendering_without_echoing_urls() {
         fails(vec![font_source("Unused", url)], true);
     }
 }
+
+#[test]
+fn font_file_and_font_file_face_load_from_disk_and_report_missing_files() {
+    let font_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("crates/ferrigura-text/tests/fixtures/defaults/fonts/LexicaUltralegible-Regular.ttf");
+    let name_only = RenderOptions {
+        no_embed_fonts: true,
+        ..RenderOptions::default()
+    };
+    let regular = Renderer::builder(&Value::empty_object())
+        .with(ferrigura::diagrams::pie())
+        .font_file("Disk Sans", &font_path)
+        .expect("font_file loads fixture")
+        .build();
+    let svg = regular
+        .render_with("pie\n  \"A\" : 1\n", &name_only)
+        .unwrap();
+    assert!(svg.contains("Disk Sans"));
+
+    let bold = Renderer::builder(&Value::empty_object())
+        .with(ferrigura::diagrams::pie())
+        .font_file_face(
+            "Disk Bold",
+            &font_path,
+            ferrigura::FontWeight::Bold,
+            FontStyle::Normal,
+        )
+        .expect("font_file_face loads fixture")
+        .build();
+    assert!(
+        bold.render_with("pie\n  \"A\" : 1\n", &name_only)
+            .unwrap()
+            .contains("Disk Bold")
+    );
+
+    let missing = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("crates/ferrigura-text/tests/fixtures/defaults/fonts/does-not-exist.ttf");
+    assert!(matches!(
+        Renderer::builder(&Value::empty_object()).font_file("Missing", &missing),
+        Err(ferrigura::Error::Text(_))
+    ));
+    assert!(matches!(
+        Renderer::builder(&Value::empty_object()).font("Broken", vec![1, 2, 3]),
+        Err(ferrigura::Error::Text(_))
+    ));
+}
+
+#[test]
+fn builder_replaces_non_object_theme_variables_and_preserves_explicit_theme_font_family() {
+    let name_only = RenderOptions {
+        no_embed_fonts: true,
+        ..RenderOptions::default()
+    };
+    let non_object = Value::from(serde_json::json!({ "themeVariables": 42 }));
+    let replaced = Renderer::builder(&non_object)
+        .with(ferrigura::diagrams::pie())
+        .font("Fixture", SANS.to_vec())
+        .unwrap()
+        .build();
+    assert!(
+        replaced
+            .render_with("pie\n  \"A\" : 1\n", &name_only)
+            .unwrap()
+            .contains("Fixture")
+    );
+
+    let null_root = Renderer::builder(&Value::Null)
+        .with(ferrigura::diagrams::pie())
+        .font("Fixture", SANS.to_vec())
+        .unwrap()
+        .build();
+    assert!(
+        null_root
+            .render_with("pie\n  \"A\" : 1\n", &name_only)
+            .unwrap()
+            .contains("Fixture")
+    );
+
+    let explicit = Value::from(serde_json::json!({
+        "themeVariables": { "fontFamily": "Explicit" }
+    }));
+    let preserved = Renderer::builder(&explicit)
+        .with(ferrigura::diagrams::pie())
+        .font("Explicit", SANS.to_vec())
+        .unwrap()
+        .build();
+    assert!(
+        preserved
+            .render_with("pie\n  \"A\" : 1\n", &name_only)
+            .unwrap()
+            .contains("Explicit")
+    );
+}
+
+#[test]
+fn oversized_supplied_font_bypasses_shorthand_cache() {
+    // Capacity above SHORTHAND_FONT_BYTE_BUDGET (16 MiB) must build a usable renderer without
+    // retaining it in the process-wide shorthand cache.
+    let mut big_a = Vec::with_capacity(17 * 1024 * 1024);
+    big_a.extend_from_slice(SANS);
+    let mut big_b = Vec::with_capacity(17 * 1024 * 1024);
+    big_b.extend_from_slice(SANS);
+
+    let first = Renderer::builder(&Value::empty_object())
+        .with(ferrigura::diagrams::pie())
+        .font("Oversized", big_a)
+        .unwrap()
+        .shared();
+    let second = Renderer::builder(&Value::empty_object())
+        .with(ferrigura::diagrams::pie())
+        .font("Oversized", big_b)
+        .unwrap()
+        .shared();
+    assert!(!std::sync::Arc::ptr_eq(&first, &second));
+    assert!(first.render("pie\n  \"A\" : 1\n").is_ok());
+
+    // Three distinct 6 MiB-capacity font renderers exceed the 16 MiB cache budget even though the
+    // entry count stays under SHORTHAND_CAPACITY (8), evicting the oldest cached renderer.
+    let shared_with_budget = |label: &str| {
+        let mut bytes = Vec::with_capacity(6 * 1024 * 1024);
+        bytes.extend_from_slice(SANS);
+        Renderer::builder(&Value::empty_object())
+            .with(ferrigura::diagrams::pie())
+            .font(label, bytes)
+            .unwrap()
+            .shared()
+    };
+    let r1 = shared_with_budget("BudgetA");
+    let r2 = shared_with_budget("BudgetB");
+    let r3 = shared_with_budget("BudgetC");
+    assert!(!std::sync::Arc::ptr_eq(&r1, &r2));
+    assert!(!std::sync::Arc::ptr_eq(&r2, &r3));
+    assert!(r3.render("pie\n  \"A\" : 1\n").is_ok());
+}
+
+#[test]
+fn supplied_font_handles_null_theme_font_family_and_deep_config_nesting() {
+    // 130-level nesting inside the active diagram section triggers the depth guard in
+    // `inherit_font_roles` cleanly.
+    let mut deep = Value::String("leaf".to_owned());
+    for _ in 0..130 {
+        let mut map = std::collections::BTreeMap::new();
+        map.insert("n".to_owned(), deep);
+        deep = Value::Object(map);
+    }
+    let mut root = std::collections::BTreeMap::new();
+    root.insert("sequence".to_owned(), deep);
+    let renderer = Renderer::builder(&Value::Object(root))
+        .with(ferrigura::diagrams::sequence())
+        .font("Fixture", SANS.to_vec())
+        .unwrap()
+        .build();
+
+    let name_only = RenderOptions {
+        no_embed_fonts: true,
+        ..RenderOptions::default()
+    };
+
+    // Non-string `themeVariables.fontFamily` falls back to top-level `fontFamily`.
+    let fallback_svg = renderer
+        .render_with(
+            "%%{init: {\"themeVariables\": {\"fontFamily\": 123}}}%%\nsequenceDiagram\n  A->>B: hi\n",
+            &name_only,
+        )
+        .unwrap();
+    assert!(fallback_svg.contains("Fixture"));
+
+    // When both `themeVariables.fontFamily` and top-level `fontFamily` are non-strings,
+    // inheritance is skipped so the default schema role family is not rewritten to `"Fixture"`.
+    let no_primary = renderer.render_with(
+        "%%{init: {\"fontFamily\": 456, \"themeVariables\": {\"fontFamily\": 123}}}%%\nsequenceDiagram\n  A->>B: hi\n",
+        &name_only,
+    );
+    assert!(matches!(no_primary, Err(ferrigura::Error::Text(_))));
+}

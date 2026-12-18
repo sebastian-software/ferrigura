@@ -103,12 +103,14 @@ pub struct RenderOptions {
 // The model keeps label text without spans. Report only a candidate, since escapes can transform labels.
 fn label_position(text: &str, label: &str) -> Option<(usize, usize)> {
     let start = text.find(label)?;
-    if label.is_empty() || text.rfind(label)? != start {
+    if label.is_empty() || text.rfind(label) != Some(start) {
         return None;
     }
     let prefix = text[..start].replace("\r\n", "\n").replace('\r', "\n");
     let line = prefix.matches('\n').count() + 1;
-    let before = prefix.rsplit('\n').next()?;
+    let before = prefix
+        .rsplit_once('\n')
+        .map_or(prefix.as_str(), |(_, after)| after);
     if before.trim_start().starts_with("%%") {
         return None;
     }
@@ -231,9 +233,8 @@ pub struct Renderer {
     design_light_tokens: OnceLock<Arc<ThemeTokens>>,
     /// The dark tokens of the default rendering with the site overrides, resolved at first use.
     design_dark_tokens: OnceLock<Arc<ThemeTokens>>,
-    /// The views of the diagram types, made at their first render. A view that cannot be resolved
-    /// keeps its error, which the render reports as it always has.
-    views: Mutex<HashMap<DiagramType, Result<Arc<View>, String>>>,
+    /// The views of the diagram types, made at their first render.
+    views: Mutex<HashMap<DiagramType, Arc<View>>>,
     /// The views of the last few directives, least recently used first: diagrams that carry the
     /// same front matter or `init` directive share their view and resolved scheme/design tokens. A
     /// view that cannot be resolved is not kept, so its error is resolved again at each render.
@@ -308,9 +309,9 @@ impl Renderer {
         let plugin = self.plugin(kind)?;
         let directive = read_directive(&source, kind)?;
         let view = if is_empty_object(&directive) {
-            self.view(plugin)?
+            self.view(plugin)
         } else {
-            self.directive_view(plugin, &directive)?.0
+            self.directive_view(plugin, &directive).0
         };
         Ok(type_warnings(&view.effective))
     }
@@ -595,7 +596,7 @@ impl Renderer {
         let directive = read_directive(&source, plugin.kind())?;
         let scheme = options.color_scheme;
         if is_empty_object(&directive) {
-            let view = self.view(plugin)?;
+            let view = self.view(plugin);
             let design = (!options.compat).then(|| design_tone(scheme, &view));
             let (light_tokens, dark_tokens) = self.resolve_tokens(scheme, design, None);
             return Ok(Prepared {
@@ -613,7 +614,7 @@ impl Renderer {
                 fonts: self.fonts.as_ref(),
             });
         }
-        let (view, directive_tokens) = self.directive_view(plugin, &directive)?;
+        let (view, directive_tokens) = self.directive_view(plugin, &directive);
         let design = (!options.compat).then(|| design_tone(scheme, &view));
         let (light_tokens, dark_tokens) =
             self.resolve_tokens(scheme, design, Some((&directive, &directive_tokens)));
@@ -640,7 +641,7 @@ impl Renderer {
         &self,
         plugin: Plugin,
         directive: &Value,
-    ) -> Result<(Arc<View>, Arc<DirectiveTokens>), RenderError> {
+    ) -> (Arc<View>, Arc<DirectiveTokens>) {
         let kind = plugin.kind();
         let hash = directive_hash(kind, directive);
         {
@@ -651,19 +652,17 @@ impl Renderer {
                 let entry = kept.remove(at);
                 let result = (Arc::clone(&entry.view), Arc::clone(&entry.tokens));
                 kept.push(entry);
-                return Ok(result);
+                return result;
             }
         }
         // Two threads that miss at once keep two equal views for a while; that costs memory only.
-        let view = View::resolve(
+        let view = Arc::new(View::resolve(
             &self.site,
             plugin,
             directive,
             self.fonts.is_some(),
             |theme| self.site_tokens(theme),
-        )
-        .map(Arc::new)
-        .map_err(RenderError::Config)?;
+        ));
         let tokens = Arc::new(DirectiveTokens::default());
         let mut kept = lock(&self.directive_views);
         if kept.len() == DIRECTIVE_VIEWS_CAPACITY {
@@ -676,49 +675,48 @@ impl Renderer {
             view: Arc::clone(&view),
             tokens: Arc::clone(&tokens),
         });
-        Ok((view, tokens))
+        (view, tokens)
     }
 
     /// The view of a diagram type with no directive, resolved at its first render.
-    fn view(&self, plugin: Plugin) -> Result<Arc<View>, RenderError> {
+    fn view(&self, plugin: Plugin) -> Arc<View> {
         let kind = plugin.kind();
         if self.site.is_default() && self.fonts.is_none() {
             // Default site + default fonts produce the exact same immutable view across every
             // renderer; cache it per diagram type process-wide so cold renderers skip config
             // cloning and lenient schema parsing.
-            type DefaultViews = Mutex<HashMap<DiagramType, Result<Arc<View>, String>>>;
+            type DefaultViews = Mutex<HashMap<DiagramType, Arc<View>>>;
             static DEFAULT_VIEWS: LazyLock<DefaultViews> =
                 LazyLock::new(|| Mutex::new(HashMap::new()));
             let known = lock(&DEFAULT_VIEWS).get(&kind).cloned();
-            let resolved = match known {
+            return match known {
                 Some(resolved) => resolved,
                 None => {
-                    let resolved =
-                        View::resolve(&self.site, plugin, &Value::empty_object(), false, |theme| {
-                            self.site_tokens(theme)
-                        })
-                        .map(Arc::new);
+                    let resolved = Arc::new(View::resolve(
+                        &self.site,
+                        plugin,
+                        &Value::empty_object(),
+                        false,
+                        |theme| self.site_tokens(theme),
+                    ));
                     lock(&DEFAULT_VIEWS).entry(kind).or_insert(resolved).clone()
                 }
             };
-            return resolved.map_err(RenderError::Config);
         }
         let known = lock(&self.views).get(&kind).cloned();
-        let resolved = match known {
+        match known {
             Some(resolved) => resolved,
             None => {
-                let resolved = View::resolve(
+                let resolved = Arc::new(View::resolve(
                     &self.site,
                     plugin,
                     &Value::empty_object(),
                     self.fonts.is_some(),
                     |theme| self.site_tokens(theme),
-                )
-                .map(Arc::new);
+                ));
                 lock(&self.views).entry(kind).or_insert(resolved).clone()
             }
-        };
-        resolved.map_err(RenderError::Config)
+        }
     }
 }
 
@@ -760,11 +758,8 @@ impl RendererBuilder {
     /// Registers every diagram type, as [`Renderer::new`] does.
     #[must_use]
     pub fn with_all(mut self) -> Self {
-        if self.plugins.is_empty() {
-            self.plugins = diagrams::all();
-            return self;
-        }
-        diagrams::all().into_iter().fold(self, Self::with)
+        self.plugins = diagrams::all();
+        self
     }
 
     /// Registers a regular upright face from owned local TTF or OTF bytes.
@@ -798,13 +793,22 @@ impl RendererBuilder {
     /// # Errors
     /// Returns a typed text error when the font or its metadata is invalid.
     pub fn font_face_shared(
-        mut self,
+        self,
         family: impl Into<String>,
         bytes: Arc<Vec<u8>>,
         weight: FontWeight,
         style: FontStyle,
     ) -> Result<Self, Error> {
-        let family = family.into();
+        self.register_font_face(family.into(), bytes, weight, style)
+    }
+
+    fn register_font_face(
+        mut self,
+        family: String,
+        bytes: Arc<Vec<u8>>,
+        weight: FontWeight,
+        style: FontStyle,
+    ) -> Result<Self, Error> {
         let first = self.fonts.as_ref().is_none_or(FontRegistry::is_empty);
         self.fonts
             .get_or_insert_with(FontRegistry::new)
@@ -813,35 +817,39 @@ impl RendererBuilder {
             if !self.config.is_object() {
                 self.config = Value::empty_object();
             }
-            if let Value::Object(config) = &mut self.config {
-                // A registration names one family. Preserve its punctuation when placing it
-                // into a configuration field that accepts a list of families.
-                let family = if family.trim() != family || family.contains(['"', '\'', ',', '\\']) {
-                    format!("\"{}\"", family.replace('\\', "\\\\").replace('"', "\\\""))
-                } else {
-                    family
-                };
-                config
-                    .entry("fontFamily".into())
-                    .or_insert_with(|| Value::String(family.clone()));
-                let primary = config
-                    .get("fontFamily")
-                    .and_then(Value::as_str)
-                    .unwrap_or(&family)
-                    .to_owned();
-                let theme = config
-                    .entry("themeVariables".into())
-                    .or_insert_with(Value::empty_object);
-                if !theme.is_object() {
-                    *theme = Value::empty_object();
-                }
-                if let Value::Object(theme) = theme
-                    && theme
-                        .get("fontFamily")
-                        .is_none_or(|value| value.is_null() || value.as_str() == Some(""))
-                {
-                    theme.insert("fontFamily".into(), Value::String(primary));
-                }
+            let config = self
+                .config
+                .as_object_mut()
+                .expect("config was normalized to an object");
+            // A registration names one family. Preserve its punctuation when placing it
+            // into a configuration field that accepts a list of families.
+            let family = if family.trim() != family || family.contains(['"', '\'', ',', '\\']) {
+                format!("\"{}\"", family.replace('\\', "\\\\").replace('"', "\\\""))
+            } else {
+                family
+            };
+            config
+                .entry("fontFamily".into())
+                .or_insert_with(|| Value::String(family.clone()));
+            let primary = config
+                .get("fontFamily")
+                .and_then(Value::as_str)
+                .unwrap_or(&family)
+                .to_owned();
+            let theme = config
+                .entry("themeVariables".into())
+                .or_insert_with(Value::empty_object);
+            if !theme.is_object() {
+                *theme = Value::empty_object();
+            }
+            let theme = theme
+                .as_object_mut()
+                .expect("themeVariables was normalized to an object");
+            if theme
+                .get("fontFamily")
+                .is_none_or(|value| value.is_null() || value.as_str() == Some(""))
+            {
+                theme.insert("fontFamily".into(), Value::String(primary));
             }
         }
         Ok(self)
@@ -931,9 +939,6 @@ impl RendererBuilder {
                     .saturating_add(font_bytes)
                     > SHORTHAND_FONT_BYTE_BUDGET)
         {
-            if cache.is_empty() {
-                break;
-            }
             cache.remove(0);
         }
         cache.push(Shared {
@@ -1021,11 +1026,7 @@ fn canonical_value_json(value: &Value) -> String {
                 Value::Null => out.push_str("null"),
                 Value::Bool(flag) => out.push_str(if *flag { "true" } else { "false" }),
                 Value::Number(number) => {
-                    if let Ok(json) = serde_json::to_string(number) {
-                        out.push_str(&json);
-                    } else {
-                        out.push_str(&ferrigura_model::value::number_text(*number));
-                    }
+                    out.push_str(&serde_json::to_string(number).expect("f64 serializes to JSON"));
                 }
                 Value::String(text) => {
                     out.push_str(&serde_json::to_string(text).unwrap_or_default());
@@ -1105,9 +1106,9 @@ fn validate_layout_engine(kind: DiagramType, engine: LayoutEngine) -> Result<(),
         {
             "ELK is not available for this diagram type"
         }
-        LayoutEngine::Tala if !cfg!(feature = "tala") => {
-            "TALA is unavailable in this build; enable the tala Cargo feature"
-        }
+        #[cfg(not(feature = "tala"))]
+        LayoutEngine::Tala => "TALA is unavailable in this build; enable the tala Cargo feature",
+        #[cfg(feature = "tala")]
         LayoutEngine::Tala if kind != DiagramType::Flowchart => {
             "TALA is only available for flowcharts"
         }
@@ -1137,17 +1138,13 @@ impl View {
     /// The view of a diagram type, with the directive merged on top of the site configuration.
     /// `site_tokens` supplies the renderer's cached tokens for a shipped theme with site overrides,
     /// so views whose resolved `themeVariables` match the site's share the same `Arc<ThemeTokens>`.
-    ///
-    /// # Errors
-    ///
-    /// Returns the message of the error when the configuration cannot be read into its types.
     fn resolve(
         site: &SiteConfig,
         plugin: Plugin,
         directive: &Value,
         supplied_fonts: bool,
         site_tokens: impl FnOnce(Theme) -> Arc<ThemeTokens>,
-    ) -> Result<Self, String> {
+    ) -> Self {
         let kind = plugin.kind();
         let diagram_key = kind.config_key();
         let (mut effective, resolved_theme) =
@@ -1159,8 +1156,8 @@ impl View {
             };
             let primary = theme_variables
                 .get("fontFamily")
-                .or_else(|| effective.get("fontFamily"))
                 .and_then(Value::as_str)
+                .or_else(|| effective.get("fontFamily").and_then(Value::as_str))
                 .map(str::to_owned);
             if let Some(primary) = primary {
                 inherit_font_roles(
@@ -1172,7 +1169,7 @@ impl View {
                 );
             }
         }
-        let mut top = typed_top(&effective).map_err(|error| error.to_string())?;
+        let mut top = typed_top(&effective).expect("effective configuration is an object");
         // `getData` sets the mindmap's layout to cose-bilkent unless the top-level `layout` is set by the
         // user (`mindmapDb.ts` 361-367): the schema's default, `elk`, does not reach a mindmap.
         if matches!(kind, DiagramType::Mindmap)
@@ -1183,9 +1180,7 @@ impl View {
         // Only the sections this diagram type reads are typed, so a program that registers few
         // plugins links the reading code of their sections only (decision 0020).
         let mut config = MermaidConfig::default();
-        plugin
-            .read(&effective, &mut config)
-            .map_err(|error| error.to_string())?;
+        plugin.read(&effective, &mut config);
         // Share the renderer's cached `Arc<ThemeTokens>` whenever the resolved theme variables
         // match the site's variables for the active theme.
         let configured_tokens = match resolved_theme {
@@ -1204,12 +1199,12 @@ impl View {
                 }
             }
         };
-        Ok(Self {
+        Self {
             globals: Globals::of_top(&top),
             configured_tokens,
             effective,
             config,
-        })
+        }
     }
 }
 
@@ -1217,9 +1212,7 @@ impl View {
 fn extra_sections(diagram_key: &str) -> &'static [&'static str] {
     const UNIFIED: &[&str] = &["flowchart", "elk", "class", "er", "state"];
     match diagram_key {
-        "flowchart" | "er" | "class" | "state" | "mindmap" | "block" | "requirement"
-        | "agentflow" | "swimlane" | "usecase" => UNIFIED,
-        "kanban" => &["mindmap"],
+        "flowchart" | "er" | "class" | "state" | "mindmap" => UNIFIED,
         _ => &[],
     }
 }
@@ -1346,25 +1339,35 @@ fn user_sets_layout(site: Option<&Value>, directive: &Value) -> bool {
 /// are no overrides.
 fn design_tokens_for(tone: Tone, overrides: &Value) -> Arc<ThemeTokens> {
     static LIGHT: LazyLock<Arc<ThemeTokens>> =
-        LazyLock::new(|| compute_design_tokens(Tone::Light, &Value::empty_object()));
+        LazyLock::new(|| compute_design_tokens(Tone::Light, None));
     static DARK: LazyLock<Arc<ThemeTokens>> =
-        LazyLock::new(|| compute_design_tokens(Tone::Dark, &Value::empty_object()));
-    if !matches!(overrides, Value::Object(map) if !map.is_empty()) {
+        LazyLock::new(|| compute_design_tokens(Tone::Dark, None));
+    let map = overrides
+        .as_object()
+        .expect("theme overrides are an object");
+    if map.is_empty() {
         return match tone {
             Tone::Light => Arc::clone(&LIGHT),
             Tone::Dark => Arc::clone(&DARK),
         };
     }
-    compute_design_tokens(tone, overrides)
+    compute_design_tokens(tone, Some(map))
 }
 
-fn compute_design_tokens(tone: Tone, overrides: &Value) -> Arc<ThemeTokens> {
+fn compute_design_tokens(
+    tone: Tone,
+    overrides: Option<&std::collections::BTreeMap<String, Value>>,
+) -> Arc<ThemeTokens> {
     let theme = match tone {
         Tone::Light => Theme::ReduxColor,
         Tone::Dark => Theme::ReduxDarkColor,
     };
-    let mut variables = design::theme_variables_with_accent(tone, overrides.get("accentColor"));
-    if let (Value::Object(variables), Value::Object(overrides)) = (&mut variables, overrides) {
+    let mut variables =
+        design::theme_variables_with_accent(tone, overrides.and_then(|map| map.get("accentColor")));
+    if let Some(overrides) = overrides {
+        let variables = variables
+            .as_object_mut()
+            .expect("design theme variables are an object");
         for (name, value) in overrides {
             // The `xyChart` group is merged key by key too, so that a user's title color keeps the
             // mode's palette.
@@ -1571,11 +1574,9 @@ fn kept(
         entry.font_fingerprint == font_fingerprint
             && entry.kinds == kinds
             && identical(&entry.config, config)
-            && match (fonts, entry.renderer.fonts.as_deref()) {
-                (None, None) => true,
-                (Some(requested), Some(cached)) => requested.same_as(cached),
-                _ => false,
-            }
+            && fonts
+                .zip(entry.renderer.fonts.as_deref())
+                .is_none_or(|(requested, cached)| requested.same_as(cached))
     })?;
     let entry = cache.remove(at);
     let renderer = Arc::clone(&entry.renderer);
@@ -1789,7 +1790,7 @@ mod font_input_tests {
             .build();
         assert!(renderer.fonts.is_some());
         assert_eq!(
-            renderer.view(diagrams::pie()).unwrap().globals.font_family,
+            renderer.view(diagrams::pie()).globals.font_family,
             "Fixture"
         );
         assert!(matches!(
@@ -1807,7 +1808,7 @@ mod font_input_tests {
             .unwrap()
             .build();
         assert_eq!(
-            renderer.view(diagrams::pie()).unwrap().globals.font_family,
+            renderer.view(diagrams::pie()).globals.font_family,
             "Fixture"
         );
         let config = Value::Object(std::collections::BTreeMap::from([(
@@ -1819,10 +1820,7 @@ mod font_input_tests {
             .font("Fixture", SANS.to_vec())
             .unwrap()
             .build();
-        assert_eq!(
-            renderer.view(diagrams::pie()).unwrap().globals.font_family,
-            "Chosen"
-        );
+        assert_eq!(renderer.view(diagrams::pie()).globals.font_family, "Chosen");
     }
 
     #[test]
@@ -1855,7 +1853,7 @@ mod font_input_tests {
                 .unwrap()
                 .build();
             assert_eq!(
-                renderer.view(diagrams::pie()).unwrap().globals.font_family,
+                renderer.view(diagrams::pie()).globals.font_family,
                 "Fixture"
             );
         }
@@ -1868,7 +1866,7 @@ mod font_input_tests {
             .font("Fixture", SANS.to_vec())
             .unwrap()
             .build();
-        let view = renderer.view(diagrams::sequence()).unwrap();
+        let view = renderer.view(diagrams::sequence());
         assert_eq!(
             view.effective
                 .get("sequence")
@@ -1882,7 +1880,7 @@ mod font_input_tests {
             .font("Fixture", SANS.to_vec())
             .unwrap()
             .build();
-        let view = renderer.view(diagrams::sequence()).unwrap();
+        let view = renderer.view(diagrams::sequence());
         assert_eq!(
             view.effective
                 .get("sequence")
@@ -1977,10 +1975,10 @@ mod view_tests {
             .build();
         let plugin = diagrams::flowchart();
 
-        let v1 = first.view(plugin).expect("default view");
-        let v2 = second.view(plugin).expect("default view");
-        let v_custom = custom.view(plugin).expect("custom site view");
-        let v_fonts = custom_fonts.view(plugin).expect("custom fonts view");
+        let v1 = first.view(plugin);
+        let v2 = second.view(plugin);
+        let v_custom = custom.view(plugin);
+        let v_fonts = custom_fonts.view(plugin);
 
         assert!(Arc::ptr_eq(&v1, &v2));
         assert!(!Arc::ptr_eq(&v1, &v_custom));
@@ -1994,58 +1992,47 @@ mod view_tests {
         "../../ferrigura-text/tests/fixtures/defaults/fonts/AtkinsonHyperlegibleMono-Regular.ttf"
     );
 
-    /// Two resolutions are the same view, or fail with the same message.
-    fn assert_same(
-        shared: &Result<View, String>,
-        full: &Result<View, String>,
-        diagram_key: &str,
-        case: &str,
-    ) {
-        match (shared, full) {
-            (Ok(shared), Ok(full)) => {
-                let scoped = shared
-                    .effective
-                    .as_object()
-                    .expect("scoped effective object");
-                assert!(!scoped.contains_key("themeVariables"), "{case}");
-                for (key, value) in scoped {
-                    let expected = full
-                        .effective
-                        .get(key)
-                        .unwrap_or_else(|| panic!("{case}: missing {key} in full effective"));
-                    assert!(identical(value, expected), "{case}: key {key}");
-                }
-                assert_eq!(
-                    shared.effective.get(diagram_key),
-                    full.effective.get(diagram_key),
-                    "{case}: diagram section {diagram_key}"
-                );
-                for &section in extra_sections(diagram_key) {
-                    assert_eq!(
-                        shared.effective.get(section),
-                        full.effective.get(section),
-                        "{case}: extra section {section}"
-                    );
-                }
-                assert_eq!(
-                    shared.effective.get("wrap"),
-                    full.effective.get("wrap"),
-                    "{case}: wrap"
-                );
-                if diagram_key == "sequence" {
-                    assert_eq!(
-                        sequence_wrap(&shared.effective),
-                        sequence_wrap(&full.effective),
-                        "{case}: sequence_wrap"
-                    );
-                }
-                assert_eq!(shared.config, full.config, "{case}");
-                assert_eq!(*shared.configured_tokens, *full.configured_tokens, "{case}");
-                assert_eq!(shared.globals, full.globals, "{case}");
-            }
-            (Err(shared), Err(full)) => assert_eq!(shared, full, "{case}"),
-            _ => panic!("{case}: one resolution failed and the other did not"),
+    /// Two resolutions are the same view.
+    fn assert_same(shared: &View, full: &View, diagram_key: &str, case: &str) {
+        let scoped = shared
+            .effective
+            .as_object()
+            .expect("scoped effective object");
+        assert!(!scoped.contains_key("themeVariables"), "{case}");
+        for (key, value) in scoped {
+            let expected = full
+                .effective
+                .get(key)
+                .expect("full effective contains every scoped key");
+            assert!(identical(value, expected), "{case}: key {key}");
         }
+        assert_eq!(
+            shared.effective.get(diagram_key),
+            full.effective.get(diagram_key),
+            "{case}: diagram section {diagram_key}"
+        );
+        for &section in extra_sections(diagram_key) {
+            assert_eq!(
+                shared.effective.get(section),
+                full.effective.get(section),
+                "{case}: extra section {section}"
+            );
+        }
+        assert_eq!(
+            shared.effective.get("wrap"),
+            full.effective.get("wrap"),
+            "{case}: wrap"
+        );
+        if diagram_key == "sequence" {
+            assert_eq!(
+                sequence_wrap(&shared.effective),
+                sequence_wrap(&full.effective),
+                "{case}: sequence_wrap"
+            );
+        }
+        assert_eq!(shared.config, full.config, "{case}");
+        assert_eq!(*shared.configured_tokens, *full.configured_tokens, "{case}");
+        assert_eq!(shared.globals, full.globals, "{case}");
     }
 
     #[test]
@@ -2086,6 +2073,8 @@ mod view_tests {
             serde_json::json!({ "layout": "elk", "look": "handDrawn" }),
             serde_json::json!({ "securityLevel": "loose", "secure": [] }),
             serde_json::json!({ "fontSize": "big", "pie": "round", "themeVariables": 3 }),
+            serde_json::json!({ "themeVariables": { "fontFamily": 123 } }),
+            serde_json::json!({ "themeVariables": { "fontFamily": 123 }, "fontFamily": 456 }),
         ];
         for (site, supplied_fonts) in &sites {
             let site = SiteConfig::new(Some(site));
@@ -2118,15 +2107,15 @@ mod view_tests {
         plugin: Plugin,
         directive: &Value,
         supplied_fonts: bool,
-    ) -> Result<View, String> {
+    ) -> View {
         let kind = plugin.kind();
         let mut effective = site.effective(Some(kind.config_key()), directive);
         if supplied_fonts {
             let primary = effective
                 .get("themeVariables")
                 .and_then(|theme| theme.get("fontFamily"))
-                .or_else(|| effective.get("fontFamily"))
                 .and_then(Value::as_str)
+                .or_else(|| effective.get("fontFamily").and_then(Value::as_str))
                 .map(str::to_owned);
             if let Some(primary) = primary {
                 inherit_font_roles(
@@ -2138,38 +2127,35 @@ mod view_tests {
                 );
             }
         }
-        let mut top = typed_top(&effective).map_err(|error| error.to_string())?;
+        let mut top = typed_top(&effective).expect("effective configuration is an object");
         if matches!(kind, DiagramType::Mindmap)
             && !user_sets_layout(Some(site.settings()), directive)
         {
             top.layout = "cose-bilkent".to_owned();
         }
         let mut config = MermaidConfig::default();
-        plugin
-            .read(&effective, &mut config)
-            .map_err(|error| error.to_string())?;
+        plugin.read(&effective, &mut config);
         let variables = effective.get("themeVariables");
         let configured_tokens = Arc::new(ThemeTokens::from_value(
             variables.unwrap_or(&Value::empty_object()),
         ));
-        Ok(View {
+        View {
             globals: Globals::of_top(&top),
             configured_tokens,
             effective,
             config,
-        })
+        }
     }
 
     #[test]
     fn a_directive_that_leaves_the_theme_alone_shares_the_tokens_of_the_plain_view() {
         let renderer = Renderer::new(&Value::empty_object());
         let plugin = diagrams::pie();
-        let plain = renderer.view(plugin).unwrap();
+        let plain = renderer.view(plugin);
         let resolve = |directive: serde_json::Value| {
             View::resolve(&renderer.site, plugin, &json(directive), false, |theme| {
                 renderer.site_tokens(theme)
             })
-            .unwrap()
         };
         let untouched = resolve(serde_json::json!({ "pie": { "textPosition": 0.9 } }));
         assert!(Arc::ptr_eq(
@@ -2177,7 +2163,7 @@ mod view_tests {
             &plain.configured_tokens
         ));
         // Plain views of other light-themed diagram types share the exact same `Arc<ThemeTokens>`.
-        let flow = renderer.view(diagrams::flowchart()).unwrap();
+        let flow = renderer.view(diagrams::flowchart());
         assert!(Arc::ptr_eq(
             &flow.configured_tokens,
             &plain.configured_tokens
@@ -2298,14 +2284,14 @@ mod view_tests {
                 "theme": "dark",
                 "themeVariables": { "primaryColor": "#ff4400" },
             }));
-            let (v1, t1) = shared.directive_view(diagrams::flowchart(), &dir).unwrap();
+            let (v1, t1) = shared.directive_view(diagrams::flowchart(), &dir);
             let (l1, d1) = shared.resolve_tokens(Some(ColorScheme::Auto), None, Some((&dir, &t1)));
             let (dl1, dd1) = shared.resolve_tokens(
                 Some(ColorScheme::Auto),
                 Some(Tone::Light),
                 Some((&dir, &t1)),
             );
-            let (v2, t2) = shared.directive_view(diagrams::flowchart(), &dir).unwrap();
+            let (v2, t2) = shared.directive_view(diagrams::flowchart(), &dir);
             let (l2, d2) = shared.resolve_tokens(Some(ColorScheme::Auto), None, Some((&dir, &t2)));
             let (dl2, dd2) = shared.resolve_tokens(
                 Some(ColorScheme::Auto),
@@ -2454,10 +2440,12 @@ mod view_tests {
         };
         let expected: Vec<_> = texts
             .iter()
-            .map(|text| Renderer::new(&Value::empty_object()).render_with(text, &options))
-            .map(|svg| svg.map_err(|error| error.to_string()))
+            .map(|text| {
+                Renderer::new(&Value::empty_object())
+                    .render_with(text, &options)
+                    .expect("directive text renders")
+            })
             .collect();
-        assert!(expected.iter().all(Result::is_ok));
         let renderer = Renderer::new(&Value::empty_object());
         std::thread::scope(|scope| {
             for _ in 0..4 {
@@ -2467,7 +2455,7 @@ mod view_tests {
                         for (text, expected) in texts.iter().zip(expected) {
                             let svg = renderer
                                 .render_with(text, options)
-                                .map_err(|error| error.to_string());
+                                .expect("directive text renders");
                             assert_eq!(&svg, expected, "{text}");
                         }
                     }

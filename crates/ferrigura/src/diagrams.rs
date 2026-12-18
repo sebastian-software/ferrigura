@@ -35,7 +35,7 @@ type RenderFn = fn(&Prepared<'_>, &RenderOptions) -> Result<String, RenderError>
 
 /// Reads the sections of the configuration that one diagram type's renderer takes into a
 /// configuration whose other sections keep their defaults.
-type ReadFn = fn(&Value, &mut MermaidConfig) -> Result<(), serde_json::Error>;
+type ReadFn = fn(&Value, &mut MermaidConfig);
 
 /// One diagram type that a [`Renderer`](crate::Renderer) draws: the kind its detector reports, with
 /// the parser and the renderer of that kind. The functions of this module make them, and
@@ -56,12 +56,8 @@ impl Plugin {
 
     /// Reads the sections of `value` that this plugin's renderer takes into `config`; the other
     /// sections of `config` are left as they are.
-    pub(crate) fn read(
-        &self,
-        value: &Value,
-        config: &mut MermaidConfig,
-    ) -> Result<(), serde_json::Error> {
-        (self.read)(value, config)
+    pub(crate) fn read(&self, value: &Value, config: &mut MermaidConfig) {
+        (self.read)(value, config);
     }
 
     /// Parses the prepared source as a diagram of this plugin's kind and renders it.
@@ -110,9 +106,8 @@ pub fn pie() -> Plugin {
     }
 }
 
-fn read_pie(value: &Value, config: &mut MermaidConfig) -> Result<(), serde_json::Error> {
-    config.pie = typed_section(value, "pie")?;
-    Ok(())
+fn read_pie(value: &Value, config: &mut MermaidConfig) {
+    config.pie = typed_section(value, "pie").expect("lenient schema matches PieDiagramConfig");
 }
 
 fn render_pie(prepared: &Prepared<'_>, options: &RenderOptions) -> Result<String, RenderError> {
@@ -149,9 +144,8 @@ pub fn flowchart() -> Plugin {
     }
 }
 
-fn read_flowchart(value: &Value, config: &mut MermaidConfig) -> Result<(), serde_json::Error> {
-    read_unified(value, config)?;
-    Ok(())
+fn read_flowchart(value: &Value, config: &mut MermaidConfig) {
+    read_unified(value, config);
 }
 
 fn render_flowchart(
@@ -176,9 +170,8 @@ pub fn er() -> Plugin {
     }
 }
 
-fn read_er(value: &Value, config: &mut MermaidConfig) -> Result<(), serde_json::Error> {
-    read_unified(value, config)?;
-    Ok(())
+fn read_er(value: &Value, config: &mut MermaidConfig) {
+    read_unified(value, config);
 }
 
 fn render_er(prepared: &Prepared<'_>, _options: &RenderOptions) -> Result<String, RenderError> {
@@ -205,9 +198,8 @@ pub fn class() -> Plugin {
     }
 }
 
-fn read_class(value: &Value, config: &mut MermaidConfig) -> Result<(), serde_json::Error> {
-    read_unified(value, config)?;
-    Ok(())
+fn read_class(value: &Value, config: &mut MermaidConfig) {
+    read_unified(value, config);
 }
 
 fn render_class(prepared: &Prepared<'_>, _options: &RenderOptions) -> Result<String, RenderError> {
@@ -238,9 +230,9 @@ pub fn sequence() -> Plugin {
     }
 }
 
-fn read_sequence(value: &Value, config: &mut MermaidConfig) -> Result<(), serde_json::Error> {
-    config.sequence = typed_section(value, "sequence")?;
-    Ok(())
+fn read_sequence(value: &Value, config: &mut MermaidConfig) {
+    config.sequence =
+        typed_section(value, "sequence").expect("lenient schema matches SequenceDiagramConfig");
 }
 
 fn render_sequence(
@@ -291,9 +283,8 @@ pub fn state() -> Plugin {
     }
 }
 
-fn read_state(value: &Value, config: &mut MermaidConfig) -> Result<(), serde_json::Error> {
-    read_unified(value, config)?;
-    Ok(())
+fn read_state(value: &Value, config: &mut MermaidConfig) {
+    read_unified(value, config);
 }
 
 fn render_state(prepared: &Prepared<'_>, _options: &RenderOptions) -> Result<String, RenderError> {
@@ -321,9 +312,9 @@ pub fn gantt() -> Plugin {
     }
 }
 
-fn read_gantt(value: &Value, config: &mut MermaidConfig) -> Result<(), serde_json::Error> {
-    config.gantt = typed_section(value, "gantt")?;
-    Ok(())
+fn read_gantt(value: &Value, config: &mut MermaidConfig) {
+    config.gantt =
+        typed_section(value, "gantt").expect("lenient schema matches GanttDiagramConfig");
 }
 
 fn render_gantt(prepared: &Prepared<'_>, options: &RenderOptions) -> Result<String, RenderError> {
@@ -363,10 +354,10 @@ pub fn mindmap() -> Plugin {
     }
 }
 
-fn read_mindmap(value: &Value, config: &mut MermaidConfig) -> Result<(), serde_json::Error> {
-    read_unified(value, config)?;
-    config.mindmap = typed_section(value, "mindmap")?;
-    Ok(())
+fn read_mindmap(value: &Value, config: &mut MermaidConfig) {
+    read_unified(value, config);
+    config.mindmap =
+        typed_section(value, "mindmap").expect("lenient schema matches MindmapDiagramConfig");
 }
 
 fn render_mindmap(prepared: &Prepared<'_>, options: &RenderOptions) -> Result<String, RenderError> {
@@ -408,9 +399,9 @@ pub fn xy_chart() -> Plugin {
     }
 }
 
-fn read_xy_chart(value: &Value, config: &mut MermaidConfig) -> Result<(), serde_json::Error> {
-    config.xy_chart = typed_section(value, "xyChart")?;
-    Ok(())
+fn read_xy_chart(value: &Value, config: &mut MermaidConfig) {
+    config.xy_chart =
+        typed_section(value, "xyChart").expect("lenient schema matches XYChartConfig");
 }
 
 fn render_xy_chart(
@@ -457,9 +448,9 @@ pub fn quadrant_chart() -> Plugin {
     }
 }
 
-fn read_quadrant_chart(value: &Value, config: &mut MermaidConfig) -> Result<(), serde_json::Error> {
-    config.quadrant_chart = typed_section(value, "quadrantChart")?;
-    Ok(())
+fn read_quadrant_chart(value: &Value, config: &mut MermaidConfig) {
+    config.quadrant_chart =
+        typed_section(value, "quadrantChart").expect("lenient schema matches QuadrantChartConfig");
 }
 
 fn render_quadrant_chart(
@@ -483,11 +474,13 @@ fn render_quadrant_chart(
 
 /// Reads the sections that the unified renderer takes (`unified::Section`): `flowchart`, `elk`,
 /// `class`, `er` and `state`.
-fn read_unified(value: &Value, config: &mut MermaidConfig) -> Result<(), serde_json::Error> {
-    config.flowchart = typed_section(value, "flowchart")?;
-    config.elk = typed_section(value, "elk")?;
-    config.class = typed_section(value, "class")?;
-    config.er = typed_section(value, "er")?;
-    config.state = typed_section(value, "state")?;
-    Ok(())
+fn read_unified(value: &Value, config: &mut MermaidConfig) {
+    config.flowchart =
+        typed_section(value, "flowchart").expect("lenient schema matches FlowchartDiagramConfig");
+    config.elk = typed_section(value, "elk").expect("lenient schema matches ElkConfig");
+    config.class =
+        typed_section(value, "class").expect("lenient schema matches ClassDiagramConfig");
+    config.er = typed_section(value, "er").expect("lenient schema matches ErDiagramConfig");
+    config.state =
+        typed_section(value, "state").expect("lenient schema matches StateDiagramConfig");
 }
