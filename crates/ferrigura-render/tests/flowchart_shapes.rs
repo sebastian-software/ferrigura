@@ -461,8 +461,8 @@ fn check(case: &serde_json::Value, shape: &ShapeOutput, deviation: &mut Deviatio
         ));
     }
 
-    // `diam`, `bang`, and `cloud` intentionally use Ferrigura's design geometry (flat rhombus and
-    // horizontally centered labels). Verify their invariants instead of the compat reference boxes.
+    // `diam`, `bang`, and `cloud` intentionally use Ferrigura's own geometry (flat rhombus and
+    // horizontally centered labels). Verify their invariants instead of the Mermaid 12 boxes.
     if label == "diam" {
         if shape.bbox.width <= shape.bbox.height {
             failures.push(format!(

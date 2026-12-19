@@ -11,10 +11,10 @@ use ferrigura_text::EmbeddedFamily;
 
 use crate::common::style::base_style_sheet_with_capacity;
 use crate::context::ThemeView;
-use crate::design::Tone;
+use crate::style::Tone;
 use crate::svg::escape_css_tail_in_place;
 
-type Design<'a> = (Tone, &'a dyn Fn(&str) -> bool);
+type ToneOverrides<'a> = (Tone, &'a dyn Fn(&str) -> bool);
 
 /// Room for the sequence diagram's own rules appended after the base style sheet: about 3 KiB.
 const SEQUENCE_RULES_CAPACITY: usize = 4 * 1024;
@@ -44,7 +44,7 @@ fn color_tokens(tokens: &ThemeTokens) -> [(&'static str, &Token); 16] {
 
 /// Appends the declarations of the tokens of one set of variables, as custom properties, followed
 /// by the role colors and shadow flood.
-fn write_declarations(css: &mut String, tokens: &ThemeTokens, (tone, explicit): Design<'_>) {
+fn write_declarations(css: &mut String, tokens: &ThemeTokens, (tone, explicit): ToneOverrides<'_>) {
     for (name, token) in color_tokens(tokens) {
         let value = token.text().unwrap_or_else(|| "none".to_owned());
         let _ = write!(css, "--{name}:{value};");
@@ -76,7 +76,7 @@ fn write_declarations(css: &mut String, tokens: &ThemeTokens, (tone, explicit): 
         custom("labelBoxBorderColor", blue.mark),
         custom("labelBoxBkgColor", blue.mark)
     );
-    crate::design::write_declarations(css, tone, Some(tokens));
+    crate::style::write_declarations(css, tone, Some(tokens));
 }
 
 /// The `<style>` text of a sequence diagram with the id `svg_id`, escaped for XML. The base rules
@@ -89,7 +89,7 @@ pub fn style_sheet(
     font_size: &str,
     families: &[EmbeddedFamily],
     look_neo: bool,
-    design: Design<'_>,
+    overrides: ToneOverrides<'_>,
 ) -> String {
     let mut css = base_style_sheet_with_capacity(
         svg_id,
@@ -111,19 +111,19 @@ pub fn style_sheet(
         None => {
             css.push_str(&id);
             css.push('{');
-            write_declarations(&mut css, theme.light, design);
+            write_declarations(&mut css, theme.light, overrides);
             css.push('}');
         }
         Some(dark) => {
             let mut light_block = String::new();
             light_block.push_str(&id);
             light_block.push('{');
-            write_declarations(&mut light_block, theme.light, (Tone::Light, design.1));
+            write_declarations(&mut light_block, theme.light, (Tone::Light, overrides.1));
             light_block.push('}');
             let mut dark_block = String::new();
             dark_block.push_str(&id);
             dark_block.push('{');
-            write_declarations(&mut dark_block, dark, (Tone::Dark, design.1));
+            write_declarations(&mut dark_block, dark, (Tone::Dark, overrides.1));
             dark_block.push('}');
             css.push_str(&crate::scheme::both(&light_block, &dark_block));
         }
@@ -155,8 +155,8 @@ pub fn style_sheet(
 {id} .actor-man circle,{id} line{{fill:var(--actorBkg);stroke-width:2px;}}\
 {id} g rect.rect{{filter:{shadow};stroke:var(--nodeBorder);}}"
     );
-    write_design_rules(&mut css, &id);
-    if !design.1("actorBorder") {
+    write_role_rules(&mut css, &id);
+    if !overrides.1("actorBorder") {
         let _ = write!(css, "{id} rect.actor{{stroke:none;}}");
     }
     escape_css_tail_in_place(&mut css, seq_start);
@@ -166,7 +166,7 @@ pub fn style_sheet(
 /// The rules of the default rendering (`docs/diagrams/sequence.md#default-look`), after the
 /// reference's, which they override: hairline outlines, rounded notes, quiet frames, and the
 /// colors of the roles.
-fn write_design_rules(css: &mut String, id: &str) {
+fn write_role_rules(css: &mut String, id: &str) {
     let _ = write!(
         css,
         "{id} .actor{{stroke-width:{node};}}\
@@ -199,7 +199,7 @@ fn write_design_rules(css: &mut String, id: &str) {
 {id} [data-role=\"decision\"] .loopLine{{stroke:var(--decisionBorder);}}\
 {id} [data-role=\"decision\"] .labelText,{id} [data-role=\"decision\"] .labelText>tspan{{fill:var(--decisionText);}}\
 {id}-drop-shadow feDropShadow{{flood-color:var(--floodColor);flood-opacity:1;}}",
-        node = crate::design::NODE_STROKE_WIDTH,
-        edge = crate::design::EDGE_STROKE_WIDTH,
+        node = crate::style::NODE_STROKE_WIDTH,
+        edge = crate::style::EDGE_STROKE_WIDTH,
     );
 }

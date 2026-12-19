@@ -84,7 +84,7 @@ pub(super) fn rect_with_title(
     } else {
         (title_width - line_width) / 2.0
     };
-    let room = crate::design::DESCRIBED_STATE_ROOM;
+    let room = crate::style::DESCRIBED_STATE_ROOM;
     let title_height = title.bbox.height;
     let rows_height = rows_layout.bbox.height;
     let rows_y = title_height + 2.0 * room;
@@ -96,7 +96,7 @@ pub(super) fn rect_with_title(
     // Pad the sides by the room of a state's text, and make the box at least as wide as a plain
     // state: the state's minimum width and its padding, as `labelHelper` and `drawRect` give it
     // unless the state has its own width. The title stays centered, and the rows start at the left.
-    let side = crate::design::STATE_SIDE_ROOM;
+    let side = crate::style::STATE_SIDE_ROOM;
     let least = if !node.label.is_empty() && node.width.unwrap_or(0.0) == 0.0 {
         node.min_width.unwrap_or(0.0) + 2.0 * padding
     } else {

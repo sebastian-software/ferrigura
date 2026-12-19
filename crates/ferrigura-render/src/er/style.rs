@@ -15,7 +15,7 @@ use ferrigura_model::theme::{ThemeTokens, Token};
 use ferrigura_text::{EmbeddedFamily, FontFamily};
 
 use crate::context::{Globals, ThemeView};
-use crate::design::{self, Tone};
+use crate::style::{self, Tone};
 use crate::svg::assemble_stylesheet;
 
 /// The color tokens of the entity, edge and cluster rules, in the order of the custom properties. A
@@ -50,7 +50,7 @@ pub fn style_sheet(
     theme: ThemeView<'_>,
     globals: &Globals,
     families: &[EmbeddedFamily],
-    design: Tone,
+    tone: Tone,
 ) -> String {
     let tokens = theme.light;
     let id = format!("#{svg_id}");
@@ -101,7 +101,7 @@ pub fn style_sheet(
     };
 
     let mut css = String::with_capacity(RULES_CAPACITY);
-    write_design_properties(&mut css, &id, theme, design);
+    write_role_properties(&mut css, &id, theme, tone);
     let _ = write!(
         css,
         "{id}{{font-family:{font};font-size:{font_size};fill:var(--textColor);}}\
@@ -150,7 +150,7 @@ pub fn style_sheet(
 {id} [data-look=\"neo\"].icon-shape .icon-neo path{{stroke:var(--nodeBorder);filter:{shadow};}}\
 {id}{{--mermaid-font-family: {font};}}"
     );
-    write_design_rules(&mut css, &id);
+    write_role_rules(&mut css, &id);
     if let Some(mono) = families.iter().find(|font| font.family == FontFamily::Mono) {
         let _ = write!(
             css,
@@ -164,10 +164,10 @@ pub fn style_sheet(
 /// The rules of the default rendering, after the entity rules
 /// (`docs/decisions/0023-the-default-rendering.md`): flat entity cards, key badges, and relationship
 /// strokes, markers, and labels. Inline styles override entity paint.
-fn write_design_rules(out: &mut String, id: &str) {
-    let node_width = design::NODE_STROKE_WIDTH;
-    let edge_width = design::EDGE_STROKE_WIDTH;
-    let thick_width = design::THICK_EDGE_STROKE_WIDTH;
+fn write_role_rules(out: &mut String, id: &str) {
+    let node_width = style::NODE_STROKE_WIDTH;
+    let edge_width = style::EDGE_STROKE_WIDTH;
+    let thick_width = style::THICK_EDGE_STROKE_WIDTH;
     let header_fill =
         "color-mix(in srgb,var(--entityHeaderAccent) 15%,var(--entityHeaderBase,var(--mainBkg)))";
     let _ = write!(
@@ -188,8 +188,8 @@ fn write_design_rules(out: &mut String, id: &str) {
 {id} .key-pk{{--keyFill:var(--pkFill);--keyText:var(--pkText);}}\
 {id} .key-fk{{--keyFill:var(--fkFill);--keyText:var(--fkText);}}\
 {id} .key-uk{{--keyFill:var(--ukFill);--keyText:var(--ukText);}}\
-{id} .marker.er .design-line{{fill:none;stroke:var(--lineColor);stroke-width:{edge_width};stroke-linecap:butt;stroke-linejoin:round;stroke-dasharray:none;}}\
-{id} .marker.er .design-ring{{fill:var(--background);stroke:var(--lineColor);stroke-width:{edge_width};stroke-dasharray:none;}}\
+{id} .marker.er .er-line{{fill:none;stroke:var(--lineColor);stroke-width:{edge_width};stroke-linecap:butt;stroke-linejoin:round;stroke-dasharray:none;}}\
+{id} .marker.er .er-ring{{fill:var(--background);stroke:var(--lineColor);stroke-width:{edge_width};stroke-dasharray:none;}}\
 {id} .edgeLabel .label text{{fill:var(--titleColor);}}\
 {id} .edgeLabel rect.background,{id} .edgeLabel[data-look] rect.background{{fill:none;stroke:none;opacity:1;}}\
 {id} [data-look=\"neo\"].cluster rect{{stroke:var(--clusterBorder);filter:none;}}\
@@ -200,7 +200,7 @@ fn write_design_rules(out: &mut String, id: &str) {
 /// Appends the custom properties of the default rendering: the color tokens of each set and the
 /// page's ground, which fills a marker's ring, with the default's own properties for its tone. With
 /// a light and a dark set, the values that differ are `light-dark()` pairs.
-fn write_design_properties(css: &mut String, id: &str, theme: ThemeView<'_>, tone: Tone) {
+fn write_role_properties(css: &mut String, id: &str, theme: ThemeView<'_>, tone: Tone) {
     let write_block = |out: &mut String, tokens: &ThemeTokens, tone: Tone| {
         out.push_str(id);
         out.push('{');
@@ -212,7 +212,7 @@ fn write_design_properties(css: &mut String, id: &str, theme: ThemeView<'_>, ton
                 let _ = write!(out, "--{name}:{color};");
             }
         }
-        out.push_str(design::declarations(tone));
+        out.push_str(style::declarations(tone));
         let blue = tone.blue();
         let _ = write!(
             out,

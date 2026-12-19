@@ -430,7 +430,7 @@ pub fn layout_in_style(
 }
 
 /// [`layout`] for the default rendering: a word is never broken inside, unless it is wider than
-/// [`crate::design::WHOLE_WORD_LIMIT`] times the wrapping width. A line that holds such a word
+/// [`crate::style::WHOLE_WORD_LIMIT`] times the wrapping width. A line that holds such a word
 /// stays one line, wider than the wrapping width (`docs/decisions/0023-the-default-rendering.md`).
 ///
 /// # Errors
@@ -664,7 +664,7 @@ fn measure_label(
                     Ok(measure_line_uncached(line, wrap_size)? <= width)
                 };
                 if keep_words {
-                    let limit = width * crate::design::WHOLE_WORD_LIMIT;
+                    let limit = width * crate::style::WHOLE_WORD_LIMIT;
                     let mut whole = |line: &[Word]| -> Result<bool, TextError> {
                         if is_original(line) {
                             return Ok(whole_width <= limit);
@@ -712,7 +712,7 @@ fn measure_label(
                 if keep_words {
                     // The default's rule: a word wider than the wrapping width stays one line, up
                     // to a bound.
-                    let limit = width * crate::design::WHOLE_WORD_LIMIT;
+                    let limit = width * crate::style::WHOLE_WORD_LIMIT;
                     let measured = std::cell::RefCell::new(measured_width);
                     let mut fits = |line: &[Word]| Ok((measured.borrow_mut())(line)? <= width);
                     let mut whole = |line: &[Word]| Ok((measured.borrow_mut())(line)? <= limit);
@@ -1179,7 +1179,7 @@ mod tests {
     /// Whole words stay unbroken up to `WHOLE_WORD_LIMIT`, wrap between words normally, and break
     /// when a single word exceeds the bound.
     #[test]
-    fn the_design_mode_keeps_a_word_whole_up_to_the_bound() {
+    fn keeps_a_word_whole_up_to_the_bound() {
         let styles = [];
         let mut label = spec(
             "Send ConfirmationNotification now",

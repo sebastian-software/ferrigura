@@ -25,7 +25,7 @@ use ferrigura_model::config::MermaidConfig;
 use ferrigura_model::theme::ThemeTokens;
 use ferrigura_model::value::Value;
 use ferrigura_render::context::Globals;
-use ferrigura_render::design::{PORT_PITCH, ROOT_SPACING};
+use ferrigura_render::style::{PORT_PITCH, ROOT_SPACING};
 use ferrigura_render::unified::data::{Edge, LayoutData, Node};
 use ferrigura_render::unified::elk_build::{ElkInput, ElkState, build};
 use ferrigura_render::unified::{Config, Section};

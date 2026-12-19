@@ -109,7 +109,7 @@ impl Renderer<'_> {
     /// footer row after the messages, which first moves the row down by two box margins.
     pub(super) fn draw_actors(&mut self, footer: bool) {
         let keys = self.layout.actor_keys.clone();
-        let primary = super::design::primary_participant(&self.layout);
+        let primary = super::measures::primary_participant(&self.layout);
         if !footer {
             for key in &keys {
                 if let Some(index) = self.layout.actor_index(key) {
@@ -272,12 +272,12 @@ impl Renderer<'_> {
             // A participant has no glyph above its label. Keep its bottom on the shared
             // lifeline datum, but size the box to the text.
             let text_height = actor.actor_text_height.unwrap_or(0.0);
-            rect.height = super::design::participant_height(text_height);
+            rect.height = super::measures::participant_height(text_height);
             if !footer {
                 rect.y += actor.height - rect.height;
             }
         }
-        rect.rx = Some(super::design::PARTICIPANT_RADIUS);
+        rect.rx = Some(super::measures::PARTICIPANT_RADIUS);
         rect.ry = rect.rx;
         if primary && let Some(class) = &mut rect.class {
             class.push_str(" seq-participant-primary");
@@ -518,7 +518,7 @@ impl Renderer<'_> {
         self.layout.actors[index].rect_data = Some(rect.clone());
         let mut cylinder_group =
             Element::new("g").with("class", rect.class.clone().unwrap_or_default());
-        if let Some(role) = super::design::participant_role(&actor.actor_type) {
+        if let Some(role) = super::measures::participant_role(&actor.actor_type) {
             cylinder_group.set("data-role", role);
         }
         cylinder_group.push_child(Element::new("path").with("d", d));
@@ -884,7 +884,7 @@ impl Renderer<'_> {
                 ),
             )
             .with("name", actor.name.clone());
-        if let Some(role) = super::design::participant_role(&actor.actor_type) {
+        if let Some(role) = super::measures::participant_role(&actor.actor_type) {
             act.set("data-role", role);
         }
         if !footer {

@@ -73,45 +73,45 @@
       "file": "xychart.svg"
     }
   ],
-  "design": {
+  "hierarchy": {
     "samples": [
       {
         "id": "pipeline",
         "label": "Pipeline",
         "description": "Diagram text is parsed and its labels measured. One of three layouts follows, the SVG is painted and written to a file; a syntax error is reported instead.",
         "source": "flowchart LR\n  text([Diagram text]) --> parse[Parse]\n  parse --> measure[Measure the labels]\n  measure --> flow[Lay out a flowchart]\n  measure --> sequence[Lay out a sequence]\n  measure --> other[Lay out another type]\n  flow --> paint[Paint the SVG]\n  sequence --> paint\n  other --> paint\n  paint --> file[(SVG file)]\n  parse -. syntax error .-> report[Report the line]\n",
-        "designed": "design-pipeline.svg"
+        "file": "hierarchy-pipeline.svg"
       },
       {
         "id": "decision",
         "label": "Decision",
         "description": "A reader opens a page. A page in the cache is taken from there, another one is rendered first; either way the page is sent and shown.",
         "source": "flowchart TD\n  open([Reader opens a page]) --> cached{In the cache?}\n  cached -->|yes| stored[Take the stored page]\n  cached -->|no| render[Render the page]\n  stored --> send[Send the page]\n  render --> send\n  send --> shown([Page shown])\n",
-        "designed": "design-decision.svg"
+        "file": "hierarchy-decision.svg"
       },
       {
         "id": "review",
         "label": "Review",
         "description": "A guide is written, reviewed, approved and published, and the release is announced. Requested changes send it back to writing, and a typo fix is published at once.",
         "source": "flowchart TD\n  write[Write the guide] --> review[Review it]\n  review --> approve[Approve it]\n  approve --> publish[Publish it]\n  write -->|typo fix| publish\n  review -->|changes requested| write\n  publish --> announce([Announce the release])\n",
-        "designed": "design-review.svg"
+        "file": "hierarchy-review.svg"
       },
       {
         "id": "state",
         "label": "States",
         "description": "A guide starts as a draft. Submitting it puts it in review, where it is approved and published or sent back with requested changes. A published guide is archived at the end. A note says that two editors read every guide.",
         "source": "stateDiagram-v2\n  [*] --> Draft\n  Draft --> Review : submit\n  Review --> Draft : request changes\n  Review --> Published : approve\n  Published --> Archived : archive\n  Archived --> [*]\n  note right of Review\n    Two editors read\n    every guide.\n  end note\n",
-        "designed": "design-state.svg"
+        "file": "hierarchy-state.svg"
       },
       {
         "id": "classes",
         "label": "Classes",
         "description": "Shape is an interface with an area. Circle and the abstract class Polygon realize it, and Triangle and Rectangle are polygons.",
         "source": "classDiagram\n  class Shape {\n    <<interface>>\n    +area() double\n  }\n  class Polygon {\n    <<abstract>>\n    #List~Point~ vertices\n    +perimeter() double\n  }\n  class Circle {\n    -double radius\n    +area() double\n  }\n  class Triangle {\n    +area() double\n  }\n  class Rectangle {\n    -double width\n    -double height\n    +area() double\n  }\n  Shape <|.. Circle\n  Shape <|.. Polygon\n  Polygon <|-- Triangle\n  Polygon <|-- Rectangle\n",
-        "designed": "design-classes.svg"
+        "file": "hierarchy-classes.svg"
       }
     ],
-    "dark": "design-decision-dark.svg"
+    "dark": "hierarchy-decision-dark.svg"
   },
   "schemes": {
     "source": "sequenceDiagram\n  participant App\n  participant API\n  participant Cache\n  App->>API: Load profile\n  API->>Cache: Find profile\n  alt Cache hit\n    Cache-->>API: Profile\n    API-->>App: Profile\n  else Cache miss\n    loop Up to 3 attempts\n      API->>API: Fetch profile\n    end\n    API-->>App: Result\n  end\n",

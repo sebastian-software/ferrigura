@@ -7,8 +7,8 @@ use ferrigura_model::value::Value;
 use ferrigura_model::xychart::Plot;
 use ferrigura_render::animation::{Animation, AnimationOrder};
 use ferrigura_render::context::{Context, Globals, ThemeView};
-use ferrigura_render::design::Tone;
 use ferrigura_render::gantt::{self, GanttSection};
+use ferrigura_render::style::Tone;
 use ferrigura_render::{pie, sequence, xychart};
 use ferrigura_syntax::{
     gantt as gantt_syntax, pie::parse as parse_pie, sequence::parse as parse_sequence,
@@ -41,7 +41,7 @@ fn gantt_lanes_ticks_weekdays_ids_and_errors() {
     let mut src_anim = Animation::default();
     src_anim.order = AnimationOrder::Source;
 
-    // 1. Non-compact, non-vert gantt in design mode activates `lanes = true`.
+    // 1. Non-compact, non-vert gantt activates `lanes = true`.
     for (title, end_date, axis_fmt, tone, anim) in [
         (
             "Sprint Plan",
@@ -74,7 +74,7 @@ fn gantt_lanes_ticks_weekdays_ids_and_errors() {
         let section = GanttSection {
             config: &config.gantt,
             now: MAR_1_2024 + 3 * 86_400_000,
-            design: tone,
+            tone,
         };
         let ctx = Context {
             fonts: None,
@@ -124,7 +124,7 @@ fn gantt_lanes_ticks_weekdays_ids_and_errors() {
     let section = GanttSection {
         config: &config.gantt,
         now: MAR_1_2024,
-        design: Tone::Light,
+        tone: Tone::Light,
     };
     for (df, s, e, interval) in units {
         let src = format!(
@@ -194,7 +194,7 @@ fn gantt_lanes_ticks_weekdays_ids_and_errors() {
     let bad_section = GanttSection {
         config: &bad_cfg.gantt,
         now: MAR_1_2024,
-        design: Tone::Light,
+        tone: Tone::Light,
     };
     let bad_ctx = Context {
         fonts: None,
@@ -336,7 +336,7 @@ sequenceDiagram
 ";
     let diagram = parse_sequence(source).expect("parse sequence central+destroy");
 
-    for (mirror, design, adaptive) in [
+    for (mirror, tone, adaptive) in [
         (true, Tone::Light, false),
         (false, Tone::Light, false),
         (true, Tone::Dark, true),
@@ -357,8 +357,7 @@ sequenceDiagram
             globals: &globals,
             section: &config.sequence,
         };
-        let svg =
-            sequence::render_with_design(&ctx, design).expect("render sequence central+destroy");
+        let svg = sequence::render_with_tone(&ctx, tone).expect("render sequence central+destroy");
         assert!(svg.contains("centralConnection") || svg.contains("<circle"));
     }
 
@@ -392,7 +391,7 @@ sequenceDiagram
 #[test]
 fn xychart_point_labels_data_labels_and_pie_edges() {
     // 1. XYChart with showDataLabel = true AND explicit line point_labels in both vertical & horizontal,
-    // classic, design light/dark, and animated.
+    // light/dark, adaptive, and animated.
     for orientation in ["", "horizontal"] {
         let src = format!(
             "xychart-beta {orientation}\n\
@@ -422,7 +421,7 @@ fn xychart_point_labels_data_labels_and_pie_edges() {
         xy_src_anim.order = AnimationOrder::Source;
         let mut xy_flow_anim = Animation::default();
         xy_flow_anim.order = AnimationOrder::Flow;
-        for (design, anim, adaptive) in [
+        for (tone, anim, adaptive) in [
             (Tone::Light, None, false),
             (Tone::Light, Some(xy_src_anim), false),
             (Tone::Dark, Some(xy_flow_anim), true),
@@ -438,13 +437,12 @@ fn xychart_point_labels_data_labels_and_pie_edges() {
                 globals: &globals,
                 section: &config.xy_chart,
             };
-            let svg =
-                xychart::render_with_design(&ctx, anim, design).expect("render xychart labels");
+            let svg = xychart::render_with_tone(&ctx, anim, tone).expect("render xychart labels");
             assert!(svg.contains("Quarterly Revenue"));
         }
     }
 
-    // Line-only xychart with default showDataLabel = false (and no manual point_labels) in design
+    // Line-only xychart with default showDataLabel = false (and no manual point_labels)
     // mode exercises automatic point-value labels in both vertical and horizontal layouts.
     for orientation in ["", "horizontal"] {
         let line_src = format!(
@@ -468,7 +466,7 @@ fn xychart_point_labels_data_labels_and_pie_edges() {
             section: &config.xy_chart,
         };
         let svg =
-            xychart::render_with_design(&ctx, None, Tone::Light).expect("render line-only design");
+            xychart::render_with_tone(&ctx, None, Tone::Light).expect("render line-only xychart");
         assert!(svg.contains("point-value"));
     }
 
@@ -497,7 +495,7 @@ xychart-beta
         globals: &globals,
         section: &config.xy_chart,
     };
-    assert!(xychart::render_with_design(&ctx, None, Tone::Light).is_ok());
+    assert!(xychart::render_with_tone(&ctx, None, Tone::Light).is_ok());
 
     // 2. Pie edge cases: showData, custom textPosition, useMaxWidth = false, adaptive dark.
     let pie_diag =
@@ -509,7 +507,7 @@ xychart-beta
             p.insert("useMaxWidth".to_owned(), Value::Bool(false));
         }
     });
-    for design in [false, true] {
+    for use_ring in [false, true] {
         let ctx = Context {
             fonts: None,
             diagram: &pie_diag,
@@ -521,7 +519,7 @@ xychart-beta
             globals: &globals,
             section: &config.pie,
         };
-        let svg = pie::render_with_design(&ctx, None, design).expect("render pie edge");
+        let svg = pie::render_with_ring(&ctx, None, use_ring).expect("render pie edge");
         assert!(svg.contains("Breakdown"));
     }
 }

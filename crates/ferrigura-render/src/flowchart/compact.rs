@@ -6,8 +6,8 @@ use crate::unified::pipeline::Measured;
 
 // Two adjacent boxes keep at least the default root spacing. Preserve a
 // full turn on each side of a bend and breathing room around each caption.
-const BOX_GUTTER: f64 = crate::design::ROOT_SPACING / 2.0;
-const TURN_GUTTER: f64 = crate::design::TURN_ROOM / 2.0;
+const BOX_GUTTER: f64 = crate::style::ROOT_SPACING / 2.0;
+const TURN_GUTTER: f64 = crate::style::TURN_ROOM / 2.0;
 const CAPTION_GUTTER: f64 = 8.0;
 
 #[derive(Default)]

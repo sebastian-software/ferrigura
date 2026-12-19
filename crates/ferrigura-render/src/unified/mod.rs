@@ -33,7 +33,7 @@ use ferrigura_model::config::{
 use ferrigura_model::theme::ThemeTokens;
 
 use crate::context::{Context, Globals};
-use crate::design::{Roles, Tone};
+use crate::style::{Roles, Tone};
 
 /// The sections of the configuration that the unified renderer reads, borrowed from the view that the
 /// facade resolves. The `flowchart` section gives the layout's spacing, the curve and the title
@@ -43,8 +43,8 @@ use crate::design::{Roles, Tone};
 /// and its `useMaxWidth` from it.
 #[derive(Debug, Clone, Copy)]
 pub struct Section<'a> {
-    /// The tone of the rendering (`docs/decisions/0023-the-default-rendering.md`).
-    pub design: Tone,
+    /// The color tone (`docs/decisions/0023-the-default-rendering.md`).
+    pub tone: Tone,
     /// The shapes that carry a role in the rendering: the flowchart's, or the state
     /// diagram's.
     pub roles: Roles,
@@ -65,7 +65,7 @@ impl<'a> Section<'a> {
     #[must_use]
     pub fn of(config: &'a MermaidConfig) -> Self {
         Self {
-            design: Tone::Light,
+            tone: Tone::Light,
             roles: Roles::Flowchart,
             flowchart: &config.flowchart,
             elk: &config.elk,

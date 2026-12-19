@@ -126,7 +126,7 @@ fn message_gap(
     text_width: f64,
     text_height: f64,
     line_height: f64,
-) -> super::design::Gap {
+) -> super::measures::Gap {
     let left = label.x;
     let width = label.width.unwrap_or_default();
     let padding = label.text_margin.unwrap_or_default();
@@ -142,7 +142,7 @@ fn message_gap(
     } else {
         label.y
     };
-    super::design::Gap::around(x, first_middle - line_height / 2.0, text_width, text_height)
+    super::measures::Gap::around(x, first_middle - line_height / 2.0, text_width, text_height)
 }
 
 impl Renderer<'_> {
@@ -154,7 +154,7 @@ impl Renderer<'_> {
         let font = self.conf.message_font.clone();
         let dims = super::text::dimensions(&mut self.memo, &model.message, &font)?;
         let line_height = dims.height / lines as f64;
-        let leading = (super::design::MESSAGE_PITCH - box_margin - 2.0 * line_height).max(0.0);
+        let leading = (super::measures::MESSAGE_PITCH - box_margin - 2.0 * line_height).max(0.0);
         self.bounds.bump(leading);
         model.height += leading;
         model.height += line_height;
@@ -369,7 +369,7 @@ impl Renderer<'_> {
         };
         let preceding_lines = line_count(&model.message).saturating_sub(1) as f64;
         let label_y = line_start_y
-            - super::design::MESSAGE_LABEL_GAP
+            - super::measures::MESSAGE_LABEL_GAP
             - preceding_lines * spacing
             - padding.max(0.0) / 2.0;
 
@@ -599,7 +599,7 @@ impl Renderer<'_> {
             .with(
                 "font-family",
                 // The reference's number is regular sans, independent of messageFontWeight.
-                // Supplied mode inherits the resolved regular root; compatibility keeps its name.
+                // Supplied mode inherits the resolved regular root; default fonts keep the configured name.
                 if self.conf.message_font.css_family.is_some() {
                     "inherit"
                 } else {

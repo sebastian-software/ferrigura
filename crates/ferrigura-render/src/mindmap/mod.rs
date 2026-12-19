@@ -9,10 +9,10 @@
 //! Labels are SVG text (decision 0009).
 
 pub mod data;
-mod design;
 mod layout;
 mod paint;
 mod palette;
+mod radial;
 mod style;
 
 use crate::context::Context;
@@ -44,7 +44,7 @@ pub struct MindmapSection<'a> {
     /// The sections that the unified renderer reads.
     pub unified: Section<'a>,
     /// The tone of the rendering (`docs/decisions/0023-the-default-rendering.md`).
-    pub look: crate::design::Tone,
+    pub tone: crate::style::Tone,
 }
 
 /// Renders the diagram to an SVG document.
@@ -104,7 +104,7 @@ pub fn render_with_overrides(
         .nodes
         .first()
         .is_some_and(|node| node.node_type.as_deref() == Some("mindmapRoot"));
-    design::pad_by_depth(&mut data);
+    radial::pad_by_depth(&mut data);
     let unified = Config {
         fonts: input.text_fonts(),
         section: input.section.unified,
@@ -116,7 +116,7 @@ pub fn render_with_overrides(
     // The layout: the name the configuration gives, or ferrigura's radial tree with cose-bilkent
     // fallback for non-tree inputs; tidy tree or ELK named in the configuration stays.
     match layout::of(&input.globals.layout) {
-        layout::Layout::CoseBilkent if design::lay_out(&mut measured.data) => {}
+        layout::Layout::CoseBilkent if radial::lay_out(&mut measured.data) => {}
         layout::Layout::CoseBilkent => layout::cose(&mut measured.data)?,
         layout::Layout::TidyTree => layout::tidy(&mut measured.data)?,
         layout::Layout::Elk => {
@@ -162,10 +162,10 @@ pub fn render_with_overrides(
         &font_family,
         &format!("{}px", number(font_size)),
         &families,
-        &style::design_rules(
+        &style::branch_rules(
             input.id,
             input.theme,
-            input.section.look,
+            input.section.tone,
             count,
             bare_root,
             overrides,

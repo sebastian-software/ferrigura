@@ -130,7 +130,7 @@ fn the_paths_match_the_reference() {
         let matches = match (&actual, rounded) {
             (Some(actual), false) => same_path(actual, expected, 0.0),
             (Some(actual), true) => {
-                // Rounded edges use Ferrigura's design corner radius and collapse collinear points,
+                // Rounded edges use Ferrigura's corner radius and collapse collinear points,
                 // so the path keeps the same start and end coordinates while using Q corners.
                 let actual_cmds = commands(actual);
                 let expected_cmds = commands(expected);

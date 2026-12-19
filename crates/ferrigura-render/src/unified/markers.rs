@@ -397,7 +397,7 @@ fn push_definition_xml(
 /// place of the neo `point` markers of the same names: slimmer than the reference's, with a notch
 /// at the back. The tip stays on the end of the path, so the path and its dash array are the
 /// reference's.
-const DESIGN_POINTS: [Definition; 2] = [
+const ARROW_POINTS: [Definition; 2] = [
     Definition {
         name: "pointEnd-margin",
         kind: Kind::Point,
@@ -406,7 +406,7 @@ const DESIGN_POINTS: [Definition; 2] = [
         ref_y: "4.5",
         width: "10",
         height: "9",
-        child: Child::Path(DESIGN_HEAD),
+        child: Child::Path(ARROW_HEAD),
         stroke_width: "0",
         dash: true,
     },
@@ -427,7 +427,7 @@ const DESIGN_POINTS: [Definition; 2] = [
 /// The definition of a marker by its name: the rendering's arrowheads for the margin point
 /// markers, else the base definitions.
 fn definition_of(name: &str) -> Option<&'static Definition> {
-    DESIGN_POINTS
+    ARROW_POINTS
         .iter()
         .find(|definition| definition.name == name)
         .or_else(|| {
@@ -466,7 +466,7 @@ pub fn point_markers(svg_id: &str, diagram_type: &str) -> String {
 /// arrowhead under the `-barbEnd` and `-barbEnd-margin` ids, so that the edges keep their paths.
 /// The color comes from the style sheet.
 #[must_use]
-pub fn design_barb_markers(svg_id: &str, diagram_type: &str, neo: bool) -> String {
+pub fn barb_markers(svg_id: &str, diagram_type: &str, neo: bool) -> String {
     let mut out = String::with_capacity(
         if neo { 460 } else { 230 } + (svg_id.len() + diagram_type.len()) * if neo { 2 } else { 1 },
     );
@@ -479,7 +479,7 @@ pub fn design_barb_markers(svg_id: &str, diagram_type: &str, neo: bool) -> Strin
         out.push_str("\" viewBox=\"0 0 10 9\" refX=\"");
         out.push_str(ref_x);
         out.push_str("\" refY=\"4.5\" markerWidth=\"10\" markerHeight=\"9\" markerUnits=\"userSpaceOnUse\" orient=\"auto\"><path d=\"");
-        out.push_str(DESIGN_HEAD);
+        out.push_str(ARROW_HEAD);
         out.push_str("\"></path></marker></defs>");
     };
     push_marker(&mut out, "-barbEnd", "10");
@@ -489,9 +489,8 @@ pub fn design_barb_markers(svg_id: &str, diagram_type: &str, neo: bool) -> Strin
     out
 }
 
-/// The outline of the default rendering's arrowhead in its box of 10 by 9: the tip at the right,
-/// notched at the back.
-const DESIGN_HEAD: &str = "M 0 0 L 10 4.5 L 0 9 L 2.25 4.5 z";
+/// The outline of the arrowhead in its box of 10 by 9: the tip at the right, notched at the back.
+const ARROW_HEAD: &str = "M 0 0 L 10 4.5 L 0 9 L 2.25 4.5 z";
 
 /// The name of a marker in `markers.js` (`pointEnd-margin`, `crossStart`, ...), from its kind,
 /// its end and whether it is the neo margin variant.
@@ -541,28 +540,28 @@ pub fn coloured_marker(
 /// Draw back from the inset path endpoint in user space. All three prongs of a crow's foot are
 /// solid even on dashed lines. The ring uses the page background to hide the line behind it.
 #[must_use]
-pub fn design_er_markers(svg_id: &str) -> String {
+pub fn er_markers(svg_id: &str) -> String {
     let mut out = String::with_capacity(8 * (280 + svg_id.len()));
     let push_bar = |out: &mut String, sign: f64, distance: f64| {
         let x = sign * distance;
         out.push_str("M ");
         push_number(out, x);
         out.push_str(",-");
-        push_number(out, DESIGN_ER_BAR_HALF);
+        push_number(out, ER_BAR_HALF);
         out.push_str(" L ");
         push_number(out, x);
         out.push(',');
-        push_number(out, DESIGN_ER_BAR_HALF);
+        push_number(out, ER_BAR_HALF);
     };
     let push_foot = |out: &mut String, sign: f64| {
-        let apex = sign * DESIGN_ER_FOOT_LENGTH;
+        let apex = sign * ER_FOOT_LENGTH;
         let outline = sign * 0.0;
         out.push_str("M ");
         push_number(out, apex);
         out.push_str(",0 L ");
         push_number(out, outline);
         out.push_str(",-");
-        push_number(out, DESIGN_ER_FOOT_HALF);
+        push_number(out, ER_FOOT_HALF);
         out.push_str(" M ");
         push_number(out, apex);
         out.push_str(",0 L ");
@@ -572,13 +571,13 @@ pub fn design_er_markers(svg_id: &str) -> String {
         out.push_str(",0 L ");
         push_number(out, outline);
         out.push(',');
-        push_number(out, DESIGN_ER_FOOT_HALF);
+        push_number(out, ER_FOOT_HALF);
     };
     let push_ring = |out: &mut String, sign: f64, distance: f64| {
-        out.push_str("<circle class=\"design-ring\" cx=\"");
-        push_number(out, sign * (distance + DESIGN_ER_RING_RADIUS));
+        out.push_str("<circle class=\"er-ring\" cx=\"");
+        push_number(out, sign * (distance + ER_RING_RADIUS));
         out.push_str("\" cy=\"0\" r=\"");
-        push_number(out, DESIGN_ER_RING_RADIUS);
+        push_number(out, ER_RING_RADIUS);
         out.push_str("\"/>");
     };
     for kind in [
@@ -606,30 +605,30 @@ pub fn design_er_markers(svg_id: &str) -> String {
             out.push_str("\" viewBox=\"-32 -10 64 20\" refX=\"0\" refY=\"0\" markerWidth=\"64\" markerHeight=\"20\" orient=\"auto\" markerUnits=\"userSpaceOnUse\">");
             match kind {
                 Kind::OnlyOne => {
-                    out.push_str("<path class=\"design-line\" d=\"");
-                    push_bar(&mut out, sign, DESIGN_ER_NEAR);
+                    out.push_str("<path class=\"er-line\" d=\"");
+                    push_bar(&mut out, sign, ER_NEAR);
                     out.push(' ');
-                    push_bar(&mut out, sign, DESIGN_ER_NEAR + DESIGN_ER_BAR_GAP);
+                    push_bar(&mut out, sign, ER_NEAR + ER_BAR_GAP);
                     out.push_str("\"/>");
                 }
                 Kind::ZeroOrOne => {
-                    out.push_str("<path class=\"design-line\" d=\"");
-                    push_bar(&mut out, sign, DESIGN_ER_NEAR);
+                    out.push_str("<path class=\"er-line\" d=\"");
+                    push_bar(&mut out, sign, ER_NEAR);
                     out.push_str("\"/>");
-                    push_ring(&mut out, sign, DESIGN_ER_NEAR + DESIGN_ER_BAR_GAP);
+                    push_ring(&mut out, sign, ER_NEAR + ER_BAR_GAP);
                 }
                 Kind::OneOrMore => {
-                    out.push_str("<path class=\"design-line\" d=\"");
+                    out.push_str("<path class=\"er-line\" d=\"");
                     push_foot(&mut out, sign);
                     out.push(' ');
-                    push_bar(&mut out, sign, DESIGN_ER_FOOT_LENGTH + DESIGN_ER_BAR_GAP);
+                    push_bar(&mut out, sign, ER_FOOT_LENGTH + ER_BAR_GAP);
                     out.push_str("\"/>");
                 }
                 _ => {
-                    out.push_str("<path class=\"design-line\" d=\"");
+                    out.push_str("<path class=\"er-line\" d=\"");
                     push_foot(&mut out, sign);
                     out.push_str("\"/>");
-                    push_ring(&mut out, sign, DESIGN_ER_FOOT_LENGTH + DESIGN_ER_RING_GAP);
+                    push_ring(&mut out, sign, ER_FOOT_LENGTH + ER_RING_GAP);
                 }
             }
             out.push_str("</marker></defs>");
@@ -638,27 +637,27 @@ pub fn design_er_markers(svg_id: &str) -> String {
     out
 }
 
-/// How far from the endpoint the nearest bar of the default rendering's ER marker stands.
-const DESIGN_ER_NEAR: f64 = 3.0;
+/// How far from the endpoint the nearest bar of an ER marker stands.
+const ER_NEAR: f64 = 3.0;
 
-/// The distance between two parts of the default rendering's ER marker: two bars, a bar and a ring,
-/// or a crow's foot and its bar.
-const DESIGN_ER_BAR_GAP: f64 = 5.0;
+/// The distance between two parts of an ER marker: two bars, a bar and a ring, or a crow's foot
+/// and its bar.
+const ER_BAR_GAP: f64 = 5.0;
 
-/// Half the length of a bar of the default rendering's ER marker.
-const DESIGN_ER_BAR_HALF: f64 = 6.0;
+/// Half the length of a bar of an ER marker.
+const ER_BAR_HALF: f64 = 6.0;
 
-/// How far from the endpoint the prongs of the default rendering's crow's foot meet on the line.
-const DESIGN_ER_FOOT_LENGTH: f64 = 13.0;
+/// How far from the endpoint the prongs of a crow's foot meet on the line.
+const ER_FOOT_LENGTH: f64 = 13.0;
 
-/// How far from the line the outer prongs of the default rendering's crow's foot end.
-const DESIGN_ER_FOOT_HALF: f64 = 7.0;
+/// How far from the line the outer prongs of a crow's foot end.
+const ER_FOOT_HALF: f64 = 7.0;
 
-/// The radius of the ring of the default rendering's ER marker.
-const DESIGN_ER_RING_RADIUS: f64 = 4.25;
+/// The radius of the ring of an ER marker.
+const ER_RING_RADIUS: f64 = 4.25;
 
 /// The distance between the point of a crow's foot and its ring.
-const DESIGN_ER_RING_GAP: f64 = 1.0;
+const ER_RING_GAP: f64 = 1.0;
 
 #[cfg(test)]
 mod tests {
@@ -725,7 +724,7 @@ mod tests {
 
     #[test]
     fn the_er_markers_are_eight_in_defs_with_the_ids_the_edges_use() {
-        let svg = design_er_markers("svg");
+        let svg = er_markers("svg");
         assert_eq!(svg.matches("<defs><marker ").count(), 8, "{svg}");
         for kind in ["onlyOne", "zeroOrOne", "oneOrMore", "zeroOrMore"] {
             for position in ["Start", "End"] {
@@ -758,10 +757,10 @@ mod tests {
         for svg in [
             markers(id, FLOWCHART),
             point_markers(id, FLOWCHART),
-            design_barb_markers(id, "stateDiagram", false),
-            design_barb_markers(id, "stateDiagram", true),
-            design_er_markers(id),
-            design_class_markers(id),
+            barb_markers(id, "stateDiagram", false),
+            barb_markers(id, "stateDiagram", true),
+            er_markers(id),
+            class_markers(id),
             coloured_marker(id, FLOWCHART, Kind::Point, false, false, "#f00"),
         ] {
             assert!(svg.contains(&format!("id=\"{escaped}_")), "{svg}");
@@ -863,7 +862,7 @@ fn push_class_marker_id_escaped(
 /// it that the offset takes off) and the ring of a lollipop. The style sheet gives them the
 /// hairline of an outline and their colors.
 #[must_use]
-pub fn design_class_markers(svg_id: &str) -> String {
+pub fn class_markers(svg_id: &str) -> String {
     let mut out = String::with_capacity(20 * (250 + svg_id.len()));
     for kind in [
         ClassKind::Aggregation,
@@ -885,59 +884,59 @@ pub fn design_class_markers(svg_id: &str) -> String {
             out.push_str("\" viewBox=\"-20 -10 40 20\" refX=\"0\" refY=\"0\" markerWidth=\"40\" markerHeight=\"20\" orient=\"auto\" markerUnits=\"userSpaceOnUse\">");
             match kind {
                 ClassKind::Extension => {
-                    out.push_str("<path class=\"design-hollow\" d=\"M ");
+                    out.push_str("<path class=\"marker-hollow\" d=\"M ");
                     push_number(&mut out, sign * 0.0);
                     out.push_str(",-");
-                    push_number(&mut out, DESIGN_TRIANGLE_HALF_WIDTH);
+                    push_number(&mut out, CLASS_TRIANGLE_HALF_WIDTH);
                     out.push_str(" L ");
-                    push_number(&mut out, sign * DESIGN_CLASS_OFFSET);
+                    push_number(&mut out, sign * CLASS_MARKER_OFFSET);
                     out.push_str(",0 L ");
                     push_number(&mut out, sign * 0.0);
                     out.push(',');
-                    push_number(&mut out, DESIGN_TRIANGLE_HALF_WIDTH);
+                    push_number(&mut out, CLASS_TRIANGLE_HALF_WIDTH);
                     out.push_str(" Z\"/>");
                 }
                 ClassKind::Aggregation | ClassKind::Composition => {
                     out.push_str(if kind == ClassKind::Composition {
-                        "<path class=\"design-filled\" d=\"M "
+                        "<path class=\"marker-filled\" d=\"M "
                     } else {
-                        "<path class=\"design-hollow\" d=\"M "
+                        "<path class=\"marker-hollow\" d=\"M "
                     });
                     push_number(&mut out, sign * 0.0);
                     out.push_str(",0 L ");
-                    push_number(&mut out, sign * (DESIGN_CLASS_OFFSET / 2.0));
+                    push_number(&mut out, sign * (CLASS_MARKER_OFFSET / 2.0));
                     out.push_str(",-");
-                    push_number(&mut out, DESIGN_DIAMOND_HALF_WIDTH);
+                    push_number(&mut out, CLASS_DIAMOND_HALF_WIDTH);
                     out.push_str(" L ");
-                    push_number(&mut out, sign * DESIGN_CLASS_OFFSET);
+                    push_number(&mut out, sign * CLASS_MARKER_OFFSET);
                     out.push_str(",0 L ");
-                    push_number(&mut out, sign * (DESIGN_CLASS_OFFSET / 2.0));
+                    push_number(&mut out, sign * (CLASS_MARKER_OFFSET / 2.0));
                     out.push(',');
-                    push_number(&mut out, DESIGN_DIAMOND_HALF_WIDTH);
+                    push_number(&mut out, CLASS_DIAMOND_HALF_WIDTH);
                     out.push_str(" Z\"/>");
                 }
                 ClassKind::Dependency => {
-                    out.push_str("<path class=\"design-open\" d=\"M ");
+                    out.push_str("<path class=\"marker-open\" d=\"M ");
                     push_number(
                         &mut out,
-                        sign * (DESIGN_DEPENDENCY_OFFSET - DESIGN_ARROW_LENGTH),
+                        sign * (CLASS_DEPENDENCY_OFFSET - CLASS_ARROW_LENGTH),
                     );
                     out.push_str(",-4.5 L ");
-                    push_number(&mut out, sign * DESIGN_DEPENDENCY_OFFSET);
+                    push_number(&mut out, sign * CLASS_DEPENDENCY_OFFSET);
                     out.push_str(",0 L ");
                     push_number(
                         &mut out,
-                        sign * (DESIGN_DEPENDENCY_OFFSET - DESIGN_ARROW_LENGTH),
+                        sign * (CLASS_DEPENDENCY_OFFSET - CLASS_ARROW_LENGTH),
                     );
                     out.push_str(",4.5 M 0,0 L ");
-                    push_number(&mut out, sign * DESIGN_DEPENDENCY_OFFSET);
+                    push_number(&mut out, sign * CLASS_DEPENDENCY_OFFSET);
                     out.push_str(",0\"/>");
                 }
                 ClassKind::Lollipop => {
-                    out.push_str("<circle class=\"design-hollow\" cx=\"");
-                    push_number(&mut out, sign * (DESIGN_LOLLIPOP_OFFSET / 2.0));
+                    out.push_str("<circle class=\"marker-hollow\" cx=\"");
+                    push_number(&mut out, sign * (CLASS_LOLLIPOP_OFFSET / 2.0));
                     out.push_str("\" cy=\"0\" r=\"");
-                    push_number(&mut out, DESIGN_LOLLIPOP_OFFSET / 2.0);
+                    push_number(&mut out, CLASS_LOLLIPOP_OFFSET / 2.0);
                     out.push_str("\"/>");
                 }
             }
@@ -948,20 +947,20 @@ pub fn design_class_markers(svg_id: &str) -> String {
 }
 
 /// How far a class relation is pulled back for a triangle or a diamond (`markerOffsets`): the
-/// length of the default rendering's triangle and diamonds.
-const DESIGN_CLASS_OFFSET: f64 = 17.25;
+/// length of the triangle and diamonds.
+const CLASS_MARKER_OFFSET: f64 = 17.25;
 
-/// Half the base of the default rendering's triangle.
-const DESIGN_TRIANGLE_HALF_WIDTH: f64 = 7.5;
+/// Half the base of a class extension triangle.
+const CLASS_TRIANGLE_HALF_WIDTH: f64 = 7.5;
 
-/// Half the width of the default rendering's diamonds.
-const DESIGN_DIAMOND_HALF_WIDTH: f64 = 5.5;
+/// Half the width of a class aggregation/composition diamond.
+const CLASS_DIAMOND_HALF_WIDTH: f64 = 5.5;
 
 /// How far a class relation is pulled back for its arrow (`markerOffsets`).
-const DESIGN_DEPENDENCY_OFFSET: f64 = 6.0;
+const CLASS_DEPENDENCY_OFFSET: f64 = 6.0;
 
-/// The length of the default rendering's open arrow, from its back to its tip.
-const DESIGN_ARROW_LENGTH: f64 = 9.0;
+/// The length of a class open arrow, from its back to its tip.
+const CLASS_ARROW_LENGTH: f64 = 9.0;
 
 /// How far a class relation is pulled back for a lollipop (`markerOffsets`): the ring's diameter.
-const DESIGN_LOLLIPOP_OFFSET: f64 = 13.5;
+const CLASS_LOLLIPOP_OFFSET: f64 = 13.5;

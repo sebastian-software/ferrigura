@@ -23,7 +23,7 @@ use crate::unified::shapes;
 /// The room a route needs for one turn: the corner of the default rendering cuts
 /// `EDGE_RADIUS / sin 45°` of each part at a right angle, and takes at most half of a part
 /// (`unified::path::rounded_corner`), so a part of twice the cut turns on the full radius.
-const TURN_ROOM: f64 = crate::design::TURN_ROOM;
+const TURN_ROOM: f64 = crate::style::TURN_ROOM;
 
 /// The least length of the part from the side tip to the turn. It is shorter than
 /// [`TURN_ROOM`]: two branches to nodes in a row beside a decision as wide as a node have about
@@ -409,7 +409,7 @@ fn candidate(
     if run < SIDE_RUN {
         // Two compact branches can turn closer to opposite tips. Keep at
         // least one corner radius of run and leave isolated near misses alone.
-        if run < crate::design::EDGE_RADIUS
+        if run < crate::style::EDGE_RADIUS
             || !shapes::is_decision(decision)
             || !data.edges.iter().any(|other| {
                 other.start == edge.start
@@ -417,7 +417,7 @@ fn candidate(
                     && other.thickness != "invisible"
                     && other.points.last().is_some_and(|p| {
                         side * (middle_across - flow.to_flow(*p).0)
-                            >= half + crate::design::EDGE_RADIUS
+                            >= half + crate::style::EDGE_RADIUS
                     })
             })
         {
@@ -609,9 +609,9 @@ pub(crate) fn retry_layout(
         .chain(placed.edges.iter().filter_map(|e| label_span(flow, e)))
         .map(|s| s.across.1)
         .fold(tip, f64::max);
-    let gap = crate::design::ROOT_SPACING
+    let gap = crate::style::ROOT_SPACING
         + 2. * label.across.1
-        + 2. * (outside - tip + CLEARANCE - crate::design::ROOT_SPACING / 2.).max(0.);
+        + 2. * (outside - tip + CLEARANCE - crate::style::ROOT_SPACING / 2.).max(0.);
     let row = tip + gap + size.across.1;
     let start = along - size.along.1;
     if start - entry < TURN_ROOM || row - previous.across.1 < TURN_ROOM + ARROW_ROOM {

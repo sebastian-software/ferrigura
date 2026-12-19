@@ -190,9 +190,9 @@ impl Renderer<'_> {
                 actor.width = if actor.wrap {
                     width_conf
                 } else {
-                    super::design::participant_width(dims.width)
+                    super::measures::participant_width(dims.width)
                         + if actor.actor_type == "queue" {
-                            super::design::QUEUE_CAP
+                            super::measures::QUEUE_CAP
                         } else {
                             0.0
                         }
@@ -202,7 +202,7 @@ impl Renderer<'_> {
                     // A participant has no glyph above its name: the row is only as high as its
                     // box where no participant has a glyph.
                     let stack = if actor.actor_type == "participant" {
-                        super::design::participant_height(dims.height)
+                        super::measures::participant_height(dims.height)
                     } else {
                         stack_height(dims.height)
                     };
@@ -284,7 +284,7 @@ impl Renderer<'_> {
     }
 
     /// The default rendering's pitch: neighboring lifelines stand at least
-    /// [`super::design::MIN_PITCH`] apart, or as far as the widest participant's box and the actor
+    /// [`super::measures::MIN_PITCH`] apart, or as far as the widest participant's box and the actor
     /// margin, so that the columns share one pitch unless a label between two of them needs more.
     fn even_pitch(&mut self) {
         let actor_margin = self.conf.actor_margin;
@@ -294,7 +294,7 @@ impl Renderer<'_> {
             .iter()
             .map(|actor| actor.width)
             .fold(0.0_f64, f64::max);
-        let pitch = (widest + actor_margin).max(super::design::MIN_PITCH);
+        let pitch = (widest + actor_margin).max(super::measures::MIN_PITCH);
         for index in 0..self.layout.actors.len() {
             let Some(next) = self.layout.actors[index]
                 .next_actor
@@ -759,7 +759,7 @@ impl Renderer<'_> {
             }
             // The default rendering's columns are as wide as their boxes, from a least width of its
             // own.
-            let least_width = super::design::PARTICIPANT_MIN_WIDTH;
+            let least_width = super::measures::PARTICIPANT_MIN_WIDTH;
             let actor: &mut Actor = &mut self.layout.actors[index];
             actor.width = get_max(&[
                 Some(or_default(actor.width, least_width)),

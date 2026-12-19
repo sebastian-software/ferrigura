@@ -76,19 +76,19 @@ fn a_node_gives_the_edges_of_its_busiest_side_room() {
     let renderer = Renderer::new(&Value::empty_object());
     // Four edges meet `E` on one side, three leave `A`, one meets `F`.
     let across = "flowchart LR\n  A[Alpha] --> E[Echo]\n  B[Beta] --> E\n  C[Gamma] --> E\n  D[Delta] --> E\n  A --> F[Foxtrot]\n  A --> G[Golf]\n";
-    let designed = renderer.render_with(across, &default(None)).unwrap();
+    let svg = renderer.render_with(across, &default(None)).unwrap();
     // 20 for each edge after the first, and 24 at both ends of the side.
-    assert_eq!(node_size(&designed, "E"), (104.0, 108.0));
-    assert_eq!(node_size(&designed, "A"), (104.0, 88.0));
-    assert_eq!(node_size(&designed, "F"), (104.0, 46.0));
+    assert_eq!(node_size(&svg, "E"), (104.0, 108.0));
+    assert_eq!(node_size(&svg, "A"), (104.0, 88.0));
+    assert_eq!(node_size(&svg, "F"), (104.0, 46.0));
 
     // From top to bottom the side runs along the width, which a node usually has already.
     let down = across.replace("flowchart LR", "flowchart TD");
-    let designed = renderer.render_with(&down, &default(None)).unwrap();
-    assert_eq!(node_size(&designed, "E"), (108.0, 46.0));
+    let svg = renderer.render_with(&down, &default(None)).unwrap();
+    assert_eq!(node_size(&svg, "E"), (108.0, 46.0));
     let many = "flowchart TD\n  A --> Z[Sink]\n  B --> Z\n  C --> Z\n  D --> Z\n  E --> Z\n  F --> Z\n  G --> Z\n  H --> Z\n  I --> Z\n";
-    let designed = renderer.render_with(many, &default(None)).unwrap();
-    assert_eq!(node_size(&designed, "Z"), (208.0, 46.0));
+    let svg = renderer.render_with(many, &default(None)).unwrap();
+    assert_eq!(node_size(&svg, "Z"), (208.0, 46.0));
 }
 
 #[test]
@@ -96,7 +96,7 @@ fn the_edges_of_a_side_meet_the_node_around_its_middle() {
     let renderer = Renderer::new(&Value::empty_object());
     // Three edges leave `A`, and four meet `E`.
     let across = "flowchart LR\n  A[Alpha] --> E[Echo]\n  B[Beta] --> E\n  C[Gamma] --> E\n  D[Delta] --> E\n  A --> F[Foxtrot]\n  A --> G[Golf]\n";
-    let designed = renderer.render_with(across, &default(None)).unwrap();
+    let svg = renderer.render_with(across, &default(None)).unwrap();
     // Where the edges with the given ids start or end, along the layer, in order.
     let places = |svg: &str, ids: &[&str], end: bool, along_y: bool| -> Vec<f64> {
         let mut places: Vec<f64> = ids
@@ -120,26 +120,26 @@ fn the_edges_of_a_side_meet_the_node_around_its_middle() {
             assert!((pair[1] - pair[0] - 20.0).abs() < 1e-6, "{places:?}");
         }
     };
-    let out = places(&designed, &["L_A_E_0", "L_A_F_0", "L_A_G_0"], false, true);
+    let out = places(&svg, &["L_A_E_0", "L_A_F_0", "L_A_G_0"], false, true);
     assert_bundle(&out);
     let into = places(
-        &designed,
+        &svg,
         &["L_A_E_0", "L_B_E_0", "L_C_E_0", "L_D_E_0"],
         true,
         true,
     );
     assert_bundle(&into);
     // `A` is 88 high for its three edges: the outer ones are 24 from its corners, not on them.
-    assert_eq!(node_size(&designed, "A").1, 88.0);
+    assert_eq!(node_size(&svg, "A").1, 88.0);
     assert!((out[2] - out[0] - (88.0 - 2.0 * 24.0)).abs() < 1e-6);
 
     // From top to bottom the side runs along the width, and a node is wider than its edges need:
     // they still sit 20 apart, around the middle.
     let down = across.replace("flowchart LR", "flowchart TD");
-    let designed = renderer.render_with(&down, &default(None)).unwrap();
-    let out = places(&designed, &["L_A_E_0", "L_A_F_0", "L_A_G_0"], false, false);
+    let svg = renderer.render_with(&down, &default(None)).unwrap();
+    let out = places(&svg, &["L_A_E_0", "L_A_F_0", "L_A_G_0"], false, false);
     assert_bundle(&out);
-    let (width, _) = node_size(&designed, "A");
+    let (width, _) = node_size(&svg, "A");
     assert!(width > 88.0);
 }
 
@@ -186,10 +186,10 @@ fn the_mode_places_nodes_so_that_edges_run_straight() {
             .iter()
             .all(|point| (point.1 - points[0].1).abs() < 1e-6)
     };
-    let designed = renderer.render_with(text, &default(None)).unwrap();
+    let svg = renderer.render_with(text, &default(None)).unwrap();
     let edges = ["L_A_C_0", "L_B_D_0", "L_C_E_0"];
     for edge in edges {
-        assert!(straight(&designed, edge), "{edge} bends");
+        assert!(straight(&svg, edge), "{edge} bends");
     }
     // A placement strategy the configuration names is the user's: the default keeps it.
     let config = Value::from(serde_json::json!({
@@ -228,13 +228,13 @@ fn the_main_flow_stands_on_one_axis_and_a_fan_around_it() {
     let renderer = Renderer::new(&Value::empty_object());
     // A decision with two branches that meet again.
     let text = "flowchart TD\n  S([Start]) --> V{Valid?}\n  V -- yes --> P[Process]\n  V -- no --> R[Reject]\n  P --> M[Merge results]\n  R --> M\n  M --> N[Notify]\n  N --> E([End])\n";
-    let designed = renderer.render_with(text, &default(None)).unwrap();
+    let svg = renderer.render_with(text, &default(None)).unwrap();
     for edge in ["L_S_V_0", "L_M_N_0", "L_N_E_0"] {
-        assert!(runs_straight_down(&designed, edge), "{edge} bends");
+        assert!(runs_straight_down(&svg, edge), "{edge} bends");
     }
     // The decision and the node the branches meet in stand in the middle of the two branches,
     // and on one line with the start and the end.
-    let x = |id: &str| node_middle(&designed, id).0;
+    let x = |id: &str| node_middle(&svg, id).0;
     let between = (x("P") + x("R")) / 2.0;
     for node in ["S", "V", "M", "N", "E"] {
         assert!((x(node) - between).abs() <= 1.0, "{node} at {}", x(node));
@@ -258,12 +258,12 @@ fn a_chain_stays_straight_beside_an_edge_that_skips_it() {
     let renderer = Renderer::new(&Value::empty_object());
     // `A --> D` skips two nodes, and `B --> A` runs against the flow.
     let text = "flowchart TD\n  A[Checkout] --> B[Payment]\n  B --> C[Fulfil]\n  C --> D[Ship]\n  A --> D\n  B -- declined --> A\n  D --> E([Done])\n";
-    let designed = renderer.render_with(text, &default(None)).unwrap();
+    let svg = renderer.render_with(text, &default(None)).unwrap();
     for edge in ["L_A_B_0", "L_B_C_0", "L_C_D_0", "L_D_E_0"] {
-        assert!(runs_straight_down(&designed, edge), "{edge} bends");
+        assert!(runs_straight_down(&svg, edge), "{edge} bends");
     }
-    assert!(!runs_straight_down(&designed, "L_A_D_0"));
-    let x = |id: &str| node_middle(&designed, id).0;
+    assert!(!runs_straight_down(&svg, "L_A_D_0"));
+    let x = |id: &str| node_middle(&svg, id).0;
     for node in ["B", "C", "D", "E"] {
         assert!((x(node) - x("A")).abs() <= 1.0, "{node} at {}", x(node));
     }
@@ -274,15 +274,15 @@ fn an_even_bundle_moves_so_that_its_straight_edge_leaves_from_the_middle() {
     let renderer = Renderer::new(&Value::empty_object());
     // `B` has two edges out: one to `E` below it, and one that runs past `E` to `D`.
     let text = "flowchart TD\n  A --> B\n  A --> C\n  B --> E\n  B --> D\n  C --> D\n  C --> F\n  E --> D\n  F --> D\n";
-    let designed = renderer.render_with(text, &default(None)).unwrap();
-    let x = |id: &str| node_middle(&designed, id).0;
+    let svg = renderer.render_with(text, &default(None)).unwrap();
+    let x = |id: &str| node_middle(&svg, id).0;
     for (edge, from, to) in [("L_B_E_0", "B", "E"), ("L_C_F_0", "C", "F")] {
-        assert!(runs_straight_down(&designed, edge), "{edge} bends");
+        assert!(runs_straight_down(&svg, edge), "{edge} bends");
         assert!((x(from) - x(to)).abs() <= 1.0);
         // The edge leaves from the middle of its node, and the other edge 20 beside it.
-        assert!((route(&designed, edge)[0].0 - x(from)).abs() <= 1.0);
+        assert!((route(&svg, edge)[0].0 - x(from)).abs() <= 1.0);
     }
-    assert!(((route(&designed, "L_B_D_0")[0].0 - x("B")).abs() - 20.0).abs() <= 1.0);
+    assert!(((route(&svg, "L_B_D_0")[0].0 - x("B")).abs() - 20.0).abs() <= 1.0);
     // The whole is symmetric: `A` and `D` stand between `B` and `C`.
     let between = (x("B") + x("C")) / 2.0;
     assert!((x("A") - between).abs() <= 1.0);
@@ -294,18 +294,18 @@ fn a_node_stands_in_the_middle_of_an_even_fan_of_equals() {
     let renderer = Renderer::new(&Value::empty_object());
     // `B` has a child of its own and `A` none: the two are still equals under `P`.
     let text = "flowchart TD\n  P --> A\n  P --> B\n  B --> C\n  Q --> R\n  R --> S\n  R --> T\n  S --> U\n";
-    let designed = renderer.render_with(text, &default(None)).unwrap();
-    let x = |id: &str| node_middle(&designed, id).0;
+    let svg = renderer.render_with(text, &default(None)).unwrap();
+    let x = |id: &str| node_middle(&svg, id).0;
     assert!((x("P") - (x("A") + x("B")) / 2.0).abs() <= 1.0);
     // A chain with a branch beside it is no fan: the chain runs straight on.
     for edge in ["L_Q_R_0", "L_R_S_0", "L_S_U_0"] {
-        assert!(runs_straight_down(&designed, edge), "{edge} bends");
+        assert!(runs_straight_down(&svg, edge), "{edge} bends");
     }
-    assert!(!runs_straight_down(&designed, "L_R_T_0"));
+    assert!(!runs_straight_down(&svg, "L_R_T_0"));
     // A class diagram: each parent stands in the middle of its two children.
     let text = "classDiagram\n  class Shape { <<interface>> +area() double }\n  class Polygon { <<abstract>> #List~Point~ vertices }\n  class Triangle { +area() double }\n  class Rectangle { -double width +area() double }\n  class Circle { -double radius }\n  Shape <|.. Circle\n  Shape <|.. Polygon\n  Polygon <|-- Triangle\n  Polygon <|-- Rectangle\n  Rectangle <|-- Square\n";
-    let designed = renderer.render_with(text, &default(None)).unwrap();
-    let x = |name: &str| class_middle(&designed, name).0;
+    let svg = renderer.render_with(text, &default(None)).unwrap();
+    let x = |name: &str| class_middle(&svg, name).0;
     assert!((x("Polygon") - (x("Triangle") + x("Rectangle")) / 2.0).abs() <= 1.0);
     assert!((x("Shape") - (x("Circle") + x("Polygon")) / 2.0).abs() <= 1.0);
     assert!((x("Square") - x("Rectangle")).abs() <= 1.0);
@@ -378,8 +378,8 @@ fn every_corner_with_room_for_it_turns_on_the_full_radius() {
         "flowchart TD\n  subgraph Work\n    A[Order] --> B[Pack] & C[Ship]\n  end\n",
         "stateDiagram-v2\n  Idle --> Running\n  Idle --> Paused\n  Idle --> Stopped\n",
     ] {
-        let designed = renderer.render_with(text, &default(None)).unwrap();
-        let cuts = corner_cuts(&designed);
+        let svg = renderer.render_with(text, &default(None)).unwrap();
+        let cuts = corner_cuts(&svg);
         assert!(!cuts.is_empty(), "{text}");
         for cut in cuts {
             assert!((cut - full).abs() < 1e-6, "{text}: a corner of {cut}");
@@ -390,28 +390,28 @@ fn every_corner_with_room_for_it_turns_on_the_full_radius() {
 #[test]
 fn the_arrowheads_are_the_modes_own() {
     let renderer = Renderer::new(&Value::empty_object());
-    let designed = renderer.render_with(FLOW, &default(None)).unwrap();
+    let svg = renderer.render_with(FLOW, &default(None)).unwrap();
     let head = "id=\"d_flowchart-v2-pointEnd-margin\" class=\"marker flowchart-v2\" viewBox=";
-    assert!(designed.contains(&format!("{head}\"0 0 10 9\" refX=\"10\" refY=\"4.5\"")));
-    assert!(designed.contains("<path d=\"M 0 0 L 10 4.5 L 0 9 L 2.25 4.5 z\""));
-    assert!(designed.contains("id=\"d_flowchart-v2-circleEnd-margin\""));
+    assert!(svg.contains(&format!("{head}\"0 0 10 9\" refX=\"10\" refY=\"4.5\"")));
+    assert!(svg.contains("<path d=\"M 0 0 L 10 4.5 L 0 9 L 2.25 4.5 z\""));
+    assert!(svg.contains("id=\"d_flowchart-v2-circleEnd-margin\""));
     // A colored edge takes a colored copy of the default's arrowhead.
     let coloured = format!("{FLOW}  linkStyle 0 stroke:#d33\n");
-    let designed = renderer.render_with(&coloured, &default(None)).unwrap();
-    let at = designed
+    let svg = renderer.render_with(&coloured, &default(None)).unwrap();
+    let at = svg
         .find("id=\"d_flowchart-v2-pointEnd-margin__d33\"")
         .expect("the colored marker");
-    assert!(designed[at..].starts_with(
+    assert!(svg[at..].starts_with(
         "id=\"d_flowchart-v2-pointEnd-margin__d33\" class=\"marker flowchart-v2\" viewBox=\"0 0 10 9\""
     ));
     // A thick edge stays slimmer than its arrowhead.
-    assert!(style_sheet(&designed).contains("#d .edge-thickness-thick{stroke-width:3px;}"));
+    assert!(style_sheet(&svg).contains("#d .edge-thickness-thick{stroke-width:3px;}"));
 }
 
 #[test]
 fn an_edge_label_interrupts_its_edge() {
     let renderer = Renderer::new(&Value::empty_object());
-    let designed = renderer.render_with(FLOW, &default(None)).unwrap();
+    let svg = renderer.render_with(FLOW, &default(None)).unwrap();
     let background = |svg: &str| {
         let labels = &svg[svg.find("<g class=\"edgeLabels\">").expect("the labels")..];
         let labels = &labels[..labels.find("<g class=\"nodes\">").expect("the nodes")];
@@ -426,20 +426,16 @@ fn an_edge_label_interrupts_its_edge() {
                 .map(str::to_owned),
         )
     };
-    let (_gap_x, gap_width, gap_height, gap_radius) = background(&designed);
+    let (_gap_x, gap_width, gap_height, gap_radius) = background(&svg);
     assert_eq!(gap_radius.as_deref(), Some("6"));
     assert!(gap_width > 0.0 && gap_height > 0.0);
     // The box is not painted: the edges are masked there, with one hole for each of the two labels.
-    assert!(
-        style_sheet(&designed).contains("#d .edgeLabel rect.background{fill:none;stroke:none;}")
-    );
-    let mask = &designed[designed
-        .find("<mask id=\"d-label-gaps\"")
-        .expect("the mask")..];
+    assert!(style_sheet(&svg).contains("#d .edgeLabel rect.background{fill:none;stroke:none;}"));
+    let mask = &svg[svg.find("<mask id=\"d-label-gaps\"").expect("the mask")..];
     let mask = &mask[..mask.find("</mask>").expect("the mask's end")];
     assert_eq!(mask.matches("fill=\"black\"").count(), 2);
     assert_eq!(mask.matches("fill=\"white\"").count(), 1);
-    assert!(designed.contains("</mask><g mask=\"url(#d-label-gaps)\"><path "));
+    assert!(svg.contains("</mask><g mask=\"url(#d-label-gaps)\"><path "));
     // A diagram without edge labels has no mask.
     let bare = renderer
         .render_with("flowchart TD\n  A --> B\n", &default(None))
@@ -456,10 +452,8 @@ fn the_gap_of_a_label_interrupts_no_edge_beside_it() {
     let three_lines = "flowchart LR\n  A[Draft] --> B{Review}\n  B -->|approved| C[Published]\n  B -->|changes<br/>requested<br/>again| A\n  A -->|second<br/>look| B\n";
     let down = "flowchart TD\n  A[Author] -- submits draft --> R[Reviewer]\n  R -- requests changes --> A\n  R -- approves --> P[Publish]\n";
     for text in [one_line, three_lines, down] {
-        let designed = renderer.render_with(text, &default(None)).unwrap();
-        let mask = &designed[designed
-            .find("<mask id=\"d-label-gaps\"")
-            .expect("the mask")..];
+        let svg = renderer.render_with(text, &default(None)).unwrap();
+        let mask = &svg[svg.find("<mask id=\"d-label-gaps\"").expect("the mask")..];
         let mask = &mask[..mask.find("</mask>").expect("the mask's end")];
         let number = |rect: &str, name: &str| -> f64 {
             attribute_values(rect, name)[0].parse().expect("a number")
@@ -476,10 +470,10 @@ fn the_gap_of_a_label_interrupts_no_edge_beside_it() {
                 )
             })
             .collect();
-        let edges: Vec<&str> = designed
+        let edges: Vec<&str> = svg
             .match_indices(" data-id=\"L_")
             .map(|(at, _)| {
-                let rest = &designed[at + " data-id=\"".len()..];
+                let rest = &svg[at + " data-id=\"".len()..];
                 &rest[..rest.find('"').expect("the id's end")]
             })
             .collect::<std::collections::BTreeSet<_>>()
@@ -492,7 +486,7 @@ fn the_gap_of_a_label_interrupts_no_edge_beside_it() {
             let crossing = edges
                 .iter()
                 .filter(|edge| {
-                    route(&designed, edge).windows(2).any(|part| {
+                    route(&svg, edge).windows(2).any(|part| {
                         let (left, right) = (part[0].0.min(part[1].0), part[0].0.max(part[1].0));
                         let (top, bottom) = (part[0].1.min(part[1].1), part[0].1.max(part[1].1));
                         right > x && left < x + width && bottom > y && top < y + height
@@ -507,15 +501,15 @@ fn the_gap_of_a_label_interrupts_no_edge_beside_it() {
 #[test]
 fn a_group_title_sits_at_the_left_and_clear_of_the_edges() {
     let renderer = Renderer::new(&Value::empty_object());
-    let designed = renderer.render_with(FLOW, &default(None)).unwrap();
+    let svg = renderer.render_with(FLOW, &default(None)).unwrap();
     // The title of `Billing` sits on the top border, aligned with the content inset.
-    assert_eq!(title_x(&designed), frame_x(&designed) + 24.0);
+    assert_eq!(title_x(&svg), frame_x(&svg) + 24.0);
     let frame_y: f64 = {
-        let group = &designed[designed.find("<g class=\"cluster ").expect("a group")..];
+        let group = &svg[svg.find("<g class=\"cluster ").expect("a group")..];
         attribute_values(group, "y")[0].parse().unwrap()
     };
     let marker = "<g class=\"cluster-label \" transform=\"translate(";
-    let title = &designed[designed.find(marker).expect("a title") + marker.len()..];
+    let title = &svg[svg.find(marker).expect("a title") + marker.len()..];
     let title_y: f64 = title
         [title.find(", ").expect("the y") + 2..title.find(')').expect("the end")]
         .parse()
@@ -524,12 +518,12 @@ fn a_group_title_sits_at_the_left_and_clear_of_the_edges() {
 
     // An edge that enters where the title would sit moves the title past it.
     let crossed = "flowchart TD\n  A[Start] --> B[One]\n  A --> C[Two]\n  subgraph G [New title]\n    B\n    C\n  end\n";
-    let designed = renderer.render_with(crossed, &default(None)).unwrap();
-    assert!(title_x(&designed) > frame_x(&designed) + 24.0);
+    let svg = renderer.render_with(crossed, &default(None)).unwrap();
+    assert!(title_x(&svg) > frame_x(&svg) + 24.0);
     // A short title has room before that edge and stays at the left.
     let short = crossed.replace("New title", "Tag");
-    let designed = renderer.render_with(&short, &default(None)).unwrap();
-    assert_eq!(title_x(&designed), frame_x(&designed) + 24.0);
+    let svg = renderer.render_with(&short, &default(None)).unwrap();
+    assert_eq!(title_x(&svg), frame_x(&svg) + 24.0);
 }
 
 #[test]
@@ -583,23 +577,23 @@ fn label_middle(svg: &str, id: &str) -> (f64, f64) {
 fn a_decision_is_a_flat_diamond() {
     let renderer = Renderer::new(&Value::empty_object());
     let text = "flowchart TD\n  A{Valid?} --> B[Process]\n  B --> C{\"Is the customer allowed<br/>to order on credit?\"}\n";
-    let designed = renderer.render_with(text, &default(None)).unwrap();
-    let (_, box_height) = node_size(&designed, "B");
+    let svg = renderer.render_with(text, &default(None)).unwrap();
+    let (_, box_height) = node_size(&svg, "B");
     for id in ["A", "C"] {
-        let (width, height) = decision_size(&designed, id);
+        let (width, height) = decision_size(&svg, id);
         // Wider than tall; a label of one line makes it more than twice as wide.
         assert!(width > height, "{id}: {width} by {height}");
         assert!(id != "A" || width > 2.0 * height, "{width} by {height}");
         assert!(height > box_height, "{id}: {height}");
     }
     // The edge into it and out of it meet its tips.
-    let (x, y) = node_middle(&designed, "A");
-    let (_, height) = decision_size(&designed, "A");
-    let out = route(&designed, "L_A_B_0");
+    let (x, y) = node_middle(&svg, "A");
+    let (_, height) = decision_size(&svg, "A");
+    let out = route(&svg, "L_A_B_0");
     assert!((out[0].0 - x).abs() < 1e-6 && (out[0].1 - (y + height / 2.0)).abs() < 1e-3);
-    let (x, y) = node_middle(&designed, "C");
-    let (_, height) = decision_size(&designed, "C");
-    let into = route(&designed, "L_B_C_0");
+    let (x, y) = node_middle(&svg, "C");
+    let (_, height) = decision_size(&svg, "C");
+    let into = route(&svg, "L_B_C_0");
     let end = into[into.len() - 1];
     // The layout puts the port on a whole unit, which a decision of a fractional width is not.
     assert!((end.0 - x).abs() < 0.5 && (end.1 - (y - height / 2.0)).abs() < 0.5);
@@ -825,12 +819,12 @@ fn outlines_are_hairlines_and_corners_are_round() {
 #[test]
 fn a_group_uses_its_own_tint_without_taking_a_palette_slot() {
     let renderer = Renderer::new(&Value::empty_object());
-    let designed = renderer.render_with(FLOW, &default(None)).unwrap();
-    assert!(!designed.contains("data-color-id"));
-    assert!(!style_sheet(&designed).contains("--borderColor0"));
-    assert!(designed.contains("fill=\"#F2F4F8\" stroke=\"#8891A2\""));
+    let svg = renderer.render_with(FLOW, &default(None)).unwrap();
+    assert!(!svg.contains("data-color-id"));
+    assert!(!style_sheet(&svg).contains("--borderColor0"));
+    assert!(svg.contains("fill=\"#F2F4F8\" stroke=\"#8891A2\""));
     assert!(
-        style_sheet(&designed).contains(
+        style_sheet(&svg).contains(
             "#d [data-look=\"neo\"].cluster rect{stroke:var(--clusterBorder);filter:none;}"
         )
     );
@@ -967,7 +961,7 @@ fn the_users_theme_variables_and_classes_keep_the_last_word() {
 }
 
 #[test]
-fn the_draw_animation_works_in_the_design_mode() {
+fn the_draw_animation_works() {
     let renderer = Renderer::new(&Value::empty_object());
     let options = RenderOptions {
         animation: Some(ferrigura::Animation::default()),
@@ -983,7 +977,7 @@ fn the_draw_animation_works_in_the_design_mode() {
 const STATES: &str = "stateDiagram-v2\n  state check <<choice>>\n  state split <<fork>>\n  state merge <<join>>\n  [*] --> Draft\n  Draft --> check : submit\n  check --> Published : approve\n  check --> Rejected : reject\n  Published --> split\n  split --> Indexing\n  split --> Mailing\n  Indexing --> merge\n  Mailing --> merge\n  merge --> Live\n  state Live {\n    [*] --> Shown\n    Shown --> Hidden\n    --\n    [*] --> Counted\n  }\n  Live --> [*]\n  Rejected --> [*]\n  note right of Draft : Written by the author\n";
 
 #[test]
-fn a_state_diagram_draws_in_the_design_mode() {
+fn a_state_diagram_draws_roles_and_layout() {
     let renderer = Renderer::new(&Value::empty_object());
     let svg = renderer.render_with(STATES, &default(None)).unwrap();
     assert!(svg.contains("class=\"statediagram\""));
@@ -1067,7 +1061,7 @@ fn a_composite_state_has_its_title_in_a_gap_in_the_top_border() {
 }
 
 #[test]
-fn a_state_label_is_centered_in_the_design_mode() {
+fn a_state_label_is_centered() {
     let text = "stateDiagram-v2\n  [*] --> Idle\n";
     let renderer = Renderer::new(&Value::empty_object());
     let first_x = |svg: &str| -> f64 {
@@ -1315,7 +1309,7 @@ fn two_labeled_transitions_between_two_states_stand_on_both_sides_of_them() {
 }
 
 #[test]
-fn a_state_with_descriptions_keeps_its_room_in_the_design_mode() {
+fn a_state_with_descriptions_keeps_its_room() {
     // The rows start 16 from the outline at the left, the box is at least as wide as a plain
     // state (120 plus 8 on each side), 10 lies above the title, and the divider runs from edge to
     // edge.
@@ -1696,7 +1690,7 @@ fn class_box(svg: &str, name: &str) -> String {
 }
 
 #[test]
-fn a_class_diagram_draws_in_the_design_mode() {
+fn a_class_diagram_draws_roles_and_markers() {
     let renderer = Renderer::new(&Value::empty_object());
     let svg = renderer.render_with(CLASSES, &default(None)).unwrap();
     assert!(svg.contains("class=\"classDiagram\""));
@@ -1707,9 +1701,9 @@ fn a_class_diagram_draws_in_the_design_mode() {
     assert_eq!(nodes.matches("data-role=\"enumeration\"").count(), 1);
     assert!(!svg.contains("data-color-id"));
     // The default's markers under the reference's ids, and the soft shadow.
-    assert!(svg.contains("class=\"design-hollow\""));
-    assert!(svg.contains("class=\"design-filled\""));
-    assert!(svg.contains("class=\"design-open\""));
+    assert!(svg.contains("class=\"marker-hollow\""));
+    assert!(svg.contains("class=\"marker-filled\""));
+    assert!(svg.contains("class=\"marker-open\""));
     assert!(svg.contains("stdDeviation=\"1.5\""));
     let sheet = style_sheet(&svg);
     for rule in [
@@ -2043,9 +2037,9 @@ fn a_word_stays_whole_in_the_label_of_a_state_and_a_node() {
         format!("flowchart TD\n  A[{word}] --> B[Done]\n"),
         format!("flowchart LR\n  A[{word}] --> B[Done]\n"),
     ] {
-        let designed = renderer.render_with(&text, &default(None)).unwrap();
-        assert!(words(&designed).contains(&word), "{designed}");
-        assert!(first_node_width(&designed) > 150.0, "{text}");
+        let svg = renderer.render_with(&text, &default(None)).unwrap();
+        assert!(words(&svg).contains(&word), "{svg}");
+        assert!(first_node_width(&svg) > 150.0, "{text}");
     }
 }
 
@@ -2053,15 +2047,12 @@ fn a_word_stays_whole_in_the_label_of_a_state_and_a_node() {
 fn a_label_still_wraps_between_words_and_an_absurd_word_breaks() {
     let renderer = Renderer::new(&Value::empty_object());
     let text = "flowchart TD\n  A[Send ConfirmationNotification now]\n";
-    let designed = renderer.render_with(text, &default(None)).unwrap();
-    assert_eq!(
-        words(&designed),
-        ["Send", "ConfirmationNotification", "now"]
-    );
+    let svg = renderer.render_with(text, &default(None)).unwrap();
+    assert_eq!(words(&svg), ["Send", "ConfirmationNotification", "now"]);
     let url = "https://example.com/a/very/long/pasted/url/that/goes/on/and/on/forever/and/ever/and/ever/and/ever/and/ever";
     let text = format!("flowchart TD\n  A[{url}]\n");
-    let designed = renderer.render_with(&text, &default(None)).unwrap();
-    assert!(!words(&designed).contains(&url), "{designed}");
+    let svg = renderer.render_with(&text, &default(None)).unwrap();
+    assert!(!words(&svg).contains(&url), "{svg}");
 }
 
 #[test]
@@ -2069,8 +2060,8 @@ fn a_word_stays_whole_in_an_edge_label() {
     let renderer = Renderer::new(&Value::empty_object());
     let word = "UnbelievablyLongEdgeLabelWordHere";
     let text = format!("flowchart TD\n  A -->|{word}| B\n");
-    let designed = renderer.render_with(&text, &default(None)).unwrap();
-    assert!(words(&designed).contains(&word), "{designed}");
+    let svg = renderer.render_with(&text, &default(None)).unwrap();
+    assert!(words(&svg).contains(&word), "{svg}");
 }
 
 #[test]
@@ -2122,7 +2113,7 @@ fn column_x(entity: &str, class: &str) -> f64 {
 }
 
 #[test]
-fn an_er_diagram_draws_in_the_design_mode() {
+fn an_er_diagram_draws_entities_and_markers() {
     let renderer = Renderer::new(&Value::empty_object());
     let svg = renderer.render_with(ENTITIES, &default(None)).unwrap();
     assert!(svg.contains("class=\"erDiagram\""));
@@ -2138,8 +2129,8 @@ fn an_er_diagram_draws_in_the_design_mode() {
     ] {
         assert!(svg.contains(&format!("<marker id=\"{id}\"")), "{id}");
     }
-    assert!(svg.contains("class=\"design-line\""));
-    assert!(svg.contains("class=\"design-ring\""));
+    assert!(svg.contains("class=\"er-line\""));
+    assert!(svg.contains("class=\"er-ring\""));
     assert!(svg.contains("stdDeviation=\"1.5\""));
     // The box: round corners, a tinted header and a single rule below it; an entity without attributes is its name alone.
     let customer = entity(&svg, "CUSTOMER");
@@ -2154,7 +2145,7 @@ fn an_er_diagram_draws_in_the_design_mode() {
         "#d .edge-thickness-normal,#d .relationshipLine{stroke-width:1.5px;}",
         "#d .node line.divider{stroke:var(--entityDivider);stroke-width:1px;}",
         "#d .attribute-type text,#d .attribute-comment text{fill:var(--titleColor);}",
-        "#d .marker.er .design-ring{fill:var(--background);",
+        "#d .marker.er .er-ring{fill:var(--background);",
         "--background:#FFFFFF;",
     ] {
         assert!(sheet.contains(rule), "{rule}");
@@ -2276,7 +2267,7 @@ fn the_er_diagrams_dark_set_and_user_styles_apply() {
     assert!(entity(&svg, "ORDER").contains("fill:#f96 !important"));
 }
 
-/// The series palette of the light set and of the dark set (`ferrigura_render::design`).
+/// The series palette of the light set and of the dark set (`ferrigura_render::style`).
 const SERIES_LIGHT: [&str; 8] = [
     "#0969C3", "#0F8466", "#9C6310", "#7A55C7", "#4A812B", "#C2456B", "#007B8B", "#B0573A",
 ];
@@ -2312,10 +2303,10 @@ fn attribute_of_class<'a>(svg: &'a str, class: &str, name: &str) -> Vec<&'a str>
 }
 
 #[test]
-fn the_charts_and_the_mindmap_draw_in_the_design_mode() {
+fn the_charts_and_the_mindmap_draw() {
     for text in [PIE, XY, QUADRANT, GANTT, MINDMAP] {
-        let designed = render_default(text, &Value::empty_object(), None);
-        assert!(designed.starts_with("<svg "), "{text}");
+        let svg = render_default(text, &Value::empty_object(), None);
+        assert!(svg.starts_with("<svg "), "{text}");
     }
 }
 
@@ -2751,32 +2742,29 @@ fn siblings_stand_in_one_layer_whether_or_not_their_edges_carry_labels() {
     // ELK gives a label a layer of its own: the part whose relation carries a label stood a layer
     // below the other.
     let cars = "classDiagram\n  Car \"1\" *-- \"4\" Wheel\n  Car \"1\" *-- \"1\" Engine : has\n";
-    let designed = renderer.render_with(cars, &default(None)).unwrap();
-    let (wheel, engine) = (
-        class_middle(&designed, "Wheel"),
-        class_middle(&designed, "Engine"),
-    );
+    let svg = renderer.render_with(cars, &default(None)).unwrap();
+    let (wheel, engine) = (class_middle(&svg, "Wheel"), class_middle(&svg, "Engine"));
     assert!((wheel.1 - engine.1).abs() < 1e-6, "{wheel:?} {engine:?}");
-    assert!(class_middle(&designed, "Car").1 < wheel.1);
+    assert!(class_middle(&svg, "Car").1 < wheel.1);
 
     // The children of a node, and the parents of a node alike.
     let children = "flowchart TD\n  A[Order] --> B[Pack]\n  A -->|paid| C[Ship]\n";
     let parents = "flowchart TD\n  A[Order] --> C[Ship]\n  B[Refund] -->|approved| C\n";
     for (text, one, other) in [(children, "B", "C"), (parents, "A", "B")] {
-        let designed = renderer.render_with(text, &default(None)).unwrap();
-        let (one, other) = (node_middle(&designed, one), node_middle(&designed, other));
+        let svg = renderer.render_with(text, &default(None)).unwrap();
+        let (one, other) = (node_middle(&svg, one), node_middle(&svg, other));
         assert!((one.1 - other.1).abs() < 1e-6, "{text}: {one:?} {other:?}");
     }
 
     // A child that leads to the other is no sibling: it stays in the layer after its parent.
     let chain = "flowchart TD\n  A[Order] -->|paid| B[Ship]\n  A --> C[Pack]\n  C --> B\n";
-    let designed = renderer.render_with(chain, &default(None)).unwrap();
+    let svg = renderer.render_with(chain, &default(None)).unwrap();
     let unlabeled = renderer
         .render_with(&chain.replace("|paid| ", ""), &default(None))
         .unwrap();
     let gap = |svg: &str| node_middle(svg, "C").1 - node_middle(svg, "A").1;
-    assert!((gap(&designed) - gap(&unlabeled)).abs() < 1e-6);
-    assert!(node_middle(&designed, "C").1 < node_middle(&designed, "B").1);
+    assert!((gap(&svg) - gap(&unlabeled)).abs() < 1e-6);
+    assert!(node_middle(&svg, "C").1 < node_middle(&svg, "B").1);
 }
 
 /// A sequence diagram with an actor, a database, a participant, an activation, a note and the
@@ -2784,7 +2772,7 @@ fn siblings_stand_in_one_layer_whether_or_not_their_edges_carry_labels() {
 const SEQUENCE: &str = "sequenceDiagram\n  actor User\n  participant Web\n  participant Store@{ \"type\": \"database\" }\n  User->>+Web: Sign in\n  Web->>Store: Find user\n  Store-->>Web: User\n  Note right of Store: Hashed\n  alt Valid password\n    Web-->>User: Welcome\n  else Wrong password\n    Web--xUser: Denied\n  end\n  loop Every minute\n    Web->>Web: Refresh\n  end\n  deactivate Web\n";
 
 #[test]
-fn a_sequence_diagram_draws_in_the_design_mode() {
+fn a_sequence_diagram_draws() {
     let renderer = Renderer::new(&Value::empty_object());
     let svg = renderer.render_with(SEQUENCE, &default(None)).unwrap();
     for role in ["actor", "data", "decision"] {

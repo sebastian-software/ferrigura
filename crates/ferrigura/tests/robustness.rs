@@ -641,7 +641,7 @@ fn deeply_nested_markdown_does_not_overflow() {
 }
 
 #[test]
-fn container_cycles_are_resolved_before_layout_in_both_renderings() {
+fn container_cycles_are_resolved_before_layout() {
     use ferrigura::RenderOptions;
 
     let renderer = Renderer::new(&Value::empty_object());

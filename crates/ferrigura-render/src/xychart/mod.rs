@@ -50,7 +50,7 @@ pub fn render_with_animation(
     input: &Context<'_, XyChartDiagram, XYChartConfig>,
     animation: Option<crate::animation::Animation>,
 ) -> Result<String, RenderError> {
-    render_with_design(input, animation, crate::design::Tone::Light)
+    render_with_tone(input, animation, crate::style::Tone::Light)
 }
 
 /// [`render_with_animation`] for the given rendering tone
@@ -59,10 +59,10 @@ pub fn render_with_animation(
 ///
 /// # Errors
 /// Returns the errors of [`render_with_animation`].
-pub fn render_with_design(
+pub fn render_with_tone(
     input: &Context<'_, XyChartDiagram, XYChartConfig>,
     animation: Option<crate::animation::Animation>,
-    tone: crate::design::Tone,
+    tone: crate::style::Tone,
 ) -> Result<String, RenderError> {
     let mut drawing = animation.map(|options| crate::animation::Drawing::new(input.id, options));
     let mut plot_times = std::collections::HashMap::new();
@@ -81,7 +81,7 @@ pub fn render_with_design(
         theme.data_label_color = if input.section.show_data_label_outside_bar {
             theme.title_color.clone()
         } else {
-            crate::design::series_text(tone).to_owned()
+            crate::style::series_text(tone).to_owned()
         };
     }
     let data = config::chart_data(diagram);

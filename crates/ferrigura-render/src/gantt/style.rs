@@ -11,7 +11,7 @@ use ferrigura_model::theme::{ThemeTokens, Token};
 use ferrigura_text::EmbeddedFamily;
 
 use crate::context::ThemeView;
-use crate::design::{self, Tone};
+use crate::style::{self, Tone};
 use crate::svg::assemble_stylesheet;
 
 /// Room for the gantt rules besides its font faces and `extra`: about 4 KiB.
@@ -194,7 +194,7 @@ pub(crate) fn style_element(
     family: &str,
     families: &[EmbeddedFamily],
     extra: &str,
-    design: Tone,
+    tone: Tone,
 ) -> String {
     // `family` is the quoted `font-family` list of the embedded faces, or empty.
     let font = if family.is_empty() {
@@ -215,7 +215,7 @@ pub(crate) fn style_element(
         None => {
             let _ = write!(out, "#{id}{{");
             write_declarations(&mut out, theme.light);
-            write_series_declarations(&mut out, design);
+            write_series_declarations(&mut out, tone);
             out.push('}');
         }
         Some(dark) => {
@@ -243,7 +243,7 @@ pub(crate) fn style_element(
         }
         let _ = write!(out, "{{{body}}}");
     }
-    write_design_rules(&mut out, id, series_by_section(theme.light, design));
+    write_chart_rules(&mut out, id, series_by_section(theme.light, tone));
     out.push_str(extra);
     assemble_stylesheet(id, families, out, true)
 }
@@ -260,16 +260,16 @@ pub(crate) fn series_by_section(tokens: &ThemeTokens, tone: Tone) -> bool {
             .text()
             .is_some_and(|text| text.eq_ignore_ascii_case(colour))
     };
-    is(&tokens.task_bkg_color, design::series_tint(tone)[0])
-        && is(&tokens.task_border_color, design::series(tone)[0])
-        && is(&tokens.active_task_bkg_color, design::series_tint(tone)[0])
-        && is(&tokens.active_task_border_color, design::series(tone)[0])
+    is(&tokens.task_bkg_color, style::series_tint(tone)[0])
+        && is(&tokens.task_border_color, style::series(tone)[0])
+        && is(&tokens.active_task_bkg_color, style::series_tint(tone)[0])
+        && is(&tokens.active_task_border_color, style::series(tone)[0])
 }
 
 /// The series color and tint of a section's bars in the default rendering, for a tone.
 pub(crate) fn section_series(tone: Tone, section: usize) -> (&'static str, &'static str) {
-    let slot = section % design::SERIES_LENGTH;
-    (design::series_tint(tone)[slot], design::series(tone)[slot])
+    let slot = section % style::SERIES_LENGTH;
+    (style::series_tint(tone)[slot], style::series(tone)[slot])
 }
 
 /// Appends the custom properties of the sections' series colors in the default rendering.
@@ -288,9 +288,9 @@ fn write_series_declarations(out: &mut String, tone: Tone) {
 /// opacity, so that they alternate between a quiet gray and the background; hairline outlines, and
 /// a heavier one for an active task; muted tick labels; and, with `series`, the bars of a section
 /// in its series color, and an active critical task in the critical fill.
-fn write_design_rules(out: &mut String, id: &str, series: bool) {
-    let stroke = design::TASK_STROKE_WIDTH;
-    let active = design::ACTIVE_TASK_STROKE_WIDTH;
+fn write_chart_rules(out: &mut String, id: &str, series: bool) {
+    let stroke = style::TASK_STROKE_WIDTH;
+    let active = style::ACTIVE_TASK_STROKE_WIDTH;
     let _ = write!(
         out,
         "#{id} .section, #{id} .section1, #{id} .section3{{opacity: 1}}#{id} .task{{stroke-width: {stroke}}}#{id} .grid .tick text{{fill: var(--titleColor)}}#{id} .today{{stroke-width: 1.5px}}#{id} .lane-label{{text-anchor:start;fill:var(--textColor)}}"

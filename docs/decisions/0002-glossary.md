@@ -31,7 +31,7 @@ The renderer that flowchart, class, state and ER share, and that the mindmap bui
 
 **Default rendering**:
 Ferrigura's rendering for every diagram type: hairline outlines, color by a node's role, rounded corners and soft shadows, roomier nodes, spacings and group paddings, and dedicated layouts for sequence diagrams and mindmaps, laid out by the ported layout engines ([0023](./0023-the-default-rendering.md)).
-_Avoid_: design mode, optimized or adaptive mode, compatibility mode; theme or look (a theme sets colors, a look is Mermaid's `look` configuration)
+_Avoid_: optimized or adaptive mode; theme or look (a theme sets colors, a look is Mermaid's `look` configuration)
 
 **Role**:
 What a node or a part stands for in the default rendering, read from its shape and its diagram type: `terminal`, `decision` or `data` in a flowchart, for example. A role gives it its color ([0023](./0023-the-default-rendering.md)).

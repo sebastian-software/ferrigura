@@ -206,7 +206,7 @@ const gallery = [
 ];
 
 /** Ferrigura's own look: three flowcharts, a state and a class diagram. */
-const designSamples = [
+const hierarchySamples = [
   {
     id: 'pipeline',
     label: 'Pipeline',
@@ -329,18 +329,18 @@ try {
   };
 
   const samples = gallery.map((sample) => ({ ...sample, file: render(sample.id, sample.source) }));
-  const design = {
-    samples: designSamples.map((sample) => ({
+  const hierarchy = {
+    samples: hierarchySamples.map((sample) => ({
       ...sample,
-      designed: render(`design-${sample.id}`, sample.source),
+      file: render(`hierarchy-${sample.id}`, sample.source),
     })),
     // The second sample again, on a dark ground.
-    dark: render(`design-${designSamples[1].id}-dark`, designSamples[1].source, {
+    dark: render(`hierarchy-${hierarchySamples[1].id}-dark`, hierarchySamples[1].source, {
       colorScheme: 'dark',
     }),
   };
-  for (const sample of design.samples) {
-    assert.match(svgs.get(sample.designed), /data-role="/, `${sample.id} carries no role`);
+  for (const sample of hierarchy.samples) {
+    assert.match(svgs.get(sample.file), /data-role="/, `${sample.id} carries no role`);
   }
   const sequence = gallery.find(({ id }) => id === 'sequence');
   const schemes = {
@@ -379,7 +379,7 @@ try {
     renderedWith: { ferrigura: 'repository source' },
     platform: check ? recorded.platform : platform,
     samples,
-    design,
+    hierarchy,
     schemes,
     file,
   };

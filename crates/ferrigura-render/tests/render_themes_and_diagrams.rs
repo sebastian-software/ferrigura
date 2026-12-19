@@ -1,4 +1,4 @@
-//! Integration tests covering mindmap design layout & painting, ER plain/wide boxes,
+//! Integration tests covering mindmap radial layout & painting, ER plain/wide boxes,
 //! ReduxColor/ReduxDarkColor palettes, dark/adaptive stylesheets, class generalization merging
 //! and terminal label placement, and state notes/styles.
 
@@ -7,8 +7,8 @@ use ferrigura_model::theme::{Theme, ThemeTokens};
 use ferrigura_model::value::Value;
 use ferrigura_render::animation::{Animation, AnimationOrder};
 use ferrigura_render::context::{Context, Globals, ThemeView};
-use ferrigura_render::design::{Roles, Tone};
 use ferrigura_render::mindmap::MindmapSection;
+use ferrigura_render::style::{Roles, Tone};
 use ferrigura_render::unified::Section;
 use ferrigura_render::{class, er, flowchart, mindmap, state};
 use ferrigura_syntax::{
@@ -41,7 +41,7 @@ fn setup(
 }
 
 #[test]
-fn mindmap_design_layout_paint_and_adaptive_themes() {
+fn mindmap_radial_layout_paint_and_adaptive_themes() {
     let source = "\
 mindmap
   root((Core Architecture))
@@ -74,7 +74,7 @@ mindmap
     let mut source_anim = Animation::default();
     source_anim.order = AnimationOrder::Source;
 
-    // Default layout (not tidy-tree) with design = Some(...) exercises mindmap::design::lay_out
+    // Default layout (not tidy-tree) exercises mindmap::radial::lay_out
     // and mindmap::paint!
     for (tone, adaptive, anim) in [
         (Tone::Light, false, None),
@@ -92,17 +92,17 @@ mindmap
                 }
             });
         let mut unified = Section::of(&config);
-        unified.design = tone;
+        unified.tone = tone;
         unified.roles = Roles::Flowchart;
         let section = MindmapSection {
             mindmap: &config.mindmap,
             unified,
-            look: tone,
+            tone,
         };
         let ctx = Context {
             fonts: None,
             diagram: &diagram,
-            id: "mm-design",
+            id: "mm-radial",
             theme: ThemeView {
                 light: &light,
                 dark: adaptive.then_some(&dark),
@@ -110,12 +110,12 @@ mindmap
             globals: &globals,
             section: &section,
         };
-        let svg = mindmap::render_with_animation(&ctx, anim).expect("render design mindmap");
+        let svg = mindmap::render_with_animation(&ctx, anim).expect("render mindmap");
         assert!(svg.starts_with("<svg"));
         assert!(svg.contains("Core") && svg.contains("Architecture"));
     }
 
-    // Plain root shape (non-circle) in design mode exercises the non-mindmapRoot branch.
+    // Plain root shape (non-circle) exercises the non-mindmapRoot branch.
     let plain_root = parse_mindmap("mindmap\n  Root\n    Child 1\n      Sub 1\n    Child 2\n")
         .expect("parse plain root");
     let (config, globals, light, _) = setup("default", "classic", Theme::ReduxColor, |val| {
@@ -127,11 +127,11 @@ mindmap
         }
     });
     let mut unified = Section::of(&config);
-    unified.design = Tone::Light;
+    unified.tone = Tone::Light;
     let section = MindmapSection {
         mindmap: &config.mindmap,
         unified,
-        look: Tone::Light,
+        tone: Tone::Light,
     };
     let ctx = Context {
         fonts: None,
@@ -144,7 +144,7 @@ mindmap
         globals: &globals,
         section: &section,
     };
-    let svg = mindmap::render(&ctx).expect("render plain root design mindmap");
+    let svg = mindmap::render(&ctx).expect("render plain root mindmap");
     assert!(svg.contains("Root"));
 }
 
@@ -187,7 +187,7 @@ erDiagram
     assert!(svg_neo.contains("VERY_LONG_ENTITY_NAME"));
 
     // Dark + adaptive + non-bare look name (exercises safe_look fallback and adaptive CSS)
-    for (adaptive, design) in [(false, Tone::Dark), (true, Tone::Light)] {
+    for (adaptive, tone) in [(false, Tone::Dark), (true, Tone::Light)] {
         let (config, globals, light, dark) = setup(
             "redux-dark-color",
             "bad look!",
@@ -195,7 +195,7 @@ erDiagram
             |_| {},
         );
         let mut section = Section::of(&config);
-        section.design = design;
+        section.tone = tone;
         let ctx = Context {
             fonts: None,
             diagram: &diagram,
@@ -241,7 +241,7 @@ classDiagram
 ";
     let diagram = parse_class(source).expect("parse class");
 
-    for (theme_name, look, theme, adaptive, design) in [
+    for (theme_name, look, theme, adaptive, tone) in [
         ("redux-color", "neo", Theme::ReduxColor, false, Tone::Light),
         (
             "redux-dark-color",
@@ -256,7 +256,7 @@ classDiagram
     ] {
         let (config, globals, light, dark) = setup(theme_name, look, theme, |_| {});
         let mut section = Section::of(&config);
-        section.design = design;
+        section.tone = tone;
         let ctx = Context {
             fonts: None,
             diagram: &diagram,
@@ -272,7 +272,7 @@ classDiagram
         assert!(svg.contains("Base"));
     }
     // Class diagram with custom accentColor (valid 6-digit, valid 3-digit, low-contrast, invalid)
-    // exercises design::custom_accent and design::write_class_declarations.
+    // exercises style::custom_accent and style::write_class_declarations.
     for (accent, tone) in [
         ("#1D4ED8", Tone::Light),
         ("#059", Tone::Light),
@@ -287,7 +287,7 @@ classDiagram
             }
         });
         let mut section = Section::of(&config);
-        section.design = tone;
+        section.tone = tone;
         let ctx = Context {
             fonts: None,
             diagram: &diagram,
@@ -323,7 +323,7 @@ stateDiagram-v2
 ";
     let state_diag = parse_state(state_src).expect("parse state");
 
-    for (theme_name, look, theme, adaptive, design) in [
+    for (theme_name, look, theme, adaptive, tone) in [
         ("redux-color", "neo", Theme::ReduxColor, false, Tone::Light),
         (
             "redux-dark-color",
@@ -338,7 +338,7 @@ stateDiagram-v2
     ] {
         let (config, globals, light, dark) = setup(theme_name, look, theme, |_| {});
         let mut section = Section::of(&config);
-        section.design = design;
+        section.tone = tone;
         let ctx = Context {
             fonts: None,
             diagram: &state_diag,
@@ -364,7 +364,7 @@ stateDiagram-v2
          P ~~~ S\n",
     )
     .expect("parse fc");
-    for (theme_name, look, theme, adaptive, design, override_vars, accent) in [
+    for (theme_name, look, theme, adaptive, tone, override_vars, accent) in [
         (
             "redux-color",
             "neo",
@@ -435,7 +435,7 @@ stateDiagram-v2
             }
         });
         let mut section = Section::of(&config);
-        section.design = design;
+        section.tone = tone;
         section.roles = Roles::Flowchart;
         let ctx = Context {
             fonts: None,

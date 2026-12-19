@@ -208,8 +208,8 @@ fn fold(measured: &mut Measured, graph: &ferrigura_tala::Graph) -> bool {
     let span = graph.nodes.len() / 2;
     let width = graph.nodes.iter().map(|n| n.width).fold(0., f64::max);
     let height = graph.nodes.iter().map(|n| n.height).fold(0., f64::max);
-    let spacing = crate::design::ROOT_SPACING;
-    let channel = 2. * crate::design::LAYER_TURN_SPACING;
+    let spacing = crate::style::ROOT_SPACING;
+    let channel = 2. * crate::style::LAYER_TURN_SPACING;
     let mut layout = ferrigura_tala::PositionedLayout {
         nodes: graph
             .nodes

@@ -7,8 +7,8 @@ use ferrigura_model::theme::{Theme, ThemeTokens};
 use ferrigura_model::value::Value;
 use ferrigura_render::animation::{Animation, AnimationOrder};
 use ferrigura_render::context::{Context, Globals, ThemeView};
-use ferrigura_render::design::{Roles, Tone};
 use ferrigura_render::mindmap::MindmapSection;
+use ferrigura_render::style::{Roles, Tone};
 use ferrigura_render::unified::Section;
 use ferrigura_render::{class, er, flowchart, mindmap, state};
 use ferrigura_syntax::{
@@ -49,9 +49,9 @@ impl RenderSetup {
         }
     }
 
-    fn section(&self, design: Tone, roles: Roles) -> Section<'_> {
+    fn section(&self, tone: Tone, roles: Roles) -> Section<'_> {
         let mut s = Section::of(&self.config);
-        s.design = design;
+        s.tone = tone;
         s.roles = roles;
         s
     }
@@ -135,28 +135,10 @@ flowchart TD
 ";
     let diag = fc_syntax::parse(rich).expect("parse rich flowchart");
 
-    for (label, look, theme, design, adaptive) in [
-        (
-            "design-light",
-            "classic",
-            Theme::ReduxColor,
-            Tone::Light,
-            false,
-        ),
-        (
-            "design-dark",
-            "classic",
-            Theme::ReduxDarkColor,
-            Tone::Dark,
-            false,
-        ),
-        (
-            "design-adaptive",
-            "classic",
-            Theme::ReduxColor,
-            Tone::Light,
-            true,
-        ),
+    for (label, look, theme, tone, adaptive) in [
+        ("light", "classic", Theme::ReduxColor, Tone::Light, false),
+        ("dark", "classic", Theme::ReduxDarkColor, Tone::Dark, false),
+        ("adaptive", "classic", Theme::ReduxColor, Tone::Light, true),
         ("neo", "neo", Theme::ReduxColor, Tone::Light, false),
         (
             "hand-drawn",
@@ -167,7 +149,7 @@ flowchart TD
         ),
     ] {
         let setup = RenderSetup::new(look, "elk", theme, Theme::ReduxDarkColor);
-        let section = setup.section(design, Roles::Flowchart);
+        let section = setup.section(tone, Roles::Flowchart);
         let ctx = Context {
             fonts: None,
             diagram: &diag,
@@ -218,7 +200,7 @@ flowchart TD
 }
 
 #[test]
-fn class_diagram_renders_classic_design_dark_adaptive_and_neo() {
+fn class_diagram_renders_light_dark_adaptive_and_neo() {
     let src = "\
 ---
 title: Domain Classes
@@ -276,23 +258,23 @@ classDiagram
 ";
     let diag = class_syntax::parse(src).expect("parse class diagram");
 
-    for (label, look, theme, design, adaptive) in [
+    for (label, look, theme, tone, adaptive) in [
         (
-            "class-design-light",
+            "class-light",
             "classic",
             Theme::ReduxColor,
             Tone::Light,
             false,
         ),
         (
-            "class-design-dark",
+            "class-dark",
             "classic",
             Theme::ReduxDarkColor,
             Tone::Dark,
             false,
         ),
         (
-            "class-design-adaptive",
+            "class-adaptive",
             "classic",
             Theme::ReduxColor,
             Tone::Light,
@@ -301,7 +283,7 @@ classDiagram
         ("class-neo", "neo", Theme::ReduxColor, Tone::Light, false),
     ] {
         let setup = RenderSetup::new(look, "elk", theme, Theme::ReduxDarkColor);
-        let section = setup.section(design, Roles::Flowchart);
+        let section = setup.section(tone, Roles::Flowchart);
         let ctx = Context {
             fonts: None,
             diagram: &diag,
@@ -358,23 +340,17 @@ erDiagram
 ";
     let diag = er_syntax::parse(src).expect("parse ER diagram");
 
-    for (label, look, theme, design, adaptive) in [
+    for (label, look, theme, tone, adaptive) in [
+        ("er-light", "classic", Theme::ReduxColor, Tone::Light, false),
         (
-            "er-design-light",
-            "classic",
-            Theme::ReduxColor,
-            Tone::Light,
-            false,
-        ),
-        (
-            "er-design-dark",
+            "er-dark",
             "classic",
             Theme::ReduxDarkColor,
             Tone::Dark,
             false,
         ),
         (
-            "er-design-adaptive",
+            "er-adaptive",
             "classic",
             Theme::ReduxColor,
             Tone::Light,
@@ -383,7 +359,7 @@ erDiagram
         ("er-neo", "neo", Theme::ReduxColor, Tone::Light, false),
     ] {
         let setup = RenderSetup::new(look, "elk", theme, Theme::ReduxDarkColor);
-        let section = setup.section(design, Roles::Flowchart);
+        let section = setup.section(tone, Roles::Flowchart);
         let ctx = Context {
             fonts: None,
             diagram: &diag,
@@ -439,23 +415,23 @@ stateDiagram-v2
 ";
     let diag = state_syntax::parse(src).expect("parse state diagram");
 
-    for (label, look, theme, design, adaptive) in [
+    for (label, look, theme, tone, adaptive) in [
         (
-            "state-design-light",
+            "state-light",
             "classic",
             Theme::ReduxColor,
             Tone::Light,
             false,
         ),
         (
-            "state-design-dark",
+            "state-dark",
             "classic",
             Theme::ReduxDarkColor,
             Tone::Dark,
             false,
         ),
         (
-            "state-design-adaptive",
+            "state-adaptive",
             "classic",
             Theme::ReduxColor,
             Tone::Light,
@@ -464,7 +440,7 @@ stateDiagram-v2
         ("state-neo", "neo", Theme::ReduxColor, Tone::Light, false),
     ] {
         let setup = RenderSetup::new(look, "elk", theme, Theme::ReduxDarkColor);
-        let section = setup.section(design, Roles::State);
+        let section = setup.section(tone, Roles::State);
         let ctx = Context {
             fonts: None,
             diagram: &diag,
@@ -479,7 +455,7 @@ stateDiagram-v2
 }
 
 #[test]
-fn mindmap_renders_cose_tidy_tree_shapes_icons_design_and_animation() {
+fn mindmap_renders_cose_tidy_tree_shapes_icons_and_animation() {
     let src = "\
 mindmap
   root((Central Topic))
@@ -504,7 +480,7 @@ mindmap
 ";
     let diag = mm_syntax::parse(src).expect("parse mindmap");
 
-    for (label, layout_name, theme, design, adaptive, animate) in [
+    for (label, layout_name, theme, tone, adaptive, animate) in [
         (
             "mm-cose-light",
             "cose-bilkent",
@@ -547,11 +523,11 @@ mindmap
         ),
     ] {
         let setup = RenderSetup::new("classic", layout_name, theme, Theme::ReduxDarkColor);
-        let unified = setup.section(design, Roles::Flowchart);
+        let unified = setup.section(tone, Roles::Flowchart);
         let section = MindmapSection {
             mindmap: &setup.config.mindmap,
             unified,
-            look: design,
+            tone,
         };
         let ctx = Context {
             fonts: None,

@@ -12,9 +12,9 @@ use ferrigura_model::flowchart::FlowchartDiagram;
 use ferrigura_model::theme::{Theme, ThemeTokens};
 use ferrigura_render::RenderError;
 use ferrigura_render::context::{Context, Globals, ThemeView};
-use ferrigura_render::design::{self, Tone};
 #[cfg(feature = "tala")]
 use ferrigura_render::flowchart;
+use ferrigura_render::style::{self, Tone};
 use ferrigura_render::unified::Section;
 use ferrigura_syntax::{config, preprocess};
 
@@ -174,7 +174,7 @@ fn valid_font_url(raw: &str) -> bool {
 /// tokens on first use, sharing them across diagram types. Its renders merge only the diagram's own
 /// front matter and directives on top, and only when there are any: a text without them is drawn
 /// with the resolved configuration as it is. The typed view of each diagram type is resolved at its
-/// first render and kept after that, and so are the views and resolved scheme/design tokens of the
+/// first render and kept after that, and so are the views and resolved scheme/tone tokens of the
 /// last few front matters and directives it rendered.
 ///
 /// For multi-diagram documents or batch builds with site-owned settings (such as a shared `theme`,
@@ -215,13 +215,13 @@ pub struct Renderer {
     /// The user's theme overrides, which the two schemes below are computed with.
     overrides: Value,
     /// The light tokens of the default rendering with the site overrides, resolved at first use.
-    design_light_tokens: OnceLock<Arc<ThemeTokens>>,
+    light_tone_tokens: OnceLock<Arc<ThemeTokens>>,
     /// The dark tokens of the default rendering with the site overrides, resolved at first use.
-    design_dark_tokens: OnceLock<Arc<ThemeTokens>>,
+    dark_tone_tokens: OnceLock<Arc<ThemeTokens>>,
     /// The views of the diagram types, made at their first render.
     views: Mutex<HashMap<DiagramType, Arc<View>>>,
     /// The views of the last few directives, least recently used first: diagrams that carry the
-    /// same front matter or `init` directive share their view and resolved scheme/design tokens. A
+    /// same front matter or `init` directive share their view and resolved scheme/tone tokens. A
     /// view that cannot be resolved is not kept, so its error is resolved again at each render.
     directive_views: Mutex<Vec<DirectiveView>>,
     /// The diagram types this renderer draws, one plugin per kind.
@@ -447,26 +447,26 @@ impl Renderer {
         Ok(max_edges)
     }
 
-    /// Cached default rendering's tokens for `tone` with the site's `themeVariables` overrides.
-    fn design_tone_tokens(&self, tone: Tone) -> Arc<ThemeTokens> {
+    /// Cached theme tokens for `tone` with the site's `themeVariables` overrides.
+    fn tone_tokens(&self, tone: Tone) -> Arc<ThemeTokens> {
         let slot = match tone {
-            Tone::Light => &self.design_light_tokens,
-            Tone::Dark => &self.design_dark_tokens,
+            Tone::Light => &self.light_tone_tokens,
+            Tone::Dark => &self.dark_tone_tokens,
         };
-        Arc::clone(slot.get_or_init(|| design_tokens_for(tone, &self.overrides)))
+        Arc::clone(slot.get_or_init(|| tokens_for_tone(tone, &self.overrides)))
     }
 
-    /// Resolves only the light or dark design tokens that `Prepared::theme` will actually read.
+    /// Resolves only the light or dark theme tokens that `Prepared::theme` will actually read.
     fn resolve_tokens(
         &self,
         scheme: Option<ColorScheme>,
-        design: Tone,
+        tone: Tone,
         directive: Option<(&Value, &DirectiveTokens)>,
     ) -> (Arc<ThemeTokens>, Arc<ThemeTokens>) {
         let need_light = matches!(scheme, Some(ColorScheme::Light | ColorScheme::Auto))
-            || (scheme.is_none() && design == Tone::Light);
+            || (scheme.is_none() && tone == Tone::Light);
         let need_dark = matches!(scheme, Some(ColorScheme::Dark | ColorScheme::Auto))
-            || (scheme.is_none() && design == Tone::Dark);
+            || (scheme.is_none() && tone == Tone::Dark);
         let directive_overrides = directive.and_then(|(dir, tokens)| {
             if dir.get("themeVariables").is_none() && dir.get("fontFamily").is_none() {
                 return None;
@@ -476,12 +476,12 @@ impl Renderer {
         });
         let Some((overrides, tokens)) = directive_overrides else {
             let light = if need_light {
-                self.design_tone_tokens(Tone::Light)
+                self.tone_tokens(Tone::Light)
             } else {
                 ThemeTokens::empty_shared()
             };
             let dark = if need_dark {
-                self.design_tone_tokens(Tone::Dark)
+                self.tone_tokens(Tone::Dark)
             } else {
                 ThemeTokens::empty_shared()
             };
@@ -490,8 +490,8 @@ impl Renderer {
         let light = if need_light {
             Arc::clone(
                 tokens
-                    .design_light
-                    .get_or_init(|| design_tokens_for(Tone::Light, overrides)),
+                    .light
+                    .get_or_init(|| tokens_for_tone(Tone::Light, overrides)),
             )
         } else {
             ThemeTokens::empty_shared()
@@ -499,8 +499,8 @@ impl Renderer {
         let dark = if need_dark {
             Arc::clone(
                 tokens
-                    .design_dark
-                    .get_or_init(|| design_tokens_for(Tone::Dark, overrides)),
+                    .dark
+                    .get_or_init(|| tokens_for_tone(Tone::Dark, overrides)),
             )
         } else {
             ThemeTokens::empty_shared()
@@ -537,8 +537,8 @@ impl Renderer {
         let scheme = options.color_scheme;
         if is_empty_object(&directive) {
             let view = self.view(plugin);
-            let design = design_tone(scheme, &view);
-            let (light_tokens, dark_tokens) = self.resolve_tokens(scheme, design, None);
+            let tone = resolve_tone(scheme, &view);
+            let (light_tokens, dark_tokens) = self.resolve_tokens(scheme, tone, None);
             return Ok(Prepared {
                 site: &self.site,
                 engine,
@@ -546,7 +546,7 @@ impl Renderer {
                 directive,
                 id,
                 max_edges,
-                design,
+                tone,
                 view,
                 light_tokens,
                 dark_tokens,
@@ -555,9 +555,9 @@ impl Renderer {
             });
         }
         let (view, directive_tokens) = self.directive_view(plugin, &directive);
-        let design = design_tone(scheme, &view);
+        let tone = resolve_tone(scheme, &view);
         let (light_tokens, dark_tokens) =
-            self.resolve_tokens(scheme, design, Some((&directive, &directive_tokens)));
+            self.resolve_tokens(scheme, tone, Some((&directive, &directive_tokens)));
         Ok(Prepared {
             site: &self.site,
             engine,
@@ -565,7 +565,7 @@ impl Renderer {
             directive,
             id,
             max_edges,
-            design,
+            tone,
             view,
             light_tokens,
             dark_tokens,
@@ -913,8 +913,8 @@ impl RendererBuilder {
         let fonts = fonts.map(Arc::new);
         Renderer {
             limits,
-            design_light_tokens: OnceLock::new(),
-            design_dark_tokens: OnceLock::new(),
+            light_tone_tokens: OnceLock::new(),
+            dark_tone_tokens: OnceLock::new(),
             configuration,
             overrides,
             site,
@@ -1193,8 +1193,8 @@ struct Prepared<'a> {
     light_tokens: Arc<ThemeTokens>,
     dark_tokens: Arc<ThemeTokens>,
     scheme: Option<ColorScheme>,
-    /// The tone of the rendering.
-    design: Tone,
+    /// The color tone of the rendering.
+    tone: Tone,
 }
 
 impl Prepared<'_> {
@@ -1202,7 +1202,7 @@ impl Prepared<'_> {
     /// `color_scheme` chooses, with the light scheme as the primary one when the render draws both.
     fn theme(&self) -> ThemeView<'_> {
         match self.scheme {
-            None => match self.design {
+            None => match self.tone {
                 Tone::Dark => ThemeView {
                     light: &self.dark_tokens,
                     dark: None,
@@ -1239,11 +1239,11 @@ fn user_sets_layout(site: Option<&Value>, directive: &Value) -> bool {
 /// The tokens of one tone of the default rendering: the shipped theme with the default's variables
 /// laid under the user's overrides, which win key by key. Reuses a process-wide cache when there
 /// are no overrides.
-fn design_tokens_for(tone: Tone, overrides: &Value) -> Arc<ThemeTokens> {
+fn tokens_for_tone(tone: Tone, overrides: &Value) -> Arc<ThemeTokens> {
     static LIGHT: LazyLock<Arc<ThemeTokens>> =
-        LazyLock::new(|| compute_design_tokens(Tone::Light, None));
+        LazyLock::new(|| compute_tone_tokens(Tone::Light, None));
     static DARK: LazyLock<Arc<ThemeTokens>> =
-        LazyLock::new(|| compute_design_tokens(Tone::Dark, None));
+        LazyLock::new(|| compute_tone_tokens(Tone::Dark, None));
     let map = overrides
         .as_object()
         .expect("theme overrides are an object");
@@ -1253,10 +1253,10 @@ fn design_tokens_for(tone: Tone, overrides: &Value) -> Arc<ThemeTokens> {
             Tone::Dark => Arc::clone(&DARK),
         };
     }
-    compute_design_tokens(tone, Some(map))
+    compute_tone_tokens(tone, Some(map))
 }
 
-fn compute_design_tokens(
+fn compute_tone_tokens(
     tone: Tone,
     overrides: Option<&std::collections::BTreeMap<String, Value>>,
 ) -> Arc<ThemeTokens> {
@@ -1265,11 +1265,11 @@ fn compute_design_tokens(
         Tone::Dark => Theme::ReduxDarkColor,
     };
     let mut variables =
-        design::theme_variables_with_accent(tone, overrides.and_then(|map| map.get("accentColor")));
+        style::theme_variables_with_accent(tone, overrides.and_then(|map| map.get("accentColor")));
     if let Some(overrides) = overrides {
         let variables = variables
             .as_object_mut()
-            .expect("design theme variables are an object");
+            .expect("theme variables are an object");
         for (name, value) in overrides {
             // The `xyChart` group is merged key by key too, so that a user's title color keeps the
             // mode's palette.
@@ -1291,7 +1291,7 @@ fn compute_design_tokens(
 
 /// The tone of the one token set a render in the default rendering draws with: the color scheme's,
 /// and the configured theme's without one. A render with both schemes draws with the light set.
-fn design_tone(scheme: Option<ColorScheme>, view: &View) -> Tone {
+fn resolve_tone(scheme: Option<ColorScheme>, view: &View) -> Tone {
     match scheme {
         Some(ColorScheme::Dark) => Tone::Dark,
         Some(ColorScheme::Light | ColorScheme::Auto) => Tone::Light,
@@ -1345,7 +1345,7 @@ fn with_flowchart<T>(
     )
     .map_err(|ferrigura_syntax::flowchart::FlowchartError::Syntax(error)| error)?;
     let mut section = Section::of(&prepared.view.config);
-    section.design = prepared.design;
+    section.tone = prepared.tone;
     step(&Context {
         fonts: prepared.fonts,
         diagram: &diagram,
@@ -1361,7 +1361,7 @@ fn with_flowchart<T>(
 const DIRECTIVE_VIEWS_CAPACITY: usize = 128;
 
 /// A view a renderer keeps, with the diagram type, the directive it was resolved for, and any
-/// lazily resolved scheme/design tokens for that directive.
+/// lazily resolved scheme/tone tokens for that directive.
 #[derive(Debug)]
 struct DirectiveView {
     hash: u64,
@@ -1417,12 +1417,12 @@ fn directive_hash(kind: DiagramType, value: &Value) -> u64 {
     h
 }
 
-/// Lazily resolved design tokens for a cached directive, shared across cache hits.
+/// Lazily resolved theme tokens for a cached directive, shared across cache hits.
 #[derive(Debug, Default)]
 struct DirectiveTokens {
     overrides: OnceLock<Value>,
-    design_light: OnceLock<Arc<ThemeTokens>>,
-    design_dark: OnceLock<Arc<ThemeTokens>>,
+    light: OnceLock<Arc<ThemeTokens>>,
+    dark: OnceLock<Arc<ThemeTokens>>,
 }
 
 impl DirectiveTokens {
@@ -2028,7 +2028,7 @@ mod view_tests {
     }
 
     #[test]
-    fn directive_cache_reuses_design_tokens_with_pinned_parity() {
+    fn directive_cache_reuses_tone_tokens_with_pinned_parity() {
         let sites: Vec<(Value, bool)> = vec![
             (Value::empty_object(), false),
             (
@@ -2095,7 +2095,7 @@ mod view_tests {
             let shared = make_renderer();
 
             // Repeated, alternating, and distinct directive renders must match fresh renderers
-            // byte-for-byte across every colorScheme and design combination.
+            // byte-for-byte across every colorScheme combination.
             for pass in 0..3 {
                 for options in &option_sets {
                     for text in &diagrams {

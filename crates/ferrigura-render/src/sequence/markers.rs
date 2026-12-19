@@ -8,7 +8,7 @@ use ferrigura_model::sequence::LineType;
 
 use super::messages::{is_dotted, marker_end, marker_start};
 use crate::common::Element;
-use crate::design::Tone;
+use crate::style::Tone;
 
 /// A marker: its `refX`, `refY`, size and orientation, with the path it draws.
 fn marker(
@@ -50,7 +50,7 @@ pub fn arrow_markers(id: &str, line_types: impl Iterator<Item = LineType>) -> Ve
         (8.0, 8.0),
         "auto-start-reverse",
         true,
-        path(DESIGN_HEAD),
+        path(ARROW_HEAD),
     );
     let mut defs = vec![
         arrowhead,
@@ -189,13 +189,13 @@ pub(super) fn message_marker_id(id: &str, name: &str, reply: bool) -> String {
 }
 
 /// The outline of the default rendering's arrowhead in its box of 8 by 8.
-const DESIGN_HEAD: &str = "M 0 0 L 8 4 L 0 8 L 1.6 4 z";
+const ARROW_HEAD: &str = "M 0 0 L 8 4 L 0 8 L 1.6 4 z";
 
 /// The drop shadow of the default rendering: short and soft, under the neo look's id. The style
 /// sheet sets the flood per scheme.
 #[must_use]
-pub fn design_drop_shadow(id: &str, tone: Tone) -> Element {
-    let (flood, opacity) = crate::design::flood_attributes(tone);
+pub fn drop_shadow(id: &str, tone: Tone) -> Element {
+    let (flood, opacity) = crate::style::flood_attributes(tone);
     Element::new("defs").child(
         Element::new("filter")
             .with("id", format!("{id}-drop-shadow"))

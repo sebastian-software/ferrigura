@@ -15,8 +15,8 @@ use ferrigura_model::theme::{ThemeTokens, Token};
 use ferrigura_text::{EmbeddedFamily, FontFamily};
 
 use crate::context::ThemeView;
-use crate::design::{self, Tone};
-use crate::flowchart::style::design_defs;
+use crate::flowchart::style::shadow_defs;
+use crate::style::{self, Tone};
 use crate::svg::assemble_stylesheet;
 
 /// The color tokens of the class rules, the theme variables that `styles.js` reads, in the order of the
@@ -47,7 +47,7 @@ pub fn style_sheet(
     svg_id: &str,
     theme: ThemeView<'_>,
     families: &[EmbeddedFamily],
-    design: Tone,
+    tone: Tone,
 ) -> String {
     let tokens = theme.light;
     let id = format!("#{svg_id}");
@@ -77,7 +77,7 @@ pub fn style_sheet(
     };
 
     let mut css = String::with_capacity(RULES_CAPACITY);
-    write_custom_properties(&mut css, &id, theme, design);
+    write_custom_properties(&mut css, &id, theme, tone);
     let _ = write!(
         css,
         "{id}{{font-family:{font};font-size:{font_size};fill:var(--textColor);}}\
@@ -110,14 +110,14 @@ pub fn style_sheet(
         .iter()
         .find(|family| family.family == FontFamily::Mono)
         .map_or(font.as_ref(), |family| family.css_family.as_str());
-    write_design_rules(&mut css, &id, type_font);
+    write_role_rules(&mut css, &id, type_font);
     assemble_stylesheet(svg_id, families, css, false)
 }
 
 /// The `<defs>` of the class diagram: the drop shadows, written after the title.
 #[must_use]
-pub fn defs(svg_id: &str, design: Tone) -> String {
-    design_defs(svg_id, design)
+pub fn defs(svg_id: &str, tone: Tone) -> String {
+    shadow_defs(svg_id, tone)
 }
 
 /// The rules of the default rendering, after the class rules
@@ -125,10 +125,10 @@ pub fn defs(svg_id: &str, design: Tone) -> String {
 /// the markers' paint, muted annotations, visibility marks, edge labels and cardinalities, a group
 /// frame without the node's shadow, a flat note, and the colors of the roles. A class's own styles
 /// are written on its elements and keep the last word.
-fn write_design_rules(out: &mut String, id: &str, type_font: &str) {
-    let node_width = design::NODE_STROKE_WIDTH;
-    let edge_width = design::EDGE_STROKE_WIDTH;
-    let thick_width = design::THICK_EDGE_STROKE_WIDTH;
+fn write_role_rules(out: &mut String, id: &str, type_font: &str) {
+    let node_width = style::NODE_STROKE_WIDTH;
+    let edge_width = style::EDGE_STROKE_WIDTH;
+    let thick_width = style::THICK_EDGE_STROKE_WIDTH;
     let _ = write!(
         out,
         "{id} .edge-thickness-normal,{id} .relation{{stroke-width:{edge_width};}}\
@@ -142,16 +142,16 @@ fn write_design_rules(out: &mut String, id: &str, type_font: &str) {
 {id} .label-group text{{fill:var(--classText);}}\
 {id} .visibility.public text{{fill:var(--classAccent);}}\
 {id} .member-type text{{font-family:{type_font};}}\
-{id} .marker.classDiagram .design-hollow{{fill:var(--mainBkg);stroke:var(--lineColor);stroke-width:{node_width};stroke-linejoin:round;stroke-dasharray:none;}}\
-{id} .marker.classDiagram .design-filled{{fill:var(--lineColor);stroke:var(--lineColor);stroke-width:{node_width};stroke-linejoin:round;stroke-dasharray:none;}}\
-{id} .marker.classDiagram .design-open{{fill:none;stroke:var(--lineColor);stroke-width:{edge_width};stroke-linejoin:round;stroke-linecap:round;stroke-dasharray:none;}}\
+{id} .marker.classDiagram .marker-hollow{{fill:var(--mainBkg);stroke:var(--lineColor);stroke-width:{node_width};stroke-linejoin:round;stroke-dasharray:none;}}\
+{id} .marker.classDiagram .marker-filled{{fill:var(--lineColor);stroke:var(--lineColor);stroke-width:{node_width};stroke-linejoin:round;stroke-dasharray:none;}}\
+{id} .marker.classDiagram .marker-open{{fill:none;stroke:var(--lineColor);stroke-width:{edge_width};stroke-linejoin:round;stroke-linecap:round;stroke-dasharray:none;}}\
 {id} .edgeLabel .label text{{fill:var(--titleColor);}}\
 {id} .edgeLabel rect.background,{id} .edgeLabel[data-look] rect.background{{fill:none;stroke:none;opacity:1;}}\
 {id} .edgeTerminals text,{id} .edgeTerminals .label text{{fill:var(--titleColor);}}\
 {id} [data-look=\"neo\"].cluster rect{{stroke:var(--clusterBorder);filter:none;}}\
 {id}-drop-shadow feDropShadow,{id}-drop-shadow-small feDropShadow{{flood-color:var(--floodColor);flood-opacity:1;}}"
     );
-    for role in design::CLASS_ROLES {
+    for role in style::CLASS_ROLES {
         let (fill, stroke, _) = role.properties();
         let node = format!("{id} [data-role=\"{}\"].node", role.name());
         let _ = write!(
@@ -231,8 +231,8 @@ fn write_custom_properties(css: &mut String, id: &str, theme: ThemeView<'_>, ton
                 let _ = write!(out, "--{name}:{color};");
             }
         }
-        out.push_str(design::declarations(tone));
-        design::write_class_declarations(out, tone, Some(tokens));
+        out.push_str(style::declarations(tone));
+        style::write_class_declarations(out, tone, Some(tokens));
         out.push_str(match tone {
             Tone::Light => "--classHeaderTint:#4B7DAF;--classDivider:#D2DAE6;",
             Tone::Dark => "--classHeaderTint:#699ECE;--classDivider:#424D61;",

@@ -18,7 +18,7 @@ use ferrigura_model::theme::{ThemeTokens, Token};
 use ferrigura_text::EmbeddedFamily;
 
 use crate::context::{Globals, ThemeView};
-use crate::design::{self, Tone};
+use crate::style::{self, Tone};
 use crate::svg::{assemble_stylesheet, escape};
 
 /// The color tokens of the rules, each declared as a custom property on the diagram's id, in the order
@@ -70,11 +70,9 @@ pub fn style_sheet_with_fonts(
     globals: &Globals,
     classes: &[FlowClass],
     families: &[EmbeddedFamily],
-    design: Tone,
+    tone: Tone,
 ) -> String {
-    style_sheet_with_overrides(svg_id, theme, globals, classes, families, design, &|_| {
-        false
-    })
+    style_sheet_with_overrides(svg_id, theme, globals, classes, families, tone, &|_| false)
 }
 
 /// Whether the flowchart draws its own shape palette.
@@ -88,7 +86,7 @@ pub(super) fn style_sheet_with_overrides(
     globals: &Globals,
     classes: &[FlowClass],
     families: &[EmbeddedFamily],
-    design: Tone,
+    tone: Tone,
     overridden: &dyn Fn(&str) -> bool,
 ) -> String {
     let flow_palette = uses_flow_palette(globals);
@@ -104,9 +102,9 @@ pub(super) fn style_sheet_with_overrides(
         ),
     };
     let font_size = tokens.font_size.text().unwrap_or_else(|| "16px".to_owned());
-    let stroke_width = design::NODE_STROKE_WIDTH;
-    let edge_width = design::EDGE_STROKE_WIDTH;
-    let thick_width = design::THICK_EDGE_STROKE_WIDTH;
+    let stroke_width = style::NODE_STROKE_WIDTH;
+    let edge_width = style::EDGE_STROKE_WIDTH;
+    let thick_width = style::THICK_EDGE_STROKE_WIDTH;
     let text_colour = if tokens.node_text_color.is_absent() {
         "textColor"
     } else {
@@ -130,7 +128,7 @@ pub(super) fn style_sheet_with_overrides(
     let label_opacity = "1";
 
     let mut css = String::with_capacity(RULES_CAPACITY);
-    write_custom_properties(&mut css, &id, theme, globals, design, overridden);
+    write_custom_properties(&mut css, &id, theme, globals, tone, overridden);
     let _ = write!(
         css,
         "{id}{{font-family:{font};font-size:{font_size};fill:var(--textColor);}}\
@@ -173,8 +171,8 @@ pub(super) fn style_sheet_with_overrides(
 {id} [data-look=\"neo\"].node circle{{stroke:{neo_stroke};filter:{shadow};}}\
 {id}-drop-shadow feDropShadow,{id}-drop-shadow-small feDropShadow{{flood-color:var(--floodColor);}}"
     );
-    write_design_rules(&mut css, &id);
-    design::group_rules(&mut css, &id, false);
+    write_role_rules(&mut css, &id);
+    style::group_rules(&mut css, &id, false);
     if flow_palette {
         write_flow_palette_rules(&mut css, &id);
     }
@@ -185,7 +183,7 @@ pub(super) fn style_sheet_with_overrides(
 
 /// The `<defs>` that the look's rules refer to, as `insertLookDefs.ts` appends them: the two drop
 /// shadows, always, and the gradient only when the theme uses one. The ids are scoped to `svg_id`.
-/// Used by mindmaps; unified diagrams use [`design_defs`].
+/// Used by mindmaps; unified diagrams use [`shadow_defs`].
 #[must_use]
 pub fn look_defs(svg_id: &str, theme: ThemeView<'_>, globals: &Globals) -> String {
     let tokens = theme.light;
@@ -217,8 +215,8 @@ pub fn look_defs(svg_id: &str, theme: ThemeView<'_>, globals: &Globals) -> Strin
 /// The shadows of the rendering: short and soft, under the look's filter ids, so that the look's
 /// rules refer to them. The style sheet sets the flood per scheme.
 #[must_use]
-pub fn design_defs(svg_id: &str, tone: Tone) -> String {
-    let (flood, opacity) = design::flood_attributes(tone);
+pub fn shadow_defs(svg_id: &str, tone: Tone) -> String {
+    let (flood, opacity) = style::flood_attributes(tone);
     let shadow = |id: &str, size: &str, blur: &str| {
         format!(
             "<defs><filter id=\"{}\" height=\"{size}\" width=\"{size}\"><feDropShadow dx=\"0\" dy=\"1\" stdDeviation=\"{blur}\" flood-opacity=\"{opacity}\" flood-color=\"{flood}\"/></filter></defs>",
@@ -233,7 +231,7 @@ pub fn design_defs(svg_id: &str, tone: Tone) -> String {
 /// The rules of the default rendering, after the look's and before the `classDef` rules, which keep
 /// the last word: a group frame without the node's outline and shadow, an edge label in the title's
 /// muted color, and the fill, outline and text of each role.
-fn write_design_rules(css: &mut String, id: &str) {
+fn write_role_rules(css: &mut String, id: &str) {
     let _ = write!(
         css,
         "{id} [data-look=\"neo\"].cluster rect{{stroke:var(--clusterBorder);filter:none;}}\
@@ -245,7 +243,7 @@ fn write_design_rules(css: &mut String, id: &str) {
         "{id} .edgeLabel rect.background{{fill:none;stroke:none;}}\
 {id}-drop-shadow feDropShadow,{id}-drop-shadow-small feDropShadow{{flood-opacity:1;}}"
     );
-    for role in design::ROLES {
+    for role in style::ROLES {
         let (fill, stroke, text) = role.properties();
         let node = format!("{id} [data-role=\"{}\"].node", role.name());
         let _ = write!(
@@ -298,10 +296,10 @@ fn write_custom_properties(
     let light = theme.light;
     let flow_palette = uses_flow_palette(globals);
     match theme.dark {
-        None => write_design_block(css, id, light, tone, flow_palette, overridden),
+        None => write_style_block(css, id, light, tone, flow_palette, overridden),
         Some(dark) => {
             let mut light_block = String::new();
-            write_design_block(
+            write_style_block(
                 &mut light_block,
                 id,
                 light,
@@ -310,7 +308,7 @@ fn write_custom_properties(
                 overridden,
             );
             let mut dark_block = String::new();
-            write_design_block(
+            write_style_block(
                 &mut dark_block,
                 id,
                 dark,
@@ -325,7 +323,7 @@ fn write_custom_properties(
 
 /// The custom properties of one set in the default rendering, as one rule on `id`: the theme's
 /// colors and the default's own properties for `tone`.
-fn write_design_block(
+fn write_style_block(
     css: &mut String,
     id: &str,
     tokens: &ThemeTokens,
@@ -338,8 +336,8 @@ fn write_design_block(
     let line_color =
         (flow_palette && tone == Tone::Light && !overridden("lineColor")).then_some("#566982");
     write_color_declarations(css, tokens, line_color);
-    design::write_declarations(css, tone, Some(tokens));
-    design::group_colors(css, tone, tokens, false);
+    style::write_declarations(css, tone, Some(tokens));
+    style::group_colors(css, tone, tokens, false);
     if flow_palette {
         write_flow_role_colors(css, tone, overridden);
     }

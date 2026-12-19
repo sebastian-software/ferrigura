@@ -12,7 +12,6 @@ pub mod animation;
 pub mod class;
 pub mod common;
 pub mod context;
-pub mod design;
 pub mod er;
 pub(crate) mod fast_hash;
 pub mod flowchart;
@@ -26,6 +25,7 @@ pub mod quadrant_chart;
 mod scheme;
 pub mod sequence;
 pub mod state;
+pub mod style;
 pub mod svg;
 pub mod unified;
 #[cfg(test)]

@@ -66,16 +66,11 @@ fn animation_is_optional_and_has_validated_speed_and_order() {
 }
 
 #[test]
-fn the_default_draws_roles_and_rejects_removed_options() {
+fn the_default_draws_roles_and_rejects_unknown_options() {
     let text = "flowchart TD\n A([Start]) --> B{Review}\n B --> C[Done]\n";
     let drawn = run(&["--id", "look"], text);
     assert!(drawn.status.success(), "{}", stderr(&drawn));
     assert!(stdout(&drawn).contains("data-role=\"terminal\""));
-    for flag in ["--compat", "--design"] {
-        let removed = run(&[flag], text);
-        assert_eq!(removed.status.code(), Some(2));
-        assert!(stderr(&removed).contains(&format!("unknown option {flag}")));
-    }
     let invalid = run(&["--flowchart-mode", "mermaid"], "");
     assert_eq!(invalid.status.code(), Some(2));
     assert!(stderr(&invalid).contains("unknown option --flowchart-mode"));

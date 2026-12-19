@@ -11,7 +11,7 @@ import charts from '../app/data/size-charts.json' with { type: 'json' };
 export async function highlightedSources() {
   const sources = [
     ...diagrams.samples,
-    ...diagrams.design.samples,
+    ...diagrams.hierarchy.samples,
     ...comparison.examples,
     ...cycles.samples,
     ...charts.charts,

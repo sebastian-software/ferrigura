@@ -86,7 +86,7 @@ The texts of the chart are written as SVG `<text>` with the resolved face, embed
 
 ## Checking it
 
-- The [facade tests](../../crates/ferrigura/tests/design.rs) check rendered orientation and palette.
+- The [facade tests](../../crates/ferrigura/tests/rendering.rs) check rendered orientation and palette.
 - The Rust specs: `ferrigura-syntax/tests/xychart_parser_spec.rs` and `xychart_db_spec.rs` cover parsing and DB behavior; `ferrigura-render/tests/xychart_render_spec.rs` pins the renderer output (below); `builder/text.rs` tests measurement against probed boxes.
 
 ## Learnings

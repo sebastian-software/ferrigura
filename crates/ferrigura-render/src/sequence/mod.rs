@@ -18,9 +18,9 @@ mod actors;
 mod blocks;
 mod bounds;
 mod conf;
-mod design;
 mod layout;
 mod markers;
+mod measures;
 mod messages;
 mod model;
 mod style;
@@ -43,7 +43,7 @@ use crate::common::TextMemo;
 use crate::common::decode_entities;
 use crate::common::viewbox::calculate_svg_size_attrs;
 use crate::context::{Context, ThemeView};
-use crate::design::Tone;
+use crate::style::Tone;
 use crate::svg::{number, xlink_declaration, xml_references};
 
 /// The namespace of the root element (`mermaidAPI` writes it on every SVG).
@@ -59,7 +59,7 @@ pub(super) struct Renderer<'a> {
     /// The resolved configuration.
     pub(super) conf: Conf,
     /// The tone of the rendering (`docs/decisions/0023-the-default-rendering.md`).
-    pub(super) design: Tone,
+    pub(super) tone: Tone,
     /// The text measurements of this render.
     pub(super) memo: TextMemo,
     /// The actors, boxes, messages and their layout.
@@ -71,7 +71,7 @@ pub(super) struct Renderer<'a> {
     /// Whether the sequence numbers are shown (`db.sequenceNumbersEnabled`).
     pub(super) sequence_numbers: bool,
     /// The boxes of the labels that interrupt the lifelines in the default rendering.
-    pub(super) gaps: Vec<design::Gap>,
+    pub(super) gaps: Vec<measures::Gap>,
     /// The children of the root that `lower()` moved to the front, in the order they were moved.
     front: Vec<Element>,
     /// The other children of the root, in order.
@@ -99,13 +99,13 @@ impl<'a> Renderer<'a> {
     /// The renderer of one diagram, with the configuration applied (`bounds.init`).
     fn new(
         input: &Context<'a, SequenceDiagram, SequenceDiagramConfig>,
-        design: Tone,
+        tone: Tone,
         explicit: &dyn Fn(&str) -> bool,
     ) -> Result<Self, RenderError> {
         let mut conf = Conf::new(input.section, input.globals);
         let layout = Layout::new(input.diagram);
         let weight = conf.actor_font.weight;
-        design::measures(&mut conf, explicit("fontSize"));
+        measures::measures(&mut conf, explicit("fontSize"));
         if !explicit("boxMargin") && conf.box_margin == 10.0 {
             conf.box_margin = 36.0;
         }
@@ -115,7 +115,7 @@ impl<'a> Renderer<'a> {
         if !explicit("messageFontWeight") {
             conf.message_font.weight = 600.;
         }
-        conf.mirror_actors = design::mirror_actors(
+        conf.mirror_actors = measures::mirror_actors(
             &layout,
             explicit("mirrorActors").then_some(conf.mirror_actors),
         );
@@ -131,7 +131,7 @@ impl<'a> Renderer<'a> {
             id: input.id,
             theme: input.theme,
             conf,
-            design,
+            tone,
             gaps: Vec::new(),
             memo: TextMemo::new(),
             layout,
@@ -205,7 +205,7 @@ impl<'a> Renderer<'a> {
         ) {
             self.append(element);
         }
-        self.append(markers::design_drop_shadow(self.id, self.design));
+        self.append(markers::drop_shadow(self.id, self.tone));
 
         let mut sequence_index = 1.0_f64;
         let mut sequence_step = 1.0_f64;
@@ -365,7 +365,7 @@ impl<'a> Renderer<'a> {
             self.draw_rect_background(block);
         }
         if !self.conf.mirror_actors && !self.layout.actors.is_empty() {
-            self.bounds.bump(design::LIFELINE_TAIL);
+            self.bounds.bump(measures::LIFELINE_TAIL);
         }
         self.fix_lifeline_heights();
         self.mask_lifelines();
@@ -645,7 +645,7 @@ impl<'a> Renderer<'a> {
             &font_size,
             &families,
             self.conf.neo,
-            (self.design, explicit),
+            (self.tone, explicit),
         );
         let size = calculate_svg_size_attrs(view.height, view.width, self.conf.use_max_width);
         // An actor's menu links and icons write `xlink:href`.
@@ -806,19 +806,19 @@ fn is_truthy(value: f64) -> bool {
 pub fn render(
     input: &Context<'_, SequenceDiagram, SequenceDiagramConfig>,
 ) -> Result<String, RenderError> {
-    render_with_design(input, Tone::Light)
+    render_with_tone(input, Tone::Light)
 }
 
-/// [`render`] for the given rendering tone (`docs/decisions/0023-the-default-rendering.md`).
+/// [`render`] for the given color tone (`docs/decisions/0023-the-default-rendering.md`).
 ///
 /// # Errors
 ///
 /// Returns the same errors as [`render`].
-pub fn render_with_design(
+pub fn render_with_tone(
     input: &Context<'_, SequenceDiagram, SequenceDiagramConfig>,
-    design: Tone,
+    tone: Tone,
 ) -> Result<String, RenderError> {
-    render_with_overrides(input, design, &|_| false)
+    render_with_overrides(input, tone, &|_| false)
 }
 
 /// Renders with the explicit settings of the caller, including values equal to Mermaid defaults.
@@ -827,10 +827,10 @@ pub fn render_with_design(
 /// Returns the same errors as [`render`].
 pub fn render_with_overrides(
     input: &Context<'_, SequenceDiagram, SequenceDiagramConfig>,
-    design: Tone,
+    tone: Tone,
     explicit: &dyn Fn(&str) -> bool,
 ) -> Result<String, RenderError> {
-    let mut renderer = Renderer::new(input, design, explicit)?;
+    let mut renderer = Renderer::new(input, tone, explicit)?;
     renderer.draw(&input.diagram.title)?;
     renderer.write(explicit, input)
 }

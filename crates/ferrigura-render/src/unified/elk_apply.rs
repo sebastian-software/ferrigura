@@ -412,7 +412,7 @@ impl<'a> Layout<'a> {
             let left = origin.x.max(min_x - padding);
             let right = (origin.x + group_width).min(max_x + padding);
             let bottom = (origin.y + group_height).min(max_y + padding);
-            let top = if self.state.group_padding == Some(crate::design::GROUP_SIDE_PADDING)
+            let top = if self.state.group_padding == Some(crate::style::GROUP_SIDE_PADDING)
                 && group_width / 2.0 >= title_width + 8.0
                 && group_edges.attach.contains_key(elk_node.id.as_str())
                 && !group_edges.internal.contains_key(elk_node.id.as_str())
