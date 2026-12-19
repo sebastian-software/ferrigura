@@ -18,7 +18,7 @@ The merge keeps the reference's semantics (`assignWithDepth` with its depth, the
 
 **The facade types only what a render reads.** It reads the top level of the configuration into `Globals` (`typed_top`) and, for each diagram type, the sections that type's renderer takes (`typed_section`), named by the type's plugin ([0020](./0020-diagram-types-as-plugins.md)). A section reads exactly as it does when the whole configuration is read at once (`typed`, which the tools and tests use), values of the wrong type included. The defaults are generated as JSON by `build.rs`, beside the types.
 
-**Boolean options accept literal booleans.** A string or number at a boolean option falls back to the schema's default ([0014](./0014-upstream-reference-at-a-pin.md)). Rust hosts can call `Renderer::config_warnings` to see the option path, input value, and fallback in the effective configuration of a diagram.
+**Boolean options accept literal booleans.** A string or number at a boolean option falls back to the schema's default. Rust hosts can call `Renderer::config_warnings` to see the option path, input value, and fallback in the effective configuration of a diagram.
 
 ## Why
 
@@ -31,8 +31,7 @@ Weighed and not chosen: Mermaid's structure, a global configuration with `getCon
 - The model version, `CANONICAL_VERSION`, changes when a field is added, removed or changes meaning; [canonical-model.md](../canonical-model.md) describes the change before the code changes.
 - A renderer that needs another global option adds it to `Globals`. A test fails when a file below `ferrigura-render/src` names `MermaidConfig` outside its tests and the constructors that read from the whole configuration (`Globals::of`, `unified::Section::of`).
 - A renderer that reads another section names it in its plugin's reader in `crates/ferrigura/src/diagrams.rs`; a section that no reader names keeps its defaults. Tests in `ferrigura-model` check that reading by section gives what reading the whole gives, and that the generated defaults are what serializing `MermaidConfig::default()` gives.
-- Where the schema does not name what the reference reads (the sequence's `wrap`), the facade reads it from the untyped configuration with the reference's arithmetic, wrong types included.
-- `pnpm -C tools/port port:diff config` and `port:diff theme` check the resolved configuration and the theme variables against the reference.
+- Where the schema does not name a Mermaid option (the sequence's `wrap`), the facade reads it from the untyped configuration with JavaScript-compatible arithmetic.
 
 ## Related
 

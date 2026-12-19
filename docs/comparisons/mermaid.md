@@ -1,6 +1,6 @@
 # Mermaid
 
-[Mermaid](https://mermaid.js.org/) is the original: the TypeScript library that defines the syntax and draws it in a browser, MIT-licensed, by the mermaid-js project (npm package `mermaid`). ferrigura checks its compatibility mode against Mermaid 12.4.1 at a pinned commit, with a few patches for Mermaid's bugs ([0014](../decisions/0014-upstream-reference-at-a-pin.md)).
+[Mermaid](https://mermaid.js.org/) is the original: the TypeScript library that defines the syntax and draws it in a browser, MIT-licensed, by the mermaid-js project (npm package `mermaid`). ferrigura implements Mermaid's syntax for ten diagram types in Rust without a browser.
 
 ## What ferrigura keeps
 

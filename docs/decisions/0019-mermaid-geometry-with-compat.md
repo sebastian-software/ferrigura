@@ -27,4 +27,4 @@ Weighed and not chosen: an option per type or per feature, which would let one p
 
 ## Related
 
-[0012](./0012-layout-engines-ported-exactly.md), [0014](./0014-upstream-reference-at-a-pin.md), [0015](./0015-differential-testing.md), [0017](./0017-reproduce-the-reference.md), [0023](./0023-the-default-rendering.md).
+[0012](./0012-layout-engines-ported-exactly.md), [0015](./0015-differential-testing.md), [0023](./0023-the-default-rendering.md).

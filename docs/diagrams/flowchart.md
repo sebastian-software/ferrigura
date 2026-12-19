@@ -132,7 +132,7 @@ The parser is hand-written in `crates/ferrigura-syntax/src/flowchart/` ([0007](.
 
 **Parser.** `grammar.rs` is recursive descent over the tokens, one function per production of the grammar, and it calls the DB where the grammar's actions run, in the same order. That order matters: a vertex is created when its node reduces, which happens after the next token is read, and a link when the following node has been read, and edge ids and `linkStyle` indices depend on it. `db.rs` follows the reference's methods one by one. Every lookup the reference does by scanning an array is a map, so the parse stays linear.
 
-**Shape data.** The text of `@{ … }` is read with ferrigura's port of js-yaml (`yaml.rs`), after the reference's wrapping: a single line becomes `{\n…\n}`, a multi-line text is used as it is. The parser removes `__proto__`, `prototype` and `constructor` keys at every level and the reserved `laneRole`, `laneIndex` and `drawnExtent` fields at the top level. A quoted string in shape data turns each line break and the blanks after it into `<br/>`. A `shape` is valid when it is lowercase, has no `_`, and is a key of the shape registry (`shapes.rs`, generated from the keys of `shapes.ts`). Inherited names such as `constructor` are not shapes; the reference accepts them and a patch removes that ([`06-flowchart-reject-inherited-names-as-shapes-and-de-duplicate-.patch`](../../tools/reference/patches/06-flowchart-reject-inherited-names-as-shapes-and-de-duplicate-.patch)).
+**Shape data.** The text of `@{ … }` is read with ferrigura's port of js-yaml (`yaml.rs`), after Mermaid's wrapping: a single line becomes `{\n…\n}`, a multi-line text is used as it is. The parser removes `__proto__`, `prototype` and `constructor` keys at every level and the reserved `laneRole`, `laneIndex` and `drawnExtent` fields at the top level. A quoted string in shape data turns each line break and the blanks after it into `<br/>`. A `shape` is valid when it is lowercase, has no `_`, and is a key of the shape registry (`shapes.rs`). Inherited object names such as `constructor` are not shapes and are rejected.
 
 Quirks of the grammar that ferrigura keeps on purpose:
 
@@ -302,9 +302,9 @@ Terminal labels, `slideTerminalLabelsOffFrames` and the like are in `terminal.rs
 - **Colors are custom properties with attribute fallbacks** ([0011](../decisions/0011-themes-as-css-variables.md)), and only the themes `redux-color` and `redux-dark-color` ship.
 - **`look: handDrawn`** is drawn with the classic geometry and plain elements.
 - **ELK algorithms.** On the ELK path, `layout: dagre`, the other `elk.*` algorithms and a container's `algorithm` other than layered are laid out with Layered, with a warning ([0012](../decisions/0012-layout-engines-ported-exactly.md)).
-- **Inherited shape names** such as `constructor` are rejected. Unpatched Mermaid accepts them, so the reference carries a patch that rejects them too ([0014](../decisions/0014-upstream-reference-at-a-pin.md)).
+- **Inherited shape names** such as `constructor` are rejected.
 - **Error messages** from the grammar are ferrigura's own ([0007](../decisions/0007-hand-written-parsers.md)).
-- **Image URLs** (`imageSquare` `href`) are validated at render time against `securityLevel`: unless `securityLevel` is `loose`, permitted URI schemes, relative URLs, and embedded raster `data:image/...` URIs stay verbatim while disallowed schemes and active `data:` payloads (such as `data:image/svg+xml` and `data:text/html`) are replaced with `about:blank`; Mermaid leaves `imageSquare`'s `href` to its post-render `DOMPurify.sanitize` pass ([0014](../decisions/0014-upstream-reference-at-a-pin.md)).
+- **Image URLs** (`imageSquare` `href`) are validated at render time against `securityLevel`: unless `securityLevel` is `loose`, permitted URI schemes, relative URLs, and embedded raster `data:image/...` URIs stay verbatim while disallowed schemes and active `data:` payloads (such as `data:image/svg+xml` and `data:text/html`) are replaced with `about:blank`.
 - **Callbacks** of `click` are not run: the SVG is static ([0006](../decisions/0006-rust-only-no-browser.md)).
 
 ## Known gaps

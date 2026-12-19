@@ -36,22 +36,20 @@ A new decision that is hard to reverse gets the next free number. Code comments 
 | [0012](./0012-layout-engines-ported-exactly.md)   | Layout engines and browser arithmetic are ported to give the same numbers                                             |
 | [0013](./0013-licenses-of-ported-code.md)         | Ported code keeps its source's license, in a crate of its own when it differs                                         |
 | [0018](./0018-deterministic-output.md)            | Repeatable renders on a fixed build and target, with cross-target checks on selected cases                            |
-| [0019](./0019-mermaid-geometry-with-compat.md)    | `compat` draws Mermaid's geometry and look for every type; the checks against the reference run on it                 |
+| [0019](./0019-mermaid-geometry-with-compat.md)    | `compat` draws Mermaid's geometry and look for every type                                                             |
 | [0020](./0020-diagram-types-as-plugins.md)        | Diagram types are plugins of the renderer; a program links only the types it registers                                |
 | [0021](./0021-optional-svg-draw-animation.md)     | Supported diagrams can carry optional, script-free draw animation with length-based speed and per-section easing      |
 | [0023](./0023-the-default-rendering.md)           | The default rendering draws every type in ferrigura's own look with its own measures, through the same layout engines |
 | [0024](./0024-a-fixed-list-of-diagram-types.md)   | ferrigura draws a fixed list of ten diagram types and names any other type in its error                               |
 | [0025](./0025-tala-pilot.md)                      | The TALA pilot compares measured flowcharts with ELK and keeps the Rust port in an isolated MPL-2.0 crate             |
-| [0026](./0026-experimental-tala-selection.md)     | Automatic and explicit TALA selection, its Rust feature and release notices                                       |
+| [0026](./0026-experimental-tala-selection.md)     | Automatic and explicit TALA selection, its Rust feature and release notices                                           |
 | [0027](./0027-layout-stages.md)                  | The renderer owns layout stages around the ELK port                                                                  |
 
 ## Verification
 
-| Record                                        | Decision                                                                                                    |
-| --------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| [0014](./0014-upstream-reference-at-a-pin.md) | The reference is upstream Mermaid at a pinned commit, with patches                                          |
-| [0015](./0015-differential-testing.md)        | Models, layouts and geometry are compared with the reference; ferrigura's own output is pinned by snapshots |
-| [0017](./0017-reproduce-the-reference.md)     | Quirks of the reference are reproduced; a bug is fixed only together with a patch on the reference          |
+| Record                                 | Decision                                                                                                         |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| [0015](./0015-differential-testing.md) | Ported specs, layout corpora, TALA parity, browser font checks, visual regression, and snapshots verify ferrigura |
 
 ## Distribution
 

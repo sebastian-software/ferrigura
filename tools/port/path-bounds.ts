@@ -1,6 +1,6 @@
 /**
  * The corpus of `crates/ferrigura-path`: a few thousand SVG path data strings, with the `getBBox()` that
- * Chromium returns for each path element, read in the harness's browser (`withPage` of `geometry/common.ts`).
+ * Chromium returns for each path element.
  *
  * The paths cover the arcs of every flag combination, rotations, tiny and huge radii, radii too small for
  * the end points, the commands the diagrams write (`M`, `H`, `V`, `Z`, relative and absolute, implicit
@@ -11,8 +11,11 @@
  */
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-import { root, withPage } from './geometry/common.js';
+import { chromium } from 'playwright';
+
+const root = fileURLToPath(new URL('../../', import.meta.url));
 
 /** The number of paths of the corpus, before the fixed ones. */
 const GENERATED = 3000;
@@ -129,8 +132,10 @@ const FIXED = [
 async function measure(
   paths: string[]
 ): Promise<{ x: number; y: number; width: number; height: number }[]> {
-  return withPage('', (page) =>
-    page.evaluate((list: string[]) => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    return await page.evaluate((list: string[]) => {
       const svgNs = 'http://www.w3.org/2000/svg';
       const svg = document.createElementNS(svgNs, 'svg');
       document.body.appendChild(svg);
@@ -142,8 +147,10 @@ async function measure(
         svg.removeChild(path);
         return { x: box.x, y: box.y, width: box.width, height: box.height };
       });
-    }, paths)
-  );
+    }, paths);
+  } finally {
+    await browser.close();
+  }
 }
 
 async function main(): Promise<void> {

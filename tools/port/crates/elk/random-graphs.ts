@@ -19,12 +19,17 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { referenceRoot } from '../../reference-root.ts';
 import { CORPUS_VERSION, jsonRoundTrip, stripGwtHashKeys, type Json } from './corpus-model.js';
 
 const REPO_ROOT = resolve(fileURLToPath(new URL('.', import.meta.url)), '../../../..');
-const mermaidRequire = createRequire(join(referenceRoot, 'packages/mermaid/package.json'));
-const ELK = mermaidRequire('elkjs/lib/elk.bundled.js') as new () => {
+const elkDir = process.env.ELKJS_DIR;
+if (!elkDir) {
+  throw new Error(
+    'ELKJS_DIR must point to a directory with elkjs installed (for example, npm install --prefix "$dir" elkjs@0.9.3)'
+  );
+}
+const elkRequire = createRequire(join(resolve(elkDir), 'package.json'));
+const ELK = elkRequire('elkjs/lib/elk.bundled.js') as new () => {
   layout(graph: unknown, options?: { logging?: boolean }): Promise<Record<string, unknown>>;
 };
 

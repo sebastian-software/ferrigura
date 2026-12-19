@@ -192,67 +192,14 @@ jobs:
             crates/ferrigura/tests/snapshots/animation.tsv
       - run: cargo test --release -p ferrigura-jsmath
 
-  # port-diff and port-geometry check ferrigura against upstream Mermaid at the pin of
-  # tools/reference, with its patches (docs/decisions/0014-upstream-reference-at-a-pin.md), built once per pin and cached.
-  port-diff:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        diagram:
-          [
-            pie,
-            flowchart,
-            sequence,
-            class,
-            state,
-            er,
-            gantt,
-            mindmap,
-            xychart,
-            quadrantChart,
-            flowchart-data,
-            class-data,
-            state-data,
-            er-data,
-            config,
-            yaml,
-            theme,
-            markdown,
-          ]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          package_json_file: tools/port/package.json
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          cache: pnpm
-          cache-dependency-path: tools/port/pnpm-lock.yaml
-          node-version-file: tools/port/.node-version
-      - run: pnpm -C tools/port install --frozen-lockfile
-      - name: Restore the reference build
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: target/reference
-          key: reference-${{ runner.os }}-${{ hashFiles('tools/reference/**') }}
-      - name: Build the reference (upstream Mermaid at the pin, with its patches)
-        run: echo "REFERENCE_ROOT=$(tools/reference/setup.sh)" >> "$GITHUB_ENV"
-      - name: Differential parse against the reference
-        run: pnpm -C tools/port port:diff ${{ matrix.diagram }}
-      - name: Pie header rules against the reference DB setters
-        if: matrix.diagram == 'pie'
-        run: pnpm -C tools/port port:check-header
-
-  port-geometry:
-    # The comparison needs a browser whose text layout keeps fractional glyph advances, as the Rust
-    # measurement does. Chromium on macOS does; on Linux the classic themes still differ by about
-    # 0.7 px with hinting off (docs/LEARNINGS.md, open questions). The macOS runners queue for an hour,
-    # so this runs for every push to main and for a pull request with the label ci:macos.
+  browser-fonts:
+    # The font metric checks need a browser whose text layout keeps fractional glyph advances, as
+    # the Rust measurement does. Chromium on macOS does; on Linux text metrics still differ slightly
+    # with hinting off (docs/LEARNINGS.md). The macOS runners queue for an hour, so this runs for
+    # every push to main and for a pull request with the label ci:macos.
     if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci:macos')
     runs-on: macos-latest
-    timeout-minutes: 60
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -264,13 +211,6 @@ jobs:
           cache-dependency-path: tools/port/pnpm-lock.yaml
           node-version-file: tools/port/.node-version
       - run: pnpm -C tools/port install --frozen-lockfile
-      - name: Restore the reference build
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: target/reference
-          key: reference-${{ runner.os }}-${{ hashFiles('tools/reference/**') }}
-      - name: Build the reference (upstream Mermaid at the pin, with its patches)
-        run: echo "REFERENCE_ROOT=$(tools/reference/setup.sh)" >> "$GITHUB_ENV"
       - run: pnpm -C tools/port exec playwright install chromium
       - name: Registered font metrics and embedded designs in Chromium
         run: pnpm -C tools/port exec tsx text/registered-fonts.ts
@@ -280,37 +220,6 @@ jobs:
         run: pnpm -C tools/port run test:custom-font-renderers
       - name: Host font aliases across representative renderers in Chromium
         run: pnpm -C tools/port run test:font-alias-browser
-      - name: Pie geometry against the reference in Chromium
-        run: pnpm -C tools/port port:geometry-pie
-      - name: Scoped styles of several pies in one page
-        run: pnpm -C tools/port port:scope-pie
-      - name: Flowchart geometry against the reference in Chromium
-        run: pnpm -C tools/port port:geometry-flowchart
-      - name: Geometry of the other diagram types against the reference in Chromium
-        # Every type runs, so one failing type does not hide the others.
-        run: |
-          status=0
-          for type in sequence class state er gantt xychart quadrantChart mindmap; do
-            pnpm -C tools/port port:geometry "$type" || status=1
-          done
-          exit $status
-      - name: Check documented geometry coverage against these runs
-        run: pnpm -C tools/port port:status --check-geometry
-      - name: Alternate font geometry for plain, Markdown and sequence labels
-        env:
-          FERRIGURA_GEOMETRY_FONT: mono
-        run: |
-          pnpm -C tools/port port:geometry flowchart --filter 5824-should-be-able-to-render-string-and-markdown-labels
-          pnpm -C tools/port port:geometry sequence --filter should-render-different-message-fonts-when-configured
-          node --input-type=module <<'JS'
-          import assert from 'node:assert/strict';
-          import { readFileSync } from 'node:fs';
-          for (const type of ['flowchart', 'sequence']) {
-            const report = JSON.parse(readFileSync(`target/geometry/generic-${type}-mono-geometry.json`));
-            assert.equal(report.summary.fixtures, 1, `${type} must select one fixture`);
-            assert.equal(report.summary.within, 1, `${type} must compare its alternate-font fixture`);
-          }
-          JS
 
   native-matrix:
     runs-on: ubuntu-latest

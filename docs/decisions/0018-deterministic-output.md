@@ -20,10 +20,8 @@ Repeatable renders let build tools cache and diff SVG and let the test suite pin
 
 - A gantt chart that depends on today is reproducible only with `now` set.
 - The whole-corpus byte snapshots run on Linux arm64. The native replay tests check a sample byte for byte in fresh processes on each tested target. For that sample, the [native replay report](../DEVELOPING.md#the-checks) compares elements, text, embedded fonts and numeric geometry across targets against Linux arm64.
-- The harness page fixes the reference's clock, random numbers and screen to the same values, and `port:geometry <type> --self` renders the reference twice to find what it does not yet fix.
 - Any change to a text, even a `%%` comment, changes its default id and so its snapshot.
-- Hidden options pass the reference's seeds to ferrigura for the comparison; they are not part of the interface.
 
 ## Related
 
-[0005](./0005-quality-gates.md), [0015](./0015-differential-testing.md), [0017](./0017-reproduce-the-reference.md); [LEARNINGS.md](../LEARNINGS.md#the-page-fixes-the-clock-the-random-numbers-and-the-environment), [LEARNINGS.md](../LEARNINGS.md#the-reference-keeps-state-between-renders-ferrigura-does-not).
+[0005](./0005-quality-gates.md), [0015](./0015-differential-testing.md); [LEARNINGS.md](../LEARNINGS.md#the-page-fixes-the-clock-the-random-numbers-and-the-environment), [LEARNINGS.md](../LEARNINGS.md#the-reference-keeps-state-between-renders-ferrigura-does-not).

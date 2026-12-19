@@ -27,14 +27,12 @@ The text of a value is what the grammar's value rules return from the source, an
 
 The reference's DB setters pass every text through DOMPurify (`sanitizeText`). DOMPurify returns text that has no `<` unchanged (its fast path, `purify.es.mjs` 2250), so the DB value of `AT&T` is `AT&T`. Text with markup is serialized as HTML: `AT&T <b>bold</b>` becomes `AT&amp;T <b>bold</b>`, and script tags are removed.
 
-The flowchart DB keeps that step, because its layout data (`getData`) carries the sanitized texts: the node text of a bracket or text label, the edge text and the subgraph title are the DB values of the reference. The Rust DB applies [`sanitize.rs`](../crates/ferrigura-syntax/src/sanitize.rs), a pure port of the part of DOMPurify 3.4.12 that these texts reach, and `pnpm -C tools/port port:diff flowchart` and `flowchart-data` compare the result with the reference's DOMPurify on every flowchart input. The `@{ label }` text is not sanitized, as the reference does not sanitize it. The other diagram types, and the header texts of the flowchart, are unchanged: the pie setters need a DOM that the canonical model does not provide, and the header setters are replaced in the exporters as before.
+The flowchart DB keeps that step, because its layout data (`getData`) carries the sanitized texts: the node text of a bracket or text label, the edge text and the subgraph title follow Mermaid's sanitization. The Rust DB applies [`sanitize.rs`](../crates/ferrigura-syntax/src/sanitize.rs), a pure port of the part of DOMPurify 3.4.12 that these texts reach. The `@{ label }` text is not sanitized.
 
-For the same reason the exporters do not call the setters for the header texts. They read the grammar's AST and apply the DB's two whitespace rules themselves ([`pie-header.ts`](../tools/port/pie-header.ts)):
+For header texts, the DB applies two whitespace rules:
 
 - `accTitle`: leading whitespace removed (`^\s+`);
 - `accDescr`: whitespace after each line break removed (`\n\s+` becomes `\n`).
-
-These rules never change a value that the grammar gives, because the value rules already remove that whitespace. They stay so that the model follows the DB as written. [`check-header.ts`](../tools/port/check-header.ts) runs the real setters, with jsdom providing the DOM DOMPurify needs, and compares the two on every accepted input whose header texts contain no `&`, `<`, `>` or no-break space. A drift in these rules fails `pnpm -C tools/port port:check-header`.
 
 ## Numbers
 
@@ -46,7 +44,7 @@ JSON has no `NaN` and no infinity. A number that is not finite is written as the
 
 ## Title precedence
 
-Where the title comes from differs by type, because the types set it through different DB setters. Each type's page states its own rule; the cases are pinned in [`cases.ts`](../tools/port/cases.ts) and in `crates/ferrigura-syntax/tests/title_precedence.rs`.
+Where the title comes from differs by type, because the types set it through different DB setters. Each type's page states its own rule; the cases are pinned in `crates/ferrigura-syntax/tests/title_precedence.rs`.
 
 - **Pie and the other Langium types**: `Diagram.fromText` sets the front matter's title first, then `populateCommonDb` sets the grammar's title, but only when that is non-empty. So the grammar's title wins when it is non-empty, otherwise the front matter's title is used, otherwise the title is `""`. The grammar's own rule is that the last `title` line wins, even when it is empty; an empty last title therefore lets the front matter title through.
 - **Gantt and sequence**: their grammars set the title on the DB directly, so the last `title` statement of the body replaces the front matter title even when it is blank.
@@ -116,7 +114,7 @@ The gantt model is the DB state after `getTasks()` (`ganttDb.js`), with the fiel
 
 The sequence model is the DB state after parsing (`sequenceDb.ts`), with the field list and the exclusions in [its page](./diagrams/sequence.md). Its own rule:
 
-- **Links keep the key order of a JavaScript object.** The reference lists an actor's links in its menu with `for…in`, so their order is part of the model: the array indices (the canonical integers from 0 to 2^32 − 2) first, ascending, then the other keys in insertion order; a repeated key keeps its place and takes the new value. The model holds them in a `JsObject` ([`js_object.rs`](../crates/ferrigura-model/src/js_object.rs)), which serde writes as a JSON object in that order. The differential run cannot compare that order as an object: `serde_json::Value` sorts the keys, and `same` in [`diff.ts`](../tools/port/diff.ts) ignores their order. The exporter ([`export-sequence.ts`](../tools/port/export-sequence.ts), `Object.entries`) and the canonical example ([`canonical.rs`](../crates/ferrigura-syntax/examples/canonical.rs)) therefore both write `links` as a list of `[key, value]` pairs, which is compared in order. `properties` stay an object, as no output depends on their order.
+- **Links keep the key order of a JavaScript object.** An actor's links keep JavaScript `for…in` order: the array indices (the canonical integers from 0 to 2^32 − 2) first, ascending, then the other keys in insertion order; a repeated key keeps its place and takes the new value. The model holds them in a `JsObject` ([`js_object.rs`](../crates/ferrigura-model/src/js_object.rs)), which serde writes as a JSON object in that order. The canonical example ([`canonical.rs`](../crates/ferrigura-syntax/examples/canonical.rs)) writes `links` as a list of `[key, value]` pairs so key order stays explicit. `properties` stay an object, as no output depends on their order.
 
 ## Mindmap
 

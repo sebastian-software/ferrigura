@@ -60,5 +60,5 @@
       }
     }
   ],
-  "ignorePatterns": ["vendor/**", "node_modules/**"]
+  "ignorePatterns": ["node_modules/**"]
 }

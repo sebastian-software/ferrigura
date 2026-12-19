@@ -22,11 +22,11 @@ import { writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { extname, join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { chromium } from 'playwright';
 
-import { root } from './geometry/common.js';
+const root = fileURLToPath(new URL('../../', import.meta.url));
 
 /** The fixture folders of the types that ferrigura, Pele and Mermaid all render. */
 const TYPES = [
