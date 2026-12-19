@@ -21,8 +21,8 @@ const CLASSIC_TEXT_COLOR: &str = "#131300";
 /// The classic default theme's background.
 const CLASSIC_BACKGROUND: &str = "#ffffff";
 
-/// The width of the container the harness renders in: the page's viewport, 1200 px
-/// (`docs/LEARNINGS.md`, "The page fixes the clock, the random numbers and the environment").
+/// The width of the container the screen scale assumes, 1200 px (`docs/LEARNINGS.md`, "Rendering
+/// fixes the clock, the random numbers and the screen").
 const CONTAINER_WIDTH: f64 = 1200.0;
 
 /// The scale of the SVG on the screen when the reference measures its texts. The SVG has the

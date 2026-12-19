@@ -103,8 +103,8 @@ await writeData(
   })
 );
 /**
- * The checks against Mermaid, per diagram type, from the coverage table of
- * docs/diagrams/README.md, which `pnpm -C tools/port port:status` rewrites.
+ * The checks against Mermaid, per diagram type, from the hand-maintained coverage table of
+ * docs/diagrams/README.md.
  */
 async function readCoverage() {
   const source = await readFile(new URL('docs/diagrams/README.md', repository), 'utf8');

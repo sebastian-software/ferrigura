@@ -1,8 +1,8 @@
 //! JavaScript's `Math` functions, bit for bit, as the browser computes them.
 //!
-//! The layouts run at render time in the browser, and the geometry checks render in Chromium 151
-//! (Playwright's), so the default functions are Chromium's. The parser differentials run in Node, which
-//! computes some functions differently, so the [`node`] module has Node 24's (V8 13.6) functions.
+//! The layouts run at render time in the browser, and the browser checks render in Chromium 151
+//! (Playwright's), so the default functions are Chromium's. Node computes some functions
+//! differently, so the [`node`] module has Node 24's (V8 13.6) functions.
 //!
 //! | Function | Default (Chromium 151) | [`node`] (Node 24) |
 //! |---|---|---|
@@ -75,7 +75,7 @@ pub use fused::CONTRACTS;
 pub use hypot::hypot;
 pub use pow::pow;
 
-/// V8 13.6 (Node 24), with its fdlibm functions: what the parser differentials run against. The
+/// V8 13.6 (Node 24), with its fdlibm functions. The
 /// fdlibm functions fuse multiply-adds on targets that have them (see [`CONTRACTS`]).
 pub mod node {
     pub use crate::hypot::hypot;

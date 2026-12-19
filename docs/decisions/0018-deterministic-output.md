@@ -8,13 +8,13 @@ With the build, target and fonts fixed, ferrigura produces repeatable SVG from t
 
 - **Random numbers** come from fixed values: a fixed fraction for the divergence of rough.js double strokes, and ids derived from the input where the reference draws random ones.
 - **The clock** is read only for the dates that depend on it (the gantt's today marker and dates without a day): from `RenderOptions::now` when it is set, from the system clock otherwise. Dates are in UTC.
-- **The screen** is the harness page's: a renderer that reads the screen or its container (the gantt's `offsetWidth`) gets 1200 px, unless the configuration sets a width.
+- **The screen** is fixed: a renderer that reads the screen or its container (the gantt's `offsetWidth`) gets 1200 px, unless the configuration sets a width.
 - **Render state is local.** Counters and IDs live for one render. A process can reuse the verified default font bytes. Registered fonts belong to their renderer.
 - **The SVG id** is derived from the text, configuration, and render options unless the caller sets one. The options include the color scheme, animation order and speed, font embedding and sources, an explicitly requested layout engine, and an explicit `now`. Give repeated instances of the same inputs distinct explicit ids when inlining them together.
 
 ## Why
 
-Repeatable renders let build tools cache and diff SVG and let the test suite pin output bytes ([0005](./0005-quality-gates.md)). The reference can carry module-level state between renders, so the comparison harness controls the clock, random numbers and viewport ([0015](./0015-differential-testing.md)).
+Repeatable renders let build tools cache and diff SVG and let the test suite pin output bytes ([0005](./0005-quality-gates.md)). The reference can carry module-level state between renders and reads the clock, random numbers and viewport of its page; ferrigura replaces each with a fixed value or an option.
 
 ## Consequences
 
@@ -24,4 +24,4 @@ Repeatable renders let build tools cache and diff SVG and let the test suite pin
 
 ## Related
 
-[0005](./0005-quality-gates.md), [0015](./0015-differential-testing.md); [LEARNINGS.md](../LEARNINGS.md#the-page-fixes-the-clock-the-random-numbers-and-the-environment), [LEARNINGS.md](../LEARNINGS.md#the-reference-keeps-state-between-renders-ferrigura-does-not).
+[0005](./0005-quality-gates.md), [0015](./0015-differential-testing.md); [LEARNINGS.md](../LEARNINGS.md#rendering-fixes-the-clock-the-random-numbers-and-the-screen), [LEARNINGS.md](../LEARNINGS.md#the-reference-keeps-state-between-renders-ferrigura-does-not).

@@ -49,7 +49,7 @@ A note stands beside its state, at the state's height, so that the states of the
 - **`states`**, the root document's states in the order of their first mention: `id`, `type` (the first type the state was given), `descriptions`, `doc`, `note`, `classes`, `styles` and `textStyles` (always empty here).
 - **`relations`**, **`classes`** (`id`, `styles`, `textStyles`) and **`links`** (one per `click` statement, in source order).
 
-The model leaves out `dividerCnt`, `startEndCount`, the link map's keys beyond the state id, the callback functions and tooltips' bindings, `getData()` and the DB's `stmt` field on entries. A trailing concurrency region gets a random id in the reference; the model writes `<generated:k>` for the k-th one, in the order the reference creates them, and the exporter numbers the reference's ids the same way (`tools/port/state-generated.ts`). The conventions common to all models are in [canonical-model.md](../canonical-model.md).
+The model leaves out `dividerCnt`, `startEndCount`, the link map's keys beyond the state id, the callback functions and tooltips' bindings, `getData()` and the DB's `stmt` field on entries. A trailing concurrency region gets a random id in the reference; the model writes `<generated:k>` for the k-th one, in the order the reference creates them. The conventions common to all models are in [canonical-model.md](../canonical-model.md).
 
 ## Parsing
 
@@ -102,8 +102,6 @@ Quirks of the reference that are kept on purpose:
 
 ## Known gaps
 
-- Fixtures with `look: handDrawn` are not compared in the geometry run.
-
 Transitions are masked under their edge labels so labels read cleanly on any ground without an opaque background rectangle.
 
 ## Checking it
@@ -113,9 +111,7 @@ explicit curve, both the SVG renderer and Mermaid's `resolveEdgeCurveType` fall 
 `flowchart.curve`. The [curve probe](../../tools/port/geometry/probes/state/p01-flowchart-curve.mmd)
 compares branching and returning transitions with `flowchart.curve: stepAfter` in Chromium.
 
-- `pnpm -C tools/port port:diff state` compares the canonical models on both fixture folders (`state-diagram`, `state-diagram-v2`), the state inputs of `e2e/platform/dev-diagrams`, the specs and the docs; the reference's detector runs first.
-- `pnpm -C tools/port port:diff state-data` compares `getData` (`export-state-data.ts`, the `state_data` example), with the random region ids numbered in creation order; `pnpm -C tools/port port:diff config` compares the `state` section.
-- `pnpm -C tools/port port:geometry state` renders every fixture with both in Chromium and compares geometry.
+- The fixtures of both folders (`e2e/diagrams/state-diagram/`, `e2e/diagrams/state-diagram-v2/`) and the probes under `tools/port/geometry/probes/state/` are pinned in the snapshots (`crates/ferrigura/tests/snapshots/svg.tsv`), and the visual regression suite renders the state cases of `tools/port/visual/corpus.txt` in Chromium.
 - Rust: the `state_*_spec.rs` files in `ferrigura-syntax/tests` (ported from the reference's state specs; the renderer and DB-direct tests are ignored with their reasons), `state_data_*_spec.rs` in `ferrigura-render/tests` (color slots, notes, styles), `crates/ferrigura/tests/state.rs` for the root, markers, title and the colors of the rough shapes, and the state graphs among the captured inputs of `ferrigura-elk` (`tests/corpus/state-diagram*`).
 
 ## Learnings

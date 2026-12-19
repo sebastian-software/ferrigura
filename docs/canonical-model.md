@@ -1,6 +1,6 @@
 # Canonical model
 
-The canonical model is the JSON form of a parsed diagram that both the Rust parsers and the JS exporters in [`tools/port/`](../tools/port/) produce. The differential run compares the two outputs of every input ([0015](./decisions/0015-differential-testing.md)). The Rust structs live in [`crates/ferrigura-model`](../crates/ferrigura-model/); this page fixes the conventions they follow, and their doc comments refer here.
+The canonical model is the JSON form of a parsed diagram, as serde writes the model that a Rust parser produces. The Rust structs live in [`crates/ferrigura-model`](../crates/ferrigura-model/); this page fixes the conventions they follow, and their doc comments refer here.
 
 The model is ours, not a dump of the JS DB: where the DB holds something that the input does not contain, or that only rendering needs, the model leaves it out. The rules below say which, and why.
 
@@ -8,9 +8,9 @@ The model is ours, not a dump of the JS DB: where the DB holds something that th
 
 - Every model has `"version": 2`, the constant `CANONICAL_VERSION`. It changes when a field is added, removed or changes meaning; the change is described in this page before the code changes.
 - Keys are camelCase (`showData`, `accTitle`, `accDescr`), as serde writes them with `rename_all = "camelCase"`.
-- Strings are always present. An absent header text is `""`, not `null`, because the DB defaults to `''` and the JS exporters read it that way.
-- Numbers are JSON numbers. The differential run compares them with `===`, so `-0` and `0` agree.
-- Objects are compared without regard to their key order. Where the order is part of the model, the differential run writes the object as a list of `[key, value]` pairs on both sides (the links of a sequence actor, see [Sequence](#sequence)).
+- Strings are always present. An absent header text is `""`, not `null`, because the DB defaults to `''`.
+- Numbers are JSON numbers.
+- The key order of an object carries no meaning, except where the model keeps JavaScript's key order (the links of a sequence actor, see [Sequence](#sequence)).
 
 ## Text
 
@@ -40,7 +40,7 @@ A JSON number is read to the exact double that JavaScript reads from the same te
 
 When a value is written back, it is written with the shortest representation that reads back to the same double, which is what JavaScript prints. Nothing else rounds a number on the way.
 
-JSON has no `NaN` and no infinity. A number that is not finite is written as the string `"NaN"`, `"Infinity"` or `"-Infinity"`; the configuration (`value.rs`) does so. The exporters write the same strings, since `JSON.stringify` would write `null`.
+JSON has no `NaN` and no infinity. A number that is not finite is written as the string `"NaN"`, `"Infinity"` or `"-Infinity"`, where `JSON.stringify` would write `null`; the xychart and quadrant chart models do so.
 
 ## Title precedence
 
@@ -80,7 +80,7 @@ The xychart model is the DB state after the parse, before the chart builder runs
 - **Absent values are `null`.** A category without a value is `[category, null]`. The other fields keep `""` and `[]` as the rule above says.
 - **Non-finite numbers** (the range of a chart with no plot, or a number beyond the double range) are the sentinel strings, as in the other models.
 - **X values are strings** as the DB stores them: the category, or the JavaScript string of the linear position (`1.6666666666666667`, `1e-7`).
-- **Colors** are the palette entries of the theme the configuration resolves to, one per plot in declaration order. The exporter applies ferrigura's rule for themes it does not ship.
+- **Colors** are the palette entries of the theme the configuration resolves to, one per plot in declaration order. A theme that ferrigura does not ship resolves by ferrigura's rule ([xychart](./diagrams/xychart.md#differences-from-mermaid)).
 
 ## QuadrantChart
 
@@ -105,7 +105,7 @@ The ER model is the DB state after parsing (`erDb.ts`), with the DB's names in c
 
 The gantt model is the DB state after `getTasks()` (`ganttDb.js`), with the field list and the exclusions in [its page](./diagrams/gantt.md). Its own rules:
 
-- **Dates are numbers.** `startTime`, `endTime` and `renderEndTime` are epoch milliseconds in UTC, and `null` is a date the DB leaves unresolved or an Invalid Date. The parser takes the current time as an option (`now`), for the dates that take missing parts from the clock; the differential run gives both sides the same fixed clock under `TZ=UTC`.
+- **Dates are numbers.** `startTime`, `endTime` and `renderEndTime` are epoch milliseconds in UTC, and `null` is a date the DB leaves unresolved or an Invalid Date. The parser takes the current time as an option (`now`), for the dates that take missing parts from the clock; the tests pass a fixed clock and read dates in UTC.
 - **Sanitized texts.** `title`, `accTitle` and `accDescr` are the DB values after the sanitizer of the flowchart ([`sanitize.rs`](../crates/ferrigura-syntax/src/sanitize.rs)), with the DB's whitespace rules. A `title` statement overrides the front matter title even when it sanitizes to empty. Task texts and section names are raw.
 - **Links** map a task id to the URL of its `click … href` statement (after `sanitizeUrl`, or as written when `securityLevel` is `loose`), for the tasks that exist when the line is read. Callbacks are not in the model (decision 0006).
 - **Statements are raw.** `dateFormat`, `axisFormat`, `tickInterval` and `todayMarker` keep the text after their keyword, blanks included; `includes` and `excludes` are lower case and de-duplicated in first-seen order.
@@ -114,7 +114,7 @@ The gantt model is the DB state after `getTasks()` (`ganttDb.js`), with the fiel
 
 The sequence model is the DB state after parsing (`sequenceDb.ts`), with the field list and the exclusions in [its page](./diagrams/sequence.md). Its own rule:
 
-- **Links keep the key order of a JavaScript object.** An actor's links keep JavaScript `for…in` order: the array indices (the canonical integers from 0 to 2^32 − 2) first, ascending, then the other keys in insertion order; a repeated key keeps its place and takes the new value. The model holds them in a `JsObject` ([`js_object.rs`](../crates/ferrigura-model/src/js_object.rs)), which serde writes as a JSON object in that order. The canonical example ([`canonical.rs`](../crates/ferrigura-syntax/examples/canonical.rs)) writes `links` as a list of `[key, value]` pairs so key order stays explicit. `properties` stay an object, as no output depends on their order.
+- **Links keep the key order of a JavaScript object.** An actor's links keep JavaScript `for…in` order: the array indices (the canonical integers from 0 to 2^32 − 2) first, ascending, then the other keys in insertion order; a repeated key keeps its place and takes the new value. The model holds them in a `JsObject` ([`js_object.rs`](../crates/ferrigura-model/src/js_object.rs)), which serde writes as a JSON object in that order. `properties` stay an object, as no output depends on their order.
 
 ## Mindmap
 
@@ -128,5 +128,5 @@ The mindmap model is the DB state after the parse (`mindmapDb.ts`): the tree fro
 ## Left out, and why
 
 - **Escaped text.** Escaping for SVG belongs to rendering. Sanitizing is in the model for the flowchart DB only (see Sanitization above).
-- **Configuration and directives.** `%%{init: …}%%` and the front matter `config` block are read by `ferrigura-syntax`'s `config` module and resolved by `ferrigura-model`'s `config` module (the effective configuration, checked by `pnpm -C tools/port port:diff config`). The grammar treats directives and comments as hidden, so they never reach a model.
+- **Configuration and directives.** `%%{init: …}%%` and the front matter `config` block are read by `ferrigura-syntax`'s `config` module and resolved by `ferrigura-model`'s `config` module (the effective configuration). The grammar treats directives and comments as hidden, so they never reach a model.
 - **Source positions.** Errors carry them; models do not.

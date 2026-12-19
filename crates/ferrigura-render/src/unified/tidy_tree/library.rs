@@ -5,8 +5,7 @@
 //! The library's objects are arena indices here, and the sequence of every operation is the
 //! library's, so the positions are the library's bit for bit: the operands keep their order in each
 //! sum and difference (`positionRoot`, `addChildSpacing`, `seperate`). The library is MIT licensed
-//! (Copyright (c) 2019 Michael Wong); its source is vendored in
-//! `tools/port/vendor/non-layered-tidy-tree-layout/`.
+//! (Copyright (c) 2019 Michael Wong).
 
 use super::TidyTreeError;
 

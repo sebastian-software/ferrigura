@@ -1,8 +1,7 @@
 # Keys that the reference accepts in directives and front matter, but that the schema does not
 # name: the theme variables of the default theme, and the TypeScript-only sections of
-# packages/mermaid/src/defaultConfig.ts. Generated from the reference with
-# `pnpm -C tools/port port:diff config`; `build.rs` adds them to CONFIG_KEYS, and the differential run checks
-# that the two key sets are equal. Remove a line once the schema names its key.
+# packages/mermaid/src/defaultConfig.ts, as Mermaid's `configKeys` lists them. `build.rs` adds
+# them to CONFIG_KEYS. Remove a line once the schema names its key.
 THEME_COLOR_LIMIT
 activationBkgColor
 activationBorderColor

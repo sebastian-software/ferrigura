@@ -1,7 +1,6 @@
 //! The gantt renderer's output: the order of its elements, the widths of the labels, the rows of the
 //! compact layout, the today marker and the excluded days, as `ganttRenderer.js` writes them. The
-//! geometry against the reference is compared by `pnpm -C tools/port port:geometry gantt`; these tests pin the
-//! structure the comparison relies on.
+//! snapshots pin the full output of the gantt fixtures; these tests pin its structure.
 
 use ferrigura_model::config::{defaults, typed};
 use ferrigura_model::theme::{Theme, ThemeTokens};

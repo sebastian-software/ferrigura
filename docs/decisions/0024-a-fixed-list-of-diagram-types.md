@@ -18,7 +18,7 @@ ferrigura draws ten diagram types, in three groups:
 
 ## Why
 
-A fixed list lets ferrigura maintain each parser and renderer, exercise changes to shared code, and publish the scope of its checks. Each type needs its own corpus and harness, and some need their own layout engine.
+A fixed list lets ferrigura maintain each parser and renderer, exercise changes to shared code, and publish the scope of its checks. Each type needs its own corpus and specs, and some need their own layout engine.
 
 A clear error is better than a confusing one: a text of a type ferrigura does not draw is valid Mermaid, so a parse error would blame the text. Naming the type and the list tells the user what ferrigura does instead.
 

@@ -1,7 +1,7 @@
 //! The flowchart as the layout and the renderer read it: a port of `getData` in
 //! `packages/mermaid/src/diagrams/flowchart/flowDb.ts`, which fills the layout data of
-//! [`crate::unified::data`]. See `docs/diagrams/flowchart.md#layout-data`. The differential run
-//! (`pnpm -C tools/port port:diff flowchart-data`) compares it with the reference's `getData()`.
+//! [`crate::unified::data`]. See `docs/diagrams/flowchart.md#layout-data`. The `*_get_data_spec.rs`
+//! tests check it against the cases of the reference's `getData` specs.
 
 use std::collections::{HashMap, HashSet};
 

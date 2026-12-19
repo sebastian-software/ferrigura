@@ -32,7 +32,7 @@ when the viewer requests reduced motion.
 - `showData`: true only when the keyword directly follows `pie` on the same line.
 - `sections`: the slices as `{ label, value }`, in the order of their first appearance.
 
-The texts are the source text after the grammar's value rules: unsanitized and unescaped ([canonical-model.md](../canonical-model.md#pie)). The DB's setters sanitize header texts with DOMPurify, which needs a DOM, so the exporter applies only the two whitespace rules of the setters (`tools/port/pie-header.ts`).
+The texts are the source text after the grammar's value rules: unsanitized and unescaped ([canonical-model.md](../canonical-model.md#pie)). The DB's setters also sanitize header texts with DOMPurify; the model applies only the two whitespace rules of the setters ([canonical-model.md](../canonical-model.md#sanitization)).
 
 A label given twice keeps its first value and its first position, as `addSection` does. A negative value is an error, and it is checked before the duplicate test, so a negative value under a repeated label is an error too. A value of `-0` is kept as written.
 
@@ -62,7 +62,7 @@ The parser reads the tokens of the shared lexer (`lexer.rs`) with a cursor: `pie
 
 - Labels are SVG text; there are no HTML labels ([0009](../decisions/0009-svg-text-labels.md)).
 - Colors are custom properties with attribute fallbacks, and only the two redux themes ship. The reference's `default`, `forest`, `neutral` and `dark` themes are drawn with the redux theme their name falls back to ([0011](../decisions/0011-themes-as-css-variables.md)).
-- A slice carries a class `pie-slot-<n>` of ferrigura's own, for its color slot. The geometry key leaves it out.
+- A slice carries a class `pie-slot-<n>` of ferrigura's own, for its color slot.
 - The width of the root is rounded to Chromium's layout unit (see Learnings). The reference's width is already on that grid, because the browser measured it.
 - The id of a diagram is a hash of its text and configuration unless the caller gives one, and every selector starts with it, so several diagrams can share a page.
 
@@ -73,17 +73,12 @@ The parser reads the tokens of the shared lexer (`lexer.rs`) with a cursor: `pie
 
 ## Checking it
 
-- `pnpm -C tools/port port:diff pie` compares the canonical models on every input: the fixtures, the string literals and docs of the reference, and the cases in `tools/port/cases.ts`.
-- `pnpm -C tools/port port:check-header` compares the header rules of `pie-header.ts` with the real DB setters, with jsdom as the DOM.
-- `pnpm -C tools/port port:geometry pie` and the specialized `pnpm -C tools/port port:geometry-pie` compare the geometry in Chromium: the viewBox, the outer circle, the angles of every slice (within 1e-5 rad), the label boxes, the title and the legend. `--images <dir>` writes side-by-side images.
-- `pnpm -C tools/port port:scope-pie` inlines three pies with different ids in one page under a stylesheet that paints every path, text and rectangle, and checks that each keeps its own colors under light, under dark and with style sheets off.
-- `pnpm -C tools/port port:diff config` covers the `pie` section.
-- The Rust specs are `crates/ferrigura-syntax/tests/pie_spec.rs` (`pie.spec.ts`) and `pie_grammar.rs` (`packages/parser/tests/pie.test.ts`). `crates/ferrigura/tests/pie.rs` checks the SVG, and the pie fixtures are in the snapshots. The reference's `pieRenderer.spec.ts` checks the DOM of the reference's own renderer and is not ported; the geometry run takes its place. Two of the three configuration tests of `pie.spec.ts` are `it.todo` in the reference and stay ignored.
+- The fixtures under `e2e/diagrams/pie/` are pinned in the snapshots (`crates/ferrigura/tests/snapshots/svg.tsv`), and the visual regression suite renders the pie cases of `tools/port/visual/corpus.txt` in Chromium.
+- The Rust specs are `crates/ferrigura-syntax/tests/pie_spec.rs` (`pie.spec.ts`) and `pie_grammar.rs` (`packages/parser/tests/pie.test.ts`). `crates/ferrigura/tests/pie.rs` checks the SVG, and the pie fixtures are in the snapshots. The reference's `pieRenderer.spec.ts` checks the DOM of the reference's own renderer and is not ported; the snapshots and the visual regression suite take its place. Two of the three configuration tests of `pie.spec.ts` are `it.todo` in the reference and stay ignored.
 
 ## Learnings
 
 - **A width off the 1/64 px grid changes the text.** Chromium lays text out in units of 1/64 px. A root width that is not on that grid makes it scale the drawing by a fraction and lay the text out at the scaled size, which moves widths by a few hundredths of a pixel. `layout_unit` snaps the width.
-- **The reference writes path numbers with three decimals** (d3-path). An angle can therefore be off by up to 2.7e-6 rad on the outer radius, and the geometry run compares angles at 1e-5 rad.
-- **Both sides must measure after the embedded faces have loaded.** The geometry page loads the fixture face as a web font and waits for `document.fonts.ready`.
+- **The reference writes path numbers with three decimals** (d3-path). An angle read back from the path can therefore be off by up to 2.7e-6 rad on the outer radius.
 - **The legend and the title are measured as boxes, placed by advances.** The reference reads the legend through `getBoundingClientRect`, so its width is the box of the glyphs, and the title's width in the viewBox is a box too, while the title is placed by its advance. Both come from `ferrigura-text` (`measure_box`, `layout_width`).
 - **The color slot is the position among all sections.** A slice that is too small to be drawn still advances the colors of the slices after it.

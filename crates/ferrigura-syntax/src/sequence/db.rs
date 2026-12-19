@@ -589,7 +589,7 @@ mod tests {
 
     #[test]
     fn links_keep_the_key_order_of_a_javascript_object() {
-        // The order of a JavaScript object, as for the link cases of `tools/port/cases.ts`.
+        // The order of a JavaScript object: array indices ascending, then the other keys in insertion order.
         let keys = link_keys(
             "sequenceDiagram\nparticipant A\n\
              links A: {\"Zulu\": \"https://z.test\", \"10\": \"https://10.test\", \"Alpha\": \"https://a.test\", \"Zulu\": \"https://z2.test\"}\n\

@@ -4,7 +4,7 @@
 
 ## Decision
 
-**Each diagram type has a canonical model.** The model is ferrigura's own versioned JSON form of a parsed diagram, not a dump of Mermaid's diagram DB: it holds what the input says and leaves out what only rendering needs. The Rust structs serialize to it, and the harness's exporters turn the reference's DB into it, so the two can be compared on every input. Its conventions (text, sanitization, numbers, title precedence, and what each type keeps and leaves out) are in [canonical-model.md](../canonical-model.md).
+**Each diagram type has a canonical model.** The model is ferrigura's own versioned JSON form of a parsed diagram, not a dump of Mermaid's diagram DB: it holds what the input says and leaves out what only rendering needs. The Rust structs serialize to it. Its conventions (text, sanitization, numbers, title precedence, and what each type keeps and leaves out) are in [canonical-model.md](../canonical-model.md).
 
 **The configuration is resolved once per level**, at the level where it can change:
 

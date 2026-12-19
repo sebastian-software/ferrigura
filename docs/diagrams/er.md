@@ -96,25 +96,22 @@ Quirks of the reference that are kept on purpose:
 
 ## Known gaps
 
-- Fixtures with `look: handDrawn` and those with glyphs the default faces do not cover (see [0010](../decisions/0010-text-measurement-and-fonts.md)) are not compared in the geometry run.
 - The ported specs leave out the reference's `it.skip` (the lexer cannot handle non-English letters) and two tests with empty bodies.
 
 ## Checking it
 
-- `pnpm -C tools/port port:diff er` compares the canonical models on the fixtures, the string literals of the JavaScript specs, the docs and the generated character cases of `cases.ts`; the reference's real header setters run with the DOM that DOMPurify needs.
-- `pnpm -C tools/port port:diff er-data` compares `getData` (`export-er-data.ts`, the `er_data` example); `pnpm -C tools/port port:diff config` compares the `er` section.
-- `pnpm -C tools/port port:geometry er` renders every fixture with both in Chromium and compares geometry.
+- The fixtures under `e2e/diagrams/er-diagram/` are pinned in the snapshots (`crates/ferrigura/tests/snapshots/svg.tsv`), and the visual regression suite renders the er-diagram cases of `tools/port/visual/corpus.txt` in Chromium.
 - Rust: `er_spec.rs`, `er_characters_spec.rs` (the reference's loop over characters, one generated test per case), `er_db_spec.rs` and `er_subgraph_spec.rs` in `ferrigura-syntax/tests`, `er_get_data_spec.rs` in `ferrigura-render/tests`, and the ER graphs among the captured inputs of `ferrigura-elk` (`tests/corpus/er-diagram__*`).
 
 ## Learnings
 
 - **The default look is neo**, although the top-level default is classic: the `er` section defaults it, and the scope resolution picks it up.
-- **The padding scale depends on `htmlLabels`.** `erBox` multiplies `diagramPadding` and `entityPadding` by 1.25 when `htmlLabels` is false, and only on the attribute path; an entity without attributes uses the unscaled `diagramPadding`. ferrigura follows the setting (1 by default, 1.25 for `false`), while drawing SVG text in both; the geometry run forces `false`.
+- **The padding scale depends on `htmlLabels`.** `erBox` multiplies `diagramPadding` and `entityPadding` by 1.25 when `htmlLabels` is false, and only on the attribute path; an entity without attributes uses the unscaled `diagramPadding`. ferrigura follows the setting (1 by default, 1.25 for `false`), while drawing SVG text in both.
 - **`rowOdd` and `rowEven` are not set by the redux themes.** Only the base, default and dark themes define them, so with `redux-color` the reference draws the row rectangles without a fill path (the first row group has one path). ferrigura reads the tokens when a theme has them and draws no fill otherwise.
 - **A box without attributes wraps at 120**, the `flowchart.wrappingWidth`, in the declared font size; an attribute cell never wraps because its wrap width is its own width plus 100.
 - **The minimum-width test uses an integer.** `calculateTextWidth` rounds, so `calc(label) + 2·padding < 100` compares a rounded value, while the cells' boxes come from the SVG text's `getBBox`.
 - **The column-adjustment quirk.** The surplus width is computed with the header's `nameBBox`, because the loop's `nameBBox` is block-scoped; `keys.join()` joins with a comma and no blank.
 - **Edge ids count relationships,** not pairs, so parallel relationships between two entities get `id_A_B_1` and `id_A_B_2`.
 - **`nodeSpacing` and `rankSpacing` are dead for ELK.** The renderer writes 140 and 80 into the flowchart section; the ELK path reads its own options.
-- **Subgraph members are phantoms.** The strings of `classDef`, `class`, `style` and the accessibility statements inside a subgraph are in `nodes` and take part in the removal of members that an earlier subgraph holds. They are not drawn; the cases of `cases.ts` pin them.
+- **Subgraph members are phantoms.** The strings of `classDef`, `class`, `style` and the accessibility statements inside a subgraph are in `nodes` and take part in the removal of members that an earlier subgraph holds. They are not drawn.
 - **`accDescr` loses blank lines.** The setter's `\n\s+` to `\n` replaces the converter of pie, so `line one`, a blank line and `  line two` becomes `line one\nline two`.

@@ -1,7 +1,7 @@
 //! The time intervals and the ticks of d3-time 3.1.0, in UTC.
 //!
 //! The reference uses the local-time intervals (`timeDay`, `timeMonth`, ...). The port runs in UTC
-//! (`docs/LEARNINGS.md`, "The page fixes the clock"), where the local calendar is the UTC calendar, so the UTC definitions here
+//! (`docs/LEARNINGS.md`, "Rendering fixes the clock, the random numbers and the screen"), where the local calendar is the UTC calendar, so the UTC definitions here
 //! are the reference's. The source is `d3-time/src/{interval,ticks,millisecond,second,minute,hour,
 //! day,week,month,year,duration}.js` (version 3.1.0, `node_modules/.pnpm`).
 //!

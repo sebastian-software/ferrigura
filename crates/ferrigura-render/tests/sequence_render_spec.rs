@@ -16,7 +16,7 @@ use ferrigura_render::sequence;
 use ferrigura_render::style::Tone;
 use ferrigura_syntax::sequence::{Options, parse_with};
 
-/// The font of the geometry harness (`tools/port/geometry/common.ts`, `FORCED_SETTINGS`).
+/// The font the recorded fixtures use.
 const FONT_FAMILY: &str = "\"Lexica Ultralegible\"";
 
 /// An element of the SVG, read back with its attributes and children.
@@ -195,8 +195,8 @@ fn parse_svg(svg: &str) -> Node {
         .expect("an svg element")
 }
 
-/// The configuration the geometry harness renders with: the defaults, the classic look, the
-/// redux-color theme and the harness font.
+/// The configuration of these tests: the defaults, the classic look, the redux-color theme and
+/// the font the recorded fixtures use.
 fn render_config() -> MermaidConfig {
     let mut config = config::typed(&config::defaults()).expect("the defaults are a configuration");
     config.look = "classic".into();
@@ -834,7 +834,7 @@ mod sequence_diagram_apa_rendering {
         // to the dark palette: the drawing is the one of `redux-dark-color`.
         let mut config = apa_config();
         config.sequence.wrap = true;
-        // `theme: 'dark'` resolves to the dark palette the harness ships; the renderer gets that name.
+        // `theme: 'dark'` resolves to the dark palette ferrigura ships; the renderer gets that name.
         assert_eq!(Theme::from_name("dark"), Theme::ReduxDarkColor);
         config.theme = "redux-dark-color".into();
         let text = "sequenceDiagram\n%%{wrap}%%\nAlice->>Bob: Hello Bob, how are you? If you are not available right now, I can leave you a message. Please get back to me as soon as you can!\nNote left of Alice: Bob thinks\nBob->>Alice: Fine!";

@@ -13,9 +13,7 @@
 //!
 //! **The reference.** Mermaid's own bundle does not contain the package; a host page registers it
 //! with `registerLayoutLoaders`, and without that `layout: tidy-tree` quietly becomes `cose-bilkent`.
-//! ferrigura draws the tidy tree, and the checks compare it with the registered package, which the
-//! harness builds from the sources vendored under `tools/port/vendor/` (the package and the library;
-//! `tools/port/geometry/tidy-tree-bundle.ts`). The package's `render.ts` is
+//! ferrigura draws the tidy tree as the registered package lays it out. The package's `render.ts` is
 //! renderer glue that the unified renderer replaces; edge paths still go through the shared
 //! `insertEdge` and `fixCorners`, so the renderer must draw the points the same way.
 //!
@@ -27,13 +25,12 @@
 //! port returns [`TidyTreeError::SiblingListExhausted`] instead of panicking.
 //!
 //! **Checks.** `tests/tidy_tree_reference.rs` lays out the captured cases with the port and compares
-//! every field with the reference's result, with `==` and no tolerance. `pnpm -C tools/port
-//! port:tidy-tree` captures them in Chromium into `tests/data/tidy-tree/`: the six mindmap fixtures
-//! that set the layout (the input is the measured box of each node, as the renderer hands it over),
-//! ten hand-picked trees (the quirks and the reference's edge cases), and 240 seeded random trees
-//! (depth up to 4, up to 8 children, a few zero sizes, every mindmap shape). `TIDY_TREE_RANDOM` and
-//! `TIDY_TREE_OUT` capture a larger run, which an ignored test reads from `target/`. The library's
-//! own known answers are unit tests in `library`.
+//! every field with the reference's result, with `==` and no tolerance. The cases are a committed
+//! corpus under `tests/data/tidy-tree/`, captured from the package in Chromium: the six mindmap
+//! fixtures that set the layout (the input is the measured box of each node, as the renderer hands
+//! it over), ten hand-picked trees (the quirks and the reference's edge cases), and 240 seeded
+//! random trees (depth up to 4, up to 8 children, a few zero sizes, every mindmap shape). The
+//! library's own known answers are unit tests in `library`.
 //!
 //! The quirks of the reference that the port keeps, each probed:
 //! - The first level of each side is centered on the tops of its nodes, which is off by the half

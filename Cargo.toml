@@ -23,10 +23,6 @@ autobenches = false
 path = "crates/ferrigura/src/lib.rs"
 
 [[example]]
-name = "flowchart-elk"
-path = "crates/ferrigura/examples/flowchart-elk.rs"
-
-[[example]]
 name = "tala_pilot"
 path = "crates/ferrigura/examples/tala_pilot.rs"
 
@@ -159,7 +155,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 
 # The correctly rounded functions of ferrigura-jsmath run in the inner loops of the layouts; a debug
-# build of them makes the differential tests too slow.
+# build of them makes the corpus tests too slow.
 [profile.dev.package.ferrigura-jsmath]
 opt-level = 3
 

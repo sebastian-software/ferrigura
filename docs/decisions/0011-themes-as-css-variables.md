@@ -14,11 +14,11 @@ A theme is a set of semantic color tokens; derived colors are computed in Rust, 
 
 ## Why
 
-Custom properties let one SVG follow the viewer's color scheme and let a page restyle diagrams, while the attributes keep simple renderers working. `light-dark()` instead of a media query lets a page with its own theme switch (a `color-scheme` set from a toggle) recolor its diagrams; a media query only sees the operating system's setting. Shipping Mermaid's own defaults keeps the geometry comparison with the reference meaningful.
+Custom properties let one SVG follow the viewer's color scheme and let a page restyle diagrams, while the attributes keep simple renderers working. `light-dark()` instead of a media query lets a page with its own theme switch (a `color-scheme` set from a toggle) recolor its diagrams; a media query only sees the operating system's setting.
 
 ## Consequences
 
-- The tokens are typed ([0008](./0008-canonical-model-and-typed-views.md)); `pnpm -C tools/port port:diff theme` compares the computed variables with the reference's.
+- The tokens are typed ([0008](./0008-canonical-model-and-typed-views.md)); `crates/ferrigura-model/tests/theme_and_tokens.rs` checks the computed variables.
 - Mermaid's classic themes (`default`, `dark`, `forest`, `neutral`, `base`) are not ported.
 - An inline diagram in a page that declares no `color-scheme` stays light; a page that supports dark mode declares it. `light-dark()` needs a browser from 2024 or later; renderers without it fall back to the presentation attributes.
 

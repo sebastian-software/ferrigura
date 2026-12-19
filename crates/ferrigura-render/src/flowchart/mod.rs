@@ -44,7 +44,7 @@ fn measure(input: &Context<'_, FlowchartDiagram, Section<'_>>) -> Result<Measure
     pipeline::measure(data, &Config::of(input))
 }
 
-/// The graphs of the layout step, for the differential comparison.
+/// The graphs of the layout step, for tests and development probes.
 ///
 /// # Errors
 ///

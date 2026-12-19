@@ -6,8 +6,8 @@
 //! [--decode-fixture true|false]`
 //!
 //! `--config` is the `initialize` configuration as JSON; `--id` is the id of the SVG element, and
-//! `--scheme` the color scheme, and `--now` the current time in milliseconds since the epoch (the
-//! harness passes the clock it gives the reference). `--fonts` reads host-local font inputs for the harness: a JSON
+//! `--scheme` the color scheme, and `--now` the current time in milliseconds since the epoch (for
+//! a stable gantt today marker). `--fonts` reads host-local font inputs: a JSON
 //! object with `fonts` (`family`, `path`, `weight`, `style`) and `fallbacks` family names. Paths
 //! are relative to that JSON file. Without font inputs the verified defaults apply.
 //! `--decode-fixture true` decodes HTML character references in an e2e fixture once.

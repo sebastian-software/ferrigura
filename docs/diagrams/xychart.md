@@ -36,7 +36,7 @@ when the viewer requests reduced motion.
 - `plots`: in declaration order, either `{type: "line", title, strokeFill, strokeWidth: 2, data, pointLabels?}` or `{type: "bar", title, fill, data}`. `data` is a list of `[x, y]` pairs: `x` is a string (the category, or JavaScript's `String` of the linear position, such as `1.6666666666666667` or `1e-7`), `y` a number or `null` for a category the data does not reach. `pointLabels` is present only when some label is not empty, and holds `""` for the unlabeled points.
 - The colors (`strokeFill`, `fill`) are entries of the `plotColorPalette` of the theme the configuration resolves to, one per plot, counting lines and bars alike.
 
-Left out: the plot counter, the two flags that record a declared axis, the measuring group and the configuration itself (`port:diff config` checks it).
+Left out: the plot counter, the two flags that record a declared axis, the measuring group and the configuration itself.
 
 ## Parsing
 
@@ -74,10 +74,10 @@ The texts of the chart are written as SVG `<text>` with the resolved face, embed
 
 ## Differences from Mermaid
 
-- **Measurement.** The reference measures each text in the browser and divides the box by the scale of the SVG on the screen. ferrigura has no screen, and takes the harness's container: a chart wider than 1200 px is scaled to 1200 px, and each text is laid out at `fontSize * scale` and its box divided by the scale again (`screen_scale` in `config.rs`).
-- **Themes.** Only the shipped themes exist ([0011](../decisions/0011-themes-as-css-variables.md)): a configured theme that is not shipped takes the palette of `redux-color`, or of `redux-dark-color` for a name that ends in `dark`. The exporter applies the same rule to the reference, so both sides draw the same palette.
+- **Measurement.** The reference measures each text in the browser and divides the box by the scale of the SVG on the screen. ferrigura has no screen, and takes a 1200 px container: a chart wider than 1200 px is scaled to 1200 px, and each text is laid out at `fontSize * scale` and its box divided by the scale again (`screen_scale` in `config.rs`).
+- **Themes.** Only the shipped themes exist ([0011](../decisions/0011-themes-as-css-variables.md)): a configured theme that is not shipped takes the palette of `redux-color`, or of `redux-dark-color` for a name that ends in `dark`.
 - **Numeric strings.** A `titlePadding` written as the string `"5"` is read as 5. The reference concatenates it in the translate of an axis title (`translate(05, …)`).
-- **Text without glyphs.** A character the default faces lack is measured with the face's `.notdef`, where the reference measures a system fallback font. The geometry run leaves such fixtures out.
+- **Text without glyphs.** A character the default faces lack is measured with the face's `.notdef`, where the reference measures a system fallback font.
 - **Detector.** `xychartfoo` is not an xychart: ferrigura ends the detector at a word boundary.
 
 ## Known gaps
@@ -99,9 +99,9 @@ The texts of the chart are written as SVG `<text>` with the resolved face, embed
 - **Bars start at the bottom of the plot, not at zero.** The axes are inset by an outer padding at both ends, so the smallest value's bar is as high as the padding. On a linear x-axis the bar width follows the tick distance, not the point distance. A band axis with one category puts it in the middle, and a zero-width domain maps everything to the middle.
 - **The outer padding is set before the fit check** of the labels: a row of labels that does not fit is hidden, but its padding still moves the plot.
 - **Line paths are rounded to three decimals** (d3-path `digits` 3), axes and bars are not; a single-point line is closed with `Z`; a `NaN` coordinate is written as `NaN`.
-- **The left axis line has the class `axisl-line`**, a typo of the reference that the geometry key sees.
+- **The left axis line has the class `axisl-line`**, a typo of the reference that ferrigura keeps.
 - **The root is always `width="100%"`**: the reference passes `useMaxWidth` as a literal `true`.
-- **The DOM keeps an empty `<g>` before `main` and an empty `g.mermaid-tmp-group` last**, because the geometry key counts siblings.
+- **The DOM keeps an empty `<g>` before `main` and an empty `g.mermaid-tmp-group` last**, as the reference writes them.
 - **Text is written escaped, and the entity placeholders are decoded on the markup**: a title `A &amp; B` appears as `A &amp;amp; B`, and `#quot;hi#quot;` reads as `"hi"`.
 - **An inverted y-range** (`y-axis 10 --> 0`) puts 0 at the top, and the labels are still written in ascending order.
 

@@ -1,7 +1,7 @@
 //! The ER diagram as the layout and the renderer read it: a port of `getData` in
 //! `packages/mermaid/src/diagrams/er/erDb.ts` (lines 377-459), which fills the layout data of
-//! [`crate::unified::data`]. The differential run (`pnpm -C tools/port port:diff er-data`) compares it with the
-//! reference's `getData()`; see `docs/diagrams/er.md#layout-and-rendering`.
+//! [`crate::unified::data`]. `tests/er_get_data_spec.rs` checks it against the cases of the
+//! reference's `getData` specs; see `docs/diagrams/er.md#layout-and-rendering`.
 //!
 //! The reference's `getData` gives the subgraphs first, in reverse closing order, then the
 //! entities in insertion order, then the relationships. An entity's `padding` is undefined in the

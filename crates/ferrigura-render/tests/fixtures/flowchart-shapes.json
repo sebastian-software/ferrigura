@@ -1,5 +1,5 @@
 {
-  "description": "Flowchart shapes of stage A, measured in Chromium on the JavaScript reference (htmlLabels false, redux-color, Lexica Ultralegible). Written by tools/port/geometry/shape-probe.ts; read by crates/ferrigura-render/tests/flowchart_shapes.rs.",
+  "description": "Flowchart shapes of stage A, measured in Chromium on the JavaScript reference (htmlLabels false, redux-color, Lexica Ultralegible). A committed recording, read by crates/ferrigura-render/tests/flowchart_shapes.rs.",
   "config": {
     "htmlLabels": false,
     "theme": "redux-color",

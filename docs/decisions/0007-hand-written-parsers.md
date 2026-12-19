@@ -20,7 +20,7 @@ Weighed and not chosen: a parser generator per grammar style (LALRPOP for Jison,
 ## Consequences
 
 - Error messages are ferrigura's own. Ported specs that assert Mermaid's exact error text assert that parsing fails, and where, instead.
-- Every parser is checked against the reference's parser and DB on every input by the differential parse ([0015](./0015-differential-testing.md)).
+- Every parser is checked by the Rust ports of the reference's parser and DB specs ([0015](./0015-differential-testing.md)).
 
 ## Related
 

@@ -1,11 +1,10 @@
 //! The class diagram as the layout and the renderer read it: a port of `getData` in
 //! `packages/mermaid/src/diagrams/class/classDb.ts` (lines 738-865), which fills the layout data of
-//! [`crate::unified::data`]. The differential run (`pnpm -C tools/port port:diff class-data`) compares it with the
-//! reference's `getData()`.
+//! [`crate::unified::data`]. `tests/class_db_get_data_spec.rs` checks it against the cases of the
+//! reference's `getData` specs.
 //!
 //! Notes on the shape of the output, where the reference leaves a field `undefined` and the Rust
-//! type has no `Option` for it (the exporter in `tools/port/export-class-data.ts` writes the same
-//! defaults on its side):
+//! type has no `Option` for it:
 //! - a class, an interface and a relation have no `padding` (zero here, and left out of the JSON);
 //! - a class, a namespace, a note and an interface have no `labelType` but the notes' Markdown; the
 //!   Rust default (`text`) stands for the absent one, which no renderer reads for them;

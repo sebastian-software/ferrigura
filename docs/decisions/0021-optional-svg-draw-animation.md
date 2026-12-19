@@ -66,7 +66,7 @@ and edge styles.
 - Animation is a ferrigura render option, separate from Mermaid configuration.
 - The renderer produces one complete layout and SVG synchronously. The viewer
   plays the effect. There is no intermediate rendering or state between calls.
-- Existing corpus snapshots and the supported types' geometry runs check static
+- Existing corpus snapshots check static
   output. Separate snapshots pin the animated output; native browser checks
   compare its final pixels with static output and run exports with JavaScript
   disabled, alongside reduced motion, per-section easing, and average-speed checks.

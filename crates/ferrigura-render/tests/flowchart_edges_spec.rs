@@ -5,7 +5,7 @@
 //!
 //! Ignored: the swimlane clipping of `insertEdge` (a flowchart's edges are ELK edges and are never
 //! clipped to their shapes, and ferrigura does not draw swimlane diagrams), the config fallback of `resolveEdgeCurveType` (not ported),
-//! `computeLabelTransform` (the geometry run checks where the labels land, and HTML labels are out
+//! `computeLabelTransform` (the snapshots pin where the labels land, and HTML labels are out
 //! of scope), and `setTerminalWidth` (terminal labels are not in the flowchart model).
 
 use ferrigura_model::config::MermaidConfig;
@@ -74,11 +74,11 @@ fn should_fall_back_to_config_flowchart_curve_when_edge_curve_is_not_a_string_d3
 fn should_fall_back_to_config_flowchart_curve_when_edge_curve_is_null() {}
 
 #[test]
-#[ignore = "port: the geometry run checks where the label lands"]
+#[ignore = "port: the snapshots pin where the label lands"]
 fn accounts_for_bbox_x_y_offsets_when_centering_svg_label_html_labels_false() {}
 
 #[test]
-#[ignore = "port: the geometry run checks where the label lands"]
+#[ignore = "port: the snapshots pin where the label lands"]
 fn centers_svg_label_correctly_when_bbox_origin_is_at_zero_no_background_offset() {}
 
 #[test]

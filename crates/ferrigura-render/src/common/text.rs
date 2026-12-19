@@ -22,7 +22,7 @@
 //! - the reference also measures in `sans-serif` and keeps those values only when they are larger in
 //!   width, height and line height at once. ferrigura has no system sans-serif face, so it measures
 //!   the configured font. On this machine the reference keeps the configured font for all 492 probed
-//!   requests that have both measurements (`tools/port/text/common-fixture.ts`); the test
+//!   requests that have both measurements (`tests/fixtures/common-chromium.json`); the test
 //!   `the_reference_keeps_the_configured_font_for_every_probed_text` holds that finding.
 //!
 //! The reference memoizes `calculateTextDimensions`, `wrapLabel` and `breakString` by a string key
@@ -46,7 +46,7 @@ use crate::svg::number;
 ///
 /// `font_size` is in pixels: the reference writes it as `${fontSize}px`. `font_weight` is the CSS
 /// number (400 is normal, 700 bold). `font_family` is the configured family as the reference's
-/// CSS takes it, quotes included (the harness forces `"Lexica Ultralegible"`); it is part of the
+/// CSS takes it, quotes included (such as `"Lexica Ultralegible"`); it is part of the
 /// memo key; `fonts` independently selects the actual measured and embedded face.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TextStyle {
@@ -256,7 +256,7 @@ fn line_metrics(line: &str, style: &TextStyle) -> Result<(f64, f64), MeasureErro
 }
 
 /// The size Chromium lays SVG text out at: floored to 1/100 px. The probe shows the advance of a
-/// 10.005 px line equal to that of 10 px (`tools/port/text/common-fixture.ts`), as the box is in
+/// 10.005 px line equal to that of 10 px (`tests/fixtures/common-chromium.json`), as the box is in
 /// `ferrigura-text` (`metrics.rs`, where the same rule is applied to the box).
 fn laid_out_size(size: f64) -> f64 {
     ((size * 100.0) + 1e-6).floor() / 100.0

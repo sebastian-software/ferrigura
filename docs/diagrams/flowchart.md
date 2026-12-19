@@ -102,7 +102,7 @@ A vertex has:
 
 An edge has `id`, `isUserDefinedId`, `start`, `end` (a vertex or a subgraph id), `type` (`arrow_open`, `arrow_point`, `arrow_cross`, `arrow_circle`, the `double_` forms, or `INVALID`), `stroke` (`normal`, `thick`, `dotted`, `invisible`, or `INVALID`), `length` (at most 10, `null` for an `INVALID` link), `text`, `labelType`, `classes`, `style`, `interpolate`, and `animate` and `animation` from the edge's shape data. A subgraph has `id`, `title`, `labelType`, `nodes` (vertex and subgraph ids), `dir`, `classes` and `metadata` (the `@{ … }` keys after filtering). A class has `id` and `styles`, split as the DB splits them and not trimmed.
 
-What the model keeps from the DB's quirks, so that the differential run sees them:
+What the model keeps from the DB's quirks:
 
 - **Order.** Vertices are in creation order and edges in the order of the DB's `edges` array. Subgraphs are in closing order, so a nested subgraph comes before its parent, and a repeated id merges into its first position and keeps that declaration's title and direction. A subgraph's `nodes` keep the grammar's order, in which a chain's later nodes come first: `A --> B --> C` gives `[C, B, A]`, and `A & B --> C` gives `[C, A, B]`.
 - **Edge ids.** The `id` is always set: the user's `e1@` id when it is not used yet, else `L_<start>_<end>_<n>`. `n` is `0` for the first edge of a pair and the count of earlier edges plus one afterwards, so three edges `A --> B` get `0`, `2` and `3`. A user id goes only to the pair of the last start and the first end of a statement with several.
@@ -197,7 +197,7 @@ The other unified diagrams build their own layout data and call the same `measur
 - **Look.** `look` is read from the globals. A flowchart that sets none is `neo` with the theme `redux-color`: these are the flowchart section's defaults, which the resolved configuration puts on the top level.
 - **Sanitization.** `getData` does not sanitize; the DB did, and `labelHelper` sanitizes a node label once more when it draws it.
 
-`pnpm -C tools/port port:diff flowchart-data` compares the layout data with the reference's `getData()` field by field.
+The `*_get_data_spec.rs` tests in `crates/ferrigura-render/tests` check the layout data against the cases of the reference's `getData` specs.
 
 ### Labels
 
@@ -205,7 +205,7 @@ Labels are SVG text ([0009](../decisions/0009-svg-text-labels.md)): a port of `c
 
 - **Kinds.** Only `labelType: markdown` takes the Markdown path. `text` and `string` take the plain path. An edge or subgraph that has no type counts as `markdown`, because `sanitizeNodeLabelType(undefined)` says so.
 - **Plain lines.** The text splits at `\n`, a literal `\n` and `<br>` tags. Each line's words are what `\s` and the angle brackets leave, where a `<…>` tag is one word, so tab and NBSP separate words and a lone `<` or `>` is dropped. An empty line stays as an empty line.
-- **Markdown.** `markdown.rs` runs a port of marked 16.3.0's lexer (`marked.rs`, with the lexer's regular expressions translated to Oniguruma and compiled with ferroni) and reads the tokens as the reference's SVG path does: text is split at newlines and single spaces, `strong` and `em` give their words their type (the innermost wins), inline HTML is one word, a top-level block other than a paragraph is its raw source as one word. Escapes, code spans, links, images, deletions, autolinks and hard breaks are dropped with the text inside them, because the reference's code has no branch for them. `pnpm -C tools/port port:diff markdown` compares lines and words with marked's.
+- **Markdown.** `markdown.rs` runs a port of marked 16.3.0's lexer (`marked.rs`, with the lexer's regular expressions translated to Oniguruma and compiled with ferroni) and reads the tokens as the reference's SVG path does: text is split at newlines and single spaces, `strong` and `em` give their words their type (the innermost wins), inline HTML is one word, a top-level block other than a paragraph is its raw source as one word. Escapes, code spans, links, images, deletions, autolinks and hard breaks are dropped with the text inside them, because the reference's code has no branch for them. The unit tests of `markdown.rs` and `marked.rs` pin the lines and words.
 - **Wrapping.** A line is packed greedily word by word, a word fits when the line's width is at most the limit, and a word wider than the limit is split into graphemes, the first grapheme always staying. Every word is a `tspan` in its own face (bold or italic from Markdown or the label's style), the space before it in the same face. The limits: a node label 120 (`flowchart.wrappingWidth`), an edge label 200 (`createText`'s default), a plain subgraph title never wraps, a Markdown subgraph title wraps at 200 when painted and at 120 when measured.
 - **Geometry.** A label of N lines has baselines at `S * (1 + 1.1 i)` for font size `S`, and a text box of height `1.1 * S * (N - 1) + A + D`, with `A` and `D` the ascent and descent rounded to whole pixels on their own. The width is the widest line. Each run is placed at an explicit `x` with `text-anchor="start"`, the lines of a centered label at minus half their width ([0010](../decisions/0010-text-measurement-and-fonts.md)).
 - **Placement.** A node label sits `S - A` below the node's center, because the reference moves it by half its height only. An edge label with its background (the text box padded by 2 on each side) is centered on the label point. A subgraph title is placed at the top edge of the frame.
@@ -291,7 +291,7 @@ Terminal labels, `slideTerminalLabelsOffFrames` and the like are in `terminal.rs
 ## Differences from Mermaid
 
 - **Ferrigura uses its own look and measures** ([0023](../decisions/0023-the-default-rendering.md)), with masked edge-label gaps instead of opaque rectangles.
-- **Labels are SVG text, not HTML** ([0009](../decisions/0009-svg-text-labels.md)). `htmlLabels: true` is drawn as SVG text too, and the geometry runs compare against the reference with `htmlLabels: false`.
+- **Labels are SVG text, not HTML** ([0009](../decisions/0009-svg-text-labels.md)). `htmlLabels: true` is drawn as SVG text too.
 - **Fonts are embedded by default** ([0010](../decisions/0010-text-measurement-and-fonts.md)). Every text run has an explicit `x` in both output modes.
 - **Colors are custom properties with attribute fallbacks** ([0011](../decisions/0011-themes-as-css-variables.md)), and only the themes `redux-color` and `redux-dark-color` ship.
 - **`look: handDrawn`** is drawn with the classic geometry and plain elements.
@@ -307,17 +307,17 @@ Terminal labels, `slideTerminalLabelsOffFrames` and the like are in `terminal.rs
 - **Images are not read.** An image shape needs `assetWidth` and `assetHeight`; without them the shape cannot be sized.
 - **No icon packs.** Every icon is the reference's fallback icon.
 - **Math in labels** is out of scope ([0009](../decisions/0009-svg-text-labels.md)).
-- **Scripts the default faces lack** (CJK, kana, Arabic, some emoji and symbols) need registered fallback fonts ([0010](../decisions/0010-text-measurement-and-fonts.md)); the geometry run excludes fixtures that use them.
+- **Scripts the default faces lack** (CJK, kana, Arabic, some emoji and symbols) need registered fallback fonts ([0010](../decisions/0010-text-measurement-and-fonts.md)).
 - **The sanitizer** covers the DOMPurify behavior that node, edge and subgraph texts reach; its deviations are listed in `sanitize.rs`.
-- **Chromium on Linux** is not compared; the geometry runs on macOS ([0015](../decisions/0015-differential-testing.md)).
+- **Chromium on Linux** is not checked; the browser font checks run on macOS ([0015](../decisions/0015-differential-testing.md)).
 - **The sloped rectangle's height** follows a rule measured in Chromium and not derived from its source (`sloped_outline_height_f32`).
 
 ## Checking it
 
-- `pnpm -C tools/port port:diff flowchart` compares the canonical models on every input: the fixtures, the string literals of the reference's specs, its documentation blocks and the cases of `cases.ts`. `port:diff yaml` covers the shape data, `port:diff markdown` the Markdown reader, `port:diff config` the flowchart section of the configuration.
 - The Rust specs are ported one to one: the parser specs in `crates/ferrigura-syntax/tests/flowchart_*_spec.rs`, the DB and layout data in `crates/ferrigura-render/tests/flowchart_*_spec.rs`, and `flowchart_line_jump_spec.rs` for the line hops.
 - The layout tests in `crates/ferrigura/tests/rendering.rs`, the corpus snapshots in `crates/ferrigura/tests/snapshots/svg.tsv`, and the visual regression suite verify the rendered SVG.
-- Module tests against recordings of the reference: `flowchart_shapes.rs` (`pnpm -C tools/port exec tsx geometry/shape-probe.ts`), `flowchart_styles.rs` (`port:styles-flowchart`), `flowchart_edges.rs` (`port:edge-paths`), `flowchart_elk_apply.rs` (`geometry/flowchart-elk-fixtures.ts --capture`), `elk_build_reference.rs`, `labels_chromium.rs`.
+- Module tests against committed recordings of the reference in `crates/ferrigura-render/tests`: `flowchart_shapes.rs`, `flowchart_edges.rs`, `flowchart_elk_apply.rs`, `elk_build_reference.rs` and `labels_chromium.rs`. `flowchart_styles.rs` checks the stylesheet.
+- `crates/ferrigura-syntax/tests/yaml_coverage.rs` covers the YAML reader of the shape data, and the unit tests of `markdown.rs` and `marked.rs` the Markdown reader.
 
 ## Learnings
 

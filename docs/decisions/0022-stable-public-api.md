@@ -24,7 +24,7 @@ Rust exposes `Error::Parse`, `Config`, `Options`, `Text`, `Layout`, and `Unsuppo
 ## Updating pre-1.0 callers
 
 - Use `ferrigura::ParseError` and `ferrigura::TextError` to match error payloads without importing an implementation crate. Match `TextError::Shape(message)` for the diagnostic string. Add a fallback to an exhaustive match on `ferrigura::Error`.
-- Geometry comparison tools in the checkout import the flowchart hooks from `ferrigura::probes`.
+- The TALA pilot example and the tests import the flowchart hooks from `ferrigura::probes`.
 
 ## Checks
 

@@ -1,5 +1,5 @@
 //! The date rules of the gantt DB, for the reference's dayjs 1.11.21 run in UTC (the port's zone,
-//! and the zone the reference runs in for the differential run, so local time equals UTC).
+//! so local time equals UTC).
 //!
 //! - [`strict_parse`] is `dayjs(str, format, true)`: the customParseFormat plugin, its token table,
 //!   the parts a format leaves out (taken from the clock), and the strict check that formats the
@@ -1656,7 +1656,7 @@ mod tests {
 
     #[test]
     fn legacy_forms_follow_v8() {
-        // The values are V8's `new Date(string).getTime()` under TZ=UTC (the exporter's oracle).
+        // The values are V8's `new Date(string).getTime()` under TZ=UTC.
         let cases: &[(&str, f64)] = &[
             ("2014-01-06", 1_388_966_400_000.0),
             ("2014-01", 1_388_534_400_000.0),

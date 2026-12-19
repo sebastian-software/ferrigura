@@ -54,12 +54,12 @@ Other projects render Mermaid's syntax too. Which one fits depends on where the 
 | [docs/diagrams/](./docs/diagrams/README.md)       | Each diagram type: what is covered, how it is laid out, and its known gaps                 |
 | [docs/layout-engines.md](./docs/layout-engines.md) | ELK Layered and TALA, with examples for Rust, the CLI and Node.js                           |
 | [docs/LEARNINGS.md](./docs/LEARNINGS.md)          | What porting taught: browser arithmetic, text metrics and the quirks of the layout engines |
-| [docs/DEVELOPING.md](./docs/DEVELOPING.md)        | Setup, the checks, and how a change is checked against Mermaid                             |
+| [docs/DEVELOPING.md](./docs/DEVELOPING.md)        | Setup, the checks, and how a change is verified                                            |
 | [docs/comparisons/](./docs/comparisons/README.md) | ferrigura next to Mermaid and other renderers, with measured sizes and render times        |
 
 ## Contributing
 
-ferrigura is checked against upstream Mermaid at a pinned commit: every parser change against Mermaid's parser on every input, every renderer change against Mermaid's geometry in Chromium. [docs/DEVELOPING.md](./docs/DEVELOPING.md) has the setup and the commands, and [AGENTS.md](./AGENTS.md) the rules every change follows. Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/); releases are made from them.
+ferrigura verifies every change with Rust ports of Mermaid's specs, the captured corpora of its layout engines, browser font checks in Chromium, pixel-level visual regression and snapshots of its own output. [docs/DEVELOPING.md](./docs/DEVELOPING.md) has the setup and the commands, and [AGENTS.md](./AGENTS.md) the rules every change follows. Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/); releases are made from them.
 
 ## License and credits
 

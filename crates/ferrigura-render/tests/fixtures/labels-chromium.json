@@ -1,5 +1,5 @@
 {
-  "description": "Reference createText (htmlLabels: false) run in Chromium; see tools/port/text/label-fixture.ts",
+  "description": "Reference createText (htmlLabels: false) run in Chromium; a committed recording that crates/ferrigura-render/tests/labels_chromium.rs checks",
   "chromium": "151.0.7922.34",
   "labels": [
     {

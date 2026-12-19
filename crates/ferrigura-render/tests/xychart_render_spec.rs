@@ -1,8 +1,8 @@
 //! The xychart renderer's output for the reference's quirks (`docs/diagrams/xychart.md`): the
 //! bar labels from the first plot, the color of the data labels, the misspelled class of the left axis
 //! line, the bars without a value or below the axis, a plot before a band axis, and the measurement
-//! on the screen. The geometry against the reference is compared by `pnpm -C tools/port port:geometry xychart`;
-//! these tests pin the structure the comparison relies on.
+//! on the screen. The snapshots pin the full output of the xychart fixtures; these tests pin its
+//! structure.
 
 use ferrigura_model::config::{defaults, typed};
 use ferrigura_model::theme::{Theme, ThemeTokens};

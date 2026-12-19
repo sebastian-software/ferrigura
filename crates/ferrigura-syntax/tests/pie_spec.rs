@@ -1,7 +1,7 @@
 //! Port of `packages/mermaid/src/diagrams/pie/pie.spec.ts`. Test names follow the spec's titles.
 //!
 //! The renderer spec (`pieRenderer.spec.ts`) checks SVG and DOM through the reference's renderer and
-//! is not ported; `crates/ferrigura/tests/pie.rs` and the geometry run check this renderer's SVG.
+//! is not ported; `crates/ferrigura/tests/pie.rs` and the snapshots check this renderer's SVG.
 
 use ferrigura_model::pie::PieDiagram;
 use ferrigura_syntax::pie::parse;

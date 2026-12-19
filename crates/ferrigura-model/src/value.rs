@@ -3,8 +3,7 @@
 //!
 //! It is JSON with one difference: a number may be `NaN` or infinite, because YAML reads `.nan`,
 //! `.inf` and `-.inf` as numbers and a configuration keeps them as numbers. A string in their place
-//! would let a numeric option turn into text without anybody noticing. Only the JSON that the
-//! differential run writes spells them out, as the strings `"NaN"`, `"Infinity"` and `"-Infinity"`.
+//! would let a numeric option turn into text without anybody noticing.
 //!
 //! The value is also a serde deserializer, so the typed view of the configuration reads it
 //! directly: a number that is whole becomes an integer, every other number an `f64`.

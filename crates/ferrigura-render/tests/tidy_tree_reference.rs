@@ -1,14 +1,13 @@
 //! The tidy tree layout against the reference: the package `@mermaid-js/layout-tidy-tree`
-//! 1.0.1, run in Chromium by `pnpm -C tools/port port:tidy-tree` (`tools/port/geometry/tidy-tree-capture.ts`).
+//! 1.0.1 of Mermaid 12.2.0, captured in Chromium. The captures are a committed corpus under
+//! `tests/data/tidy-tree/`, which this test reads as it is.
 //!
 //! `tests/data/tidy-tree/fixtures.json` holds the six mindmap fixtures that set `layout: tidy-tree`:
 //! the input is what the reference's renderer hands the layout (the measured boxes of the nodes), and
 //! the output is the layout's result. `generated.json` holds ten hand-picked trees (the probes of
 //! the quirks in `src/unified/tidy_tree.rs` and the reference's edge cases) and 240 seeded random
-//! trees, with the reference's
-//! rejections as errors. A larger run (`TIDY_TREE_RANDOM`, thousands of trees) is checked by the
-//! ignored test `larger_random_corpus_matches_the_reference`, which reads it from `target/`. Every case is laid out by the port and compared with the reference's result,
-//! field by field, with `==` and no tolerance: the nodes in their order, and the edges with their
+//! trees, with the reference's rejections as errors. Every case is laid out by the port and
+//! compared with the reference's result, field by field, with `==` and no tolerance: the nodes in their order, and the edges with their
 //! points, their midpoints and the sections and sizes of their ends.
 //!
 //! `lay_out_tidy_tree` is checked on the fixtures too: the centers and the points it writes into the
@@ -274,22 +273,6 @@ fn generated_trees_match_the_reference_exactly() {
         generated.cases.len()
     );
     assert_corpus("generated", &generated);
-}
-
-/// The larger run of `pnpm -C tools/port port:tidy-tree` with `TIDY_TREE_RANDOM=<n> TIDY_TREE_OUT=<dir>`, read from
-/// `FERRIGURA_TIDY_TREE_CORPUS` (default `target/tidy-tree`). It is ignored by default, because the
-/// run is not committed: run `--ignored`.
-#[test]
-#[ignore = "needs the larger run of pnpm -C tools/port port:tidy-tree; run with --ignored --nocapture"]
-fn larger_random_corpus_matches_the_reference() {
-    let directory = std::env::var("FERRIGURA_TIDY_TREE_CORPUS").unwrap_or_else(|_| {
-        concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tidy-tree").to_string()
-    });
-    let text = std::fs::read_to_string(format!("{directory}/generated.json"))
-        .unwrap_or_else(|error| panic!("{directory}/generated.json: {error}"));
-    let larger = corpus(&text);
-    println!("{} cases in {directory}", larger.cases.len());
-    assert_corpus("larger corpus", &larger);
 }
 
 /// `lay_out_tidy_tree` writes the reference's centers and points into the layout data.

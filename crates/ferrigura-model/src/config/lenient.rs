@@ -13,8 +13,8 @@
 //! - An item of an array that has the wrong type is dropped.
 //!
 //! A value that is kept is not reported. Each read value is reported with its number, and each
-//! replacement and dropped item with what was used instead. The effective configuration, which the
-//! differential run compares, is not changed by any of this.
+//! replacement and dropped item with what was used instead. The effective configuration is not
+//! changed by any of this.
 
 use crate::value::Value;
 
