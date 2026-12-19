@@ -624,7 +624,7 @@ impl Renderer {
             self.pen.move_to(self.xs[0], self.ys[0]);
             if n == 2 {
                 self.pen.line_to(self.xs[1], self.ys[1]);
-            } else {
+            } else if n > 2 {
                 let (px, py) = (control_points(&self.xs), control_points(&self.ys));
                 for i0 in 0..n - 1 {
                     let i1 = i0 + 1;

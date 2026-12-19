@@ -411,8 +411,9 @@ fn unified_path_curves_and_flowchart_curve_styles() {
     for (name, expected) in curves {
         assert_eq!(Curve::from_name(name), Some(expected));
         assert!(curve_path(expected, &[]).is_none());
-        if expected != Curve::Natural {
-            let _ = curve_path(expected, &pts1);
+        let single = curve_path(expected, &pts1);
+        if expected == Curve::Natural {
+            assert_eq!(single.as_deref(), Some("M0,0Z"));
         }
         for pts in [&pts2[..], &pts3[..], &pts5[..]] {
             let d = curve_path(expected, pts).expect("curve_path");
