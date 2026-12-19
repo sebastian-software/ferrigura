@@ -38,7 +38,7 @@ export default {
     tagPrefix: 'v',
     verifyPublic: verifyReleaseNotices,
     ci: {
-      requiredJobs: ['lint', 'test', 'rust', 'minimum-rust', 'snapshots', 'port-geometry'],
+      requiredJobs: ['lint', 'test', 'rust', 'minimum-rust', 'snapshots', 'browser-fonts'],
       platformJobs: NATIVE_TARGETS.map(({ id }) => ({
         pattern: `^native-npm \\(.*${id}`,
         label: `native-npm ${id}`,
