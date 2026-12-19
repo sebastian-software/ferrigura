@@ -21,7 +21,7 @@ use std::borrow::Borrow;
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::hash::{Hash, Hasher};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use base64::Engine;
 use read_fonts::collections::IntSet;
@@ -45,6 +45,28 @@ struct CacheState {
     entries: FastHashMap<CacheKey, CacheEntry>,
     bytes: usize,
     clock: u64,
+}
+
+impl CacheState {
+    fn insert(&mut self, key: CacheKey, mut entry: CacheEntry) {
+        if self.entries.contains_key(&key) {
+            return;
+        }
+        while (self.entries.len() >= CACHE_ENTRIES || self.bytes + entry.charge > CACHE_BUDGET)
+            && let Some((oldest, charge)) = self
+                .entries
+                .iter()
+                .min_by_key(|(_, existing)| existing.used)
+                .map(|(k, existing)| (k.clone(), existing.charge))
+        {
+            let _ = self.entries.remove(&oldest);
+            self.bytes -= charge;
+        }
+        self.clock = self.clock.wrapping_add(1);
+        entry.used = self.clock;
+        self.bytes += entry.charge;
+        self.entries.insert(key, entry);
+    }
 }
 
 trait CacheKeyRef {
@@ -280,6 +302,7 @@ pub fn embed_runs(runs: &[Run<'_, '_>]) -> Result<Vec<EmbeddedFamily>, TextError
     let names_only = FONT_SOURCES.with_borrow(Option::is_some);
     let mut buckets = collect_face_buckets(runs, !names_only)?;
     let mut embedded = Vec::with_capacity(buckets.len());
+    let mut primaries = Vec::with_capacity(buckets.len());
     let mut index = 0;
     while index < buckets.len() {
         let first = index;
@@ -334,6 +357,7 @@ pub fn embed_runs(runs: &[Run<'_, '_>]) -> Result<Vec<EmbeddedFamily>, TextError
             let css = font_face_rules(&name, &subsets)?;
             (name, css)
         };
+        primaries.push(primary);
         embedded.push(EmbeddedFamily {
             family: primary.family(),
             source_name: primary.family_name().to_owned(),
@@ -348,14 +372,10 @@ pub fn embed_runs(runs: &[Run<'_, '_>]) -> Result<Vec<EmbeddedFamily>, TextError
         });
     }
     let mut variables = std::collections::BTreeMap::new();
-    for index in 0..embedded.len() {
-        let primary = buckets
-            .iter()
-            .map(|b| b.face)
-            .find(|face| matches_embedded(face, &embedded[index]));
+    for (index, &primary) in primaries.iter().enumerate() {
         // Bind host names only inside the stylesheet, never inside label attributes.
         // A selected fallback may also be the first family of the diagram's base style.
-        if names_only && let Some(variable) = primary.and_then(|face| face.css_variable()) {
+        if names_only && let Some(variable) = primary.css_variable() {
             variables.insert(variable.to_owned(), quoted_family(&embedded[index].name));
             embedded[index].css_family = format!("var({variable})");
             continue;
@@ -363,15 +383,13 @@ pub fn embed_runs(runs: &[Run<'_, '_>]) -> Result<Vec<EmbeddedFamily>, TextError
         let mut css_family = String::with_capacity(embedded[index].name.len() + 2);
         push_quoted_css(&mut css_family, &embedded[index].name, false);
         if embedded[index].family == FontFamily::Registered {
-            if let Some(face) = primary {
-                for fallback in face.registered_fallbacks() {
-                    if let Some(family) = embedded
-                        .iter()
-                        .find(|family| matches_embedded(fallback, family))
-                    {
-                        css_family.push_str(", ");
-                        push_quoted_css(&mut css_family, &family.name, false);
-                    }
+            for fallback in primary.registered_fallbacks() {
+                if let Some(family) = embedded
+                    .iter()
+                    .find(|family| matches_embedded(fallback, family))
+                {
+                    css_family.push_str(", ");
+                    push_quoted_css(&mut css_family, &family.name, false);
                 }
             }
         } else if matches!(embedded[index].family, FontFamily::Sans | FontFamily::Mono) {
@@ -661,7 +679,7 @@ fn cached_subset_parts(
     // store it costs a fresh subset operation. Use only spare space for copies.
     // Concurrent renders can change this estimate. Insertion checks the live budget.
     let remaining = {
-        let mut state = cache.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut state = cache.0.lock().unwrap_or_else(PoisonError::into_inner);
         state.clock = state.clock.wrapping_add(1);
         let now = state.clock;
         if let Some(entry) = state.entries.get_mut(&lookup as &dyn CacheKeyRef) {
@@ -698,34 +716,16 @@ fn cached_subset_parts(
             ascii_mask,
             non_ascii: Arc::from(non_ascii),
         };
-        let mut state = cache.0.lock().unwrap_or_else(|e| e.into_inner());
-        if !state.entries.contains_key(&key) {
-            while state.entries.len() >= CACHE_ENTRIES || state.bytes + charge > CACHE_BUDGET {
-                let Some(oldest) = state
-                    .entries
-                    .iter()
-                    .min_by_key(|(_, entry)| entry.used)
-                    .map(|(key, _)| key.clone())
-                else {
-                    break;
-                };
-                if let Some(entry) = state.entries.remove(&oldest) {
-                    state.bytes -= entry.charge;
-                }
-            }
-            state.clock = state.clock.wrapping_add(1);
-            let used = state.clock;
-            state.bytes += charge;
-            state.entries.insert(
-                key,
-                CacheEntry {
-                    _data: data_owner,
-                    subset: Arc::clone(&subset),
-                    charge,
-                    used,
-                },
-            );
-        }
+        let mut state = cache.0.lock().unwrap_or_else(PoisonError::into_inner);
+        state.insert(
+            key,
+            CacheEntry {
+                _data: data_owner,
+                subset: Arc::clone(&subset),
+                charge,
+                used: 0,
+            },
+        );
     }
     Ok(SubsetData::Cached(subset))
 }
@@ -783,21 +783,6 @@ fn subset_character_parts(
     subset_data(face.data(), &unicodes, &PLAN_SETS.embed_name_ids)
 }
 
-#[cfg(test)]
-fn subset_sorted_characters(face: &Face, characters: &[char]) -> Result<Vec<u8>, TextError> {
-    let mut unicodes = IntSet::empty();
-    for character in characters {
-        unicodes.insert(u32::from(*character));
-    }
-    if characters
-        .iter()
-        .any(|character| COLLAPSED_WHITE_SPACE.contains(character))
-    {
-        unicodes.insert(u32::from(' '));
-    }
-    subset_data(face.data(), &unicodes, &PLAN_SETS.embed_name_ids)
-}
-
 fn subset_characters(face: &Face, characters: &BTreeSet<char>) -> Result<Vec<u8>, TextError> {
     let mut unicodes = IntSet::empty();
     for character in characters {
@@ -824,6 +809,13 @@ fn subset_characters(face: &Face, characters: &BTreeSet<char>) -> Result<Vec<u8>
 pub fn cut_font(
     data: &[u8],
     characters: impl IntoIterator<Item = char>,
+) -> Result<Vec<u8>, TextError> {
+    cut_font_iter(data, &mut characters.into_iter())
+}
+
+fn cut_font_iter(
+    data: &[u8],
+    characters: &mut dyn Iterator<Item = char>,
 ) -> Result<Vec<u8>, TextError> {
     let mut unicodes = IntSet::empty();
     for character in characters {
@@ -941,9 +933,12 @@ pub(crate) fn fnv1a(bytes: &[u8]) -> u64 {
 }
 
 fn font_face_rules(name: &str, subsets: &[(&Face, SubsetData)]) -> Result<String, TextError> {
+    let variations: Vec<&str> = subsets
+        .iter()
+        .map(|(face, _)| variation_defaults(face))
+        .collect::<Result<_, _>>()?;
     let mut capacity = 0usize;
-    for (face, data) in subsets {
-        let variations = variation_defaults(face)?;
+    for ((_, data), &variations) in subsets.iter().zip(&variations) {
         let encoded_len = match data {
             SubsetData::Cached(entry) => entry.base64.as_ref().map_or_else(
                 || base64::encoded_len(entry.bytes.len(), true).unwrap_or(0),
@@ -958,13 +953,12 @@ fn font_face_rules(name: &str, subsets: &[(&Face, SubsetData)]) -> Result<String
             .saturating_add(encoded_len);
     }
     let mut css = String::with_capacity(capacity);
-    for (face, data) in subsets {
+    for ((face, data), &variations) in subsets.iter().zip(&variations) {
         let format = if data.as_bytes().starts_with(b"OTTO") {
             "otf"
         } else {
             "ttf"
         };
-        let variations = variation_defaults(face)?;
         let _ = write!(
             css,
             "@font-face{{font-family:\"{name}\";font-weight:{};font-style:{};{variations}src:url(data:font/{format};base64,",
@@ -1090,10 +1084,22 @@ mod cache_tests {
     fn bold() -> &'static Face {
         fixture_face(FontFamily::Sans, FontWeight::Bold, FontStyle::Normal)
     }
+    fn italic() -> &'static Face {
+        fixture_face(FontFamily::Sans, FontWeight::Normal, FontStyle::Italic)
+    }
+
+    fn cached_entry(data: SubsetData) -> Option<Arc<EmbeddedSubset>> {
+        match data {
+            SubsetData::Cached(entry) => Some(entry),
+            SubsetData::Uncached(_) => None,
+        }
+    }
 
     #[test]
     fn name_only_skips_subset_cache_and_restores_nested_output_modes() {
         let cache = Arc::new(SubsetCache::default());
+        assert!(format!("{cache:?}").contains("SubsetCache"));
+        assert!(cached_entry(SubsetData::Uncached(Vec::new())).is_none());
         let runs = [Run {
             text: "Hello",
             face: regular(),
@@ -1161,6 +1167,7 @@ mod cache_tests {
     fn streaming_fnv1a_matches_materialized_canonical_bytes() {
         let regular_bytes = subset_face(regular(), "Hello").unwrap();
         let bold_bytes = subset_face(bold(), "World").unwrap();
+        let italic_bytes = subset_face(italic(), "Slant").unwrap();
         let materialize = |items: &[(&Face, &[u8])]| {
             let mut raw = Vec::new();
             for (face, bytes) in items {
@@ -1175,7 +1182,11 @@ mod cache_tests {
             fnv1a(&raw)
         };
         let expected_single = materialize(&[(regular(), &regular_bytes)]);
-        let expected_multi = materialize(&[(regular(), &regular_bytes), (bold(), &bold_bytes)]);
+        let expected_multi = materialize(&[
+            (regular(), &regular_bytes),
+            (bold(), &bold_bytes),
+            (italic(), &italic_bytes),
+        ]);
 
         let uncached_single = [(regular(), SubsetData::Uncached(regular_bytes.clone()))];
         assert_eq!(family_hash(&uncached_single), expected_single);
@@ -1192,18 +1203,26 @@ mod cache_tests {
             bold().style(),
             true,
         ));
+        let cached_italic = Arc::new(EmbeddedSubset::new(
+            italic_bytes.clone(),
+            italic().weight().css_value(),
+            italic().style(),
+            true,
+        ));
         let cached_single = [(regular(), SubsetData::Cached(Arc::clone(&cached_regular)))];
         assert_eq!(family_hash(&cached_single), expected_single);
 
         let uncached_multi = [
             (regular(), SubsetData::Uncached(regular_bytes)),
             (bold(), SubsetData::Uncached(bold_bytes)),
+            (italic(), SubsetData::Uncached(italic_bytes)),
         ];
         assert_eq!(family_hash(&uncached_multi), expected_multi);
 
         let cached_multi = [
             (regular(), SubsetData::Cached(cached_regular)),
             (bold(), SubsetData::Cached(cached_bold)),
+            (italic(), SubsetData::Cached(cached_italic)),
         ];
         assert_eq!(family_hash(&cached_multi), expected_multi);
     }
@@ -1211,19 +1230,53 @@ mod cache_tests {
     #[test]
     fn cache_keeps_subsets_when_only_the_encoded_copy_would_evict_them() {
         let cache = Arc::new(SubsetCache::default());
-        let chars = ['a', 'b'];
-        let raw = subset_sorted_characters(regular(), &chars).unwrap();
-        let charge = ENTRY_OVERHEAD + raw.len();
+        let chars = ['a', 'b', 'é'];
+        let raw = subset_face(regular(), "abé").unwrap();
+        let charge = ENTRY_OVERHEAD + std::mem::size_of_val(&['é'][..]) + raw.len();
         // Simulate a cache with exactly enough space for the raw payload.
         cache.0.lock().unwrap().bytes = CACHE_BUDGET - charge;
         with_subset_cache(&cache, || {
-            let SubsetData::Cached(entry) = cached_subset(regular(), &chars).unwrap() else {
-                panic!("expected cached subset");
-            };
+            let entry = cached_entry(cached_subset(regular(), &chars).unwrap())
+                .expect("expected cached subset");
             assert!(entry.base64.is_none());
             assert_eq!(entry.bytes.as_slice(), raw);
             assert_eq!(cache.0.lock().unwrap().bytes, CACHE_BUDGET);
         });
+
+        // Duplicate CacheState::insert is a no-op so concurrent writers never double-count bytes.
+        let mut state = CacheState::default();
+        let key = CacheKey {
+            data_address: 1,
+            data_len: 1,
+            ascii_mask: [1, 0],
+            non_ascii: Arc::from([]),
+        };
+        let subset = Arc::new(EmbeddedSubset::new(
+            vec![0, 1],
+            400,
+            FontStyle::Normal,
+            false,
+        ));
+        state.insert(
+            key.clone(),
+            CacheEntry {
+                _data: None,
+                subset: Arc::clone(&subset),
+                charge: ENTRY_OVERHEAD,
+                used: 0,
+            },
+        );
+        state.insert(
+            key,
+            CacheEntry {
+                _data: None,
+                subset,
+                charge: ENTRY_OVERHEAD,
+                used: 0,
+            },
+        );
+        assert_eq!(state.entries.len(), 1);
+        assert_eq!(state.bytes, ENTRY_OVERHEAD);
     }
 
     #[test]
@@ -1233,12 +1286,10 @@ mod cache_tests {
         chars.sort_unstable();
         chars.dedup();
         with_subset_cache(&cache, || {
-            let SubsetData::Cached(first) = cached_subset(regular(), &chars).unwrap() else {
-                panic!("expected cached payload");
-            };
-            let SubsetData::Cached(second) = cached_subset(regular(), &chars).unwrap() else {
-                panic!("expected cached payload");
-            };
+            let first = cached_entry(cached_subset(regular(), &chars).unwrap())
+                .expect("expected cached payload");
+            let second = cached_entry(cached_subset(regular(), &chars).unwrap())
+                .expect("expected cached payload");
             assert!(Arc::ptr_eq(&first, &second));
             assert!(first.base64.as_deref().is_some_and(|b64| !b64.is_empty()));
         });
@@ -1273,10 +1324,12 @@ mod cache_tests {
         let cache = Arc::new(SubsetCache::default());
         let weak = {
             let mut registry = FontRegistry::new();
+            let regular_arc = Arc::new(regular().data().to_vec());
+            let weak = Arc::downgrade(&regular_arc);
             registry
-                .register(
+                .register_shared(
                     "primary",
-                    regular().data().to_vec(),
+                    regular_arc,
                     FontWeight::Normal,
                     FontStyle::Normal,
                 )
@@ -1295,10 +1348,6 @@ mod cache_tests {
             let primary = registry
                 .resolve("primary", FontWeight::Normal, FontStyle::Normal)
                 .unwrap();
-            let weak = match &primary.data {
-                crate::fonts::FontData::Registered(data) => Arc::downgrade(data),
-                _ => unreachable!(),
-            };
             for text in ["", "→", "Hello →"] {
                 let runs = [Run {
                     text,

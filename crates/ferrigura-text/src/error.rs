@@ -43,29 +43,25 @@ impl fmt::Display for TextError {
         match self {
             Self::Label {
                 position, source, ..
-            } => {
-                if let Some((line, column)) = position {
-                    write!(f, "possible label at {line}:{column}: ")?;
-                }
-                source.fmt(f)
-            }
+            } => match position {
+                Some((line, column)) => write!(f, "possible label at {line}:{column}: {source}"),
+                None => source.fmt(f),
+            },
             Self::Registration(message) => f.write_str(message),
             Self::MissingGlyph {
                 sequence,
                 family,
                 byte_offset,
             } => {
+                let codes = sequence
+                    .chars()
+                    .map(|character| format!("U+{:04X}", u32::from(character)))
+                    .collect::<Vec<_>>()
+                    .join(" ");
                 write!(
                     f,
-                    "selected font for {family:?} cannot shape {sequence:?} ("
-                )?;
-                for (index, character) in sequence.chars().enumerate() {
-                    if index > 0 {
-                        f.write_str(" ")?;
-                    }
-                    write!(f, "U+{:04X}", u32::from(character))?;
-                }
-                write!(f, ") at text byte {byte_offset}")
+                    "selected font for {family:?} cannot shape {sequence:?} ({codes}) at text byte {byte_offset}"
+                )
             }
             Self::InvalidFont => write!(f, "the font data does not parse"),
             Self::MissingLineMetrics => write!(f, "the font has no line metrics"),

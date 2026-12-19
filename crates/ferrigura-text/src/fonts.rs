@@ -112,13 +112,11 @@ pub(crate) enum OutlineTable {
         is_long: bool,
     },
     PostScript,
-    FallbackFontRef,
     Invalid,
 }
 
 /// Cached `read-fonts` and line-metrics metadata derived once from a face's bytes.
 pub(crate) struct FaceMeta {
-    pub(crate) has_valid_font: bool,
     pub(crate) is_cff: bool,
     pub(crate) h_line: Option<(f64, f64, f64, f64)>,
     pub(crate) variation_defaults: Option<String>,
@@ -128,47 +126,36 @@ pub(crate) struct FaceMeta {
 }
 
 impl FaceMeta {
-    pub(crate) fn from_font_ref(
-        font: &FontRef<'_>,
-        data_len: usize,
-        shaped_font: Option<&Font>,
-    ) -> Self {
-        let has_valid_font = shaped_font.is_some();
+    pub(crate) fn from_font_ref(font: &FontRef<'_>, data_len: usize, shaped_font: &Font) -> Self {
         let is_cff = font.cff().is_ok() || font.cff2().is_ok();
         let mut ascii_coverage = [0u64; 2];
-        if let Some(sf) = shaped_font {
-            let charmap = sf.charmap();
-            for cp in 0u32..128 {
-                if charmap.map_unicode(cp).is_some() {
-                    ascii_coverage[(cp >> 6) as usize] |= 1u64 << (cp & 63);
-                }
+        let charmap = shaped_font.charmap();
+        for cp in 0u32..128 {
+            if charmap.map_unicode(cp).is_some() {
+                ascii_coverage[(cp >> 6) as usize] |= 1u64 << (cp & 63);
             }
         }
-        let h_line = shaped_font.and_then(|sf| {
-            let metrics = sf.metrics();
-            metrics.h_line().map(|line| {
-                (
-                    line.ascender.to_f64(),
-                    -line.descender.to_f64(),
-                    line.line_gap.to_f64(),
-                    f64::from(metrics.units_per_em),
-                )
-            })
+        let metrics = shaped_font.metrics();
+        let h_line = metrics.h_line().map(|line| {
+            (
+                line.ascender.to_f64(),
+                -line.descender.to_f64(),
+                line.line_gap.to_f64(),
+                f64::from(metrics.units_per_em),
+            )
         });
         let variation_defaults = parse_variation_defaults(font);
-        let outlines = if let (Ok(loca), Ok(_glyf)) = (font.loca(None), font.glyf()) {
-            if let (Some(loca_range), Some(glyf_range)) = (
-                table_range(font, Tag::new(b"loca"), data_len),
-                table_range(font, Tag::new(b"glyf"), data_len),
-            ) {
-                let is_long = matches!(loca, read_fonts::tables::loca::Loca::Long(_));
-                OutlineTable::TrueType {
-                    loca_range,
-                    glyf_range,
-                    is_long,
-                }
-            } else {
-                OutlineTable::FallbackFontRef
+        let outlines = if let (Ok(loca), Ok(_glyf), Some(loca_range), Some(glyf_range)) = (
+            font.loca(None),
+            font.glyf(),
+            table_range(font, Tag::new(b"loca"), data_len),
+            table_range(font, Tag::new(b"glyf"), data_len),
+        ) {
+            let is_long = matches!(loca, read_fonts::tables::loca::Loca::Long(_));
+            OutlineTable::TrueType {
+                loca_range,
+                glyf_range,
+                is_long,
             }
         } else if is_cff {
             OutlineTable::PostScript
@@ -176,7 +163,6 @@ impl FaceMeta {
             OutlineTable::Invalid
         };
         Self {
-            has_valid_font,
             is_cff,
             h_line,
             variation_defaults,
@@ -190,9 +176,9 @@ impl FaceMeta {
         (self.ascii_coverage[(byte >> 6) as usize] >> (byte & 63)) & 1 != 0
     }
 
-    fn parse(data: &[u8], shaped_font: Option<&Font>) -> Option<Self> {
-        let font = FontRef::new(data).ok()?;
-        Some(Self::from_font_ref(&font, data.len(), shaped_font))
+    fn parse(data: &[u8], shaped_font: &Font) -> Result<Self, TextError> {
+        let font = FontRef::new(data).map_err(|_| TextError::InvalidFont)?;
+        Ok(Self::from_font_ref(&font, data.len(), shaped_font))
     }
 }
 
@@ -202,15 +188,14 @@ fn table_range(font: &FontRef<'_>, tag: Tag, data_len: usize) -> Option<Range<us
         .table_records()
         .iter()
         .find(|record| record.tag() == tag)?;
-    let start = usize::try_from(record.offset()).ok()?;
-    let len = usize::try_from(record.length()).ok()?;
-    let end = start.checked_add(len)?;
+    let start = record.offset() as usize;
+    let end = start.checked_add(record.length() as usize)?;
     (end <= data_len).then_some(start..end)
 }
 
 /// Shared lazy metadata for a [`Face`], const-constructible for default static faces and shared
 /// across clones of registered faces.
-pub(crate) struct SharedFaceMeta(OnceLock<Arc<OnceLock<Option<FaceMeta>>>>);
+pub(crate) struct SharedFaceMeta(OnceLock<Arc<OnceLock<FaceMeta>>>);
 
 impl SharedFaceMeta {
     pub(crate) const fn new() -> Self {
@@ -218,10 +203,10 @@ impl SharedFaceMeta {
     }
 
     pub(crate) fn with_meta(meta: FaceMeta) -> Self {
-        Self(OnceLock::from(Arc::new(OnceLock::from(Some(meta)))))
+        Self(OnceLock::from(Arc::new(OnceLock::from(meta))))
     }
 
-    fn shared(&self) -> &Arc<OnceLock<Option<FaceMeta>>> {
+    fn shared(&self) -> &Arc<OnceLock<FaceMeta>> {
         self.0.get_or_init(|| Arc::new(OnceLock::new()))
     }
 }
@@ -287,25 +272,25 @@ impl Face {
         if self.family != FontFamily::Registered {
             return None;
         }
-        Some(
-            self.variable
-                .get_or_init(|| {
-                    let mut hash = Fnv1a::new();
-                    hash.update(&(self.family_name().len() as u64).to_le_bytes());
-                    hash.update(self.family_name().as_bytes());
-                    hash.update(&self.weight().css_value().to_le_bytes());
-                    hash.update(self.style().css_keyword().as_bytes());
-                    hash.update(&(self.data().len() as u64).to_le_bytes());
-                    hash.update(&self.data_fingerprint.unwrap_or_default().to_le_bytes());
-                    for fallback in &self.fallbacks {
-                        if let Some(variable) = fallback.css_variable() {
-                            hash.update(variable.as_bytes());
-                        }
-                    }
-                    format!("--fg-font-{:016x}", hash.finish())
-                })
-                .as_str(),
-        )
+        Some(self.registered_css_variable())
+    }
+
+    fn registered_css_variable(&self) -> &str {
+        self.variable
+            .get_or_init(|| {
+                let mut hash = Fnv1a::new();
+                hash.update(&(self.family_name().len() as u64).to_le_bytes());
+                hash.update(self.family_name().as_bytes());
+                hash.update(&self.weight().css_value().to_le_bytes());
+                hash.update(self.style().css_keyword().as_bytes());
+                hash.update(&(self.data().len() as u64).to_le_bytes());
+                hash.update(&self.data_fingerprint.unwrap_or_default().to_le_bytes());
+                for fallback in &self.fallbacks {
+                    hash.update(fallback.registered_css_variable().as_bytes());
+                }
+                format!("--fg-font-{:016x}", hash.finish())
+            })
+            .as_str()
     }
 
     /// The explicit fallback chain of a registered face.
@@ -315,12 +300,18 @@ impl Face {
 
     /// Cached table and vertical-metrics metadata, parsed once from the font bytes.
     pub(crate) fn meta(&self) -> Result<&FaceMeta, TextError> {
+        Ok(self.font_and_meta()?.1)
+    }
+
+    /// Parsed font and cached table metadata together, validating once.
+    pub(crate) fn font_and_meta(&self) -> Result<(&Font, &FaceMeta), TextError> {
         let font = self.font()?;
-        self.meta
-            .shared()
-            .get_or_init(|| FaceMeta::parse(self.data(), Some(font)))
-            .as_ref()
-            .ok_or(TextError::InvalidFont)
+        let shared = self.meta.shared();
+        if let Some(meta) = shared.get() {
+            return Ok((font, meta));
+        }
+        let parsed = FaceMeta::parse(self.data(), font)?;
+        Ok((font, shared.get_or_init(|| parsed)))
     }
 
     /// The parsed font, read from the data on first use.
@@ -329,19 +320,17 @@ impl Face {
             return font.as_ref().ok_or(TextError::InvalidFont);
         }
         // A missing cache may be populated later. Never memoize a failed load.
-        let default = match &self.data {
-            FontData::Default(index) => Some(crate::defaults::bytes(*index)?),
-            FontData::Registered(_) => None,
-        };
-        self.font
-            .get_or_init(|| match &self.data {
-                FontData::Default(_) => Font::new(default?, 0),
-                FontData::Registered(data) => {
-                    Font::new(data.clone() as Arc<dyn AsRef<[u8]> + Send + Sync>, 0)
-                }
-            })
-            .as_ref()
-            .ok_or(TextError::InvalidFont)
+        match &self.data {
+            FontData::Default(index) => {
+                let bytes = crate::defaults::bytes(*index)?;
+                self.font.get_or_init(|| Font::new(bytes, 0))
+            }
+            FontData::Registered(data) => self
+                .font
+                .get_or_init(|| Font::new(data.clone() as Arc<dyn AsRef<[u8]> + Send + Sync>, 0)),
+        }
+        .as_ref()
+        .ok_or(TextError::InvalidFont)
     }
 
     /// Whether the face has a glyph for `character`, from its Unicode `cmap`. A character mapped to
@@ -601,27 +590,21 @@ pub static FACES: [&Face; 11] = [
 /// described on each face; the text families have a face for each of their styles.
 #[must_use]
 pub fn face(family: FontFamily, weight: FontWeight, style: FontStyle) -> &'static Face {
-    let weight = if weight.css_value() > 500 {
-        FontWeight::Bold
-    } else {
-        FontWeight::Normal
-    };
-    match (family, weight, style) {
-        (FontFamily::Sans, FontWeight::Normal, FontStyle::Normal) => &LEXICA_REGULAR,
-        (FontFamily::Sans, FontWeight::Normal, FontStyle::Italic) => &LEXICA_ITALIC,
-        (FontFamily::Sans, FontWeight::Bold, FontStyle::Normal) => &LEXICA_BOLD,
-        (FontFamily::Sans, FontWeight::Bold, FontStyle::Italic) => &LEXICA_BOLD_ITALIC,
-        (FontFamily::Mono, FontWeight::Normal, FontStyle::Normal) => &ATKINSON_MONO_REGULAR,
-        (FontFamily::Mono, FontWeight::Normal, FontStyle::Italic) => &ATKINSON_MONO_ITALIC,
-        (FontFamily::Mono, FontWeight::Bold, FontStyle::Normal) => &ATKINSON_MONO_BOLD,
-        (FontFamily::Mono, FontWeight::Bold, FontStyle::Italic) => &ATKINSON_MONO_BOLD_ITALIC,
+    let bold = weight.css_value() > 500;
+    match (family, bold, style) {
+        (FontFamily::Sans, false, FontStyle::Normal) => &LEXICA_REGULAR,
+        (FontFamily::Sans, false, FontStyle::Italic) => &LEXICA_ITALIC,
+        (FontFamily::Sans, true, FontStyle::Normal) => &LEXICA_BOLD,
+        (FontFamily::Sans, true, FontStyle::Italic) => &LEXICA_BOLD_ITALIC,
+        (FontFamily::Mono, false, FontStyle::Normal) => &ATKINSON_MONO_REGULAR,
+        (FontFamily::Mono, false, FontStyle::Italic) => &ATKINSON_MONO_ITALIC,
+        (FontFamily::Mono, true, FontStyle::Normal) => &ATKINSON_MONO_BOLD,
+        (FontFamily::Mono, true, FontStyle::Italic) => &ATKINSON_MONO_BOLD_ITALIC,
         (FontFamily::Arrows, _, _) => &NOTO_MATH_ARROWS,
         (FontFamily::TextSymbols, _, _) => &NOTO_SANS_SYMBOLS2_TEXT,
         (FontFamily::Emoji, _, _) => &TWEMOJI_EMOJI,
         // Registered faces are resolved by FontRegistry; this compatibility helper only
         // selects default faces.
         (FontFamily::Registered, _, _) => &UNRESOLVED_REGISTERED,
-        (FontFamily::Sans, FontWeight::Number(_), _) => &LEXICA_REGULAR,
-        (FontFamily::Mono, FontWeight::Number(_), _) => &ATKINSON_MONO_REGULAR,
     }
 }

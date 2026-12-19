@@ -12,12 +12,13 @@
 //! the Lexica faces in four styles, words that overhang at either end, and lines whose runs change
 //! style. Chromium's canvas ink bounds give the same glyph boxes as the outlines read here.
 
+use harfrust::font::Font;
 use read_fonts::types::GlyphId;
-use read_fonts::{FontData, FontRead, FontRef, TableProvider};
+use read_fonts::{FontData, FontRead};
 
 use crate::error::TextError;
-use crate::fonts::{Face, OutlineTable};
-use crate::measure::{Run, for_each_fallback_run, layout_width, shape_face};
+use crate::fonts::{Face, FaceMeta, OutlineTable};
+use crate::measure::{Run, for_each_fallback_run, layout_width, shape_face_with_font};
 
 /// The horizontal extent of a line, relative to the start of its first run: the left edge and the
 /// right edge in pixels, as `getBBox` reports them (`x` and `x + width`).
@@ -76,11 +77,11 @@ pub fn measure_line_metrics(runs: &[Run<'_, '_>], size: f64) -> Result<(f64, Ext
         // a later stretch start where the earlier ones end.
         let mut offset = 0.0_f64;
         for_each_fallback_run(*run, |stretch| {
-            let font = stretch.face.font()?;
+            let (font, meta) = stretch.face.font_and_meta()?;
             let units_per_em = f64::from(font.units_per_em());
-            let shaped = shape_face(stretch.face, stretch.text)?;
+            let shaped = shape_face_with_font(stretch.face, font, stretch.text)?;
             if !shaped.glyphs.is_empty() {
-                let outlines = Outlines::of(stretch.face)?;
+                let outlines = Outlines::of(meta, font, stretch.face.data())?;
                 for placed in &shaped.glyphs {
                     let Some((x_min, x_max)) = outlines.bounds(placed.glyph)? else {
                         continue;
@@ -112,37 +113,24 @@ enum Outlines<'a> {
 }
 
 impl<'a> Outlines<'a> {
-    fn of(face: &'a Face) -> Result<Self, TextError> {
-        let meta = face.meta()?;
+    fn of(meta: &FaceMeta, font: &'a Font, data: &'a [u8]) -> Result<Self, TextError> {
         match &meta.outlines {
             OutlineTable::TrueType {
                 loca_range,
                 glyf_range,
                 is_long,
             } => {
-                let data = face.data();
-                let loca_bytes = data.get(loca_range.clone()).ok_or(TextError::InvalidFont)?;
-                let glyf_bytes = data.get(glyf_range.clone()).ok_or(TextError::InvalidFont)?;
                 let loca = read_fonts::tables::loca::Loca::read_with_args(
-                    FontData::new(loca_bytes),
+                    FontData::new(&data[loca_range.clone()]),
                     *is_long,
                 )
                 .map_err(|_| TextError::InvalidFont)?;
-                let glyf = read_fonts::tables::glyf::Glyf::read(FontData::new(glyf_bytes))
-                    .map_err(|_| TextError::InvalidFont)?;
+                let glyf =
+                    read_fonts::tables::glyf::Glyf::read(FontData::new(&data[glyf_range.clone()]))
+                        .map_err(|_| TextError::InvalidFont)?;
                 Ok(Self::TrueType { loca, glyf })
             }
-            OutlineTable::PostScript => Ok(Self::PostScript(face.font()?.glyph_metrics())),
-            OutlineTable::FallbackFontRef => {
-                let font = FontRef::new(face.data()).map_err(|_| TextError::InvalidFont)?;
-                if let (Ok(loca), Ok(glyf)) = (font.loca(None), font.glyf()) {
-                    return Ok(Self::TrueType { loca, glyf });
-                }
-                if font.cff().is_ok() || font.cff2().is_ok() {
-                    return Ok(Self::PostScript(face.font()?.glyph_metrics()));
-                }
-                Err(TextError::InvalidFont)
-            }
+            OutlineTable::PostScript => Ok(Self::PostScript(font.glyph_metrics())),
             OutlineTable::Invalid => Err(TextError::InvalidFont),
         }
     }

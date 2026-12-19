@@ -15,17 +15,30 @@ pub(crate) fn validate(font: &FontRef<'_>) -> Result<(), TextError> {
     if font.table_data(Tag::new(b"kern")).is_none() {
         return Ok(());
     }
+    let _ = ot_format0_subtables(font)?;
+    Ok(())
+}
+
+fn ot_format0_subtables<'a>(
+    font: &FontRef<'a>,
+) -> Result<Vec<(u16, read_fonts::tables::kern::Subtable0<'a>)>, TextError> {
     let kern = font.kern().map_err(|_| TextError::InvalidFont)?;
+    let mut out = Vec::new();
+    for subtable in kern.subtables() {
+        let subtable = subtable.map_err(|_| TextError::InvalidFont)?;
+        let Subtable::Ot(ref table) = subtable else {
+            return Err(unsupported());
+        };
+        let SubtableKind::Format0(format) = subtable.kind().map_err(|_| TextError::InvalidFont)?
+        else {
+            return Err(unsupported());
+        };
+        out.push((table.coverage(), format));
+    }
     if !matches!(kern, Kern::Ot(_)) {
         return Err(unsupported());
     }
-    for subtable in kern.subtables() {
-        let subtable = subtable.map_err(|_| TextError::InvalidFont)?;
-        if !matches!(subtable.kind(), Ok(SubtableKind::Format0(_))) {
-            return Err(unsupported());
-        }
-    }
-    Ok(())
+    Ok(out)
 }
 
 fn unsupported() -> TextError {
@@ -40,43 +53,32 @@ pub(crate) fn restore(
     if font.table_data(Tag::new(b"kern")).is_none() {
         return Ok(subset);
     }
-    validate(font)?;
+    let subtables = ot_format0_subtables(font)?;
     let mapping: BTreeMap<_, _> = plan.old_to_new_glyph_mapping().collect();
-    let kern = font.kern().map_err(|_| TextError::InvalidFont)?;
     let mut tables = Vec::new();
-    for subtable in kern.subtables() {
-        let subtable = subtable.map_err(|_| TextError::InvalidFont)?;
-        let Subtable::Ot(ref table) = subtable else {
-            return Err(unsupported());
-        };
-        let SubtableKind::Format0(format) = subtable.kind().map_err(|_| TextError::InvalidFont)?
-        else {
-            return Err(unsupported());
-        };
+    for (coverage, format) in subtables {
         let mut pairs = Vec::new();
         for pair in format.pairs() {
             if let (Some(left), Some(right)) = (
                 mapping.get(&pair.left().into()),
                 mapping.get(&pair.right().into()),
             ) {
-                let left = u16::try_from(left.to_u32()).map_err(|_| unsupported())?;
-                let right = u16::try_from(right.to_u32()).map_err(|_| unsupported())?;
-                pairs.push((left, right, pair.value()));
+                pairs.push((left.to_u32() as u16, right.to_u32() as u16, pair.value()));
             }
         }
         if pairs.is_empty() {
             continue;
         }
         pairs.sort_unstable();
-        let count = u16::try_from(pairs.len()).map_err(|_| unsupported())?;
-        let length = u16::try_from(14 + pairs.len() * 6).map_err(|_| unsupported())?;
+        let count = pairs.len() as u16;
+        let length = 14 + count * 6;
         let power = 1_u16 << count.ilog2();
         let search_range = power * 6;
         let mut data = Vec::new();
         for value in [
             0,
             length,
-            table.coverage(),
+            coverage,
             count,
             search_range,
             count.ilog2() as u16,
@@ -94,7 +96,7 @@ pub(crate) fn restore(
     if tables.is_empty() {
         return Ok(subset);
     }
-    let count = u16::try_from(tables.len()).map_err(|_| unsupported())?;
+    let count = tables.len() as u16;
     let mut data = vec![0, 0];
     data.extend_from_slice(&count.to_be_bytes());
     for table in tables {

@@ -45,9 +45,6 @@ pub struct TextBox {
 /// Returns an error if the font cannot be parsed or has no line metrics.
 pub fn font_metrics(face: &Face, size: f64) -> Result<FontMetrics, TextError> {
     let meta = face.meta()?;
-    if !meta.has_valid_font {
-        return Err(TextError::InvalidFont);
-    }
     let (ascender, neg_descender, line_gap, units_per_em) =
         meta.h_line.ok_or(TextError::MissingLineMetrics)?;
     Ok(FontMetrics {
@@ -70,9 +67,6 @@ pub fn font_metrics(face: &Face, size: f64) -> Result<FontMetrics, TextError> {
 pub fn text_box(face: &Face, size: f64) -> Result<TextBox, TextError> {
     let size = f64::from(laid_out_size(size) as f32);
     let meta = face.meta()?;
-    if !meta.has_valid_font {
-        return Err(TextError::InvalidFont);
-    }
     let (ascender, neg_descender, _, units_per_em) =
         meta.h_line.ok_or(TextError::MissingLineMetrics)?;
     let ascent_unit = ascender * 1.0 / units_per_em;

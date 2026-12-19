@@ -19,7 +19,7 @@ use write_fonts::tables::{
     post::Post,
 };
 
-use crate::measure::{Run, for_each_fallback_run, shape_face};
+use crate::measure::{Run, for_each_fallback_run, shape_face_with_font};
 use crate::{Face, FontFamily, TextError};
 
 /// The private-use character mapped to the copied `.notdef` glyph in the display font.
@@ -42,12 +42,13 @@ pub fn missing_glyph_positions(run: Run<'_, '_>) -> Result<Vec<(usize, char)>, T
     let mut missing = Vec::new();
     let mut offset = 0;
     for_each_fallback_run(run, |stretch| {
-        let map = stretch.face.font()?.charmap();
+        let font = stretch.face.font()?;
+        let map = font.charmap();
         let uncovered = |c| missing_glyph_candidate(c) && map.map_unicode(c).is_none();
         if stretch.text.chars().any(uncovered) {
             // A character can have no cmap entry and still shape successfully as part of a
             // cluster, for example when a base and combining mark compose to a covered glyph.
-            let shaped = shape_face(stretch.face, stretch.text)?;
+            let shaped = shape_face_with_font(stretch.face, font, stretch.text)?;
             let mut zeros: Vec<_> = shaped
                 .glyphs
                 .iter()
@@ -65,7 +66,7 @@ pub fn missing_glyph_positions(run: Run<'_, '_>) -> Result<Vec<(usize, char)>, T
                 let mut remaining = count;
                 for (relative, character) in grapheme.char_indices().filter(|&(_, c)| uncovered(c))
                 {
-                    if shape_face(stretch.face, character.encode_utf8(&mut [0; 4]))?
+                    if shape_face_with_font(stretch.face, font, character.encode_utf8(&mut [0; 4]))?
                         .glyphs
                         .iter()
                         .any(|placed| placed.glyph == 0)
@@ -105,7 +106,7 @@ fn display_font(face: &Face) -> Result<Vec<u8>, TextError> {
     let font = face.font()?;
     let reference = FontRef::new(face.data()).map_err(|_| TextError::InvalidFont)?;
     let advance = font.glyph_metrics().h_advance(GlyphId::NOTDEF) as u16;
-    let glyph = glyph_outline(face)?;
+    let glyph = glyph_outline(font)?;
     let bounds = glyph.bbox().unwrap_or_default();
     let (points, contours) = match &glyph {
         Glyph::Simple(glyph) => (
@@ -118,11 +119,11 @@ fn display_font(face: &Face) -> Result<Vec<u8>, TextError> {
         ),
         _ => (0, 0),
     };
-    let points = u16::try_from(points).map_err(font_error)?;
-    let contours = u16::try_from(contours).map_err(font_error)?;
-    if contours >= i16::MAX as u16 {
-        return Err(font_error("too many contours for a TrueType glyph"));
+    if points > usize::from(u16::MAX) || contours >= i16::MAX as usize {
+        return Err(font_error("notdef outline exceeds TrueType limits"));
     }
+    let points = points as u16;
+    let contours = contours as u16;
     let (glyf, loca) = if matches!(glyph, Glyph::Empty) {
         // A browser requires a glyf table even when both glyphs have no outlines. Supply a
         // zero-contour header and an empty instruction array for the mapped glyph.
@@ -231,8 +232,8 @@ fn display_name(source: &FontRef<'_>) -> Name {
     Name::new(records)
 }
 
-fn glyph_outline(face: &Face) -> Result<Glyph, TextError> {
-    let Some(outline) = face.font()?.outline_glyphs().get(GlyphId::NOTDEF) else {
+fn glyph_outline(font: &harfrust::font::Font) -> Result<Glyph, TextError> {
+    let Some(outline) = font.outline_glyphs().get(GlyphId::NOTDEF) else {
         return Ok(Glyph::Empty);
     };
     let mut elements = Vec::new();

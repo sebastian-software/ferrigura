@@ -127,10 +127,16 @@ impl std::fmt::Debug for ResolveCache {
     }
 }
 
+#[derive(Debug, Clone)]
+struct RegisteredFace {
+    face: Arc<Face>,
+    bytes: Arc<Vec<u8>>,
+}
+
 /// An explicit set of local fonts and fallback family names. An empty registry has no defaults.
 #[derive(Debug, Clone, Default)]
 pub struct FontRegistry {
-    faces: Vec<Arc<Face>>,
+    faces: Vec<RegisteredFace>,
     fallbacks: Vec<String>,
     resolved_cache: ResolveCache,
 }
@@ -181,12 +187,21 @@ impl FontRegistry {
         weight: FontWeight,
         style: FontStyle,
     ) -> Result<(), TextError> {
-        let family = family.into();
+        self.register_shared_inner(family.into(), data, weight, style)
+    }
+
+    fn register_shared_inner(
+        &mut self,
+        family: String,
+        data: Arc<Vec<u8>>,
+        weight: FontWeight,
+        style: FontStyle,
+    ) -> Result<(), TextError> {
         let family = self
             .faces
             .iter()
-            .find(|face| face.family_name().eq_ignore_ascii_case(&family))
-            .map_or(family.clone(), |face| face.family_name().to_owned());
+            .find(|entry| entry.face.family_name().eq_ignore_ascii_case(&family))
+            .map_or(family, |entry| entry.face.family_name().to_owned());
         if family.trim().is_empty() {
             return Err(TextError::Registration(
                 "the font family must not be empty".into(),
@@ -216,16 +231,9 @@ impl FontRegistry {
             .faces
             .iter()
             .find_map(|existing| {
-                if existing.data_fingerprint == Some(data_fingerprint)
-                    && existing.data() == data.as_slice()
-                {
-                    match &existing.data {
-                        FontData::Registered(bytes) => Some(Arc::clone(bytes)),
-                        FontData::Default(_) => None,
-                    }
-                } else {
-                    None
-                }
+                (existing.face.data_fingerprint == Some(data_fingerprint)
+                    && existing.bytes.as_slice() == data.as_slice())
+                .then(|| Arc::clone(&existing.bytes))
             })
             .unwrap_or_else(|| Arc::clone(&data));
         let data_len = bytes.len();
@@ -238,7 +246,7 @@ impl FontRegistry {
             font: OnceLock::new(),
             plans: ShapePlans::new(),
             meta: SharedFaceMeta::new(),
-            data: FontData::Registered(bytes),
+            data: FontData::Registered(Arc::clone(&bytes)),
             fallbacks: Vec::new(),
             variable: OnceLock::new(),
             data_fingerprint: Some(data_fingerprint),
@@ -246,17 +254,21 @@ impl FontRegistry {
         // Validate the shaper too, before replacing a usable face, and cache parsed table metadata.
         let meta = {
             let shaped_font = face.font()?;
-            FaceMeta::from_font_ref(&font, data_len, Some(shaped_font))
+            FaceMeta::from_font_ref(&font, data_len, shaped_font)
         };
         face.meta = SharedFaceMeta::with_meta(meta);
         self.faces.retain(|previous| {
             !(previous
+                .face
                 .family_name()
                 .eq_ignore_ascii_case(face.family_name())
-                && previous.weight().css_value() == weight.css_value()
-                && previous.style() == style)
+                && previous.face.weight().css_value() == weight.css_value()
+                && previous.face.style() == style)
         });
-        self.faces.push(Arc::new(face));
+        self.faces.push(RegisteredFace {
+            face: Arc::new(face),
+            bytes,
+        });
         self.resolved_cache.clear();
         Ok(())
     }
@@ -360,43 +372,40 @@ impl FontRegistry {
                 .0
                 .write()
                 .unwrap_or_else(PoisonError::into_inner);
-            if !cache.entries.contains_key(&lookup as &dyn ResolveKeyRef) {
-                let key_len = families.len();
-                while cache.entries.len() >= MAX_RESOLVED_CACHE_ENTRIES
-                    || cache.key_bytes.saturating_add(key_len) > MAX_RESOLVED_CACHE_BYTES
-                {
-                    let Some(oldest) =
-                        cache
-                            .entries
-                            .iter()
-                            .min_by_key(|(_, entry)| entry.seq)
-                            .map(|(key, _)| ResolveKey {
-                                families: key.families.clone(),
-                                weight: key.weight,
-                                style: key.style,
-                            })
-                    else {
-                        break;
-                    };
-                    if cache.entries.remove(&oldest).is_some() {
-                        cache.key_bytes = cache.key_bytes.saturating_sub(oldest.families.len());
-                    }
-                }
-                cache.seq = cache.seq.wrapping_add(1);
-                let seq = cache.seq;
-                cache.key_bytes = cache.key_bytes.saturating_add(key_len);
-                cache.entries.insert(
-                    ResolveKey {
-                        families: families.to_owned(),
-                        weight: weight_value,
-                        style,
-                    },
-                    ResolveEntry {
-                        face: Arc::clone(&resolved),
-                        seq,
-                    },
-                );
+            let key_len = families.len();
+            while (cache.entries.len() >= MAX_RESOLVED_CACHE_ENTRIES
+                || cache.key_bytes.saturating_add(key_len) > MAX_RESOLVED_CACHE_BYTES)
+                && let Some(oldest) =
+                    cache
+                        .entries
+                        .iter()
+                        .min_by_key(|(_, entry)| entry.seq)
+                        .map(|(key, _)| ResolveKey {
+                            families: key.families.clone(),
+                            weight: key.weight,
+                            style: key.style,
+                        })
+            {
+                let _ = cache.entries.remove(&oldest);
+                cache.key_bytes = cache.key_bytes.saturating_sub(oldest.families.len());
             }
+            cache.seq = cache.seq.wrapping_add(1);
+            let seq = cache.seq;
+            let prev_len = cache.entries.len();
+            cache.entries.insert(
+                ResolveKey {
+                    families: families.to_owned(),
+                    weight: weight_value,
+                    style,
+                },
+                ResolveEntry {
+                    face: Arc::clone(&resolved),
+                    seq,
+                },
+            );
+            cache.key_bytes = cache
+                .key_bytes
+                .saturating_add((cache.entries.len() - prev_len) * key_len);
         }
         Ok(resolved)
     }
@@ -410,14 +419,14 @@ impl FontRegistry {
         let mut has_any = false;
         let mut has_requested = false;
         let mut has_normal = false;
-        for face in &self.faces {
-            if face.family_name().eq_ignore_ascii_case(name) {
+        for entry in &self.faces {
+            if entry.face.family_name().eq_ignore_ascii_case(name) {
                 has_any = true;
-                if face.style() == style {
+                if entry.face.style() == style {
                     has_requested = true;
                     break;
                 }
-                if face.style() == FontStyle::Normal {
+                if entry.face.style() == FontStyle::Normal {
                     has_normal = true;
                 }
             }
@@ -434,16 +443,17 @@ impl FontRegistry {
         };
         self.faces
             .iter()
-            .filter(|face| {
-                face.family_name().eq_ignore_ascii_case(name) && face.style() == selected_style
+            .filter(|entry| {
+                entry.face.family_name().eq_ignore_ascii_case(name)
+                    && entry.face.style() == selected_style
             })
-            .min_by_key(|face| {
+            .min_by_key(|entry| {
                 (
-                    face.weight().css_value().abs_diff(weight.css_value()),
-                    face.weight().css_value(),
+                    entry.face.weight().css_value().abs_diff(weight.css_value()),
+                    entry.face.weight().css_value(),
                 )
             })
-            .cloned()
+            .map(|entry| Arc::clone(&entry.face))
     }
 
     /// A deterministic fingerprint of registered names, designs, bytes, and fallback order.
@@ -452,7 +462,7 @@ impl FontRegistry {
     #[must_use]
     pub fn fingerprint(&self) -> u64 {
         let mut hash = Fnv1a::new();
-        let mut faces: Vec<_> = self.faces.iter().collect();
+        let mut faces: Vec<_> = self.faces.iter().map(|entry| &entry.face).collect();
         faces.sort_by_key(|face| {
             (
                 face.family_name(),
@@ -491,13 +501,11 @@ impl FontRegistry {
     pub fn cached_font_bytes(&self) -> usize {
         let mut seen_bytes = Vec::new();
         let mut total = 0usize;
-        for face in &self.faces {
-            if let FontData::Registered(bytes) = &face.data {
-                let ptr = Arc::as_ptr(bytes) as usize;
-                if !seen_bytes.contains(&ptr) {
-                    seen_bytes.push(ptr);
-                    total = total.saturating_add(bytes.capacity());
-                }
+        for entry in &self.faces {
+            let ptr = Arc::as_ptr(&entry.bytes) as usize;
+            if !seen_bytes.contains(&ptr) {
+                seen_bytes.push(ptr);
+                total = total.saturating_add(entry.bytes.capacity());
             }
         }
         total
@@ -510,8 +518,8 @@ impl FontRegistry {
         if self.faces.len() != other.faces.len() || self.fallbacks != other.fallbacks {
             return false;
         }
-        let mut left: Vec<_> = self.faces.iter().collect();
-        let mut right: Vec<_> = other.faces.iter().collect();
+        let mut left: Vec<_> = self.faces.iter().map(|entry| &entry.face).collect();
+        let mut right: Vec<_> = other.faces.iter().map(|entry| &entry.face).collect();
         left.sort_by_key(|face| {
             (
                 face.family_name(),
@@ -634,6 +642,14 @@ fn family_names(list: &str) -> Vec<String> {
 
 /// Reads a regular font file up to [`MAX_FONT_BYTES`] without blocking on Unix FIFOs.
 fn read_font_file(path: &Path) -> Result<Vec<u8>, TextError> {
+    let read_err =
+        |error| TextError::Registration(format!("cannot read font {}: {error}", path.display()));
+    let too_large = || {
+        TextError::Registration(format!(
+            "cannot read font {}: exceeds size limit",
+            path.display()
+        ))
+    };
     let file = {
         let mut options = std::fs::OpenOptions::new();
         options.read(true);
@@ -642,13 +658,9 @@ fn read_font_file(path: &Path) -> Result<Vec<u8>, TextError> {
             use std::os::unix::fs::OpenOptionsExt;
             options.custom_flags(libc::O_NONBLOCK);
         }
-        options.open(path).map_err(|error| {
-            TextError::Registration(format!("cannot read font {}: {error}", path.display()))
-        })?
+        options.open(path).map_err(read_err)?
     };
-    let metadata = file.metadata().map_err(|error| {
-        TextError::Registration(format!("cannot read font {}: {error}", path.display()))
-    })?;
+    let metadata = file.metadata().map_err(read_err)?;
     if !metadata.is_file() {
         return Err(TextError::Registration(format!(
             "cannot read font {}: not a regular file",
@@ -656,22 +668,14 @@ fn read_font_file(path: &Path) -> Result<Vec<u8>, TextError> {
         )));
     }
     if metadata.len() > MAX_FONT_BYTES {
-        return Err(TextError::Registration(format!(
-            "cannot read font {}: exceeds size limit",
-            path.display()
-        )));
+        return Err(too_large());
     }
     let mut bytes = Vec::new();
     file.take(MAX_FONT_BYTES + 1)
         .read_to_end(&mut bytes)
-        .map_err(|error| {
-            TextError::Registration(format!("cannot read font {}: {error}", path.display()))
-        })?;
+        .map_err(read_err)?;
     if bytes.len() as u64 > MAX_FONT_BYTES {
-        return Err(TextError::Registration(format!(
-            "cannot read font {}: exceeds size limit",
-            path.display()
-        )));
+        return Err(too_large());
     }
     Ok(bytes)
 }
