@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.16.1](https://github.com/sebastian-software/ferrigura/compare/v0.16.0...v0.16.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **deps:** drop the unused indexmap dependency of ferrigura-syntax ([#592](https://github.com/sebastian-software/ferrigura/issues/592)) ([a032d65](https://github.com/sebastian-software/ferrigura/commit/a032d65435553b73079e01f59ee50bb18e90fd3b))
+
 ## [0.16.0](https://github.com/sebastian-software/ferrigura/compare/v0.15.0...v0.16.0) (2026-12-19)
 
 
