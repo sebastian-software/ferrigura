@@ -1,0 +1,54 @@
+{
+  "crates": {
+    "ferrigura": {
+      "lines": 100.0,
+      "functions": 100.0,
+      "regions": 100.0
+    },
+    "ferrigura-cose": {
+      "lines": 100.0,
+      "functions": 100.0,
+      "regions": 100.0
+    },
+    "ferrigura-elk": {
+      "lines": 93.5,
+      "functions": 95.0,
+      "regions": 93.0
+    },
+    "ferrigura-jsmath": {
+      "lines": 99.5,
+      "functions": 98.5,
+      "regions": 99.5
+    },
+    "ferrigura-model": {
+      "lines": 97.5,
+      "functions": 99.5,
+      "regions": 96.5
+    },
+    "ferrigura-path": {
+      "lines": 100.0,
+      "functions": 100.0,
+      "regions": 100.0
+    },
+    "ferrigura-render": {
+      "lines": 94.0,
+      "functions": 93.5,
+      "regions": 93.5
+    },
+    "ferrigura-syntax": {
+      "lines": 94.0,
+      "functions": 96.0,
+      "regions": 92.5
+    },
+    "ferrigura-tala": {
+      "lines": 91.5,
+      "functions": 90.5,
+      "regions": 89.5
+    },
+    "ferrigura-text": {
+      "lines": 99.0,
+      "functions": 98.0,
+      "regions": 98.5
+    }
+  }
+}

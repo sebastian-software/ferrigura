@@ -1,8 +1,8 @@
 # Rust core coverage
 
-The [Rust core coverage workflow](../.github/workflows/core-coverage.yml) runs weekly and on demand. The job summary lists covered, total, and missed lines, functions, and regions for each crate. Download the `rust-core-coverage` artifact and open `html/index.html` to see which code LLVM marked as uncovered.
+The [Rust core coverage workflow](../.github/workflows/core-coverage.yml) runs nightly and on demand across all core crates. The job summary lists covered, total, and missed lines, functions, and regions for each crate. Download the `rust-core-coverage` artifact and open `html/index.html` to see which code LLVM marked as uncovered.
 
-The target is 100% measured coverage of core Rust source. The workflow reports the gaps and fails if a test or the reporting command fails. Coverage percentages have no pass threshold.
+The target is 100% measured coverage of core Rust source. Each nightly run checks every core crate against the minimum gates in [scripts/core-coverage-gates.json](../scripts/core-coverage-gates.json) using [scripts/core-coverage-gates.py](../scripts/core-coverage-gates.py). When a gate fails, the workflow opens or updates a single `Core coverage gate regression` issue with the failing metrics and run link, and closes it automatically once all gates pass again.
 
 ## Run locally
 
@@ -37,6 +37,8 @@ Keep an unexplained gap visible. Remove dead paths only after establishing why t
 ## Pull request check
 
 The [pull request coverage check](../.github/workflows/core-coverage-pr.yml) measures `ferrigura-path`, `ferrigura-cose`, `ferrigura-model`, `ferrigura-syntax`, `ferrigura-text`, `ferrigura-elk`, `ferrigura-render`, and `ferrigura` (with `--features tala`) on both revisions. The check fails if the proposed merge increases the count of missed lines, functions or regions. Adding covered test lines cannot offset a missed line by raising a percentage. Counts are aggregate, so review the changed code even when a new gap balances an old one.
+
+`ferrigura-jsmath` and `ferrigura-tala` run their functional test suites on every pull request in [ci.yml](../.github/workflows/ci.yml) without instrumentation, while their coverage is enforced by the nightly gate workflow above so pull request checks stay fast and deterministic.
 
 Run the same comparison locally after generating both reports for a crate:
 

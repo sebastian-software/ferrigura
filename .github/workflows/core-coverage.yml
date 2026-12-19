@@ -3,10 +3,11 @@ name: Rust core coverage
 on:
   workflow_dispatch:
   schedule:
-    - cron: '35 4 * * 1'
+    - cron: '35 4 * * *'
 
 permissions:
   contents: read
+  issues: write
 
 concurrency:
   group: core-coverage-${{ github.ref }}
@@ -17,10 +18,12 @@ env:
 
 jobs:
   coverage:
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - run: rustup component add llvm-tools-preview
       - run: python3 scripts/core-coverage.py
       - name: Write coverage to the job summary
@@ -30,3 +33,48 @@ jobs:
           name: rust-core-coverage
           path: target/core-coverage/
           if-no-files-found: error
+          retention-days: 14
+      - name: Check nightly coverage gates
+        id: gates
+        continue-on-error: true
+        run: |
+          python3 scripts/core-coverage-gates.py \
+            target/core-coverage/coverage.json \
+            scripts/core-coverage-gates.json \
+            --markdown-out target/core-coverage/gate-report.md
+      - name: Sync coverage tracking issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GATES_OUTCOME: ${{ steps.gates.outcome }}
+          EVENT_REF: ${{ github.ref }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_REF" != "refs/heads/main" ]; then
+            [ "$GATES_OUTCOME" = "success" ]
+            exit 0
+          fi
+          TITLE="Core coverage gate regression"
+          ISSUE_NUMBER=$(
+            gh issue list \
+              --state open \
+              --limit 100 \
+              --json number,title,body \
+              --jq '.[] | select(.title == "'"$TITLE"'" and (.body | contains("<!-- core-coverage-gate -->"))) | .number' \
+              | head -n 1
+          )
+          if [ "$GATES_OUTCOME" != "success" ]; then
+            if [ -f target/core-coverage/gate-report.md ]; then
+              if [ -n "$ISSUE_NUMBER" ]; then
+                gh issue edit "$ISSUE_NUMBER" --body-file target/core-coverage/gate-report.md
+                gh issue comment "$ISSUE_NUMBER" --body "Nightly core coverage gates still failing on \`$COMMIT_SHA\`: $RUN_URL"
+              else
+                gh issue create --title "$TITLE" --body-file target/core-coverage/gate-report.md
+              fi
+            fi
+            exit 1
+          elif [ -n "$ISSUE_NUMBER" ]; then
+            gh issue comment "$ISSUE_NUMBER" --body "All nightly core coverage gates are passing again on \`$COMMIT_SHA\`: $RUN_URL"
+            gh issue close "$ISSUE_NUMBER"
+          fi
