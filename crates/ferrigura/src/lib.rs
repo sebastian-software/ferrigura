@@ -1345,7 +1345,7 @@ fn with_flowchart<T>(
     )
     .map_err(|ferrigura_syntax::flowchart::FlowchartError::Syntax(error)| error)?;
     let mut section = Section::of(&prepared.view.config);
-    section.design = Some(prepared.design);
+    section.design = prepared.design;
     step(&Context {
         fonts: prepared.fonts,
         diagram: &diagram,

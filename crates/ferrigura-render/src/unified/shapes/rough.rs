@@ -742,18 +742,6 @@ pub(super) fn rectangle(x: f64, y: f64, width: f64, height: f64, paint: Paint) -
     )
 }
 
-/// The outline of a line, as `rc.line` draws it: a double line, with no fill.
-#[must_use]
-pub(super) fn line(from: Point, to: Point, paint: Paint) -> Outline {
-    let mut ops = Vec::new();
-    double_line(from, to, 2, &mut ops);
-    Outline {
-        fill: None,
-        stroke: paint.stroke.then_some(ops),
-        bbox: points_box([from, to]),
-    }
-}
-
 /// The outline of an ellipse, as `rc.ellipse` and `rc.circle` draw it: the same curve for the fill
 /// and the stroke, with one pass (roughness 0 draws no second pass).
 #[must_use]

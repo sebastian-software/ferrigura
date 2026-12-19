@@ -176,7 +176,7 @@ fn read_er(value: &Value, config: &mut MermaidConfig) {
 fn render_er(prepared: &Prepared<'_>, _options: &RenderOptions) -> Result<String, RenderError> {
     let id = prepared.id.as_str();
     let mut section = Section::of(&prepared.view.config);
-    section.design = Some(prepared.design);
+    section.design = prepared.design;
     er_render::render(&Context {
         fonts: prepared.fonts,
         diagram: &er::parse_prepared(&prepared.source)?,
@@ -204,7 +204,7 @@ fn read_class(value: &Value, config: &mut MermaidConfig) {
 fn render_class(prepared: &Prepared<'_>, _options: &RenderOptions) -> Result<String, RenderError> {
     let id = prepared.id.as_str();
     let mut section = Section::of(&prepared.view.config);
-    section.design = Some(prepared.design);
+    section.design = prepared.design;
     section.roles = ferrigura_render::design::Roles::Class;
     class_render::render(&Context {
         fonts: prepared.fonts,
@@ -256,7 +256,7 @@ fn render_sequence(
             theme: prepared.theme(),
             id,
         },
-        Some(prepared.design),
+        prepared.design,
         &|key| match key {
             "fontSize" => settings.iter().any(|config| config.get(key).is_some()),
             "boxMargin" | "mirrorActors" | "actorFontWeight" | "messageFontWeight" => {
@@ -289,7 +289,7 @@ fn read_state(value: &Value, config: &mut MermaidConfig) {
 fn render_state(prepared: &Prepared<'_>, _options: &RenderOptions) -> Result<String, RenderError> {
     let id = prepared.id.as_str();
     let mut section = Section::of(&prepared.view.config);
-    section.design = Some(prepared.design);
+    section.design = prepared.design;
     section.roles = ferrigura_render::design::Roles::State;
     state_render::render(&Context {
         fonts: prepared.fonts,
@@ -333,7 +333,7 @@ fn render_gantt(prepared: &Prepared<'_>, options: &RenderOptions) -> Result<Stri
             section: &gantt_render::GanttSection {
                 config: &typed_config.gantt,
                 now,
-                design: Some(prepared.design),
+                design: prepared.design,
             },
             globals: &prepared.view.globals,
             theme: prepared.theme(),
@@ -363,7 +363,7 @@ fn render_mindmap(prepared: &Prepared<'_>, options: &RenderOptions) -> Result<St
     let typed_config = &prepared.view.config;
     let id = prepared.id.as_str();
     let mut section = Section::of(&prepared.view.config);
-    section.design = Some(prepared.design);
+    section.design = prepared.design;
     // Keep an explicit engine local to this render. The view is shared across calls.
     let mut globals = std::borrow::Cow::Borrowed(&prepared.view.globals);
     if prepared.engine == Some(crate::LayoutEngine::Elk) {
@@ -377,7 +377,7 @@ fn render_mindmap(prepared: &Prepared<'_>, options: &RenderOptions) -> Result<St
             section: &MindmapSection {
                 mindmap: &typed_config.mindmap,
                 unified: section,
-                look: Some(prepared.design),
+                look: prepared.design,
             },
             globals: &globals,
             theme: prepared.theme(),
@@ -427,7 +427,7 @@ fn render_xy_chart(
             id: &prepared.id,
         },
         options.animation,
-        Some(prepared.design),
+        prepared.design,
     )
 }
 
@@ -452,17 +452,14 @@ fn render_quadrant_chart(
 ) -> Result<String, RenderError> {
     let typed_config = &prepared.view.config;
     let id = prepared.id.as_str();
-    quadrant_chart_render::render_with_design(
-        &Context {
-            fonts: prepared.fonts,
-            diagram: &quadrant_chart::parse_prepared(&prepared.source)?,
-            section: &typed_config.quadrant_chart,
-            globals: &prepared.view.globals,
-            theme: prepared.theme(),
-            id,
-        },
-        true,
-    )
+    quadrant_chart_render::render(&Context {
+        fonts: prepared.fonts,
+        diagram: &quadrant_chart::parse_prepared(&prepared.source)?,
+        section: &typed_config.quadrant_chart,
+        globals: &prepared.view.globals,
+        theme: prepared.theme(),
+        id,
+    })
 }
 
 /// Reads the sections that the unified renderer takes (`unified::Section`): `flowchart`, `elk`,

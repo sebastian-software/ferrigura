@@ -8,14 +8,13 @@
 //! rules of `style.rs` give the same colors through custom properties.
 
 use ferrigura_model::flowchart::LabelType;
-use ferrigura_model::theme::ThemeTokens;
 use ferrigura_model::value::NumberText;
 
 use super::Config;
 use super::data::{Edge, Node};
 use super::geom::{BBox, Point};
 use super::label::{self, Anchor, LabelLayout, LabelSpec};
-use super::palette::{self as style, Palette};
+use super::palette as style;
 use crate::RenderError;
 use crate::svg::escape;
 
@@ -27,10 +26,7 @@ const DEFAULT_FONT_SIZE: f64 = 16.0;
 
 pub(super) fn legend_size(config: &Config<'_>) -> f64 {
     let size = config.theme.font_size.px().unwrap_or(DEFAULT_FONT_SIZE);
-    if size == 14.0
-        && config.section.design.is_some()
-        && config.section.roles != crate::design::Roles::Class
-    {
+    if size == 14.0 && config.section.roles != crate::design::Roles::Class {
         18.0
     } else {
         size
@@ -89,7 +85,7 @@ pub fn paint_among(
     match node.shape.as_str() {
         "roundedWithTitle" => rounded_with_title(node, config, edges),
         "noteGroup" => Ok(note_group(node)),
-        "divider" => Ok(divider(node, config)),
+        "divider" => Ok(divider(node)),
         _ => rect(node, config, edges),
     }
 }
@@ -108,12 +104,7 @@ fn rect(node: &Node, config: &Config<'_>, edges: &[Edge]) -> Result<Cluster, Ren
         LabelType::Markdown => node.width.unwrap_or(MARKDOWN_TITLE_WIDTH),
         _ => f64::INFINITY,
     };
-    let layout = if config.section.design.is_some() {
-        label::layout_keeping_words
-    } else {
-        label::layout
-    };
-    let title = layout(&LabelSpec {
+    let title = label::layout_keeping_words(&LabelSpec {
         fonts: config.fonts.clone(),
         text: &node.label,
         label_type: node.label_type,
@@ -128,37 +119,22 @@ fn rect(node: &Node, config: &Config<'_>, edges: &[Edge]) -> Result<Cluster, Ren
         title: false,
     })?;
     let mut frame = frame(node, title.bbox, title_top_margin(config))?;
-    let gap = if config.section.design.is_some() {
-        if config.section.roles == crate::design::Roles::Flowchart
-            && title_top_margin(config) == 0.0
-        {
-            legend(&mut frame, title.bbox, edges)
-        } else {
-            frame.title.y += crate::design::GROUP_TITLE_TOP;
-            frame.title.x = design_title_x(&frame, title.bbox, edges);
-            String::new()
-        }
+    let gap = if config.section.roles == crate::design::Roles::Flowchart
+        && title_top_margin(config) == 0.0
+    {
+        legend(&mut frame, title.bbox, edges)
     } else {
+        frame.title.y += crate::design::GROUP_TITLE_TOP;
+        frame.title.x = design_title_x(&frame, title.bbox, edges);
         String::new()
     };
 
-    let palette = style::palette_of(config);
-    let slot = palette
-        .as_ref()
-        .and_then(|palette| style::palette_slot(node.color_index, palette));
-    let (fill, mut stroke) = presentation_colors(node, config.theme, palette.as_ref(), slot);
-    // The default rendering frames a group with the group's own border and rounds its corners.
-    let mut radius = String::new();
-    if config.section.design.is_some() {
-        stroke = config.theme.cluster_border.text();
-        radius = format!(
-            " rx=\"{0}\" ry=\"{0}\"",
-            NumberText(crate::design::GROUP_RADIUS)
-        );
-    }
-    let color_id = slot.map_or_else(String::new, |slot| {
-        format!(" data-color-id=\"color-{slot}\"")
-    });
+    let fill = config.theme.cluster_bkg.text();
+    let stroke = config.theme.cluster_border.text();
+    let radius = format!(
+        " rx=\"{0}\" ry=\"{0}\"",
+        NumberText(crate::design::GROUP_RADIUS)
+    );
     let style = style::node_style(node);
     let style = if style.is_empty() {
         String::new()
@@ -172,7 +148,7 @@ fn rect(node: &Node, config: &Config<'_>, edges: &[Edge]) -> Result<Cluster, Ren
     let bbox = frame.bbox;
     let title_box = title.bbox.translate(frame.title.x, frame.title.y);
     let svg = format!(
-        "<g class=\"cluster {classes}\" id=\"{id}\" data-look=\"{look}\"{color_id}>\
+        "<g class=\"cluster {classes}\" id=\"{id}\" data-look=\"{look}\">\
          <rect{style}{radius} x=\"{x}\" y=\"{y}\" width=\"{width}\" height=\"{height}\"{fill}{stroke}{gap}/>\
          <g class=\"cluster-label \" transform=\"translate({tx}, {ty})\">{title}</g>\
          </g>",
@@ -195,30 +171,13 @@ fn rect(node: &Node, config: &Config<'_>, edges: &[Edge]) -> Result<Cluster, Ren
     })
 }
 
-/// The color slot of a container as its `[data-color-id]` attribute and its palette colors
-/// (`stampColorSlot`, `colorThemeGate.ts`): the attribute is written only when the theme has a
-/// palette and the container has a slot.
-fn colour_slot(node: &Node, config: &Config<'_>) -> (Option<usize>, String) {
-    let palette = style::palette_of(config);
-    let slot = palette
-        .as_ref()
-        .and_then(|palette| style::palette_slot(node.color_index, palette));
-    let color_id = slot.map_or_else(String::new, |slot| {
-        format!(" data-color-id=\"color-{slot}\"")
-    });
-    (slot, color_id)
-}
-
-/// The composite state (`roundedWithTitle`, `clusters.js` 175-306, classic and neo looks): an outer
-/// rect in its own group, the title's label, and an inner rect for the body, under the title. The
-/// title is `createLabel`, the plain text with the `row` class, and it is placed at the subgraph's
-/// left edge plus the title's offset. The default uses the same border legend as a subgraph.
+/// The composite state (`roundedWithTitle`, `clusters.js` 175-306): an outer rect in its own
+/// group, the title's label in a border legend, and an inner rect for the body, under the title.
 fn rounded_with_title(
     node: &Node,
     config: &Config<'_>,
     edges: &[Edge],
 ) -> Result<Cluster, RenderError> {
-    let (_, color_id) = colour_slot(node, config);
     let title = label::layout(&LabelSpec {
         fonts: config.fonts.clone(),
         text: &node.label,
@@ -254,18 +213,14 @@ fn rounded_with_title(
     let outer_y = y - height / 2.0;
     let inner_y = y - layout_height / 2.0 + title.bbox.height + 2.0;
     let outer = BBox::new(outer_x, outer_y, width, height);
-    let (label_x, label_y, gap) = if config.section.design.is_some() {
-        let mut frame = Frame {
-            bbox: outer,
-            title: Point::new(0.0, outer_y + crate::design::GROUP_TITLE_TOP),
-        };
-        let gap = legend(&mut frame, title.bbox, edges);
-        (frame.title.x, frame.title.y, gap)
-    } else {
-        (x - text_width / 2.0, outer_y + 1.0 - 3.0, String::new())
+    let mut frame = Frame {
+        bbox: outer,
+        title: Point::new(0.0, outer_y + crate::design::GROUP_TITLE_TOP),
     };
+    let gap = legend(&mut frame, title.bbox, edges);
+    let (label_x, label_y) = (frame.title.x, frame.title.y);
     let svg = format!(
-        "<g class=\"{classes}\" id=\"{id}\" data-id=\"{node_id}\" data-look=\"{look}\"{color_id}>\
+        "<g class=\"{classes}\" id=\"{id}\" data-id=\"{node_id}\" data-look=\"{look}\">\
          <g><rect class=\"outer\" x=\"{outer_x}\" y=\"{outer_y}\" width=\"{width}\" height=\"{height}\" data-look=\"{look}\"{gap}/></g>\
          <g class=\"cluster-label\" transform=\"translate({label_x}, {label_y})\">{title}</g>\
          <rect class=\"inner\" x=\"{outer_x}\" y=\"{inner_y}\" width=\"{width}\" height=\"{inner_height}\"/>\
@@ -317,16 +272,15 @@ fn note_group(node: &Node) -> Cluster {
 }
 
 /// A concurrency region (`divider`, `clusters.js` 419-522): a rect with the `divider` class, in a
-/// group of its own, and no title. Its color slot is its parent's, see `dataFetcher.ts`.
-fn divider(node: &Node, config: &Config<'_>) -> Cluster {
-    let (_, color_id) = colour_slot(node, config);
+/// group of its own, and no title.
+fn divider(node: &Node) -> Cluster {
     let width = node.width.unwrap_or(0.0);
     let height = node.height.unwrap_or(0.0);
     let x = node.x.unwrap_or(0.0) - width / 2.0;
     let y = node.y.unwrap_or(0.0) - height / 2.0;
     let bbox = BBox::new(x, y, width, height);
     let svg = format!(
-        "<g class=\"{classes}\" id=\"{id}\" data-look=\"{look}\"{color_id}><g><rect class=\"divider\" x=\"{x}\" y=\"{y}\" width=\"{width}\" height=\"{height}\" data-look=\"{look}\"/></g></g>",
+        "<g class=\"{classes}\" id=\"{id}\" data-look=\"{look}\"><g><rect class=\"divider\" x=\"{x}\" y=\"{y}\" width=\"{width}\" height=\"{height}\" data-look=\"{look}\"/></g></g>",
         classes = escape(&node.css_classes),
         id = escape(&node.dom_id),
         look = escape(&node.look),
@@ -494,55 +448,9 @@ fn title_top_margin(config: &Config<'_>) -> f64 {
         .unwrap_or(0) as f64
 }
 
-/// The fill and the stroke of a frame as presentation attributes (decision 0011). They are the
-/// colors the rules give the frame: the palette slot's fill and border, else the cluster background
-/// and border, where a neo frame takes the node border (`[data-look="neo"].cluster rect`). A neo
-/// frame with a gradient stroke gets no stroke attribute, since the gradient has no color of its own
-/// here.
-fn presentation_colors(
-    node: &Node,
-    theme: &ThemeTokens,
-    palette: Option<&Palette>,
-    slot: Option<usize>,
-) -> (Option<String>, Option<String>) {
-    let fill = match (palette, slot) {
-        (Some(palette), Some(slot)) if !palette.background.is_empty() => {
-            Some(palette.background[slot % palette.background.len()].clone())
-        }
-        _ => theme.cluster_bkg.text(),
-    };
-    let stroke = match (palette, slot) {
-        (Some(palette), Some(slot)) => Some(palette.border[slot].clone()),
-        _ if node.look == "neo" => {
-            if theme.use_gradient.truthy() {
-                None
-            } else {
-                theme.node_border.text()
-            }
-        }
-        _ => theme.cluster_border.text(),
-    };
-    (fill, stroke)
-}
-
 #[cfg(test)]
 mod tests {
-    use ferrigura_model::config::{MermaidConfig, defaults, typed};
-    use ferrigura_model::theme::Theme;
-    use ferrigura_model::value::Value;
-
-    use super::super::Fixture;
     use super::*;
-
-    /// A configuration with the given theme and look, from the defaults.
-    fn config(theme: &str, look: &str) -> MermaidConfig {
-        let mut value = defaults();
-        if let Some(object) = value.as_object_mut() {
-            object.insert("theme".to_owned(), Value::from(theme));
-            object.insert("look".to_owned(), Value::from(look));
-        }
-        typed(&value).expect("the defaults read back into the configuration types")
-    }
 
     /// A subgraph of the given layout: its center, its size and its padding.
     fn subgraph(width: f64, height: f64, x: f64, y: f64) -> Node {
@@ -607,91 +515,6 @@ mod tests {
             ..subgraph(200.0, 140.0, 0.0, 0.0)
         };
         assert!(frame(&node, title(10.0, 10.0), 0.0).is_err());
-    }
-
-    #[test]
-    fn a_palette_slot_gives_the_frame_its_fill_and_border() {
-        let theme = Theme::ReduxColor.variables(None);
-        let fixture = Fixture::new(config("redux-color", "neo"), &theme);
-        let config = fixture.config();
-        let palette = style::palette(config.globals, config.theme);
-        let node = Node {
-            color_index: Some(1),
-            ..subgraph(200.0, 140.0, 0.0, 0.0)
-        };
-        let slot = palette
-            .as_ref()
-            .and_then(|palette| style::palette_slot(node.color_index, palette));
-        assert_eq!(
-            presentation_colors(
-                &node,
-                &ThemeTokens::from_value(&theme),
-                palette.as_ref(),
-                slot
-            ),
-            (Some("#F0FDFA".to_owned()), Some("#2DD4BF".to_owned()))
-        );
-    }
-
-    #[test]
-    fn a_dark_palette_frame_is_filled_with_the_cluster_background() {
-        let theme = Theme::ReduxDarkColor.variables(None);
-        let fixture = Fixture::new(config("redux-dark-color", "neo"), &theme);
-        let config = fixture.config();
-        let palette = style::palette(config.globals, config.theme);
-        let node = Node {
-            color_index: Some(0),
-            ..subgraph(200.0, 140.0, 0.0, 0.0)
-        };
-        let slot = palette
-            .as_ref()
-            .and_then(|palette| style::palette_slot(node.color_index, palette));
-        assert_eq!(
-            presentation_colors(
-                &node,
-                &ThemeTokens::from_value(&theme),
-                palette.as_ref(),
-                slot
-            ),
-            (Some("#1E1A2E".to_owned()), Some("#E879F9".to_owned()))
-        );
-    }
-
-    #[test]
-    fn a_neo_frame_without_a_slot_takes_the_node_border() {
-        let theme = Theme::ReduxColor.variables(None);
-        let node = subgraph(200.0, 140.0, 0.0, 0.0);
-        assert_eq!(
-            presentation_colors(&node, &ThemeTokens::from_value(&theme), None, None),
-            (Some("#F9F9FB".to_owned()), Some("#28253D".to_owned()))
-        );
-    }
-
-    #[test]
-    fn a_classic_frame_takes_the_cluster_border() {
-        let theme = Theme::ReduxColor.variables(None);
-        let node = Node {
-            look: "classic".to_owned(),
-            ..subgraph(200.0, 140.0, 0.0, 0.0)
-        };
-        assert_eq!(
-            presentation_colors(&node, &ThemeTokens::from_value(&theme), None, None),
-            (Some("#F9F9FB".to_owned()), Some("#BDBCCC".to_owned()))
-        );
-    }
-
-    #[test]
-    fn a_gradient_neo_frame_gets_no_stroke_attribute() {
-        let mut overrides = Value::empty_object();
-        if let Some(object) = overrides.as_object_mut() {
-            object.insert("useGradient".to_owned(), Value::Bool(true));
-        }
-        let theme = Theme::ReduxColor.variables(Some(&overrides));
-        let node = subgraph(200.0, 140.0, 0.0, 0.0);
-        assert_eq!(
-            presentation_colors(&node, &ThemeTokens::from_value(&theme), None, None),
-            (Some("#F9F9FB".to_owned()), None)
-        );
     }
 
     /// A frame 200 wide at the origin with a title 50 wide and 20 tall in its top row.

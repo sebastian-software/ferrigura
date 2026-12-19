@@ -20,9 +20,6 @@ use crate::unified::data::{Edge, LayoutData, Node};
 /// The name of the diagram type, which the markers and the root's ids are built from.
 pub const DIAGRAM_TYPE: &str = "mindmap";
 
-/// `MAX_SECTIONS` (`mindmapDb.ts` 12) minus one: a section is `index % 11` (`mindmapDb.ts` 216).
-const SECTIONS: u32 = 11;
-
 /// The node types of the DB (`mindmapDb.ts` 28-37).
 const DEFAULT_TYPE: u8 = 0;
 const ROUNDED_RECT_TYPE: u8 = 1;
@@ -40,14 +37,14 @@ pub fn layout_data(
     globals: &Globals,
     mindmap: &MindmapDiagramConfig,
 ) -> LayoutData {
-    build(diagram, globals, mindmap, None).0
+    build(diagram, globals, mindmap, 14.0).0
 }
 
 pub(super) fn build(
     diagram: &MindmapDiagram,
     globals: &Globals,
     mindmap: &MindmapDiagramConfig,
-    design_font: Option<f64>,
+    design_font: f64,
 ) -> (LayoutData, usize) {
     let look = if globals.look.is_empty() {
         "classic".to_owned()
@@ -71,20 +68,12 @@ pub(super) fn build(
     let mut sections = BTreeMap::new();
     let mut count = 0;
     for (node, section, depth) in placed {
-        // Only the reference palette wraps after eleven sections.
-        let section = if design_font.is_some() {
-            section
-        } else {
-            section.map(|i| i % SECTIONS)
-        };
         sections.insert(node.id, section);
         if let Some(i) = section {
             count = count.max(i as usize + 1);
         }
         let mut item = flatten(node, section, &look);
-        if let Some(font) = design_font
-            && node.node_type == DEFAULT_TYPE
-        {
+        if node.node_type == DEFAULT_TYPE {
             let (role, class, size, height) = match depth {
                 0 => ("mindmapRoot", " studio-root", 24., 82.),
                 1 => ("mindmapBranch", " studio-branch", 19., 48.),
@@ -94,7 +83,10 @@ pub(super) fn build(
             item.node_type = Some(role.to_owned());
             item.css_classes.push_str(class);
             item.height = Some(height);
-            item.label_style = format!("font-size:{}px", crate::svg::number(font * size / 14.));
+            item.label_style = format!(
+                "font-size:{}px",
+                crate::svg::number(design_font * size / 14.)
+            );
         }
         data.nodes.push(item);
     }

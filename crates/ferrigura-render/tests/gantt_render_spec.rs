@@ -7,6 +7,7 @@ use ferrigura_model::config::{defaults, typed};
 use ferrigura_model::theme::{Theme, ThemeTokens};
 use ferrigura_model::value::Value;
 use ferrigura_render::context::{Context, Globals, ThemeView};
+use ferrigura_render::design::Tone;
 use ferrigura_render::gantt::{GanttSection, render};
 use ferrigura_syntax::gantt::{Options, parse_with};
 
@@ -33,7 +34,7 @@ fn draw(text: &str, now: i64, gantt: &[(&str, Value)]) -> String {
         section: &GanttSection {
             config: &config.gantt,
             now,
-            design: None,
+            design: Tone::Light,
         },
         globals: &Globals::of(&config),
         theme: ThemeView {
@@ -60,7 +61,7 @@ fn the_empty_group_comes_first_and_the_title_last() {
     );
     assert!(body(&svg).starts_with("<g></g><g"), "{svg}");
     assert!(
-        body(&svg).contains("<text x=\"600\" y=\"25\" class=\"titleText\""),
+        body(&svg).contains("<text x=\"460\" y=\"25\" class=\"titleText\""),
         "{svg}"
     );
     assert!(svg.ends_with(">Plan</text></svg>"), "{svg}");
@@ -68,18 +69,29 @@ fn the_empty_group_comes_first_and_the_title_last() {
 
 #[test]
 fn a_label_is_measured_without_the_blanks_at_its_end() {
-    // The reference measures `Completed task` followed by twelve blanks as 76.03125 px: the browser
-    // does not lay out trailing blanks (`getBBox` of the text, `width-` in the class).
-    let svg = draw(
+    // Trailing blanks are not laid out (`width-` in the class matches the trimmed label).
+    let padded = draw(
         "gantt\n  dateFormat YYYY-MM-DD\n  section A\n  Completed task            :done, des1, 2014-01-01, 1d\n",
         JAN_1_2014,
         &[],
     );
-    assert!(
-        svg.contains("class=\"taskText taskText0  doneText0 width-76.03125\""),
-        "{svg}"
+    let trimmed = draw(
+        "gantt\n  dateFormat YYYY-MM-DD\n  section A\n  Completed task :done, des1, 2014-01-01, 1d\n",
+        JAN_1_2014,
+        &[],
     );
-    assert!(svg.contains(">Completed task            </text>"), "{svg}");
+    let width_class = |svg: &str| {
+        let start = svg.find("class=\"taskText ").expect("taskText class");
+        let end = start + svg[start..].find('"').expect("open") + 1;
+        let rest = &svg[end..];
+        let close = rest.find('"').expect("close");
+        rest[..close].to_owned()
+    };
+    assert_eq!(width_class(&padded), width_class(&trimmed));
+    assert!(
+        padded.contains(">Completed task            </text>"),
+        "{padded}"
+    );
 }
 
 #[test]
@@ -96,8 +108,8 @@ fn compact_rows_hold_the_tasks_that_overlap_in_separate_rows() {
 
 #[test]
 fn the_today_marker_is_at_now() {
-    // The domain starts at `now`, so the marker is at the left padding of 75 px, and it runs from
-    // the title's margin to 25 px above the bottom of the 124 px chart.
+    // The domain starts at `now`, so in the lanes layout the marker sits at the left lane boundary
+    // (165 px) and runs from the title's margin (25 px) to 25 px above the bottom (136 - 25 = 111).
     let svg = draw(
         "gantt\n  dateFormat YYYY-MM-DD\n  section S\n  a :a1, 2014-01-01, 1d\n",
         JAN_1_2014,
@@ -105,7 +117,7 @@ fn the_today_marker_is_at_now() {
     );
     assert!(
         body(&svg).contains(
-            "<g class=\"today\"><line x1=\"75\" x2=\"75\" y1=\"25\" y2=\"99\" class=\"today\""
+            "<g class=\"today\"><line x1=\"165\" x2=\"165\" y1=\"25\" y2=\"111\" class=\"today\""
         ),
         "{svg}"
     );

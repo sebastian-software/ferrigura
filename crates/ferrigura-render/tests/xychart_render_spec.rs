@@ -111,11 +111,11 @@ fn a_first_plot_shorter_than_a_bar_fails_the_render() {
 }
 
 #[test]
-fn the_data_labels_are_the_classic_text_color_in_both_themes() {
+fn the_bar_data_labels_are_white_in_both_themes() {
     for dark in [false, true] {
         let svg = draw_with("xychart\n  line [1, 2]\n  bar [3, 4]\n", &labels_on(), dark)
             .expect("the diagram renders");
-        assert!(svg.contains("fill=\"#131300\""), "dark: {dark}\n{svg}");
+        assert!(svg.contains("fill=\"#FFFFFF\""), "dark: {dark}\n{svg}");
     }
 }
 

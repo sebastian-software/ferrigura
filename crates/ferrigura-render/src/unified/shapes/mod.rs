@@ -15,14 +15,12 @@
 mod arcs;
 mod braces;
 mod circle;
-mod class_box;
 mod class_design;
 mod collapsed_group;
 mod composite;
 mod containers;
 mod cylinder;
 mod decorated;
-mod er_box;
 mod er_design;
 mod icon;
 mod intersect;
@@ -103,18 +101,12 @@ pub struct ShapeOutput {
     /// diagram cover as they cover `label`.
     pub texts: Vec<LabelLayout>,
     /// Attributes the shape writes on the node's `<g>`, after its `data-look`, each with its
-    /// leading space (the color slot of an ER entity). Empty for the other shapes.
+    /// leading space. Empty for shapes without roles.
     pub group_attributes: String,
-    /// The `data-color-id` that the shape's handler stamps on the node's `<g>` (`stampColorSlot`),
-    /// with its leading space: before the `data-look`, which `insertNode` sets after the handler.
-    /// The collapsed group's and the class box's; empty for the other shapes.
-    pub colour_slot: String,
     /// The box of the whole node group, in the node's coordinates.
     pub bbox: BBox,
     /// How edges meet the outline.
     pub intersect: Intersect,
-    /// The box the shape's elements cover, when it is larger than `bbox` (a class box).
-    pub extent: Option<BBox>,
     /// The box of the shape's own outline or elements, without its label: what `updateNodeBounds`
     /// reads from the element, which `intersect` uses as the node's size (a block's rectangle).
     pub element: BBox,
@@ -137,10 +129,6 @@ pub enum Intersect {
         /// The vertical radius.
         ry: f64,
     },
-    /// `question.ts`'s `calcIntersect`: `intersect-polygon.js` on the diamond rebuilt from the
-    /// width of the box it is given (`s = bounds.width`), not from the drawn size. The box is the
-    /// measured one, so its corners are the box's to the last digit, where the ELK port is.
-    Question,
     /// `intersect-polygon.js` with these points, in the shape's own coordinates as the handler
     /// passes them.
     Polygon {
@@ -172,9 +160,6 @@ impl Intersect {
             Self::Rect => intersect::rect(node, point),
             Self::Circle { radius } => intersect::circle(node, *radius, point),
             Self::Ellipse { rx, ry } => intersect::ellipse(node, *rx, *ry, point),
-            Self::Question => {
-                intersect::polygon(node, &polygon::question_points(node.width), point)
-            }
             Self::Polygon { points } => intersect::polygon(node, points, point),
             Self::Cylinder { rx, ry } => intersect::cylinder(node, *rx, *ry, point),
             Self::TiltedCylinder { rx, ry } => intersect::tilted_cylinder(node, *rx, *ry, point),
@@ -263,7 +248,7 @@ pub fn node_label(
         anchor,
         wrap_in_style: true,
         styles: &declarations,
-        font_size: if node.is_group && config.section.design.is_some() {
+        font_size: if node.is_group {
             clusters::legend_size(config)
         } else {
             util::theme_number(&config.theme.font_size).unwrap_or(config.globals.font_size)
@@ -283,22 +268,18 @@ pub fn node_label(
             ferrigura_text::FontStyle::Normal,
             true,
         )
-    } else if config.section.design.is_some()
-        && matches!(
-            node.node_type.as_deref(),
-            Some("mindmapRoot" | "mindmapBranch")
-        )
-    {
+    } else if matches!(
+        node.node_type.as_deref(),
+        Some("mindmapRoot" | "mindmapBranch")
+    ) {
         label::layout_with(
             &spec,
             Some(ferrigura_text::FontWeight::Bold),
             ferrigura_text::FontStyle::Normal,
             true,
         )
-    } else if config.section.design.is_some() {
-        label::layout_keeping_words(&spec)
     } else {
-        label::layout(&spec)
+        label::layout_keeping_words(&spec)
     };
     laid_out.map(|mut label| {
         // A label with a background is measured as its group, which holds the background rectangle
@@ -390,7 +371,6 @@ pub(crate) fn write_node_svg_with_resolved(
     let x = node.x.unwrap_or(0.0);
     let y = node.y.unwrap_or(0.0);
     let group_attributes = &shape.group_attributes;
-    let colour_slot = &shape.colour_slot;
 
     let resolved_link = if remapped_link.is_some() {
         None
@@ -444,7 +424,6 @@ pub(crate) fn write_node_svg_with_resolved(
             out.push_str("><g class=\"");
             escape_into(out, &class);
             push_id(out);
-            out.push_str(colour_slot);
             push_data_look(out);
             push_transform(out);
             push_title(out);
@@ -466,7 +445,6 @@ pub(crate) fn write_node_svg_with_resolved(
             out.push_str("><g class=\"");
             escape_into(out, &class);
             push_id(out);
-            out.push_str(colour_slot);
             out.push_str(group_attributes);
             push_title(out);
             out.push('>');
@@ -475,7 +453,6 @@ pub(crate) fn write_node_svg_with_resolved(
             out.push_str("<g class=\"");
             escape_into(out, &class);
             push_id(out);
-            out.push_str(colour_slot);
             push_data_look(out);
             out.push_str(group_attributes);
             push_transform(out);
@@ -537,11 +514,8 @@ pub enum LinkForm {
 pub fn draw(input: &ShapeInput<'_>) -> Result<ShapeOutput, RenderError> {
     let kind =
         registry::resolve_node(input.node).ok_or_else(|| unknown_shape(&input.node.shape))?;
-    // The box the elements cover, when it is larger than the node's, and the texts a class box
-    // draws beside its label (its rows).
-    let mut extent = None;
+    // The texts a class box or described state draws beside its label.
     let mut texts = Vec::new();
-    let mut colour_slot = String::new();
     let part = match kind {
         Kind::SquareRect => rect::square_rect(input),
         Kind::RoundedRect => rect::rounded_rect(input),
@@ -565,10 +539,7 @@ pub fn draw(input: &ShapeInput<'_>) -> Result<ShapeOutput, RenderError> {
         Kind::StateStart => state::state_start(input),
         Kind::StateEnd => state::state_end(input),
         Kind::Anchor => state::anchor(input),
-        Kind::CollapsedGroup => {
-            colour_slot = collapsed_group::color_attribute(input);
-            collapsed_group::collapsed_group(input)
-        }
+        Kind::CollapsedGroup => collapsed_group::collapsed_group(input),
         Kind::RectWithTitle => {
             // The title and the rows are labels of the shape, so the font subsets cover them.
             let (part, title_and_rows) = rect_with_title::rect_with_title(input)?;
@@ -616,33 +587,13 @@ pub fn draw(input: &ShapeInput<'_>) -> Result<ShapeOutput, RenderError> {
         Kind::IconRounded => icon::icon_rounded(input),
         Kind::IconCircle => icon::icon_circle(input),
         Kind::ImageSquare => icon::image_square(input)?,
-        // The entity draws its own labels and their group box, so it returns its output whole.
-        // The default rendering draws its own entity box, neutral and without a palette slot.
-        Kind::ErBox if input.config.section.design.is_some() => {
-            return er_design::er_box(input);
-        }
-        Kind::ErBox => return er_box::er_box(input),
+        Kind::ErBox => return er_design::er_box(input),
         Kind::Composite => composite::composite(input),
         Kind::ClassBox => {
-            // `classBox` stamps the class's palette slot as the collapsed group does
-            // (`classBox.ts` 29).
-            // The default rendering colors a class by its role, not by a slot.
-            if input.config.section.design.is_some() {
-                let class_design::DesignClassBox { part, texts: rows } =
-                    class_design::class_box(input)?;
-                texts = rows;
-                part
-            } else {
-                colour_slot = collapsed_group::color_attribute(input);
-                let class_box::ClassBox {
-                    part,
-                    covered,
-                    texts: rows,
-                } = class_box::class_box(input)?;
-                extent = Some(covered);
-                texts = rows;
-                part
-            }
+            let class_design::DesignClassBox { part, texts: rows } =
+                class_design::class_box(input)?;
+            texts = rows;
+            part
         }
     };
     // The node group's box is the shape's and the label's together. The label group's box is the
@@ -663,10 +614,8 @@ pub fn draw(input: &ShapeInput<'_>) -> Result<ShapeOutput, RenderError> {
         label_offset: part.label_offset,
         label: part.label,
         group_attributes: role_attribute(input, kind),
-        colour_slot,
         bbox,
         intersect: part.intersect,
-        extent,
         texts,
     })
 }
@@ -690,13 +639,10 @@ pub(crate) fn is_process_rect(node: &Node) -> bool {
     )
 }
 
-/// The `data-role` of a node in the default rendering, with its leading space: the meaning its
-/// shape carries, which the style sheet colors (`docs/decisions/0023-the-default-rendering.md`).
-/// Empty in `compat` and for a shape without a role.
+/// The `data-role` of a node, with its leading space: the meaning its shape carries, which the
+/// style sheet colors (`docs/decisions/0023-the-default-rendering.md`). Empty for a shape without
+/// a role.
 fn role_attribute(input: &ShapeInput<'_>, kind: Kind) -> String {
-    if input.config.section.design.is_none() {
-        return String::new();
-    }
     match input.node.flowchart_style {
         crate::unified::data::FlowchartStyle::Process => {
             return " data-flow-style=\"process\"".to_owned();
@@ -770,7 +716,7 @@ mod tests {
             &LabelLayout::of_box(BBox::new(-60.0, 0.0, 120.0, 17.0)),
         );
         let svg = group_of(&node, &shape);
-        assert!(svg.contains("<rect class=\"basic label-container\" style=\"\" x=\"-76\" y=\"-20.5\" width=\"152\" height=\"41\"/><g class=\"label\" style=\"\" transform=\"translate(0, -8.5)\"><rect></rect>"), "{svg}");
+        assert!(svg.contains("<rect class=\"basic label-container\" style=\"\" rx=\"8\" ry=\"8\" x=\"-76\" y=\"-20.5\" width=\"152\" height=\"41\"/><g class=\"label\" style=\"\" transform=\"translate(0, -8.5)\"><rect></rect>"), "{svg}");
     }
 
     #[test]

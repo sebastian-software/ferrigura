@@ -37,7 +37,7 @@ pub(super) fn build(
     config: &ChartConfig,
     data: &ChartData,
     theme: &ThemeConfig,
-    guides: Option<&mut Guides>,
+    guides: &mut Guides,
 ) -> Result<Vec<Drawable>, RenderError> {
     if data.plots.is_empty() {
         return Err(RenderError::Layout(
@@ -47,44 +47,42 @@ pub(super) fn build(
     let mut orchestrator = Orchestrator::new(config, data, theme);
     orchestrator.calculate_space()?;
     let shapes = orchestrator.drawables()?;
-    if let Some(guides) = guides {
-        guides.bounds = orchestrator.plot.bounding;
-        let lines = data
-            .plots
-            .iter()
-            .filter(|p| matches!(p, PlotData::Line { .. }))
-            .count();
-        for (index, plot) in data.plots.iter().enumerate() {
-            let PlotData::Line {
-                data: values,
-                point_labels,
-                ..
-            } = plot
-            else {
-                continue;
-            };
-            let auto = lines == 1
-                && !config.show_data_label
-                && point_labels.is_none()
-                && data.plots.iter().all(|p| p.data() == values);
-            let mut points = Vec::new();
-            for point in values {
-                if let (Some(x), Some(y)) = (
-                    orchestrator.x_axis.scale_text(&point.x),
-                    orchestrator.y_axis.scale_number(point.y),
-                ) && x.is_finite()
-                    && y.is_finite()
-                {
-                    let (x, y) = if config.horizontal { (y, x) } else { (x, y) };
-                    points.push((
-                        x,
-                        y,
-                        point.y.filter(|_| auto).map(crate::common::d3::js_number),
-                    ));
-                }
+    guides.bounds = orchestrator.plot.bounding;
+    let lines = data
+        .plots
+        .iter()
+        .filter(|p| matches!(p, PlotData::Line { .. }))
+        .count();
+    for (index, plot) in data.plots.iter().enumerate() {
+        let PlotData::Line {
+            data: values,
+            point_labels,
+            ..
+        } = plot
+        else {
+            continue;
+        };
+        let auto = lines == 1
+            && !config.show_data_label
+            && point_labels.is_none()
+            && data.plots.iter().all(|p| p.data() == values);
+        let mut points = Vec::new();
+        for point in values {
+            if let (Some(x), Some(y)) = (
+                orchestrator.x_axis.scale_text(&point.x),
+                orchestrator.y_axis.scale_number(point.y),
+            ) && x.is_finite()
+                && y.is_finite()
+            {
+                let (x, y) = if config.horizontal { (y, x) } else { (x, y) };
+                points.push((
+                    x,
+                    y,
+                    point.y.filter(|_| auto).map(crate::common::d3::js_number),
+                ));
             }
-            guides.points.insert(format!("line-plot-{index}"), points);
         }
+        guides.points.insert(format!("line-plot-{index}"), points);
     }
     Ok(shapes)
 }

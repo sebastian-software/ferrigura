@@ -12,14 +12,13 @@
 //! The modules: `conf` (the configuration), `model` (the state of one render), `bounds` (the
 //! bounds of the layout), `layout` (the widths and the models), `actors` (the participants),
 //! `messages`, `blocks` (notes, blocks, activations, boxes), `markers` (the defs), `text` (the
-//! labels), `style` (the style sheet) and `icons` (the paths of the icons).
+//! labels) and `style` (the style sheet).
 
 mod actors;
 mod blocks;
 mod bounds;
 mod conf;
 mod design;
-mod icons;
 mod layout;
 mod markers;
 mod messages;
@@ -59,9 +58,8 @@ pub(super) struct Renderer<'a> {
     pub(super) theme: ThemeView<'a>,
     /// The resolved configuration.
     pub(super) conf: Conf,
-    /// The tone of the default rendering, when the diagram is drawn in it
-    /// (`docs/decisions/0023-the-default-rendering.md`).
-    pub(super) design: Option<Tone>,
+    /// The tone of the rendering (`docs/decisions/0023-the-default-rendering.md`).
+    pub(super) design: Tone,
     /// The text measurements of this render.
     pub(super) memo: TextMemo,
     /// The actors, boxes, messages and their layout.
@@ -101,28 +99,26 @@ impl<'a> Renderer<'a> {
     /// The renderer of one diagram, with the configuration applied (`bounds.init`).
     fn new(
         input: &Context<'a, SequenceDiagram, SequenceDiagramConfig>,
-        design: Option<Tone>,
+        design: Tone,
         explicit: &dyn Fn(&str) -> bool,
     ) -> Result<Self, RenderError> {
         let mut conf = Conf::new(input.section, input.globals);
         let layout = Layout::new(input.diagram);
-        if design.is_some() {
-            let weight = conf.actor_font.weight;
-            design::measures(&mut conf, explicit("fontSize"));
-            if !explicit("boxMargin") && conf.box_margin == 10.0 {
-                conf.box_margin = 36.0;
-            }
-            if explicit("actorFontWeight") {
-                conf.actor_font.weight = weight;
-            }
-            if !explicit("messageFontWeight") {
-                conf.message_font.weight = 600.;
-            }
-            conf.mirror_actors = design::mirror_actors(
-                &layout,
-                explicit("mirrorActors").then_some(conf.mirror_actors),
-            );
+        let weight = conf.actor_font.weight;
+        design::measures(&mut conf, explicit("fontSize"));
+        if !explicit("boxMargin") && conf.box_margin == 10.0 {
+            conf.box_margin = 36.0;
         }
+        if explicit("actorFontWeight") {
+            conf.actor_font.weight = weight;
+        }
+        if !explicit("messageFontWeight") {
+            conf.message_font.weight = 600.;
+        }
+        conf.mirror_actors = design::mirror_actors(
+            &layout,
+            explicit("mirrorActors").then_some(conf.mirror_actors),
+        );
         for font in [
             &mut conf.actor_font,
             &mut conf.note_font,
@@ -139,10 +135,7 @@ impl<'a> Renderer<'a> {
             gaps: Vec::new(),
             memo: TextMemo::new(),
             layout,
-            bounds: Bounds {
-                pin_legends: design.is_some(),
-                ..Bounds::default()
-            },
+            bounds: Bounds::default(),
             actor_cnt: -1,
             sequence_numbers: false,
             front: Vec::new(),
@@ -173,12 +166,6 @@ impl<'a> Renderer<'a> {
         let max_widths = self.max_message_width_per_actor()?;
         self.conf.height = self.calculate_actor_margins(&max_widths)?;
 
-        // Keep the reference's unused icon definitions in compat's DOM.
-        if self.design.is_none() {
-            for element in markers::icons(self.id) {
-                self.append(element);
-            }
-        }
         let has_boxes = !self.layout.boxes.is_empty();
         let has_box_titles = self.layout.boxes.iter().any(|sequence_box| {
             sequence_box
@@ -214,17 +201,11 @@ impl<'a> Renderer<'a> {
 
         for element in markers::arrow_markers(
             self.id,
-            self.design.is_some(),
             self.layout.messages.iter().map(|message| message.line_type),
         ) {
             self.append(element);
         }
-        if let Some(tone) = self.design {
-            self.append(markers::design_drop_shadow(self.id, tone));
-        } else if self.conf.neo {
-            let theme = self.conf.theme.clone();
-            self.append(markers::drop_shadow(self.id, &theme));
-        }
+        self.append(markers::design_drop_shadow(self.id, self.design));
 
         let mut sequence_index = 1.0_f64;
         let mut sequence_step = 1.0_f64;
@@ -383,7 +364,7 @@ impl<'a> Renderer<'a> {
         for block in &backgrounds {
             self.draw_rect_background(block);
         }
-        if self.design.is_some() && !self.conf.mirror_actors && !self.layout.actors.is_empty() {
+        if !self.conf.mirror_actors && !self.layout.actors.is_empty() {
             self.bounds.bump(design::LIFELINE_TAIL);
         }
         self.fix_lifeline_heights();
@@ -447,14 +428,12 @@ impl<'a> Renderer<'a> {
             self.append(title_element);
         }
         let title_extra = if title.is_empty() { 0.0 } else { 40.0 };
-        let neo_extra = if !self.layout.actors.is_empty()
-            && self.conf.neo
-            && (self.design.is_none() || self.conf.mirror_actors)
-        {
-            30.0
-        } else {
-            0.0
-        };
+        let neo_extra =
+            if !self.layout.actors.is_empty() && self.conf.neo && self.conf.mirror_actors {
+                30.0
+            } else {
+                0.0
+            };
         self.view = Some(View {
             startx,
             width,
@@ -552,10 +531,8 @@ impl<'a> Renderer<'a> {
                 stop + actor.height / 2.0
             } else if mirror {
                 stop
-            } else if self.design.is_some() {
-                self.bounds.vertical_pos
             } else {
-                continue;
+                self.bounds.vertical_pos
             };
             targets.insert(format!("actor{cnt}"), y2);
         }
@@ -580,7 +557,7 @@ impl<'a> Renderer<'a> {
     /// label, on every lifeline, so that a label interrupts a lifeline that crosses it whatever
     /// stands behind it (`docs/diagrams/sequence.md#default-look`).
     fn mask_lifelines(&mut self) {
-        if self.design.is_none() || self.gaps.is_empty() {
+        if self.gaps.is_empty() {
             return;
         }
         let id = format!("{}-label-gaps", self.id);
@@ -668,7 +645,7 @@ impl<'a> Renderer<'a> {
             &font_size,
             &families,
             self.conf.neo,
-            self.design.map(|tone| (tone, explicit)),
+            (self.design, explicit),
         );
         let size = calculate_svg_size_attrs(view.height, view.width, self.conf.use_max_width);
         // An actor's menu links and icons write `xlink:href`.
@@ -829,20 +806,17 @@ fn is_truthy(value: f64) -> bool {
 pub fn render(
     input: &Context<'_, SequenceDiagram, SequenceDiagramConfig>,
 ) -> Result<String, RenderError> {
-    render_with_design(input, None)
+    render_with_design(input, Tone::Light)
 }
 
-/// [`render`], in ferrigura's own look of `design`'s tone when it is set
-/// (`docs/decisions/0023-the-default-rendering.md`): participant boxes fit their labels, and the
-/// parts take the look's colors and measures. `None` draws the reference's geometry, as [`render`]
-/// does.
+/// [`render`] for the given rendering tone (`docs/decisions/0023-the-default-rendering.md`).
 ///
 /// # Errors
 ///
 /// Returns the same errors as [`render`].
 pub fn render_with_design(
     input: &Context<'_, SequenceDiagram, SequenceDiagramConfig>,
-    design: Option<Tone>,
+    design: Tone,
 ) -> Result<String, RenderError> {
     render_with_overrides(input, design, &|_| false)
 }
@@ -853,7 +827,7 @@ pub fn render_with_design(
 /// Returns the same errors as [`render`].
 pub fn render_with_overrides(
     input: &Context<'_, SequenceDiagram, SequenceDiagramConfig>,
-    design: Option<Tone>,
+    design: Tone,
     explicit: &dyn Fn(&str) -> bool,
 ) -> Result<String, RenderError> {
     let mut renderer = Renderer::new(input, design, explicit)?;

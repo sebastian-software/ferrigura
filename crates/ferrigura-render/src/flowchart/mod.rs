@@ -175,8 +175,8 @@ fn paint_measured(
         input.section.design,
         overridden,
     );
-    let markers = edges::markers_for(id, input.section.design.is_some());
-    let defs = style::look_defs_for(id, input.theme, input.globals, input.section.design);
+    let markers = edges::markers(id);
+    let defs = style::design_defs(id, input.section.design);
     Ok(pipeline::assemble_svg(&pipeline::SvgDocument {
         id,
         svg_class: "flowchart",

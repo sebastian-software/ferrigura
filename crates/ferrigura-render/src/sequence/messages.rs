@@ -154,11 +154,9 @@ impl Renderer<'_> {
         let font = self.conf.message_font.clone();
         let dims = super::text::dimensions(&mut self.memo, &model.message, &font)?;
         let line_height = dims.height / lines as f64;
-        if self.design.is_some() {
-            let leading = (super::design::MESSAGE_PITCH - box_margin - 2.0 * line_height).max(0.0);
-            self.bounds.bump(leading);
-            model.height += leading;
-        }
+        let leading = (super::design::MESSAGE_PITCH - box_margin - 2.0 * line_height).max(0.0);
+        self.bounds.bump(leading);
+        model.height += leading;
         model.height += line_height;
         self.bounds.bump(line_height);
 
@@ -176,13 +174,9 @@ impl Renderer<'_> {
             total_offset += 30.0;
             let dx = get_max(&[Some(text_width / 2.0), Some(self.conf.width / 2.0)]);
             let top = self.bounds.vertical_pos - 10.0 + total_offset;
-            // The default frame clears the turn itself. The row advance already includes
+            // The frame clears the turn itself. The row advance already includes
             // room for the turn, so adding it again leaves a second blank row.
-            let bottom = if self.design.is_some() {
-                line_start_y + if self.conf.right_angles { 25.0 } else { 22.0 }
-            } else {
-                self.bounds.vertical_pos + 30.0 + total_offset
-            };
+            let bottom = line_start_y + if self.conf.right_angles { 25.0 } else { 22.0 };
             self.bounds
                 .insert(box_margin, model.startx - dx, top, model.stopx + dx, bottom);
         } else {
@@ -361,32 +355,23 @@ impl Renderer<'_> {
         let msg = self.layout.messages[msg_index].clone();
         let line_type = msg.line_type;
         let dotted = is_dotted(line_type);
-        let reply = self.design.is_some() && dotted;
+        let reply = dotted;
         let font = self.conf.message_font.clone();
         let text_dims = super::text::dimensions(&mut self.memo, &model.message, &font)?;
-        let (startx, stopx, starty) = (model.startx, model.stopx, model.starty);
+        let (startx, stopx) = (model.startx, model.stopx);
         let anchor = self.conf.message_align.clone();
         let padding = self.conf.wrap_padding;
-        let design = self.design.is_some();
-        let line_height = if design {
-            super::text::line_height(&font)?
+        let line_height = super::text::line_height(&font)?;
+        let spacing = if padding > 0.0 {
+            line_height
         } else {
-            0.0
+            font.size
         };
-        let label_y = if design {
-            let spacing = if padding > 0.0 {
-                line_height
-            } else {
-                font.size
-            };
-            let preceding_lines = line_count(&model.message).saturating_sub(1) as f64;
-            line_start_y
-                - super::design::MESSAGE_LABEL_GAP
-                - preceding_lines * spacing
-                - padding.max(0.0) / 2.0
-        } else {
-            starty + 10.0
-        };
+        let preceding_lines = line_count(&model.message).saturating_sub(1) as f64;
+        let label_y = line_start_y
+            - super::design::MESSAGE_LABEL_GAP
+            - preceding_lines * spacing
+            - padding.max(0.0) / 2.0;
 
         // The label (`drawText` with a margin of the wrap padding).
         let label = TextData {
@@ -397,7 +382,7 @@ impl Renderer<'_> {
             anchor: Some(&anchor),
             valign: Some("center"),
             text_margin: Some(padding),
-            dy: (!design).then_some("1em"),
+            dy: None,
             class: if reply {
                 "messageText messageReply"
             } else {
@@ -409,7 +394,7 @@ impl Renderer<'_> {
         for element in draw_text(&label)? {
             self.append(element);
         }
-        if design && !model.message.is_empty() {
+        if !model.message.is_empty() {
             self.gaps.push(message_gap(
                 &label,
                 text_dims.width,
@@ -691,15 +676,14 @@ impl Renderer<'_> {
                 .with("width", "10")
                 .with("height", "10")
         };
-        let mut group = Element::new("g");
-        if self.design.is_some() {
-            let class = if is_dotted(msg.line_type) {
+        let mut group = Element::new("g").with(
+            "class",
+            if is_dotted(msg.line_type) {
                 "centralConnection messageReply"
             } else {
                 "centralConnection"
-            };
-            group.set("class", class);
-        }
+            },
+        );
         match msg.central {
             Some(CentralConnection::Central) => group.push_child(circle(to_center)),
             Some(CentralConnection::Reverse) => group.push_child(circle(from_center)),

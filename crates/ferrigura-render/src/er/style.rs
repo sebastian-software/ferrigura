@@ -17,7 +17,6 @@ use ferrigura_text::{EmbeddedFamily, FontFamily};
 use crate::context::{Globals, ThemeView};
 use crate::design::{self, Tone};
 use crate::svg::assemble_stylesheet;
-use crate::unified::palette::{Palette, palette};
 
 /// The color tokens of the entity, edge and cluster rules, in the order of the custom properties. A
 /// token the theme lacks is not declared (`genColor`, `getStyles` of `styles.ts`).
@@ -39,27 +38,19 @@ fn color_tokens(tokens: &ThemeTokens) -> [(&'static str, &Token); 13] {
     ]
 }
 
-/// The flood of the drop shadows in a light scheme (`insertLookDefs.ts:30`).
-const LIGHT_FLOOD: &str = "#000000";
-
-/// The flood of the drop shadows in a dark scheme (`insertLookDefs.ts:30`).
-const DARK_FLOOD: &str = "#FFFFFF";
-
 /// Room for the rules of an ER style sheet besides its font faces: about 6 KiB.
 const RULES_CAPACITY: usize = 8 * 1024;
 
 /// The `<style>` element's content for an ER diagram with the id `svg_id`. The look is read from
-/// `config.look`, the palette from the theme, and the families of the embedded text give the
-/// `@font-face` rules that come first. In the default rendering (`design`), the default's rules
-/// follow the entity rules, and the default's own properties take the place of the palette and the
-/// look's flood (`docs/decisions/0023-the-default-rendering.md`).
+/// `config.look`, and the families of the embedded text give the `@font-face` rules that come
+/// first (`docs/decisions/0023-the-default-rendering.md`).
 #[must_use]
 pub fn style_sheet(
     svg_id: &str,
     theme: ThemeView<'_>,
     globals: &Globals,
     families: &[EmbeddedFamily],
-    design: Option<Tone>,
+    design: Tone,
 ) -> String {
     let tokens = theme.light;
     let id = format!("#{svg_id}");
@@ -80,8 +71,6 @@ pub fn style_sheet(
     // `look === 'neo' ? strokeWidth : '1px'` (`styles.ts` 117, 122).
     let neo = globals.look == "neo";
     let entity_stroke = if neo { stroke_width.as_str() } else { "1px" };
-    // The default rendering uses no palette: every entity is neutral.
-    let palette = palette(globals, tokens).filter(|_| design.is_none());
     let shadow: Cow<'_, str> = match tokens.drop_shadow.text() {
         Some(shadow) if !shadow.is_empty() => Cow::Owned(shadow.replacen(
             "url(#drop-shadow)",
@@ -112,10 +101,7 @@ pub fn style_sheet(
     };
 
     let mut css = String::with_capacity(RULES_CAPACITY);
-    match design {
-        Some(tone) => write_design_properties(&mut css, &id, theme, tone),
-        None => write_custom_properties(&mut css, &id, theme, globals, palette.as_ref()),
-    }
+    write_design_properties(&mut css, &id, theme, design);
     let _ = write!(
         css,
         "{id}{{font-family:{font};font-size:{font_size};fill:var(--textColor);}}\
@@ -134,14 +120,8 @@ pub fn style_sheet(
 {id} .marker{{fill:var(--lineColor);stroke:var(--lineColor);}}\
 {id} .marker.cross{{stroke:var(--lineColor);}}\
 {id} svg{{font-family:{font};font-size:{font_size};}}\
-{id} p{{margin:0;}}"
-    );
-    if let Some(palette) = &palette {
-        write_palette_rules(&mut css, &id, &globals.look, palette);
-    }
-    let _ = write!(
-        css,
-        "{id} .entityBox{{fill:var(--mainBkg);stroke:var(--nodeBorder);}}\
+{id} p{{margin:0;}}\
+{id} .entityBox{{fill:var(--mainBkg);stroke:var(--nodeBorder);}}\
 {id} .relationshipLabelBox{{fill:var(--tertiaryColor);opacity:0.7;background-color:var(--tertiaryColor);}}\
 {id} .relationshipLabelBox rect{{opacity:0.5;}}\
 {id} .labelBkg{{background-color:{label_background};}}\
@@ -170,15 +150,13 @@ pub fn style_sheet(
 {id} [data-look=\"neo\"].icon-shape .icon-neo path{{stroke:var(--nodeBorder);filter:{shadow};}}\
 {id}{{--mermaid-font-family: {font};}}"
     );
-    if design.is_some() {
-        write_design_rules(&mut css, &id);
-        if let Some(mono) = families.iter().find(|font| font.family == FontFamily::Mono) {
-            let _ = write!(
-                css,
-                "{id} .attribute-type{{font-family:{};}}",
-                mono.css_family
-            );
-        }
+    write_design_rules(&mut css, &id);
+    if let Some(mono) = families.iter().find(|font| font.family == FontFamily::Mono) {
+        let _ = write!(
+            css,
+            "{id} .attribute-type{{font-family:{};}}",
+            mono.css_family
+        );
     }
     assemble_stylesheet(svg_id, families, css, false)
 }
@@ -265,112 +243,6 @@ fn write_design_properties(css: &mut String, id: &str, theme: ThemeView<'_>, ton
             css.push_str(&crate::scheme::both(&light_block, &dark_block));
         }
     }
-}
-
-/// Appends the custom properties of the colors, declared on the diagram's id. With one set of
-/// variables they are written as they are; with a light and a dark set, the values that differ are
-/// `light-dark()` pairs, so one SVG follows the page's or the viewer's scheme.
-fn write_custom_properties(
-    css: &mut String,
-    id: &str,
-    theme: ThemeView<'_>,
-    globals: &Globals,
-    palette: Option<&Palette>,
-) {
-    match theme.dark {
-        None => {
-            css.push_str(id);
-            css.push('{');
-            write_declarations(css, theme.light, flood_color(globals), palette);
-            css.push('}');
-        }
-        Some(dark) => {
-            let mut light_block = format!("{id}{{");
-            write_declarations(&mut light_block, theme.light, LIGHT_FLOOD, palette);
-            light_block.push('}');
-            let mut dark_block = format!("{id}{{");
-            write_declarations(&mut dark_block, dark, DARK_FLOOD, palette);
-            dark_block.push('}');
-            css.push_str(&crate::scheme::both(&light_block, &dark_block));
-        }
-    }
-}
-
-/// The flood of the drop shadows for a configuration: white for a theme whose name says dark.
-fn flood_color(globals: &Globals) -> &'static str {
-    if globals.theme.contains("dark") {
-        DARK_FLOOD
-    } else {
-        LIGHT_FLOOD
-    }
-}
-
-/// Appends the declarations of the custom properties of one set: the color tokens the set has, the
-/// slots of the palette (`borderColor<i>` and `bkgColor<i>`, the fills wrapped around the
-/// palette's length), and the shadow's flood.
-fn write_declarations(
-    out: &mut String,
-    tokens: &ThemeTokens,
-    flood: &str,
-    palette: Option<&Palette>,
-) {
-    for (name, token) in color_tokens(tokens) {
-        if let Some(color) = token.text() {
-            let _ = write!(out, "--{name}:{color};");
-        }
-    }
-    if let Some(palette) = palette {
-        for (index, color) in palette.border.iter().enumerate() {
-            let _ = write!(out, "--borderColor{index}:{color};");
-        }
-        let fills = palette.background.len();
-        for index in 0..palette.border.len() {
-            let color: Option<Cow<'_, str>> = if fills == 0 {
-                tokens.cluster_bkg.text().map(Cow::Owned)
-            } else {
-                palette
-                    .background
-                    .get(index % fills)
-                    .map(|value| Cow::Borrowed(value.as_str()))
-            };
-            if let Some(color) = color {
-                let _ = write!(out, "--bkgColor{index}:{color};");
-            }
-        }
-    }
-    let _ = write!(out, "--floodColor:{flood};");
-}
-
-/// The palette rules of `genColor` (`styles.ts` 22-62): for each slot, the entity's path and rect take
-/// the slot's border, and its fill when the palette has fills. The slots are the border palette's
-/// length, so each entity's `data-color-id` has a rule.
-fn write_palette_rules(css: &mut String, id: &str, look: &str, palette: &Palette) {
-    let look = safe_look(look);
-    let fills = palette.background.len();
-    let mut slot = String::new();
-    for index in 0..palette.border.len() {
-        slot.clear();
-        let _ = write!(
-            slot,
-            "{id} [data-look=\"{look}\"][data-color-id=\"color-{index}\"]"
-        );
-        for element in [".node path", ".node rect"] {
-            let _ = write!(css, "{slot}{element}{{stroke:var(--borderColor{index});");
-            if fills > 0 {
-                let _ = write!(css, "fill:var(--bkgColor{});", index % fills);
-            }
-            css.push('}');
-        }
-    }
-}
-
-/// The look a stylesheet is written for: a bare word, else `classic` (`safeLook` in `colorThemeGate.ts`).
-fn safe_look(look: &str) -> &str {
-    let bare = !look.is_empty()
-        && look
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
-    if bare { look } else { "classic" }
 }
 
 /// The color of a token as `khroma.rgba(channel…, alpha)` writes it: the red, green and blue

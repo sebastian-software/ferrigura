@@ -77,10 +77,10 @@ mindmap
     // Default layout (not tidy-tree) with design = Some(...) exercises mindmap::design::lay_out
     // and mindmap::paint!
     for (tone, adaptive, anim) in [
-        (Some(Tone::Light), false, None),
-        (Some(Tone::Dark), false, None),
-        (Some(Tone::Light), true, Some(flow_anim)),
-        (Some(Tone::Light), false, Some(source_anim)),
+        (Tone::Light, false, None),
+        (Tone::Dark, false, None),
+        (Tone::Light, true, Some(flow_anim)),
+        (Tone::Light, false, Some(source_anim)),
     ] {
         let (config, globals, light, dark) =
             setup("default", "classic", Theme::ReduxColor, |val| {
@@ -127,11 +127,11 @@ mindmap
         }
     });
     let mut unified = Section::of(&config);
-    unified.design = Some(Tone::Light);
+    unified.design = Tone::Light;
     let section = MindmapSection {
         mindmap: &config.mindmap,
         unified,
-        look: Some(Tone::Light),
+        look: Tone::Light,
     };
     let ctx = Context {
         fonts: None,
@@ -187,7 +187,7 @@ erDiagram
     assert!(svg_neo.contains("VERY_LONG_ENTITY_NAME"));
 
     // Dark + adaptive + non-bare look name (exercises safe_look fallback and adaptive CSS)
-    for (adaptive, design) in [(false, None), (true, None), (true, Some(Tone::Light))] {
+    for (adaptive, design) in [(false, Tone::Dark), (true, Tone::Light)] {
         let (config, globals, light, dark) = setup(
             "redux-dark-color",
             "bad look!",
@@ -242,36 +242,17 @@ classDiagram
     let diagram = parse_class(source).expect("parse class");
 
     for (theme_name, look, theme, adaptive, design) in [
-        ("redux-color", "neo", Theme::ReduxColor, false, None),
+        ("redux-color", "neo", Theme::ReduxColor, false, Tone::Light),
         (
             "redux-dark-color",
             "neo",
             Theme::ReduxDarkColor,
             false,
-            None,
+            Tone::Dark,
         ),
-        ("redux-color", "neo", Theme::ReduxColor, true, None),
-        (
-            "default",
-            "classic",
-            Theme::ReduxColor,
-            false,
-            Some(Tone::Light),
-        ),
-        (
-            "dark",
-            "classic",
-            Theme::ReduxDarkColor,
-            false,
-            Some(Tone::Dark),
-        ),
-        (
-            "default",
-            "classic",
-            Theme::ReduxColor,
-            true,
-            Some(Tone::Light),
-        ),
+        ("default", "classic", Theme::ReduxColor, false, Tone::Light),
+        ("dark", "classic", Theme::ReduxDarkColor, false, Tone::Dark),
+        ("default", "classic", Theme::ReduxColor, true, Tone::Light),
     ] {
         let (config, globals, light, dark) = setup(theme_name, look, theme, |_| {});
         let mut section = Section::of(&config);
@@ -306,7 +287,7 @@ classDiagram
             }
         });
         let mut section = Section::of(&config);
-        section.design = Some(tone);
+        section.design = tone;
         let ctx = Context {
             fonts: None,
             diagram: &diagram,
@@ -343,36 +324,17 @@ stateDiagram-v2
     let state_diag = parse_state(state_src).expect("parse state");
 
     for (theme_name, look, theme, adaptive, design) in [
-        ("redux-color", "neo", Theme::ReduxColor, false, None),
+        ("redux-color", "neo", Theme::ReduxColor, false, Tone::Light),
         (
             "redux-dark-color",
             "neo",
             Theme::ReduxDarkColor,
             false,
-            None,
+            Tone::Dark,
         ),
-        ("redux-color", "neo", Theme::ReduxColor, true, None),
-        (
-            "default",
-            "classic",
-            Theme::ReduxColor,
-            false,
-            Some(Tone::Light),
-        ),
-        (
-            "dark",
-            "classic",
-            Theme::ReduxDarkColor,
-            false,
-            Some(Tone::Dark),
-        ),
-        (
-            "default",
-            "classic",
-            Theme::ReduxColor,
-            true,
-            Some(Tone::Light),
-        ),
+        ("default", "classic", Theme::ReduxColor, false, Tone::Light),
+        ("dark", "classic", Theme::ReduxDarkColor, false, Tone::Dark),
+        ("default", "classic", Theme::ReduxColor, true, Tone::Light),
     ] {
         let (config, globals, light, dark) = setup(theme_name, look, theme, |_| {});
         let mut section = Section::of(&config);
@@ -408,7 +370,7 @@ stateDiagram-v2
             "neo",
             Theme::ReduxColor,
             false,
-            None,
+            Tone::Light,
             false,
             None,
         ),
@@ -417,16 +379,7 @@ stateDiagram-v2
             "neo",
             Theme::ReduxDarkColor,
             false,
-            None,
-            false,
-            None,
-        ),
-        (
-            "redux-color",
-            "neo",
-            Theme::ReduxColor,
-            true,
-            None,
+            Tone::Dark,
             false,
             None,
         ),
@@ -435,7 +388,7 @@ stateDiagram-v2
             "classic",
             Theme::ReduxColor,
             false,
-            Some(Tone::Light),
+            Tone::Light,
             false,
             None,
         ),
@@ -444,7 +397,7 @@ stateDiagram-v2
             "classic",
             Theme::ReduxColor,
             false,
-            Some(Tone::Light),
+            Tone::Light,
             true,
             Some("#1D4ED8"),
         ),
@@ -453,7 +406,7 @@ stateDiagram-v2
             "classic",
             Theme::ReduxDarkColor,
             false,
-            Some(Tone::Dark),
+            Tone::Dark,
             true,
             Some("#60A5FA"),
         ),
@@ -462,7 +415,7 @@ stateDiagram-v2
             "classic",
             Theme::ReduxColor,
             true,
-            Some(Tone::Light),
+            Tone::Light,
             true,
             Some("#059"),
         ),
@@ -483,9 +436,7 @@ stateDiagram-v2
         });
         let mut section = Section::of(&config);
         section.design = design;
-        if design.is_some() {
-            section.roles = Roles::Flowchart;
-        }
+        section.roles = Roles::Flowchart;
         let ctx = Context {
             fonts: None,
             diagram: &fc_diag,

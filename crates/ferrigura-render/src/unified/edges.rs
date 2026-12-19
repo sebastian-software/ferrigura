@@ -17,8 +17,8 @@ use super::label::{self, Anchor, LabelLayout, LabelSpec};
 use super::line_jumps::{self, EdgeGeom, JUMP_RADIUS, JumpStyle, LineJumpConfig};
 use super::markers::{self, Kind};
 use super::path::{
-    Curve, PathGeometry, ROUNDED_RADIUS, apply_marker_offsets, cubic_route_path, curve_path,
-    fix_corners, generate_rounded_path, js_number, line_with_offset, marker_offset2, path_bounds,
+    Curve, PathGeometry, apply_marker_offsets, cubic_route_path, curve_path, fix_corners,
+    js_number, line_with_offset, marker_offset2, path_bounds,
 };
 use crate::RenderError;
 use crate::svg::{escape, escape_into};
@@ -270,10 +270,10 @@ fn declarations(style: &str) -> Vec<String> {
 }
 
 /// Lays out an edge's label as `insertEdgeLabel` does when it measures it: wrapped at 200 pixels,
-/// with a background, in `font_size`, the theme's `fontSize` that the root rule of the reference's
-/// SVG sets and every label inherits. The caller stores the size on the edge before layout (see
-/// [`label_size`]). `None` for an edge without a label. With `keep_words` (the default rendering),
-/// a word is not broken inside ([`label::layout_keeping_words`]).
+/// with a background, in `font_size`, the theme's `fontSize` that the root rule of the SVG sets
+/// and every label inherits. The caller stores the size on the edge before layout (see
+/// [`label_size`]). `None` for an edge without a label. Words are not broken inside
+/// ([`label::layout_keeping_words`]).
 ///
 /// # Errors
 ///
@@ -282,13 +282,7 @@ pub fn label(
     edge: &Edge,
     font_size: f64,
     fonts: &crate::fonts::FontContext,
-    keep_words: bool,
 ) -> Result<Option<LabelLayout>, RenderError> {
-    let layout = if keep_words {
-        label::layout_keeping_words
-    } else {
-        label::layout
-    };
     if edge.label.is_empty() {
         return Ok(None);
     }
@@ -306,7 +300,7 @@ pub fn label(
         font_size,
         title: false,
     };
-    layout(&spec).map(Some)
+    label::layout_keeping_words(&spec).map(Some)
 }
 
 /// The size `insertEdgeLabel` records for a label: the label group's box, which holds the text and
@@ -351,9 +345,9 @@ fn inset_card_markers(points: &mut [Point], start: &str, end: &str) {
 }
 
 /// The `d` of an edge, as `insertEdge` builds it for the points after layout: `rounded` through
-/// `generateRoundedPath`, otherwise the d3 curve with the marker accessors on the corner-fixed
-/// points. `None` when the curve has no points.
-fn path_data(edge: &Edge, curve_name: &str, radius: f64, design: bool) -> Option<String> {
+/// `generate_rounded_path_from_ends`, otherwise the d3 curve with the marker accessors on the
+/// corner-fixed points. `None` when the curve has no points.
+fn path_data(edge: &Edge, curve_name: &str, radius: f64) -> Option<String> {
     let mut line_data: Vec<Point> = edge
         .points
         .iter()
@@ -361,9 +355,7 @@ fn path_data(edge: &Edge, curve_name: &str, radius: f64, design: bool) -> Option
         .filter(|p| !p.y.is_nan())
         .collect();
     let (start, end) = (&edge.arrow_type_start, &edge.arrow_type_end);
-    if design {
-        inset_card_markers(&mut line_data, start, end);
-    }
+    inset_card_markers(&mut line_data, start, end);
     if edge.cubic_route {
         let [first, second, ..] = line_data.as_slice() else {
             return None;
@@ -378,21 +370,12 @@ fn path_data(edge: &Edge, curve_name: &str, radius: f64, design: bool) -> Option
         return cubic_route_path(&apply_marker_offsets(&line_data, start, end));
     }
     if curve_name == "rounded" {
-        // The default rendering turns every corner on the same radius.
-        let line_data = if design {
-            without_points_on_a_line(&line_data)
-        } else {
-            line_data
-        };
+        let line_data = without_points_on_a_line(&line_data);
         let offset = apply_marker_offsets(&line_data, start, end);
-        // The default rendering counts the parts at the ends from the node, before the arrowheads.
-        if design {
-            let pulled = super::path::pulled_back(&line_data, &offset);
-            return Some(super::path::generate_rounded_path_from_ends(
-                &offset, radius, pulled,
-            ));
-        }
-        return Some(generate_rounded_path(&offset, radius));
+        let pulled = super::path::pulled_back(&line_data, &offset);
+        return Some(super::path::generate_rounded_path_from_ends(
+            &offset, radius, pulled,
+        ));
     }
     let fixed = fix_corners(&line_data);
     let accessor = line_with_offset(&fixed, start, end);
@@ -531,13 +514,7 @@ pub(crate) fn prepare_paths(
     path_ids: Option<&[String]>,
 ) -> Vec<Painted> {
     let default_curve = section.flowchart.curve.clone();
-    // The default rendering turns an edge on a wider radius and draws its own arrowheads.
-    let design = section.design.is_some();
-    let radius = if design {
-        crate::design::EDGE_RADIUS
-    } else {
-        ROUNDED_RADIUS
-    };
+    let radius = crate::design::EDGE_RADIUS;
     let mut created = std::collections::HashSet::new();
     let mut painted: Vec<Painted> = edges
         .iter()
@@ -549,7 +526,6 @@ pub(crate) fn prepare_paths(
                 diagram_type,
                 &default_curve,
                 radius,
-                design,
                 &mut created,
             );
             if let Some(path_id) = path_ids.and_then(|ids| ids.get(index)) {
@@ -572,8 +548,7 @@ pub(crate) fn prepare_paths(
                 .map(|&index| EdgeGeom {
                     id: edges[index].id.clone(),
                     // The hops are cut into the path that `path_data` drew.
-                    points: if design
-                        && edges[index].curve.as_deref().unwrap_or(&default_curve) == "rounded"
+                    points: if edges[index].curve.as_deref().unwrap_or(&default_curve) == "rounded"
                     {
                         without_points_on_a_line(&edges[index].points)
                     } else {
@@ -584,7 +559,7 @@ pub(crate) fn prepare_paths(
                     arrow_type_end: edges[index].arrow_type_end.clone(),
                     style: painted[index].style.clone(),
                     corner_radius: radius,
-                    from_ends: design,
+                    from_ends: true,
                 })
                 .collect();
             let config = LineJumpConfig {
@@ -635,11 +610,10 @@ fn paint_edge(
     diagram_type: &str,
     default_curve: &str,
     radius: f64,
-    design: bool,
     created: &mut std::collections::HashSet<String>,
 ) -> Painted {
     let curve_name = edge.curve.as_deref().unwrap_or(default_curve);
-    let d = path_data(edge, curve_name, radius, design);
+    let d = path_data(edge, curve_name, radius);
     let geometry = d.as_deref().map(PathGeometry::parse).unwrap_or_default();
 
     let stroke = stroke_classes(&edge.thickness, &edge.pattern);
@@ -748,14 +722,13 @@ fn paint_edge(
             Some(colour) => {
                 let colored = markers::coloured_id(&id, colour);
                 if created.insert(colored.clone()) {
-                    markers_out.push_str(&markers::coloured_marker_for(
+                    markers_out.push_str(&markers::coloured_marker(
                         svg_id,
                         diagram_type,
                         kind,
                         start,
                         margin,
                         colour,
-                        design,
                     ));
                 }
                 Some(format!("url(#{colored})"))
@@ -871,23 +844,19 @@ pub(crate) fn paint_label_at(
     let y = y.unwrap_or(0.0) + margin / 2.0;
     let text = label.bbox;
     let (text_x, text_y) = (text.x + text.width / 2.0, text.y + text.height / 2.0);
-    // The default rendering draws the background as a chip: wider than the text, with round
-    // corners.
-    let chip = label
-        .background
-        .filter(|_| section.design.is_some())
-        .map(|background| {
-            let padding = crate::design::CHIP_PADDING;
-            (
-                BBox::new(
-                    background.x - padding,
-                    background.y,
-                    background.width + 2.0 * padding,
-                    background.height,
-                ),
-                crate::design::CHIP_RADIUS,
-            )
-        });
+    // Draw the background as a chip: wider than the text, with round corners.
+    let chip = label.background.map(|background| {
+        let padding = crate::design::CHIP_PADDING;
+        (
+            BBox::new(
+                background.x - padding,
+                background.y,
+                background.width + 2.0 * padding,
+                background.height,
+            ),
+            crate::design::CHIP_RADIUS,
+        )
+    });
     let inner = match label.background {
         // `createText` restyles the background and the text of a label that has a background,
         // which an edge label with text has; without one it leaves both as they are.
@@ -1067,12 +1036,6 @@ pub fn markers(svg_id: &str) -> String {
     markers::markers(svg_id, markers::FLOWCHART)
 }
 
-/// [`markers()`], with the arrowheads of the default rendering when `design` is set.
-#[must_use]
-pub fn markers_for(svg_id: &str, design: bool) -> String {
-    markers::markers_for(svg_id, markers::FLOWCHART, design)
-}
-
 #[cfg(test)]
 mod tests {
     use ferrigura_model::config::MermaidConfig;
@@ -1244,7 +1207,7 @@ mod tests {
         };
         // How far before the corner at (0, 50) the turn starts.
         let cut = |radius: f64| -> f64 {
-            let d = path_data(&edge, "rounded", radius, false).expect("a path");
+            let d = path_data(&edge, "rounded", radius).expect("a path");
             let start = d
                 .strip_prefix("M0,0L0,")
                 .and_then(|rest| rest.split_once('Q'))
@@ -1252,8 +1215,8 @@ mod tests {
                 .expect("a turn");
             50.0 - start
         };
-        // `generateRoundedPath` cuts a right angle at the radius times the square root of two.
-        assert!((cut(ROUNDED_RADIUS) - 5.0 * std::f64::consts::SQRT_2).abs() < 1e-9);
+        // `generate_rounded_path_from_ends` cuts a right angle at the radius times the square root of two.
+        assert!((cut(5.0) - 5.0 * std::f64::consts::SQRT_2).abs() < 1e-9);
         assert!((cut(crate::design::EDGE_RADIUS) - 10.0 * std::f64::consts::SQRT_2).abs() < 1e-9);
     }
 
@@ -1270,13 +1233,7 @@ mod tests {
             ..Edge::default()
         };
         let radius = crate::design::EDGE_RADIUS;
-        // The default draws through every point, and the turn takes half of the short part.
-        assert_eq!(
-            path_data(&edge, "rounded", radius, false).as_deref(),
-            Some("M0,0L0,26L0,38Q0,50 12,50L50,50")
-        );
-        // The default rendering turns on its radius, as it does without the point.
-        let designed = path_data(&edge, "rounded", radius, true).expect("a path");
+        let designed = path_data(&edge, "rounded", radius).expect("a path");
         let start: f64 = designed
             .strip_prefix("M0,0L0,")
             .and_then(|rest| rest.split_once('Q'))
@@ -1414,7 +1371,6 @@ mod tests {
             markers::FLOWCHART,
             "basis",
             5.0,
-            false,
             &mut created,
         );
         let single_empty = paint_edge(
@@ -1423,7 +1379,6 @@ mod tests {
             markers::FLOWCHART,
             "basis",
             5.0,
-            false,
             &mut created,
         );
         assert_eq!(single_empty.style, empty.style);
@@ -1434,7 +1389,6 @@ mod tests {
             markers::FLOWCHART,
             "basis",
             5.0,
-            false,
             &mut created,
         );
         let with_style_single_empty = paint_edge(
@@ -1443,7 +1397,6 @@ mod tests {
             markers::FLOWCHART,
             "basis",
             5.0,
-            false,
             &mut created,
         );
         assert_eq!(with_style_single_empty.style, with_style_empty.style);

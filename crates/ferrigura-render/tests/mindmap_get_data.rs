@@ -70,7 +70,7 @@ fn the_root_has_the_root_classes_and_no_section() {
     let data = data("mindmap\nroot\n  child\n", "branch");
     assert_eq!(
         node(&data, "0").css_classes,
-        "mindmap-node section-root section--1"
+        "mindmap-node section-root section--1 studio-root"
     );
 }
 
@@ -81,36 +81,75 @@ fn should_assign_correct_section_classes_based_on_sibling_position() {
         "mindmap\nroot\n  A\n    A1\n      A11\n  B\n  C\n    C1\n",
         "branch",
     );
-    assert_eq!(node(&data, "1").css_classes, "mindmap-node section-0");
-    assert_eq!(node(&data, "2").css_classes, "mindmap-node section-0");
-    assert_eq!(node(&data, "3").css_classes, "mindmap-node section-0");
-    assert_eq!(node(&data, "4").css_classes, "mindmap-node section-1");
-    assert_eq!(node(&data, "5").css_classes, "mindmap-node section-2");
-    assert_eq!(node(&data, "6").css_classes, "mindmap-node section-2");
+    assert_eq!(
+        node(&data, "1").css_classes,
+        "mindmap-node section-0 studio-branch"
+    );
+    assert_eq!(
+        node(&data, "2").css_classes,
+        "mindmap-node section-0 studio-branch"
+    );
+    assert_eq!(
+        node(&data, "3").css_classes,
+        "mindmap-node section-0 studio-leaf"
+    );
+    assert_eq!(
+        node(&data, "4").css_classes,
+        "mindmap-node section-1 studio-branch"
+    );
+    assert_eq!(
+        node(&data, "5").css_classes,
+        "mindmap-node section-2 studio-branch"
+    );
+    assert_eq!(
+        node(&data, "6").css_classes,
+        "mindmap-node section-2 studio-leaf"
+    );
 }
 
 #[test]
-fn should_wrap_section_numbers_when_there_are_more_than_11_level_2_nodes() {
+fn should_keep_distinct_section_numbers_past_11_level_2_nodes() {
     let mut text = String::from("mindmap\nroot\n");
     for index in 0..13 {
         text.push_str(&format!("  n{index}\n"));
     }
     let data = data(&text, "branch");
-    // Node `n<k>` has id `k + 1`: the twelfth child (index 11) is the first to wrap.
-    assert_eq!(node(&data, "11").css_classes, "mindmap-node section-10");
-    assert_eq!(node(&data, "12").css_classes, "mindmap-node section-0");
-    assert_eq!(node(&data, "13").css_classes, "mindmap-node section-1");
+    // Node `n<k>` has id `k + 1`: section numbers stay unbounded so the palette spreads every branch.
+    assert_eq!(
+        node(&data, "11").css_classes,
+        "mindmap-node section-10 studio-branch"
+    );
+    assert_eq!(
+        node(&data, "12").css_classes,
+        "mindmap-node section-11 studio-branch"
+    );
+    assert_eq!(
+        node(&data, "13").css_classes,
+        "mindmap-node section-12 studio-branch"
+    );
 }
 
 #[test]
 fn colors_by_tree_depth_independently_of_indentation_and_branch() {
-    // With `colorBy: depth`, a node takes `(depth - 1) % 11`, whatever its indentation.
+    // With `colorBy: depth`, a node takes `depth - 1`, whatever its indentation.
     let data = data("mindmap\nroot\n  a\n      b\n        c\n  d\n", "depth");
-    assert_eq!(node(&data, "1").css_classes, "mindmap-node section-0");
-    assert_eq!(node(&data, "2").css_classes, "mindmap-node section-1");
-    assert_eq!(node(&data, "3").css_classes, "mindmap-node section-2");
+    assert_eq!(
+        node(&data, "1").css_classes,
+        "mindmap-node section-0 studio-branch"
+    );
+    assert_eq!(
+        node(&data, "2").css_classes,
+        "mindmap-node section-1 studio-branch"
+    );
+    assert_eq!(
+        node(&data, "3").css_classes,
+        "mindmap-node section-2 studio-leaf"
+    );
     // `d` is a child of the root, at depth 1, so it is section 0 as well.
-    assert_eq!(node(&data, "4").css_classes, "mindmap-node section-0");
+    assert_eq!(
+        node(&data, "4").css_classes,
+        "mindmap-node section-0 studio-branch"
+    );
 }
 
 #[test]
@@ -118,7 +157,7 @@ fn should_preserve_custom_classes_while_adding_section_classes() {
     let data = data("mindmap\nroot\n  child\n    :::custom-class\n", "branch");
     assert_eq!(
         node(&data, "1").css_classes,
-        "mindmap-node section-0 custom-class"
+        "mindmap-node section-0 custom-class studio-branch"
     );
 }
 

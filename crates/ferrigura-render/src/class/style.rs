@@ -14,11 +14,10 @@ use std::fmt::Write as _;
 use ferrigura_model::theme::{ThemeTokens, Token};
 use ferrigura_text::{EmbeddedFamily, FontFamily};
 
-use crate::context::{Globals, ThemeView};
+use crate::context::ThemeView;
 use crate::design::{self, Tone};
-use crate::flowchart::style::look_defs_for;
+use crate::flowchart::style::design_defs;
 use crate::svg::assemble_stylesheet;
-use crate::unified::palette::{Palette, palette};
 
 /// The color tokens of the class rules, the theme variables that `styles.js` reads, in the order of the
 /// custom properties.
@@ -37,27 +36,18 @@ fn color_tokens(tokens: &ThemeTokens) -> [(&'static str, &Token); 10] {
     ]
 }
 
-/// The flood of the drop shadows in a light scheme (`insertLookDefs.ts:30`).
-const LIGHT_FLOOD: &str = "#000000";
-
-/// The flood of the drop shadows in a dark scheme (`insertLookDefs.ts:30`).
-const DARK_FLOOD: &str = "#FFFFFF";
-
 /// Room for the rules of a class style sheet besides its font faces: about 8 KiB.
 const RULES_CAPACITY: usize = 10 * 1024;
 
 /// The `<style>` element's text of a class diagram with the id `svg_id`. The font of the rules is
-/// the embedded family of the diagram when it has one (`families`), else the theme's `fontFamily`.
-/// In the default rendering (`design`), the default's rules follow the class rules, and the
-/// default's own properties take the place of the palette and the look's flood
+/// the embedded family of the diagram when it has one (`families`), else the theme's `fontFamily`
 /// (`docs/decisions/0023-the-default-rendering.md`).
 #[must_use]
 pub fn style_sheet(
     svg_id: &str,
     theme: ThemeView<'_>,
-    globals: &Globals,
     families: &[EmbeddedFamily],
-    design: Option<Tone>,
+    design: Tone,
 ) -> String {
     let tokens = theme.light;
     let id = format!("#{svg_id}");
@@ -85,10 +75,9 @@ pub fn style_sheet(
     } else {
         Cow::Borrowed("var(--nodeBorder)")
     };
-    let look = safe_look(&globals.look);
 
     let mut css = String::with_capacity(RULES_CAPACITY);
-    write_custom_properties(&mut css, &id, theme, globals, design);
+    write_custom_properties(&mut css, &id, theme, design);
     let _ = write!(
         css,
         "{id}{{font-family:{font};font-size:{font_size};fill:var(--textColor);}}\
@@ -116,32 +105,19 @@ pub fn style_sheet(
          {id} [data-look=\"neo\"].icon-shape .icon{{fill:{neo_stroke};filter:{shadow};}}\
          {id} [data-look=\"neo\"].icon-shape .icon-neo path{{stroke:{neo_stroke};filter:{shadow};}}"
     );
-    write_class_rules(
-        &mut css,
-        &id,
-        look,
-        &font,
-        &stroke_width,
-        tokens,
-        globals,
-        design,
-    );
-    if design.is_some() {
-        let type_font = families
-            .iter()
-            .find(|family| family.family == FontFamily::Mono)
-            .map_or(font.as_ref(), |family| family.css_family.as_str());
-        write_design_rules(&mut css, &id, type_font);
-    }
+    write_class_rules(&mut css, &id, &font, &stroke_width);
+    let type_font = families
+        .iter()
+        .find(|family| family.family == FontFamily::Mono)
+        .map_or(font.as_ref(), |family| family.css_family.as_str());
+    write_design_rules(&mut css, &id, type_font);
     assemble_stylesheet(svg_id, families, css, false)
 }
 
-/// The `<defs>` of the look (the drop shadows and the gradient), which the class diagram writes
-/// after its title as the flowchart does. The default rendering draws its own shadows under the
-/// same ids.
+/// The `<defs>` of the class diagram: the drop shadows, written after the title.
 #[must_use]
-pub fn defs(svg_id: &str, theme: ThemeView<'_>, globals: &Globals, design: Option<Tone>) -> String {
-    look_defs_for(svg_id, theme, globals, design)
+pub fn defs(svg_id: &str, design: Tone) -> String {
+    design_defs(svg_id, design)
 }
 
 /// The rules of the default rendering, after the class rules
@@ -187,25 +163,8 @@ fn write_design_rules(out: &mut String, id: &str, type_font: &str) {
     }
 }
 
-/// The class rules of `styles.js` (lines 42-241) after the common ones, with the palette rules first
-/// (`genColor`).
-#[allow(clippy::too_many_arguments)]
-fn write_class_rules(
-    css: &mut String,
-    id: &str,
-    look: &str,
-    font: &str,
-    stroke_width: &str,
-    tokens: &ThemeTokens,
-    globals: &Globals,
-    design: Option<Tone>,
-) {
-    // The default rendering uses no palette: a class is neutral unless its role says otherwise.
-    if design.is_none()
-        && let Some(palette) = palette(globals, tokens)
-    {
-        write_palette_rules(css, id, look, &palette);
-    }
+/// The class rules of `styles.js` (lines 42-241) after the common ones.
+fn write_class_rules(css: &mut String, id: &str, font: &str, stroke_width: &str) {
     let _ = write!(
         css,
         "{id} g.classGroup text{{fill:var(--nodeBorder);stroke:none;font-family:{font};font-size:10px;}}\
@@ -252,153 +211,43 @@ fn write_class_rules(
     );
 }
 
-/// `genColor` (`styles.js` 14-38): for each color slot of the palette, the outline of a class box
-/// takes the slot's border and fill, and its divider the border. The rules name the look and the
-/// slot in their selectors, and the custom properties of the slot.
-fn write_palette_rules(css: &mut String, id: &str, look: &str, palette: &Palette) {
-    let fills = palette.background.len();
-    let mut slot = String::new();
-    for index in 0..palette.border.len() {
-        slot.clear();
-        let _ = write!(
-            slot,
-            "{id} [data-look=\"{look}\"][data-color-id=\"color-{index}\"].node"
-        );
-        let _ = write!(
-            css,
-            "{slot} .outer-path path{{stroke:var(--borderColor{index});"
-        );
-        if fills > 0 {
-            let _ = write!(css, "fill:var(--bkgColor{});", index % fills);
-        }
-        let _ = write!(
-            css,
-            "}}{slot} .divider path{{stroke:var(--borderColor{index});}}"
-        );
-    }
-}
-
 /// Appends the custom properties of the colors, declared on the diagram's id. With one set they are
 /// written as they are; with a light and a dark set, the values that differ
 /// are `light-dark()` pairs (decision 0011).
-fn write_custom_properties(
-    css: &mut String,
-    id: &str,
-    theme: ThemeView<'_>,
-    globals: &Globals,
-    design: Option<Tone>,
-) {
-    if let Some(tone) = design {
-        let write_block = |out: &mut String, tokens: &ThemeTokens, tone: Tone| {
-            out.push_str(id);
-            out.push('{');
-            for (name, token) in color_tokens(tokens) {
-                if let Some(colour) = token.text() {
-                    let _ = write!(out, "--{name}:{colour};");
-                }
-            }
-            for (name, token) in [
-                ("noteBkgColor", &tokens.note_bkg_color),
-                ("noteBorderColor", &tokens.note_border_color),
-            ] {
-                if let Some(color) = token.text() {
-                    let _ = write!(out, "--{name}:{color};");
-                }
-            }
-            out.push_str(design::declarations(tone));
-            design::write_class_declarations(out, tone, Some(tokens));
-            out.push_str(match tone {
-                Tone::Light => "--classHeaderTint:#4B7DAF;--classDivider:#D2DAE6;",
-                Tone::Dark => "--classHeaderTint:#699ECE;--classDivider:#424D61;",
-            });
-            let _ = write!(out, "--classAccent:{};", tone.blue().ink);
-            out.push('}');
-        };
-        match theme.dark {
-            None => write_block(css, theme.light, tone),
-            Some(dark) => {
-                let mut light_block = String::new();
-                write_block(&mut light_block, theme.light, Tone::Light);
-                let mut dark_block = String::new();
-                write_block(&mut dark_block, dark, Tone::Dark);
-                css.push_str(&crate::scheme::both(&light_block, &dark_block));
+fn write_custom_properties(css: &mut String, id: &str, theme: ThemeView<'_>, tone: Tone) {
+    let write_block = |out: &mut String, tokens: &ThemeTokens, tone: Tone| {
+        out.push_str(id);
+        out.push('{');
+        for (name, token) in color_tokens(tokens) {
+            if let Some(colour) = token.text() {
+                let _ = write!(out, "--{name}:{colour};");
             }
         }
-        return;
-    }
+        for (name, token) in [
+            ("noteBkgColor", &tokens.note_bkg_color),
+            ("noteBorderColor", &tokens.note_border_color),
+        ] {
+            if let Some(color) = token.text() {
+                let _ = write!(out, "--{name}:{color};");
+            }
+        }
+        out.push_str(design::declarations(tone));
+        design::write_class_declarations(out, tone, Some(tokens));
+        out.push_str(match tone {
+            Tone::Light => "--classHeaderTint:#4B7DAF;--classDivider:#D2DAE6;",
+            Tone::Dark => "--classHeaderTint:#699ECE;--classDivider:#424D61;",
+        });
+        let _ = write!(out, "--classAccent:{};", tone.blue().ink);
+        out.push('}');
+    };
     match theme.dark {
-        None => {
-            let flood = if globals.theme.contains("dark") {
-                DARK_FLOOD
-            } else {
-                LIGHT_FLOOD
-            };
-            css.push_str(id);
-            css.push('{');
-            write_declarations(
-                css,
-                theme.light,
-                palette(globals, theme.light).as_ref(),
-                flood,
-            );
-            css.push('}');
-        }
+        None => write_block(css, theme.light, tone),
         Some(dark) => {
-            let mut light_block = format!("{id}{{");
-            write_declarations(
-                &mut light_block,
-                theme.light,
-                palette(globals, theme.light).as_ref(),
-                LIGHT_FLOOD,
-            );
-            light_block.push('}');
-            let mut dark_block = format!("{id}{{");
-            write_declarations(
-                &mut dark_block,
-                dark,
-                palette(globals, dark).as_ref(),
-                DARK_FLOOD,
-            );
-            dark_block.push('}');
+            let mut light_block = String::new();
+            write_block(&mut light_block, theme.light, Tone::Light);
+            let mut dark_block = String::new();
+            write_block(&mut dark_block, dark, Tone::Dark);
             css.push_str(&crate::scheme::both(&light_block, &dark_block));
         }
     }
-}
-
-/// Appends the declarations of the custom properties of one set of variables.
-fn write_declarations(
-    out: &mut String,
-    tokens: &ThemeTokens,
-    palette: Option<&Palette>,
-    flood: &str,
-) {
-    for (name, token) in color_tokens(tokens) {
-        if let Some(color) = token.text() {
-            let _ = write!(out, "--{name}:{color};");
-        }
-    }
-    if let Some(palette) = palette {
-        for (index, color) in palette.border.iter().enumerate() {
-            let _ = write!(out, "--borderColor{index}:{color};");
-        }
-        let fills = tokens.bkg_color_array.texts();
-        for index in 0..palette.background.len() {
-            let color: Cow<'_, str> = if fills.is_empty() {
-                Cow::Owned(tokens.cluster_bkg.text().unwrap_or_default())
-            } else {
-                Cow::Borrowed(&fills[index % fills.len()])
-            };
-            let _ = write!(out, "--bkgColor{index}:{color};");
-        }
-    }
-    let _ = write!(out, "--floodColor:{flood};");
-}
-
-/// The look a stylesheet is written for: a bare word, else `classic` (`safeLook`).
-fn safe_look(look: &str) -> &str {
-    let bare = !look.is_empty()
-        && look
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
-    if bare { look } else { "classic" }
 }

@@ -32,9 +32,7 @@ fn measure(
     let mut data = data::get_data(input.diagram, input.section, input.globals);
     // `stateRenderer-v3-unified.ts` 59 sets the diagram type on the layout data after `getData`.
     data.diagram_type = DIAGRAM_TYPE.to_owned();
-    if input.section.design.is_some() {
-        split_end_states(&mut data);
-    }
+    split_end_states(&mut data);
     pipeline::measure(data, unified)
 }
 
@@ -148,11 +146,7 @@ pub fn render(input: &Context<'_, StateDiagram, Section<'_>>) -> Result<String, 
     let config = Config::of(input);
     let mut measured = measure(input, &config)?;
     apply_links(&mut measured.data, &input.diagram.links);
-    if input.section.design.is_some() {
-        lay_out_with_notes_beside(&mut measured, &config)?;
-    } else {
-        pipeline::lay_out_for_render(&mut measured, &config)?;
-    }
+    lay_out_with_notes_beside(&mut measured, &config)?;
     let id = input.id;
     let painted = pipeline::paint_with_animation(
         &measured,
@@ -221,7 +215,7 @@ pub fn render(input: &Context<'_, StateDiagram, Section<'_>>) -> Result<String, 
     let diagram = input.diagram;
     let design = input.section.design;
     let mut composites = std::collections::HashSet::new();
-    if design.is_some() && !diagram.classes.is_empty() {
+    if !diagram.classes.is_empty() {
         for node in &measured.data.nodes {
             if node.shape == data::SHAPE_GROUP {
                 composites.extend(node.css_classes.split_ascii_whitespace());
@@ -231,27 +225,14 @@ pub fn render(input: &Context<'_, StateDiagram, Section<'_>>) -> Result<String, 
     let style = style::diagram_style_sheet(
         id,
         input.theme,
-        input.globals,
         &diagram.classes,
         &families,
         design,
         &composites,
     );
-    let transition = input
-        .theme
-        .light
-        .transition_color
-        .text()
-        .unwrap_or_default();
     let neo = input.globals.look == "neo";
-    let markers = if design.is_some() {
-        markers::design_barb_markers(id, DIAGRAM_TYPE, neo)
-    } else {
-        markers::barb_markers(id, DIAGRAM_TYPE, neo, &transition)
-    };
-    // `insertLookDefs` is shared with the flowchart: the drop shadows and the gradient.
-    // The default rendering draws its own shadows under the same ids.
-    let defs = crate::flowchart::style::look_defs_for(id, input.theme, input.globals, design);
+    let markers = markers::design_barb_markers(id, DIAGRAM_TYPE, neo);
+    let defs = crate::flowchart::style::design_defs(id, design);
     Ok(pipeline::assemble_svg(&pipeline::SvgDocument {
         id,
         svg_class: "statediagram",

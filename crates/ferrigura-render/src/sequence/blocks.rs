@@ -99,11 +99,7 @@ impl Renderer<'_> {
             rect.class = Some("note".to_owned());
             rect
         };
-        let rect_element = if self.design.is_some() {
-            crate::common::draw::annotation(rect.x, rect.y, rect.width, rect.height)
-        } else {
-            draw_rect(&rect)
-        };
+        let rect_element = crate::common::draw::annotation(rect.x, rect.y, rect.width, rect.height);
         let mut group = Element::new("g")
             .with("data-et", "note")
             .with("data-id", format!("i{}", msg.id))
@@ -122,139 +118,9 @@ impl Renderer<'_> {
         Ok(())
     }
 
-    /// `drawLoop` (`svgDraw.js:1519-1619`): a block's frame, its label, its title and its section
-    /// titles. The block's height is set from its final extent.
+    /// `drawLoop`: a block's interrupted frame, section rules, and border legends. The block's
+    /// height is set from its final extent.
     pub(super) fn draw_loop(
-        &mut self,
-        block: &mut Block,
-        label: &str,
-        end_id: &str,
-    ) -> Result<(), RenderError> {
-        if self.design.is_some() {
-            return self.draw_frame(block, label, end_id);
-        }
-        let box_margin = self.conf.box_margin;
-        let box_text_margin = self.conf.box_text_margin;
-        let font = self.conf.message_font.clone();
-        let startx = block.extent.startx.unwrap_or(f64::NAN);
-        let stopx = block.extent.stopx.unwrap_or(f64::NAN);
-        let starty = block.extent.starty.unwrap_or(f64::NAN);
-        let stopy = block.extent.stopy.unwrap_or(f64::NAN);
-
-        let mut group = Element::new("g")
-            .with("data-et", "control-structure")
-            .with("data-id", format!("i{end_id}"));
-        group.push_child(frame_line(startx, starty, stopx, starty));
-        group.push_child(frame_line(stopx, starty, stopx, stopy));
-        group.push_child(frame_line(startx, stopy, stopx, stopy));
-        group.push_child(frame_line(startx, starty, startx, stopy));
-        for section in &block.sections {
-            group.push_child(
-                frame_line(startx, section.y, stopx, section.y)
-                    .with("style", "stroke-dasharray: 3, 3;"),
-            );
-        }
-
-        // The label box: a polygon with its corner cut, then the label in it.
-        let label_width = get_max(&[Some(self.conf.label_box_width), Some(50.0)]);
-        let label_height = {
-            let height = self.conf.label_box_height + if self.conf.neo { 15.0 } else { 0.0 };
-            if height == 0.0 || height.is_nan() {
-                20.0
-            } else {
-                height
-            }
-        };
-        let label_x = startx;
-        let label_y = starty;
-        let cut = 7.0;
-        let points = format!(
-            "{},{} {},{} {},{} {},{} {},{}",
-            number(label_x),
-            number(label_y),
-            number(label_x + label_width),
-            number(label_y),
-            number(label_x + label_width),
-            number(label_y + label_height - cut),
-            number(label_x + label_width - cut * 1.2),
-            number(label_y + label_height),
-            number(label_x),
-            number(label_y + label_height),
-        );
-        group.push_child(
-            Element::new("polygon")
-                .with("points", points)
-                .with("class", "labelBox"),
-        );
-        let label_text = TextData {
-            text: label,
-            x: label_x,
-            y: label_y + label_height / 2.0,
-            width: Some(label_width),
-            anchor: Some("middle"),
-            valign: Some("middle"),
-            text_margin: Some(box_text_margin),
-            dy: None,
-            class: "labelText",
-            tspan: false,
-            font: &font,
-        };
-        for element in draw_text(&label_text)? {
-            group.push_child(element);
-        }
-
-        // The title: centered in the block after its label, with no width to anchor it by.
-        let title = block.title.clone().unwrap_or_default();
-        let title_text = TextData {
-            text: &title,
-            x: startx + label_width / 2.0 + (stopx - startx) / 2.0,
-            y: starty + box_margin + box_text_margin,
-            width: None,
-            anchor: Some("middle"),
-            valign: Some("middle"),
-            text_margin: Some(box_text_margin),
-            dy: None,
-            class: "loopText",
-            tspan: true,
-            font: &font,
-        };
-        for element in draw_text(&title_text)? {
-            group.push_child(element);
-        }
-
-        // The section titles, each under its divider.
-        for (index, section_title) in block.section_titles.clone().iter().enumerate() {
-            if section_title.is_empty() {
-                continue;
-            }
-            let Some(section) = block.sections.get(index) else {
-                continue;
-            };
-            let section_text = TextData {
-                text: section_title,
-                x: startx + (stopx - startx) / 2.0,
-                y: section.y + box_margin + box_text_margin,
-                width: None,
-                anchor: Some("middle"),
-                valign: Some("middle"),
-                text_margin: Some(box_text_margin),
-                dy: None,
-                class: "sectionTitle",
-                tspan: false,
-                font: &font,
-            };
-            for element in draw_text(&section_text)? {
-                group.push_child(element);
-            }
-        }
-        block.height = js_round(stopy - starty);
-        self.append(group);
-        Ok(())
-    }
-
-    /// A block's frame in the default rendering (`docs/diagrams/sequence.md#default-look`): one
-    /// interrupted border and section rules. One gap covers both keyword and condition.
-    fn draw_frame(
         &mut self,
         block: &mut Block,
         label: &str,
@@ -413,10 +279,8 @@ impl Renderer<'_> {
         post_margin: f64,
         action: BlockAction,
     ) -> Result<(), RenderError> {
-        let padding = self.conf.wrap_padding;
         let label_box_height = self.conf.label_box_height;
-        let legend =
-            self.design.is_some() && !matches!(&action, BlockAction::Open { fill: Some(_) });
+        let legend = !matches!(&action, BlockAction::Open { fill: Some(_) });
         let post_margin = if legend {
             post_margin.min(8.0)
         } else {
@@ -431,21 +295,10 @@ impl Renderer<'_> {
             && let Some(&loop_width) = loop_widths.get(&id)
         {
             let font = self.conf.message_font.clone();
-            // The default rendering's title shares the border with its keyword, without the reference's
-            // brackets.
-            let bracketed = if self.design.is_some() {
-                text.clone()
-            } else {
-                format!("[{text}]")
-            };
             let wrapped = super::text::wrap(
                 &mut self.memo,
-                &bracketed,
-                if self.design.is_some() {
-                    (loop_width + 2.0 * self.conf.box_margin).max(160.0)
-                } else {
-                    loop_width - 2.0 * padding
-                },
+                &text,
+                (loop_width + 2.0 * self.conf.box_margin).max(160.0),
                 &font,
             )?;
             {
@@ -484,8 +337,8 @@ impl Renderer<'_> {
                 - block.extent.starty.unwrap_or(f64::NAN),
             fill: block.fill.clone(),
             class: Some("rect".to_owned()),
-            rx: self.design.map(|_| super::design::FRAME_RADIUS),
-            ry: self.design.map(|_| super::design::FRAME_RADIUS),
+            rx: Some(super::design::FRAME_RADIUS),
+            ry: Some(super::design::FRAME_RADIUS),
             ..RectData::default()
         };
         self.lower(draw_rect(&rect));
@@ -505,26 +358,11 @@ impl Renderer<'_> {
         rect.class = Some(format!("activation{}", stacked % 3));
         rect.width = activation.extent.stopx.unwrap_or(f64::NAN) - rect.x;
         rect.height = vertical_pos - rect.y;
-        if self.design.is_some() {
-            rect.rx = Some(super::design::ACTIVATION_RADIUS);
-            rect.ry = rect.rx;
-        }
+        rect.rx = Some(super::design::ACTIVATION_RADIUS);
+        rect.ry = rect.rx;
         let mut element = draw_rect(&rect);
         if self.conf.neo {
             element.set("data-look", "neo");
-        }
-        if self.uses_palettes() {
-            let (bkg, border) = self.palettes();
-            let place = self
-                .layout
-                .actor_index(&activation.actor)
-                .map_or(0, |index| self.place_of(index));
-            let stroke = super::actors::palette_color(&border, place);
-            let fill = super::actors::palette_color(&bkg, place)
-                .or_else(|| self.theme.light.main_bkg.text());
-            if let Some(style) = super::actors::style_text(&[("stroke", stroke), ("fill", fill)]) {
-                element.set("style", style);
-            }
         }
         if let Some(anchor) = self.back.get_mut(activation.anchored) {
             anchor.push_child(element);
@@ -544,8 +382,8 @@ impl Renderer<'_> {
             fill: Some(sequence_box.fill.clone()),
             stroke: Some("rgb(0,0,0, 0.5)".to_owned()),
             class: Some("rect".to_owned()),
-            rx: self.design.map(|_| super::design::BOX_RADIUS),
-            ry: self.design.map(|_| super::design::BOX_RADIUS),
+            rx: Some(super::design::BOX_RADIUS),
+            ry: Some(super::design::BOX_RADIUS),
             ..RectData::default()
         };
         group.push_child(draw_rect(&rect));

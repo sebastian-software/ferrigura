@@ -328,10 +328,8 @@ pub(super) fn er_box(input: &ShapeInput<'_>) -> Result<ShapeOutput, RenderError>
         label: None,
         texts,
         group_attributes: String::new(),
-        colour_slot: String::new(),
         element: bbox,
         bbox,
         intersect: Intersect::Rect,
-        extent: None,
     })
 }

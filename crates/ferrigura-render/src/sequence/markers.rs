@@ -1,46 +1,14 @@
-//! The definitions the sequence diagram appends to its SVG before the drawing: the three icon
-//! symbols, the arrowheads and the sequence number marker, and the drop shadow of the neo look
-//! (`svgDraw.js:1631-1810`, `:2076-2140`). Each is a `defs` element, which holds no geometry of
-//! its own but is referred to by id from the drawing.
+//! The definitions the sequence diagram appends to its SVG before the drawing: the arrowheads,
+//! the sequence number marker, and the drop shadow (`svgDraw.js:1631-1810`, `:2076-2140`). Each is
+//! a `defs` element, which holds no geometry of its own but is referred to by id from the drawing.
 
 use std::collections::HashSet;
 
 use ferrigura_model::sequence::LineType;
 
-use super::icons::{CLOCK_ICON, COMPUTER_ICON, DATABASE_ICON};
 use super::messages::{is_dotted, marker_end, marker_start};
 use crate::common::Element;
 use crate::design::Tone;
-
-/// The `defs` of a symbol with one path: the icons of the diagram (`insertDatabaseIcon` …).
-fn symbol(id: String, width: Option<&'static str>, path: &'static str, fill_rule: bool) -> Element {
-    let mut symbol = Element::new("symbol").with("id", id);
-    if fill_rule {
-        symbol.set("fill-rule", "evenodd");
-        symbol.set("clip-rule", "evenodd");
-    }
-    if let Some(width) = width {
-        symbol.set("width", width);
-        symbol.set("height", width);
-    }
-    Element::new("defs").child(
-        symbol.child(
-            Element::new("path")
-                .with("transform", "scale(.5)")
-                .with("d", path),
-        ),
-    )
-}
-
-/// `insertDatabaseIcon`, `insertComputerIcon` and `insertClockIcon`, in that order.
-#[must_use]
-pub fn icons(id: &str) -> Vec<Element> {
-    vec![
-        symbol(format!("{id}-computer"), Some("24"), COMPUTER_ICON, false),
-        symbol(format!("{id}-database"), None, DATABASE_ICON, true),
-        symbol(format!("{id}-clock"), Some("24"), CLOCK_ICON, false),
-    ]
-}
 
 /// A marker: its `refX`, `refY`, size and orientation, with the path it draws.
 fn marker(
@@ -73,33 +41,17 @@ fn marker(
 /// `insertStickBottomArrowHead`). The default rendering adds reply versions of the markers
 /// used by dotted messages.
 #[must_use]
-pub fn arrow_markers(
-    id: &str,
-    design: bool,
-    line_types: impl Iterator<Item = LineType>,
-) -> Vec<Element> {
+pub fn arrow_markers(id: &str, line_types: impl Iterator<Item = LineType>) -> Vec<Element> {
     let path = |d: &'static str| Element::new("path").with("d", d);
-    let arrowhead = if design {
-        marker(
-            format!("{id}-arrowhead"),
-            7.2,
-            4.0,
-            (8.0, 8.0),
-            "auto-start-reverse",
-            true,
-            path(DESIGN_HEAD),
-        )
-    } else {
-        marker(
-            format!("{id}-arrowhead"),
-            7.9,
-            5.0,
-            (12.0, 12.0),
-            "auto-start-reverse",
-            true,
-            path("M -1 0 L 10 5 L 0 10 z"),
-        )
-    };
+    let arrowhead = marker(
+        format!("{id}-arrowhead"),
+        7.2,
+        4.0,
+        (8.0, 8.0),
+        "auto-start-reverse",
+        true,
+        path(DESIGN_HEAD),
+    );
     let mut defs = vec![
         arrowhead,
         // The cross: a path with no fill, drawn with a stroke of 1pt.
@@ -186,49 +138,47 @@ pub fn arrow_markers(
                 .with("fill", "none"),
         ),
     ];
-    if design {
-        let reply_heads: HashSet<_> = line_types
-            .filter(|&line_type| is_dotted(line_type))
-            .flat_map(|line_type| [marker_start(line_type), marker_end(line_type)])
-            .flatten()
-            .collect();
-        let prefix = format!("{id}-");
-        let mut reply_defs = Vec::new();
-        for definition in &mut defs {
-            let marker = &definition.children()[0];
-            let Some(name) = marker
-                .get("id")
-                .and_then(|marker_id| marker_id.strip_prefix(&prefix))
-                .filter(|&name| name != "sequencenumber")
-                .map(str::to_owned)
-            else {
-                continue;
-            };
-            definition.visit_mut(&mut |node| {
+    let reply_heads: HashSet<_> = line_types
+        .filter(|&line_type| is_dotted(line_type))
+        .flat_map(|line_type| [marker_start(line_type), marker_end(line_type)])
+        .flatten()
+        .collect();
+    let prefix = format!("{id}-");
+    let mut reply_defs = Vec::new();
+    for definition in &mut defs {
+        let marker = &definition.children()[0];
+        let Some(name) = marker
+            .get("id")
+            .and_then(|marker_id| marker_id.strip_prefix(&prefix))
+            .filter(|&name| name != "sequencenumber")
+            .map(str::to_owned)
+        else {
+            continue;
+        };
+        definition.visit_mut(&mut |node| {
+            if node.get("id").is_some() {
+                node.set("class", "messageArrow");
+            } else if node.get("d").is_some() {
+                let class = if node.get("fill") == Some("none") {
+                    "messageArrowStroke"
+                } else {
+                    "messageArrowFill"
+                };
+                node.set("class", class);
+            }
+        });
+        if reply_heads.contains(name.as_str()) {
+            let mut reply = definition.clone();
+            reply.visit_mut(&mut |node| {
                 if node.get("id").is_some() {
-                    node.set("class", "messageArrow");
-                } else if node.get("d").is_some() {
-                    let class = if node.get("fill") == Some("none") {
-                        "messageArrowStroke"
-                    } else {
-                        "messageArrowFill"
-                    };
-                    node.set("class", class);
+                    node.set("id", message_marker_id(id, &name, true));
+                    node.set("class", "messageArrow messageReply");
                 }
             });
-            if reply_heads.contains(name.as_str()) {
-                let mut reply = definition.clone();
-                reply.visit_mut(&mut |node| {
-                    if node.get("id").is_some() {
-                        node.set("id", message_marker_id(id, &name, true));
-                        node.set("class", "messageArrow messageReply");
-                    }
-                });
-                reply_defs.push(reply);
-            }
+            reply_defs.push(reply);
         }
-        defs.extend(reply_defs);
     }
+    defs.extend(reply_defs);
     defs
 }
 
@@ -257,31 +207,6 @@ pub fn design_drop_shadow(id: &str, tone: Tone) -> Element {
                     .with("dy", "1")
                     .with("stdDeviation", "1.5")
                     .with("flood-opacity", opacity)
-                    .with("flood-color", flood),
-            ),
-    )
-}
-
-/// The drop shadow of the neo look: a filter on the diagram's id (`insertDropShadow`). The flood
-/// is black in the redux light theme and white otherwise.
-#[must_use]
-pub fn drop_shadow(id: &str, theme: &str) -> Element {
-    let flood = if theme == "redux" || theme == "redux-color" {
-        "#000000"
-    } else {
-        "#FFFFFF"
-    };
-    Element::new("defs").child(
-        Element::new("filter")
-            .with("id", format!("{id}-drop-shadow"))
-            .with("height", "130%")
-            .with("width", "130%")
-            .child(
-                Element::new("feDropShadow")
-                    .with("dx", "4")
-                    .with("dy", "4")
-                    .with("stdDeviation", "0")
-                    .with("flood-opacity", "0.06")
                     .with("flood-color", flood),
             ),
     )

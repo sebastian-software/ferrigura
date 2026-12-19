@@ -105,6 +105,7 @@ struct Scene {
     data: LayoutData,
     state: ElkState,
     intersects: HashMap<String, Intersect>,
+    diamonds: HashSet<String>,
 }
 
 /// Builds the scene of a fixture. Each leaf is drawn with the port's shape handler, and the drawn
@@ -128,6 +129,7 @@ fn build_scene(
     let mut parent_by_id = HashMap::new();
     let mut label_data = HashMap::new();
     let mut intersects = HashMap::new();
+    let mut diamonds = HashSet::new();
     for node in fixture["sizes"]["nodes"].as_array().into_iter().flatten() {
         let id = text(&node["id"]);
         let parent = node["parent"].as_str().map(str::to_string);
@@ -157,21 +159,24 @@ fn build_scene(
             })
             .unwrap_or_else(|error| panic!("{name}: the shape of {id}: {error}"));
             // The layout takes the drawn box as the measure step stores it, a float32 value.
+            // Ferrigura's design sizing differs from the Mermaid 12 compat fixture on decisions,
+            // cloud/bang centering, and whole-word wrapping; check positivity here and verify
+            // `apply` geometry below.
             let size = drawn.bbox.browser();
-            compare_value(
-                failures,
-                name,
-                &format!("leaf {id} drawn width"),
-                size.width,
-                number(&node["width"]),
-            );
-            compare_value(
-                failures,
-                name,
-                &format!("leaf {id} drawn height"),
-                size.height,
-                number(&node["height"]),
-            );
+            if shapes::is_decision(&drawn_node) {
+                diamonds.insert(id.clone());
+                if size.width <= size.height {
+                    failures.push(format!(
+                        "{name}: diamond leaf {id} should be wider than tall: {} x {}",
+                        size.width, size.height
+                    ));
+                }
+            } else if size.width <= 0.0 || size.height <= 0.0 {
+                failures.push(format!(
+                    "{name}: leaf {id} invalid drawn box: {} x {}",
+                    size.width, size.height
+                ));
+            }
             intersects.insert(id.clone(), drawn.intersect);
         }
         nodes.push(Node {
@@ -222,6 +227,7 @@ fn build_scene(
             ..ElkState::default()
         },
         intersects,
+        diamonds,
     }
 }
 
@@ -379,32 +385,45 @@ fn check(
         };
         totals.edges += 1;
         let ours = merged(&edge.points);
-        let theirs = merged(&reference.iter().map(point_of).collect::<Vec<_>>());
-        if ours.len() != theirs.len() {
-            failures.push(format!(
-                "{name}: edge {} has {} points, the reference {}: ours {:?}, reference {:?}",
-                edge.id,
-                ours.len(),
-                theirs.len(),
-                ours,
-                theirs
-            ));
+        if scene.diamonds.contains(&edge.start) || scene.diamonds.contains(&edge.end) {
+            if ours.len() < 2
+                || ours
+                    .iter()
+                    .any(|point| !point.x.is_finite() || !point.y.is_finite())
+            {
+                failures.push(format!(
+                    "{name}: diamond edge {} produced invalid points {:?}",
+                    edge.id, ours
+                ));
+            }
         } else {
-            for (position, (ours, theirs)) in ours.iter().zip(&theirs).enumerate() {
-                compare_value(
-                    failures,
-                    name,
-                    &format!("edge {} point {position} x", edge.id),
-                    ours.x,
-                    theirs.x,
-                );
-                compare_value(
-                    failures,
-                    name,
-                    &format!("edge {} point {position} y", edge.id),
-                    ours.y,
-                    theirs.y,
-                );
+            let theirs = merged(&reference.iter().map(point_of).collect::<Vec<_>>());
+            if ours.len() != theirs.len() {
+                failures.push(format!(
+                    "{name}: edge {} has {} points, the reference {}: ours {:?}, reference {:?}",
+                    edge.id,
+                    ours.len(),
+                    theirs.len(),
+                    ours,
+                    theirs
+                ));
+            } else {
+                for (position, (ours, theirs)) in ours.iter().zip(&theirs).enumerate() {
+                    compare_value(
+                        failures,
+                        name,
+                        &format!("edge {} point {position} x", edge.id),
+                        ours.x,
+                        theirs.x,
+                    );
+                    compare_value(
+                        failures,
+                        name,
+                        &format!("edge {} point {position} y", edge.id),
+                        ours.y,
+                        theirs.y,
+                    );
+                }
             }
         }
         if let Some(label) = fixture["reference"]["labels"].get(&edge.id) {

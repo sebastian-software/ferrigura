@@ -1,5 +1,4 @@
-//! ferrigura's own look for a diagram, which the default rendering draws; `compat` draws the
-//! reference's (`docs/decisions/0023-the-default-rendering.md`).
+//! ferrigura's own look for a diagram (`docs/decisions/0023-the-default-rendering.md`).
 //!
 //! The default has its own look and its own measures. Its colors are theme variables that the
 //! facade lays under the user's own, so that every element keeps reading its colors from the theme
@@ -73,8 +72,8 @@ pub const EDGE_STROKE_WIDTH: &str = "1.5px";
 pub const THICK_EDGE_STROKE_WIDTH: &str = "3px";
 
 /// How many times the wrapping width a single word may measure and still stay whole in a label. A
-/// word is never broken inside in the default rendering; a word wider than this bound (a pasted
-/// URL) is broken as `compat` breaks it, so that one label cannot blow a diagram up.
+/// word is never broken inside up to this bound; a word wider than this bound (a pasted URL) is
+/// broken across lines so that one label cannot blow a diagram up.
 pub const WHOLE_WORD_LIMIT: f64 = 4.0;
 
 /// The corner radius of a rectangular node.

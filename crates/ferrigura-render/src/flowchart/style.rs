@@ -7,9 +7,8 @@
 //! `var(…)`. The elements carry the same colors as presentation attributes, where they have one
 //! (see `clusters.rs`). The rules that the reference writes but no flowchart element can match are
 //! left out, each for a stated reason;
-//! `docs/diagrams/flowchart.md#style-sheet-looks-and-the-svg-root` says why, and
-//! `tests/flowchart_styles.rs` checks every other rule in `compat` against the reference's compiled
-//! CSS.
+//! `docs/diagrams/flowchart.md#style-sheet-looks-and-the-svg-root` explains the omitted rules, and
+//! `tests/flowchart_styles.rs` checks the emitted stylesheet across themes, looks, and classDefs.
 
 use std::borrow::Cow;
 use std::fmt::{self, Write as _};
@@ -21,7 +20,6 @@ use ferrigura_text::EmbeddedFamily;
 use crate::context::{Globals, ThemeView};
 use crate::design::{self, Tone};
 use crate::svg::{assemble_stylesheet, escape};
-use crate::unified::palette::{Palette, palette};
 
 /// The color tokens of the rules, each declared as a custom property on the diagram's id, in the order
 /// of the custom properties.
@@ -50,8 +48,8 @@ const DARK_FLOOD: &str = "#FFFFFF";
 const RULES_CAPACITY: usize = 12 * 1024;
 
 /// The `<style>` element's content for a flowchart with the id `svg_id`, escaped for XML so that it can
-/// be written as the element's text. The look is read from the globals, the palette and the shadow from
-/// the theme, and the `classDef` rules come from `classes`.
+/// be written as the element's text. The look is read from the globals, the shadow from the theme,
+/// and the `classDef` rules come from `classes`.
 #[must_use]
 pub fn style_sheet(
     svg_id: &str,
@@ -59,7 +57,7 @@ pub fn style_sheet(
     globals: &Globals,
     classes: &[FlowClass],
 ) -> String {
-    style_sheet_with_fonts(svg_id, theme, globals, classes, &[], None)
+    style_sheet_with_fonts(svg_id, theme, globals, classes, &[], Tone::Light)
 }
 
 /// [`style_sheet`] for a diagram whose text is set in embedded font subsets. The rules name the first
@@ -72,7 +70,7 @@ pub fn style_sheet_with_fonts(
     globals: &Globals,
     classes: &[FlowClass],
     families: &[EmbeddedFamily],
-    design: Option<Tone>,
+    design: Tone,
 ) -> String {
     style_sheet_with_overrides(svg_id, theme, globals, classes, families, design, &|_| {
         false
@@ -80,8 +78,8 @@ pub fn style_sheet_with_fonts(
 }
 
 /// Whether the flowchart draws its own shape palette.
-pub(super) fn uses_flow_palette(globals: &Globals, design: Option<Tone>) -> bool {
-    globals.theme == "redux-color" && design.is_some()
+pub(super) fn uses_flow_palette(globals: &Globals) -> bool {
+    globals.theme == "redux-color"
 }
 
 pub(super) fn style_sheet_with_overrides(
@@ -90,10 +88,10 @@ pub(super) fn style_sheet_with_overrides(
     globals: &Globals,
     classes: &[FlowClass],
     families: &[EmbeddedFamily],
-    design: Option<Tone>,
+    design: Tone,
     overridden: &dyn Fn(&str) -> bool,
 ) -> String {
-    let flow_palette = uses_flow_palette(globals, design);
+    let flow_palette = uses_flow_palette(globals);
     let tokens = theme.light;
     let id = format!("#{svg_id}");
     let font: Cow<'_, str> = match families.first() {
@@ -106,27 +104,14 @@ pub(super) fn style_sheet_with_overrides(
         ),
     };
     let font_size = tokens.font_size.text().unwrap_or_else(|| "16px".to_owned());
-    let theme_width = format!(
-        "{}px",
-        tokens.stroke_width.text().unwrap_or_else(|| "1".to_owned())
-    );
-    // The default rendering draws hairlines: an outline lighter than an edge, both lighter than the
-    // theme's.
-    let (stroke_width, edge_width, thick_width) = match design {
-        Some(_) => (
-            design::NODE_STROKE_WIDTH,
-            design::EDGE_STROKE_WIDTH,
-            design::THICK_EDGE_STROKE_WIDTH,
-        ),
-        None => (theme_width.as_str(), theme_width.as_str(), "3.5px"),
-    };
+    let stroke_width = design::NODE_STROKE_WIDTH;
+    let edge_width = design::EDGE_STROKE_WIDTH;
+    let thick_width = design::THICK_EDGE_STROKE_WIDTH;
     let text_colour = if tokens.node_text_color.is_absent() {
         "textColor"
     } else {
         "nodeTextColor"
     };
-    let palette = design.map_or_else(|| palette(globals, tokens), |_| None);
-    let look = safe_look(&globals.look);
     let neo_stroke: Cow<'_, str> = if tokens.use_gradient.truthy() {
         Cow::Owned(format!("url(#{svg_id}-gradient)"))
     } else {
@@ -141,20 +126,11 @@ pub(super) fn style_sheet_with_overrides(
         _ => Cow::Borrowed("none"),
     };
     // Match Mermaid's normally opaque HTML paragraph backgrounds in the SVG-only default.
-    // SVG labels mask the line in both renderings.
-    // Keep explicitly authored theme colors, including their alpha channel.
+    // SVG labels mask the line. Keep explicitly authored theme colors, including their alpha channel.
     let label_opacity = "1";
 
     let mut css = String::with_capacity(RULES_CAPACITY);
-    write_custom_properties(
-        &mut css,
-        &id,
-        theme,
-        globals,
-        design,
-        palette.as_ref(),
-        overridden,
-    );
+    write_custom_properties(&mut css, &id, theme, globals, design, overridden);
     let _ = write!(
         css,
         "{id}{{font-family:{font};font-size:{font_size};fill:var(--textColor);}}\
@@ -168,14 +144,8 @@ pub(super) fn style_sheet_with_overrides(
 {id} .edge-pattern-dashed{{stroke-dasharray:3;}}\
 {id} .edge-pattern-dotted{{stroke-dasharray:2;}}\
 {id} .marker{{fill:var(--lineColor);stroke:var(--lineColor);}}\
-{id} .marker.cross{{stroke:var(--lineColor);}}"
-    );
-    if let Some(palette) = &palette {
-        write_palette_rules(&mut css, &id, look, palette);
-    }
-    let _ = write!(
-        css,
-        "{id} .label{{font-family:{font};color:var(--{text_colour});}}\
+{id} .marker.cross{{stroke:var(--lineColor);}}\
+{id} .label{{font-family:{font};color:var(--{text_colour});}}\
 {id} .cluster-label text{{fill:var(--titleColor);}}\
 {id} .label text{{fill:var(--{text_colour});color:var(--{text_colour});}}\
 {id} .node rect,{id} .node circle,{id} .node ellipse,{id} .node polygon,{id} .node path{{fill:var(--mainBkg);stroke:var(--nodeBorder);stroke-width:{stroke_width};}}\
@@ -203,12 +173,10 @@ pub(super) fn style_sheet_with_overrides(
 {id} [data-look=\"neo\"].node circle{{stroke:{neo_stroke};filter:{shadow};}}\
 {id}-drop-shadow feDropShadow,{id}-drop-shadow-small feDropShadow{{flood-color:var(--floodColor);}}"
     );
-    if design.is_some() {
-        write_design_rules(&mut css, &id);
-        design::group_rules(&mut css, &id, false);
-        if flow_palette {
-            write_flow_palette_rules(&mut css, &id);
-        }
+    write_design_rules(&mut css, &id);
+    design::group_rules(&mut css, &id, false);
+    if flow_palette {
+        write_flow_palette_rules(&mut css, &id);
     }
     write_class_rules(&mut css, &id, classes);
     let _ = write!(css, "{id} text{{white-space:pre;}}");
@@ -217,24 +185,10 @@ pub(super) fn style_sheet_with_overrides(
 
 /// The `<defs>` that the look's rules refer to, as `insertLookDefs.ts` appends them: the two drop
 /// shadows, always, and the gradient only when the theme uses one. The ids are scoped to `svg_id`.
-/// The shadows' flood is black, or white for a dark theme; the style sheet sets it per scheme.
+/// Used by mindmaps; unified diagrams use [`design_defs`].
 #[must_use]
 pub fn look_defs(svg_id: &str, theme: ThemeView<'_>, globals: &Globals) -> String {
-    look_defs_for(svg_id, theme, globals, None)
-}
-
-/// [`look_defs`] for a flowchart, which draws the default rendering's shadows in that mode.
-#[must_use]
-pub fn look_defs_for(
-    svg_id: &str,
-    theme: ThemeView<'_>,
-    globals: &Globals,
-    design: Option<Tone>,
-) -> String {
     let tokens = theme.light;
-    if let Some(tone) = design {
-        return design_defs(svg_id, tone);
-    }
     let flood = match theme.dark {
         None => flood_color(globals),
         Some(_) => LIGHT_FLOOD,
@@ -260,9 +214,10 @@ pub fn look_defs_for(
     defs
 }
 
-/// The shadows of the default rendering: short and soft, under the same ids as the look's, so that
-/// the look's rules refer to them. The style sheet sets the flood per scheme.
-fn design_defs(svg_id: &str, tone: Tone) -> String {
+/// The shadows of the rendering: short and soft, under the look's filter ids, so that the look's
+/// rules refer to them. The style sheet sets the flood per scheme.
+#[must_use]
+pub fn design_defs(svg_id: &str, tone: Tone) -> String {
     let (flood, opacity) = design::flood_attributes(tone);
     let shadow = |id: &str, size: &str, blur: &str| {
         format!(
@@ -320,15 +275,6 @@ fn write_flow_palette_rules(css: &mut String, id: &str) {
     );
 }
 
-/// The look a stylesheet is written for: a bare word, else `classic` (`safeLook` in `colorThemeGate.ts`).
-fn safe_look(look: &str) -> &str {
-    let bare = !look.is_empty()
-        && look
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
-    if bare { look } else { "classic" }
-}
-
 /// The flood of the drop shadows for a configuration: white for a theme whose name says dark.
 fn flood_color(globals: &Globals) -> &'static str {
     if globals.theme.contains("dark") {
@@ -338,99 +284,43 @@ fn flood_color(globals: &Globals) -> &'static str {
     }
 }
 
-/// Appends the custom properties of the colors to `css`, declared on `id` (`#` and the SVG's id),
-/// with the palette of the light (or only) scheme. With one set of variables they are written as
-/// they are; with a light and a dark set, the values that differ are `light-dark()` pairs, so one
-/// SVG follows the page's or the viewer's scheme. In the default rendering, the default's own
-/// properties take the place of the palette and the look's flood.
+/// Appends the custom properties of the colors to `css`, declared on `id` (`#` and the SVG's id).
+/// With one set of variables they are written as they are; with a light and a dark set, the values
+/// that differ are `light-dark()` pairs, so one SVG follows the page's or the viewer's scheme.
 fn write_custom_properties(
     css: &mut String,
     id: &str,
     theme: ThemeView<'_>,
     globals: &Globals,
-    design: Option<Tone>,
-    palette: Option<&Palette>,
+    tone: Tone,
     overridden: &dyn Fn(&str) -> bool,
 ) {
     let light = theme.light;
-    // With both schemes, the merge reads the two blocks whole, so each is written on its own first.
-    if let Some(tone) = design {
-        let flow_palette = uses_flow_palette(globals, design);
-        match theme.dark {
-            None => write_design_block(css, id, light, tone, flow_palette, overridden),
-            Some(dark) => {
-                let mut light_block = String::new();
-                write_design_block(
-                    &mut light_block,
-                    id,
-                    light,
-                    Tone::Light,
-                    flow_palette,
-                    overridden,
-                );
-                let mut dark_block = String::new();
-                write_design_block(
-                    &mut dark_block,
-                    id,
-                    dark,
-                    Tone::Dark,
-                    flow_palette,
-                    overridden,
-                );
-                css.push_str(&crate::scheme::both(&light_block, &dark_block));
-            }
-        }
-        return;
-    }
-    let slots = palette.map(slot_counts);
+    let flow_palette = uses_flow_palette(globals);
     match theme.dark {
-        None => write_declaration_block(css, id, light, flood_color(globals), slots),
+        None => write_design_block(css, id, light, tone, flow_palette, overridden),
         Some(dark) => {
             let mut light_block = String::new();
-            write_declaration_block(&mut light_block, id, light, LIGHT_FLOOD, slots);
+            write_design_block(
+                &mut light_block,
+                id,
+                light,
+                Tone::Light,
+                flow_palette,
+                overridden,
+            );
             let mut dark_block = String::new();
-            write_declaration_block(&mut dark_block, id, dark, DARK_FLOOD, slots);
+            write_design_block(
+                &mut dark_block,
+                id,
+                dark,
+                Tone::Dark,
+                flow_palette,
+                overridden,
+            );
             css.push_str(&crate::scheme::both(&light_block, &dark_block));
         }
     }
-}
-
-/// The number of border slots and of fill slots of a palette.
-fn slot_counts(palette: &Palette) -> (usize, usize) {
-    (palette.border.len(), palette.background.len())
-}
-
-/// The custom properties of one set, as one rule on `id`. A set without fills gives every fill slot
-/// its cluster background, so that a palette of the other scheme fills a cluster as this scheme's own
-/// rules would.
-fn write_declaration_block(
-    css: &mut String,
-    id: &str,
-    tokens: &ThemeTokens,
-    flood: &str,
-    slots: Option<(usize, usize)>,
-) {
-    css.push_str(id);
-    css.push('{');
-    write_color_declarations(css, tokens, None);
-    if let Some((borders, fills)) = slots {
-        let border_list = tokens.border_color_array.texts();
-        let fill_list = tokens.bkg_color_array.texts();
-        for index in 0..borders {
-            if let Some(colour) = cyclic(&border_list, index) {
-                write_property(css, format_args!("--borderColor{index}"), colour);
-            }
-        }
-        for index in 0..fills {
-            let colour = cyclic(&fill_list, index)
-                .map(str::to_owned)
-                .or_else(|| tokens.cluster_bkg.text());
-            if let Some(colour) = colour {
-                write_property(css, format_args!("--bkgColor{index}"), &colour);
-            }
-        }
-    }
-    let _ = write!(css, "--floodColor:{flood};}}");
 }
 
 /// The custom properties of one set in the default rendering, as one rule on `id`: the theme's
@@ -526,43 +416,6 @@ fn write_color_declarations(css: &mut String, tokens: &ThemeTokens, line_color: 
 /// it is complete.
 fn write_property(css: &mut String, name: fmt::Arguments<'_>, value: &str) {
     let _ = write!(css, "{name}:{value};");
-}
-
-/// The entry of a list at an index, wrapped around; `None` for an empty list.
-fn cyclic(list: &[String], index: usize) -> Option<&str> {
-    if list.is_empty() {
-        None
-    } else {
-        list.get(index % list.len()).map(String::as_str)
-    }
-}
-
-/// The palette rules of a look (`genColor` in `flowchart/styles.ts`): for each slot, the cluster frame
-/// takes the slot's border and fill, and so do the collapsed group and its indicator and separator.
-/// Lanes (`:not(.swimlane)`) and the `path` forms of clusters are left out, since a flowchart
-/// cluster is a `rect`.
-fn write_palette_rules(css: &mut String, id: &str, look: &str, palette: &Palette) {
-    let fills = palette.background.len();
-    let mut slot = String::new();
-    for index in 0..palette.border.len() {
-        slot.clear();
-        let _ = write!(
-            slot,
-            "{id} [data-look=\"{look}\"][data-color-id=\"color-{index}\"]"
-        );
-        for frame in [".cluster:not(.swimlane) rect", ".node .collapsed-group"] {
-            let _ = write!(css, "{slot}{frame}{{stroke:var(--borderColor{index});");
-            if fills > 0 {
-                let _ = write!(css, "fill:var(--bkgColor{});", index % fills);
-            }
-            css.push('}');
-        }
-        let _ = write!(
-            css,
-            "{slot}.node .collapsed-indicator{{fill:var(--borderColor{index});}}\
-{slot}.node .collapsed-separator{{stroke:var(--borderColor{index});}}"
-        );
-    }
 }
 
 /// The `classDef` rules of the classes (`createCssStyles` in `mermaidAPI.ts`): each class styles the
@@ -664,9 +517,8 @@ mod tests {
             "{sheet}"
         );
         assert!(sheet.contains("--clusterBorder:#BDBCCC;"), "{sheet}");
-        assert!(sheet.contains("--borderColor0:#E879F9;"), "{sheet}");
-        assert!(sheet.contains("--bkgColor0:#FDF4FF;"), "{sheet}");
-        assert!(sheet.contains("--floodColor:#000000;"), "{sheet}");
+        assert!(sheet.contains("--flowProcessBkg:#F4F7FC;"), "{sheet}");
+        assert!(sheet.contains("--floodColor:"), "{sheet}");
         assert!(
             sheet.contains(
                 "#flowchart .cluster rect{fill:var(--clusterBkg);stroke:var(--clusterBorder);"
@@ -692,50 +544,8 @@ mod tests {
             sheet.contains("#flowchart{--nodeBorder:light-dark(#28253D,#FFFFFF);"),
             "{sheet}"
         );
-        assert!(
-            sheet.contains("--floodColor:light-dark(#000000,#FFFFFF);"),
-            "{sheet}"
-        );
-        // The dark theme has no fills, so the fill slots take its cluster background.
-        assert!(sheet.contains(",#1E1A2E);"), "{sheet}");
+        assert!(sheet.contains("--floodColor:light-dark("), "{sheet}");
         assert!(!sheet.contains("@media"), "{sheet}");
-    }
-
-    #[test]
-    fn the_dark_theme_has_no_palette_fill() {
-        let sheet = style_sheet(
-            "flowchart",
-            ThemeView {
-                light: &ThemeTokens::from_value(&dark()),
-                dark: None,
-            },
-            &globals("redux-dark-color", "classic"),
-            &[],
-        );
-        assert!(!sheet.contains("bkgColor0:"), "{sheet}");
-        assert!(sheet.contains("[data-look=\"classic\"][data-color-id=\"color-0\"].cluster:not(.swimlane) rect{stroke:var(--borderColor0);}"), "{sheet}");
-    }
-
-    #[test]
-    fn a_theme_without_palette_has_no_palette_rules() {
-        let sheet = style_sheet(
-            "flowchart",
-            ThemeView {
-                light: &ThemeTokens::from_value(&light()),
-                dark: None,
-            },
-            &globals("default", "neo"),
-            &[],
-        );
-        assert!(!sheet.contains("color-0"), "{sheet}");
-    }
-
-    #[test]
-    fn the_look_of_the_palette_rules_is_a_bare_word() {
-        assert_eq!(safe_look("neo"), "neo");
-        assert_eq!(safe_look("classic"), "classic");
-        assert_eq!(safe_look("a]{b"), "classic");
-        assert_eq!(safe_look(""), "classic");
     }
 
     #[test]
@@ -903,7 +713,7 @@ mod tests {
             &globals("redux-color", "neo"),
             &[],
             std::slice::from_ref(&family),
-            None,
+            Tone::Light,
         );
         assert!(
             sheet.starts_with("@font-face{font-family:\"fg-0123456789abcdef-sans\";"),

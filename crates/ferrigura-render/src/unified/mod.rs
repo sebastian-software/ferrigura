@@ -43,10 +43,9 @@ use crate::design::{Roles, Tone};
 /// and its `useMaxWidth` from it.
 #[derive(Debug, Clone, Copy)]
 pub struct Section<'a> {
-    /// The tone of the default rendering, when the render draws in it
-    /// (`docs/decisions/0023-the-default-rendering.md`).
-    pub design: Option<Tone>,
-    /// The shapes that carry a role in the default rendering: the flowchart's, or the state
+    /// The tone of the rendering (`docs/decisions/0023-the-default-rendering.md`).
+    pub design: Tone,
+    /// The shapes that carry a role in the rendering: the flowchart's, or the state
     /// diagram's.
     pub roles: Roles,
     /// The `flowchart` section.
@@ -62,12 +61,11 @@ pub struct Section<'a> {
 }
 
 impl<'a> Section<'a> {
-    /// The sections of Mermaid configuration, with Mermaid-compatible flowchart routing.
-    /// The facade applies its separate render option for flowcharts.
+    /// The sections of Mermaid configuration, defaulting to light tone and flowchart roles.
     #[must_use]
     pub fn of(config: &'a MermaidConfig) -> Self {
         Self {
-            design: None,
+            design: Tone::Light,
             roles: Roles::Flowchart,
             flowchart: &config.flowchart,
             elk: &config.elk,

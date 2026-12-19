@@ -58,7 +58,7 @@ pub fn get_data(
     );
     let edges = edges(diagram, section, globals, &structure, &classes);
 
-    if super::style::uses_flow_palette(globals, section.design) {
+    if super::style::uses_flow_palette(globals) {
         assign_shape_styles(&mut nodes, &edges);
     }
 

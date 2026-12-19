@@ -173,7 +173,6 @@ impl Renderer<'_> {
         let width_conf = self.conf.width;
         let height_conf = self.conf.height;
         let neo = self.conf.neo;
-        let design = self.design.is_some();
         let mut max_height = 0.0_f64;
         {
             let actor_font = &self.conf.actor_font;
@@ -190,21 +189,19 @@ impl Renderer<'_> {
                 let dims = dimensions(memo, &actor.description, actor_font)?;
                 actor.width = if actor.wrap {
                     width_conf
-                } else if design {
+                } else {
                     super::design::participant_width(dims.width)
                         + if actor.actor_type == "queue" {
                             super::design::QUEUE_CAP
                         } else {
                             0.0
                         }
-                } else {
-                    get_max(&[Some(width_conf), Some(dims.width + 2.0 * padding)])
                 };
                 if neo {
                     actor.actor_text_height = Some(dims.height);
-                    // A participant has no glyph above its name: in the default rendering the row
-                    // is only as high as its box where no participant has a glyph.
-                    let stack = if design && actor.actor_type == "participant" {
+                    // A participant has no glyph above its name: the row is only as high as its
+                    // box where no participant has a glyph.
+                    let stack = if actor.actor_type == "participant" {
                         super::design::participant_height(dims.height)
                     } else {
                         stack_height(dims.height)
@@ -240,9 +237,7 @@ impl Renderer<'_> {
             };
             actor.margin = Some(get_max(&[Some(margin), Some(actor_width)]));
         }
-        if design {
-            self.even_pitch();
-        }
+        self.even_pitch();
 
         // The boxes: the margin they add beside their actors, and the height of their titles
         // (`:1670-1698`).
@@ -740,7 +735,6 @@ impl Renderer<'_> {
         let mut max_height = 0.0_f64;
         let margin_conf = self.conf.actor_margin;
         let box_margin = self.conf.box_margin;
-        let width_conf = self.conf.width;
         let height_conf = self.conf.height;
         for key_index in 0..self.layout.actor_keys.len() {
             let Some(index) = self.layout.actor_index(&self.layout.actor_keys[key_index]) else {
@@ -765,11 +759,7 @@ impl Renderer<'_> {
             }
             // The default rendering's columns are as wide as their boxes, from a least width of its
             // own.
-            let least_width = if self.design.is_some() {
-                super::design::PARTICIPANT_MIN_WIDTH
-            } else {
-                width_conf
-            };
+            let least_width = super::design::PARTICIPANT_MIN_WIDTH;
             let actor: &mut Actor = &mut self.layout.actors[index];
             actor.width = get_max(&[
                 Some(or_default(actor.width, least_width)),
