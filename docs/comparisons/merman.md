@@ -33,5 +33,5 @@ Beyond SVG, merman writes PNG, JPEG, PDF, ASCII and Unicode drawings for a termi
 
 - Output beyond SVG: PNG and PDF through resvg, and an ASCII drawing for a terminal, are what users of a command-line tool ask for next. ferrigura's SVG, with SVG text and its fonts embedded, is a good input for resvg.
 - Cancellation, a deadline and resource limits on every request are a guard for untrusted input on a server.
-- The Chromium check that the drawn content stays inside the viewport is a cheap invariant that ferrigura's geometry comparison does not state on its own.
+- The Chromium check that the drawn content stays inside the viewport is a cheap invariant that ferrigura's checks do not state on their own.
 - Its many bindings show where the demand is. WebAssembly is the case decision [0006](../decisions/0006-rust-only-no-browser.md) left out.

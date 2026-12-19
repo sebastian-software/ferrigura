@@ -3,8 +3,7 @@
 //! `imageSquare.ts`, for the neo and classic looks. See
 //! `docs/diagrams/flowchart.md#shapes`.
 //!
-//! **Icons.** ferrigura registers no icon pack, and the harness renders the reference the same
-//! way, so every icon name is unknown: `fa:bell`, `logos:aws` and a bare name alike. The reference
+//! **Icons.** ferrigura registers no icon pack, so every icon name is unknown: `fa:bell`, `logos:aws` and a bare name alike. The reference
 //! then draws its fallback, `unknownIcon` in `rendering-util/icons.ts` (`getIconSVG` catches the
 //! failed lookup): a blue square with a question mark, at the icon size. That is the only icon
 //! drawn, and its box is the icon size, so every icon's geometry is the reference's. The `fa:`

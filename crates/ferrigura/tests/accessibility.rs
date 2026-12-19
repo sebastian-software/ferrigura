@@ -126,7 +126,8 @@ fn metadata_references_remain_local_and_do_not_leak_between_renders() {
     }
 }
 
-/// The same selected corpus cases are compared with the pinned reference by the port harness.
+/// One selected corpus case per registered diagram type (`accessibility-cases.json`), rendered twice
+/// with different accessible titles and descriptions in one document.
 #[test]
 fn accessibility_across_registered_kinds() {
     use ferrigura::diagrams;

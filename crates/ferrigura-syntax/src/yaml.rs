@@ -6,8 +6,8 @@
 //! installs), state for state: its indentation and tab rules, its flow collections, its block
 //! scalars, its anchor transactions and its errors. `js-yaml` is not a YAML 1.2 reader in every
 //! detail (a flow collection may continue at any indentation, a tab may separate a key from its
-//! value, a `:` with no key is an error), so a general YAML parser does not agree with it, and the
-//! differential run (`pnpm -C tools/port port:diff yaml`) compares the two over the inputs of `yaml-cases.ts`.
+//! value, a `:` with no key is an error), so a general YAML parser does not agree with it. The unit
+//! tests here and `tests/yaml_coverage.rs` pin these rules.
 //!
 //! As in `js-yaml`, a collection is an object while it is read: an alias to a collection that is
 //! still open sees the entries it gets later. The finished document is converted to a tree; a

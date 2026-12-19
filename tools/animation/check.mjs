@@ -163,7 +163,7 @@ try {
         markers.every((opacity) => opacity === '1'),
         `Arrowheads missing at the end: ${markers}`
       );
-      // Compare at unit scale and an integer origin, as the reference geometry harness does.
+      // Compare at unit scale and an integer origin.
       // Fractional scaling in the demo can change SVG filter rasterization at group boundaries.
       const unitScale = (svg) => {
         const box = svg.viewBox.baseVal;

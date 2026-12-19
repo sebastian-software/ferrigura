@@ -42,13 +42,11 @@ pub struct GanttSection<'a> {
 
 /// The width of the chart when the configuration gives none: `ganttRenderer.js:101-103`, the
 /// reference's own fallback for a container without a width. The reference takes the parent's
-/// `offsetWidth`, which ferrigura has no equivalent of; the harness makes the reference's container
-/// this wide too (`tools/port/geometry/common.ts`).
+/// `offsetWidth`, which ferrigura has no equivalent of, so the chart takes this width.
 const DEFAULT_WIDTH: f64 = 1200.0;
 
 /// The half pixel that d3-axis adds to crisp lines at a device pixel ratio of 1 (`axis.js:38`).
-/// The reference's own offset depends on the device's pixel ratio; the port writes the ratio-1 value,
-/// which the geometry harness renders at.
+/// The reference's own offset depends on the device's pixel ratio; the port writes the ratio-1 value.
 const AXIS_OFFSET: f64 = 0.5;
 
 /// The most ticks a custom tick interval may give (`MAX_TICK_COUNT`, `ganttRenderer.js:31`).

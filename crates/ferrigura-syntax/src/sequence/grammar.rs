@@ -871,7 +871,7 @@ fn color_function_end(text: &str) -> Option<usize> {
 }
 
 /// Whether `value` is a color that `CSS.supports('color', value)` accepts in Chromium, as the
-/// port's rule has it (`tools/port/export-sequence.ts`, `cssSupports`): a CSS named color, a
+/// port's rule has it: a CSS named color, a
 /// `transparent`, `currentcolor` or CSS-wide keyword (any case, ASCII), or a color function with
 /// numeric arguments. The CSS system colors are not in the rule. See `docs/diagrams/sequence.md#parsing`.
 pub(crate) fn is_css_color(value: &str) -> bool {
@@ -897,8 +897,7 @@ const CSS_NUMBER: &str = r"[+-]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:e[+-]?[0-9]+)
 const CSS_SPACE: &str = "[\\t\\n\\x0B\\x0C\\r \\x{A0}\\x{1680}\\x{2000}-\\x{200A}\\x{2028}\\x{2029}\\x{202F}\\x{205F}\\x{3000}\\x{FEFF}]";
 
 /// The functional colors: `rgb`/`rgba` and `hsl`/`hsla`, in the legacy comma form or the space
-/// form, with uniform argument kinds and an optional alpha. The expression is the one of
-/// `tools/port/export-sequence.ts`.
+/// form, with uniform argument kinds and an optional alpha.
 fn color_function_pattern() -> String {
     let number = CSS_NUMBER;
     let space = CSS_SPACE;

@@ -3,7 +3,7 @@
 //!
 //! The reference measures the content with `getBBox` and then sets the size and the `viewBox` from
 //! that box. ferrigura passes the box it computed for the content (the same numbers as the browser's
-//! in the probed cases, `tools/port/text/common-fixture.ts`).
+//! in the probed cases, `tests/fixtures/common-chromium.json`).
 
 use crate::svg::number;
 

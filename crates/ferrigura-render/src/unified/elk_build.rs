@@ -2514,7 +2514,7 @@ mod tests {
         }
 
         #[test]
-        #[ignore = "port: the layout is covered by the ELK input run and the geometry run"]
+        #[ignore = "port: the layout is covered by elk_build_reference.rs and the snapshots"]
         fn centers_the_initial_transition_to_tv_with_defaults_and_keeps_the_entry_straight() {}
     }
 

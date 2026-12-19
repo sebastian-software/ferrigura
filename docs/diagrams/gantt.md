@@ -68,13 +68,13 @@ The model leaves out `type` (equal to `section`), `raw`, `prevTaskId`, `processe
 - `;` or `#` in task data is an error; in names, titles and sections it is text.
 - A tag counts only at the start of the data, in any order, and only in lower case (`Done` is not a tag).
 - `taskDb` maps an id to the position of its last definition; `__proto__` is never stored, while `constructor` and the other `Object.prototype` names are.
-- The reference's DB module keeps `taskDb` across diagrams. ferrigura keeps no state between parses, so a diagram's result depends on its text and the clock only; the exporter loads a fresh DB module for every input.
+- The reference's DB module keeps `taskDb` across diagrams. ferrigura keeps no state between parses, so a diagram's result depends on its text and the clock only.
 
 ## Layout and rendering
 
 The renderer ports `ganttRenderer.js` and `styles.js`. `mod.rs` sizes the diagram and orders the tasks, and `draw.rs` writes the elements in the reference's order, each with its attributes in the order the reference sets them. The modules `time.rs` (d3-time 3.1.0), `scale.rs` (d3-scale 4.0.2), `format.rs` (d3-time-format 4.1.0, en-US), `axis.rs` (d3-axis 3.0.0) and `dayjs.rs` run in UTC, where the local calendar of the reference's code is the UTC calendar. `text.rs` handles labels and `style.rs` the style sheet.
 
-- **Width.** The width is `gantt.useWidth` when set, else 1200 px. The reference takes its container's `offsetWidth` and falls back to 1200 itself; the harness makes the container 1200 px wide.
+- **Width.** The width is `gantt.useWidth` when set, else 1200 px. The reference takes its container's `offsetWidth` and falls back to 1200 itself.
 - **Scale.** The scale is a time scale over the earliest start and latest end of all tasks (vertical ones included, unresolved ones skipped), mapped with `rangeRound` to `[0, width - leftPadding - rightPadding]`. Every scale output is an integer, and the text of a bar sits at half-integers.
 - **Order.** The task array is sorted by start with a stable insertion sort and the reference's comparator, which cannot panic on a `NaN` comparison, and vertical tasks are drawn last. The categories of the section rows are the unique section names, in the key order of a JavaScript object (array indices first).
 - **Rows.** Each non-vertical task is a row of `barHeight + barGap`. In `displayMode: compact`, `getMaxIntersections` writes the compact row of each task, and a section label's `y` accumulates the counts of the sections before it.
@@ -104,10 +104,8 @@ The renderer ports `ganttRenderer.js` and `styles.js`. `mod.rs` sizes the diagra
 
 ## Checking it
 
-- `pnpm -C tools/port port:diff gantt` runs the reference's parser and DB over every input with `TZ=UTC` and the clock fixed to 1010-10-10T00:00Z, a fresh DB module per input, and compares the canonical models with ferrigura's `canonical` example under the same clock. A rejection on both sides agrees.
-- `pnpm -C tools/port port:diff config` covers the `gantt` section.
-- `pnpm -C tools/port port:geometry gantt` renders every fixture on both sides in Chromium, in UTC with the same clock, and compares every element within 0.05 px.
-- The Rust specs: `crates/ferrigura-syntax/tests/gantt_parser_spec.rs` (`parser/gantt.spec.js`) and `gantt_db_spec.rs` (`ganttDb.spec.ts`, with the DB calls turned into diagram text and the log spies into outcomes of the model). `crates/ferrigura-render/tests/gantt_render_spec.rs` pins the structure the geometry comparison relies on, and the modules `time.rs`, `scale.rs`, `format.rs`, `dayjs.rs` and `text.rs` have unit tests. The reference has no renderer spec for the Gantt diagram.
+- The fixtures under `e2e/diagrams/gantt/` are pinned in the snapshots (`crates/ferrigura/tests/snapshots/svg.tsv`), rendered with a fixed clock, and the visual regression suite renders the gantt cases of `tools/port/visual/corpus.txt` in Chromium.
+- The Rust specs: `crates/ferrigura-syntax/tests/gantt_parser_spec.rs` (`parser/gantt.spec.js`) and `gantt_db_spec.rs` (`ganttDb.spec.ts`, with the DB calls turned into diagram text and the log spies into outcomes of the model). `crates/ferrigura-render/tests/gantt_render_spec.rs` pins the structure of the output, and the modules `time.rs`, `scale.rs`, `format.rs`, `dayjs.rs` and `text.rs` have unit tests. The reference has no renderer spec for the Gantt diagram.
 
 ## Learnings
 
@@ -117,7 +115,6 @@ The renderer ports `ganttRenderer.js` and `styles.js`. `mod.rs` sizes the diagra
 - **`rangeRound` makes every position an integer,** so a bar's text lands on a half-integer; a coordinate computed another way is off by the rounding.
 - **`renderEndTime || endTime` is not a null check:** it takes the render end whenever it is set, including a time of 0, since a Date is truthy.
 - **A single `D` in `dateFormat` changes the axis format to `%d`,** and the axis format and tick text keep their blanks (`' %d/%m'` gives `' 07/01'`).
-- **The harness page has no body margin,** so the reference's container is the 1200 px viewport. Without that, every fixture without `useWidth` would differ in width.
 - **d3-axis offsets by the device pixel ratio.** The offset is 0.5 at a ratio of 1 and 0 above it; the reference's own end-to-end baselines are taken at a ratio of 2.
 
 ## Font inputs

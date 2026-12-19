@@ -2,8 +2,7 @@
 //!
 //! A model is what the TypeScript diagram DB holds after parsing one diagram, written as serde
 //! structs, less what the input does not contain or only rendering needs. The canonical JSON of a
-//! model is the form the Rust parsers and the JS exporters of `tools/port/` both produce, so the
-//! differential run compares them directly. The conventions (text, sanitization, title precedence,
+//! model is its serde serialization. The conventions (text, sanitization, title precedence,
 //! what is left out) are in `docs/canonical-model.md`; the testing approach is in
 //! `docs/decisions/0015-differential-testing.md`.
 

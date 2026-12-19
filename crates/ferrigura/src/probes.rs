@@ -1,4 +1,4 @@
-//! Development-only flowchart probes for the geometry harness.
+//! Development-only flowchart probes for the TALA pilot example and the tests.
 
 use ferrigura_model::flowchart::FlowchartDiagram;
 use ferrigura_render::RenderError;
@@ -12,8 +12,7 @@ use crate::{
 };
 
 /// The graph a flowchart hands to ELK and the graph ELK returns, as elkjs JSON:
-/// `{"elkInput": …, "elkOutput": …}`. For the differential comparison with the reference
-/// (`tools/port/geometry/flowchart-geometry.ts`); not part of the interface.
+/// `{"elkInput": …, "elkOutput": …}`. For tests and development; not part of the interface.
 ///
 /// # Errors
 ///

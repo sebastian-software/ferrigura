@@ -1,7 +1,6 @@
 //! The shared text measurement of the custom renderers (`common::text`) against the reference's own
-//! `utils.ts` run in Chromium. `tests/fixtures/common-chromium.json` is written by
-//! `tools/port/text/common-fixture.ts`, which bundles the reference's source and records, for each
-//! request: `calculateTextDimensions` (and its width and height), `wrapLabel`, `breakString`, the
+//! `utils.ts` run in Chromium. `tests/fixtures/common-chromium.json` is a committed recording of
+//! the reference's source bundled and run in Chromium. It holds, for each request: `calculateTextDimensions` (and its width and height), `wrapLabel`, `breakString`, the
 //! memo collisions, and the box of the element `drawSimpleText` draws for a line.
 //!
 //! Dimensions, lines and breaks must agree exactly, because they are whole pixels and text. The raw
@@ -15,7 +14,7 @@ use serde_json::Value;
 
 const FIXTURE: &str = include_str!("fixtures/common-chromium.json");
 
-/// The family the harness forces, as the reference's CSS takes it.
+/// The family of the recording, as the reference's CSS takes it.
 const FAMILY: &str = "\"Lexica Ultralegible\"";
 
 /// The largest difference in pixels for the raw boxes.

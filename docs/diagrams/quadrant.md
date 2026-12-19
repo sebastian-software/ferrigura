@@ -31,7 +31,7 @@ The DB's quirks that the model keeps:
 - **Entities** keep the placeholders the DB holds (`#35;` is `ﬂ°°35¶ß`); the renderer decodes them.
 - **Class lookup is at build time.** A class defined after its point still applies, and a class name with no `classDef` is accepted; the model keeps the name only. A point's own style wins over its class when the builder merges them.
 
-Left out: the layout (points, rectangles, labels), the configuration and the theme variables (`port:diff config` and `port:diff theme` check them).
+Left out: the layout (points, rectangles, labels), the configuration and the theme variables.
 
 ## Parsing
 

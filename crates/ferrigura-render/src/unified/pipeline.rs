@@ -20,8 +20,8 @@ use crate::unified::label::{Anchor, LabelLayout};
 use crate::unified::shapes::{self, ShapeInput, ShapeOutput};
 use crate::unified::{Config, clusters, edges, elk_apply, elk_build, loops, terminal};
 
-/// The graph handed to ELK and the graph it returned, for the differential comparison with the
-/// reference's capture (`tools/port/geometry/flowchart-geometry.ts`).
+/// The graph handed to ELK and the graph it returned, for tests and development probes
+/// (`ferrigura::probes`).
 #[derive(Debug, Clone)]
 pub struct ElkStages {
     /// The input of the layout.

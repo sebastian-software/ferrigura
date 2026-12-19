@@ -1,7 +1,7 @@
 //! The quadrant chart renderer's output for the reference's quirks (`docs/diagrams/quadrant.md`): the groups in their order, the points at the scale's digits, a
 //! coordinate the scale cannot read, the NaN fill of the redux themes, the border styles, an empty
-//! chart, an entity placeholder and the accessible texts. The geometry against the reference is
-//! compared by `pnpm -C tools/port port:geometry quadrantChart`; these tests pin the structure it relies on.
+//! chart, an entity placeholder and the accessible texts. The snapshots pin the full output of the
+//! quadrant chart fixtures; these tests pin its structure.
 
 use ferrigura_model::config::{defaults, typed};
 use ferrigura_model::theme::{Theme, ThemeTokens};

@@ -54,7 +54,7 @@ Weighed and not chosen: converting text to paths (exact, but not selectable or a
   known labels with `FontRegistry::missing_glyphs` or receive warnings about visible labels from
   `Renderer::render_with_warnings`. The CLI writes these warnings to standard error. See
   [font inputs](../fonts.md).
-- The reference loads the same font files as web fonts for the geometry comparison ([0015](./0015-differential-testing.md)).
+- The browser font checks load the same font files as web fonts in Chromium ([0015](./0015-differential-testing.md)).
 
 ## Related
 

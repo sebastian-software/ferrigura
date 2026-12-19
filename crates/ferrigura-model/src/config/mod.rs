@@ -3,9 +3,8 @@
 //! The types and their defaults are generated from the schema that the reference uses, by
 //! `build.rs`; the schema stays the single source. [`effective`] computes the configuration of one
 //! diagram from the `initialize` settings and the text's directives, in the order the reference
-//! applies them, and [`deep_merge`] merges front matter and directives. The differential run
-//! (`pnpm -C tools/port port:diff config`) compares the results with the reference; see
-//! `docs/decisions/0015-differential-testing.md`.
+//! applies them, and [`deep_merge`] merges front matter and directives. The unit tests here and
+//! `tests/config_and_layers.rs` pin the results; see `docs/decisions/0015-differential-testing.md`.
 //!
 //! [`typed`] reads a whole configuration into [`MermaidConfig`]. A renderer reads the top level
 //! with [`typed_top`] and each section it needs with [`typed_section`] instead: the result is the

@@ -9,8 +9,7 @@
 //! second pass gives the same nodes and edges, so the document is read once (see
 //! `docs/diagrams/state.md#differences-from-mermaid`).
 //!
-//! The differential run (`pnpm -C tools/port port:diff state-data`) compares the result with the reference's
-//! `getData()`.
+//! The `state_data_*_spec.rs` tests check the result against the cases of the reference's specs.
 
 use std::collections::HashMap;
 

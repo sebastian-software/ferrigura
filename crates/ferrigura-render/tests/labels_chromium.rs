@@ -1,6 +1,5 @@
 //! The labels against the reference: `label::layout` compared with `createText` (`htmlLabels: false`)
-//! run in Chromium, from `fixtures/labels-chromium.json`, which `tools/port/text/label-fixture.ts`
-//! writes. For every label the lines, their words and their styles, the start of every word, the
+//! run in Chromium, from the committed recording `fixtures/labels-chromium.json`. For every label the lines, their words and their styles, the start of every word, the
 //! width of every line, the box of the text and the background must agree within 0.001 px.
 
 use ferrigura_model::flowchart::LabelType;

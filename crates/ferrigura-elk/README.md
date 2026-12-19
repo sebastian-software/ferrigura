@@ -94,7 +94,7 @@ cargo test -p ferrigura-elk --test random_compound_graphs -- --ignored --show-ou
 
 Each tool takes `--seed` and `--out`, and the tests read `FERRIGURA_RANDOM_GRAPHS` or `FERRIGURA_COMPOUND_GRAPHS` for another directory. Set `ELKJS_DIR` to a directory with `elkjs@0.9.3` installed before running the generators.
 
-A change to the port runs `cargo test -p ferrigura-elk`, and a change that could move a coordinate should also run the two random sets: the corpus cannot reach what the generators do. Mermaid's post-processing of the ELK result, which is not in this crate, is checked with the flowchart geometry run ([LEARNINGS.md](https://github.com/sebastian-software/ferrigura/blob/main/docs/LEARNINGS.md#the-layout-engines)).
+A change to the port runs `cargo test -p ferrigura-elk`, and a change that could move a coordinate should also run the two random sets: the corpus cannot reach what the generators do. Mermaid's post-processing of the ELK result, which is not in this crate, is checked by `ferrigura-render`'s `elk_build_reference.rs` and `flowchart_elk_apply.rs` on captured flowchart cases ([LEARNINGS.md](https://github.com/sebastian-software/ferrigura/blob/main/docs/LEARNINGS.md#the-layout-engines)).
 
 ## License
 

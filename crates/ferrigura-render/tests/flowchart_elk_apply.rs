@@ -1,7 +1,7 @@
 //! Differential test of the flowchart's ELK post-processing against the reference.
 //!
-//! Each file of `tests/data/flowchart-elk` is one flowchart fixture of the reference, written by
-//! `tools/port/geometry/flowchart-elk-fixtures.ts`: the elkjs output, the sizes of the input graph
+//! Each file of `tests/data/flowchart-elk` is one flowchart fixture of the reference, captured in
+//! Chromium and committed: the elkjs output, the sizes of the input graph
 //! with each leaf's drawing inputs, and the reference's node centers, subgraph frames, edge points
 //! and edge label centers. For every leaf the test draws the shape with the port's own shape
 //! handler (`shapes::node_label` and `shapes::draw`), which gives the leaf's `Intersect` as the
@@ -462,7 +462,7 @@ fn apply_matches_the_reference_on_the_captured_flowcharts() {
     assert!(!paths.is_empty(), "no fixtures in {}", directory.display());
 
     // The configuration and the theme of the fixtures: the flowchart defaults, with the redux-color
-    // theme, as the harness forces for both sides.
+    // theme, as the recording used.
     let config = MermaidConfig::default();
     let theme = Theme::ReduxColor.variables(None);
 

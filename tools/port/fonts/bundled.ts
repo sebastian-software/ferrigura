@@ -1,7 +1,7 @@
 /**
  * The bundled faces of ferrigura-text, read from their files: the code points each covers, and the
- * faces a label's text is set in. The geometry harness uses them for its exclusions and for the
- * `unicode-range` of the reference page, so both sides draw a character in the same face.
+ * faces a label's text is set in. The coverage checks (`geometry/coverage.test.ts`,
+ * `geometry/measurement-coverage.ts`) read them, and `unicodeRange` gives a face's `unicode-range`.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';

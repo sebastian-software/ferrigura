@@ -98,14 +98,13 @@ Quirks of the reference that are kept on purpose:
 
 ## Known gaps
 
-- The error texts of Jison and of the engine's `TypeError` are not reproduced; the differential compares acceptance, and the DB's own message exactly.
+- The error texts of Jison and of the engine's `TypeError` are not reproduced.
 - Icons are not drawn, as in the reference.
 
 ## Checking it
 
-- `pnpm -C tools/port port:diff mindmap` compares the canonical models on the fixtures, the string literals of the specs, the docs and the explicit cases of `cases.ts` (the quirks above, the configuration cases for padding and width, and `MindMap` in `undetectedCases`); the reference's configuration steps run first. `pnpm -C tools/port port:diff config` compares the `mindmap` section.
-- `pnpm -C tools/port port:geometry mindmap` renders every fixture and the probes under `tools/port/geometry/probes/mindmap` with both in Chromium and compares geometry; the probes cover each shape, `colorBy`, wrapping, Markdown, classes and icons, many sections, the tidy tree, the empty tree, an unregistered layout name and a diagram-scoped layout key.
-- `pnpm -C tools/port port:tidy-tree` captures the reference's tidy tree layout (fixtures, hand-picked and seeded random trees) into `crates/ferrigura-render/tests/data/tidy-tree/`; `tidy_tree_reference.rs` compares the port with it, and its ignored test takes a larger run.
+- The fixtures and the probes under `tools/port/geometry/probes/mindmap` are pinned in the snapshots (`crates/ferrigura/tests/snapshots/svg.tsv`); the probes cover each shape, `colorBy`, wrapping, Markdown, classes and icons, many sections, the tidy tree, the empty tree, an unregistered layout name and a diagram-scoped layout key. The visual regression suite renders the mindmap cases of `tools/port/visual/corpus.txt` in Chromium.
+- `crates/ferrigura-render/tests/data/tidy-tree/` is a committed corpus of the reference's tidy tree layout, captured in Chromium (fixtures, hand-picked and seeded random trees); `tidy_tree_reference.rs` compares the port with it.
 - Rust: `mindmap_spec.rs` and `mindmap_colors_spec.rs` in `ferrigura-syntax/tests`, `mindmap_get_data.rs` in `ferrigura-render/tests` (the `getData` and section tests), the unit tests of `layout.rs` (cytoscape's rscratch points on the `ferrigura-cose` corpus, bit for bit), and `cargo test -p ferrigura-cose`. The default's layout has the unit tests of `radial.rs` and the mindmap tests of `crates/ferrigura/tests/rendering.rs` (the clockwise order, the room between siblings, the lines, the sizes by depth and a configured layout).
 
 ## Learnings

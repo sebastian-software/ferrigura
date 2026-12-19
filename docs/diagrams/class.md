@@ -53,7 +53,7 @@ Set `themeVariables.accentColor` to an opaque hex color to change the outline an
 - **`namespaces`**, ancestors before descendants: the qualified `id`, `label`, `parent`, `explicit` (declared, as opposed to created as the ancestor of a dotted name), `classes` and `notes` (member ids in first-seen order).
 - **`styleClasses`:** `id` and `styles` of each `classDef`.
 
-The model leaves out what only rendering needs or what follows from other fields: `domId`, the module-level `classCounter` and `namespaceCounter`, `shape` (always `classBox`), `children` of a namespace (derived from `parent`), the `textStyles` of a style class (derived from `styles`) and the callback functions ([0006](../decisions/0006-rust-only-no-browser.md)). The title and the accessibility texts are sanitized as the DB's setters do (the title is sanitized here, unlike the flowchart's); the harness runs the real `commonDb` setters, so those rules are compared and not copied. The conventions common to all models are in [canonical-model.md](../canonical-model.md).
+The model leaves out what only rendering needs or what follows from other fields: `domId`, the module-level `classCounter` and `namespaceCounter`, `shape` (always `classBox`), `children` of a namespace (derived from `parent`), the `textStyles` of a style class (derived from `styles`) and the callback functions ([0006](../decisions/0006-rust-only-no-browser.md)). The title and the accessibility texts are sanitized as the DB's setters do (the title is sanitized here, unlike the flowchart's), following the `commonDb` setters. The conventions common to all models are in [canonical-model.md](../canonical-model.md).
 
 ## Parsing
 
@@ -109,13 +109,10 @@ Quirks of the reference's grammar that are kept on purpose, because a fix would 
 ## Known gaps
 
 - The ported specs leave out the callback tests, the reference's `it.skip` and the JavaScript own-property test.
-- Fixtures with `look: handDrawn` and with scripts the default faces do not cover are not compared in the geometry run.
 
 ## Checking it
 
-- `pnpm -C tools/port port:diff class` compares the canonical models on the fixtures, the string literals of the specs and the docs; the reference's header setters run for real.
-- `pnpm -C tools/port port:diff class-data` compares `getData` field by field (`export-class-data.ts`, the `class_data` example); `pnpm -C tools/port port:diff config` compares the `class` section.
-- `pnpm -C tools/port port:geometry class` renders every fixture with both in Chromium and compares geometry; `--filter 'class-diagram/**'` narrows it.
+- The fixtures under `e2e/diagrams/class-diagram/` are pinned in the snapshots (`crates/ferrigura/tests/snapshots/svg.tsv`), and the visual regression suite renders the class-diagram cases of `tools/port/visual/corpus.txt` in Chromium.
 - Rust: the spec files `class_*_spec.rs` in `ferrigura-syntax/tests` (ported from `classDiagram.spec.ts` and its siblings), `class_db_get_data_spec.rs` and `class_types_display_spec.rs` in `ferrigura-render/tests`, `crates/ferrigura/tests/class.rs` for the palette slots and the relation width, and the unit tests of `terminal.rs`. The class graphs among the captured inputs of `ferrigura-elk` (`tests/corpus/class-diagram__*`) check the layout, including the `TAIL` and `HEAD` labels.
 
 ## Learnings
@@ -126,7 +123,7 @@ Quirks of the reference's grammar that are kept on purpose, because a fix would 
 - **The empty-group quirks of the class box are kept.** With no members and no methods the box is drawn with an extra empty compartment and `P/2` (6 px) is taken off the heights of the annotation, name and members groups, which can leave a negative height that the reference's `|| 0` does not clamp. An empty members group has a height of at least `P/2`, so a methods group sits at `annotation + name + 54` below an empty members compartment. The second divider is placed from the members' height, not from the box that `textHelper` measured.
 - **Rows that contain `<` or `>` show the raw text.** The reference's `&gt` test fires for every row whose sanitized text has an entity, and then replaces the first text child with the unsanitized text, trimmed. The sanitized form only decides width and line count.
 - **Row wrapping width is the text's width plus 50**, so a row practically never wraps. The reference measures that width in the DOM and rounds it.
-- **The e2e fixtures decode entities before parsing.** Many class fixtures write `&lt;&lt;interface&gt;&gt;`; the viewer decodes them with `entityDecode`. The differential, geometry, and Rust corpus tests decode the fixture text too, so both renderings treat them as annotations. Written as entities inside a class body, they are members.
+- **The e2e fixtures decode entities before parsing.** Many class fixtures write `&lt;&lt;interface&gt;&gt;`; the viewer decodes them with `entityDecode`. The snapshot and corpus tests decode the fixture text too, so they render as annotations. Written as entities inside a class body, they are members.
 - **`getBBox` of translated groups decides sizes.** The class box moves its groups after creating them and then reads the union, so the arithmetic must follow the same order and the same float32 rounding.
 - **The cardinality labels are many small geometric rules with exact comparisons**, so a float32 step in a box moves a label to the other side; the passes keep the reference's order.
 - **Both headers are one diagram type.** `classDiagram-v2` is detected as `classDiagram`, so it shares the `class` section, the root class and the marker ids.

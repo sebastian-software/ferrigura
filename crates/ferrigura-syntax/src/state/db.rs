@@ -17,9 +17,9 @@ use crate::text::js_trim;
 
 /// The id of the `number`-th trailing concurrency region, counted from 1 in the order the reference
 /// creates them (`docTranslator` splits a composite before it translates the composite's children).
-/// The reference draws the id with `Math.random`; the port writes this placeholder, and the
-/// exporters number the reference's random ids in the same order, so the two agree. The numbers
-/// keep two trailing regions apart: each one is a state of its own.
+/// The reference draws the id with `Math.random`; the port writes this placeholder instead, so the
+/// output does not depend on chance. The numbers keep two trailing regions apart: each one is a
+/// state of its own.
 pub(crate) fn generated_id(number: usize) -> String {
     format!("<generated:{number}>")
 }

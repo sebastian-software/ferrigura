@@ -1,5 +1,5 @@
 {
-  "generator": "tools/port/export-flowchart-edges.ts",
+  "generator": "the reference run in jsdom; a committed recording that crates/ferrigura-render/tests/flowchart_edges.rs checks",
   "reference": "packages/mermaid/src/rendering-util/rendering-elements/edges.js insertEdge (jsdom), lineJump.ts processEdgesWithJumps",
   "paths": [
     {

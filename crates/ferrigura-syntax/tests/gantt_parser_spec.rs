@@ -1,7 +1,7 @@
 //! Port of `packages/mermaid/src/diagrams/gantt/parser/gantt.spec.js`. Test names follow the spec's
 //! titles. The reference's spies on the DB become outcomes of the model: the `clickable` class,
-//! the link, the today marker and the excludes. The clock is fixed to 1010-10-10T00:00Z, the clock
-//! of the differential run (`docs/diagrams/gantt.md#checking-it`).
+//! the link, the today marker and the excludes. The clock is fixed to 1010-10-10T00:00Z
+//! (`docs/diagrams/gantt.md#checking-it`).
 
 use ferrigura_model::gantt::{GanttDiagram, GanttTask};
 use ferrigura_syntax::gantt::{Options, parse_with};

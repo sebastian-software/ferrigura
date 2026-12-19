@@ -562,7 +562,7 @@ mod tests {
 
     #[test]
     fn an_unclosed_block_ends_in_an_invalid_token() {
-        // The reference rejects an unclosed block (probed by the exporter run).
+        // The reference rejects an unclosed block.
         let stream = tokens("accDescr {\nhello\n");
         assert_eq!(stream[0], Token::AccDescrMultiValue("hello\n".to_owned()));
         assert_eq!(stream[1], Token::Invalid);

@@ -1,5 +1,5 @@
-//! The flowchart shapes against the reference, measured in Chromium (`tools/port/geometry/
-//! shape-probe.ts`, stored in `tests/fixtures/flowchart-shapes.json`).
+//! The flowchart shapes against the reference, measured in Chromium and committed as
+//! `tests/fixtures/flowchart-shapes.json` and `tests/fixtures/flowchart-shapes-t3c.json`.
 //!
 //! Each case is a single-node flowchart. The reference's label box is fed to `draw` as the
 //! label's layout, so the text is isolated: what is compared is the shape. The node's box, the

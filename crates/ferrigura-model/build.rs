@@ -2,8 +2,7 @@
 //!
 //! `schema/config.schema.yaml` is the single source: Mermaid 12.4.1's configuration schema
 //! (`packages/mermaid/src/schemas/config.schema.yaml`) without the options that no code reads,
-//! copied into the crate so that it builds from its own package on crates.io. The differential configuration run checks its key set against the reference's
-//! (`tools/port/diff-config.ts`). This script turns its
+//! copied into the crate so that it builds from its own package on crates.io. This script turns its
 //! `$defs` and properties into serde structs, with the schema's `default` values as their
 //! `Default` implementation, and writes the key set that the reference's `configKeys` gates
 //! directives with. The output is `$OUT_DIR/config_schema.rs`, included by `src/config/mod.rs`.
@@ -31,8 +30,8 @@
 //!   names them: a renderer reads its sections one by one (`typed_section`) and the top level once
 //!   (`typed_top`), so a program links the reading code of the sections it renders only.
 //!
-//! The reference's TypeScript-only defaults are not in the schema. They live in
-//! `src/config/ts_defaults.json`, and the differential run (`pnpm -C tools/port port:diff config`) checks them.
+//! The reference's TypeScript-only defaults (`defaultConfig.ts`) are not in the schema. They live in
+//! `src/config/ts_defaults.json`, which `src/config/mod.rs` lays over the schema's defaults.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;

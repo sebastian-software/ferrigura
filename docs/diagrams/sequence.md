@@ -52,7 +52,7 @@ Set `themeVariables.accentColor` to an opaque hex color to change the lines of a
 
 The model leaves out the second copy of each note that the DB keeps in `notes`, the top-level `actorKeys` (the order of `actors`), the state that only rendering or the parser uses (`actorCnt`, `lastCreated`, `lastDestroyed`, `currentBox`, `sequenceNumbersEnabled`) and `answer`, which `apply` never sets. Message, note, block and actor texts are raw, with entities as placeholders (`#quot;` is `ﬂ°quot¶ß`); the title, the accessibility texts, the box title and the `links` and `properties` texts are sanitized ([canonical-model.md](../canonical-model.md#sequence)).
 
-`links` is a `JsObject`, which serializes in the key order of a JavaScript object: array indices ascending first, then the other keys in insertion order. The reference lists an actor's links in its menu in that order. The exporter and the `canonical` example write the links as `[key, value]` pairs, so the differential run compares the order.
+`links` is a `JsObject`, which serializes in the key order of a JavaScript object: array indices ascending first, then the other keys in insertion order. The reference lists an actor's links in its menu in that order. A unit test of `ferrigura-syntax`'s `sequence/db.rs` checks the order.
 
 ## Parsing
 
@@ -69,7 +69,7 @@ Quirks of the reference that the parser keeps on purpose:
 - **Blanks swallow a line break.** In `INITIAL`, `\s+` comes after `[\n]+`, so a line that ends in blanks loses its line break as a token and the statement before it has no `NEWLINE`.
 - **A lone `/`, `\`, `(`, `)`, `<` or `>` at the start of a token is `INVALID`,** and a line that is only that is accepted and dropped. Where a statement needs an actor, `INVALID` is a syntax error: `participant A:B` fails.
 - **Re-declaring an actor with a description overwrites it.** `links` and `properties` are reset, `prevActor` is the previous declaration (the same actor for a repeat), and the previous actor's `nextActor` can point to itself. An implicit re-reference (an actor in a message) keeps the record but still assigns the box.
-- **`box #color Team` is a comment:** the box has no name and the color is `transparent`. A color is valid when Chromium's `CSS.supports('color', …)` accepts it. The harness's rule is the function `cssSupports` of `export-sequence.ts`, and the parser applies the same rule: named colors, `transparent`, `currentcolor`, the CSS-wide keywords, and `rgb`, `rgba`, `hsl` and `hsla` with CSS numbers.
+- **`box #color Team` is a comment:** the box has no name and the color is `transparent`. A color is valid when Chromium's `CSS.supports('color', …)` accepts it. The parser's rule stands in for it: named colors, `transparent`, `currentcolor`, the CSS-wide keywords, and `rgb`, `rgba`, `hsl` and `hsla` with CSS numbers.
 - **The error for a created or destroyed participant prints `undefined`** for the name, as the reference reads `.name` of an id string.
 - **The `end` of a `break` keeps no text,** and its message is `""`.
 - **`title` takes one character after the keyword,** so `title  x` keeps a leading blank. `accTitle:` followed by a line break takes the next line as its value. `accTitle` and `accDescr` keep `;` and `#`.
@@ -100,21 +100,19 @@ The renderer ports `sequenceRenderer.ts`, `svgDraw.js`, `styles.js` and `actorBa
 - **`themeCSS` is not applied.**
 - **The lifeline counter starts at zero for every render.** The reference's `actorCnt` is module state that carries over between renders in one page. Only the ids of lifelines and menus differ.
 - **The text memo lives for one render.** The reference's lives as long as its page, so a key collision across renders is not reproduced (see Learnings).
-- **Text is measured in the configured font only.** The reference measures each text in `sans-serif` and in the configured font and keeps the `sans-serif` result only when it is larger in width, height and line height at once ([0010](../decisions/0010-text-measurement-and-fonts.md)). ferrigura has no system `sans-serif` face. On macOS the reference keeps the configured font for every text probed (`tools/port/text/common-fixture.ts`).
+- **Text is measured in the configured font only.** The reference measures each text in `sans-serif` and in the configured font and keeps the `sans-serif` result only when it is larger in width, height and line height at once ([0010](../decisions/0010-text-measurement-and-fonts.md)). ferrigura has no system `sans-serif` face. On macOS the reference keeps the configured font for every text probed (`crates/ferrigura-render/tests/fixtures/common-chromium.json`).
 - **Colors are custom properties** with attribute fallbacks, and only the two redux themes ship ([0011](../decisions/0011-themes-as-css-variables.md)).
 
 ## Known gaps
 
-- The box color rule is the harness's own function, not Chromium's `CSS.supports`; CSS system colors are not in it.
+- The box color rule is ferrigura's own function, not Chromium's `CSS.supports`; CSS system colors are not in it.
 - The `details` statement does nothing, because it needs a page element.
 - An `@icon` of an actor is not drawn at any security level but `loose` and `sandbox`: the reference's DOMPurify pass has no `use` in its allow-list, and ferrigura does the same.
 - The `sans-serif` measurement is not reproduced, and the reference's choice has been probed on macOS only; on Linux and Windows the system `sans-serif` may be larger.
 
 ## Checking it
 
-- `pnpm -C tools/port port:diff sequence` compares the canonical models on every input: the fixtures, the string literals and docs of the reference, and the cases in `tools/port/cases.ts` (which has links in unsorted order, repeated keys and array-index keys). The exporter runs the reference's `preprocessDiagram`, `encodeEntities`, parser and `SequenceDB` with the configuration steps of `mermaidAPI`.
-- `pnpm -C tools/port port:diff config` covers the `sequence` section.
-- `pnpm -C tools/port port:geometry sequence` renders every fixture with both sides in Chromium and compares every element, paired by its structural key, within 0.05 px; fixtures in both looks are included.
+- The fixtures under `e2e/diagrams/sequence/` are pinned in the snapshots (`crates/ferrigura/tests/snapshots/svg.tsv`), and the visual regression suite renders the sequence cases of `tools/port/visual/corpus.txt` in Chromium.
 - The Rust specs: `crates/ferrigura-syntax/tests/sequence_parse_spec.rs`, `sequence_statements_spec.rs`, `sequence_db_spec.rs` and `sequence_keyword_actors_spec.rs` port the parse and DB blocks of the reference's specs, with a test per quirk. `crates/ferrigura-render/tests/sequence_render_spec.rs` ports the rendering blocks, and the bounds and `drawText` unit tests are in `bounds.rs` and `text.rs`.
 
 ## Learnings
@@ -123,9 +121,9 @@ The renderer ports `sequenceRenderer.ts`, `svgDraw.js`, `styles.js` and `actorBa
 - **The configured fonts never apply.** `setConf` copies the top-level `fontFamily` and `fontSize` over the section's three font groups, so the reference draws actor and note text at 16 px with the top-level family. Following the schema's 14 px fails every fixture that has an actor.
 - **`look` and `theme` resolve section first.** `readAppearance` takes the section's value before the top-level value, layer by layer, so a diagram without an override is `neo` with `redux-color`, and `%%{init: {"look": "classic"}}%%` keeps the theme.
 - **A memo key can collide.** The reference memoizes `calculateTextDimensions` and `wrapLabel` by a string built from the arguments, and two different requests can build the same key; the second then gets the first result. `TextMemo` keeps the same keys per render so that the same collisions happen.
-- **Ids depend on the page in the reference.** `actorCnt` is never reset, so a second render in one page continues at `actor3`. A harness that compares ids must render each fixture in a fresh page; the geometry key does not use ids.
+- **Ids depend on the page in the reference.** `actorCnt` is never reset, so a second render in one page continues at `actor3`. A comparison of ids with the reference must render each fixture in a fresh page.
 - **DOMPurify sees the output.** Every security level but `loose` and `sandbox` sanitizes the SVG string, which drops `use` elements.
-- **Lowered groups change the document order.** The reference draws the `rect` backgrounds and the lifeline groups and moves them to the front of the root with `lower()`. The geometry key counts siblings in document order, so an element in the wrong place shows as a difference.
+- **Lowered groups change the document order.** The reference draws the `rect` backgrounds and the lifeline groups and moves them to the front of the root with `lower()`, so they come first in the document.
 - **The unknown actor type is quiet.** The switch in `drawActor` has no default, so the diagram still reserves the actor's column.
 
 ## Font inputs
@@ -134,5 +132,4 @@ The resolved global `fontFamily` supplies actor, note, and message roles, as the
 
 Autonumbers use the regular primary independently of `messageFontWeight`. Supplied-font output
 inherits the embedded regular root family; default no-input output retains the reference's
-literal `sans-serif`. The geometry harness pins only the reference's autonumber family to its
-explicit fixture, so system sans-serif metrics cannot enter the supplied-font comparison.
+literal `sans-serif`.

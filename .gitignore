@@ -1,4 +1,4 @@
-# Build output: the Rust workspace, the reference, the harness's runs and caches
+# Build output: the Rust workspace, the harness's runs and caches
 /target/
 
 # Dependencies
