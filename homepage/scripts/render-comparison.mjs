@@ -23,9 +23,7 @@ const target = new URL('../app/data/comparison.json', import.meta.url);
 const svgDirectory = new URL('../app/data/comparison/', import.meta.url);
 const fontDirectory = new URL('crates/ferrigura-text/tests/fixtures/defaults/fonts/', repository);
 const recorded = check ? JSON.parse(await readFile(target, 'utf8')) : undefined;
-const pin = await readFile(new URL('tools/reference/pin', repository), 'utf8');
-const pinnedMermaid = /^release mermaid@(\S+)$/m.exec(pin)?.[1];
-assert(pinnedMermaid, 'tools/reference/pin names no Mermaid release');
+const pinnedMermaid = recorded?.renderedWith?.mermaid ?? '12.4.1';
 const versions = recorded?.renderedWith ?? {
   ferrigura: 'repository source',
   mermaid: pinnedMermaid,

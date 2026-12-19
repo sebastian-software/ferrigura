@@ -2,7 +2,7 @@
   "name": "ferrigura-harness",
   "private": true,
   "version": "0.0.0",
-  "description": "ferrigura's harness: it checks the port against upstream Mermaid at a pinned commit (tools/reference), and holds the repository's lint and format setup",
+  "description": "ferrigura's repository tooling: lint, formatting, browser font checks, visual regression, and corpus probes",
   "type": "module",
   "packageManager": "pnpm@12.29.0+sha512.deae9ae2928a517c74b622f46829a861265c024d8a26f0900d551a894f026951b8c3a8bfa09cccda152d354adae29fdea33667f67ad6b19c079450a5239a2871",
   "engines": {
@@ -19,21 +19,10 @@
     "test": "tsx --test geometry/coverage.test.ts && node --test compare-native-replays.test.mjs package-readmes.test.mjs release-workflow.test.mjs",
     "test:placeholder-coverage": "tsx text/placeholder-coverage.ts",
     "test:custom-font-renderers": "tsx geometry/custom-font-renderers.ts",
-    "port:diff": "tsx diff.ts",
-    "port:status": "tsx status.ts",
     "test:font-alias-browser": "tsx geometry/font-alias-browser.ts",
-    "port:check-header": "tsx check-header.ts",
     "port:jsmath": "tsx jsmath-probe.ts",
     "port:text-fixture": "tsx text/chromium-fixture.ts",
-    "port:text-label-fixture": "tsx text/label-fixture.ts",
     "port:cut-fonts": "tsx fonts/cut-faces.ts",
-    "port:geometry-pie": "tsx geometry/pie-geometry.ts",
-    "port:geometry-flowchart": "tsx geometry/flowchart-geometry.ts",
-    "port:tidy-tree": "tsx geometry/tidy-tree-capture.ts",
-    "port:geometry": "tsx geometry/diagram-geometry.ts",
-    "port:scope-pie": "tsx geometry/pie-scope.ts",
-    "port:styles-flowchart": "tsx flowchart-styles.ts",
-    "port:edge-paths": "tsx export-flowchart-edges.ts",
     "port:path-bounds": "tsx path-bounds.ts",
     "port:compare-bench": "tsx compare-bench.ts"
   },
@@ -43,10 +32,7 @@
   },
   "license": "MIT",
   "devDependencies": {
-    "@types/js-yaml": "^4.0.9",
-    "@types/jsdom": "^30.0.0",
     "@types/node": "^26.0.0",
-    "esbuild": "^0.28.0",
     "husky": "^9.1.7",
     "js-yaml": "^4.3.0",
     "jsdom": "^31.0.0",
@@ -55,7 +41,6 @@
     "oxlint": "^1.89.0",
     "playwright": "^1.62.1",
     "tsx": "^4.20.6",
-    "typescript": "~6.0.0",
-    "vite": "^8.0.0"
+    "typescript": "~6.0.0"
   }
 }

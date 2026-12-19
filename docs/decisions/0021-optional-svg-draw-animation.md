@@ -64,7 +64,6 @@ and edge styles.
 ## Consequences
 
 - Animation is a ferrigura render option, separate from Mermaid configuration.
-  It is an explicit addition to [0017](./0017-reproduce-the-reference.md).
 - The renderer produces one complete layout and SVG synchronously. The viewer
   plays the effect. There is no intermediate rendering or state between calls.
 - Existing corpus snapshots and the supported types' geometry runs check static
@@ -76,7 +75,7 @@ and edge styles.
 
 ## Related
 
-[0006](./0006-rust-only-no-browser.md), [0014](./0014-upstream-reference-at-a-pin.md),
+[0006](./0006-rust-only-no-browser.md),
 [0018](./0018-deterministic-output.md), [0019](./0019-mermaid-geometry-with-compat.md),
 [draw animation](../animation.md),
 [animation preview](../../tools/animation/README.md).

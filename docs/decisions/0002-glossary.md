@@ -51,40 +51,20 @@ proportionally longer; speed does not specify the duration of the whole diagram.
 
 ### Verification
 
-**Reference**:
-Upstream Mermaid at the pin, with its patches: the behavior ferrigura is checked against ([0014](./0014-upstream-reference-at-a-pin.md)).
-_Avoid_: upstream (that is mermaid-js/mermaid as a whole), oracle, legacy
-
-**Pin**:
-The upstream Mermaid commit the reference is built from. Moving the pin to a newer release is how ferrigura follows Mermaid.
-
-**Patch**:
-The fix of one Mermaid bug, applied to the pinned commit before it is built, so that the reference does not have the bug.
-
 **Canonical model**:
-The versioned JSON form of a parsed diagram that both ferrigura and the reference's exporter produce, so that the two can be compared ([0008](./0008-canonical-model-and-typed-views.md), [canonical-model.md](../canonical-model.md)).
-
-**Differential run**:
-Feeding the same inputs to the reference and to ferrigura and comparing the canonical models, the layout data, the layout coordinates or the rendered geometry ([0015](./0015-differential-testing.md)).
+The versioned JSON form of a parsed diagram that ferrigura produces from a diagram DB ([0008](./0008-canonical-model-and-typed-views.md), [canonical-model.md](../canonical-model.md)).
 
 **Fixture**:
-A `.mmd` file under `e2e/diagrams/` with one diagram and its front matter, which the differential runs and the tests render.
+A `.mmd` file under `e2e/diagrams/` with one diagram and its front matter, which the tests and snapshots render.
 
 **Probe**:
-A `.mmd` file under `tools/port/geometry/probes/<type>/` that exercises what the fixtures miss; the geometry runs render it like a fixture.
+A `.mmd` file under `tools/port/geometry/probes/<type>/` that exercises what the fixtures miss; the snapshot and well-formedness suites render it like a fixture.
 
 **Corpus**:
-The inputs a run reads: the fixtures and probes, or, for a layout crate, the captured inputs and outputs under its `tests/corpus`.
-
-**Exception**:
-An input whose difference a differential run accepts: pending while ferrigura is behind Mermaid, with the issue that tracks the fix, or unsupported when ferrigura leaves the feature out on purpose.
-_Avoid_: allowlist, known failure
+The inputs a suite reads: the fixtures and probes, or, for a layout crate, the captured inputs and outputs under its `tests/corpus`.
 
 **Snapshot**:
 The hash of ferrigura's own output for one fixture, kept in `crates/ferrigura/tests/snapshots/svg.tsv` so that any change of the output shows.
-
-**Parity**:
-The state of a diagram type whose ported specs pass and whose differential runs show no difference beyond tolerance.
 
 ## Why
 

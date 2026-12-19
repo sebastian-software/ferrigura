@@ -1,22 +1,9 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["local>sebastian-software/renovate-config"],
-  "customManagers": [
-    {
-      "description": "The pin of the JS reference: the newest Mermaid release its commit contains, and the commit. A new mermaid@ release opens a pull request that moves both; its CI shows what is new (docs/decisions/0014-upstream-reference-at-a-pin.md).",
-      "customType": "regex",
-      "managerFilePatterns": ["/^tools/reference/pin$/"],
-      "matchStrings": [
-        "release (?<currentValue>mermaid@\\d+\\.\\d+\\.\\d+)\\ncommit (?<currentDigest>[0-9a-f]{40})"
-      ],
-      "depNameTemplate": "mermaid-js/mermaid",
-      "datasourceTemplate": "github-tags",
-      "versioningTemplate": "regex:^mermaid@(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$"
-    }
-  ],
   "packageRules": [
     {
-      "description": "Run geometry and macOS addon checks before the shared preset automerges harness or native build tools.",
+      "description": "Run browser font and macOS addon checks before the shared preset automerges harness or native build tools.",
       "matchManagers": ["npm"],
       "matchFileNames": ["tools/port/package.json", "node/package.json"],
       "matchDepTypes": ["devDependencies"],
@@ -35,29 +22,10 @@
       "dependencyDashboardApproval": false
     },
     {
-      "description": "What the harness runs the reference with: tsx, the browser, the DOM, the bundlers and YAML.",
-      "matchPackageNames": [
-        "tsx",
-        "playwright",
-        "jsdom",
-        "@types/jsdom",
-        "vite",
-        "esbuild",
-        "js-yaml",
-        "@types/js-yaml"
-      ],
+      "description": "What the harness runs browser checks, replay comparisons and workflow tests with: tsx, Playwright, jsdom and YAML.",
+      "matchPackageNames": ["tsx", "playwright", "jsdom", "js-yaml"],
       "groupName": "harness runtime",
       "dependencyDashboardApproval": false
-    },
-    {
-      "description": "The harness reads the strings of the upstream tests with TypeScript's compiler API (tools/port/inputs.ts), which TypeScript 7, the native compiler, does not offer. TypeScript stays on 6, the last release with that API.",
-      "matchPackageNames": ["typescript"],
-      "allowedVersions": "<7"
-    },
-    {
-      "description": "The harness reads YAML as the reference does, and Mermaid 12.4.1 reads it with js-yaml 4; js-yaml 5 parses differently (port-diff yaml). Raise the limit when the pinned Mermaid moves to js-yaml 5.",
-      "matchPackageNames": ["js-yaml", "@types/js-yaml"],
-      "allowedVersions": "<5"
     },
     {
       "description": "Node.js and pnpm, which CI and the harness run on.",
@@ -110,24 +78,6 @@
       "groupName": "Rust crates",
       "semanticCommitType": "fix",
       "dependencyDashboardApproval": false
-    },
-    {
-      "description": "One pull request per Mermaid minor release, opened without approval in the Dependency Dashboard so that a release is not missed, and merged by hand: moving the pin can need rebased patches and pending exceptions. The pin may sit a few commits after its release, so it gets no digest updates.",
-      "matchDepNames": ["mermaid-js/mermaid"],
-      "dependencyDashboardApproval": false,
-      "separateMultipleMinor": true,
-      "automerge": false,
-      "semanticCommitType": "chore",
-      "semanticCommitScope": "reference",
-      "commitMessageTopic": "the Mermaid reference",
-      "prBodyNotes": [
-        "Moving the pin: run `tools/reference/setup.sh`, rebase or drop the patches that no longer apply, and fix every new difference or make it a pending exception with its issue (`tools/reference/README.md`)."
-      ]
-    },
-    {
-      "matchDepNames": ["mermaid-js/mermaid"],
-      "matchUpdateTypes": ["digest"],
-      "enabled": false
     }
   ]
 }

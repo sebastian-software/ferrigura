@@ -4,6 +4,7 @@
   "compilerOptions": {
     "target": "ES2024",
     "lib": ["DOM", "ES2024"],
+    "types": ["node"],
     "module": "nodenext",
     "resolveJsonModule": true,
     "allowJs": true,
@@ -14,5 +15,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "exclude": ["node_modules", "vendor"]
+  "exclude": ["node_modules"]
 }

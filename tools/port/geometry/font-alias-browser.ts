@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
-import { repositoryRoot } from '../reference-root.ts';
+
+const repositoryRoot = fileURLToPath(new URL('../../../', import.meta.url));
 
 execFileSync(
   'cargo',

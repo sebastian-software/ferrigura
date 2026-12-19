@@ -17,7 +17,7 @@ type Header = (&'static str, fn(&str) -> bool);
 const HEADERS: &[Header] = &[
     // `requirement/requirementDetector.ts`: `/^\s*requirement(Diagram)?/`.
     ("requirement", |rest| rest.starts_with("requirement")),
-    // `block/blockDetector.ts`: `/^\s*block(-beta)?(?![\w-])/` (patch 08 of tools/reference).
+    // `block/blockDetector.ts`: `/^\s*block(-beta)?(?![\w-])/` (word boundary enforced).
     ("block", |rest| has_keyword_alone(rest, "block")),
     // `usecase/usecaseDetector.ts`: `/^\s*usecase-beta(?:\s|$)/`.
     ("use case", |rest| {
@@ -61,11 +61,11 @@ const HEADERS: &[Header] = &[
     ("user journey", |rest| rest.starts_with("journey")),
     // `kanban/detector.ts`: `/^\s*kanban/`.
     ("kanban", |rest| rest.starts_with("kanban")),
-    // `sankey/sankeyDetector.ts`: `/^\s*sankey(-beta)?(?![\w-])/` (patch 08 of tools/reference).
+    // `sankey/sankeyDetector.ts`: `/^\s*sankey(-beta)?(?![\w-])/` (word boundary enforced).
     ("sankey", |rest| has_keyword_alone(rest, "sankey")),
     // `radar/detector.ts`: `/^\s*radar-beta/`.
     ("radar", |rest| rest.starts_with("radar-beta")),
-    // `packet/detector.ts`: `/^\s*packet(-beta)?(?![\w-])/` (patch 08 of tools/reference).
+    // `packet/detector.ts`: `/^\s*packet(-beta)?(?![\w-])/` (word boundary enforced).
     ("packet", |rest| has_keyword_alone(rest, "packet")),
     // `treemap/detector.ts`: `/^\s*treemap/`.
     ("treemap", |rest| rest.starts_with("treemap")),

@@ -54,15 +54,14 @@ Licenses follow the sources of the ported code ([0013](./decisions/0013-licenses
 
 ## Around the crates
 
-| Path              | Holds                                                                                                                                                                                                                 |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `node/`           | The npm packages: the facade `@ferrigura/core` and the platform packages ([0016](./decisions/0016-npm-packages-via-napi.md))                                                                                          |
-| `tools/port`      | The harness: the differential runs against the reference, the geometry runs in Chromium, the corpus capture tools, and the lint and format setup of the repository ([0015](./decisions/0015-differential-testing.md)) |
-| `tools/reference` | The pin, the patches and `setup.sh`, which build the reference ([0014](./decisions/0014-upstream-reference-at-a-pin.md))                                                                                              |
-| `tools/size`      | `measure.mjs`, which measures what each diagram type adds to the Node addon for the [size page](https://ferrigura.dev/architecture/size/)                                                                             |
-| `tools/snapshots` | `diff.sh`, which shows which renders a change moved                                                                                                                                                                   |
-| `tools/release`   | `publish-crates.sh`, for publishing a release by hand ([0004](./decisions/0004-one-version-one-release.md))                                                                                                           |
-| `e2e/diagrams`    | The fixtures: the `.mmd` corpus the harness and the tests render; `e2e/platform/dev-diagrams` holds more inputs                                                                                                       |
+| Path              | Holds                                                                                                                                                                             |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `node/`           | The npm packages: the facade `@ferrigura/core` and the platform packages ([0016](./decisions/0016-npm-packages-via-napi.md))                                                      |
+| `tools/port`      | Repository tooling: lint, formatting, browser font checks, native replay comparisons, visual regression, and corpus generators ([0015](./decisions/0015-differential-testing.md)) |
+| `tools/size`      | `measure.mjs`, which measures what each diagram type adds to the Node addon for the [size page](https://ferrigura.dev/architecture/size/)                                         |
+| `tools/snapshots` | `diff.sh`, which shows which renders a change moved                                                                                                                               |
+| `tools/release`   | `publish-crates.sh`, for publishing a release by hand ([0004](./decisions/0004-one-version-one-release.md))                                                                       |
+| `e2e/diagrams`    | The fixtures: the `.mmd` corpus the harness and the tests render; `e2e/platform/dev-diagrams` holds more inputs                                                                   |
 
 ## Limits
 

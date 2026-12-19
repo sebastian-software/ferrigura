@@ -286,7 +286,7 @@ The geometry comparison runs on macOS: Chromium there keeps fractional glyph adv
 
 ### The reference itself fails on some inputs
 
-A fixture on which the reference throws, or draws garbage, is not a difference of ferrigura. The geometry run classes it as "reference failed" and a differential run lists it as a named exception: `layout: elk` on a mindmap crashes the reference for every mindmap, so ferrigura lays such a mindmap out with ELK and the harness does not compare it. Such a rule is written down with its reason, never skipped silently ([0014](./decisions/0014-upstream-reference-at-a-pin.md)). **Where:** `tools/port/exceptions.ts`, `geometry/diagram-geometry.ts`.
+A fixture on which Mermaid throws, or draws garbage, is not a defect in ferrigura: for example, `layout: elk` on a mindmap crashes Mermaid, whereas ferrigura lays such a mindmap out with ELK cleanly. **Where:** `e2e/diagrams/mindmap/`, `crates/ferrigura/tests/snapshots.rs`.
 
 ### The reference's output goes through DOMPurify, and starts with an empty group
 
@@ -339,7 +339,7 @@ A rule is only learned by running the reference: the built bundle in Chromium, t
 
 ### Reproduce quirks, and name the exceptions
 
-A quirk that changes the output is reproduced, with its probe as a test: the compatibility promise is that the same text renders the same diagram. The default rendering is the explicit exception ([0023](./decisions/0023-the-default-rendering.md)); `compat` is the rendering held to the reference ([0019](./decisions/0019-mermaid-geometry-with-compat.md)). Other differences are accepted only where the reference crashes or its result depends on the page (a random value, the clock), with their reason, and a bug is fixed only together with a patch on the reference ([0017](./decisions/0017-reproduce-the-reference.md)). The easy mistake is to fix a quirk because it looks like a bug.
+Parser and syntax quirks that existing Mermaid diagrams rely on are kept and covered by Rust tests. The default rendering ([0023](./decisions/0023-the-default-rendering.md)) uses ferrigura's own look and measures, while `compat` ([0019](./decisions/0019-mermaid-geometry-with-compat.md)) preserves Mermaid's geometry. Any change to rendered output updates the snapshots in the same commit ([0005](./decisions/0005-quality-gates.md)).
 
 ### Port the dependency, not a substitute
 

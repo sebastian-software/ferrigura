@@ -10,16 +10,11 @@ download, run the built CLI directly outside Cargo with that variable unset and 
 `FERRIGURA_FONT_CACHE` at an empty directory. See [Fonts](./fonts.md).
 
 - **Rust:** the toolchain is pinned by `rust-toolchain.toml` (stable, with clippy and rustfmt); rustup installs it on first use.
-- **Node.js and pnpm:** the harness in `tools/port` needs Node.js 22.12 or newer and the pnpm version its `package.json` pins. With corepack (`corepack enable`), run pnpm from inside `tools/port`, where corepack finds that version; a pnpm installed on its own switches to it either way. The repository's root holds no JavaScript project, so every harness command runs with `-C tools/port` or from inside it.
-- **The reference:** `tools/reference/setup.sh` builds upstream Mermaid at the pin with its patches into `target/reference/<commit>`, in about half a minute the first time ([0014](./decisions/0014-upstream-reference-at-a-pin.md)). The harness takes it from there, or from `REFERENCE_ROOT`.
-- **Chromium,** for the geometry runs: `pnpm -C tools/port exec playwright install chromium`.
+- **Node.js and pnpm:** the tooling in `tools/port` needs Node.js 22.12 or newer and the pnpm version its `package.json` pins. With corepack (`corepack enable`), run pnpm from inside `tools/port`, where corepack finds that version; a pnpm installed on its own switches to it either way. The repository's root holds no JavaScript project, so every tooling command runs with `-C tools/port` or from inside it.
+- **Chromium,** for browser font checks and visual regression: `pnpm -C tools/port exec playwright install chromium`.
 
 ```bash
 pnpm -C tools/port install
-```
-
-```bash
-tools/reference/setup.sh
 ```
 
 `pnpm -C tools/port install` also installs the pre-commit hook, which formats and lints the staged files.
@@ -35,7 +30,7 @@ mise trust && mise install --locked
 [The CI workflow](../.github/workflows/ci.yml) is the source of truth for the
 complete job matrix, commands and runner settings. The commands below cover
 common local checks from the repository root. A push to `main` runs every job.
-Pull requests need the `ci:macos` label for geometry comparisons and macOS
+Pull requests need the `ci:macos` label for browser font checks and macOS
 addon builds ([0005](./decisions/0005-quality-gates.md)).
 
 Renovate adds `ci:macos` to minor and patch updates of development dependencies in
@@ -149,19 +144,13 @@ pnpm -C tools/port test
 mise run readme:check
 ```
 
-The pie parser job checks header rules against the reference with
-`pnpm -C tools/port port:check-header`. The macOS geometry job adds these
-Chromium checks to the [per-diagram comparisons](#checking-a-change-against-the-reference).
-It also runs a flowchart with plain and Markdown labels and a sequence diagram with
-Atkinson Hyperlegible Mono as the primary fixture font. Set `FERRIGURA_GEOMETRY_FONT=mono`
-for the alternate font. Its reports use `generic-<type>-mono-geometry.json`.
+The macOS `browser-fonts` job runs these Chromium checks against ferrigura's font engine:
 
 ```bash
 pnpm -C tools/port exec tsx text/registered-fonts.ts
 pnpm -C tools/port run test:placeholder-coverage
 pnpm -C tools/port run test:custom-font-renderers
 pnpm -C tools/port run test:font-alias-browser
-pnpm -C tools/port port:scope-pie
 ```
 
 ### Core coverage and visual review
@@ -185,13 +174,9 @@ The native matrix also captures the replay test's representative SVGs and publis
 
 A release build links with fat LTO in one codegen unit and can take minutes. Iterate with the dev profile and use `--release` for snapshots, the math checks and release artifacts.
 
-## Checking a change against the reference
+## Updating snapshots
 
-- **A parser change:** `pnpm -C tools/port port:diff <type>` compares the canonical models of ferrigura and the reference on every input of the type.
-- **Accessibility metadata:** `pnpm -C tools/port exec tsx geometry/accessibility.ts` compares roles, accessible texts and their ID references with the reference on one case per registered type, with and without metadata. It uses a fresh reference page per render because Mermaid shares some diagram state. For flowcharts and pie charts, ferrigura exposes `<` and `&` as characters in the accessible description. The check verifies both that text and the literal entity references in Mermaid's output. The test in `crates/ferrigura/tests/accessibility.rs` also checks two distinct SVG IDs and repeated renderer use.
-- **A renderer change:** `pnpm -C tools/port port:geometry <type>` renders the fixtures and probes with the reference and with ferrigura's `compat` in Chromium and compares the geometry. The summary records the fixed clock and random seed used by the comparison. `--filter <text>` narrows the fixtures and `--images <dir>` writes side-by-side PNGs.
-- **Flowcharts:** `pnpm -C tools/port port:geometry-flowchart` checks `compat` against the reference, and its ELK input too ([0019](./decisions/0019-mermaid-geometry-with-compat.md)). The default rendering has no comparison with the reference: its own tests (`crates/ferrigura/tests/design.rs`) and the snapshots hold it ([0023](./decisions/0023-the-default-rendering.md)).
-- **A change to shared code** (text, the unified renderer, configuration) must not move the output of other types: run the snapshots, and `tools/snapshots/diff.sh` shows which renders moved.
+- **A change to shared code** (text, the unified renderer, configuration) must not move the output of other types unexpectedly: run the snapshots, and `tools/snapshots/diff.sh` shows which renders moved.
 - **A change that moves the output on purpose** rewrites the snapshots in the same commit:
 
 ```bash
@@ -200,16 +185,7 @@ UPDATE_SNAPSHOTS=1 cargo test --release --test snapshots
 
 On another architecture the rewrite gives hashes that CI does not accept. Commit the manifests from the `snapshot-manifest` artifact of the failed CI run instead, and review them with the `git diff` in its log.
 
-[tools/port/README.md](../tools/port/README.md) lists every command of the harness, the run types, and the scripts that regenerate the corpora and fixtures.
-
-## A difference from the reference
-
-Every difference has one place ([0014](./decisions/0014-upstream-reference-at-a-pin.md)):
-
-- ferrigura is wrong: fix ferrigura.
-- ferrigura is behind a newer Mermaid: a `pending` entry in `tools/port/exceptions.ts`, with the issue that tracks the fix.
-- Mermaid is wrong: a patch under `tools/reference/patches/`, a diff against the pinned commit with the earlier patches applied, whose header says what it fixes ([tools/reference/README.md](../tools/reference/README.md)).
-- ferrigura leaves it out on purpose: an `unsupported` entry with its reason.
+[tools/port/README.md](../tools/port/README.md) lists the commands of `tools/port`, including formatting, browser font checks, visual regression, and corpus probes.
 
 ## The Node.js packages
 
@@ -279,10 +255,7 @@ Actions deploys the site from `main` to GitHub Pages.
 
 ## Font-input proofs
 
-The geometry harness registers the same local fixture files in the Rust host and the reference
-browser. This exercises supplied-font mode. `FERRIGURA_GEOMETRY_FONT=mono` switches both hosts to
-Atkinson Hyperlegible Mono for a second physical primary. Default-output compatibility remains
-covered separately by the unchanged corpus and animation snapshots.
+Default-output compatibility is covered by the corpus and animation snapshots.
 
 From `tools/port`, run `node --import tsx text/registered-fonts.ts` to compare real embedded
 TrueType, CFF, CFF2, variable default-instance, mixed-design, and fallback-only metrics with Chromium.

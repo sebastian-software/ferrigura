@@ -78,7 +78,7 @@ The texts of the chart are written as SVG `<text>` with the resolved face, embed
 - **Themes.** Only the shipped themes exist ([0011](../decisions/0011-themes-as-css-variables.md)): a configured theme that is not shipped takes the palette of `redux-color`, or of `redux-dark-color` for a name that ends in `dark`. The exporter applies the same rule to the reference, so both sides draw the same palette.
 - **Numeric strings.** A `titlePadding` written as the string `"5"` is read as 5. The reference concatenates it in the translate of an axis title (`translate(05, …)`).
 - **Text without glyphs.** A character the default faces lack is measured with the face's `.notdef`, where the reference measures a system fallback font. The geometry run leaves such fixtures out.
-- **Detector.** `xychartfoo` is not an xychart. Upstream's detector takes any word that starts with the keyword, which is a bug of Mermaid; the reference carries a patch that ends the detector at a word boundary, as ferrigura's does ([0014](../decisions/0014-upstream-reference-at-a-pin.md)).
+- **Detector.** `xychartfoo` is not an xychart: ferrigura ends the detector at a word boundary.
 
 ## Known gaps
 
@@ -86,13 +86,8 @@ The texts of the chart are written as SVG `<text>` with the resolved face, embed
 
 ## Checking it
 
-The [configuration comparison](../../tools/port/config-cases.ts) combines a host height, a
-front matter width, and a directive that changes the chart orientation. The [facade tests](../../crates/ferrigura/tests/design.rs)
-also check the rendered orientation and palette.
-
-- `pnpm -C tools/port port:diff xychart` compares the canonical models on every fixture, spec string, documentation example and case of `cases.ts`; `export-xychart.ts` runs the reference's parser and DB. `port:diff config` compares the `xyChart` section.
-- `pnpm -C tools/port port:geometry xychart` compares the rendered geometry of every fixture within 0.05 px.
-- The Rust specs: `ferrigura-syntax/tests/xychart_parser_spec.rs` and `xychart_db_spec.rs` port the reference's two specs; `ferrigura-render/tests/xychart_render_spec.rs` pins the renderer's quirks (below); `builder/text.rs` tests the measurement against probed boxes.
+- The [facade tests](../../crates/ferrigura/tests/design.rs) check rendered orientation and palette.
+- The Rust specs: `ferrigura-syntax/tests/xychart_parser_spec.rs` and `xychart_db_spec.rs` cover parsing and DB behavior; `ferrigura-render/tests/xychart_render_spec.rs` pins the renderer output (below); `builder/text.rs` tests measurement against probed boxes.
 
 ## Learnings
 

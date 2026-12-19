@@ -232,8 +232,7 @@ fn detect_header(rest: &str) -> Option<DiagramType> {
 /// `^\s*<keyword>(-beta)?(?![\w-])`, the header test for `sankey`, `packet`, `xychart` and `block`:
 /// the keyword or its `-beta` form, as upstream Mermaid takes both, not followed by a word character
 /// or a hyphen. Upstream's detectors end without that boundary (`^\s*sankey(-beta)?`), so they also
-/// take `sankeyfoo`; ferrigura keeps the boundary, a fix the reference gets as a patch
-/// (`docs/decisions/0014-upstream-reference-at-a-pin.md`).
+/// take `sankeyfoo`; ferrigura enforces the word boundary.
 pub(crate) fn has_keyword_alone(text: &str, keyword: &str) -> bool {
     let alone = |after: &str| !matches!(after.as_bytes().first(), Some(&byte) if byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-');
     text.strip_prefix(keyword)
