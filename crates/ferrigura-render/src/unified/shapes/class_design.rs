@@ -404,7 +404,7 @@ pub(super) fn class_box(input: &ShapeInput<'_>) -> Result<DesignClassBox, Render
     };
     svg.push_str(&header);
     svg.push_str("</g>");
-    let fill = super::class_box::tspan_style(&styles).unwrap_or_default();
+    let fill = tspan_style(&styles).unwrap_or_default();
 
     let mut top = y + NAME_PADDING_Y + (header_height - head_height) / 2.0;
     let mut head = String::new();
@@ -507,6 +507,27 @@ pub(super) fn class_box(input: &ShapeInput<'_>) -> Result<DesignClassBox, Render
         part: Part::without_label(svg, bbox, Intersect::Rect),
         texts,
     })
+}
+
+/// The fill the tspans of the box take from a `color` declaration of its styles
+/// (`classBox.ts` 264-276): `color: x` becomes `fill: x`, as the regex match is rewritten. The
+/// regex is `color\s*:\s*([^;]*)`, the first match in the joined styles.
+fn tspan_style(styles: &str) -> Option<String> {
+    let mut from = 0;
+    while let Some(found) = styles[from..].find("color") {
+        let start = from + found;
+        let rest = &styles[start + "color".len()..];
+        let after_space = rest.trim_start();
+        if let Some(after_colon) = after_space.strip_prefix(':') {
+            let value_start = after_colon.len() - after_colon.trim_start().len();
+            let value = &after_colon[value_start..];
+            let value_end = value.find(';').unwrap_or(value.len());
+            let consumed = rest.len() - after_colon.len() + value_start + value_end;
+            return Some(format!("fill{}", &rest[..consumed]));
+        }
+        from = start + "color".len();
+    }
+    None
 }
 
 #[cfg(test)]

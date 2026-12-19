@@ -130,10 +130,6 @@ pub fn build(data: &LayoutData, config: &Config<'_>) -> ElkInput {
     if section.elk.orient_feedback_edges {
         reverse_subgraph_feedback_edges(&mut edges, &state.parent_by_id, &mut state.reversed_edges);
     }
-    // The default rendering centers all leaf ports in `relax` below.
-    if section.design.is_none() {
-        spread_crowded_arrowheads(data, &mut arena, &index, &state);
-    }
     // Only edges touching a subgraph border can cause a move. Skip the
     // pairwise scan for diagrams whose edges connect leaves exclusively.
     if !state.children_by_id.is_empty()
@@ -165,35 +161,33 @@ pub fn build(data: &LayoutData, config: &Config<'_>) -> ElkInput {
         edges,
         ..JsonNode::default()
     };
-    if section.design.is_some() {
-        // A placement strategy the configuration names is the user's choice.
-        let place = section.elk.node_placement_strategy.is_none();
-        // A group that draws no title has no row for one: a concurrency region is padded alike on
-        // every side, and a note's group, which draws nothing, keeps its own padding.
-        let shapes: HashMap<&str, &str> = data
-            .nodes
-            .iter()
-            .filter(|node| node.is_group)
-            .map(|node| (node.id.as_str(), node.shape.as_str()))
-            .collect();
-        let mut kept = Vec::new();
-        paddings_of(&graph, &shapes, &mut kept);
-        crate::flowchart::policy::relax(&mut graph, place);
-        // Siblings stand in one layer whether or not their edges carry labels.
-        crate::flowchart::policy::hold_label_layers(&mut graph);
-        if section.roles != crate::design::Roles::Class {
-            pad_framed_groups(&mut graph, &shapes, &kept);
-        }
-        // An ER relation's cardinality marker needs a straight end before its line turns.
-        if data.diagram_type == super::markers::ER {
-            crate::er::give_markers_room(&mut graph);
-        }
-        state.group_padding = Some(if section.roles == crate::design::Roles::Class {
-            28.0
-        } else {
-            crate::design::GROUP_SIDE_PADDING
-        });
+    // A placement strategy the configuration names is the user's choice.
+    let place = section.elk.node_placement_strategy.is_none();
+    // A group that draws no title has no row for one: a concurrency region is padded alike on
+    // every side, and a note's group, which draws nothing, keeps its own padding.
+    let shapes: HashMap<&str, &str> = data
+        .nodes
+        .iter()
+        .filter(|node| node.is_group)
+        .map(|node| (node.id.as_str(), node.shape.as_str()))
+        .collect();
+    let mut kept = Vec::new();
+    paddings_of(&graph, &shapes, &mut kept);
+    crate::flowchart::policy::relax(&mut graph, place);
+    // Siblings stand in one layer whether or not their edges carry labels.
+    crate::flowchart::policy::hold_label_layers(&mut graph);
+    if section.roles != crate::design::Roles::Class {
+        pad_framed_groups(&mut graph, &shapes, &kept);
     }
+    // An ER relation's cardinality marker needs a straight end before its line turns.
+    if data.diagram_type == super::markers::ER {
+        crate::er::give_markers_room(&mut graph);
+    }
+    state.group_padding = Some(if section.roles == crate::design::Roles::Class {
+        28.0
+    } else {
+        crate::design::GROUP_SIDE_PADDING
+    });
     ElkInput { graph, state }
 }
 
@@ -1094,8 +1088,7 @@ fn configure_subgraph_nodes(
     children_by_id: &HashMap<String, Vec<String>>,
     warnings: &mut Vec<String>,
 ) {
-    let legends = section.design.is_some()
-        && section.roles != crate::design::Roles::Class
+    let legends = section.roles != crate::design::Roles::Class
         && section
             .flowchart
             .sub_graph_title_margin
@@ -1259,93 +1252,6 @@ fn reverse_subgraph_feedback_edges(
         if flag {
             std::mem::swap(&mut edge.sources, &mut edge.targets);
             reversed.insert(edge.id.clone());
-        }
-    }
-}
-
-/// An edge without a marker still takes one of the side's implicit ports
-/// (`spreadArrowheads.ts`). Entering and leaving edges use opposite sides.
-#[derive(Clone, Copy, Default)]
-struct Side {
-    ports: usize,
-    markers: usize,
-    extent: f64,
-}
-
-impl Side {
-    fn add(&mut self, arrow: &str, start: bool, margin: bool) {
-        self.ports += 1;
-        if matches!(arrow, "" | "none") {
-            return;
-        }
-        self.markers += 1;
-        self.extent = self.extent.max(match (arrow, margin) {
-            ("arrow_point", true) if start => 14.0,
-            ("arrow_point", true) => 12.8,
-            ("arrow_circle", true) => 14.0,
-            ("arrow_cross", true) => 12.0,
-            ("arrow_circle" | "arrow_cross", false) => 11.0,
-            _ => 8.0,
-        });
-    }
-
-    fn crowded(self, length: f64) -> bool {
-        // ELK's implicit ports sit 2 px inside the 12 px PORTS_SURROUNDING margin.
-        let gap = (length - 2.0 * (12.0 - 2.0)) / (self.ports + 1) as f64;
-        self.markers >= 3 && gap < self.extent
-    }
-}
-
-/// `spreadCrowdedArrowheads`: use the nearest enclosing direction to choose the side length.
-fn spread_crowded_arrowheads(
-    data: &LayoutData,
-    arena: &mut [Work],
-    index: &HashMap<String, usize>,
-    state: &ElkState,
-) {
-    let mut sides = vec![[Side::default(); 2]; arena.len()];
-    for edge in &data.edges {
-        if edge.start == edge.end {
-            continue;
-        }
-        let reversed = state.reversed_edges.contains(&edge.id);
-        let margin = super::edges::draws_margin_markers(edge);
-        if let Some(&node) = index.get(&edge.start) {
-            sides[node][usize::from(reversed)].add(&edge.arrow_type_start, true, margin);
-        }
-        if let Some(&node) = index.get(&edge.end) {
-            sides[node][usize::from(!reversed)].add(&edge.arrow_type_end, false, margin);
-        }
-    }
-    for node in &data.nodes {
-        let Some(&pos) = index.get(&node.id) else {
-            continue;
-        };
-        let pair = sides[pos];
-        if node.is_group || pair.iter().all(|side| side.markers < 3) {
-            continue;
-        }
-        let direction =
-            std::iter::successors(node.parent_id.as_ref(), |id| state.parent_by_id.get(*id))
-                .take(state.parent_by_id.len())
-                .find_map(|id| {
-                    arena[*index.get(id)?]
-                        .dir
-                        .as_deref()
-                        .filter(|dir| !dir.is_empty())
-                })
-                .unwrap_or(&data.direction);
-        let length = if matches!(direction, "LR" | "RL") {
-            node.height
-        } else {
-            node.width
-        };
-        if length.is_some_and(|length| pair.iter().any(|side| side.crowded(length))) {
-            set(
-                arena[pos].layout_options.get_or_insert_default(),
-                "elk.portAlignment.default",
-                text("CENTER"),
-            );
         }
     }
 }
@@ -1519,57 +1425,6 @@ mod tests {
             return Some(graph);
         }
         graph.children.iter().find_map(|child| find(child, id))
-    }
-
-    #[test]
-    fn port_alignment_counts_arrows_and_open_ends_on_the_enclosing_direction() {
-        let mut data = LayoutData {
-            direction: "TB".into(),
-            nodes: vec![
-                Node {
-                    dir: Some("LR".into()),
-                    ..subgraph("group", None, None)
-                },
-                Node {
-                    width: Some(152.0),
-                    height: Some(72.0),
-                    ..node("hub", Some("group"))
-                },
-            ],
-            ..Default::default()
-        };
-        let spread = |data: &LayoutData| {
-            let graph = build(data, &MermaidConfig::default()).graph;
-            find(&graph, "hub")
-                .unwrap()
-                .layout_options
-                .as_ref()
-                .and_then(|options| text_of(options, "elk.portAlignment.default"))
-                .as_deref()
-                == Some("CENTER")
-        };
-        for source in ["a", "b", "c", "d"] {
-            data.nodes.push(node(source, Some("group")));
-            data.edges.push(Edge {
-                look: "neo".into(),
-                arrow_type_end: "arrow_point".into(),
-                ..edge(source, source, "hub")
-            });
-        }
-        let mut open = data.edges.pop().unwrap();
-        // 52 / 4 = 13 px leaves room for three neo end markers at 12.8 px.
-        assert!(!spread(&data));
-        open.arrow_type_end = "none".into();
-        data.edges.push(open);
-        assert!(spread(&data));
-        for edge in &mut data.edges {
-            edge.animate = Some(true);
-        }
-        assert!(!spread(&data));
-        data.nodes[1].height = Some(48.0);
-        assert!(spread(&data));
-        data.edges[0].arrow_type_end = "none".into();
-        assert!(!spread(&data));
     }
 
     #[test]
@@ -2264,7 +2119,7 @@ mod tests {
             let title = &group.labels[0];
             assert_eq!(title.text.as_deref(), Some("group"));
             assert_eq!(title.width, Some(44.0));
-            assert_eq!(title.height, Some(14.0));
+            assert_eq!(title.height, Some(0.0));
             assert_eq!(group.width, None);
 
             let edge = &graph.edges[0];
@@ -2555,7 +2410,7 @@ mod tests {
                     let options = options.expect("options");
                     assert_eq!(
                         text_of(options, "elk.layered.nodePlacement.strategy").as_deref(),
-                        Some("BRANDES_KOEPF")
+                        Some("NETWORK_SIMPLEX")
                     );
                     assert_eq!(
                         text_of(options, "elk.layered.nodePlacement.bk.fixedAlignment").as_deref(),
@@ -2567,7 +2422,7 @@ mod tests {
 
         #[test]
         fn preserves_the_legacy_preset() {
-            assert_preset("legacy", "BRANDES_KOEPF", "GREEDY");
+            assert_preset("legacy", "NETWORK_SIMPLEX", "GREEDY");
         }
 
         #[test]
@@ -2580,8 +2435,8 @@ mod tests {
             assert_preset("depthFirst", "NETWORK_SIMPLEX", "DEPTH_FIRST");
         }
 
-        /// The root takes the preset's placement, the group keeps the container placement, and both
-        /// use the preset's alignment and cycle breaking.
+        /// The root and group use `NETWORK_SIMPLEX` placement unless overridden, and both use the
+        /// preset's alignment and cycle breaking.
         fn assert_preset(preset: &str, placement: &str, cycle_breaking: &str) {
             let graph = graph_for(|elk| elk.preset = preset.to_owned());
             let group = find(&graph, "group").expect("the group");
@@ -2596,7 +2451,7 @@ mod tests {
                     "elk.layered.nodePlacement.strategy"
                 )
                 .as_deref(),
-                Some("BRANDES_KOEPF")
+                Some("NETWORK_SIMPLEX")
             );
             assert_eq!(
                 text_of(root, "elk.layered.layering.strategy").as_deref(),
@@ -2649,7 +2504,7 @@ mod tests {
             ] {
                 assert_eq!(
                     text_of(options, "elk.layered.nodePlacement.strategy").as_deref(),
-                    Some("BRANDES_KOEPF")
+                    Some("NETWORK_SIMPLEX")
                 );
                 assert_eq!(
                     text_of(options, "elk.layered.nodePlacement.bk.fixedAlignment").as_deref(),

@@ -36,20 +36,9 @@ const SVG_NAMESPACE: &str = "http://www.w3.org/2000/svg";
 ///
 /// # Errors
 ///
-/// Returns an error if the default font cannot be read or subset.
+/// Returns an error if the default font cannot be read, measured, or subset.
 pub fn render(
     input: &Context<'_, QuadrantChartDiagram, QuadrantChartConfig>,
-) -> Result<String, RenderError> {
-    render_with_design(input, false)
-}
-
-/// Render the default quadrant layout with inset panels and point labels.
-///
-/// # Errors
-/// Returns an error when the chart font cannot be loaded or measured.
-pub fn render_with_design(
-    input: &Context<'_, QuadrantChartDiagram, QuadrantChartConfig>,
-    design: bool,
 ) -> Result<String, RenderError> {
     let font_face = input
         .text_fonts()
@@ -58,14 +47,12 @@ pub fn render_with_design(
     let tokens = input.theme.light;
     let theme = Theme::new(tokens);
     let mut chart = builder::build(config, input.diagram, &theme);
-    if design {
-        place_labels(&mut chart, &font_face)?;
-    }
+    place_labels(&mut chart, &font_face)?;
 
     // The groups of `g.main` (`quadrantRenderer.ts` 64-68), filled in the reference's order.
-    let quadrants = quadrants_group(&chart.quadrants, &font_face, design);
+    let quadrants = quadrants_group(&chart.quadrants, &font_face);
     let border = border_group(&chart.borders);
-    let data_points = data_points_group(&chart.points, &font_face, design);
+    let data_points = data_points_group(&chart.points, &font_face);
     let labels = labels_group(&chart.axis_labels, &font_face);
     let title = title_group(chart.title.as_ref(), &font_face);
 
@@ -281,32 +268,26 @@ fn place_labels(chart: &mut Chart, face: &ferrigura_text::Face) -> Result<(), Re
 }
 
 /// `g.quadrants`: one `g.quadrant` per quadrant, with its rectangle and its label.
-fn quadrants_group(quadrants: &[Quadrant], face: &ferrigura_text::Face, design: bool) -> Element {
+fn quadrants_group(quadrants: &[Quadrant], face: &ferrigura_text::Face) -> Element {
     let mut group = Element::new("g").with("class", "quadrants");
     for quadrant in quadrants {
         group.push_child(
             Element::new("g")
                 .with("class", "quadrant")
                 .child(
-                    (if design {
-                        Element::new("rect")
-                            .with("rx", "9")
-                            .with("fill-opacity", "0.74")
-                    } else {
-                        Element::new("rect")
-                    })
-                    .with_num("x", quadrant.x)
-                    .with_num("y", quadrant.y)
-                    .with_num("width", quadrant.width)
-                    .with_num("height", quadrant.height)
-                    .with_optional("fill", quadrant.fill.as_deref()),
+                    Element::new("rect")
+                        .with("rx", "9")
+                        .with("fill-opacity", "0.74")
+                        .with_num("x", quadrant.x)
+                        .with_num("y", quadrant.y)
+                        .with_num("width", quadrant.width)
+                        .with_num("height", quadrant.height)
+                        .with_optional("fill", quadrant.fill.as_deref()),
                 )
-                .child(if design {
+                .child(
                     text_element(&quadrant.text, face)
-                        .with("font-weight", crate::svg::chart_emphasis(face))
-                } else {
-                    text_element(&quadrant.text, face)
-                }),
+                        .with("font-weight", crate::svg::chart_emphasis(face)),
+                ),
         );
     }
     group
@@ -435,7 +416,7 @@ fn channel(value: f32) -> u32 {
 }
 
 /// `g.data-points`: one `g.data-point` per point, with its circle and its label.
-fn data_points_group(points: &[Point], face: &ferrigura_text::Face, design: bool) -> Element {
+fn data_points_group(points: &[Point], face: &ferrigura_text::Face) -> Element {
     let mut group = Element::new("g").with("class", "data-points");
     for point in points {
         let mut circle = Element::new("circle");
@@ -446,15 +427,13 @@ fn data_points_group(points: &[Point], face: &ferrigura_text::Face, design: bool
         if let Some(y) = point.y {
             circle.set_num("cy", y);
         }
-        if design {
-            group.push_child(
-                circle
-                    .clone()
-                    .with_num("r", point.radius + 6.0)
-                    .with_optional("fill", point.fill.as_deref())
-                    .with("fill-opacity", "0.14"),
-            );
-        }
+        group.push_child(
+            circle
+                .clone()
+                .with_num("r", point.radius + 6.0)
+                .with_optional("fill", point.fill.as_deref())
+                .with("fill-opacity", "0.14"),
+        );
         circle.set_num("r", point.radius);
         circle.set_optional("fill", point.fill.as_deref());
         circle.set_optional("stroke", point.stroke_color.as_deref());

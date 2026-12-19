@@ -1117,7 +1117,7 @@ mod tests {
         assert_eq!(layout.font_size, 20.0);
         let background = layout.background.expect("the edge label has a background");
         let plain = layout_with_default(&label);
-        assert_eq!(background, plain.background.expect("`compat` has one too"));
+        assert_eq!(background, plain.background.expect("default has one too"));
         assert_ne!(background.height, layout.bbox.height);
     }
 
@@ -1176,8 +1176,8 @@ mod tests {
         layout(&plain).expect("lays out")
     }
 
-    /// The default rendering keeps a word whole where `compat` breaks it, wraps between words as
-    /// `compat` does, and breaks a word wider than the bound.
+    /// Whole words stay unbroken up to `WHOLE_WORD_LIMIT`, wrap between words normally, and break
+    /// when a single word exceeds the bound.
     #[test]
     fn the_design_mode_keeps_a_word_whole_up_to_the_bound() {
         let styles = [];

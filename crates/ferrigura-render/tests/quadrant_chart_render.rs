@@ -116,26 +116,30 @@ fn the_groups_of_the_chart_come_in_the_reference_order() {
 #[test]
 fn a_point_is_placed_with_the_scale_digits_of_the_reference() {
     let svg = draw(COMPLETE);
-    // `Campaign C: [0.57, 0.69]` is drawn at the digits d3's scale gives (the fixture's SVG).
+    // `Campaign C: [0.57, 0.69]` keeps the d3 scale digits on its halo and point circle, with its
+    // label placed below the point without colliding with the quadrant edges.
     assert!(
         svg.contains("cx=\"295.47999999999996\" cy=\"176.44\""),
         "{svg}"
     );
     assert!(
-        svg.contains("translate(295.47999999999996, 181.44)"),
+        svg.contains("translate(303.6171875, 197.44) rotate(0)\">Campaign C</text>"),
         "{svg}"
     );
 }
 
 #[test]
 fn a_coordinate_the_scale_cannot_read_drops_its_attribute_and_writes_undefined() {
-    // `0,5` reads as NaN: the circle has no `cx`, and the label's transform has `undefined`.
+    // `0,5` reads as NaN: both the halo and point circle drop `cx`, and the label's transform has
+    // `undefined`.
     let svg = draw("quadrantChart\n  Comma: [0,5, 0.5]\n");
     let circles = tags(&svg, "circle");
-    assert_eq!(circles.len(), 1);
-    assert!(!circles[0].contains("cx="), "{}", circles[0]);
-    // `0.5` on the y axis of the bare chart (5 to 495) is 250.
-    assert!(circles[0].contains("cy=\"250\""), "{}", circles[0]);
+    assert_eq!(circles.len(), 2);
+    for circle in &circles {
+        assert!(!circle.contains("cx="), "{circle}");
+        // `0.5` on the y axis of the bare chart (5 to 495) is 250.
+        assert!(circle.contains("cy=\"250\""), "{circle}");
+    }
     assert!(svg.contains("transform=\"translate(undefined, "), "{svg}");
 }
 
@@ -151,8 +155,12 @@ fn a_y_coordinate_the_scale_cannot_read_writes_nan_in_the_label() {
 #[test]
 fn a_point_takes_the_redux_nan_fill_and_stroke() {
     // The redux themes give the point fill `hsl(240, 90%, NaN%)` (`theme-redux-color.js` 350-352).
+    // Each point emits a soft halo circle followed by the point circle itself.
     let svg = draw(COMPLETE);
-    let circle = tags(&svg, "circle")[0];
+    let circles = tags(&svg, "circle");
+    let halo = circles[0];
+    let circle = circles[1];
+    assert!(halo.contains("fill-opacity=\"0.14\""), "{halo}");
     assert!(circle.contains("fill=\"hsl(240, 90%, NaN%)\""), "{circle}");
     assert!(
         circle.contains("stroke=\"hsl(240, 90%, NaN%)\""),

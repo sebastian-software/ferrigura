@@ -72,9 +72,6 @@ fn update(edge: &mut Option<f64>, value: f64, fun: fn(f64, f64) -> f64) {
 /// The bounds state (`bounds` in `sequenceRenderer.ts`).
 #[derive(Debug, Clone, Default)]
 pub struct Bounds {
-    /// A border legend keeps the top at its opening row. Padding the first message
-    /// upward as well would pull the border back over the preceding message.
-    pub pin_legends: bool,
     /// `bounds.data`: the edges of the whole diagram so far.
     pub data: Extent,
     /// `bounds.verticalPos`: the y of the next row.
@@ -116,7 +113,9 @@ impl Bounds {
             cnt += 1;
             let n = (items_len - cnt + 1) as f64;
             let item = &mut self.items[index];
-            if !self.pin_legends || item.fill.is_some() {
+            // A border legend keeps the top at its opening row; only filled `rect`
+            // blocks expand upward around their contents.
+            if item.fill.is_some() {
                 update(&mut item.extent.starty, starty - n * box_margin, js_min);
             }
             update(&mut item.extent.stopy, stopy + n * box_margin, js_max);
@@ -277,7 +276,7 @@ mod tests {
 
         let lp = bounds.end_block().expect("the loop is open");
         assert_eq!(lp.extent.startx, Some(125.0 - BOX_MARGIN));
-        assert_eq!(lp.extent.starty, Some(150.0 - BOX_MARGIN));
+        assert_eq!(lp.extent.starty, Some(150.0));
         assert_eq!(lp.extent.stopx, Some(150.0 + BOX_MARGIN));
         assert_eq!(lp.extent.stopy, Some(200.0 + BOX_MARGIN));
 
@@ -301,13 +300,13 @@ mod tests {
         // The innermost loop is closed first.
         let inner = bounds.end_block().expect("the inner loop is open");
         assert_eq!(inner.extent.startx, Some(200.0 - BOX_MARGIN));
-        assert_eq!(inner.extent.starty, Some(200.0 - BOX_MARGIN));
+        assert_eq!(inner.extent.starty, Some(200.0));
         assert_eq!(inner.extent.stopx, Some(300.0 + BOX_MARGIN));
         assert_eq!(inner.extent.stopy, Some(300.0 + BOX_MARGIN));
 
         let outer = bounds.end_block().expect("the outer loop is open");
         assert_eq!(outer.extent.startx, Some(200.0 - 2.0 * BOX_MARGIN));
-        assert_eq!(outer.extent.starty, Some(200.0 - 2.0 * BOX_MARGIN));
+        assert_eq!(outer.extent.starty, Some(200.0));
         assert_eq!(outer.extent.stopx, Some(300.0 + 2.0 * BOX_MARGIN));
         assert_eq!(outer.extent.stopy, Some(300.0 + 2.0 * BOX_MARGIN));
 
@@ -328,14 +327,26 @@ mod tests {
 
         let lp = bounds.end_block().expect("the loop is open");
         assert_eq!(lp.extent.startx, Some(50.0 - BOX_MARGIN));
-        assert_eq!(lp.extent.starty, Some(50.0 - BOX_MARGIN));
+        assert_eq!(lp.extent.starty, Some(200.0));
         assert_eq!(lp.extent.stopx, Some(300.0 + BOX_MARGIN));
         assert_eq!(lp.extent.stopy, Some(300.0 + BOX_MARGIN));
 
-        // After the loop, the bounds are the loop's edges.
+        // After the loop, the diagram bounds expand around the loop's edges.
         assert_eq!(bounds.data.startx, lp.extent.startx);
-        assert_eq!(bounds.data.starty, lp.extent.starty);
+        assert_eq!(bounds.data.starty, Some(50.0 - BOX_MARGIN));
         assert_eq!(bounds.data.stopx, lp.extent.stopx);
         assert_eq!(bounds.data.stopy, lp.extent.stopy);
+    }
+
+    #[test]
+    fn a_filled_rect_block_expands_its_top_edge_around_its_contents() {
+        let mut bounds = Bounds::default();
+        bounds.insert(BOX_MARGIN, 100.0, 100.0, 200.0, 200.0);
+        bounds.vertical_pos = 200.0;
+        bounds.new_block(None, Some("rgb(200, 220, 240)".to_owned()));
+        bounds.insert(BOX_MARGIN, 50.0, 50.0, 300.0, 300.0);
+
+        let rect = bounds.end_block().expect("the rect is open");
+        assert_eq!(rect.extent.starty, Some(50.0 - BOX_MARGIN));
     }
 }

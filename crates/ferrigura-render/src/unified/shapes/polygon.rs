@@ -10,39 +10,11 @@ use crate::unified::data::Node;
 use crate::unified::geom::{BBox, Point};
 use crate::unified::label::LabelLayout;
 
-/// `question.ts`: a square turned on its corner, with the label in it. The outline is drawn half
-/// a unit to the right of the box it is measured with (`question.ts:55-56`).
-pub(super) fn question(input: &ShapeInput<'_>) -> Part {
-    if input.config.section.design.is_some() {
-        return flat_question(input);
-    }
-    let node = input.node;
-    let label = label_helper(input, false);
-    let width = label.bbox.width + node.padding;
-    let height = label.bbox.height + node.padding;
-    let size = width + height;
-    let points = question_points(size);
-    let translate_x = -size / 2.0 + 0.5;
-    let translate_y = size / 2.0;
-    let styles = styles2string(node);
-    let style = attribute_if(&styles.node);
-    let svg = format!(
-        "<polygon points=\"{}\" class=\"label-container\" transform=\"translate({}, {})\"{style}/>",
-        util::points_attribute(&points),
-        number(translate_x),
-        number(translate_y),
-    );
-    let bbox = BBox::from_points(points)
-        .unwrap_or_default()
-        .translate(translate_x, translate_y);
-    Part::with_centered_label(svg, bbox, Intersect::Question, label)
-}
-
-/// The decision of the default rendering: a flat rhombus, wider than tall, around the label
+/// Decision shape (`question.ts`): a flat rhombus, wider than tall, around the label
 /// (`docs/decisions/0023-the-default-rendering.md`). Its size is [`flat_diamond_size`]; the label
 /// keeps its own width, not the node's minimum, which the rhombus sets as its least width instead.
-/// It takes no size of its own, as the reference's diamond does not.
-fn flat_question(input: &ShapeInput<'_>) -> Part {
+/// It takes no size of its own.
+pub(super) fn question(input: &ShapeInput<'_>) -> Part {
     let node = input.node;
     let label = label_helper(input, true);
     let least_width = node.min_width.unwrap_or(0.0) + 2.0 * FLAT_DIAMOND_PAD_X;
@@ -96,16 +68,6 @@ pub(super) fn flat_diamond_points(width: f64, height: f64) -> [Point; 4] {
         Point::new(width / 2.0, 0.0),
         Point::new(0.0, height / 2.0),
         Point::new(-width / 2.0, 0.0),
-    ]
-}
-
-/// The corners of the diamond of side `size` (`question.ts`), in the shape's own coordinates.
-pub(super) fn question_points(size: f64) -> [Point; 4] {
-    [
-        Point::new(size / 2.0, 0.0),
-        Point::new(size, -size / 2.0),
-        Point::new(size / 2.0, -size),
-        Point::new(0.0, -size / 2.0),
     ]
 }
 
@@ -530,19 +492,8 @@ mod tests {
     use crate::unified::geom::CenterBox;
     use crate::unified::label::LabelLayout;
 
-    /// `calcIntersect` rebuilds the diamond from the box it is given, so an edge leaving the
-    /// bottom meets the box's own corner, whatever size the drawn diamond had.
-    #[test]
-    fn a_diamond_meets_its_edges_at_the_corners_of_its_box() {
-        let below = Point::new(0.0, 500.0);
-        for side in [100.0, 161.300_003_051_757_8] {
-            let corner = Intersect::Question.intersect(CenterBox::new(0.0, 0.0, side, side), below);
-            assert_eq!(corner, Point::new(0.0, -side / 2.0 + side), "{side}");
-        }
-    }
-
-    // The bounding boxes of the reference's polygon shapes for a 120 by 17 label, as their
-    // handlers compute them (shapes-core.md §2.1).
+    // The bounding boxes of the polygon shapes for a 120 by 17 label, as their handlers compute
+    // them (shapes-core.md §2.1).
 
     #[test]
     fn a_neo_hexagon_is_the_label_plus_the_neo_padding_on_each_side() {
@@ -556,20 +507,7 @@ mod tests {
         assert!((shape.bbox.height - 87.0).abs() < 1e-4, "{:?}", shape.bbox);
     }
 
-    #[test]
-    fn a_question_is_a_square_of_the_label_plus_the_padding() {
-        let label = LabelLayout::of_box(BBox::new(-60.0, 0.0, 120.0, 17.0));
-        let shape = draw_box(&node("question", "classic"), &label);
-        // size = (120 + 15) + (17 + 15) = 167; the outline is moved by -size/2 + 0.5.
-        assert!((shape.bbox.width - 167.0).abs() < 1e-9, "{:?}", shape.bbox);
-        assert!(
-            (shape.bbox.x - (-167.0 / 2.0 + 0.5)).abs() < 1e-9,
-            "{:?}",
-            shape.bbox
-        );
-    }
-
-    /// The decision of the default rendering for a label box.
+    /// The decision for a label box.
     fn flat(label: BBox) -> crate::unified::shapes::ShapeOutput {
         use crate::unified::Fixture;
         use ferrigura_model::config::MermaidConfig;
@@ -577,8 +515,7 @@ mod tests {
             MermaidConfig::default(),
             &super::super::test_support::theme(),
         );
-        let mut config = fixture.config();
-        config.section.design = Some(crate::design::Tone::Light);
+        let config = fixture.config();
         let mut node = node("question", "neo");
         node.label = "Valid?".to_owned();
         crate::unified::shapes::draw(&ShapeInput {
@@ -670,14 +607,6 @@ mod tests {
             let point = shape.intersect.intersect(node, probe);
             assert!(point.distance(tip) < 1e-9, "{point:?}");
         }
-    }
-
-    #[test]
-    fn the_default_decision_stays_the_reference_square() {
-        let label = LabelLayout::of_box(BBox::new(-60.0, 0.0, 120.0, 17.0));
-        let shape = draw_box(&node("question", "neo"), &label);
-        assert_eq!(shape.bbox.width, shape.bbox.height);
-        assert_eq!(shape.intersect, Intersect::Question);
     }
 
     #[test]

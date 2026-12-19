@@ -50,20 +50,19 @@ pub fn render_with_animation(
     input: &Context<'_, XyChartDiagram, XYChartConfig>,
     animation: Option<crate::animation::Animation>,
 ) -> Result<String, RenderError> {
-    render_with_design(input, animation, None)
+    render_with_design(input, animation, crate::design::Tone::Light)
 }
 
-/// [`render_with_animation`] in the default rendering when `design` gives its tone
-/// (`docs/decisions/0023-the-default-rendering.md`). The colors are the default's theme variables;
-/// what the mode decides here is a data label's color where the theme gives none: the series' text
-/// color on a bar, the text color beside it.
+/// [`render_with_animation`] for the given rendering tone
+/// (`docs/decisions/0023-the-default-rendering.md`). Where the theme gives no data label color,
+/// the tone selects the series' text color on a bar and the title color beside it.
 ///
 /// # Errors
 /// Returns the errors of [`render_with_animation`].
 pub fn render_with_design(
     input: &Context<'_, XyChartDiagram, XYChartConfig>,
     animation: Option<crate::animation::Animation>,
-    design: Option<crate::design::Tone>,
+    tone: crate::design::Tone,
 ) -> Result<String, RenderError> {
     let mut drawing = animation.map(|options| crate::animation::Drawing::new(input.id, options));
     let mut plot_times = std::collections::HashMap::new();
@@ -74,11 +73,10 @@ pub fn render_with_design(
     config.fonts = input.text_fonts();
     let primary = config.fonts.face(FontWeight::Normal, FontStyle::Normal)?;
     let mut theme = config::theme_config(tokens.xy_chart.as_ref());
-    if let Some(tone) = design
-        && tokens
-            .xy_chart
-            .as_ref()
-            .is_none_or(|xy| xy.data_label_color.text().is_none())
+    if tokens
+        .xy_chart
+        .as_ref()
+        .is_none_or(|xy| xy.data_label_color.text().is_none())
     {
         theme.data_label_color = if input.section.show_data_label_outside_bar {
             theme.title_color.clone()
@@ -95,9 +93,9 @@ pub fn render_with_design(
     })?;
     let label_data: Vec<Option<f64>> = first.data().iter().map(|point| point.y).collect();
 
-    let mut guides = design.map(|_| builder::Guides::default());
-    let shapes = builder::build(&config, &data, &theme, guides.as_mut())?;
-    let mixed = guides.as_ref().is_some_and(|g| !g.points.is_empty()) && !config.show_data_label;
+    let mut guides = builder::Guides::default();
+    let shapes = builder::build(&config, &data, &theme, &mut guides)?;
+    let mixed = !guides.points.is_empty() && !config.show_data_label;
 
     let mut main = vec![Node::Element(
         Element::new("rect")
@@ -106,8 +104,8 @@ pub fn render_with_design(
             .with("class", "background")
             .with("fill", theme.background_color.clone()),
     )];
-    if let Some(g) = &guides {
-        let b = g.bounds;
+    {
+        let b = guides.bounds;
         let mut grid = Element::new("g")
             .with("class", "chart-grid")
             .with("stroke", theme.title_color.clone())
@@ -190,7 +188,7 @@ pub fn render_with_design(
             Drawable::Rect { data: bars, .. } => {
                 for (index, rect) in bars.iter().enumerate() {
                     let mut element = rect_element(rect);
-                    if plot && design.is_some() {
+                    if plot {
                         let radius = js_number(
                             7.0_f64
                                 .min(rect.width / 2.0)
@@ -242,9 +240,7 @@ pub fn render_with_design(
                 for (index, text) in items.iter().enumerate() {
                     texts.push(decode_entities(&text.text));
                     let mut element = text_element(text, &primary);
-                    if design.is_some()
-                        && shape.groups().first().is_some_and(|s| s == "chart-title")
-                    {
+                    if shape.groups().first().is_some_and(|s| s == "chart-title") {
                         element.set("text-anchor", "start");
                         element.set("transform", format!("translate(6, {})", js_number(text.y)));
                         element.set("font-weight", crate::svg::chart_emphasis(&primary));
@@ -269,13 +265,11 @@ pub fn render_with_design(
             Drawable::Path { data: paths, .. } => {
                 for (index, path) in paths.iter().enumerate() {
                     let mut element = path_element(path);
-                    if design.is_some() {
-                        if plot {
-                            element.set_num("stroke-width", path.stroke_width.max(2.6));
-                            element.set("stroke-linejoin", "round");
-                        } else if shape.groups().first().is_some_and(|g| g.ends_with("-axis")) {
-                            element.set("opacity", "0.23");
-                        }
+                    if plot {
+                        element.set_num("stroke-width", path.stroke_width.max(2.6));
+                        element.set("stroke-linejoin", "round");
+                    } else if shape.groups().first().is_some_and(|g| g.ends_with("-axis")) {
+                        element.set("opacity", "0.23");
                     }
                     if plot && let Some(drawing) = &mut drawing {
                         let (svg, timing) = drawing.path(
@@ -289,9 +283,7 @@ pub fn render_with_design(
                     }
                     element = reveal_legend(element, legend_times.get(index), drawing.as_mut());
                     parent.push(Node::Element(element));
-                    if let Some(g) = &guides
-                        && let Some(points) = g.points.get(plot_id)
-                    {
+                    if let Some(points) = guides.points.get(plot_id) {
                         let mut marks = Element::new("g").with("class", "line-points");
                         let mut previous: Option<(f64, f64)> = None;
                         for (x, y, value) in points {
@@ -313,7 +305,7 @@ pub fn render_with_design(
                             if let Some(text) = value {
                                 let width =
                                     ferrigura_text::measure_box(&primary, text, 16.0)?.width();
-                                let b = g.bounds;
+                                let b = guides.bounds;
                                 let span = if config.horizontal { b.height } else { b.width }
                                     / points.len() as f64;
                                 let (tx, ty) = if config.horizontal {

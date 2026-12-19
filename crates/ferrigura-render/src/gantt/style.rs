@@ -194,7 +194,7 @@ pub(crate) fn style_element(
     family: &str,
     families: &[EmbeddedFamily],
     extra: &str,
-    design: Option<Tone>,
+    design: Tone,
 ) -> String {
     // `family` is the quoted `font-family` list of the embedded faces, or empty.
     let font = if family.is_empty() {
@@ -215,21 +215,17 @@ pub(crate) fn style_element(
         None => {
             let _ = write!(out, "#{id}{{");
             write_declarations(&mut out, theme.light);
-            if let Some(tone) = design {
-                write_series_declarations(&mut out, tone);
-            }
+            write_series_declarations(&mut out, design);
             out.push('}');
         }
         Some(dark) => {
             let mut light_block = format!("#{id}{{");
             write_declarations(&mut light_block, theme.light);
+            write_series_declarations(&mut light_block, Tone::Light);
+            light_block.push('}');
             let mut dark_block = format!("#{id}{{");
             write_declarations(&mut dark_block, dark);
-            if design.is_some() {
-                write_series_declarations(&mut light_block, Tone::Light);
-                write_series_declarations(&mut dark_block, Tone::Dark);
-            }
-            light_block.push('}');
+            write_series_declarations(&mut dark_block, Tone::Dark);
             dark_block.push('}');
             out.push_str(&crate::scheme::both(&light_block, &dark_block));
         }
@@ -247,24 +243,18 @@ pub(crate) fn style_element(
         }
         let _ = write!(out, "{{{body}}}");
     }
-    if design.is_some() {
-        write_design_rules(&mut out, id, series_by_section(theme.light, design));
-    }
+    write_design_rules(&mut out, id, series_by_section(theme.light, design));
     out.push_str(extra);
     assemble_stylesheet(id, families, out, true)
 }
 
 /// The number of section classes the rules name, `section0` to `section3`: the series colors of the
-/// sections in the default rendering are the first this many of the palette.
+/// sections are the first this many of the palette.
 const SECTION_CLASSES: usize = 4;
 
-/// Whether the bars of each section take its series color in the default rendering: they do while
-/// the task colors are the default's own. A user's `taskBkgColor` or `taskBorderColor` colors every
-/// bar alike, as in `compat`.
-pub(crate) fn series_by_section(tokens: &ThemeTokens, design: Option<Tone>) -> bool {
-    let Some(tone) = design else {
-        return false;
-    };
+/// Whether the bars of each section take its series color: they do while the task colors are
+/// ferrigura's defaults. A user's `taskBkgColor` or `taskBorderColor` colors every bar alike.
+pub(crate) fn series_by_section(tokens: &ThemeTokens, tone: Tone) -> bool {
     let is = |token: &Token, colour: &str| {
         token
             .text()

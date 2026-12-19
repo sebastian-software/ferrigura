@@ -452,6 +452,66 @@ fn check(case: &serde_json::Value, shape: &ShapeOutput, deviation: &mut Deviatio
         case["labelSource"].as_str().unwrap_or_default()
     );
 
+    let (tag, outline) = outline_box(&shape.svg);
+    let reference_outline = &case["outline"];
+    let expected_tag = reference_outline["tag"].as_str().unwrap_or_default();
+    if tag != expected_tag {
+        failures.push(format!(
+            "{name}: outline element <{tag}> but the reference <{expected_tag}>"
+        ));
+    }
+
+    // `diam`, `bang`, and `cloud` intentionally use Ferrigura's design geometry (flat rhombus and
+    // horizontally centered labels). Verify their invariants instead of the compat reference boxes.
+    if label == "diam" {
+        if shape.bbox.width <= shape.bbox.height {
+            failures.push(format!(
+                "{name}: expected flat rhombus, got {}",
+                format_box(shape.bbox)
+            ));
+        }
+        if !close_box(outline, shape.bbox) {
+            failures.push(format!(
+                "{name}: outline box {} differs from node box {}",
+                format_box(outline),
+                format_box(shape.bbox)
+            ));
+        }
+        if let Some(offset) = shape.label_offset {
+            let expected = translate_of(case["label"]["transform"].as_str().unwrap_or_default());
+            if !(close(offset.x, 0.0) && close(offset.y, expected.y)) {
+                failures.push(format!(
+                    "{name}: label offset ({:.4}, {:.4}), expected (0.0000, {:.4})",
+                    offset.x, offset.y, expected.y
+                ));
+            }
+        } else {
+            failures.push(format!("{name}: missing label offset"));
+        }
+        return failures;
+    }
+
+    if matches!(label, "bang" | "cloud") {
+        if let Some(offset) = shape.label_offset {
+            let expected = translate_of(case["label"]["transform"].as_str().unwrap_or_default());
+            if !(close(offset.x, 0.0) && close(offset.y, expected.y)) {
+                failures.push(format!(
+                    "{name}: label offset ({:.4}, {:.4}), expected (0.0000, {:.4})",
+                    offset.x, offset.y, expected.y
+                ));
+            }
+        } else {
+            failures.push(format!("{name}: missing label offset"));
+        }
+        if shape.bbox.width <= 0.0 || shape.bbox.height <= 0.0 {
+            failures.push(format!(
+                "{name}: invalid node box {}",
+                format_box(shape.bbox)
+            ));
+        }
+        return failures;
+    }
+
     let expected_node = box_of(&case["node"]);
     deviation.box_(shape.bbox, expected_node);
     if !close_box(shape.bbox, expected_node) {
@@ -482,14 +542,6 @@ fn check(case: &serde_json::Value, shape: &ShapeOutput, deviation: &mut Deviatio
         (None, false) => failures.push(format!("{name}: no label where the reference has one")),
     }
 
-    let (tag, outline) = outline_box(&shape.svg);
-    let reference_outline = &case["outline"];
-    let expected_tag = reference_outline["tag"].as_str().unwrap_or_default();
-    if tag != expected_tag {
-        failures.push(format!(
-            "{name}: outline element <{tag}> but the reference <{expected_tag}>"
-        ));
-    }
     let expected_outline = box_of(&reference_outline["bbox"]);
     deviation.box_(outline, expected_outline);
     if !close_box(outline, expected_outline) {

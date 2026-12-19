@@ -16,10 +16,9 @@ use ferrigura_model::state::ClassDef;
 use ferrigura_model::theme::{ThemeTokens, Token};
 use ferrigura_text::EmbeddedFamily;
 
-use crate::context::{Globals, ThemeView};
+use crate::context::ThemeView;
 use crate::design::{self, Tone};
 use crate::svg::assemble_stylesheet;
-use crate::unified::palette::{Palette, palette};
 
 /// The color tokens that the rules name, each declared as a custom property on the diagram's id, in the
 /// order of the custom properties.
@@ -55,34 +54,27 @@ fn color_tokens(tokens: &ThemeTokens) -> [(&'static str, &Token); 24] {
     ]
 }
 
-/// The flood of the drop shadows in a light scheme, and in a dark one.
-const LIGHT_FLOOD: &str = "#000000";
-const DARK_FLOOD: &str = "#FFFFFF";
-
 /// The fill of an alternate composite and of a region when the theme gives no `altBackground`.
 const ALT_BACKGROUND: &str = "#efefef";
 
-/// Room for the rules of a state style sheet besides its font faces: about 14 KiB with a palette.
+/// Room for the rules of a state style sheet besides its font faces.
 const RULES_CAPACITY: usize = 16 * 1024;
 
 /// The `<style>` element's content for a state diagram with the id `svg_id`, escaped for XML so
 /// that it can be written as the element's text. `families` are the embedded font subsets of the
-/// text, whose `@font-face` rules come first, as for the flowchart. In the default rendering
-/// (`design`), the mode's rules follow the state rules, and the default's own properties take the
-/// place of the palette and the look's flood (`docs/decisions/0023-the-default-rendering.md`).
+/// text, whose `@font-face` rules come first, as for the flowchart
+/// (`docs/decisions/0023-the-default-rendering.md`).
 #[must_use]
 pub fn style_sheet(
     svg_id: &str,
     theme: ThemeView<'_>,
-    globals: &Globals,
     classes: &[ClassDef],
     families: &[EmbeddedFamily],
-    design: Option<Tone>,
+    design: Tone,
 ) -> String {
     diagram_style_sheet(
         svg_id,
         theme,
-        globals,
         classes,
         families,
         design,
@@ -93,10 +85,9 @@ pub fn style_sheet(
 pub(super) fn diagram_style_sheet(
     svg_id: &str,
     theme: ThemeView<'_>,
-    globals: &Globals,
     classes: &[ClassDef],
     families: &[EmbeddedFamily],
-    design: Option<Tone>,
+    design: Tone,
     composites: &std::collections::HashSet<&str>,
 ) -> String {
     let tokens = theme.light;
@@ -128,7 +119,7 @@ pub(super) fn diagram_style_sheet(
     let radius = tokens.radius.text().unwrap_or_else(|| "5".to_owned());
 
     let mut css = String::with_capacity(RULES_CAPACITY);
-    write_custom_properties(&mut css, &id, theme, globals, design);
+    write_custom_properties(&mut css, &id, theme, design);
 
     // styles.ts: the global rules every diagram gets.
     let _ = write!(
@@ -177,16 +168,9 @@ pub(super) fn diagram_style_sheet(
 {id} [data-look=\"neo\"].icon-shape .icon-neo path{{stroke:{stroke_neo};filter:{shadow};}}"
     );
 
-    // styles.js: the palette rules of each container slot, then the state rules. The default
-    // rendering gives groups their own tints.
-    if design.is_none() {
-        write_palette_rules(&mut css, &id, globals, tokens);
-    }
     write_state_rules(&mut css, &id, tokens, &stroke_width, &radius, &shadow);
-    if design.is_some() {
-        write_design_rules(&mut css, &id);
-        design::group_rules(&mut css, &id, true);
-    }
+    write_design_rules(&mut css, &id);
+    design::group_rules(&mut css, &id, true);
 
     // The diagram's `classDef` rules: the classes' declarations, on every state of the class. A
     // class whose id holds braces or a comma, or whose styles hold braces, is left out so it
@@ -198,7 +182,7 @@ pub(super) fn diagram_style_sheet(
         {
             continue;
         }
-        let composite = design.is_some() && composites.contains(class.id.as_str());
+        let composite = composites.contains(class.id.as_str());
         if composite {
             // The body starts inside the title row. Only the outer frame takes the
             // composite's fill and stroke. Ordinary states keep the direct-child rule.
@@ -600,58 +584,6 @@ fn write_state_rules(
     );
 }
 
-/// The palette rules of `genColor` (`styles.js` 21-99): for each slot of the border palette, the
-/// outline and the tint of its containers. A theme without a palette, or one that is not a color
-/// theme, has none.
-fn write_palette_rules(out: &mut String, id: &str, globals: &Globals, tokens: &ThemeTokens) {
-    let Some(palette) = palette(globals, tokens) else {
-        return;
-    };
-    let look = safe_look(&globals.look);
-    let mut slot = String::new();
-    for index in 0..palette.border.len() {
-        slot.clear();
-        let _ = write!(
-            slot,
-            "{id} [data-look=\"{look}\"][data-color-id=\"color-{index}\"]"
-        );
-        let border = &palette.border[index];
-        let tint = tint(&palette, index);
-        let _ = write!(
-            out,
-            "{slot}.statediagram-cluster rect.outer{{stroke:{border};{tint}}}\
-{slot}.statediagram-cluster rect.inner{{stroke:{border};}}\
-{slot}.statediagram-cluster rect.divider{{stroke:{border};{tint}}}\
-{slot}.statediagram-cluster .outer path[stroke='none']{{{tint}}}\
-{slot}.statediagram-cluster .outer path[fill='none']{{stroke:{border};}}\
-{slot}.statediagram-cluster .divider path[stroke='none']{{{tint}}}\
-{slot}.statediagram-cluster .divider path[fill='none']{{stroke:{border};}}"
-        );
-    }
-}
-
-/// The fill of a slot: the palette's background at the slot's index, wrapped to its length, or
-/// nothing when the palette has no fills (`genColor`'s `tint`).
-fn tint(palette: &Palette, index: usize) -> String {
-    if palette.background.is_empty() {
-        String::new()
-    } else {
-        format!(
-            "fill:{};",
-            palette.background[index % palette.background.len()]
-        )
-    }
-}
-
-/// The look a stylesheet is written for: a bare word, else `classic` (`safeLook` in `colorThemeGate.ts`).
-fn safe_look(look: &str) -> &str {
-    let bare = !look.is_empty()
-        && look
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
-    if bare { look } else { "classic" }
-}
-
 /// A color of the rules: `var(--name)` for the first of the names the theme gives, else for the
 /// first name (the reference's `a || b`).
 fn colour(names: &[(&'static str, &Token)]) -> VarDisplay {
@@ -695,57 +627,29 @@ fn write_scoped(out: &mut String, id: &str, selectors: &str, declarations: fmt::
 
 /// Appends the custom properties of the colors, declared on the diagram's id. With one set of
 /// variables they are written as they are; with a light and a dark set, the values that differ are
-/// `light-dark()` pairs, as the flowchart writes them. In the default rendering, the default's own
-/// properties for the tone of each set take the place of the look's flood.
-fn write_custom_properties(
-    css: &mut String,
-    id: &str,
-    theme: ThemeView<'_>,
-    globals: &Globals,
-    design: Option<Tone>,
-) {
-    let write_block = |out: &mut String, tokens: &ThemeTokens, flood: &str, tone: Tone| {
+/// `light-dark()` pairs, as the flowchart writes them.
+fn write_custom_properties(css: &mut String, id: &str, theme: ThemeView<'_>, tone: Tone) {
+    let write_block = |out: &mut String, tokens: &ThemeTokens, tone: Tone| {
         out.push_str(id);
         out.push('{');
         write_color_declarations(out, tokens);
-        match design {
-            Some(_) => {
-                // The title of a composite state reads the title color, which the state rules do not.
-                if let Some(color) = tokens.title_color.text() {
-                    let _ = write!(out, "--titleColor:{color};");
-                }
-                design::write_declarations(out, tone, Some(tokens));
-                design::group_colors(out, tone, tokens, true);
-            }
-            None => {
-                let _ = write!(out, "--floodColor:{flood};");
-            }
+        // The title of a composite state reads the title color, which the state rules do not.
+        if let Some(color) = tokens.title_color.text() {
+            let _ = write!(out, "--titleColor:{color};");
         }
+        design::write_declarations(out, tone, Some(tokens));
+        design::group_colors(out, tone, tokens, true);
         out.push('}');
     };
     match theme.dark {
-        None => write_block(
-            css,
-            theme.light,
-            flood(globals),
-            design.unwrap_or(Tone::Light),
-        ),
+        None => write_block(css, theme.light, tone),
         Some(dark) => {
             let mut light_block = String::new();
-            write_block(&mut light_block, theme.light, LIGHT_FLOOD, Tone::Light);
+            write_block(&mut light_block, theme.light, Tone::Light);
             let mut dark_block = String::new();
-            write_block(&mut dark_block, dark, DARK_FLOOD, Tone::Dark);
+            write_block(&mut dark_block, dark, Tone::Dark);
             css.push_str(&crate::scheme::both(&light_block, &dark_block));
         }
-    }
-}
-
-/// The flood of the drop shadows for a configuration: white for a theme whose name says dark.
-fn flood(globals: &Globals) -> &'static str {
-    if globals.theme.contains("dark") {
-        DARK_FLOOD
-    } else {
-        LIGHT_FLOOD
     }
 }
 
@@ -760,7 +664,6 @@ fn write_color_declarations(out: &mut String, tokens: &ThemeTokens) {
 
 #[cfg(test)]
 mod tests {
-    use ferrigura_model::config::MermaidConfig;
     use ferrigura_model::theme::Theme;
     use ferrigura_model::value::Value;
 
@@ -801,10 +704,9 @@ mod tests {
                 light: &tokens,
                 dark: None,
             },
-            &Globals::of(&MermaidConfig::default()),
             &classes,
             &[],
-            None,
+            Tone::Light,
         );
         assert!(sheet.contains("--stateBkg:a&amp;b;"), "{sheet}");
         assert!(!sheet.contains("&amp;amp;"), "{sheet}");

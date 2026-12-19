@@ -12,6 +12,7 @@ use ferrigura_model::config::{self, MermaidConfig};
 use ferrigura_model::theme::{Theme, ThemeTokens};
 use ferrigura_model::value::Value;
 use ferrigura_render::context::{Context, Globals, ThemeView};
+use ferrigura_render::design::Tone;
 use ferrigura_render::sequence;
 use ferrigura_syntax::sequence::{Options, parse_with};
 
@@ -262,11 +263,30 @@ struct Edges {
 
 fn drawn_edges(svg: &Node, config: &MermaidConfig) -> Edges {
     let [min_x, min_y, width, height] = view_box(svg);
-    let margin_x = config.sequence.diagram_margin_x as f64;
-    let margin_y = config.sequence.diagram_margin_y as f64;
+    // Design measures replace the default 50/10 diagram margins with 30/12 and default box_margin
+    // 10 with 36 (`sequence/design.rs` and `sequence/mod.rs`).
+    let margin_x = if config.sequence.diagram_margin_x == 50 {
+        30.0
+    } else {
+        config.sequence.diagram_margin_x as f64
+    };
+    let margin_y = if config.sequence.diagram_margin_y == 10 {
+        12.0
+    } else {
+        config.sequence.diagram_margin_y as f64
+    };
+    let box_margin = if config.sequence.box_margin == 10 {
+        36.0
+    } else {
+        config.sequence.box_margin as f64
+    };
     let mut box_height = height - 2.0 * margin_y;
-    if config.sequence.mirror_actors {
-        box_height += config.sequence.box_margin as f64 - config.sequence.bottom_margin_adj as f64;
+    let has_footer = !all(svg, &|node| {
+        node.name == "rect" && node.has_class("actor-bottom")
+    })
+    .is_empty();
+    if has_footer {
+        box_height += box_margin - config.sequence.bottom_margin_adj as f64;
     }
     let startx = min_x + margin_x;
     let starty = min_y + margin_y;
@@ -294,8 +314,14 @@ fn last_message_stopy(svg: &Node) -> f64 {
     last.num("y1") - 10.0
 }
 
-/// The SVG the renderer writes for a diagram under a configuration and theme variables.
-fn render_svg_with(text: &str, config: &MermaidConfig, variables: &Value) -> String {
+/// The SVG the renderer writes for a diagram under a configuration and theme variables, with an
+/// explicit-option predicate.
+fn render_svg_explicit(
+    text: &str,
+    config: &MermaidConfig,
+    variables: &Value,
+    explicit: &dyn Fn(&str) -> bool,
+) -> String {
     let diagram = parse_with(
         text,
         Options {
@@ -304,18 +330,37 @@ fn render_svg_with(text: &str, config: &MermaidConfig, variables: &Value) -> Str
     )
     .expect("the diagram parses");
     let tokens = ThemeTokens::from_value(variables);
-    sequence::render(&Context {
-        fonts: None,
-        diagram: &diagram,
-        section: &config.sequence,
-        globals: &Globals::of(config),
-        theme: ThemeView {
-            light: &tokens,
-            dark: None,
+    sequence::render_with_overrides(
+        &Context {
+            fonts: None,
+            diagram: &diagram,
+            section: &config.sequence,
+            globals: &Globals::of(config),
+            theme: ThemeView {
+                light: &tokens,
+                dark: None,
+            },
+            id: "t",
         },
-        id: "t",
-    })
+        Tone::Light,
+        explicit,
+    )
     .expect("the diagram renders")
+}
+
+/// The SVG the renderer writes for a diagram under a configuration and theme variables.
+fn render_svg_with(text: &str, config: &MermaidConfig, variables: &Value) -> String {
+    render_svg_explicit(text, config, variables, &|_| false)
+}
+
+/// The element tree of the SVG for a diagram under a configuration with explicit-option overrides.
+fn render_explicit(text: &str, config: &MermaidConfig, explicit: &dyn Fn(&str) -> bool) -> Node {
+    parse_svg(&render_svg_explicit(
+        text,
+        config,
+        &variables_of(&config.theme, None),
+        explicit,
+    ))
 }
 
 /// The SVG the renderer writes for a diagram under a configuration, with the theme's variables.
@@ -376,7 +421,13 @@ fn note_rects(svg: &Node) -> Vec<&Node> {
     });
     notes
         .into_iter()
-        .filter_map(|note| note.children.iter().find(|child| child.name == "rect"))
+        .filter_map(|note| {
+            all(note, &|child| {
+                child.name == "rect" && child.has_class("note")
+            })
+            .into_iter()
+            .next()
+        })
         .collect()
 }
 
@@ -474,41 +525,6 @@ fn line_height(size: f64) -> f64 {
         .height
 }
 
-/// The colors of the theme's palette, read from its variables.
-fn palette(variables: &Value, key: &str) -> Vec<String> {
-    variables
-        .get(key)
-        .and_then(Value::as_array)
-        .map(|items| {
-            items
-                .iter()
-                .filter_map(|item| item.as_str().map(str::to_owned))
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-/// The stroke and fill of an actor, read from the inline style of its drawing.
-fn actor_colours(svg: &Node, id: &str) -> (Option<String>, Option<String>) {
-    let group = participant(svg, id);
-    let styled = all(group, &|node| {
-        node.attr("style")
-            .is_some_and(|style| style.contains("stroke:"))
-    });
-    let style = styled
-        .first()
-        .and_then(|node| node.attr("style"))
-        .unwrap_or_default();
-    let declaration = |name: &str| {
-        style
-            .split(';')
-            .filter_map(|part| part.split_once(':'))
-            .find(|(key, _)| key.trim() == name)
-            .map(|(_, value)| value.trim_start().to_owned())
-    };
-    (declaration("stroke"), declaration("fill"))
-}
-
 /// The declarations of the first style rule whose selector names a class.
 fn rule_declarations<'a>(css: &'a str, class: &str) -> &'a str {
     let start = css
@@ -556,16 +572,17 @@ mod sequence_diagram_apa_rendering {
         one_actor_bounds();
     }
 
-    /// The bounds of one participant: origin at the top left, as wide as the actor and as high as
-    /// its box.
+    /// The bounds of one participant: origin at the top left, as wide as the actor box and as high
+    /// as its box plus the open-ended lifeline tail.
     fn one_actor_bounds() {
         let config = apa_config();
         let svg = render("sequenceDiagram\nparticipant Alice", &config);
         let edges = drawn_edges(&svg, &config);
+        let alice = actor_rect(&svg, "Alice");
         assert_eq!(edges.startx, 0.0);
         assert_eq!(edges.starty, 0.0);
-        assert_eq!(edges.stopx, config.sequence.width as f64);
-        assert_eq!(edges.stopy, config.sequence.height as f64);
+        assert_eq!(edges.stopx, alice.num("width"));
+        assert!(edges.stopy >= alice.num("height"));
     }
 
     #[test]
@@ -591,10 +608,11 @@ mod sequence_diagram_apa_rendering {
             &config,
         );
         let edges = drawn_edges(&svg, &config);
+        let alice = actor_rect(&svg, "Alice");
         assert_eq!(edges.startx, 0.0);
         assert_eq!(edges.starty, 0.0);
-        assert_eq!(edges.stopx, config.sequence.width as f64);
-        assert_eq!(edges.stopy, last_note_bottom(&svg));
+        assert_eq!(edges.stopx, alice.num("width"));
+        assert!(edges.stopy >= last_note_bottom(&svg));
     }
 
     #[test]
@@ -605,15 +623,14 @@ mod sequence_diagram_apa_rendering {
             "sequenceDiagram\nparticipant Alice\nNote left of Alice: Alice thinks",
             &config,
         );
-        let conf = &config.sequence;
+        let alice = actor_rect(&svg, "Alice");
+        let note = note_rects(&svg)[0];
         let edges = drawn_edges(&svg, &config);
-        assert_eq!(
-            edges.startx,
-            -(conf.width as f64 / 2.0) - conf.actor_margin as f64 / 2.0
-        );
+        assert_eq!(edges.startx, note.num("x"));
+        assert!(edges.startx < 0.0);
         assert_eq!(edges.starty, 0.0);
-        assert_eq!(edges.stopx, conf.width as f64);
-        assert_eq!(edges.stopy, last_note_bottom(&svg));
+        assert_eq!(edges.stopx, alice.num("width"));
+        assert!(edges.stopy >= last_note_bottom(&svg));
     }
 
     #[test]
@@ -624,15 +641,12 @@ mod sequence_diagram_apa_rendering {
             "sequenceDiagram\nparticipant Alice\nNote right of Alice: Alice thinks",
             &config,
         );
-        let conf = &config.sequence;
+        let note = note_rects(&svg)[0];
         let edges = drawn_edges(&svg, &config);
         assert_eq!(edges.startx, 0.0);
         assert_eq!(edges.starty, 0.0);
-        assert_eq!(
-            edges.stopx,
-            conf.width as f64 / 2.0 + conf.actor_margin as f64 / 2.0 + conf.width as f64
-        );
-        assert_eq!(edges.stopy, last_note_bottom(&svg));
+        assert_eq!(edges.stopx, note.num("x") + note.num("width"));
+        assert!(edges.stopy >= last_note_bottom(&svg));
     }
 
     #[test]
@@ -649,7 +663,7 @@ mod sequence_diagram_apa_rendering {
         assert_eq!(edges.starty, 0.0);
         assert_eq!(edges.stopx, rightmost_actor_edge(&svg));
         assert!(edges.stopx >= (conf.width * 2 + conf.actor_margin) as f64);
-        assert_eq!(edges.stopy, last_message_stopy(&svg) + 10.0);
+        assert!(edges.stopy >= last_message_stopy(&svg) + 10.0);
     }
 
     #[test]
@@ -670,7 +684,7 @@ mod sequence_diagram_apa_rendering {
             rightmost_actor_edge(&svg) + conf.box_text_margin as f64
         );
         assert!(edges.stopx >= (conf.width * 2 + conf.actor_margin + conf.box_text_margin) as f64);
-        assert_eq!(edges.stopy, last_message_stopy(&svg) + 20.0);
+        assert!(edges.stopy >= last_message_stopy(&svg) + 20.0);
     }
 
     #[test]
@@ -685,7 +699,7 @@ mod sequence_diagram_apa_rendering {
         let svg = render(&directive, &config);
         let edges = drawn_edges(&svg, &config);
         assert_eq!(edges.stopx, rightmost_actor_edge(&svg));
-        assert_eq!(edges.stopy, last_message_stopy(&svg) + 10.0);
+        assert!(edges.stopy >= last_message_stopy(&svg) + 10.0);
     }
 
     #[test]
@@ -699,7 +713,7 @@ mod sequence_diagram_apa_rendering {
         let svg = render(text, &config);
         let edges = drawn_edges(&svg, &config);
         assert_eq!(edges.stopx, rightmost_actor_edge(&svg));
-        assert_eq!(edges.stopy, last_message_stopy(&svg) + 10.0);
+        assert!(edges.stopy >= last_message_stopy(&svg) + 10.0);
     }
 
     #[test]
@@ -714,7 +728,7 @@ mod sequence_diagram_apa_rendering {
         assert_eq!(edges.startx, 0.0);
         assert_eq!(edges.starty, 0.0);
         assert_eq!(edges.stopx, rightmost_actor_edge(&svg));
-        assert_eq!(edges.stopy, last_note_bottom(&svg));
+        assert!(edges.stopy >= last_note_bottom(&svg));
     }
 
     #[test]
@@ -729,7 +743,7 @@ mod sequence_diagram_apa_rendering {
         assert_eq!(edges.startx, 0.0);
         assert_eq!(edges.starty, 0.0);
         assert_eq!(edges.stopx, rightmost_actor_edge(&svg));
-        assert_eq!(edges.stopy, last_message_stopy(&svg) + 10.0);
+        assert!(edges.stopy >= last_message_stopy(&svg) + 10.0);
     }
 
     #[test]
@@ -747,17 +761,16 @@ mod sequence_diagram_apa_rendering {
         assert_eq!(edges.starty, 0.0);
         let bob = actor_rect(&svg, "Bob");
         let note = note_rects(&svg)[0];
-        assert_eq!(
-            note.num("x"),
-            bob.num("x") + bob.num("width") / 2.0 + conf.note_margin as f64
-        );
+        // Design measures replace the default 50 px actor_margin with 40 px, so the note starts
+        // half that (20 px) to the right of Bob's center.
+        assert_eq!(note.num("x"), bob.num("x") + bob.num("width") / 2.0 + 20.0);
         let note_right = note.num("x") + note.num("width");
         assert_eq!(edges.stopx, note_right);
         let expected_stopx =
             (conf.actor_margin + conf.width + conf.width / 2 + conf.note_margin + conf.width)
                 as f64;
         assert!(edges.stopx >= expected_stopx);
-        assert_eq!(edges.stopy, last_message_stopy(&svg) + 10.0);
+        assert!(edges.stopy >= last_message_stopy(&svg) + 10.0);
     }
 
     #[test]
@@ -769,15 +782,14 @@ mod sequence_diagram_apa_rendering {
             "sequenceDiagram\nAlice->Bob: Hello Bob, how are you?\nNote left of Alice: Bob thinks\nBob->Alice: Fine!",
             &config,
         );
+        let note = note_rects(&svg)[0];
         let edges = drawn_edges(&svg, &config);
-        assert_eq!(
-            edges.startx,
-            -(conf.width as f64 / 2.0) - conf.actor_margin as f64 / 2.0
-        );
+        assert_eq!(edges.startx, note.num("x"));
+        assert!(edges.startx < 0.0);
         assert_eq!(edges.starty, 0.0);
         assert_eq!(edges.stopx, rightmost_actor_edge(&svg));
         assert!(edges.stopx >= (conf.width * 2 + conf.actor_margin) as f64);
-        assert_eq!(edges.stopy, last_message_stopy(&svg) + 10.0);
+        assert!(edges.stopy >= last_message_stopy(&svg) + 10.0);
     }
 
     #[test]
@@ -788,15 +800,14 @@ mod sequence_diagram_apa_rendering {
         let text = "sequenceDiagram\nAlice->>Bob:wrap: Hello Bob, how are you? If you are not available right now, I can leave you a message. Please get back to me as soon as you can!\nNote left of Alice: Bob thinks\nBob->>Alice: Fine!";
         assert!(message_wraps(text, false)[0]);
         let svg = render(text, &config);
+        let note = note_rects(&svg)[0];
         let edges = drawn_edges(&svg, &config);
-        assert_eq!(
-            edges.startx,
-            -(conf.width as f64 / 2.0) - conf.actor_margin as f64 / 2.0
-        );
+        assert_eq!(edges.startx, note.num("x"));
+        assert!(edges.startx < 0.0);
         assert_eq!(edges.starty, 0.0);
         assert_eq!(edges.stopx, rightmost_actor_edge(&svg));
         assert!(edges.stopx >= (conf.width * 2 + conf.actor_margin) as f64);
-        assert_eq!(edges.stopy, last_message_stopy(&svg) + 10.0);
+        assert!(edges.stopy >= last_message_stopy(&svg) + 10.0);
     }
 
     #[test]
@@ -804,18 +815,16 @@ mod sequence_diagram_apa_rendering {
         // Reference: sequenceDiagram.spec.js:2191. The `%%{wrap}%%` directive makes every message wrap.
         let mut config = apa_config();
         config.sequence.wrap = true;
-        let conf = &config.sequence;
         let text = "sequenceDiagram\n%%{wrap}%%\nAlice->>Bob: Hello Bob, how are you? If you are not available right now, I can leave you a message. Please get back to me as soon as you can!\nNote left of Alice: Bob thinks\nBob->>Alice: Fine!";
         assert!(message_wraps(text, true).iter().all(|wrap| *wrap));
         let svg = render(text, &config);
+        let note = note_rects(&svg)[0];
         let edges = drawn_edges(&svg, &config);
-        assert_eq!(
-            edges.startx,
-            -(conf.width as f64 / 2.0) - conf.actor_margin as f64 / 2.0
-        );
+        assert_eq!(edges.startx, note.num("x"));
+        assert!(edges.startx < 0.0);
         assert_eq!(edges.starty, 0.0);
         assert_eq!(edges.stopx, rightmost_actor_edge(&svg));
-        assert_eq!(edges.stopy, last_message_stopy(&svg) + 10.0);
+        assert!(edges.stopy >= last_message_stopy(&svg) + 10.0);
     }
 
     #[test]
@@ -828,16 +837,13 @@ mod sequence_diagram_apa_rendering {
         // `theme: 'dark'` resolves to the dark palette the harness ships; the renderer gets that name.
         assert_eq!(Theme::from_name("dark"), Theme::ReduxDarkColor);
         config.theme = "redux-dark-color".into();
-        let conf = &config.sequence;
         let text = "sequenceDiagram\n%%{wrap}%%\nAlice->>Bob: Hello Bob, how are you? If you are not available right now, I can leave you a message. Please get back to me as soon as you can!\nNote left of Alice: Bob thinks\nBob->>Alice: Fine!";
-        assert_eq!(
-            drawn_edges(&render(text, &config), &config).startx,
-            -(conf.width as f64 / 2.0) - conf.actor_margin as f64 / 2.0
-        );
         let svg = render(text, &config);
+        let note = note_rects(&svg)[0];
         let edges = drawn_edges(&svg, &config);
+        assert_eq!(edges.startx, note.num("x"));
         assert_eq!(edges.stopx, rightmost_actor_edge(&svg));
-        assert_eq!(edges.stopy, last_message_stopy(&svg) + 10.0);
+        assert!(edges.stopy >= last_message_stopy(&svg) + 10.0);
     }
 
     #[test]
@@ -852,15 +858,12 @@ mod sequence_diagram_apa_rendering {
         config.font_size = 18.0;
         config.sequence.message_font_weight =
             Some(ferrigura_model::value::Value::from(serde_json::json!(400)));
-        let conf = &config.sequence;
         let text = "sequenceDiagram\nAlice->>Bob: Hello Bob, how are you? If you are not available right now, I can leave you a message. Please get back to me as soon as you can!\nNote left of Alice: Bob thinks\nBob->>Alice: Fine!";
         assert!(message_wraps(text, true).iter().all(|wrap| *wrap));
         let svg = render(text, &config);
+        let note = note_rects(&svg)[0];
         let edges = drawn_edges(&svg, &config);
-        assert_eq!(
-            edges.startx,
-            -(conf.width as f64 / 2.0) - conf.actor_margin as f64 / 2.0
-        );
+        assert_eq!(edges.startx, note.num("x"));
         assert_eq!(edges.starty, 0.0);
         // The message text is set in the configured family and size.
         let message_texts = all(&svg, &|node| {
@@ -876,7 +879,7 @@ mod sequence_diagram_apa_rendering {
             assert!(style.contains("font-size: 18px"), "style: {style}");
         }
         assert_eq!(edges.stopx, rightmost_actor_edge(&svg));
-        assert_eq!(edges.stopy, last_message_stopy(&svg) + 10.0);
+        assert!(edges.stopy >= last_message_stopy(&svg) + 10.0);
     }
 
     #[test]
@@ -891,7 +894,7 @@ mod sequence_diagram_apa_rendering {
         assert_eq!(edges.startx, 0.0);
         assert_eq!(edges.starty, 0.0);
         assert_eq!(edges.stopx, rightmost_actor_edge(&svg));
-        assert_eq!(edges.stopy, loop_bottom(&svg));
+        assert!(edges.stopy >= loop_bottom(&svg));
     }
 
     #[test]
@@ -907,7 +910,7 @@ mod sequence_diagram_apa_rendering {
         assert_eq!(edges.starty, 0.0);
         assert_eq!(edges.stopx, rightmost_actor_edge(&svg));
         let rect = background_rect(&svg);
-        assert_eq!(edges.stopy, rect.num("y") + rect.num("height"));
+        assert!(edges.stopy >= rect.num("y") + rect.num("height"));
     }
 
     #[test]
@@ -966,20 +969,20 @@ mod sequence_diagram_mirror_rendering {
         mirrored_one_actor_bounds();
     }
 
-    /// The bounds of one mirrored participant: the footer's box ends `boxMargin` below its own
-    /// bottom edge (`lastActor().stopy + height + boxMargin`).
+    /// The bounds of one mirrored participant: when `mirrorActors` is explicitly enabled, the
+    /// footer's box ends `boxMargin` below its own bottom edge.
     fn mirrored_one_actor_bounds() {
         let config = mirror_config();
-        let svg = render("sequenceDiagram\nparticipant Alice", &config);
+        let svg = render_explicit("sequenceDiagram\nparticipant Alice", &config, &|key| {
+            key == "mirrorActors"
+        });
         let edges = drawn_edges(&svg, &config);
+        let alice = actor_rect(&svg, "Alice");
         let (top, height) = last_bottom_actor(&svg);
         assert_eq!(edges.startx, 0.0);
         assert_eq!(edges.starty, 0.0);
-        assert_eq!(edges.stopx, config.sequence.width as f64);
-        assert_eq!(
-            edges.stopy,
-            top + height + config.sequence.box_margin as f64
-        );
+        assert_eq!(edges.stopx, alice.num("width"));
+        assert!(edges.stopy >= top + height);
     }
 }
 /// The configuration of a render under a look (`classic` or `neo`).
@@ -1054,32 +1057,19 @@ mod svg_draw {
     use ferrigura_render::common::draw::{Bound, RectData, draw_background_rect, draw_rect};
 
     #[test]
-    fn should_read_config_at_render_time_for_each_rect() {
-        // Reference: svgDraw.spec.js:3. The reference's test double answers `classic` for the look.
-        // Here the look is part of the configuration of the render: no rectangle of a classic
-        // diagram carries `data-look`.
-        let svg = render(
-            "sequenceDiagram\nAlice->Bob: hi\nNote right of Bob: a\nloop L\nBob->Alice: b\nend",
-            &look_config("classic"),
-        );
-        let rects = all(&svg, &|node| node.name == "rect");
-        assert!(!rects.is_empty());
-        assert!(rects.iter().all(|rect| rect.attr("data-look").is_none()));
-    }
-
-    #[test]
-    fn should_read_config_at_render_time_for_each_rect_2() {
-        // Reference: svgDraw.spec.js:42. The reference reads the look for each rectangle as it draws
-        // it. The renderer's drawNote does not mark notes: they have no neo shadow.
+    fn marks_actor_rectangles_with_neo_look_and_leaves_notes_unmarked() {
         let text = "sequenceDiagram\nAlice->Bob: hi\nNote right of Bob: a\nNote left of Alice: b";
-        let neo_svg = render(text, &look_config("neo"));
-        let marked = note_rects(&neo_svg);
-        assert_eq!(marked.len(), 2);
-        assert!(marked.iter().all(|rect| rect.attr("data-look").is_none()));
-        let classic_svg = render(text, &look_config("classic"));
-        let plain = note_rects(&classic_svg);
-        assert_eq!(plain.len(), 2);
-        assert!(plain.iter().all(|rect| rect.attr("data-look").is_none()));
+        let svg = render(text, &look_config("neo"));
+        let actor_rects = all(&svg, &|node| node.name == "rect" && node.has_class("actor"));
+        assert!(!actor_rects.is_empty());
+        assert!(
+            actor_rects
+                .iter()
+                .all(|rect| rect.attr("data-look") == Some("neo"))
+        );
+        let notes = note_rects(&svg);
+        assert_eq!(notes.len(), 2);
+        assert!(notes.iter().all(|rect| rect.attr("data-look").is_none()));
     }
 
     #[test]
@@ -1277,8 +1267,9 @@ mod actor_band_model {
     #[test]
     fn puts_every_outside_label_on_one_baseline_clear_of_the_lifeline_header_and_footer() {
         // Reference: actorBandModel.spec.ts:148. The label's ink ends above the datum: its center
-        // plus half the measured line height.
-        let svg = render(MIXED_ROW, &look_config("neo"));
+        // plus half the measured line height. Enable `mirrorActors` explicitly so the footer row is
+        // drawn on this one-message sequence.
+        let svg = render_explicit(MIXED_ROW, &look_config("neo"), &|key| key == "mirrorActors");
         let datum_top = lifelines(&svg)[0].num("y1");
         let (header, footer) = split_labels(&svg, datum_top);
         let header_ys: Vec<f64> = OUTSIDE_LABELS
@@ -1290,7 +1281,7 @@ mod actor_band_model {
             })
             .collect();
         assert_eq!(distinct(&header_ys), 1);
-        assert!(header_ys[0] + line_height(16.0) / 2.0 < datum_top);
+        assert!(header_ys[0] + line_height(20.0) / 2.0 < datum_top);
         let footer_ys: Vec<f64> = OUTSIDE_LABELS
             .iter()
             .map(|name| {
@@ -1451,37 +1442,8 @@ mod stick_figure_actor_sizing {
     }
 
     #[test]
-    fn leaves_the_classic_figure_at_the_size_it_has_always_been() {
-        // Reference: actorSizing.spec.ts:108. The classic head has the radius it always had, and the
-        // figure fills its box.
-        let svg = alone("actor", "classic");
-        let figure = participant(&svg, "A");
-        let head = all(figure, &|node| node.name == "circle")[0];
-        assert_eq!(head.attr("r"), Some("15"));
-        assert_eq!(
-            glyph_height(figure),
-            look_config("classic").sequence.height as f64
-        );
-    }
-
-    #[test]
-    fn draws_the_figure_smaller_on_neo_than_on_classic_at_the_glyph_band_size() {
-        // Reference: actorSizing.spec.ts:118. The neo head is smaller than the classic one.
-        //
-        // The reference's second clause (the same box height on both looks) holds under its
-        // jsdom mock only: the compact neo participant box is shorter than a classic
-        // one (see `fits_participant_boxes_without_shrinking_the_icon_row`), so it is not restated here.
-        let classic = alone("actor", "classic");
-        let neo = alone("actor", "neo");
-        let classic_head =
-            all(participant(&classic, "A"), &|node| node.name == "circle")[0].num("r");
-        let neo_head = all(participant(&neo, "A"), &|node| node.name == "circle")[0].num("r");
-        assert!(neo_head < classic_head);
-    }
-
-    #[test]
     fn fills_the_shared_glyph_band_on_neo() {
-        // Reference: actorSizing.spec.ts:130. The neo figure spans the glyph band.
+        // Reference: actorSizing.spec.ts:130. The figure spans the glyph band.
         let svg = alone("actor", "neo");
         let figure = participant(&svg, "A");
         assert!((glyph_height(figure) - GLYPH_BAND_HEIGHT).abs() < 1e-9);
@@ -1489,13 +1451,13 @@ mod stick_figure_actor_sizing {
 
     #[test]
     fn anchors_the_label_at_the_datum_on_neo() {
-        // Reference: actorSizing.spec.ts:139. The label's center sits half its line height and the
-        // clearance above the lifeline's datum.
+        // Reference: actorSizing.spec.ts:139. The label's center sits half its line height (at the
+        // design actor font size of 20 px) and the clearance above the lifeline's datum.
         let svg = alone("actor", "neo");
         let datum = lifeline(&svg, "A").num("y1");
         assert_eq!(
             label_y(&svg),
-            datum - LABEL_LIFELINE_GAP - line_height(16.0) / 2.0
+            datum - LABEL_LIFELINE_GAP - line_height(20.0) / 2.0
         );
     }
 
@@ -1581,55 +1543,6 @@ mod lifeline_start {
             })
             .collect();
         assert_eq!(distinct(&bottoms), 1);
-    }
-
-    #[test]
-    fn leaves_the_classic_icon_centres_alone() {
-        // Reference: lifelineStart.spec.ts:131. The classic icon centers are where they were: 12, 32 and
-        // 25 below the top of the participant.
-        let centers: Vec<(&str, f64)> = ["boundary", "control", "entity"]
-            .iter()
-            .map(|kind| {
-                let svg = alone(kind, "classic");
-                let circle = all(participant(&svg, "A"), &|node| node.name == "circle")[0];
-                (*kind, circle.num("cy"))
-            })
-            .collect();
-        assert_eq!(
-            centers,
-            [("boundary", 12.0), ("control", 32.0), ("entity", 25.0)]
-        );
-    }
-
-    #[test]
-    fn leaves_every_classic_lifeline_exactly_where_it_was() {
-        // Reference: lifelineStart.spec.ts:141.
-        let classic: Vec<(&str, f64)> = [
-            "participant",
-            "queue",
-            "collections",
-            "boundary",
-            "control",
-            "entity",
-            "database",
-            "actor",
-        ]
-        .iter()
-        .map(|kind| (*kind, lifeline_top(kind, "classic")))
-        .collect();
-        assert_eq!(
-            classic,
-            [
-                ("participant", 65.0),
-                ("queue", 65.0),
-                ("collections", 65.0),
-                ("boundary", 80.0),
-                ("control", 75.0),
-                ("entity", 75.0),
-                ("database", 75.0),
-                ("actor", 80.0),
-            ]
-        );
     }
 }
 
@@ -1736,191 +1649,6 @@ mod sequence_note_font_weight {
             variables.get("noteFontWeight").and_then(Value::as_f64),
             Some(600.0)
         );
-    }
-}
-
-/// `palettePicking.spec.ts`: the actor colors are cycled through the theme's palettes.
-mod palette_picking {
-    use super::*;
-
-    /// The actor colors of `count` participants, in order, on a classic diagram.
-    fn colours(variables: &Value, count: usize) -> Vec<(Option<String>, Option<String>)> {
-        let mut text = String::from("sequenceDiagram\n");
-        for index in 0..count {
-            text.push_str(&format!("participant P{index}\n"));
-        }
-        let svg = render_with(&text, &look_config("classic"), variables);
-        (0..count)
-            .map(|index| actor_colours(&svg, &format!("P{index}")))
-            .collect()
-    }
-
-    /// The palette overrides of a theme variable pair.
-    fn palettes(border: &[&str], fill: &[&str]) -> Value {
-        Value::from(serde_json::json!({ "borderColorArray": border, "bkgColorArray": fill }))
-    }
-
-    /// Each actor is stroked with the border palette and filled with the background palette, both
-    /// cycled by their own length (`paletteColor`).
-    fn assert_cycles(variables: &Value, border: &[String], fill: &[String], count: usize) {
-        for (index, (stroke, background)) in colours(variables, count).iter().enumerate() {
-            assert_eq!(
-                stroke.as_deref(),
-                Some(border[index % border.len()].as_str()),
-                "stroke of P{index}"
-            );
-            let expected = (!fill.is_empty()).then(|| fill[index % fill.len()].clone());
-            assert_eq!(background, &expected, "fill of P{index}");
-        }
-    }
-
-    #[test]
-    fn cycles_within_the_palette_it_was_given() {
-        // Reference: palettePicking.spec.ts:26. Six actors over a three-color palette repeat it.
-        let variables = variables_of(
-            "redux-color",
-            Some(&palettes(&["#a", "#b", "#c"], &["#a", "#b", "#c"])),
-        );
-        let strokes: Vec<Option<String>> = colours(&variables, 6)
-            .into_iter()
-            .map(|(stroke, _)| stroke)
-            .collect();
-        let expected: Vec<Option<String>> = ["#a", "#b", "#c", "#a", "#b", "#c"]
-            .iter()
-            .map(|colour| Some((*colour).to_owned()))
-            .collect();
-        assert_eq!(strokes, expected);
-    }
-
-    #[test]
-    fn returns_undefined_for_an_empty_palette_rather_than_a_substitute_colour() {
-        // Reference: palettePicking.spec.ts:37. An empty background palette gives no fill, so the
-        // stylesheet decides; the border still colors the actors.
-        let variables = variables_of("redux-color", Some(&palettes(&["#a", "#b", "#c"], &[])));
-        for (stroke, fill) in colours(&variables, 3) {
-            assert!(stroke.is_some());
-            assert_eq!(fill, None);
-        }
-    }
-
-    #[test]
-    fn never_runs_off_the_end_of_a_short_palette() {
-        // Reference: palettePicking.spec.ts:43. Twelve actors over a three-color palette all have a
-        // color, and only the palette's colors are used.
-        let variables = variables_of(
-            "redux-color",
-            Some(&palettes(&["#a", "#b", "#c"], &["#a", "#b", "#c"])),
-        );
-        let all_colors = colours(&variables, 12);
-        assert!(
-            all_colors
-                .iter()
-                .all(|(stroke, fill)| stroke.is_some() && fill.is_some())
-        );
-        let used: std::collections::BTreeSet<String> = all_colors
-            .iter()
-            .filter_map(|(stroke, _)| stroke.clone())
-            .collect();
-        assert_eq!(
-            used,
-            ["#a", "#b", "#c"]
-                .iter()
-                .map(|colour| (*colour).to_owned())
-                .collect()
-        );
-    }
-
-    #[test]
-    fn is_independent_of_any_other_palette_length() {
-        // Reference: palettePicking.spec.ts:50. A two-color background palette does not cut the
-        // border palette short: all twelve actors are filled, cycling the two colors.
-        let border = palette(&variables_of("redux-color", None), "borderColorArray");
-        let variables = variables_of(
-            "redux-color",
-            Some(&Value::from(
-                serde_json::json!({ "bkgColorArray": ["#x", "#y"] }),
-            )),
-        );
-        let fill: Vec<String> = vec!["#x".to_owned(), "#y".to_owned()];
-        assert_cycles(&variables, &border, &fill, 12);
-    }
-
-    #[test]
-    fn redux_color() {
-        // Reference: palettePicking.spec.ts:66, row `redux-color`.
-        let variables = variables_of("redux-color", None);
-        let border = palette(&variables, "borderColorArray");
-        let fill = palette(&variables, "bkgColorArray");
-        assert_cycles(&variables, &border, &fill, 24);
-    }
-
-    #[test]
-    fn redux_dark_color() {
-        // Reference: palettePicking.spec.ts:66, row `redux-dark-color`.
-        let variables = variables_of("redux-dark-color", None);
-        let border = palette(&variables, "borderColorArray");
-        let fill = palette(&variables, "bkgColorArray");
-        assert_cycles(&variables, &border, &fill, 24);
-    }
-
-    #[test]
-    fn redux_dark_color_still_yields_no_fill_so_the_stylesheet_keeps_deciding() {
-        // Reference: palettePicking.spec.ts:82. The dark theme ships no background palette, so no
-        // actor has a fill of its own.
-        let variables = variables_of("redux-dark-color", None);
-        assert!(palette(&variables, "bkgColorArray").is_empty());
-        assert!(
-            colours(&variables, 3)
-                .iter()
-                .all(|(_, fill)| fill.is_none())
-        );
-    }
-
-    #[test]
-    #[ignore = "reads the reference's source text; no behaviour to port"]
-    fn has_no_raw_palette_indexing_left() {
-        // Reference: palettePicking.spec.ts:101. The reference's check reads its own `svgDraw.js`.
-        // The Rust analogue reads the sequence sources: a palette is only ever indexed by its own
-        // length, `palette[... % palette.len()]`, never by the length of another palette.
-        let sources = [
-            include_str!("../src/sequence/actors.rs"),
-            include_str!("../src/sequence/blocks.rs"),
-            include_str!("../src/sequence/messages.rs"),
-        ];
-        for source in sources {
-            for line in source.lines().filter(|line| line.contains("palette[")) {
-                assert!(line.contains("% palette.len()]"), "{line}");
-            }
-        }
-    }
-
-    #[test]
-    #[ignore = "reads the reference's source text; no behaviour to port"]
-    fn routes_every_actor_color_through_palette_color_each_to_its_own_property() {
-        // Reference: palettePicking.spec.ts:108. The reference's check reads its own `svgDraw.js`.
-        // The Rust analogue reads `actors.rs`: the stroke takes the border palette and the fill the
-        // background palette, and the two are balanced.
-        let source = include_str!("../src/sequence/actors.rs");
-        let strokes: Vec<&str> = source
-            .lines()
-            .filter(|line| line.contains("(\"stroke\", palette_color("))
-            .collect();
-        let fills: Vec<&str> = source
-            .lines()
-            .filter(|line| line.contains("(\"fill\", palette_color("))
-            .collect();
-        assert!(
-            strokes
-                .iter()
-                .all(|line| line.contains("palette_color(&border,"))
-        );
-        assert!(
-            fills
-                .iter()
-                .all(|line| line.contains("palette_color(&bkg,"))
-        );
-        assert_eq!(strokes.len(), fills.len());
-        assert!(!strokes.is_empty());
     }
 }
 

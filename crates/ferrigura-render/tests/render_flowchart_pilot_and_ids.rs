@@ -48,7 +48,7 @@ flowchart TD
     let diagram = parse_flowchart(source).expect("parse flowchart");
     let (config, globals, light) = make_setup(|_| {});
     let mut section = Section::of(&config);
-    section.design = Some(Tone::Light);
+    section.design = Tone::Light;
     let ctx = Context {
         fonts: None,
         diagram: &diagram,
@@ -151,7 +151,7 @@ flowchart TD
 fn flowchart_retry_layout_and_side_exits_all_directions() {
     let (config, globals, light) = make_setup(|_| {});
     let mut section = Section::of(&config);
-    section.design = Some(Tone::Light);
+    section.design = Tone::Light;
 
     // Linear flow with a single retry step beside a diamond decision triggers turns::retry_layout.
     for dir in ["TD", "LR", "RL", "BT"] {
@@ -243,7 +243,7 @@ flowchart TD
 
     // Design mode activates pipeline::group_sizes + self-loop reservation around groups.
     let mut design_section = Section::of(&config);
-    design_section.design = Some(Tone::Light);
+    design_section.design = Tone::Light;
     let design_ctx = Context {
         fonts: None,
         diagram: &diagram,
@@ -325,7 +325,7 @@ flowchart TD
         }
     });
     let mut section_design = Section::of(&cfg_no_html);
-    section_design.design = Some(Tone::Light);
+    section_design.design = Tone::Light;
 
     for svg_id in ["id-svg", "id\twith\r\nws\x08ctrl"] {
         let ctx = Context {

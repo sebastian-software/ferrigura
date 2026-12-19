@@ -143,18 +143,17 @@ gantt
 
     for (label, theme, design, adaptive, compact, animate) in [
         (
-            "gantt-classic",
+            "gantt-compact",
             Theme::ReduxColor,
-            None,
+            Tone::Light,
             false,
-            false,
+            true,
             false,
         ),
-        ("gantt-compact", Theme::ReduxColor, None, false, true, false),
         (
             "gantt-design-light",
             Theme::ReduxColor,
-            Some(Tone::Light),
+            Tone::Light,
             false,
             false,
             false,
@@ -162,7 +161,7 @@ gantt
         (
             "gantt-design-dark",
             Theme::ReduxDarkColor,
-            Some(Tone::Dark),
+            Tone::Dark,
             false,
             false,
             false,
@@ -170,7 +169,7 @@ gantt
         (
             "gantt-design-adaptive",
             Theme::ReduxColor,
-            Some(Tone::Light),
+            Tone::Light,
             true,
             false,
             false,
@@ -178,7 +177,7 @@ gantt
         (
             "gantt-animated",
             Theme::ReduxColor,
-            Some(Tone::Light),
+            Tone::Light,
             false,
             false,
             true,
@@ -287,18 +286,10 @@ sequenceDiagram
 
     for (label, look, theme, design, adaptive, mirror) in [
         (
-            "seq-classic",
-            "classic",
-            Theme::ReduxColor,
-            None,
-            false,
-            true,
-        ),
-        (
             "seq-no-mirror",
             "classic",
             Theme::ReduxColor,
-            None,
+            Tone::Light,
             false,
             false,
         ),
@@ -306,7 +297,7 @@ sequenceDiagram
             "seq-design-light",
             "classic",
             Theme::ReduxColor,
-            Some(Tone::Light),
+            Tone::Light,
             false,
             true,
         ),
@@ -314,7 +305,7 @@ sequenceDiagram
             "seq-design-dark",
             "classic",
             Theme::ReduxDarkColor,
-            Some(Tone::Dark),
+            Tone::Dark,
             false,
             true,
         ),
@@ -322,11 +313,18 @@ sequenceDiagram
             "seq-design-adaptive",
             "classic",
             Theme::ReduxColor,
-            Some(Tone::Light),
+            Tone::Light,
             true,
             true,
         ),
-        ("seq-neo", "neo", Theme::ReduxColor, None, false, true),
+        (
+            "seq-neo",
+            "neo",
+            Theme::ReduxColor,
+            Tone::Light,
+            false,
+            true,
+        ),
     ] {
         let (config, globals, light, dark) = setup(look, theme, |val| {
             if let Some(s) = val.get_mut("sequence").and_then(Value::as_object_mut) {
@@ -374,11 +372,10 @@ xychart-beta horizontal
     for (src_label, src) in [("vert", xy_vert), ("horiz", xy_horiz)] {
         let diag = xy_syntax::parse(src).expect("parse xychart");
         for (mode, design, adaptive, animate) in [
-            ("classic", None, false, false),
-            ("design-light", Some(Tone::Light), false, false),
-            ("design-dark", Some(Tone::Dark), false, false),
-            ("adaptive", Some(Tone::Light), true, false),
-            ("animated", Some(Tone::Light), false, true),
+            ("design-light", Tone::Light, false, false),
+            ("design-dark", Tone::Dark, false, false),
+            ("adaptive", Tone::Light, true, false),
+            ("animated", Tone::Light, false, true),
         ] {
             let (config, globals, light, dark) = setup("classic", Theme::ReduxColor, |val| {
                 if let Some(xy) = val.get_mut("xyChart").and_then(Value::as_object_mut) {
@@ -425,11 +422,7 @@ quadrantChart
   EdgeBot: [0.04, 0.04]
 ";
     let qdiag = quad_syntax::parse(quad_src).expect("parse quadrant");
-    for (mode, design, adaptive) in [
-        ("quad-classic", false, false),
-        ("quad-design", true, false),
-        ("quad-adaptive", true, true),
-    ] {
+    for (mode, adaptive) in [("quad-design", false), ("quad-adaptive", true)] {
         let (config, globals, light, dark) = setup("classic", Theme::ReduxColor, |_| {});
         let ctx = Context {
             fonts: None,
@@ -442,8 +435,7 @@ quadrantChart
             },
             id: "quad",
         };
-        let svg = quadrant_chart::render_with_design(&ctx, design)
-            .unwrap_or_else(|e| panic!("{mode}: {e}"));
+        let svg = quadrant_chart::render(&ctx).unwrap_or_else(|e| panic!("{mode}: {e}"));
         assert_valid_svg(&svg, mode);
     }
 }

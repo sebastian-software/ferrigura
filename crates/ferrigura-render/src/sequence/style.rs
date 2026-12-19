@@ -42,43 +42,41 @@ fn color_tokens(tokens: &ThemeTokens) -> [(&'static str, &Token); 16] {
     ]
 }
 
-/// Appends the declarations of the tokens of one set of variables, as custom properties. In the
-/// default rendering its own properties (the role colors and the flood of the shadow) follow.
-fn write_declarations(css: &mut String, tokens: &ThemeTokens, design: Option<Design<'_>>) {
+/// Appends the declarations of the tokens of one set of variables, as custom properties, followed
+/// by the role colors and shadow flood.
+fn write_declarations(css: &mut String, tokens: &ThemeTokens, (tone, explicit): Design<'_>) {
     for (name, token) in color_tokens(tokens) {
         let value = token.text().unwrap_or_else(|| "none".to_owned());
         let _ = write!(css, "--{name}:{value};");
     }
-    if let Some((tone, explicit)) = design {
-        let blue = tone.blue();
-        let reply = match tone {
-            Tone::Light => "#087965",
-            Tone::Dark => "#63D6C1",
-        };
-        let custom = |name: &str, default: &str| {
-            if explicit(name) {
-                format!("var(--{name})")
-            } else {
-                default.to_owned()
-            }
-        };
-        let _ = write!(
-            css,
-            "--primaryActor:{};--primaryActorText:{};--signalReplyColor:{};--signalReplyTextColor:{};",
-            custom("actorBkg", blue.tint),
-            custom("actorTextColor", blue.ink),
-            custom("signalColor", reply),
-            custom("signalTextColor", reply)
-        );
+    let blue = tone.blue();
+    let reply = match tone {
+        Tone::Light => "#087965",
+        Tone::Dark => "#63D6C1",
+    };
+    let custom = |name: &str, default: &str| {
+        if explicit(name) {
+            format!("var(--{name})")
+        } else {
+            default.to_owned()
+        }
+    };
+    let _ = write!(
+        css,
+        "--primaryActor:{};--primaryActorText:{};--signalReplyColor:{};--signalReplyTextColor:{};",
+        custom("actorBkg", blue.tint),
+        custom("actorTextColor", blue.ink),
+        custom("signalColor", reply),
+        custom("signalTextColor", reply)
+    );
 
-        let _ = write!(
-            css,
-            "--frameBorder:{};--frameWash:{};",
-            custom("labelBoxBorderColor", blue.mark),
-            custom("labelBoxBkgColor", blue.mark)
-        );
-        crate::design::write_declarations(css, tone, Some(tokens));
-    }
+    let _ = write!(
+        css,
+        "--frameBorder:{};--frameWash:{};",
+        custom("labelBoxBorderColor", blue.mark),
+        custom("labelBoxBkgColor", blue.mark)
+    );
+    crate::design::write_declarations(css, tone, Some(tokens));
 }
 
 /// The `<style>` text of a sequence diagram with the id `svg_id`, escaped for XML. The base rules
@@ -91,7 +89,7 @@ pub fn style_sheet(
     font_size: &str,
     families: &[EmbeddedFamily],
     look_neo: bool,
-    design: Option<Design<'_>>,
+    design: Design<'_>,
 ) -> String {
     let mut css = base_style_sheet_with_capacity(
         svg_id,
@@ -120,16 +118,12 @@ pub fn style_sheet(
             let mut light_block = String::new();
             light_block.push_str(&id);
             light_block.push('{');
-            write_declarations(
-                &mut light_block,
-                theme.light,
-                design.map(|(_, f)| (Tone::Light, f)),
-            );
+            write_declarations(&mut light_block, theme.light, (Tone::Light, design.1));
             light_block.push('}');
             let mut dark_block = String::new();
             dark_block.push_str(&id);
             dark_block.push('{');
-            write_declarations(&mut dark_block, dark, design.map(|(_, f)| (Tone::Dark, f)));
+            write_declarations(&mut dark_block, dark, (Tone::Dark, design.1));
             dark_block.push('}');
             css.push_str(&crate::scheme::both(&light_block, &dark_block));
         }
@@ -161,11 +155,9 @@ pub fn style_sheet(
 {id} .actor-man circle,{id} line{{fill:var(--actorBkg);stroke-width:2px;}}\
 {id} g rect.rect{{filter:{shadow};stroke:var(--nodeBorder);}}"
     );
-    if let Some((_, explicit)) = design {
-        write_design_rules(&mut css, &id);
-        if !explicit("actorBorder") {
-            let _ = write!(css, "{id} rect.actor{{stroke:none;}}");
-        }
+    write_design_rules(&mut css, &id);
+    if !design.1("actorBorder") {
+        let _ = write!(css, "{id} rect.actor{{stroke:none;}}");
     }
     escape_css_tail_in_place(&mut css, seq_start);
     css

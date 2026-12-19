@@ -346,16 +346,9 @@ pub fn measure(mut data: LayoutData, config: &Config<'_>) -> Result<Measured, Re
     } else {
         Vec::new()
     };
-    // The default rendering centers the label of a node in every diagram type it draws.
-    let anchor = if config.section.design.is_some() {
-        Anchor::Middle
-    } else {
-        node_anchor(&data.diagram_type)
-    };
+    let anchor = Anchor::Middle;
     // A mindmap's edges do not meet a side of a node in a bundle, so its nodes keep their size.
-    let busiest = if config.section.design.is_some()
-        && data.diagram_type != crate::mindmap::data::DIAGRAM_TYPE
-    {
+    let busiest = if data.diagram_type != crate::mindmap::data::DIAGRAM_TYPE {
         busiest_sides(&data)
     } else {
         Vec::new()
@@ -394,8 +387,7 @@ pub fn measure(mut data: LayoutData, config: &Config<'_>) -> Result<Measured, Re
             };
             // The title floor must include both insets before routing. Expanding only the
             // painted frame would leave the ends of its edges behind.
-            if config.section.design.is_some()
-                && config.section.roles != crate::design::Roles::Class
+            if config.section.roles != crate::design::Roles::Class
                 && size.0 > 0.0
                 && !matches!(node.shape.as_str(), "noteGroup" | "divider")
             {
@@ -468,18 +460,10 @@ pub fn measure(mut data: LayoutData, config: &Config<'_>) -> Result<Measured, Re
     let mut edge_labels = HashMap::new();
     let font_size = config.theme.font_size.px().unwrap_or(DEFAULT_FONT_SIZE);
     for edge in &mut data.edges {
-        if let Some(label) = edges::label(
-            edge,
-            font_size,
-            &config.fonts,
-            config.section.design.is_some(),
-        )? {
+        if let Some(label) = edges::label(edge, font_size, &config.fonts)? {
             let (mut width, height) = edges::label_size(&label);
-            // The default rendering draws the label in a chip; the layout is given the chip's width
-            // and the room around it.
-            if config.section.design.is_some() {
-                width += 2.0 * (crate::design::CHIP_PADDING + crate::design::CHIP_MARGIN);
-            }
+            // Draw the label in a chip; give the layout the chip's width and the room around it.
+            width += 2.0 * (crate::design::CHIP_PADDING + crate::design::CHIP_MARGIN);
             edge.width = Some(width);
             edge.height = Some(height);
             edge_labels.insert(edge.id.clone(), label);
@@ -492,23 +476,6 @@ pub fn measure(mut data: LayoutData, config: &Config<'_>) -> Result<Measured, Re
         shapes,
         edge_labels,
     })
-}
-
-/// Where the lines of a node's label start on `x = 0`. The flowchart's stylesheet centers node labels
-/// (`.node .label text`); the state and class diagrams' do not, so their lines start at the label's
-/// origin (`state/styles.js` and `class/styles.js` have no text-anchor for them).
-#[must_use]
-pub fn node_anchor(diagram_type: &str) -> Anchor {
-    // The mindmap's stylesheet does not center its labels either: its `centerLabel` offsets the label
-    // by half its width instead (`labelHelper`, `util.ts` 149-151).
-    if diagram_type == crate::state::DIAGRAM_TYPE
-        || diagram_type == crate::unified::markers::CLASS
-        || diagram_type == crate::mindmap::data::DIAGRAM_TYPE
-    {
-        Anchor::Start
-    } else {
-        Anchor::Middle
-    }
 }
 
 /// Lays the measured diagram out with ELK and applies the result.
@@ -547,22 +514,14 @@ pub(crate) fn lay_out_for_render(
     measured: &mut Measured,
     config: &Config<'_>,
 ) -> Result<(), RenderError> {
-    if config.section.design.is_some() {
-        if own_placement(config)
-            && measured.data.diagram_type == super::markers::FLOWCHART
-            && let Some(layout) = crate::flowchart::turns::retry_layout(measured, config)
-        {
-            measured.data = layout;
-            return Ok(());
-        }
-        return lay_out_adjusted(measured, config, &[], |_, _, _| true).map(|_| ());
+    if own_placement(config)
+        && measured.data.diagram_type == super::markers::FLOWCHART
+        && let Some(layout) = crate::flowchart::turns::retry_layout(measured, config)
+    {
+        measured.data = layout;
+        return Ok(());
     }
-    validate_hierarchy(&measured.data)?;
-    let elk = elk_build::build_for_layout(&measured.data, config);
-    let graph = ferrigura_elk::elkjs_0_12::layout_graph_owned(elk.graph)
-        .map_err(|error| RenderError::Layout(error.to_string()))?;
-    apply_layout(measured, config, &graph, &elk.state);
-    Ok(())
+    lay_out_adjusted(measured, config, &[], |_, _, _| true).map(|_| ())
 }
 
 /// Lays out a diagram as [`lay_out_for_render`] does, with a step of the caller's between ELK's
@@ -570,11 +529,11 @@ pub(crate) fn lay_out_for_render(
 /// and may change all three. When it returns `false`, nothing is applied and the result is
 /// `false`; the caller then lays the diagram out another way.
 ///
-/// In the default rendering, the self-loops stand beside their nodes ([`loops`]): a node whose
-/// loops cannot is laid out again with its loops on the sides of the other direction, then with its
-/// loops where ELK puts them. A decision whose loop stands at a side tip that a branch would leave
-/// from is laid out again with its loops off the tips its branches need. The nodes of `reserved` have their
-/// boxes grown for something of the caller's beside them already.
+/// Self-loops stand beside their nodes ([`loops`]): a node whose loops cannot is laid out again
+/// with its loops on the sides of the other direction, then with its loops where ELK puts them.
+/// A decision whose loop stands at a side tip that a branch would leave from is laid out again
+/// with its loops off the tips its branches need. The nodes of `reserved` have their boxes grown
+/// for something of the caller's beside them already.
 ///
 /// # Errors
 ///
@@ -585,9 +544,6 @@ pub(crate) fn lay_out_adjusted(
     reserved: &[loops::Reserved],
     adjust: impl FnMut(&mut JsonNode, &mut LayoutData, &mut elk_build::ElkState) -> bool,
 ) -> Result<bool, RenderError> {
-    if config.section.design.is_none() {
-        return lay_out_once(measured, config, adjust);
-    }
     let sizes = group_sizes(measured, config, reserved)?;
     lay_out_with_loops(measured, config, reserved, &sizes, adjust)
 }
@@ -753,12 +709,12 @@ fn lay_out_once(
     Ok(true)
 }
 
-/// Whether the layout runs with the default rendering's own node placement, on the layers and the
-/// order ELK decided (`crate::flowchart::placement`): in the default rendering, unless the
-/// configuration names a placement strategy, which is the user's choice. The axes
-/// use the 0.9.3 port order: the center ports determine which edges can run straight.
+/// Whether the layout runs with our own node placement, on the layers and the order ELK decided
+/// (`crate::flowchart::placement`): enabled unless the configuration names a placement strategy,
+/// which is the user's choice. The axes use the 0.9.3 port order: the center ports determine which
+/// edges can run straight.
 fn own_placement(config: &Config<'_>) -> bool {
-    config.section.design.is_some() && config.section.elk.node_placement_strategy.is_none()
+    config.section.elk.node_placement_strategy.is_none()
 }
 
 fn apply_layout(
@@ -780,18 +736,12 @@ fn apply_layout(
         &crossing,
         config.section.elk.straighten_edges,
     );
-    // The default rendering takes the branch of a decision or a choice to a node beside it out of
-    // the side tip.
-    if config.section.design.is_some() {
-        crate::flowchart::turns::side_exits(&mut measured.data);
-        // A class relation's cardinalities stand beside its ends.
-        if measured.data.diagram_type == super::markers::CLASS {
-            crate::class::tree::merge_generalizations(
-                &mut measured.data.edges,
-                &measured.data.nodes,
-            );
-            super::terminal::place_beside_ends(&mut measured.data.edges, &measured.data.nodes);
-        }
+    // Take the branch of a decision or a choice to a node beside it out of the side tip.
+    crate::flowchart::turns::side_exits(&mut measured.data);
+    // A class relation's cardinalities stand beside its ends.
+    if measured.data.diagram_type == super::markers::CLASS {
+        crate::class::tree::merge_generalizations(&mut measured.data.edges, &measured.data.nodes);
+        super::terminal::place_beside_ends(&mut measured.data.edges, &measured.data.nodes);
     }
 }
 
@@ -881,7 +831,6 @@ pub(crate) fn needs_id_normalization(raw: &str) -> bool {
 /// Optional renderer-owned SVG IDs actually emitted for the current render.
 #[derive(Clone, Copy)]
 pub(crate) struct ReservedDefs {
-    pub(crate) gradient: bool,
     pub(crate) label_gaps: bool,
     pub(crate) a11y_title: bool,
     pub(crate) a11y_desc: bool,
@@ -920,7 +869,6 @@ fn is_renderer_owned_id(candidate: &str, canonical_svg_id: &str, defs: ReservedD
 fn is_renderer_owned_suffix(suffix: &str, defs: ReservedDefs) -> bool {
     match suffix {
         "drop-shadow" | "drop-shadow-small" => true,
-        "gradient" => defs.gradient,
         "label-gaps" => defs.label_gaps,
         _ => false,
     }
@@ -1344,18 +1292,16 @@ pub(crate) fn paint_with_animation<'a>(
 ) -> Result<PaintedParts<'a>, RenderError> {
     let data = &measured.data;
     let reserved_defs = ReservedDefs {
-        gradient: config.section.design.is_none() && config.theme.use_gradient.truthy(),
-        label_gaps: config.section.design.is_some()
-            && (data
-                .nodes
-                .iter()
-                .any(|node| node.is_group && !node.label.is_empty())
-                || data.edges.iter().any(|edge| {
-                    measured
-                        .edge_labels
-                        .get(&edge.id)
-                        .is_some_and(|label| label.background.is_some())
-                })),
+        label_gaps: data
+            .nodes
+            .iter()
+            .any(|node| node.is_group && !node.label.is_empty())
+            || data.edges.iter().any(|edge| {
+                measured
+                    .edge_labels
+                    .get(&edge.id)
+                    .is_some_and(|label| label.background.is_some())
+            }),
         a11y_title: a11y.title,
         a11y_desc: a11y.description,
     };
@@ -1388,8 +1334,7 @@ pub(crate) fn paint_with_animation<'a>(
         }
         if !cluster.title_box.is_empty() {
             cover(&mut bounds, cluster.title_box);
-            if config.section.design.is_some()
-                && config.section.roles != crate::design::Roles::Class
+            if config.section.roles != crate::design::Roles::Class
                 && let Some(gap) = clusters::title_gap(cluster.title_box, &data.edges)
             {
                 label_gaps.push(gap);
@@ -1414,10 +1359,7 @@ pub(crate) fn paint_with_animation<'a>(
         };
         links |= node.link.is_some();
         let (x, y) = (node.x.unwrap_or(0.0), node.y.unwrap_or(0.0));
-        cover(
-            &mut bounds,
-            shape.extent.unwrap_or(shape.bbox).translate(x, y),
-        );
+        cover(&mut bounds, shape.bbox.translate(x, y));
         // A state diagram's links are written after its render (`LinkForm::PostRender`).
         let link_form = if data.diagram_type == crate::state::DIAGRAM_TYPE {
             shapes::LinkForm::PostRender
@@ -1526,38 +1468,30 @@ pub(crate) fn paint_with_animation<'a>(
     }
     let mut edge_labels = String::with_capacity(measured.edge_labels.len() * 320);
     // Edge labels and group titles use the same gap mask.
-    let frames: Vec<BBox> = if config.section.design.is_some() {
-        painted_clusters
-            .iter()
-            .map(|cluster| cluster.bbox)
-            .collect()
-    } else {
-        Vec::new()
-    };
+    let frames: Vec<BBox> = painted_clusters
+        .iter()
+        .map(|cluster| cluster.bbox)
+        .collect();
     for (index, edge) in data.edges.iter().enumerate() {
         let resolved_edge_id = resolved_ids
             .as_ref()
             .map_or(edge.id.as_str(), |ids| ids.edge_ids[index].as_str());
         if let Some(label) = measured.edge_labels.get(&edge.id) {
-            // The default rendering keeps a label's chip off the frame of a group.
-            let (x, y) = if config.section.design.is_some() {
-                let mut place = edges::label_clear_of_frames(edge, label, &frames);
-                // Keep the whole relationship line visible between the two cardinalities.
-                if data.diagram_type == super::markers::ER
-                    && frames.is_empty()
-                    && edge.points.len() >= 2
-                    && edge.points.iter().all(|p| (p.y - place.y).abs() <= 0.5)
-                {
-                    place.y -= edges::label_size(label).1 / 2.0 + 5.0;
-                }
-                (Some(place.x), Some(place.y))
-            } else {
-                (edge.x, edge.y)
-            };
+            // Keep a label's chip off the frame of a group.
+            let mut place = edges::label_clear_of_frames(edge, label, &frames);
+            // Keep the whole relationship line visible between the two cardinalities.
+            if data.diagram_type == super::markers::ER
+                && frames.is_empty()
+                && edge.points.len() >= 2
+                && edge.points.iter().all(|p| (p.y - place.y).abs() <= 0.5)
+            {
+                place.y -= edges::label_size(label).1 / 2.0 + 5.0;
+            }
+            let (x, y) = (Some(place.x), Some(place.y));
             let painted =
                 edges::paint_label_at(edge, label, &config.section, resolved_edge_id, x, y);
             cover(&mut bounds, painted.bbox);
-            if config.section.design.is_some() && label.background.is_some() {
+            if label.background.is_some() {
                 label_gaps.push(painted.bbox);
             }
             match &mut animator {

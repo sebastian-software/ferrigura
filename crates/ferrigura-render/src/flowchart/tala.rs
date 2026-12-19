@@ -45,7 +45,7 @@ fn solve(
     automatic: bool,
 ) -> Result<bool, RenderError> {
     let mut graph = graph_of(measured);
-    if config.section.design.is_some() && super::policy::reading_axis(&measured.data) {
+    if super::policy::reading_axis(&measured.data) {
         let routed = fold(measured, &graph);
         if routed || automatic {
             return Ok(routed);

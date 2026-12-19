@@ -36,9 +36,8 @@ pub struct GanttSection<'a> {
     pub config: &'a GanttDiagramConfig,
     /// The current time in milliseconds since the epoch, for the today marker.
     pub now: i64,
-    /// The tone of the default rendering, when the render draws in it
-    /// (`docs/decisions/0023-the-default-rendering.md`).
-    pub design: Option<crate::design::Tone>,
+    /// The tone of the rendering (`docs/decisions/0023-the-default-rendering.md`).
+    pub design: crate::design::Tone,
 }
 
 /// The width of the chart when the configuration gives none: `ganttRenderer.js:101-103`, the
@@ -78,9 +77,7 @@ pub fn render_with_animation(
     let mut drawing = animation.map(|options| crate::animation::Drawing::new(input.id, options));
     let mut conf = input.section.config.clone();
     // Compact rows can carry several tasks. Keep their labels on the bars.
-    let lanes = input.section.design.is_some()
-        && conf.display_mode != "compact"
-        && !input.diagram.tasks.iter().any(|task| task.vert);
+    let lanes = conf.display_mode != "compact" && !input.diagram.tasks.iter().any(|task| task.vert);
     if lanes {
         conf.font_size = conf.font_size.max(15);
         conf.section_font_size = conf.section_font_size.max(16);
@@ -238,7 +235,7 @@ pub(super) struct Chart<'a> {
     /// The time of the render, for the today marker.
     pub(super) now: i64,
     /// The tone of the default rendering, when the render draws in it.
-    pub(super) design: Option<crate::design::Tone>,
+    pub(super) design: crate::design::Tone,
     pub(super) model: &'a GanttDiagram,
     pub(super) conf: &'a GanttDiagramConfig,
     /// `w`: the width of the chart.

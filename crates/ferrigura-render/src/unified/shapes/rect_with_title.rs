@@ -65,7 +65,6 @@ pub(super) fn rect_with_title(
     let rows_layout = text(&rows)?;
 
     let padding = node.padding;
-    let half_padding = padding / 2.0;
     // The rows are measured by their first child: the `<text>`'s first line, whose box is the line's
     // width and the height of a line of the font (`rectWithTitle.ts` 55-63, 88-99).
     let line_width = rows_layout.lines.first().map_or(0.0, |line| line.width);
@@ -85,61 +84,35 @@ pub(super) fn rect_with_title(
     } else {
         (title_width - line_width) / 2.0
     };
-    let design = input.config.section.design.is_some();
     let room = crate::design::DESCRIBED_STATE_ROOM;
     let title_height = title.bbox.height;
     let rows_height = rows_layout.bbox.height;
-    let rows_y = if design {
-        title_height + 2.0 * room
-    } else {
-        title_height + half_padding + 5.0
-    };
+    let rows_y = title_height + 2.0 * room;
     let label_box = title
         .bbox
         .translate(title_x, 0.0)
         .union(rows_layout.bbox.translate(rows_x, rows_y));
 
-    // The default rendering pads the sides by the room of a state's text, and makes the box at
-    // least as wide as a plain state: the state's minimum width and its padding, as `labelHelper`
-    // and `drawRect` give it unless the state has its own width. The title stays centered, and the
-    // rows start at the left.
-    let (outer, divider_y, divider_end, group_origin, title_x, rows_x) = if design {
-        let side = crate::design::STATE_SIDE_ROOM;
-        let least = if !node.label.is_empty() && node.width.unwrap_or(0.0) == 0.0 {
-            node.min_width.unwrap_or(0.0) + 2.0 * padding
-        } else {
-            0.0
-        };
-        let width = (label_box.width + 2.0 * side)
-            .max(least)
-            .max(node.width.unwrap_or(0.0));
-        let height = (title_height + rows_height + 4.0 * room).max(node.height.unwrap_or(0.0));
-        let outer = BBox::new(-width / 2.0, -height / 2.0, width, height);
-        let divider_y = outer.y + room + title_height + room;
-        let origin_x = outer.x + side;
-        (
-            outer,
-            divider_y,
-            outer.x + outer.width,
-            (origin_x, outer.y + room),
-            -title_width / 2.0 - origin_x,
-            0.0,
-        )
+    // Pad the sides by the room of a state's text, and make the box at least as wide as a plain
+    // state: the state's minimum width and its padding, as `labelHelper` and `drawRect` give it
+    // unless the state has its own width. The title stays centered, and the rows start at the left.
+    let side = crate::design::STATE_SIDE_ROOM;
+    let least = if !node.label.is_empty() && node.width.unwrap_or(0.0) == 0.0 {
+        node.min_width.unwrap_or(0.0) + 2.0 * padding
     } else {
-        let outer = BBox::new(
-            -label_box.width / 2.0 - half_padding,
-            -label_box.height / 2.0 - half_padding,
-            label_box.width + padding,
-            label_box.height + padding,
-        );
-        let divider_y = -label_box.height / 2.0 - half_padding + title_height + half_padding;
-        let divider_end = label_box.width / 2.0 + half_padding;
-        let group_origin = (
-            -label_box.width / 2.0,
-            -label_box.height / 2.0 - half_padding + 3.0,
-        );
-        (outer, divider_y, divider_end, group_origin, title_x, rows_x)
+        0.0
     };
+    let width = (label_box.width + 2.0 * side)
+        .max(least)
+        .max(node.width.unwrap_or(0.0));
+    let height = (title_height + rows_height + 4.0 * room).max(node.height.unwrap_or(0.0));
+    let outer = BBox::new(-width / 2.0, -height / 2.0, width, height);
+    let divider_y = outer.y + room + title_height + room;
+    let divider_end = outer.x + outer.width;
+    let origin_x = outer.x + side;
+    let group_origin = (origin_x, outer.y + room);
+    let title_x = -title_width / 2.0 - origin_x;
+    let rows_x = 0.0;
     let node_style = attribute("style", &styles.node);
 
     let frame = format!(

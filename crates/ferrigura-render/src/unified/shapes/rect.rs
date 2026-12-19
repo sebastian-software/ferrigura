@@ -18,13 +18,8 @@ pub(super) fn square_rect(input: &ShapeInput<'_>) -> Part {
         (2.0 * node.padding, node.padding)
     };
     let label = label_helper(input, false);
-    // The default rendering rounds the corners; the box and its intersection stay the rectangle's.
-    let radius = input
-        .config
-        .section
-        .design
-        .map(|_| crate::design::NODE_RADIUS);
-    draw_rect(input, label, pad_x, pad_y, radius)
+    // Round the corners; the box and its intersection stay the rectangle's.
+    draw_rect(input, label, pad_x, pad_y, Some(crate::design::NODE_RADIUS))
 }
 
 /// `roundedRect.ts`: a rectangle with corners of the theme's radius (5 when the theme has none).
@@ -38,10 +33,8 @@ pub(super) fn rounded_rect(input: &ShapeInput<'_>) -> Part {
         Some("mindmapLeaf") => return draw_rect(input, label, 14., 0., Some(0.)),
         _ => {}
     }
-    // The default rendering gives the text of a state the room of a flowchart's node at its sides.
-    let state = input.config.section.design.is_some()
-        && input.config.section.roles == crate::design::Roles::State;
-    let pad_x = if state {
+    // Give the text of a state the room of a flowchart's node at its sides.
+    let pad_x = if input.config.section.roles == crate::design::Roles::State {
         let text = input.label.map_or(0.0, |label| label.bbox.width);
         crate::design::state_side_padding(text, label.bbox.width, node.padding)
     } else {

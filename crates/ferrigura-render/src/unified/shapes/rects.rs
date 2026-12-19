@@ -42,42 +42,17 @@ pub(super) fn datastore(input: &ShapeInput<'_>) -> Part {
     }
 }
 
-/// `note.ts`: a rectangle drawn by rough.js at roughness 0, around the label. The label is moved so
-/// that its center is at the center of the node, on both axes, as the reference's note label is.
+/// `note.ts`: a folded-corner annotation around the label. The label is moved so that its center
+/// is at the center of the node, on both axes.
 pub(super) fn note(input: &ShapeInput<'_>) -> Part {
     let node = input.node;
-    let styles = styles2string(node);
     let label = label_helper(input, false);
-    let design = input.config.section.design.is_some();
-    let padding = if design {
-        node.padding.max(14.0)
-    } else {
-        node.padding
-    };
+    let padding = node.padding.max(14.0);
     let total_width = (label.bbox.width + padding * 2.0).max(node.width.unwrap_or(0.0));
     let total_height = (label.bbox.height + node.padding * 2.0).max(node.height.unwrap_or(0.0));
     let x = -total_width / 2.0;
     let y = -total_height / 2.0;
-    let svg = if design {
-        crate::common::draw::annotation(x, y, total_width, total_height).render()
-    } else {
-        let style = path_style(node, &styles);
-        // `rc.rectangle` at roughness 0: the fill and the doubled stroke of the rectangle. The colors
-        // are the theme's note colors whatever the node's declarations say (`note.ts` 31-34): the
-        // options passed to `userNodeOverrides` win over its own.
-        let outline = rough::rectangle(x, y, total_width, total_height, rough::Paint::BOTH);
-        let theme = input.config.theme;
-        format!(
-            "<g class=\"basic label-container outer-path\">{}</g>",
-            rough::coloured(
-                &outline,
-                Some(style.as_str()),
-                &stroke_width(&styles),
-                theme.note_bkg_color.text().as_deref(),
-                theme.note_border_color.text().as_deref(),
-            ),
-        )
-    };
+    let svg = crate::common::draw::annotation(x, y, total_width, total_height).render();
     let outline_box = BBox::new(x, y, total_width, total_height);
     let label_offset = Point::new(
         -label.bbox.width / 2.0 - label.bbox.x,

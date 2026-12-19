@@ -49,7 +49,7 @@ impl RenderSetup {
         }
     }
 
-    fn section(&self, design: Option<Tone>, roles: Roles) -> Section<'_> {
+    fn section(&self, design: Tone, roles: Roles) -> Section<'_> {
         let mut s = Section::of(&self.config);
         s.design = design;
         s.roles = roles;
@@ -136,30 +136,35 @@ flowchart TD
     let diag = fc_syntax::parse(rich).expect("parse rich flowchart");
 
     for (label, look, theme, design, adaptive) in [
-        ("classic", "classic", Theme::ReduxColor, None, false),
         (
             "design-light",
             "classic",
             Theme::ReduxColor,
-            Some(Tone::Light),
+            Tone::Light,
             false,
         ),
         (
             "design-dark",
             "classic",
             Theme::ReduxDarkColor,
-            Some(Tone::Dark),
+            Tone::Dark,
             false,
         ),
         (
             "design-adaptive",
             "classic",
             Theme::ReduxColor,
-            Some(Tone::Light),
+            Tone::Light,
             true,
         ),
-        ("neo", "neo", Theme::ReduxColor, None, false),
-        ("hand-drawn", "handDrawn", Theme::ReduxColor, None, false),
+        ("neo", "neo", Theme::ReduxColor, Tone::Light, false),
+        (
+            "hand-drawn",
+            "handDrawn",
+            Theme::ReduxColor,
+            Tone::Light,
+            false,
+        ),
     ] {
         let setup = RenderSetup::new(look, "elk", theme, Theme::ReduxDarkColor);
         let section = setup.section(design, Roles::Flowchart);
@@ -181,7 +186,7 @@ flowchart TD
     )
     .expect("parse small flowchart");
     let setup = RenderSetup::new("classic", "elk", Theme::ReduxColor, Theme::ReduxDarkColor);
-    let section = setup.section(Some(Tone::Light), Roles::Flowchart);
+    let section = setup.section(Tone::Light, Roles::Flowchart);
     let ctx = Context {
         fonts: None,
         diagram: &small,
@@ -272,29 +277,28 @@ classDiagram
     let diag = class_syntax::parse(src).expect("parse class diagram");
 
     for (label, look, theme, design, adaptive) in [
-        ("class-classic", "classic", Theme::ReduxColor, None, false),
         (
             "class-design-light",
             "classic",
             Theme::ReduxColor,
-            Some(Tone::Light),
+            Tone::Light,
             false,
         ),
         (
             "class-design-dark",
             "classic",
             Theme::ReduxDarkColor,
-            Some(Tone::Dark),
+            Tone::Dark,
             false,
         ),
         (
             "class-design-adaptive",
             "classic",
             Theme::ReduxColor,
-            Some(Tone::Light),
+            Tone::Light,
             true,
         ),
-        ("class-neo", "neo", Theme::ReduxColor, None, false),
+        ("class-neo", "neo", Theme::ReduxColor, Tone::Light, false),
     ] {
         let setup = RenderSetup::new(look, "elk", theme, Theme::ReduxDarkColor);
         let section = setup.section(design, Roles::Flowchart);
@@ -355,29 +359,28 @@ erDiagram
     let diag = er_syntax::parse(src).expect("parse ER diagram");
 
     for (label, look, theme, design, adaptive) in [
-        ("er-classic", "classic", Theme::ReduxColor, None, false),
         (
             "er-design-light",
             "classic",
             Theme::ReduxColor,
-            Some(Tone::Light),
+            Tone::Light,
             false,
         ),
         (
             "er-design-dark",
             "classic",
             Theme::ReduxDarkColor,
-            Some(Tone::Dark),
+            Tone::Dark,
             false,
         ),
         (
             "er-design-adaptive",
             "classic",
             Theme::ReduxColor,
-            Some(Tone::Light),
+            Tone::Light,
             true,
         ),
-        ("er-neo", "neo", Theme::ReduxColor, None, false),
+        ("er-neo", "neo", Theme::ReduxColor, Tone::Light, false),
     ] {
         let setup = RenderSetup::new(look, "elk", theme, Theme::ReduxDarkColor);
         let section = setup.section(design, Roles::Flowchart);
@@ -437,29 +440,28 @@ stateDiagram-v2
     let diag = state_syntax::parse(src).expect("parse state diagram");
 
     for (label, look, theme, design, adaptive) in [
-        ("state-classic", "classic", Theme::ReduxColor, None, false),
         (
             "state-design-light",
             "classic",
             Theme::ReduxColor,
-            Some(Tone::Light),
+            Tone::Light,
             false,
         ),
         (
             "state-design-dark",
             "classic",
             Theme::ReduxDarkColor,
-            Some(Tone::Dark),
+            Tone::Dark,
             false,
         ),
         (
             "state-design-adaptive",
             "classic",
             Theme::ReduxColor,
-            Some(Tone::Light),
+            Tone::Light,
             true,
         ),
-        ("state-neo", "neo", Theme::ReduxColor, None, false),
+        ("state-neo", "neo", Theme::ReduxColor, Tone::Light, false),
     ] {
         let setup = RenderSetup::new(look, "elk", theme, Theme::ReduxDarkColor);
         let section = setup.section(design, Roles::State);
@@ -504,10 +506,10 @@ mindmap
 
     for (label, layout_name, theme, design, adaptive, animate) in [
         (
-            "mm-cose-classic",
+            "mm-cose-light",
             "cose-bilkent",
             Theme::ReduxColor,
-            None,
+            Tone::Light,
             false,
             false,
         ),
@@ -515,7 +517,7 @@ mindmap
             "mm-tidy-light",
             "tidy-tree",
             Theme::ReduxColor,
-            Some(Tone::Light),
+            Tone::Light,
             false,
             false,
         ),
@@ -523,7 +525,7 @@ mindmap
             "mm-tidy-dark",
             "tidy-tree",
             Theme::ReduxDarkColor,
-            Some(Tone::Dark),
+            Tone::Dark,
             false,
             false,
         ),
@@ -531,7 +533,7 @@ mindmap
             "mm-tidy-adaptive",
             "tidy-tree",
             Theme::ReduxColor,
-            Some(Tone::Light),
+            Tone::Light,
             true,
             false,
         ),
@@ -539,7 +541,7 @@ mindmap
             "mm-tidy-animated",
             "tidy-tree",
             Theme::ReduxColor,
-            Some(Tone::Light),
+            Tone::Light,
             false,
             true,
         ),

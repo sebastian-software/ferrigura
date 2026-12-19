@@ -56,10 +56,7 @@ pub fn paint(
             continue;
         };
         let (x, y) = (node.x.unwrap_or(0.0), node.y.unwrap_or(0.0));
-        cover(
-            &mut bounds,
-            shape.extent.unwrap_or(shape.bbox).translate(x, y),
-        );
+        cover(&mut bounds, shape.bbox.translate(x, y));
         let svg = node_svg(node, shape, id, LinkForm::Flowchart);
         match &mut animator {
             Some(animator) => nodes.push_str(&animator.node(index, &svg)),

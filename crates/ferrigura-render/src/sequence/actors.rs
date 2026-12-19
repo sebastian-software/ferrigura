@@ -79,29 +79,6 @@ pub fn footer_band(actor_y: f64, text_height: f64) -> Band {
     }
 }
 
-/// The color of the `index`th actor from a palette, cycling through it. `None` for an empty
-/// palette, so that the stylesheet decides (`paletteColor`, `svgDraw.js:94`).
-#[must_use]
-pub fn palette_color(palette: &[String], index: usize) -> Option<String> {
-    if palette.is_empty() {
-        None
-    } else {
-        Some(palette[index % palette.len()].clone())
-    }
-}
-
-/// The `style` attribute d3 writes for the properties given: `name: value;` for each one that is
-/// set, and nothing when none is.
-#[must_use]
-pub fn style_text(properties: &[(&str, Option<String>)]) -> Option<String> {
-    let text: String = properties
-        .iter()
-        .filter_map(|(name, value)| value.as_ref().map(|value| format!("{name}: {value};")))
-        .collect::<Vec<_>>()
-        .join(" ");
-    (!text.is_empty()).then_some(text)
-}
-
 /// The lifeline of an actor: a `line` from its center down to `y2 = 2000`, which
 /// `fixLifeLineHeights` clips later (`svgDraw.js:400-412`).
 fn lifeline(actor_cnt: i64, centre: f64, center_y: f64, name: &str) -> Element {
@@ -128,59 +105,11 @@ fn property_text(actor: &Actor, key: &str) -> Option<String> {
 }
 
 impl Renderer<'_> {
-    /// The background and border palettes of the theme (`bkgColorArray`, `borderColorArray`).
-    pub(super) fn palettes(&self) -> (Vec<String>, Vec<String>) {
-        let tokens = self.theme.light;
-        (
-            tokens.bkg_color_array.texts(),
-            tokens.border_color_array.texts(),
-        )
-    }
-
-    /// Whether the theme takes its actor colors from the palettes (`COLOR_THEMES`).
-    pub(super) fn uses_palettes(&self) -> bool {
-        self.design.is_none()
-            && matches!(self.conf.theme.as_str(), "redux-color" | "redux-dark-color")
-    }
-
-    /// The stroke and fill of an actor's shape: the palette color of its place under the palette
-    /// themes, else the theme's own (`actorBorder`, `actorBkg`).
-    fn shape_style(&self, index: usize, fill: bool) -> Vec<(&'static str, Option<String>)> {
-        let mut style = Vec::with_capacity(2);
-        if self.uses_palettes() {
-            let (bkg, border) = self.palettes();
-            let place = self.place_of(index);
-            style.push(("stroke", palette_color(&border, place)));
-            if fill {
-                style.push(("fill", palette_color(&bkg, place)));
-            }
-        } else {
-            style.push(("stroke", self.theme.light.actor_border.text()));
-            if fill {
-                style.push(("fill", self.theme.light.actor_bkg.text()));
-            }
-        }
-        style
-    }
-
-    /// The place of an actor among the actors drawn (`actorIndexMap`, the index in the actor keys).
-    pub(super) fn place_of(&self, index: usize) -> usize {
-        let name = &self.layout.actors[index].name;
-        self.layout
-            .actor_keys
-            .iter()
-            .filter_map(|key| self.layout.actor_index(key))
-            .position(|other| self.layout.actors[other].name == *name)
-            .unwrap_or(0)
-    }
-
     /// `drawActors` (`svgDraw.js` callers, `sequenceRenderer.ts:813-849`): the header row, or the
     /// footer row after the messages, which first moves the row down by two box margins.
     pub(super) fn draw_actors(&mut self, footer: bool) {
         let keys = self.layout.actor_keys.clone();
-        let primary = self
-            .design
-            .and_then(|_| super::design::primary_participant(&self.layout));
+        let primary = super::design::primary_participant(&self.layout);
         if !footer {
             for key in &keys {
                 if let Some(index) = self.layout.actor_index(key) {
@@ -339,7 +268,7 @@ impl Renderer<'_> {
         let neo = self.conf.neo;
         let rect_source = self.actor_rect(&actor, actor_y, footer);
         let mut rect = rect_source.clone();
-        if neo && self.design.is_some() {
+        if neo {
             // A participant has no glyph above its label. Keep its bottom on the shared
             // lifeline datum, but size the box to the text.
             let text_height = actor.actor_text_height.unwrap_or(0.0);
@@ -348,13 +277,7 @@ impl Renderer<'_> {
                 rect.y += actor.height - rect.height;
             }
         }
-        rect.rx = Some(if self.design.is_some() {
-            super::design::PARTICIPANT_RADIUS
-        } else if neo {
-            6.0
-        } else {
-            3.0
-        });
+        rect.rx = Some(super::design::PARTICIPANT_RADIUS);
         rect.ry = rect.rx;
         if primary && let Some(class) = &mut rect.class {
             class.push_str(" seq-participant-primary");
@@ -374,13 +297,6 @@ impl Renderer<'_> {
         let mut shape = draw_rect(&rect);
         if neo {
             shape.set("data-look", "neo");
-        }
-        if let Some(style) =
-            style_text(&self.shape_style(index, true)).filter(|_| self.uses_palettes())
-        {
-            shape.set("style", style);
-        }
-        if neo {
             shape.set("filter", format!("url(#{}-drop-shadow)", self.id));
         }
         let mut children = vec![shape];
@@ -443,14 +359,6 @@ impl Renderer<'_> {
         if neo {
             main.set("data-look", "neo");
             stacked.set("data-look", "neo");
-        }
-        if let Some(style) =
-            style_text(&self.shape_style(index, true)).filter(|_| self.uses_palettes())
-        {
-            main.set("style", style.clone());
-            stacked.set("style", style);
-        }
-        if neo {
             group.set("filter", format!("url(#{}-drop-shadow)", self.id));
         }
         let mut children = vec![main, stacked];
@@ -535,12 +443,6 @@ impl Renderer<'_> {
         if neo {
             cylinder_group.set("filter", format!("url(#{}-drop-shadow)", self.id));
         }
-        if let Some(style) =
-            style_text(&self.shape_style(index, true)).filter(|_| self.uses_palettes())
-        {
-            cylinder_group.set("style", style.clone());
-            cylinder_arc.set("style", style);
-        }
         let mut children = vec![cylinder_group, cylinder_arc];
         children.extend(self.icon(&actor, rect.x, rect.y, rect.width));
         children.extend(self.label(
@@ -616,27 +518,12 @@ impl Renderer<'_> {
         self.layout.actors[index].rect_data = Some(rect.clone());
         let mut cylinder_group =
             Element::new("g").with("class", rect.class.clone().unwrap_or_default());
-        if self.design.is_some()
-            && let Some(role) = super::design::participant_role(&actor.actor_type)
-        {
+        if let Some(role) = super::design::participant_role(&actor.actor_type) {
             cylinder_group.set("data-role", role);
         }
         cylinder_group.push_child(Element::new("path").with("d", d));
         if neo {
             cylinder_group.set("filter", format!("url(#{}-drop-shadow)", self.id));
-        }
-        if self.uses_palettes() {
-            if let Some(style) = style_text(&self.shape_style(index, true)) {
-                cylinder_group.set("style", style);
-            }
-        } else if self.design.is_none() {
-            cylinder_group.set(
-                "style",
-                format!(
-                    "stroke: {};",
-                    self.theme.light.actor_border.text().unwrap_or_default()
-                ),
-            );
         }
         cylinder_group.set(
             "transform",
@@ -741,19 +628,6 @@ impl Renderer<'_> {
         );
         if neo {
             act.set("filter", format!("url(#{}-drop-shadow)", self.id));
-        }
-        if self.uses_palettes() {
-            if let Some(style) = style_text(&self.shape_style(index, true)) {
-                act.set("style", style);
-            }
-        } else if self.design.is_none() {
-            act.set(
-                "style",
-                format!(
-                    "stroke: {};",
-                    self.theme.light.actor_border.text().unwrap_or_default()
-                ),
-            );
         }
         if band.is_none() {
             // Classic: the circle's own height and the label box's (`:1200-1206`).
@@ -869,20 +743,6 @@ impl Renderer<'_> {
                     format!("translate({}, {})", number(cx), number(cy - r)),
                 ),
         );
-        if self.uses_palettes() {
-            if let Some(style) = style_text(&self.shape_style(index, true)) {
-                act.set("style", style);
-            }
-        } else if self.design.is_none() {
-            let (stroke, fill) = (
-                self.theme.light.actor_border.text(),
-                self.theme.light.actor_bkg.text(),
-            );
-            act.set(
-                "style",
-                style_text(&[("stroke", stroke), ("fill", fill)]).unwrap_or_default(),
-            );
-        }
         if band.is_none() {
             // Classic: the arrow's extent is the circle's, and the label box is added twice.
             self.layout.actors[index].height = 2.0 * r + 2.0 * self.conf.label_box_height;
@@ -955,11 +815,6 @@ impl Renderer<'_> {
         if neo {
             act.set("filter", format!("url(#{}-drop-shadow)", self.id));
         }
-        if self.uses_palettes()
-            && let Some(style) = style_text(&self.shape_style(index, true))
-        {
-            act.set("style", style);
-        }
         if band.is_none() {
             // Classic: the circle's extent plus the label box's height (`:936-937`).
             self.layout.actors[index].height = 2.0 * r + self.conf.label_box_height;
@@ -1029,9 +884,7 @@ impl Renderer<'_> {
                 ),
             )
             .with("name", actor.name.clone());
-        if self.design.is_some()
-            && let Some(role) = super::design::participant_role(&actor.actor_type)
-        {
+        if let Some(role) = super::design::participant_role(&actor.actor_type) {
             act.set("data-role", role);
         }
         if !footer {
@@ -1091,19 +944,6 @@ impl Renderer<'_> {
             self.layout.actors[index].height = ACTOR_GLYPH_HEIGHT;
         }
         let actor = self.layout.actors[index].clone();
-        if self.uses_palettes() {
-            if let Some(style) = style_text(&self.shape_style(index, true)) {
-                act.set("style", style);
-            }
-        } else if self.design.is_none() {
-            act.set(
-                "style",
-                format!(
-                    "stroke: {};",
-                    self.theme.light.actor_border.text().unwrap_or_default()
-                ),
-            );
-        }
         let label_y = match band {
             Some(band) => band.label_centre_y - actor.height / 2.0,
             None => actor_y + 35.0,

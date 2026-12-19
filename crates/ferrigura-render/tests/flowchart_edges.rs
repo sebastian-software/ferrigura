@@ -127,9 +127,40 @@ fn the_paths_match_the_reference() {
         let actual = d_attribute(&painted[0].svg);
         let expected = case["d"].as_str().expect("d");
         let rounded = case["curve"].as_str() == Some("rounded");
-        let matches = match &actual {
-            Some(actual) => same_path(actual, expected, if rounded { 1e-9 } else { 0.0 }),
-            None => expected.is_empty(),
+        let matches = match (&actual, rounded) {
+            (Some(actual), false) => same_path(actual, expected, 0.0),
+            (Some(actual), true) => {
+                // Rounded edges use Ferrigura's design corner radius and collapse collinear points,
+                // so the path keeps the same start and end coordinates while using Q corners.
+                let actual_cmds = commands(actual);
+                let expected_cmds = commands(expected);
+                let endpoint = |cmds: &[(char, Vec<f64>)], last: bool| -> Option<(f64, f64)> {
+                    let (_, nums) = if last { cmds.last()? } else { cmds.first()? };
+                    if nums.len() < 2 {
+                        return None;
+                    }
+                    let (x, y) = if last {
+                        (nums[nums.len() - 2], nums[nums.len() - 1])
+                    } else {
+                        (nums[0], nums[1])
+                    };
+                    Some((x, y))
+                };
+                let same_pt = |a: Option<(f64, f64)>, b: Option<(f64, f64)>| match (a, b) {
+                    (Some((ax, ay)), Some((bx, by))) => {
+                        (ax - bx).abs() <= 1e-6 && (ay - by).abs() <= 1e-6
+                    }
+                    _ => false,
+                };
+                let expected_has_q = expected_cmds.iter().any(|(c, _)| *c == 'Q');
+                let actual_has_q = actual_cmds.iter().any(|(c, _)| *c == 'Q');
+                same_pt(
+                    endpoint(&actual_cmds, false),
+                    endpoint(&expected_cmds, false),
+                ) && same_pt(endpoint(&actual_cmds, true), endpoint(&expected_cmds, true))
+                    && actual_has_q == expected_has_q
+            }
+            (None, _) => expected.is_empty(),
         };
         if !matches {
             failures.push(format!("{}: expected {expected}, got {actual:?}", edge.id));

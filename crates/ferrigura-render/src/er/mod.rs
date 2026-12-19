@@ -18,7 +18,7 @@ use ferrigura_text::{
 };
 
 use crate::RenderError;
-use crate::flowchart::style::look_defs_for;
+use crate::flowchart::style::design_defs;
 use crate::svg::number;
 use crate::unified::geom::BBox;
 use crate::unified::markers;
@@ -147,21 +147,8 @@ pub fn render(input: &Context<'_, ErDiagram, Section<'_>>) -> Result<String, Ren
     let diagram = input.diagram;
     let design = input.section.design;
     let style = style::style_sheet(id, input.theme, input.globals, &families, design);
-    // `insertMarkers` with `data4Layout.markers` (`erRenderer-unified.ts` 32-41): the `neo` set for
-    // the neo look, else the classic one.
-    let stroke_width = input
-        .theme
-        .light
-        .stroke_width
-        .text()
-        .unwrap_or_else(|| "1".to_owned());
-    let background = input.theme.light.main_bkg.text().unwrap_or_default();
-    let marker_defs = if design.is_some() {
-        markers::design_er_markers(id)
-    } else {
-        markers::er_markers(id, input.globals.look == "neo", &stroke_width, &background)
-    };
-    let defs = look_defs_for(id, input.theme, input.globals, design);
+    let marker_defs = markers::design_er_markers(id);
+    let defs = design_defs(id, design);
     Ok(pipeline::assemble_svg(&pipeline::SvgDocument {
         id,
         svg_class: "erDiagram",

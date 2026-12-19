@@ -74,7 +74,7 @@ fn gantt_lanes_ticks_weekdays_ids_and_errors() {
         let section = GanttSection {
             config: &config.gantt,
             now: MAR_1_2024 + 3 * 86_400_000,
-            design: Some(tone),
+            design: tone,
         };
         let ctx = Context {
             fonts: None,
@@ -124,7 +124,7 @@ fn gantt_lanes_ticks_weekdays_ids_and_errors() {
     let section = GanttSection {
         config: &config.gantt,
         now: MAR_1_2024,
-        design: None,
+        design: Tone::Light,
     };
     for (df, s, e, interval) in units {
         let src = format!(
@@ -194,7 +194,7 @@ fn gantt_lanes_ticks_weekdays_ids_and_errors() {
     let bad_section = GanttSection {
         config: &bad_cfg.gantt,
         now: MAR_1_2024,
-        design: None,
+        design: Tone::Light,
     };
     let bad_ctx = Context {
         fonts: None,
@@ -337,10 +337,9 @@ sequenceDiagram
     let diagram = parse_sequence(source).expect("parse sequence central+destroy");
 
     for (mirror, design, adaptive) in [
-        (true, None, false),
-        (false, None, false),
-        (true, Some(Tone::Light), false),
-        (true, Some(Tone::Dark), true),
+        (true, Tone::Light, false),
+        (false, Tone::Light, false),
+        (true, Tone::Dark, true),
     ] {
         let (config, globals, light, dark) = setup(|val| {
             if let Some(s) = val.get_mut("sequence").and_then(Value::as_object_mut) {
@@ -424,9 +423,9 @@ fn xychart_point_labels_data_labels_and_pie_edges() {
         let mut xy_flow_anim = Animation::default();
         xy_flow_anim.order = AnimationOrder::Flow;
         for (design, anim, adaptive) in [
-            (None, None, false),
-            (Some(Tone::Light), Some(xy_src_anim), false),
-            (Some(Tone::Dark), Some(xy_flow_anim), true),
+            (Tone::Light, None, false),
+            (Tone::Light, Some(xy_src_anim), false),
+            (Tone::Dark, Some(xy_flow_anim), true),
         ] {
             let ctx = Context {
                 fonts: None,
@@ -468,8 +467,8 @@ fn xychart_point_labels_data_labels_and_pie_edges() {
             globals: &globals,
             section: &config.xy_chart,
         };
-        let svg = xychart::render_with_design(&ctx, None, Some(Tone::Light))
-            .expect("render line-only design");
+        let svg =
+            xychart::render_with_design(&ctx, None, Tone::Light).expect("render line-only design");
         assert!(svg.contains("point-value"));
     }
 
@@ -498,7 +497,7 @@ xychart-beta
         globals: &globals,
         section: &config.xy_chart,
     };
-    assert!(xychart::render_with_design(&ctx, None, Some(Tone::Light)).is_ok());
+    assert!(xychart::render_with_design(&ctx, None, Tone::Light).is_ok());
 
     // 2. Pie edge cases: showData, custom textPosition, useMaxWidth = false, adaptive dark.
     let pie_diag =
