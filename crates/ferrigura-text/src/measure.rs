@@ -751,9 +751,13 @@ impl ShapePlans {
             return Arc::clone(plan);
         }
         let plan = Arc::new(ShapePlan::new(font, direction, script, language, &[]));
+        self.store_plan(key, plan)
+    }
+
+    fn store_plan(&self, key: ShapePlanKey, plan: Arc<ShapePlan>) -> Arc<ShapePlan> {
         let mut plans = self.write();
-        if let Some(plan) = plans.iter().find(|plan| key.matches(plan)) {
-            return Arc::clone(plan);
+        if let Some(existing) = plans.iter().find(|existing| key.matches(existing)) {
+            return Arc::clone(existing);
         }
         if plans.len() < MAX_PLANS {
             plans.push(Arc::clone(&plan));
@@ -1196,6 +1200,8 @@ mod tests {
 
     #[test]
     fn clones_of_a_face_share_its_plans() {
+        use harfrust::{Buffer, ShapePlan, ShapePlanKey};
+
         use super::{ShapePlans, shape_face};
         let mut original =
             fixture_face(FontFamily::Sans, FontWeight::Normal, FontStyle::Normal).clone();
@@ -1207,6 +1213,21 @@ mod tests {
             original.plans.shared(),
             copy.plans.shared()
         ));
+
+        // A competing write for the same shaping key keeps and returns the first stored plan.
+        let font = original.font().unwrap();
+        let mut buffer = Buffer::new();
+        buffer.push_str("shared");
+        buffer.guess_segment_properties();
+        let (direction, script, language) =
+            (buffer.direction(), buffer.script(), buffer.language());
+        let key = ShapePlanKey::new(font, script, direction).language(language);
+        let competing = std::sync::Arc::new(ShapePlan::new(font, direction, script, language, &[]));
+        let stored = original
+            .plans
+            .store_plan(key, std::sync::Arc::clone(&competing));
+        assert!(!std::sync::Arc::ptr_eq(&stored, &competing));
+        assert_eq!(original.plans.read().len(), 1);
     }
 
     #[test]
