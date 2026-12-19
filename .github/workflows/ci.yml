@@ -49,7 +49,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          version: 2026.12.10
+          version: 2026.12.11
           install_args: --locked
       - run: mise run readme:check
 
@@ -324,7 +324,7 @@ jobs:
           package_json_file: node/package.json
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '26.15.0'
+          node-version: '26.15.1'
       - run: pnpm -C node install --frozen-lockfile --ignore-scripts
       - id: matrix
         working-directory: node
@@ -352,7 +352,7 @@ jobs:
           package_json_file: node/package.json
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '26.15.0'
+          node-version: '26.15.1'
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm native:check
       # Resolve the addon's toolchain before the cache action reads the compiler version.
@@ -401,7 +401,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: matrix.target == 'x86_64-unknown-linux-gnu'
         with:
-          node-version: '26.15.0'
+          node-version: '26.15.1'
       - name: Test native addon on Node 26
         if: matrix.target == 'x86_64-unknown-linux-gnu'
         run: node --test ferrigura/test/*.test.mjs
@@ -433,7 +433,7 @@ jobs:
         id: node-26
         if: ${{ !cancelled() && steps.baseline-packs.outcome == 'success' }}
         with:
-          node-version: '26.15.0'
+          node-version: '26.15.1'
       - name: Test packed consumer and runtime on Node 26
         if: ${{ !cancelled() && steps.node-26.outcome == 'success' }}
         run: node scripts/verify-consumer.mjs "$RUNNER_TEMP/ferrigura-packs" && node --test ferrigura/test/*.test.mjs
