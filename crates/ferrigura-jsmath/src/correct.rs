@@ -308,14 +308,14 @@ impl Fx {
         // The 53 bits from `top` down, and the bits below them.
         let (mut mantissa, round_bit, sticky) = if top >= 53 {
             let low = top - 52;
-            let m = bits_at(&magnitude, low, 53);
+            let m = bits53(&magnitude, low);
             (
                 m,
                 bit_at(&magnitude, low - 1),
                 any_below(&magnitude, low - 1),
             )
         } else {
-            (bits_at(&magnitude, 0, 53) << (52 - top), false, false)
+            (bits53(&magnitude, 0) << (52 - top), false, false)
         };
         let mut exponent = exponent;
         if round_bit && (sticky || mantissa & 1 == 1) {
@@ -398,14 +398,9 @@ fn any_below(a: &[u64], pos: usize) -> bool {
     bit > 0 && a[limb] & ((1u64 << bit) - 1) != 0
 }
 
-/// The `count` bits of `a` from position `low` up (`count <= 64`).
-fn bits_at(a: &[u64], low: usize, count: usize) -> u64 {
-    let mask = if count >= 64 {
-        u64::MAX
-    } else {
-        (1u64 << count) - 1
-    };
-    get64(a, low) & mask
+/// The 53 bits of `a` from position `low` up.
+fn bits53(a: &[u64], low: usize) -> u64 {
+    get64(a, low) & ((1u64 << 53) - 1)
 }
 
 /// The `count` bits of `p` from position `pos` (count at most 64), as a number.
@@ -879,9 +874,7 @@ mod tests {
                 }
                 _ => {}
             }
-            if d == [0; 6] {
-                d[0] = 1;
-            }
+            d[len - 1] |= 1;
             let a = Fx(a);
             let d = Fx(d);
             assert_eq!(a.div(d), a.div_restoring(d), "case {case}: {a:?} / {d:?}");
@@ -986,9 +979,50 @@ mod tests {
 
     #[test]
     fn fixed_point_round_trip() {
-        for x in [0.5, 1.0, 3.25, 1e-20, 1e20, -0.75] {
+        for x in [0.5, 1.0, 3.25, 1e-20, 1e20, -0.75, 2f64.powi(-210)] {
             assert_eq!(Fx::from_f64(x).to_f64(), x, "{x}");
         }
+        assert_eq!(Fx::ZERO.sqrt(), Fx::ZERO);
+        assert_eq!(Fx::from_f64(-1.5).approx_f64(), -1.5);
+        // Subnormal and ultra-small values exercise shr_limbs in both shift < 64 and shift >= 64.
+        assert_eq!(Fx::from_f64(f64::from_bits(1)), Fx::ZERO);
+        assert_eq!(Fx::from_f64(2f64.powi(-260)), Fx::ZERO);
+        assert_eq!(Fx::from_f64(2f64.powi(-256)), Fx([1, 0, 0, 0, 0, 0]));
+        assert_eq!(Fx::from_f64(2f64.powi(200)), Fx::ZERO);
+        // Exact half-ULP tie-to-even: even mantissa rounds down, odd mantissa rounds up.
+        let half_ulp = Fx::from_f64(2f64.powi(-53));
+        let even_mid = Fx::one().add(half_ulp);
+        let odd_mid = Fx::from_f64(1.0 + 2f64.powi(-52)).add(half_ulp);
+        assert_eq!(even_mid.to_f64(), 1.0);
+        assert_eq!(odd_mid.to_f64(), 1.0 + 2.0 * 2f64.powi(-52));
+        // Midpoint whose error interval straddles a rounding boundary falls back to v.to_f64().
+        assert_eq!(round_value(even_mid), 1.0);
+        assert_eq!(acos_fixed(0.0), std::f64::consts::FRAC_PI_2);
+        // Small-argument acos fallback when CORE-MATH's interval crosses a midpoint.
+        let small_acos = f64::from_bits(0x3ca8_d313_198a_2e04);
+        assert!(crate::acos_fast::fast_acos(small_acos).is_none());
+        assert_eq!(acos(small_acos).to_bits(), acos_fixed(small_acos).to_bits());
+        // Single-component sin_cos fallbacks:
+        // At 2^-26 / sqrt(2), cos(x) = 1 - 2^-54 + O(2^-109) straddles the midpoint below 1
+        // while sin(x) is far from any midpoint.
+        let cos_mid = std::f64::consts::FRAC_1_SQRT_2 * 2f64.powi(-26);
+        assert!(matches!(
+            crate::trig_fast::sin_cos(cos_mid),
+            (Some(_), None)
+        ));
+        assert_eq!(sin_cos(cos_mid), sin_cos_fixed(cos_mid));
+        // At cbrt(3) * 2^-26, sin(x) = x - 0.5 * ulp(x) + O(2^-135) straddles a midpoint while
+        // cos(x) stays fast.
+        let sin_mid = 3.0_f64.cbrt() * 2f64.powi(-26);
+        assert!(matches!(
+            crate::trig_fast::sin_cos(sin_mid),
+            (None, Some(_))
+        ));
+        assert_eq!(sin_cos(sin_mid), sin_cos_fixed(sin_mid));
+        // Table-Maker's Dilemma input below 1 - 2^-9 where log_fast::log10 falls back to fixed point.
+        let log10_mid = f64::from_bits(0x3fef_effe_a22c_1501);
+        assert!(crate::log_fast::log10(log10_mid).is_none());
+        assert_eq!(log10(log10_mid).to_bits(), log10_fixed(log10_mid).to_bits());
     }
 
     #[test]
@@ -1555,22 +1589,18 @@ mod tests {
                                 }
                             };
                             let ax = x.abs();
-                            let expected = if let Some([hi, lo, eps]) =
-                                crate::acos_fast::fast_asin_parts(ax)
-                            {
-                                let exact = asin_fx(Fx::from_f64(ax));
-                                let value = Fx::from_f64(hi).add(Fx::from_f64(lo));
-                                let ratio = value.sub(exact).abs().approx_f64() / eps;
-                                worst_ratio = worst_ratio.max(ratio);
-                                if crate::acos_fast::fast_asin(x).is_some() {
-                                    fast += 1;
-                                } else {
-                                    fallback += 1;
-                                }
-                                sign_of(x, round_value(exact))
+                            let [hi, lo, eps] = crate::acos_fast::fast_asin_parts(ax)
+                                .expect("test sample lies inside fast_asin_parts domain");
+                            let exact = asin_fx(Fx::from_f64(ax));
+                            let value = Fx::from_f64(hi).add(Fx::from_f64(lo));
+                            let ratio = value.sub(exact).abs().approx_f64() / eps;
+                            worst_ratio = worst_ratio.max(ratio);
+                            if crate::acos_fast::fast_asin(x).is_some() {
+                                fast += 1;
                             } else {
-                                asin_fixed(x)
-                            };
+                                fallback += 1;
+                            }
+                            let expected = sign_of(x, round_value(exact));
                             assert_eq!(
                                 asin(x).to_bits(),
                                 expected.to_bits(),
@@ -1682,12 +1712,8 @@ mod tests {
                                     0 => {
                                         let exp = rng.below(2047);
                                         let frac = rng.next() & ((1u64 << 52) - 1);
-                                        let bits = (exp << 52) | frac;
-                                        if bits == 0 {
-                                            f64::from_bits(1)
-                                        } else {
-                                            f64::from_bits(bits)
-                                        }
+                                        let bits = ((exp << 52) | frac).max(1);
+                                        f64::from_bits(bits)
                                     }
                                     // Near 1.0 where k == 0 && idx == 0.
                                     1 => {
@@ -1714,9 +1740,7 @@ mod tests {
                                         rng.around(10f64.powi(e), 1 << 14).abs()
                                     }
                                 };
-                                if x <= 0.0 || !x.is_finite() || x == 1.0 {
-                                    continue;
-                                }
+                                assert!(x > 0.0 && x.is_finite() && x != 1.0);
                                 total += 1;
                                 log_fb += u64::from(crate::log_fast::log(x).is_none());
                                 log10_fb += u64::from(crate::log_fast::log10(x).is_none());
@@ -1724,14 +1748,13 @@ mod tests {
                                 let exact_l10 = exact_ln.mul(Fx(CR_INV_LN10));
                                 let [lh, ll, leps] = crate::log_fast::log_parts(x);
                                 let [bh, bl, beps] = crate::log_fast::log10_parts(x);
-                                if lh.abs() >= 2f64.powi(-60) {
-                                    let val_ln = Fx::from_f64(lh).add(Fx::from_f64(ll));
-                                    worst_log_ratio = worst_log_ratio
-                                        .max(val_ln.sub(exact_ln).abs().approx_f64() / leps);
-                                    let val_l10 = Fx::from_f64(bh).add(Fx::from_f64(bl));
-                                    worst_log10_ratio = worst_log10_ratio
-                                        .max(val_l10.sub(exact_l10).abs().approx_f64() / beps);
-                                }
+                                assert!(lh.abs() >= 2f64.powi(-60));
+                                let val_ln = Fx::from_f64(lh).add(Fx::from_f64(ll));
+                                worst_log_ratio = worst_log_ratio
+                                    .max(val_ln.sub(exact_ln).abs().approx_f64() / leps);
+                                let val_l10 = Fx::from_f64(bh).add(Fx::from_f64(bl));
+                                worst_log10_ratio = worst_log10_ratio
+                                    .max(val_l10.sub(exact_l10).abs().approx_f64() / beps);
                                 assert_eq!(
                                     log(x).to_bits(),
                                     round_value(exact_ln).to_bits(),

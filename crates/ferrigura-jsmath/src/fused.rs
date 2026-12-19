@@ -18,9 +18,12 @@ pub const CONTRACTS: bool = cfg!(any(target_arch = "aarch64", target_feature = "
 /// `a * b + c`.
 #[inline]
 pub(crate) fn mul_add(a: f64, b: f64, c: f64) -> f64 {
-    if CONTRACTS {
+    #[cfg(any(target_arch = "aarch64", target_feature = "fma"))]
+    {
         a.mul_add(b, c)
-    } else {
+    }
+    #[cfg(not(any(target_arch = "aarch64", target_feature = "fma")))]
+    {
         a * b + c
     }
 }
@@ -28,9 +31,12 @@ pub(crate) fn mul_add(a: f64, b: f64, c: f64) -> f64 {
 /// `a * b - c`.
 #[inline]
 pub(crate) fn mul_sub(a: f64, b: f64, c: f64) -> f64 {
-    if CONTRACTS {
+    #[cfg(any(target_arch = "aarch64", target_feature = "fma"))]
+    {
         a.mul_add(b, -c)
-    } else {
+    }
+    #[cfg(not(any(target_arch = "aarch64", target_feature = "fma")))]
+    {
         a * b - c
     }
 }
@@ -38,9 +44,12 @@ pub(crate) fn mul_sub(a: f64, b: f64, c: f64) -> f64 {
 /// `c - a * b`.
 #[inline]
 pub(crate) fn sub_mul(c: f64, a: f64, b: f64) -> f64 {
-    if CONTRACTS {
+    #[cfg(any(target_arch = "aarch64", target_feature = "fma"))]
+    {
         (-a).mul_add(b, c)
-    } else {
+    }
+    #[cfg(not(any(target_arch = "aarch64", target_feature = "fma")))]
+    {
         c - a * b
     }
 }

@@ -234,7 +234,6 @@ pub fn acos(x: f64) -> f64 {
 #[must_use]
 pub fn asin(x: f64) -> f64 {
     const ONE: f64 = 1.0;
-    const HUGE: f64 = 1.000e+300;
     let hx = high_word(x);
     let ix = hx & 0x7FFF_FFFF;
     if ix >= 0x3FF0_0000 {
@@ -247,15 +246,11 @@ pub fn asin(x: f64) -> f64 {
     }
     if ix < 0x3FE0_0000 {
         // |x| < 0.5
-        let mut t = 0.0;
         if ix < 0x3E40_0000 {
             // |x| < 2^-27
-            if HUGE + x > ONE {
-                return x;
-            }
-        } else {
-            t = x * x;
+            return x;
         }
+        let t = x * x;
         let (p, q) = asin_pq(t);
         let w = p / q;
         return mul_add(x, w, x);
