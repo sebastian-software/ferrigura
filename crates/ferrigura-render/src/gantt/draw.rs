@@ -807,10 +807,10 @@ impl Chart<'_> {
         let series = (matches!(state, Bar::Task | Bar::Active)
             && !task.vert
             && section < 4
-            && style::series_by_section(self.tokens(), self.design))
-        .then(|| style::section_series(self.design, section));
+            && style::series_by_section(self.tokens(), self.tone))
+        .then(|| style::section_series(self.tone, section));
         let critical =
-            state == Bar::ActiveCrit && style::series_by_section(self.tokens(), self.design);
+            state == Bar::ActiveCrit && style::series_by_section(self.tokens(), self.tone);
         let class = bar_class(task, section, state_classes(task));
         let accented = self.lanes && series.is_some() && !task.active;
         let radius = if accented && !task.milestone {
@@ -1071,7 +1071,7 @@ impl Chart<'_> {
                         number(self.w)
                     ));
                 }
-                let color = if section < 4 && style::series_by_section(self.tokens(), self.design) {
+                let color = if section < 4 && style::series_by_section(self.tokens(), self.tone) {
                     format!("var(--series{section})")
                 } else {
                     "var(--textColor)".to_owned()

@@ -12,8 +12,8 @@ use ferrigura_model::config::{self, MermaidConfig};
 use ferrigura_model::theme::{Theme, ThemeTokens};
 use ferrigura_model::value::Value;
 use ferrigura_render::context::{Context, Globals, ThemeView};
-use ferrigura_render::design::Tone;
 use ferrigura_render::sequence;
+use ferrigura_render::style::Tone;
 use ferrigura_syntax::sequence::{Options, parse_with};
 
 /// The font of the geometry harness (`tools/port/geometry/common.ts`, `FORCED_SETTINGS`).
@@ -263,8 +263,8 @@ struct Edges {
 
 fn drawn_edges(svg: &Node, config: &MermaidConfig) -> Edges {
     let [min_x, min_y, width, height] = view_box(svg);
-    // Design measures replace the default 50/10 diagram margins with 30/12 and default box_margin
-    // 10 with 36 (`sequence/design.rs` and `sequence/mod.rs`).
+    // Ferrigura's measures replace the default 50/10 diagram margins with 30/12 and default
+    // box_margin 10 with 36 (`sequence/measures.rs` and `sequence/mod.rs`).
     let margin_x = if config.sequence.diagram_margin_x == 50 {
         30.0
     } else {
@@ -761,7 +761,7 @@ mod sequence_diagram_apa_rendering {
         assert_eq!(edges.starty, 0.0);
         let bob = actor_rect(&svg, "Bob");
         let note = note_rects(&svg)[0];
-        // Design measures replace the default 50 px actor_margin with 40 px, so the note starts
+        // Ferrigura's measures replace the default 50 px actor_margin with 40 px, so the note starts
         // half that (20 px) to the right of Bob's center.
         assert_eq!(note.num("x"), bob.num("x") + bob.num("width") / 2.0 + 20.0);
         let note_right = note.num("x") + note.num("width");
@@ -1452,7 +1452,7 @@ mod stick_figure_actor_sizing {
     #[test]
     fn anchors_the_label_at_the_datum_on_neo() {
         // Reference: actorSizing.spec.ts:139. The label's center sits half its line height (at the
-        // design actor font size of 20 px) and the clearance above the lifeline's datum.
+        // default actor font size of 20 px) and the clearance above the lifeline's datum.
         let svg = alone("actor", "neo");
         let datum = lifeline(&svg, "A").num("y1");
         assert_eq!(
@@ -1463,7 +1463,7 @@ mod stick_figure_actor_sizing {
 
     #[test]
     fn reports_a_height_that_is_not_shrunk_by_the_look() {
-        // Compatibility rendering keeps the shared row height for participant boxes.
+        // Participant boxes keep the shared row height across looks.
         let classic = alone("participant", "classic");
         let neo = alone("participant", "neo");
         assert!(box_height(participant(&neo, "A")) >= box_height(participant(&classic, "A")));

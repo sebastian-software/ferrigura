@@ -17,7 +17,7 @@ use ferrigura_render::RenderError;
 use ferrigura_render::context::Context;
 use ferrigura_render::flowchart;
 use ferrigura_render::mindmap::MindmapSection;
-use ferrigura_render::pie::render_with_design as render_pie_diagram;
+use ferrigura_render::pie::render_with_ring as render_pie_diagram;
 use ferrigura_render::unified::Section;
 use ferrigura_render::{
     class as class_render, er as er_render, gantt as gantt_render, mindmap as mindmap_render,
@@ -176,7 +176,7 @@ fn read_er(value: &Value, config: &mut MermaidConfig) {
 fn render_er(prepared: &Prepared<'_>, _options: &RenderOptions) -> Result<String, RenderError> {
     let id = prepared.id.as_str();
     let mut section = Section::of(&prepared.view.config);
-    section.design = prepared.design;
+    section.tone = prepared.tone;
     er_render::render(&Context {
         fonts: prepared.fonts,
         diagram: &er::parse_prepared(&prepared.source)?,
@@ -204,8 +204,8 @@ fn read_class(value: &Value, config: &mut MermaidConfig) {
 fn render_class(prepared: &Prepared<'_>, _options: &RenderOptions) -> Result<String, RenderError> {
     let id = prepared.id.as_str();
     let mut section = Section::of(&prepared.view.config);
-    section.design = prepared.design;
-    section.roles = ferrigura_render::design::Roles::Class;
+    section.tone = prepared.tone;
+    section.roles = ferrigura_render::style::Roles::Class;
     class_render::render(&Context {
         fonts: prepared.fonts,
         diagram: &class::parse_prepared(
@@ -256,7 +256,7 @@ fn render_sequence(
             theme: prepared.theme(),
             id,
         },
-        prepared.design,
+        prepared.tone,
         &|key| match key {
             "fontSize" => settings.iter().any(|config| config.get(key).is_some()),
             "boxMargin" | "mirrorActors" | "actorFontWeight" | "messageFontWeight" => {
@@ -289,8 +289,8 @@ fn read_state(value: &Value, config: &mut MermaidConfig) {
 fn render_state(prepared: &Prepared<'_>, _options: &RenderOptions) -> Result<String, RenderError> {
     let id = prepared.id.as_str();
     let mut section = Section::of(&prepared.view.config);
-    section.design = prepared.design;
-    section.roles = ferrigura_render::design::Roles::State;
+    section.tone = prepared.tone;
+    section.roles = ferrigura_render::style::Roles::State;
     state_render::render(&Context {
         fonts: prepared.fonts,
         diagram: &state::parse_prepared(&prepared.source)?,
@@ -333,7 +333,7 @@ fn render_gantt(prepared: &Prepared<'_>, options: &RenderOptions) -> Result<Stri
             section: &gantt_render::GanttSection {
                 config: &typed_config.gantt,
                 now,
-                design: prepared.design,
+                tone: prepared.tone,
             },
             globals: &prepared.view.globals,
             theme: prepared.theme(),
@@ -363,7 +363,7 @@ fn render_mindmap(prepared: &Prepared<'_>, options: &RenderOptions) -> Result<St
     let typed_config = &prepared.view.config;
     let id = prepared.id.as_str();
     let mut section = Section::of(&prepared.view.config);
-    section.design = prepared.design;
+    section.tone = prepared.tone;
     // Keep an explicit engine local to this render. The view is shared across calls.
     let mut globals = std::borrow::Cow::Borrowed(&prepared.view.globals);
     if prepared.engine == Some(crate::LayoutEngine::Elk) {
@@ -377,7 +377,7 @@ fn render_mindmap(prepared: &Prepared<'_>, options: &RenderOptions) -> Result<St
             section: &MindmapSection {
                 mindmap: &typed_config.mindmap,
                 unified: section,
-                look: prepared.design,
+                tone: prepared.tone,
             },
             globals: &globals,
             theme: prepared.theme(),
@@ -417,7 +417,7 @@ fn render_xy_chart(
         .and_then(Value::as_str);
     let orientation = section.chart_orientation.as_ref().and_then(Value::as_str);
     let diagram = xychart::parse_prepared_with_config(&prepared.source, orientation, palette)?;
-    xychart_render::render_with_design(
+    xychart_render::render_with_tone(
         &Context {
             fonts: prepared.fonts,
             diagram: &diagram,
@@ -427,7 +427,7 @@ fn render_xy_chart(
             id: &prepared.id,
         },
         options.animation,
-        prepared.design,
+        prepared.tone,
     )
 }
 

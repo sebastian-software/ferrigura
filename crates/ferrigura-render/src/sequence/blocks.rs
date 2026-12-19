@@ -126,7 +126,7 @@ impl Renderer<'_> {
         label: &str,
         end_id: &str,
     ) -> Result<(), RenderError> {
-        use super::design::{FRAME_RADIUS, Gap, LEGEND_INSET, TITLE_GAP};
+        use super::measures::{FRAME_RADIUS, Gap, LEGEND_INSET, TITLE_GAP};
         let font = self.conf.message_font.clone();
         let title = block.title.as_deref().unwrap_or_default();
         let keyword = super::text::dimensions(&mut self.memo, label, &font)?;
@@ -181,7 +181,7 @@ impl Renderer<'_> {
             .with_num("width", stopx - startx)
             .with_num("height", stopy - starty)
             .with_num("rx", FRAME_RADIUS);
-        if let Some(role) = super::design::frame_role(label) {
+        if let Some(role) = super::measures::frame_role(label) {
             group.set("data-role", role);
             wash.set("data-role", role);
         }
@@ -337,8 +337,8 @@ impl Renderer<'_> {
                 - block.extent.starty.unwrap_or(f64::NAN),
             fill: block.fill.clone(),
             class: Some("rect".to_owned()),
-            rx: Some(super::design::FRAME_RADIUS),
-            ry: Some(super::design::FRAME_RADIUS),
+            rx: Some(super::measures::FRAME_RADIUS),
+            ry: Some(super::measures::FRAME_RADIUS),
             ..RectData::default()
         };
         self.lower(draw_rect(&rect));
@@ -358,7 +358,7 @@ impl Renderer<'_> {
         rect.class = Some(format!("activation{}", stacked % 3));
         rect.width = activation.extent.stopx.unwrap_or(f64::NAN) - rect.x;
         rect.height = vertical_pos - rect.y;
-        rect.rx = Some(super::design::ACTIVATION_RADIUS);
+        rect.rx = Some(super::measures::ACTIVATION_RADIUS);
         rect.ry = rect.rx;
         let mut element = draw_rect(&rect);
         if self.conf.neo {
@@ -382,8 +382,8 @@ impl Renderer<'_> {
             fill: Some(sequence_box.fill.clone()),
             stroke: Some("rgb(0,0,0, 0.5)".to_owned()),
             class: Some("rect".to_owned()),
-            rx: Some(super::design::BOX_RADIUS),
-            ry: Some(super::design::BOX_RADIUS),
+            rx: Some(super::measures::BOX_RADIUS),
+            ry: Some(super::measures::BOX_RADIUS),
             ..RectData::default()
         };
         group.push_child(draw_rect(&rect));

@@ -514,7 +514,7 @@ pub(crate) fn prepare_paths(
     path_ids: Option<&[String]>,
 ) -> Vec<Painted> {
     let default_curve = section.flowchart.curve.clone();
-    let radius = crate::design::EDGE_RADIUS;
+    let radius = crate::style::EDGE_RADIUS;
     let mut created = std::collections::HashSet::new();
     let mut painted: Vec<Painted> = edges
         .iter()
@@ -846,7 +846,7 @@ pub(crate) fn paint_label_at(
     let (text_x, text_y) = (text.x + text.width / 2.0, text.y + text.height / 2.0);
     // Draw the background as a chip: wider than the text, with round corners.
     let chip = label.background.map(|background| {
-        let padding = crate::design::CHIP_PADDING;
+        let padding = crate::style::CHIP_PADDING;
         (
             BBox::new(
                 background.x - padding,
@@ -854,7 +854,7 @@ pub(crate) fn paint_label_at(
                 background.width + 2.0 * padding,
                 background.height,
             ),
-            crate::design::CHIP_RADIUS,
+            crate::style::CHIP_RADIUS,
         )
     });
     let inner = match label.background {
@@ -910,7 +910,7 @@ pub(crate) fn with_label_gaps(
         js_number(width),
         js_number(height)
     );
-    let radius = js_number(crate::design::CHIP_RADIUS);
+    let radius = js_number(crate::style::CHIP_RADIUS);
     let holes: String = gaps
         .iter()
         .map(|gap| {
@@ -933,14 +933,14 @@ pub(crate) fn with_label_gaps(
 /// (`docs/decisions/0023-the-default-rendering.md`). The layout places a label on its edge without
 /// regard to a frame that is pulled in afterwards, so a chip can sit on a frame's line. The label
 /// then slides along the straight part of the edge it sits on, the shorter way, until its chip is
-/// [`CHIP_MARGIN`](crate::design::CHIP_MARGIN) clear of the line. It stays where it is when it sits
+/// [`CHIP_MARGIN`](crate::style::CHIP_MARGIN) clear of the line. It stays where it is when it sits
 /// on no axis-parallel part, or when that part is too short for the move.
 #[must_use]
 pub(crate) fn label_clear_of_frames(edge: &Edge, label: &LabelLayout, frames: &[BBox]) -> Point {
     let centre = Point::new(edge.x.unwrap_or(0.0), edge.y.unwrap_or(0.0));
     let (width, height) = label_size(label);
-    let half = Point::new(width / 2.0 + crate::design::CHIP_PADDING, height / 2.0);
-    let margin = crate::design::CHIP_MARGIN;
+    let half = Point::new(width / 2.0 + crate::style::CHIP_PADDING, height / 2.0);
+    let margin = crate::style::CHIP_MARGIN;
     const ON_LINE: f64 = 0.5;
 
     // The straight part of the edge the label sits on: a run of points on one axis-parallel line
@@ -1126,7 +1126,7 @@ mod tests {
     }
 
     #[test]
-    fn a_design_label_slides_off_the_frame_it_sits_on() {
+    fn an_edge_label_slides_off_the_frame_it_sits_on() {
         // The chip is 40 wide and 5 wider on each side: it reaches 25 to each side of its center.
         let frame = [BBox::new(-100.0, -50.0, 200.0, 100.0)];
         // On the frame's right side at 100: the shorter way out is forward, 6 clear of the line.
@@ -1156,7 +1156,7 @@ mod tests {
     }
 
     #[test]
-    fn a_design_label_at_a_bend_slides_back_along_the_whole_straight_run() {
+    fn an_edge_label_at_a_bend_slides_back_along_the_whole_straight_run() {
         let frame = [BBox::new(-100.0, -50.0, 200.0, 100.0)];
         let (mut edge, label) = labelled(120.0);
         // Two parts on one line up to the bend at 120, where the label sits; then the edge turns.
@@ -1174,7 +1174,7 @@ mod tests {
     }
 
     #[test]
-    fn a_design_label_stays_when_its_part_of_the_edge_is_too_short() {
+    fn an_edge_label_stays_when_its_part_of_the_edge_is_too_short() {
         let frame = [BBox::new(-100.0, -50.0, 200.0, 100.0)];
         let (mut edge, label) = labelled(110.0);
         // The straight part ends at 140 and starts at 80: neither way has room for the chip.
@@ -1217,11 +1217,11 @@ mod tests {
         };
         // `generate_rounded_path_from_ends` cuts a right angle at the radius times the square root of two.
         assert!((cut(5.0) - 5.0 * std::f64::consts::SQRT_2).abs() < 1e-9);
-        assert!((cut(crate::design::EDGE_RADIUS) - 10.0 * std::f64::consts::SQRT_2).abs() < 1e-9);
+        assert!((cut(crate::style::EDGE_RADIUS) - 10.0 * std::f64::consts::SQRT_2).abs() < 1e-9);
     }
 
     #[test]
-    fn a_point_on_a_straight_part_does_not_shorten_the_turn_of_the_design_mode() {
+    fn a_point_on_a_straight_part_does_not_shorten_the_turn() {
         // The layout left a point 24 before the corner at (0, 50), on the straight part.
         let edge = Edge {
             points: vec![
@@ -1232,9 +1232,9 @@ mod tests {
             ],
             ..Edge::default()
         };
-        let radius = crate::design::EDGE_RADIUS;
-        let designed = path_data(&edge, "rounded", radius).expect("a path");
-        let start: f64 = designed
+        let radius = crate::style::EDGE_RADIUS;
+        let path = path_data(&edge, "rounded", radius).expect("a path");
+        let start: f64 = path
             .strip_prefix("M0,0L0,")
             .and_then(|rest| rest.split_once('Q'))
             .map(|(y, _)| y.parse().expect("a number"))

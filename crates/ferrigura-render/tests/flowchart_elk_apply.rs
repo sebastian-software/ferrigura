@@ -159,7 +159,7 @@ fn build_scene(
             })
             .unwrap_or_else(|error| panic!("{name}: the shape of {id}: {error}"));
             // The layout takes the drawn box as the measure step stores it, a float32 value.
-            // Ferrigura's design sizing differs from the Mermaid 12 compat fixture on decisions,
+            // Ferrigura's sizing differs from the Mermaid 12 reference fixture on decisions,
             // cloud/bang centering, and whole-word wrapping; check positivity here and verify
             // `apply` geometry below.
             let size = drawn.bbox.browser();

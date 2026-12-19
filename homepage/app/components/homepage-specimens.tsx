@@ -36,7 +36,7 @@ const drawings = import.meta.glob<string>(
     '../data/diagrams/*.svg',
     '!../data/diagrams/flowchart.svg',
     '!../data/diagrams/scheme-*.svg',
-    '!../data/diagrams/design-*.svg',
+    '!../data/diagrams/hierarchy-*.svg',
   ],
   { query: '?raw', import: 'default' }
 );

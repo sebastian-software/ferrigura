@@ -338,7 +338,7 @@ fn an_edge_declared_family_binds_the_design_that_measured_its_label() {
 }
 
 #[test]
-fn sequence_number_role_stays_regular_and_keeps_compatibility_sizes() {
+fn sequence_number_role_stays_regular_and_keeps_expected_sizes() {
     let config = Value::from(serde_json::json!({"sequence":{"messageFontWeight":700}}));
     let supplied = Renderer::builder(&config)
         .with_all()
@@ -352,10 +352,10 @@ fn sequence_number_role_stays_regular_and_keeps_compatibility_sizes() {
         )
         .unwrap()
         .build();
-    let compatible = Renderer::new(&config);
+    let default_renderer = Renderer::new(&config);
     for (index, size) in [(1, "12px"), (1000, "9px"), (100000, "7px")] {
         let text = format!("sequenceDiagram\n autonumber {index}\n A->>B: AVATAR");
-        for (renderer, family) in [(&supplied, "inherit"), (&compatible, "sans-serif")] {
+        for (renderer, family) in [(&supplied, "inherit"), (&default_renderer, "sans-serif")] {
             let svg = renderer.render(&text).unwrap();
             let doc = roxmltree::Document::parse(&svg).unwrap();
             let number = doc

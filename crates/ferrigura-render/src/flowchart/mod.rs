@@ -172,11 +172,11 @@ fn paint_measured(
         input.globals,
         &diagram.classes,
         &families,
-        input.section.design,
+        input.section.tone,
         overridden,
     );
     let markers = edges::markers(id);
-    let defs = style::design_defs(id, input.section.design);
+    let defs = style::shadow_defs(id, input.section.tone);
     Ok(pipeline::assemble_svg(&pipeline::SvgDocument {
         id,
         svg_class: "flowchart",

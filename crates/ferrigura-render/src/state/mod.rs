@@ -213,7 +213,7 @@ pub fn render(input: &Context<'_, StateDiagram, Section<'_>>) -> Result<String, 
         drawn.height + VIEWPORT_PADDING * 2.0,
     );
     let diagram = input.diagram;
-    let design = input.section.design;
+    let tone = input.section.tone;
     let mut composites = std::collections::HashSet::new();
     if !diagram.classes.is_empty() {
         for node in &measured.data.nodes {
@@ -227,12 +227,12 @@ pub fn render(input: &Context<'_, StateDiagram, Section<'_>>) -> Result<String, 
         input.theme,
         &diagram.classes,
         &families,
-        design,
+        tone,
         &composites,
     );
     let neo = input.globals.look == "neo";
-    let markers = markers::design_barb_markers(id, DIAGRAM_TYPE, neo);
-    let defs = crate::flowchart::style::design_defs(id, design);
+    let markers = markers::barb_markers(id, DIAGRAM_TYPE, neo);
+    let defs = crate::flowchart::style::shadow_defs(id, tone);
     Ok(pipeline::assemble_svg(&pipeline::SvgDocument {
         id,
         svg_class: "statediagram",

@@ -18,7 +18,7 @@ use ferrigura_text::{
 };
 
 use crate::RenderError;
-use crate::flowchart::style::design_defs;
+use crate::flowchart::style::shadow_defs;
 use crate::svg::number;
 use crate::unified::geom::BBox;
 use crate::unified::markers;
@@ -145,10 +145,10 @@ pub fn render(input: &Context<'_, ErDiagram, Section<'_>>) -> Result<String, Ren
         drawn.height + VIEWBOX_PADDING * 2.0,
     );
     let diagram = input.diagram;
-    let design = input.section.design;
-    let style = style::style_sheet(id, input.theme, input.globals, &families, design);
-    let marker_defs = markers::design_er_markers(id);
-    let defs = design_defs(id, design);
+    let tone = input.section.tone;
+    let style = style::style_sheet(id, input.theme, input.globals, &families, tone);
+    let marker_defs = markers::er_markers(id);
+    let defs = shadow_defs(id, tone);
     Ok(pipeline::assemble_svg(&pipeline::SvgDocument {
         id,
         svg_class: "erDiagram",

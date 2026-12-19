@@ -4,7 +4,7 @@ A mindmap draws a tree of nodes from an indented outline, with seven shapes, ico
 
 ## Default look
 
-The default uses a deterministic tree layout (`src/mindmap/design.rs`, [0023](../decisions/0023-the-default-rendering.md)). It balances the measured subtrees around the root. The first branches stand on the right, from top to bottom. The remaining branches stand on the left, from bottom to top, so the input order runs clockwise. The split minimizes the height of the taller side and favors the right side in a tie. One branch stands on the right, and two stand one on each side.
+The default uses a deterministic tree layout (`src/mindmap/radial.rs`, [0023](../decisions/0023-the-default-rendering.md)). It balances the measured subtrees around the root. The first branches stand on the right, from top to bottom. The remaining branches stand on the left, from bottom to top, so the input order runs clockwise. The split minimizes the height of the taller side and favors the right side in a tie. One branch stands on the right, and two stand one on each side.
 
 Each side grows outward in columns. Siblings align at their inner edges and follow the input from top to bottom. A parent stands midway between its first and last child. Each subtree reserves space for its measured bounds, including wrapped labels and explicitly shaped nodes. The layout leaves more room between main branches than between their descendants.
 
@@ -86,7 +86,7 @@ Quirks of the reference that are kept on purpose:
 - **Tidy tree** (`layout: tidy-tree`, `unified/tidy_tree.rs`): `@mermaid-js/layout-tidy-tree` 1.0.1 on `non-layered-tidy-tree-layout` 2.0.2. The root's children alternate between a left and a right tree, each laid out with its boxes turned, and every edge gets four points.
 - **ELK** (`elk` and `elk.*` names): the unified pipeline's ELK layout. An explicit `--layout-engine elk` or `layoutEngine: "elk"` selects ELK for that render even if the diagram specifies a different layout. No reference fixture sets an ELK layout.
 
-**Paint and style sheet** (`mindmap/paint.rs`, `mindmap/style.rs`, `mindmap/design.rs`). Colors are custom properties on the diagram id ([0011](../decisions/0011-themes-as-css-variables.md)): per-section OKLCH hues with user `cScale<i>`, `cScalePeer<i>`, `cScaleLabel<i>`, `git0`, and `gitBranchLabel0` overrides.
+**Paint and style sheet** (`mindmap/paint.rs`, `mindmap/style.rs`, `mindmap/radial.rs`). Colors are custom properties on the diagram id ([0011](../decisions/0011-themes-as-css-variables.md)): per-section OKLCH hues with user `cScale<i>`, `cScalePeer<i>`, `cScaleLabel<i>`, `git0`, and `gitBranchLabel0` overrides.
 
 ## Differences from Mermaid
 
@@ -106,7 +106,7 @@ Quirks of the reference that are kept on purpose:
 - `pnpm -C tools/port port:diff mindmap` compares the canonical models on the fixtures, the string literals of the specs, the docs and the explicit cases of `cases.ts` (the quirks above, the configuration cases for padding and width, and `MindMap` in `undetectedCases`); the reference's configuration steps run first. `pnpm -C tools/port port:diff config` compares the `mindmap` section.
 - `pnpm -C tools/port port:geometry mindmap` renders every fixture and the probes under `tools/port/geometry/probes/mindmap` with both in Chromium and compares geometry; the probes cover each shape, `colorBy`, wrapping, Markdown, classes and icons, many sections, the tidy tree, the empty tree, an unregistered layout name and a diagram-scoped layout key.
 - `pnpm -C tools/port port:tidy-tree` captures the reference's tidy tree layout (fixtures, hand-picked and seeded random trees) into `crates/ferrigura-render/tests/data/tidy-tree/`; `tidy_tree_reference.rs` compares the port with it, and its ignored test takes a larger run.
-- Rust: `mindmap_spec.rs` and `mindmap_colors_spec.rs` in `ferrigura-syntax/tests`, `mindmap_get_data.rs` in `ferrigura-render/tests` (the `getData` and section tests), the unit tests of `layout.rs` (cytoscape's rscratch points on the `ferrigura-cose` corpus, bit for bit), and `cargo test -p ferrigura-cose`. The default's layout has the unit tests of `design.rs` and the mindmap tests of `crates/ferrigura/tests/design.rs` (the clockwise order, the room between siblings, the lines, the sizes by depth and a configured layout).
+- Rust: `mindmap_spec.rs` and `mindmap_colors_spec.rs` in `ferrigura-syntax/tests`, `mindmap_get_data.rs` in `ferrigura-render/tests` (the `getData` and section tests), the unit tests of `layout.rs` (cytoscape's rscratch points on the `ferrigura-cose` corpus, bit for bit), and `cargo test -p ferrigura-cose`. The default's layout has the unit tests of `radial.rs` and the mindmap tests of `crates/ferrigura/tests/rendering.rs` (the clockwise order, the room between siblings, the lines, the sizes by depth and a configured layout).
 
 ## Learnings
 

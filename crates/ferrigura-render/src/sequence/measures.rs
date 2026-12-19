@@ -1,7 +1,7 @@
 //! The default rendering of the sequence diagram (`docs/decisions/0023-the-default-rendering.md`,
 //! `docs/diagrams/sequence.md#default-look`): the measures it gives the renderer's own layout pass,
 //! and the parts it colors by their role. The colors are the default's theme variables
-//! (`crate::design::theme_variables`), the rules are in the style sheet (`style.rs`).
+//! (`crate::style::theme_variables`), the rules are in the style sheet (`style.rs`).
 
 use super::conf::Conf;
 use super::layout::is_arrow;

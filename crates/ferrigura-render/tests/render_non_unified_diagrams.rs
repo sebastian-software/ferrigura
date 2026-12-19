@@ -1,13 +1,13 @@
 //! End-to-end rendering integration tests for pie, gantt, sequence, xychart, and quadrantChart
-//! across classic, Ferrigura design (light/dark/adaptive), neo, and animated rendering modes.
+//! across light, dark, adaptive, neo, and animated rendering configurations.
 
 use ferrigura_model::config::{defaults, typed};
 use ferrigura_model::theme::{Theme, ThemeTokens};
 use ferrigura_model::value::Value;
 use ferrigura_render::animation::Animation;
 use ferrigura_render::context::{Context, Globals, ThemeView};
-use ferrigura_render::design::Tone;
 use ferrigura_render::gantt::GanttSection;
+use ferrigura_render::style::Tone;
 use ferrigura_render::{gantt, pie, quadrant_chart, sequence, xychart};
 use ferrigura_syntax::{
     gantt as gantt_syntax, pie as pie_syntax, quadrant_chart as quad_syntax,
@@ -45,7 +45,7 @@ fn assert_valid_svg(svg: &str, label: &str) {
 }
 
 #[test]
-fn pie_renders_classic_ring_design_bottom_legend_adaptive_animated_and_edge_cases() {
+fn pie_renders_solid_ring_bottom_legend_adaptive_animated_and_edge_cases() {
     // 14 slices exercise the 12-color wraparound, showData, title, and accessibility metadata.
     let mut many = String::from(
         "pie showData\n  title Market Share\n  accTitle: Pie Title\n  accDescr: Pie Description\n",
@@ -55,9 +55,9 @@ fn pie_renders_classic_ring_design_bottom_legend_adaptive_animated_and_edge_case
     }
     let diag = pie_syntax::parse(&many).expect("parse pie");
 
-    for (label, legend_pos, design, adaptive, animate) in [
+    for (label, legend_pos, use_ring, adaptive, animate) in [
         ("pie-classic", "right", false, false, false),
-        ("pie-ring-design", "right", true, false, false),
+        ("pie-ring", "right", true, false, false),
         ("pie-ring-adaptive", "right", true, true, false),
         ("pie-ring-animated", "right", true, false, true),
         ("pie-classic-animated", "right", false, false, true),
@@ -84,7 +84,7 @@ fn pie_renders_classic_ring_design_bottom_legend_adaptive_animated_and_edge_case
         };
         let anim = animate.then(Animation::default);
         let svg =
-            pie::render_with_design(&ctx, anim, design).unwrap_or_else(|e| panic!("{label}: {e}"));
+            pie::render_with_ring(&ctx, anim, use_ring).unwrap_or_else(|e| panic!("{label}: {e}"));
         assert_valid_svg(&svg, label);
     }
 
@@ -107,13 +107,13 @@ fn pie_renders_classic_ring_design_bottom_legend_adaptive_animated_and_edge_case
         "pie-single",
     );
     assert_valid_svg(
-        &pie::render_with_design(&ctx, None, true).expect("single slice ring"),
+        &pie::render_with_ring(&ctx, None, true).expect("single slice ring"),
         "pie-single-ring",
     );
 }
 
 #[test]
-fn gantt_renders_all_task_states_milestones_verts_excludes_design_and_animation() {
+fn gantt_renders_all_task_states_milestones_verts_excludes_tones_and_animation() {
     let src = "\
 gantt
   title Release Roadmap
@@ -141,7 +141,7 @@ gantt
     let diag = gantt_syntax::parse_with(src, gantt_syntax::Options { now: JAN_1_2014 })
         .expect("parse gantt");
 
-    for (label, theme, design, adaptive, compact, animate) in [
+    for (label, theme, tone, adaptive, compact, animate) in [
         (
             "gantt-compact",
             Theme::ReduxColor,
@@ -151,7 +151,7 @@ gantt
             false,
         ),
         (
-            "gantt-design-light",
+            "gantt-light",
             Theme::ReduxColor,
             Tone::Light,
             false,
@@ -159,7 +159,7 @@ gantt
             false,
         ),
         (
-            "gantt-design-dark",
+            "gantt-dark",
             Theme::ReduxDarkColor,
             Tone::Dark,
             false,
@@ -167,7 +167,7 @@ gantt
             false,
         ),
         (
-            "gantt-design-adaptive",
+            "gantt-adaptive",
             Theme::ReduxColor,
             Tone::Light,
             true,
@@ -194,7 +194,7 @@ gantt
         let section = GanttSection {
             config: &config.gantt,
             now: JAN_1_2014 + 3 * 86_400_000,
-            design,
+            tone,
         };
         let ctx = Context {
             fonts: None,
@@ -284,7 +284,7 @@ sequenceDiagram
 ";
     let diag = seq_syntax::parse(src).expect("parse sequence");
 
-    for (label, look, theme, design, adaptive, mirror) in [
+    for (label, look, theme, tone, adaptive, mirror) in [
         (
             "seq-no-mirror",
             "classic",
@@ -294,7 +294,7 @@ sequenceDiagram
             false,
         ),
         (
-            "seq-design-light",
+            "seq-light",
             "classic",
             Theme::ReduxColor,
             Tone::Light,
@@ -302,7 +302,7 @@ sequenceDiagram
             true,
         ),
         (
-            "seq-design-dark",
+            "seq-dark",
             "classic",
             Theme::ReduxDarkColor,
             Tone::Dark,
@@ -310,7 +310,7 @@ sequenceDiagram
             true,
         ),
         (
-            "seq-design-adaptive",
+            "seq-adaptive",
             "classic",
             Theme::ReduxColor,
             Tone::Light,
@@ -342,15 +342,14 @@ sequenceDiagram
             },
             id: "seq",
         };
-        let svg =
-            sequence::render_with_design(&ctx, design).unwrap_or_else(|e| panic!("{label}: {e}"));
+        let svg = sequence::render_with_tone(&ctx, tone).unwrap_or_else(|e| panic!("{label}: {e}"));
         assert_valid_svg(&svg, label);
     }
 }
 
 #[test]
-fn xychart_and_quadrant_render_classic_design_adaptive_and_animated() {
-    // XYChart: vertical & horizontal, bar + line, point labels, negative values, design + animation.
+fn xychart_and_quadrant_render_light_dark_adaptive_and_animated() {
+    // XYChart: vertical & horizontal, bar + line, point labels, negative values, and animation.
     let xy_vert = "\
 xychart-beta
   title \"Quarterly Revenue\"
@@ -371,9 +370,9 @@ xychart-beta horizontal
 ";
     for (src_label, src) in [("vert", xy_vert), ("horiz", xy_horiz)] {
         let diag = xy_syntax::parse(src).expect("parse xychart");
-        for (mode, design, adaptive, animate) in [
-            ("design-light", Tone::Light, false, false),
-            ("design-dark", Tone::Dark, false, false),
+        for (mode, tone, adaptive, animate) in [
+            ("light", Tone::Light, false, false),
+            ("dark", Tone::Dark, false, false),
             ("adaptive", Tone::Light, true, false),
             ("animated", Tone::Light, false, true),
         ] {
@@ -394,7 +393,7 @@ xychart-beta horizontal
                 id: "xy",
             };
             let anim = animate.then(Animation::default);
-            let svg = xychart::render_with_design(&ctx, anim, design)
+            let svg = xychart::render_with_tone(&ctx, anim, tone)
                 .unwrap_or_else(|e| panic!("xy {src_label}-{mode}: {e}"));
             assert_valid_svg(&svg, mode);
         }
@@ -422,7 +421,7 @@ quadrantChart
   EdgeBot: [0.04, 0.04]
 ";
     let qdiag = quad_syntax::parse(quad_src).expect("parse quadrant");
-    for (mode, adaptive) in [("quad-design", false), ("quad-adaptive", true)] {
+    for (mode, adaptive) in [("quad-light", false), ("quad-adaptive", true)] {
         let (config, globals, light, dark) = setup("classic", Theme::ReduxColor, |_| {});
         let ctx = Context {
             fonts: None,

@@ -5,10 +5,10 @@
 use ferrigura_model::theme::{ThemeTokens, Token};
 
 /// Generate one color per actual section, using the same hue in both schemes.
-pub(super) fn design_rules(
+pub(super) fn branch_rules(
     id: &str,
     theme: crate::context::ThemeView<'_>,
-    tone: crate::design::Tone,
+    tone: crate::style::Tone,
     count: usize,
     bare_root: bool,
     overrides: &dyn Fn(&str) -> bool,
@@ -62,7 +62,7 @@ pub(super) fn design_rules(
         ));
         css
     };
-    let light = rules(theme.light, matches!(tone, crate::design::Tone::Dark));
+    let light = rules(theme.light, matches!(tone, crate::style::Tone::Dark));
     if let Some(dark) = theme.dark {
         let merged = crate::scheme::both(&light, &rules(dark, true));
         merged

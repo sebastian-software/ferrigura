@@ -12,7 +12,7 @@ import { Alternatives, Checked, Family, Runtimes } from '../components/feature-s
 import { Focus } from '../components/focus-section';
 import { grouped, tool } from '../components/homepage-data';
 import { HomepageLayouts } from '../components/layout-comparison';
-import { Design, Explainer, Schemes, Text } from '../components/story-sections';
+import { Explainer, Schemes, Text, VisualHierarchy } from '../components/story-sections';
 import coverage from '../data/coverage.json';
 import samples from '../data/diagram-samples.json';
 import { nodeVersion, releaseLine, rustVersion } from '../version';
@@ -131,7 +131,7 @@ export default function HomePage() {
       >
         <Explainer />
         <Focus />
-        <Design />
+        <VisualHierarchy />
         <Text />
         <HomepageLayouts />
         <Schemes />

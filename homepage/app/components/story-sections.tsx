@@ -3,7 +3,7 @@ import { MonoChapter, MonoCredit, MonoSpread } from 'ferramenta-family/monografi
 import { draft, type as lettering, light, route } from 'ferramenta-family/photography/ferrigura';
 
 import samples from '../data/diagram-samples.json';
-import { DesignSchemeSheets, DesignSheets } from './design-specimens';
+import { HierarchySchemeSheets, HierarchySheets } from './hierarchy-specimens';
 import { DiagramGallery, FileContents, SchemeSheets } from './homepage-specimens';
 
 export function Explainer() {
@@ -55,10 +55,10 @@ export function Explainer() {
   );
 }
 
-export function Design() {
+export function VisualHierarchy() {
   return (
     <MonoChapter
-      id="design-mode"
+      id="visual-hierarchy"
       label="Visual hierarchy"
       bridge="Choosing the types settles what to draw, not how a reader should follow it."
       title="Which way should the eye go?"
@@ -97,12 +97,12 @@ export function Design() {
           </p>
         </div>
       </MonoSpread>
-      <DesignSheets />
+      <HierarchySheets />
       <p>
         Here is the same decision on two backgrounds. The outline, label and branch colors change
         together. You can override them with theme variables and class definitions.
       </p>
-      <DesignSchemeSheets />
+      <HierarchySchemeSheets />
       <MonoCredit>
         <Link to="/architecture/decisions/0023-the-default-rendering/">
           How the default rendering works

@@ -17,7 +17,7 @@ use ferrigura_model::theme::{ThemeTokens, Token};
 use ferrigura_text::EmbeddedFamily;
 
 use crate::context::ThemeView;
-use crate::design::{self, Tone};
+use crate::style::{self, Tone};
 use crate::svg::assemble_stylesheet;
 
 /// The color tokens that the rules name, each declared as a custom property on the diagram's id, in the
@@ -70,14 +70,14 @@ pub fn style_sheet(
     theme: ThemeView<'_>,
     classes: &[ClassDef],
     families: &[EmbeddedFamily],
-    design: Tone,
+    tone: Tone,
 ) -> String {
     diagram_style_sheet(
         svg_id,
         theme,
         classes,
         families,
-        design,
+        tone,
         &std::collections::HashSet::new(),
     )
 }
@@ -87,7 +87,7 @@ pub(super) fn diagram_style_sheet(
     theme: ThemeView<'_>,
     classes: &[ClassDef],
     families: &[EmbeddedFamily],
-    design: Tone,
+    tone: Tone,
     composites: &std::collections::HashSet<&str>,
 ) -> String {
     let tokens = theme.light;
@@ -119,7 +119,7 @@ pub(super) fn diagram_style_sheet(
     let radius = tokens.radius.text().unwrap_or_else(|| "5".to_owned());
 
     let mut css = String::with_capacity(RULES_CAPACITY);
-    write_custom_properties(&mut css, &id, theme, design);
+    write_custom_properties(&mut css, &id, theme, tone);
 
     // styles.ts: the global rules every diagram gets.
     let _ = write!(
@@ -169,8 +169,8 @@ pub(super) fn diagram_style_sheet(
     );
 
     write_state_rules(&mut css, &id, tokens, &stroke_width, &radius, &shadow);
-    write_design_rules(&mut css, &id);
-    design::group_rules(&mut css, &id, true);
+    write_role_rules(&mut css, &id);
+    style::group_rules(&mut css, &id, true);
 
     // The diagram's `classDef` rules: the classes' declarations, on every state of the class. A
     // class whose id holds braces or a comma, or whose styles hold braces, is left out so it
@@ -224,13 +224,13 @@ pub(super) fn diagram_style_sheet(
 /// keep the last word (`docs/decisions/0023-the-default-rendering.md`): hairlines, rounder states,
 /// an edge label without a background, a composite state with a legend, a concurrency region as a dashed frame without a fill, a flat note, and the colors of the
 /// roles.
-fn write_design_rules(out: &mut String, id: &str) {
-    let node_width = design::NODE_STROKE_WIDTH;
-    let edge_width = design::EDGE_STROKE_WIDTH;
-    let thick_width = design::THICK_EDGE_STROKE_WIDTH;
-    let radius = design::NODE_RADIUS;
-    let group_radius = design::GROUP_RADIUS;
-    let region_radius = design::REGION_RADIUS;
+fn write_role_rules(out: &mut String, id: &str) {
+    let node_width = style::NODE_STROKE_WIDTH;
+    let edge_width = style::EDGE_STROKE_WIDTH;
+    let thick_width = style::THICK_EDGE_STROKE_WIDTH;
+    let radius = style::NODE_RADIUS;
+    let group_radius = style::GROUP_RADIUS;
+    let region_radius = style::REGION_RADIUS;
     let _ = write!(
         out,
         "{id} .edge-thickness-normal,{id} .transition{{stroke-width:{edge_width};}}\
@@ -246,7 +246,7 @@ fn write_design_rules(out: &mut String, id: &str) {
 {id} .statediagram-note .outer-path,{id} .statediagram-note path{{filter:none;}}\
 {id}-drop-shadow feDropShadow,{id}-drop-shadow-small feDropShadow{{flood-color:var(--floodColor);flood-opacity:1;}}"
     );
-    for role in design::STATE_ROLES {
+    for role in style::STATE_ROLES {
         let (fill, stroke, text) = role.properties();
         let node = format!("{id} [data-role=\"{}\"].node", role.name());
         let _ = write!(
@@ -257,7 +257,7 @@ fn write_design_rules(out: &mut String, id: &str) {
     }
     // The end state is a ring around a dot: the ring takes the role's outline around the ground of
     // a state, the dot the role's fill.
-    let (fill, stroke, _) = design::Role::Terminal.properties();
+    let (fill, stroke, _) = style::Role::Terminal.properties();
     let end = format!("{id} [data-role=\"terminal\"].node .outer-path");
     let _ = write!(
         out,
@@ -637,8 +637,8 @@ fn write_custom_properties(css: &mut String, id: &str, theme: ThemeView<'_>, ton
         if let Some(color) = tokens.title_color.text() {
             let _ = write!(out, "--titleColor:{color};");
         }
-        design::write_declarations(out, tone, Some(tokens));
-        design::group_colors(out, tone, tokens, true);
+        style::write_declarations(out, tone, Some(tokens));
+        style::group_colors(out, tone, tokens, true);
         out.push('}');
     };
     match theme.dark {

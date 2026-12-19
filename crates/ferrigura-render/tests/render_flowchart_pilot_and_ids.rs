@@ -6,10 +6,10 @@ use ferrigura_model::config::{defaults, typed};
 use ferrigura_model::theme::{Theme, ThemeTokens};
 use ferrigura_model::value::Value;
 use ferrigura_render::context::{Context, Globals, ThemeView};
-use ferrigura_render::design::Tone;
 use ferrigura_render::flowchart;
 use ferrigura_render::flowchart::pilot;
 use ferrigura_render::missing_glyphs::with_glyph_output;
+use ferrigura_render::style::Tone;
 use ferrigura_render::unified::data::{Edge, LayoutData, Node};
 use ferrigura_render::unified::geom::Point;
 use ferrigura_render::unified::markdown::{MarkdownWordType, markdown_to_lines};
@@ -48,7 +48,7 @@ flowchart TD
     let diagram = parse_flowchart(source).expect("parse flowchart");
     let (config, globals, light) = make_setup(|_| {});
     let mut section = Section::of(&config);
-    section.design = Tone::Light;
+    section.tone = Tone::Light;
     let ctx = Context {
         fonts: None,
         diagram: &diagram,
@@ -151,7 +151,7 @@ flowchart TD
 fn flowchart_retry_layout_and_side_exits_all_directions() {
     let (config, globals, light) = make_setup(|_| {});
     let mut section = Section::of(&config);
-    section.design = Tone::Light;
+    section.tone = Tone::Light;
 
     // Linear flow with a single retry step beside a diamond decision triggers turns::retry_layout.
     for dir in ["TD", "LR", "RL", "BT"] {
@@ -241,22 +241,22 @@ flowchart TD
     let svg = flowchart::render(&ctx).expect("render looped subgraphs");
     assert!(svg.starts_with("<svg"));
 
-    // Design mode activates pipeline::group_sizes + self-loop reservation around groups.
-    let mut design_section = Section::of(&config);
-    design_section.design = Tone::Light;
-    let design_ctx = Context {
+    // Exercise pipeline::group_sizes + self-loop reservation around groups.
+    let mut looped_section = Section::of(&config);
+    looped_section.tone = Tone::Light;
+    let looped_ctx = Context {
         fonts: None,
         diagram: &diagram,
-        id: "loop-svg-design",
+        id: "loop-svg-groups",
         theme: ThemeView {
             light: &light,
             dark: None,
         },
         globals: &globals,
-        section: &design_section,
+        section: &looped_section,
     };
-    let design_svg = flowchart::render(&design_ctx).expect("render design looped subgraphs");
-    assert!(design_svg.starts_with("<svg"));
+    let looped_svg = flowchart::render(&looped_ctx).expect("render looped subgraphs");
+    assert!(looped_svg.starts_with("<svg"));
 
     // Direct pipeline::measure -> lay_out_for_render -> paint call.
     let direct_data = LayoutData {
@@ -324,8 +324,8 @@ flowchart TD
             map.insert("htmlLabels".to_owned(), Value::Bool(false));
         }
     });
-    let mut section_design = Section::of(&cfg_no_html);
-    section_design.design = Tone::Light;
+    let mut section_no_html = Section::of(&cfg_no_html);
+    section_no_html.tone = Tone::Light;
 
     for svg_id in ["id-svg", "id\twith\r\nws\x08ctrl"] {
         let ctx = Context {
@@ -337,7 +337,7 @@ flowchart TD
                 dark: None,
             },
             globals: &globals_no_html,
-            section: &section_design,
+            section: &section_no_html,
         };
         let svg = flowchart::render(&ctx).expect("render normalized ids");
         assert!(svg.starts_with("<svg"));
@@ -371,7 +371,7 @@ classDiagram
             dark: None,
         },
         globals: &globals_no_html,
-        section: &section_design,
+        section: &section_no_html,
     };
     let cls_svg = ferrigura_render::class::render(&cls_ctx).expect("render class normalized ids");
     assert!(cls_svg.starts_with("<svg"));

@@ -26,7 +26,7 @@ const DEFAULT_FONT_SIZE: f64 = 16.0;
 
 pub(super) fn legend_size(config: &Config<'_>) -> f64 {
     let size = config.theme.font_size.px().unwrap_or(DEFAULT_FONT_SIZE);
-    if size == 14.0 && config.section.roles != crate::design::Roles::Class {
+    if size == 14.0 && config.section.roles != crate::style::Roles::Class {
         18.0
     } else {
         size
@@ -119,13 +119,13 @@ fn rect(node: &Node, config: &Config<'_>, edges: &[Edge]) -> Result<Cluster, Ren
         title: false,
     })?;
     let mut frame = frame(node, title.bbox, title_top_margin(config))?;
-    let gap = if config.section.roles == crate::design::Roles::Flowchart
+    let gap = if config.section.roles == crate::style::Roles::Flowchart
         && title_top_margin(config) == 0.0
     {
         legend(&mut frame, title.bbox, edges)
     } else {
-        frame.title.y += crate::design::GROUP_TITLE_TOP;
-        frame.title.x = design_title_x(&frame, title.bbox, edges);
+        frame.title.y += crate::style::GROUP_TITLE_TOP;
+        frame.title.x = title_x(&frame, title.bbox, edges);
         String::new()
     };
 
@@ -133,7 +133,7 @@ fn rect(node: &Node, config: &Config<'_>, edges: &[Edge]) -> Result<Cluster, Ren
     let stroke = config.theme.cluster_border.text();
     let radius = format!(
         " rx=\"{0}\" ry=\"{0}\"",
-        NumberText(crate::design::GROUP_RADIUS)
+        NumberText(crate::style::GROUP_RADIUS)
     );
     let style = style::node_style(node);
     let style = if style.is_empty() {
@@ -215,7 +215,7 @@ fn rounded_with_title(
     let outer = BBox::new(outer_x, outer_y, width, height);
     let mut frame = Frame {
         bbox: outer,
-        title: Point::new(0.0, outer_y + crate::design::GROUP_TITLE_TOP),
+        title: Point::new(0.0, outer_y + crate::style::GROUP_TITLE_TOP),
     };
     let gap = legend(&mut frame, title.bbox, edges);
     let (label_x, label_y) = (frame.title.x, frame.title.y);
@@ -335,11 +335,11 @@ fn frame(node: &Node, title: BBox, title_top_margin: f64) -> Result<Frame, Rende
 /// perimeter. No page-colored mask is needed, even inside another tinted group.
 fn legend(frame: &mut Frame, title: BBox, edges: &[Edge]) -> String {
     let b = frame.bbox;
-    let radius = crate::design::GROUP_RADIUS
+    let radius = crate::style::GROUP_RADIUS
         .min(b.width / 2.0)
         .min(b.height / 2.0);
     frame.title.y = b.y - title.height / 2.0;
-    let inset = crate::design::GROUP_SIDE_PADDING;
+    let inset = crate::style::GROUP_SIDE_PADDING;
     let x = free_title_x(frame, title, edges, inset).or_else(|| {
         // Preserve the arrowhead of a transition ending at the frame. A through edge,
         // however, can leave a gap behind the title just as it does for an edge label.
@@ -363,8 +363,8 @@ fn legend(frame: &mut Frame, title: BBox, edges: &[Edge]) -> String {
         );
     }
     // A very narrow frame or an occupied border still has its reserved inner title row.
-    frame.title.y = b.y + crate::design::GROUP_TITLE_TOP;
-    frame.title.x = design_title_x(frame, title, edges);
+    frame.title.y = b.y + crate::style::GROUP_TITLE_TOP;
+    frame.title.x = title_x(frame, title, edges);
     String::new()
 }
 
@@ -390,18 +390,18 @@ pub(super) fn title_gap(title: BBox, edges: &[Edge]) -> Option<BBox> {
 }
 
 /// The distance of a title from the left edge of its frame in the default rendering.
-const DESIGN_TITLE_INSET: f64 = 16.0;
+const TITLE_INSET: f64 = 16.0;
 
 /// The room a title keeps from an edge that crosses its row in the default rendering.
-const DESIGN_TITLE_CLEARANCE: f64 = 8.0;
+const TITLE_CLEARANCE: f64 = 8.0;
 
 /// The left edge of a frame's title in the default rendering: at the left of the frame, and moved
 /// right past every edge that crosses the title's row, so that no edge runs through the text. When
 /// the row has no free place that is wide enough, the title stays at the left.
-fn design_title_x(frame: &Frame, title: BBox, edges: &[Edge]) -> f64 {
-    free_title_x(frame, title, edges, DESIGN_TITLE_INSET).unwrap_or_else(|| {
+fn title_x(frame: &Frame, title: BBox, edges: &[Edge]) -> f64 {
+    free_title_x(frame, title, edges, TITLE_INSET).unwrap_or_else(|| {
         frame.bbox.x
-            + DESIGN_TITLE_INSET
+            + TITLE_INSET
                 .min((frame.bbox.width - title.width) / 2.0)
                 .max(0.0)
     })
@@ -422,7 +422,7 @@ fn free_title_x(frame: &Frame, title: BBox, edges: &[Edge], inset: f64) -> Optio
             let (a, b) = (pair[0], pair[1]);
             let (low, high) = (a.x.min(b.x), a.x.max(b.x));
             if a.y.min(b.y) < bottom && a.y.max(b.y) > top && low < right && high > left {
-                covered.push((low - DESIGN_TITLE_CLEARANCE, high + DESIGN_TITLE_CLEARANCE));
+                covered.push((low - TITLE_CLEARANCE, high + TITLE_CLEARANCE));
             }
         }
     }
@@ -518,7 +518,7 @@ mod tests {
     }
 
     /// A frame 200 wide at the origin with a title 50 wide and 20 tall in its top row.
-    fn design_frame() -> (Frame, BBox) {
+    fn sample_frame() -> (Frame, BBox) {
         let frame = Frame {
             bbox: BBox::new(0.0, 0.0, 200.0, 100.0),
             title: Point::new(75.0, 0.0),
@@ -535,40 +535,40 @@ mod tests {
     }
 
     #[test]
-    fn a_design_title_sits_at_the_left_of_its_frame() {
-        let (frame, title) = design_frame();
-        assert_eq!(design_title_x(&frame, title, &[]), 16.0);
+    fn a_frame_title_sits_at_the_left_of_its_frame() {
+        let (frame, title) = sample_frame();
+        assert_eq!(title_x(&frame, title, &[]), 16.0);
         // An edge that crosses the row elsewhere, or passes below it, leaves the title there.
         let clear = [
             edge_through(&[(100.0, -40.0), (100.0, 50.0)]),
             edge_through(&[(30.0, 40.0), (30.0, 90.0)]),
         ];
-        assert_eq!(design_title_x(&frame, title, &clear), 16.0);
+        assert_eq!(title_x(&frame, title, &clear), 16.0);
     }
 
     #[test]
-    fn a_design_title_moves_past_the_edges_that_cross_its_row() {
-        let (frame, title) = design_frame();
+    fn a_frame_title_moves_past_the_edges_that_cross_its_row() {
+        let (frame, title) = sample_frame();
         let one = [edge_through(&[(40.0, -40.0), (40.0, 50.0)])];
-        assert_eq!(design_title_x(&frame, title, &one), 48.0);
+        assert_eq!(title_x(&frame, title, &one), 48.0);
         let two = [
             edge_through(&[(90.0, -40.0), (90.0, 50.0)]),
             edge_through(&[(40.0, -40.0), (40.0, 50.0)]),
         ];
-        assert_eq!(design_title_x(&frame, title, &two), 98.0);
+        assert_eq!(title_x(&frame, title, &two), 98.0);
     }
 
     #[test]
-    fn a_design_title_without_a_free_place_stays_at_the_left() {
-        let (frame, title) = design_frame();
+    fn a_frame_title_without_a_free_place_stays_at_the_left() {
+        let (frame, title) = sample_frame();
         let crowded = [
             edge_through(&[(40.0, -40.0), (40.0, 50.0)]),
             edge_through(&[(100.0, -40.0), (100.0, 50.0)]),
             edge_through(&[(160.0, -40.0), (160.0, 50.0)]),
         ];
-        assert_eq!(design_title_x(&frame, title, &crowded), 16.0);
+        assert_eq!(title_x(&frame, title, &crowded), 16.0);
         // A title as wide as its frame has no inset.
         let wide = BBox::new(0.0, 0.0, 200.0, 20.0);
-        assert_eq!(design_title_x(&frame, wide, &[]), 0.0);
+        assert_eq!(title_x(&frame, wide, &[]), 0.0);
     }
 }

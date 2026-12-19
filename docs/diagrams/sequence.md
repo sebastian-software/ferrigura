@@ -4,7 +4,7 @@ A sequence diagram draws participants as columns and the messages between them a
 
 ## Default look
 
-Ferrigura draws a sequence diagram in its own look ([0023](../decisions/0023-the-default-rendering.md), [flowchart](./flowchart.md#default-look)), using neo geometry whatever `look` says, with participant boxes that fit their names, and its own paint and measures (`crates/ferrigura-render/src/sequence/design.rs`).
+Ferrigura draws a sequence diagram in its own look ([0023](../decisions/0023-the-default-rendering.md), [flowchart](./flowchart.md#default-look)), using neo geometry whatever `look` says, with participant boxes that fit their names, and its own paint and measures (`crates/ferrigura-render/src/sequence/measures.rs`).
 
 | Element                 | Default                                                                                                                           |
 | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
@@ -133,6 +133,6 @@ The renderer ports `sequenceRenderer.ts`, `svgDraw.js`, `styles.js` and `actorBa
 The resolved global `fontFamily` supplies actor, note, and message roles, as the reference’s top-level configuration overrides their section families. `actorFontWeight`, `noteFontWeight`, and `messageFontWeight` select the supplied design for each role. With host-supplied fonts, each selected family list must contain a registered family; fallback uses only registered files. Diagram text only selects names and never loads files. Without explicit registration, the renderer uses the verified defaults ([font contract](../decisions/0010-text-measurement-and-fonts.md)).
 
 Autonumbers use the regular primary independently of `messageFontWeight`. Supplied-font output
-inherits the embedded regular root family; compatible no-input output retains the reference's
+inherits the embedded regular root family; default no-input output retains the reference's
 literal `sans-serif`. The geometry harness pins only the reference's autonumber family to its
 explicit fixture, so system sans-serif metrics cannot enter the supplied-font comparison.

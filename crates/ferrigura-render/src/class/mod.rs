@@ -40,7 +40,7 @@ pub fn render(input: &Context<'_, ClassDiagram, Section<'_>>) -> Result<String, 
     let mut data = data::get_data(diagram, input.section, input.globals, input.theme.light);
     // `classRenderer-v3-unified.ts` 59: the diagram type names the markers and their class.
     data.diagram_type = markers::CLASS.to_owned();
-    let design = input.section.design;
+    let tone = input.section.tone;
     orient_relations(&mut data);
     let mut measured = pipeline::measure(data, &config)?;
     pipeline::lay_out_for_render(&mut measured, &config)?;
@@ -114,9 +114,9 @@ pub fn render(input: &Context<'_, ClassDiagram, Section<'_>>) -> Result<String, 
         drawn.width + VIEWPORT_PADDING * 2.0,
         drawn.height + VIEWPORT_PADDING * 2.0,
     );
-    let style = style::style_sheet(id, input.theme, &families, design);
-    let markers = markers::design_class_markers(id);
-    let defs = style::defs(id, design);
+    let style = style::style_sheet(id, input.theme, &families, tone);
+    let markers = markers::class_markers(id);
+    let defs = style::defs(id, tone);
     Ok(pipeline::assemble_svg(&pipeline::SvgDocument {
         id,
         svg_class: "classDiagram",

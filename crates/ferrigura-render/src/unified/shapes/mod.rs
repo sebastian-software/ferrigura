@@ -15,13 +15,13 @@
 mod arcs;
 mod braces;
 mod circle;
-mod class_design;
+mod class_box;
 mod collapsed_group;
 mod composite;
 mod containers;
 mod cylinder;
 mod decorated;
-mod er_design;
+mod er_box;
 mod icon;
 mod intersect;
 mod person;
@@ -49,7 +49,7 @@ use super::geom::{BBox, CenterBox, Point};
 use super::label::{self, Anchor, LabelLayout, LabelSpec};
 use crate::RenderError;
 use crate::common::decode_entities;
-use crate::design::{Role, Roles};
+use crate::style::{Role, Roles};
 use crate::svg::{escape, escape_into, escape_url_attr_into, push_number};
 use registry::Kind;
 
@@ -587,11 +587,10 @@ pub fn draw(input: &ShapeInput<'_>) -> Result<ShapeOutput, RenderError> {
         Kind::IconRounded => icon::icon_rounded(input),
         Kind::IconCircle => icon::icon_circle(input),
         Kind::ImageSquare => icon::image_square(input)?,
-        Kind::ErBox => return er_design::er_box(input),
+        Kind::ErBox => return er_box::er_box(input),
         Kind::Composite => composite::composite(input),
         Kind::ClassBox => {
-            let class_design::DesignClassBox { part, texts: rows } =
-                class_design::class_box(input)?;
+            let class_box::ClassBoxOutput { part, texts: rows } = class_box::class_box(input)?;
             texts = rows;
             part
         }
@@ -659,7 +658,7 @@ fn role_attribute(input: &ShapeInput<'_>, kind: Kind) -> String {
         (Roles::Flowchart, Kind::Cylinder) => Role::Data,
         (Roles::State, Kind::ForkJoin) => Role::Junction,
         (Roles::Class, Kind::ClassBox) => {
-            match input.node.class.as_ref().and_then(class_design::role) {
+            match input.node.class.as_ref().and_then(class_box::role) {
                 Some(role) => role,
                 None => return String::new(),
             }

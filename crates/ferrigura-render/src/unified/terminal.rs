@@ -443,12 +443,12 @@ pub fn put_on_their_side(edges: &mut [Edge], nodes: &[Node]) {
 }
 
 /// The room between a terminal label and its node's outline, and between the label and its line
-/// or marker, in the default rendering.
-const DESIGN_GAP: f64 = 4.0;
+/// or marker.
+const TERMINAL_GAP: f64 = 4.0;
 
-/// Half the width of the default rendering's marker at an end, across its line: the label keeps
-/// clear of it (`markers::design_class_markers`).
-fn design_marker_half_width(marker: &str) -> f64 {
+/// Half the width of the marker at an end, across its line: the label keeps clear of it
+/// (`markers::class_markers`).
+fn marker_half_width(marker: &str) -> f64 {
     match marker {
         "extension" => 7.5,
         "aggregation" | "composition" => 5.5,
@@ -521,9 +521,9 @@ pub fn place_beside_ends(edges: &mut [Edge], nodes: &[Node]) {
             }
             let half_along = (out.x.abs() * width + out.y.abs() * height) / 2.0;
             let half_across = (across.x.abs() * width + across.y.abs() * height) / 2.0;
-            let marker = design_marker_half_width(marker_of(&edges[index], key));
-            let along = DESIGN_GAP + half_along;
-            let beside = marker + DESIGN_GAP + half_across;
+            let marker = marker_half_width(marker_of(&edges[index], key));
+            let along = TERMINAL_GAP + half_along;
+            let beside = marker + TERMINAL_GAP + half_across;
             let at = |side: f64, along: f64| {
                 Point::new(
                     end.x + out.x * along + across.x * side * beside,
@@ -547,7 +547,7 @@ pub fn place_beside_ends(edges: &mut [Edge], nodes: &[Node]) {
                         break 'search;
                     }
                 }
-                shift += DESIGN_GAP;
+                shift += TERMINAL_GAP;
             }
             set_center(edges, index, key, chosen);
         }

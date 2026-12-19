@@ -316,7 +316,7 @@ Terminal labels, `slideTerminalLabelsOffFrames` and the like are in `terminal.rs
 
 - `pnpm -C tools/port port:diff flowchart` compares the canonical models on every input: the fixtures, the string literals of the reference's specs, its documentation blocks and the cases of `cases.ts`. `port:diff yaml` covers the shape data, `port:diff markdown` the Markdown reader, `port:diff config` the flowchart section of the configuration.
 - The Rust specs are ported one to one: the parser specs in `crates/ferrigura-syntax/tests/flowchart_*_spec.rs`, the DB and layout data in `crates/ferrigura-render/tests/flowchart_*_spec.rs`, and `flowchart_line_jump_spec.rs` for the line hops.
-- The layout tests in `crates/ferrigura/tests/design.rs`, the corpus snapshots in `crates/ferrigura/tests/snapshots/svg.tsv`, and the visual regression suite verify the rendered SVG.
+- The layout tests in `crates/ferrigura/tests/rendering.rs`, the corpus snapshots in `crates/ferrigura/tests/snapshots/svg.tsv`, and the visual regression suite verify the rendered SVG.
 - Module tests against recordings of the reference: `flowchart_shapes.rs` (`pnpm -C tools/port exec tsx geometry/shape-probe.ts`), `flowchart_styles.rs` (`port:styles-flowchart`), `flowchart_edges.rs` (`port:edge-paths`), `flowchart_elk_apply.rs` (`geometry/flowchart-elk-fixtures.ts --capture`), `elk_build_reference.rs`, `labels_chromium.rs`.
 
 ## Learnings

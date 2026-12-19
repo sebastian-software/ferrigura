@@ -254,7 +254,7 @@ Actions deploys the site from `main` to GitHub Pages.
 
 ## Font-input proofs
 
-Default-output compatibility is covered by the corpus and animation snapshots.
+Default-output regressions are covered by the corpus and animation snapshots.
 
 From `tools/port`, run `node --import tsx text/registered-fonts.ts` to compare real embedded
 TrueType, CFF, CFF2, variable default-instance, mixed-design, and fallback-only metrics with Chromium.

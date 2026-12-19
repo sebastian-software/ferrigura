@@ -541,7 +541,7 @@ mod tests {
     }
 
     #[test]
-    fn the_design_decision_is_a_flat_rhombus_that_holds_its_label() {
+    fn the_decision_is_a_flat_rhombus_that_holds_its_label() {
         for (width, height) in [(45.0, 17.0), (93.0, 17.0), (180.0, 34.0), (200.0, 51.0)] {
             let shape = flat(BBox::new(-width / 2.0, 0.0, width, height));
             let bbox = shape.bbox;
@@ -573,7 +573,7 @@ mod tests {
     }
 
     #[test]
-    fn an_edge_is_clipped_on_the_outline_of_the_design_decision() {
+    fn an_edge_is_clipped_on_the_outline_of_the_decision() {
         let shape = flat(BBox::new(-50.0, 0.0, 100.0, 17.0));
         let (width, height) = (shape.bbox.width, shape.bbox.height);
         let node = CenterBox::new(300.0, 200.0, width, height);

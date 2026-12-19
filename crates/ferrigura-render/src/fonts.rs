@@ -10,7 +10,7 @@ const MAX_CONTEXT_CACHE_ENTRIES: usize = 64;
 type FaceCacheKey = (bool, u16, FontStyle);
 type FaceCache = Arc<RwLock<HashMap<FaceCacheKey, FontFace>>>;
 
-/// A face owned by the render, or a compatibility reference to an existing default face.
+/// A face owned by the render, or a borrowed reference to an existing default face.
 #[derive(Debug, Clone)]
 pub enum FontFace {
     /// A default face. This path preserves the default output and allocations.

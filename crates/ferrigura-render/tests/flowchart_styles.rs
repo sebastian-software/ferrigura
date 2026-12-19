@@ -1,4 +1,4 @@
-//! Stylesheet tests for the flowchart renderer: verifies theme variables, design tokens, dark and
+//! Stylesheet tests for the flowchart renderer: verifies theme variables, role tokens, dark and
 //! adaptive `light-dark()` declarations, look-dependent rules, and `classDef` emission.
 
 use ferrigura_model::config::{MermaidConfig, defaults, typed};
@@ -6,8 +6,8 @@ use ferrigura_model::flowchart::FlowClass;
 use ferrigura_model::theme::{Theme, ThemeTokens};
 use ferrigura_model::value::Value;
 use ferrigura_render::context::{Globals, ThemeView};
-use ferrigura_render::design::Tone;
-use ferrigura_render::flowchart::style::{design_defs, look_defs, style_sheet};
+use ferrigura_render::flowchart::style::{look_defs, shadow_defs, style_sheet};
+use ferrigura_render::style::Tone;
 
 fn config(theme: &str, look: &str) -> MermaidConfig {
     let mut value = defaults();
@@ -83,9 +83,9 @@ fn adaptive_style_sheet_merges_light_and_dark_schemes() {
 }
 
 #[test]
-fn defs_emit_drop_shadow_filters_for_design_and_look() {
+fn defs_emit_drop_shadow_filters_for_tones_and_look() {
     for tone in [Tone::Light, Tone::Dark] {
-        let defs = design_defs("fc", tone);
+        let defs = shadow_defs("fc", tone);
         assert!(defs.contains("id=\"fc-drop-shadow\""), "{defs}");
         assert!(defs.contains("id=\"fc-drop-shadow-small\""), "{defs}");
     }

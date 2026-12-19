@@ -64,19 +64,19 @@ pub fn render_with_animation(
     input: &Context<'_, PieDiagram, PieDiagramConfig>,
     animation: Option<crate::animation::Animation>,
 ) -> Result<String, RenderError> {
-    render_with_design(input, animation, false)
+    render_with_ring(input, animation, false)
 }
 
 /// Draw a ring with a measured legend for the default right-hand layout.
 ///
 /// # Errors
 /// Returns a font or animation error if the drawing cannot be completed.
-pub fn render_with_design(
+pub fn render_with_ring(
     input: &Context<'_, PieDiagram, PieDiagramConfig>,
     animation: Option<crate::animation::Animation>,
-    design: bool,
+    use_ring: bool,
 ) -> Result<String, RenderError> {
-    let ring = design && input.section.legend_position == "right";
+    let ring = use_ring && input.section.legend_position == "right";
     let mut drawing = animation.map(|options| crate::animation::Drawing::new(input.id, options));
     let tokens = input.theme.light;
     let config = input.section;

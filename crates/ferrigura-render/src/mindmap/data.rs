@@ -44,7 +44,7 @@ pub(super) fn build(
     diagram: &MindmapDiagram,
     globals: &Globals,
     mindmap: &MindmapDiagramConfig,
-    design_font: f64,
+    base_font_size: f64,
 ) -> (LayoutData, usize) {
     let look = if globals.look.is_empty() {
         "classic".to_owned()
@@ -85,7 +85,7 @@ pub(super) fn build(
             item.height = Some(height);
             item.label_style = format!(
                 "font-size:{}px",
-                crate::svg::number(design_font * size / 14.)
+                crate::svg::number(base_font_size * size / 14.)
             );
         }
         data.nodes.push(item);

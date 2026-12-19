@@ -7,8 +7,8 @@ use ferrigura_model::config::{defaults, typed};
 use ferrigura_model::theme::{Theme, ThemeTokens};
 use ferrigura_model::value::Value;
 use ferrigura_render::context::{Context, Globals, ThemeView};
-use ferrigura_render::design::Tone;
 use ferrigura_render::gantt::{GanttSection, render};
+use ferrigura_render::style::Tone;
 use ferrigura_syntax::gantt::{Options, parse_with};
 
 /// 2014-01-01T00:00Z, the first day of the diagrams below.
@@ -34,7 +34,7 @@ fn draw(text: &str, now: i64, gantt: &[(&str, Value)]) -> String {
         section: &GanttSection {
             config: &config.gantt,
             now,
-            design: Tone::Light,
+            tone: Tone::Light,
         },
         globals: &Globals::of(&config),
         theme: ThemeView {

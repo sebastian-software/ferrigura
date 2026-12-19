@@ -176,17 +176,17 @@ pub fn build(data: &LayoutData, config: &Config<'_>) -> ElkInput {
     crate::flowchart::policy::relax(&mut graph, place);
     // Siblings stand in one layer whether or not their edges carry labels.
     crate::flowchart::policy::hold_label_layers(&mut graph);
-    if section.roles != crate::design::Roles::Class {
+    if section.roles != crate::style::Roles::Class {
         pad_framed_groups(&mut graph, &shapes, &kept);
     }
     // An ER relation's cardinality marker needs a straight end before its line turns.
     if data.diagram_type == super::markers::ER {
         crate::er::give_markers_room(&mut graph);
     }
-    state.group_padding = Some(if section.roles == crate::design::Roles::Class {
+    state.group_padding = Some(if section.roles == crate::style::Roles::Class {
         28.0
     } else {
-        crate::design::GROUP_SIDE_PADDING
+        crate::style::GROUP_SIDE_PADDING
     });
     ElkInput { graph, state }
 }
@@ -221,7 +221,7 @@ fn pad_framed_groups(node: &mut JsonNode, shapes: &HashMap<&str, &str>, kept: &[
                 .iter()
                 .find(|(id, _)| *id == child.id)
                 .map(|(_, padding)| padding.clone()),
-            Some(_) => Some(Json::from(crate::design::REGION_PADDING)),
+            Some(_) => Some(Json::from(crate::style::REGION_PADDING)),
             None => None,
         };
         if let Some(padding) = padding {
@@ -1088,7 +1088,7 @@ fn configure_subgraph_nodes(
     children_by_id: &HashMap<String, Vec<String>>,
     warnings: &mut Vec<String>,
 ) {
-    let legends = section.roles != crate::design::Roles::Class
+    let legends = section.roles != crate::style::Roles::Class
         && section
             .flowchart
             .sub_graph_title_margin

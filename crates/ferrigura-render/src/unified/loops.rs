@@ -37,7 +37,7 @@ use std::collections::{HashMap, HashSet};
 
 use ferrigura_elk::json::{JsonEdge, JsonEdgeSection, JsonLabel, JsonNode, JsonPoint};
 
-use crate::design::{CHIP_MARGIN, LOOP_LABEL_GAP, LOOP_REACH, PORT_PITCH};
+use crate::style::{CHIP_MARGIN, LOOP_LABEL_GAP, LOOP_REACH, PORT_PITCH};
 use crate::unified::data::{Edge, LayoutData, Node};
 use crate::unified::elk_build::ElkState;
 use crate::unified::elk_geometry::find_common_ancestor;

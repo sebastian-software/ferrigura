@@ -118,7 +118,7 @@ function verifyHomepage(html) {
     'A diagram you can edit in a pull request.',
     // The drawings that stand on the page before any choice is made.
     'id="homepage-flowchart"',
-    'id="homepage-design-pipeline"',
+    'id="homepage-hierarchy-pipeline"',
     'id="homepage-scheme-light"',
     'id="homepage-scheme-dark"',
     // The figures, recomputed from the coverage table.

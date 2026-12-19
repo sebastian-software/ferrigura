@@ -40,7 +40,7 @@ pub(super) fn plain_links(data: &crate::unified::data::LayoutData) -> bool {
 
 /// The node placement of the default rendering: ELK's network simplex placement, which lines nodes
 /// up so that edges run straight where the reference's Brandes & Koepf placement leaves a step.
-const DESIGN_PLACEMENT: &str = "NETWORK_SIMPLEX";
+const DEFAULT_PLACEMENT: &str = "NETWORK_SIMPLEX";
 
 /// Gives a flowchart in the default rendering more room than the reference's spacings do,
 /// straighter edges, and edges that meet a node around the middle of its side
@@ -53,7 +53,7 @@ pub(crate) fn relax(graph: &mut JsonNode, place: bool) {
     let options = graph.layout_options.get_or_insert_default();
     options.insert(
         "spacing.baseValue".to_owned(),
-        crate::design::ROOT_SPACING.into(),
+        crate::style::ROOT_SPACING.into(),
     );
     relax_graph(graph, place);
     for child in &mut graph.children {
@@ -68,16 +68,16 @@ fn relax_graph(graph: &mut JsonNode, place: bool) {
     let options = graph.layout_options.get_or_insert_default();
     options.insert(
         "elk.spacing.portPort".to_owned(),
-        crate::design::PORT_PITCH.into(),
+        crate::style::PORT_PITCH.into(),
     );
     options.insert(
         "elk.layered.spacing.edgeNodeBetweenLayers".to_owned(),
-        crate::design::LAYER_TURN_SPACING.into(),
+        crate::style::LAYER_TURN_SPACING.into(),
     );
     if place {
         options.insert(
             "elk.layered.nodePlacement.strategy".to_owned(),
-            DESIGN_PLACEMENT.into(),
+            DEFAULT_PLACEMENT.into(),
         );
     }
 }
@@ -91,10 +91,9 @@ fn relax_below(node: &mut JsonNode, place: bool) {
             .insert("elk.portAlignment.default".to_owned(), "CENTER".into());
         return;
     }
-    node.layout_options.get_or_insert_default().insert(
-        "elk.padding".to_owned(),
-        crate::design::GROUP_PADDING.into(),
-    );
+    node.layout_options
+        .get_or_insert_default()
+        .insert("elk.padding".to_owned(), crate::style::GROUP_PADDING.into());
     relax_graph(node, place);
     for child in &mut node.children {
         relax_below(child, place);
@@ -261,7 +260,7 @@ mod tests {
         };
         assert_eq!(
             option(&graph, "spacing.baseValue"),
-            Some(crate::design::ROOT_SPACING.into())
+            Some(crate::style::ROOT_SPACING.into())
         );
         assert_eq!(option(&graph, "elk.padding"), None);
         let placement = "elk.layered.nodePlacement.strategy";
@@ -300,17 +299,17 @@ mod tests {
         assert_eq!(option(&kept.children[0], placement), None);
         assert_eq!(
             option(&kept.children[0], "elk.padding"),
-            Some(crate::design::GROUP_PADDING.into())
+            Some(crate::style::GROUP_PADDING.into())
         );
         assert_eq!(option(&graph.children[0], "elk.padding"), None);
         let outer = &graph.children[1];
         assert_eq!(
             option(outer, "elk.padding"),
-            Some(crate::design::GROUP_PADDING.into())
+            Some(crate::style::GROUP_PADDING.into())
         );
         assert_eq!(
             option(&outer.children[1], "elk.padding"),
-            Some(crate::design::GROUP_PADDING.into())
+            Some(crate::style::GROUP_PADDING.into())
         );
         assert_eq!(option(&outer.children[0], "elk.padding"), None);
     }

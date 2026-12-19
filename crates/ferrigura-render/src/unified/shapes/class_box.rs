@@ -11,7 +11,7 @@ use super::util::{self, Part};
 use super::{Intersect, ShapeInput};
 use crate::RenderError;
 use crate::common::decode_entities;
-use crate::design::Role;
+use crate::style::Role;
 use crate::svg::number;
 use crate::unified::data::ClassNodeData;
 use crate::unified::geom::BBox;
@@ -274,7 +274,7 @@ fn compartment(rows: &[Row]) -> (f64, Vec<f64>) {
 }
 
 /// What the default rendering's class box draws: its part, and the texts of its rows.
-pub(super) struct DesignClassBox {
+pub(super) struct ClassBoxOutput {
     /// The part, with the outline as its box.
     pub part: Part,
     /// The laid-out texts, whose fonts the diagram embeds.
@@ -282,7 +282,7 @@ pub(super) struct DesignClassBox {
 }
 
 /// Draws the default rendering's class box around the origin.
-pub(super) fn class_box(input: &ShapeInput<'_>) -> Result<DesignClassBox, RenderError> {
+pub(super) fn class_box(input: &ShapeInput<'_>) -> Result<ClassBoxOutput, RenderError> {
     let empty = ClassNodeData::default();
     let data = input.node.class.as_ref().unwrap_or(&empty);
     let font_size =
@@ -503,7 +503,7 @@ pub(super) fn class_box(input: &ShapeInput<'_>) -> Result<DesignClassBox, Render
                 .flat_map(|row| row.mark.into_iter().chain([row.name]).chain(row.data_type)),
         )
         .collect();
-    Ok(DesignClassBox {
+    Ok(ClassBoxOutput {
         part: Part::without_label(svg, bbox, Intersect::Rect),
         texts,
     })

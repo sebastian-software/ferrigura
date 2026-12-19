@@ -75,8 +75,8 @@ name = "animation"
 path = "crates/ferrigura/tests/animation.rs"
 
 [[test]]
-name = "design"
-path = "crates/ferrigura/tests/design.rs"
+name = "rendering"
+path = "crates/ferrigura/tests/rendering.rs"
 
 [[test]]
 name = "output"
