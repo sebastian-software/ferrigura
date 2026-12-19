@@ -21,7 +21,7 @@ function add(id, source, engine) {
 // Both executables see the same inputs, including the current gallery's Mermaid text.
 const gallery = JSON.parse(await read('homepage/app/data/diagram-samples.json'));
 for (const { id, source } of gallery.samples) add(`gallery-${id}`, source);
-for (const { id, source } of gallery.design.samples) add(`design-${id}`, source);
+for (const { id, source } of gallery.hierarchy.samples) add(`hierarchy-${id}`, source);
 const files = await readFile(new URL('corpus.txt', import.meta.url), 'utf8');
 for (const file of files.trim().split(/\r?\n/)) {
   if (!/^[\w/-]+\.mmd$/.test(file)) throw new Error(`Invalid fixture path: ${file}`);
