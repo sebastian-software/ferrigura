@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.16.0](https://github.com/sebastian-software/ferrigura/compare/v0.15.0...v0.16.0) (2026-12-19)
+
+
+### ⚠ BREAKING CHANGES
+
+* Removed RenderOptions::compat from ferrigura, --compat from ferrigura-cli, and compat from @ferrigura/core render options.
+
+### Features
+
+* remove compat rendering mode ([#584](https://github.com/sebastian-software/ferrigura/issues/584)) ([23e5073](https://github.com/sebastian-software/ferrigura/commit/23e50730a06c0ebd893ee09a6b2c144ac87ef6c9))
+
 ## [0.15.0](https://github.com/sebastian-software/ferrigura/compare/v0.14.0...v0.15.0) (2026-12-19)
 
 
