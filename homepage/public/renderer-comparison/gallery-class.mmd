@@ -1,0 +1,17 @@
+classDiagram
+  class Exporter {
+    <<interface>>
+    +export() File
+  }
+  class PDFExport {
+    -String format
+    -int dpi
+    +export() File
+  }
+  class SVGExport {
+    -bool optimize
+    -String title
+    +export() File
+  }
+  Exporter <|.. PDFExport
+  Exporter <|.. SVGExport

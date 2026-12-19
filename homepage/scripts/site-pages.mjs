@@ -49,8 +49,14 @@ export const documents = [...new Set([...featured.keys(), ...docs])].map((source
 /** Pages written in homepage/app/routes, each placed after a generated page. */
 const authored = [
   {
+    path: 'comparisons/renderers',
+    title: 'Visual comparison (10 types)',
+    section: 'comparisons',
+    after: 'comparisons/overview',
+  },
+  {
     path: 'comparisons/feedback-loops',
-    title: 'Mermaid, Pele and Ferrigura',
+    title: 'Feedback loops across six renderers',
     section: 'comparisons',
     after: 'comparisons/overview',
   },

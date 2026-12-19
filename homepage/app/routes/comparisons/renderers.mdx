@@ -1,0 +1,24 @@
+---
+title: Visual comparison (10 types)
+description: All ten supported diagram types drawn from the same unchanged Mermaid source across Ferrigura, Mermaid 12, Mermaid 13, Pele, beautiful-mermaid and mmdr.
+---
+
+import { AllTypesComparison, RendererSupportMatrix } from '../../components/renderer-comparison';
+
+Every diagram below is generated from the exact same Mermaid text with each renderer&rsquo;s default settings and no layout hints. Compare **Ferrigura** against **Mermaid 12** (browser/Chromium), **Mermaid 13** (DOM-free Node.js rewrite), **Pele** (Obsidian), **beautiful-mermaid** (Luki Labs) and **mmdr** (`mermaid-rs-renderer`).
+
+## Diagram type support and dimensions
+
+Dimensions are rounded SVG view-box units (`width × height`). A dash (`—`) marks diagram types a renderer does not support.
+
+<RendererSupportMatrix />
+
+## All ten types side by side
+
+Switch between viewing all six renderers together or pairing Ferrigura directly beside a single renderer. Open any SVG link to inspect the standalone file, font embedding and markup.
+
+<AllTypesComparison />
+
+## How the comparison is generated
+
+All 98 SVGs on this site are written by `pnpm comparisons:write` from repository source and pinned published releases (`mermaid@12.4.1`, `mermaid@13.0.0`, `pele@1.13.0`, `beautiful-mermaid@1.1.3` and `mermaid-rs-renderer@0.3.1`). For feedback loops where Ferrigura automatically compares ELK and TALA, see [Feedback loops across six renderers](/comparisons/feedback-loops/).

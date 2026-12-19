@@ -1,0 +1,26 @@
+classDiagram
+  class Shape {
+    <<interface>>
+    +area() double
+  }
+  class Polygon {
+    <<abstract>>
+    #List~Point~ vertices
+    +perimeter() double
+  }
+  class Circle {
+    -double radius
+    +area() double
+  }
+  class Triangle {
+    +area() double
+  }
+  class Rectangle {
+    -double width
+    -double height
+    +area() double
+  }
+  Shape <|.. Circle
+  Shape <|.. Polygon
+  Polygon <|-- Triangle
+  Polygon <|-- Rectangle

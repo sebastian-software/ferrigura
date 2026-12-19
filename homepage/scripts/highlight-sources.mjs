@@ -1,9 +1,9 @@
 import { highlightCode } from 'ardo/vite';
 import { paperTheme } from 'ferramenta-family/syntax';
 
-import cycles from '../app/data/cycles.json' with { type: 'json' };
 import diagrams from '../app/data/diagram-samples.json' with { type: 'json' };
 import comparison from '../app/data/layout-comparison.json' with { type: 'json' };
+import comparisons from '../app/data/renderer-comparison.json' with { type: 'json' };
 import runtimes from '../app/data/runtime-examples.json' with { type: 'json' };
 import charts from '../app/data/size-charts.json' with { type: 'json' };
 
@@ -13,7 +13,7 @@ export async function highlightedSources() {
     ...diagrams.samples,
     ...diagrams.hierarchy.samples,
     ...comparison.examples,
-    ...cycles.samples,
+    ...comparisons.cycles,
     ...charts.charts,
   ];
   const inputs = new Map(sources.map(({ source }) => [source, 'mermaid']));

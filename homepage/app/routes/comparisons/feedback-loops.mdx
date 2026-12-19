@@ -1,26 +1,26 @@
 ---
-title: Mermaid, Pele and Ferrigura
-description: See how three renderers draw the same two feedback loops from unchanged Mermaid source.
+title: Feedback loops across six renderers
+description: See how Ferrigura, Mermaid 12, Mermaid 13, Pele, beautiful-mermaid and mmdr draw the same two feedback loops from unchanged Mermaid source.
 ---
 
 import { CycleComparison } from '../../components/cycle-comparison';
 
-Follow the arrows that lead back to the first step. Each renderer gets the same Mermaid file and chooses its own layout. The drawings shrink to fit the page. Select **Show at actual size** to compare distances in SVG units, or open any drawing using its dimensions.
+Follow the arrows that lead back to the first step. Each renderer gets the same Mermaid file and chooses its own default layout. The drawings shrink to fit the page. Select **Show at actual size** to compare distances in SVG units, or open any drawing using its dimensions.
 
 ## When a test fails
 
-A failed test goes straight back to planning. A problem after shipping also sends the team back to Plan. Mermaid and Pele keep the forward path easy to read from left to right. In Ferrigura, read from Plan to Build across the top. Test sits below Build, and Watch returns directly to Plan.
+A failed test goes straight back to planning. A problem after shipping also sends the team back to Plan. Mermaid 12, Mermaid 13, Pele, beautiful-mermaid and mmdr all place the six steps in a single horizontal row and loop both return edges across the full width. Ferrigura selects TALA and folds the loop into two compact rows: Plan to Build across the top, Test below Build, and Watch returning directly to Plan.
 
 <CycleComparison id="delivery-cycle" />
 
 ## When a team changes course
 
-Start at Observe. After Adapt, the team can return to Observe immediately or go through Learn and Share first. TALA keeps the first four steps on one line and routes the shortcut between the rows.
+Start at Observe. After Adapt, the team can return to Observe immediately or go through Learn and Share first. Again, all five other renderers lay out an eight-step strip while Ferrigura&rsquo;s TALA pass keeps the first four steps on one row and routes the shortcut cleanly between the rows.
 
 <CycleComparison id="learning-loop" />
 
 ## How to read the comparison
 
-These examples show cycles where TALA wins the [automatic layout comparison](/guide/layout-engines/). They are a selected pair, and the dimensions describe these drawings only. For a one-way workflow and examples with nested groups or labeled edges, see [ELK and TALA](/comparisons/elk-and-tala/).
+These examples show cycles where TALA wins Ferrigura&rsquo;s [automatic layout comparison](/guide/layout-engines/). They are a selected pair, and the dimensions describe these drawings only. For all ten diagram types compared across the same six renderers, see [Visual comparison (10 types)](/comparisons/renderers/); for nested groups, parallel edges and directional workflows, see [ELK and TALA](/comparisons/elk-and-tala/).
 
-The site renders Mermaid in Chromium, Pele in Node.js and Ferrigura from the repository source with TALA enabled. The generator checks that automatic selection produces exactly the explicit TALA drawing and differs from ELK. No layout engine is specified in either input file.
+The site renders Mermaid 12 in Chromium, Mermaid 13, Pele and beautiful-mermaid in Node.js, mmdr via its Rust CLI and Ferrigura from the repository source with TALA enabled. No layout engine is specified in either input file.

@@ -16,7 +16,7 @@ Beyond SVG, merman writes PNG, JPEG, PDF, ASCII and Unicode drawings for a termi
 
 | Topic            | merman                                                                          | ferrigura                                                                                                          |
 | ---------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| Goal             | Mermaid's output, without pixel identity                                        | Mermaid's output: the same geometry within 0.05 px on every comparable fixture                                     |
+| Goal             | Mermaid's output, without pixel identity                                        | Mermaid's syntax with ferrigura's own look, measures and ported layout engines                                     |
 | Mermaid version  | 12.1.0 (0.9.2); 12.2.0 on its development branch                                | 12.4.1 syntax and configuration baseline                                                                           |
 | How it checks    | Reference SVGs from mermaid-cli, compared as SVG DOM per type; layout snapshots | Ported Rust specs, engine corpora, browser font checks, visual regression, and output snapshots                    |
 | Diagram types    | 37 by its count, the railroad dialects one by one, ZenUML included              | 10 of the 33 families of Mermaid 12.4.1                                                                            |

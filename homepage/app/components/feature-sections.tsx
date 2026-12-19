@@ -75,27 +75,36 @@ export function Checked() {
 
 const alternatives = [
   {
-    name: 'Mermaid',
+    name: 'Mermaid (12 & 13)',
     href: 'https://mermaid.js.org/',
-    runs: 'TypeScript, in a browser',
-    fit: 'The original, and the right choice when diagrams are drawn in the reader’s browser, with click callbacks, tooltips and every diagram type, the newest first.',
+    runs: 'TypeScript (browser in v12, DOM-free core in v13)',
+    fit: 'The original, and the right choice when you need every diagram type, the newest syntax first, or interactive browser diagrams with callbacks and tooltips.',
     differs:
-      'On a server it needs a headless browser, through mermaid-cli. Labels use the page’s fonts.',
+      'Mermaid 12 needs a DOM and browser fonts; Mermaid 13 drops the DOM requirement and uses built-in font tables without embedding font subsets.',
   },
   {
     name: 'Pele',
     href: 'https://pele.run/',
     runs: 'TypeScript, any JavaScript runtime',
-    fit: 'An independent renderer of Mermaid’s syntax, built for Obsidian, when speed matters most.',
-    differs: 'It uses its own layout and visual style.',
+    fit: 'An independent zero-dependency renderer by Obsidian that covers all 33 Mermaid 12 types when browser/JS speed and tiny bundle size matter most.',
+    differs:
+      'Uses its own lightweight layout and host/canvas text measurement rather than embedded font subsets.',
   },
   {
-    name: 'merman',
-    href: 'https://github.com/Latias94/merman',
-    runs: 'Rust, with many bindings',
-    fit: 'A headless Rust implementation aimed at Mermaid’s output, with PNG, PDF and ASCII as well as SVG, and bindings such as WebAssembly and Python.',
+    name: 'beautiful-mermaid',
+    href: 'https://github.com/lukilabs/beautiful-mermaid',
+    runs: 'TypeScript, zero DOM',
+    fit: 'A popular pure-TypeScript renderer with built-in Shiki themes and terminal ASCII output alongside SVG.',
     differs:
-      'By default it estimates text widths rather than measuring font files, and leaves the fonts to the viewer.',
+      'Supports six of Ferrigura’s ten types (no gantt, mindmap, pie or quadrant) and relies on external/system web fonts.',
+  },
+  {
+    name: 'mmdr & merman',
+    href: 'https://github.com/1jehuang/mermaid-rs-renderer',
+    runs: 'Rust CLIs and libraries',
+    fit: 'Headless Rust renderers with broader diagram coverage and additional outputs such as PNG, PDF and ASCII.',
+    differs:
+      'mmdr measures machine-installed fonts; merman estimates text widths by default and leaves fonts to the viewer.',
   },
 ];
 
@@ -136,9 +145,11 @@ export function Alternatives() {
         </MonoCards>
       </MonoWide>
       <p>
-        The comparison page sets these and mermaid-rs-renderer side by side, with measured sizes and
-        render times, and says what each does better.{' '}
-        <Link to="/comparisons/overview/">Compare the renderers</Link>
+        See every diagram type drawn side by side across all six renderers, or inspect measured
+        sizes and render times.{' '}
+        <Link to="/comparisons/renderers/">Visual comparison (10 types)</Link>
+        {' · '}
+        <Link to="/comparisons/overview/">Feature &amp; benchmark overview</Link>
       </p>
     </MonoChapter>
   );

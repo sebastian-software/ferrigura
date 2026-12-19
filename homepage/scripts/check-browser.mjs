@@ -67,7 +67,9 @@ try {
   }
 
   await verifyExample(page, origin);
+  await verifyHierarchyComparison(page);
   await verifyMagazine(page);
+  await verifyRenderersPage(page, origin);
   await verifyLayouts(page, origin);
   await verifyNavigation(page, origin);
   await verifyHeaderMenu(page, origin);
@@ -157,6 +159,40 @@ async function verifySourceColors(example, label) {
     .evaluateAll((spans) => new Set(spans.map((span) => getComputedStyle(span).color)).size);
   assert(colors > 1, `Missing syntax colors for ${label}`);
 }
+async function verifyHierarchyComparison(page) {
+  const section = page.locator('#visual-hierarchy');
+  const compareChoice = section.getByRole('group', { name: 'Compare with', exact: true });
+  for (const [id, label] of [
+    ['mermaid13', 'Mermaid 13'],
+    ['pele', 'Pele'],
+    ['beautiful-mermaid', 'beautiful-mermaid'],
+    ['mmdr', 'mmdr'],
+    ['mermaid12', 'Mermaid 12'],
+  ]) {
+    await compareChoice.getByRole('button', { name: label, exact: true }).click();
+    const img = section.locator(`img[src="/renderer-comparison/hierarchy-pipeline-${id}.svg"]`);
+    await img.waitFor();
+    await img.evaluate((image) => image.decode());
+  }
+}
+
+async function verifyRenderersPage(page, origin) {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(new URL('/comparisons/renderers/', origin).href, { waitUntil: 'load' });
+  await page
+    .getByRole('heading', { name: 'Visual comparison (10 types)', level: 1, exact: true })
+    .waitFor();
+  assert.equal(await page.locator('.fgr-renderer-section').count(), 10);
+  assert.equal(await page.locator('.fgr-renderer-unsupported').count(), 4);
+  const firstImg = page.locator('.fgr-renderer-paper img').first();
+  await firstImg.evaluate((image) => image.decode());
+  await page
+    .getByRole('group', { name: 'Comparison view', exact: true })
+    .getByRole('button', { name: 'Side by side', exact: true })
+    .click();
+  await page.locator('.fgr-compare-drawing').first().waitFor();
+}
+
 async function verifyMagazine(page) {
   const sources = await page.locator('.mono-photograph').evaluateAll(async (photos) =>
     Promise.all(
@@ -206,7 +242,7 @@ async function verifyBanner(page, sources) {
 async function checkCycle(homeComparison) {
   const cycle = homeComparison.locator('.fgr-cycle');
   const pictures = cycle.locator('img');
-  assert.equal(await pictures.count(), 3);
+  assert.equal(await pictures.count(), 6);
   for (const picture of await pictures.all()) {
     await picture.scrollIntoViewIfNeeded();
     await picture.evaluate((image) => image.decode());

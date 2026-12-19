@@ -1,0 +1,7 @@
+flowchart TD
+  write[Write the guide] --> review[Review it]
+  review --> approve[Approve it]
+  approve --> publish[Publish it]
+  write -->|typo fix| publish
+  review -->|changes requested| write
+  publish --> announce([Announce the release])
