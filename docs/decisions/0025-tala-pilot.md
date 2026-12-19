@@ -23,8 +23,7 @@ ELK are expected in this comparison.
 The normalization code lives in `crates/ferrigura-tala/` alongside the rest of
 the Rust port. The pilot's executable adapter is under
 `tools/tala-pilot/rust/`. Ferrigura's measurements, adapters, and SVG paint
-code remain MIT in separate files. ELK retains its EPL-2.0 notices. The pinned
-Mermaid comparison runs with ELK in `compat` mode.
+code remain MIT in separate files. ELK retains its EPL-2.0 notices.
 
 ## Why
 

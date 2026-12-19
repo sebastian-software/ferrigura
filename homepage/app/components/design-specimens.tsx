@@ -1,5 +1,4 @@
 import { useState } from 'ardo/react';
-import { ArdoLink as Link } from 'ardo/runtime';
 import {
   MonoCaption,
   MonoFacing,
@@ -14,16 +13,14 @@ import designLight from '../data/diagrams/design-decision.svg?raw';
 import firstDesigned from '../data/diagrams/design-pipeline.svg?raw';
 import { Drawing, Source } from './homepage-specimens';
 
-/* The drawings of Ferrigura's default look, written by scripts/render-diagram-samples.mjs into
-   app/data/ like every other drawing of the page. Mermaid's geometry for the same samples stands on
-   the comparison page (look-comparison.tsx), not here. */
+/* The drawings of Ferrigura's look, written by scripts/render-diagram-samples.mjs into
+   app/data/ like every other drawing of the page. */
 
 // The other samples load when a visitor asks for them; the ones on the page
 // from the start are imported above.
 const drawings = import.meta.glob<string>(
   [
     '../data/diagrams/design-*.svg',
-    '!../data/diagrams/design-*-compat.svg',
     '!../data/diagrams/design-pipeline.svg',
     '!../data/diagrams/design-decision.svg',
     '!../data/diagrams/design-decision-dark.svg',
@@ -78,14 +75,12 @@ export function DesignSheets() {
         onChange={choose}
       />
       <div className="fgr-single fgr-design-sheet">
-        <MonoSheet label="Ferrigura, the default" meta={sample.designed}>
+        <MonoSheet label="Ferrigura" meta={sample.designed}>
           <Drawing svg={designed} label={sample.description} />
         </MonoSheet>
       </div>
       <MonoCaption>
-        Each example uses the default rendering, with no options set. The{' '}
-        <Link to="/comparisons/default-look/">comparison page</Link> shows the same samples beside
-        Mermaid&rsquo;s geometry.
+        Each example renders directly from Mermaid text, with no options set.
       </MonoCaption>
       <MonoTableView summary="Show the diagram text">
         <Source label={`${sample.label}: the diagram text`}>{sample.source}</Source>

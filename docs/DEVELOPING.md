@@ -168,7 +168,7 @@ cargo test --locked -p ferrigura-tala
 cargo test --release -p ferrigura-jsmath
 ```
 
-Each file has two hashes: the default rendering's and `compat`'s. The corpus tests decode HTML character references in fixture text before rendering, as Mermaid's e2e viewer does. A render error must match an explicit fixture entry in `crates/ferrigura/tests/support/corpus.rs`. `tools/snapshots/diff.sh` renders both modes for every changed file with the snapshot test's `maxTextSize` of 300,000. When this job fails, its log shows the diff of the manifest that the runner produces, and the `snapshot-manifest` artifact holds the two manifests. Someone on another architecture takes the new manifest from there.
+Each file has one hash covering ferrigura's rendering. The corpus tests decode HTML character references in fixture text before rendering, as Mermaid's e2e viewer does. A render error must match an explicit fixture entry in `crates/ferrigura/tests/support/corpus.rs`. `tools/snapshots/diff.sh` renders every changed file with the snapshot test's `maxTextSize` of 300,000. When this job fails, its log shows the diff of the manifest that the runner produces, and the `snapshot-manifest` artifact holds the two manifests. Someone on another architecture takes the new manifest from there.
 
 The native matrix also captures the replay test's representative SVGs and publishes a report comparing each target with Linux arm64. The report records ordered elements, labels, embedded font styles and data hashes, and numeric geometry differences without applying a cross-target tolerance. A pull request includes macOS when it has the `ci:macos` label; a main or manually dispatched run includes all seven targets. The individual `native-replay-*` artifacts contain the captured SVGs.
 
@@ -243,8 +243,7 @@ Register a new top-level documentation page in the `featured` map of
 From `homepage/`, run `pnpm install`, then `pnpm dev` for a local server.
 Every Ferrigura drawing is generated from the current Rust source through
 `homepage/scripts/source-renderer.mjs`. Run `pnpm sample:write` to refresh the
-homepage specimens, and `pnpm comparison:write` on macOS to refresh the
-side-by-side page with the published Mermaid reference too. A diagram in the
+homepage specimens. A diagram in the
 README or under `docs/` is an image, never a `mermaid` block: write its text to
 `docs/images/<name>.mmd`, link `<name>.svg`, and run `pnpm docs-diagrams:write`,
 which renders it in both color schemes. Commit generated

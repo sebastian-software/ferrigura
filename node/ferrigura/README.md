@@ -25,7 +25,7 @@ resolves configuration once; reuse `renderer.render(text, options?)` for many
 blocks. Both return SVG synchronously and throw on engine errors. Give diagrams
 unique IDs when combining them in one document. SVG is not automatically JSX.
 
-By default, every diagram type is drawn in ferrigura's own look, with roomier nodes and spacing. Pass `{ compat: true }` as render options to draw Mermaid's geometry and look instead. Font and readability fixes apply in both. Options belong to each render and cannot be set in Mermaid front matter or init directives.
+Every diagram type is drawn in ferrigura's own look, with roomier nodes and spacing. Options belong to each render and cannot be set in Mermaid front matter or init directives.
 
 ## Layout engines
 
@@ -36,7 +36,7 @@ selection takes precedence over the document’s Mermaid layout setting.
 
 Pass `{ layoutEngine: 'tala' }` to choose TALA for supported flowcharts in
 either look. Without an explicit engine, small feedback loops can use
-a shorter TALA grid. `compat: true` alone preserves Mermaid geometry.
+a shorter TALA grid.
 Unavailable engines and unsupported explicit requests throw a render error. The package’s
 `NOTICE.md` identifies the TALA source for that release and includes the
 separate ELK and TALA notices. See the

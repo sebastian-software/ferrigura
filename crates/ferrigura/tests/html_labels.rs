@@ -3,19 +3,13 @@ use ferrigura::{RenderOptions, Renderer, Value};
 #[test]
 fn html_block_breaks_survive_wrapping() {
     let renderer = Renderer::builder(&Value::empty_object()).with_all().build();
-    for compat in [false, true] {
-        let options = RenderOptions {
-            compat,
-            ..Default::default()
-        };
-        let svg = renderer
-            .render_with(
-                "flowchart TB\n A@{ label: \"<p>Compare the<br>results</p>\" }\n",
-                &options,
-            )
-            .unwrap();
-        assert!(svg.contains("Compare") && svg.contains("results"));
-    }
+    let svg = renderer
+        .render_with(
+            "flowchart TB\n A@{ label: \"<p>Compare the<br>results</p>\" }\n",
+            &RenderOptions::default(),
+        )
+        .unwrap();
+    assert!(svg.contains("Compare") && svg.contains("results"));
 }
 
 #[test]

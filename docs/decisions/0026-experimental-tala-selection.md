@@ -18,8 +18,7 @@ flowcharts of four to eight rectangles linked by plain `-->` arrows. Groups, sel
 more than two extra links beyond the node count rule out the extra search.
 TALA must shorten total route length compared with ELK. The main cycle
 must connect neighboring grid cells with straight routes. ELK handles ties, unsuccessful trials,
-explicit document layouts and `compat` by itself. Selecting TALA explicitly
-with `compat` keeps Mermaid styling but uses TALA geometry.
+and explicit document layouts.
 
 In the default look, Ferrigura checks whether four, six or eight steps form
 a cycle in declaration order. It allows one additional return from the second
@@ -52,6 +51,5 @@ and the official npm package includes a TALA-enabled addon. The
 
 [Release process](./0004-one-version-one-release.md) ·
 [License decision](./0013-licenses-of-ported-code.md) ·
-[Compatibility mode](./0019-mermaid-geometry-with-compat.md) ·
 [Pilot](./0025-tala-pilot.md) ·
 [TALA notice](../../crates/ferrigura-tala/NOTICE.md)

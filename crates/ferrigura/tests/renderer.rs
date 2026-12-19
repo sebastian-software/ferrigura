@@ -199,20 +199,15 @@ fn host_limits_apply_to_raw_text_and_edges() {
         );
     }
     let flow = "---\nconfig:\n  maxEdges: 99\n---\nflowchart LR\n A --> B\n B --> C\n";
-    for compat in [false, true] {
-        let options = RenderOptions {
-            compat,
-            ..RenderOptions::default()
-        };
-        assert!(render_with(flow, &value(r#"{"maxEdges":2,"secure":[]}"#), &options).is_ok());
-        assert!(render_with(flow, &value(r#"{"maxEdges":3}"#), &options).is_ok());
-        assert!(
-            render_with(flow, &value(r#"{"maxEdges":1,"secure":[]}"#), &options)
-                .unwrap_err()
-                .to_string()
-                .contains("Edge limit")
-        );
-    }
+    let options = RenderOptions::default();
+    assert!(render_with(flow, &value(r#"{"maxEdges":2,"secure":[]}"#), &options).is_ok());
+    assert!(render_with(flow, &value(r#"{"maxEdges":3}"#), &options).is_ok());
+    assert!(
+        render_with(flow, &value(r#"{"maxEdges":1,"secure":[]}"#), &options)
+            .unwrap_err()
+            .to_string()
+            .contains("Edge limit")
+    );
 }
 
 #[test]

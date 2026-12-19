@@ -11,7 +11,6 @@ fn main() -> Result<(), Error> {
     let site = Value::Object([("theme".into(), Value::String("redux-color".into()))].into());
     let renderer = Renderer::builder(&site).with(diagrams::flowchart()).build();
     let options = RenderOptions {
-        compat: true,
         id: Some("release-flow".into()),
         color_scheme: Some(ColorScheme::Light),
         animation: Some(Animation::default()),

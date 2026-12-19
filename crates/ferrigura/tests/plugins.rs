@@ -94,22 +94,14 @@ fn a_text_of_a_type_ferrigura_does_not_draw_names_the_type_and_the_drawn_ones() 
 }
 
 #[test]
-fn a_type_ferrigura_does_not_draw_gives_the_same_error_in_every_mode_and_renderer() {
+fn a_type_ferrigura_does_not_draw_gives_the_same_error_in_every_renderer() {
     let renderer = Renderer::builder(&Value::empty_object())
         .with(diagrams::pie())
         .build();
     let expected = format!("ferrigura does not draw sankey diagrams; {DRAWN}");
-    for options in [
-        ferrigura::RenderOptions::default(),
-        ferrigura::RenderOptions {
-            compat: true,
-            ..ferrigura::RenderOptions::default()
-        },
-    ] {
-        match renderer.render_with("sankey-beta\n  a,b,8", &options) {
-            Err(Error::Unsupported(message)) => assert_eq!(message, expected),
-            other => panic!("expected an unsupported-type error, got {other:?}"),
-        }
+    match renderer.render_with("sankey-beta\n  a,b,8", &ferrigura::RenderOptions::default()) {
+        Err(Error::Unsupported(message)) => assert_eq!(message, expected),
+        other => panic!("expected an unsupported-type error, got {other:?}"),
     }
     match ferrigura::render("gitGraph\n  commit", &Value::empty_object()) {
         Err(error) => assert_eq!(

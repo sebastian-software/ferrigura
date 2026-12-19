@@ -6,7 +6,7 @@ Choose TALA when a group-heavy or cyclic diagram needs to fit a narrow column. I
 
 ## Automatic selection
 
-Ferrigura tries TALA when all four to eight rectangular steps can reach one another by following ordinary `-->` arrows. The flowchart must have no groups, self-loops or edge labels and at most two more links than steps. A loop with an odd number of links cannot fit this grid and skips the search. Ferrigura keeps TALA when it can draw a compact grid with shorter total routes than a bent ELK drawing. Otherwise it keeps ELK. An explicit layout, a `flowchart-elk` header or `compat` alone skips this comparison.
+Ferrigura tries TALA when all four to eight rectangular steps can reach one another by following ordinary `-->` arrows. The flowchart must have no groups, self-loops or edge labels and at most two more links than steps. A loop with an odd number of links cannot fit this grid and skips the search. Ferrigura keeps TALA when it can draw a compact grid with shorter total routes than a bent ELK drawing. Otherwise it keeps ELK. An explicit layout or a `flowchart-elk` header skips this comparison.
 
 In the default look, a loop of four, six or eight steps can follow the order in which the source introduces them. Each step must lead to the next, and the last must lead back to the first. ELK favors a single line. Ferrigura gives TALA two rows for horizontal layouts or two columns for vertical layouts. A second arrow back to the start can turn twice between them. See [the delivery cycle](https://ferrigura.dev/comparisons/feedback-loops/).
 
@@ -25,8 +25,7 @@ budgets. [TALA crate reference](../crates/ferrigura-tala/README.md)
 Select the engine on each render. The selected engine takes precedence over
 the Mermaid layout setting in the document. Ferrigura applies its built-in
 design automatically, using the same fonts, theme, and SVG renderer with
-either engine. Use `compat` alone for Mermaid's look and geometry. Combine
-`compat` with an explicit `tala` request for Mermaid styling on TALA geometry.
+either engine.
 
 A TALA request returns a render error for another diagram type, an
 unsupported measured shape, unavailable features, or

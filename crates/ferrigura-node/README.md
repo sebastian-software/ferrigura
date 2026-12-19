@@ -52,11 +52,10 @@ Returns the SVG document of a diagram as a string.
 - `config` is the configuration that `mermaid.initialize` takes, as an object. Without it, the defaults apply. Front matter and `%%{init}%%` directives in `text` apply on top of it, as in Mermaid.
 - `options` is an object with these optional fields:
   - `id`: the id of the SVG element, which scopes its styles. It must start with an ASCII letter and contain only ASCII letters, digits, `-` and `_`. By default it is derived from the text, configuration, and render options, so the same input gives the same id.
-  - `compat`: `false` (default) draws every diagram type in ferrigura's own look: hairline outlines, color by a node's role, rounded corners and soft shadows, with roomier nodes, spacing and group padding. `true` draws Mermaid's geometry and look. Font and readability fixes apply in both.
   - `noEmbedFonts: true` omits font data while keeping text measurements. Use it when the host page provides the same faces under their registered family names.
   - `now` fixes the clock in UTC milliseconds since the Unix epoch. Use an integer within ±8640000000000000.
   - `animation` enables a one-time draw animation for flowcharts, Gantt charts, mindmaps, pie charts and XY charts. Pass `{}` for the defaults, or set a positive finite `speed` multiplier and an `order` of `'source'` or `'flow'`.
-  - `layoutEngine`: `'elk'` selects ELK Layered for diagram types that use it. `'tala'` selects TALA for flowcharts. The published addon includes TALA. For a custom build, enable the `tala` Cargo feature. Small feedback loops automatically use TALA when its compact grid has shorter routes. `compat: true` alone keeps Mermaid geometry. Explicit TALA also supports Mermaid styling.
+  - `layoutEngine`: `'elk'` selects ELK Layered for diagram types that use it. `'tala'` selects TALA for flowcharts. The published addon includes TALA. For a custom build, enable the `tala` Cargo feature. Small feedback loops automatically use TALA when its compact grid has shorter routes.
   - `colorScheme`: `'light'`, `'dark'` or `'auto'`. `'auto'` writes each color that differs as `light-dark(light, dark)`: inline in a page the diagram follows the page's `color-scheme`, and as a standalone file it follows the viewer's. By default the configured theme decides the colors.
 
 ```js

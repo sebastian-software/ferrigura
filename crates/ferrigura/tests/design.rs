@@ -1,27 +1,15 @@
-//! The default rendering (`docs/decisions/0023-the-default-rendering.md`): ferrigura's own look and
-//! measures for a flowchart, a state diagram, a class diagram and an ER diagram, laid out by the
-//! engines `compat` runs too, its look and layout for a sequence diagram and a mindmap, and its
-//! look for the pie, the XY chart, the quadrant chart and the gantt chart. `compat` draws the
-//! reference's geometry and look.
+//! Ferrigura's rendering (`docs/decisions/0023-the-default-rendering.md`): look and measures for
+//! flowchart, state, class, ER, sequence, mindmap, pie, XY chart, quadrant chart, and gantt
+//! diagrams.
 
 use ferrigura::{ColorScheme, RenderOptions, Renderer, Value};
 
 /// A flowchart with every role, a neutral node, a labeled edge and a subgraph.
 const FLOW: &str = "flowchart TD\n  A([Request]) --> B{Authenticated?}\n  B -- yes --> C[Load profile]\n  B -- no --> D[Login page]\n  C --> E[(User DB)]\n  subgraph Billing\n    F[Create invoice] --> G[[Charge card]]\n  end\n  C --> F\n  G --> H((Done))\n  D -.-> A\n";
 
-/// The options of a default render with a fixed id.
+/// The options of a render with a fixed id.
 fn default(scheme: Option<ColorScheme>) -> RenderOptions {
     RenderOptions {
-        id: Some("d".to_owned()),
-        color_scheme: scheme,
-        ..RenderOptions::default()
-    }
-}
-
-/// The options of a render in `compat` with the same id.
-fn compat(scheme: Option<ColorScheme>) -> RenderOptions {
-    RenderOptions {
-        compat: true,
         id: Some("d".to_owned()),
         color_scheme: scheme,
         ..RenderOptions::default()
@@ -88,25 +76,18 @@ fn a_node_gives_the_edges_of_its_busiest_side_room() {
     let renderer = Renderer::new(&Value::empty_object());
     // Four edges meet `E` on one side, three leave `A`, one meets `F`.
     let across = "flowchart LR\n  A[Alpha] --> E[Echo]\n  B[Beta] --> E\n  C[Gamma] --> E\n  D[Delta] --> E\n  A --> F[Foxtrot]\n  A --> G[Golf]\n";
-    let plain = renderer.render_with(across, &compat(None)).unwrap();
     let designed = renderer.render_with(across, &default(None)).unwrap();
-    let (width, height) = node_size(&plain, "E");
     // 20 for each edge after the first, and 24 at both ends of the side.
     assert_eq!(node_size(&designed, "E"), (104.0, 108.0));
     assert_eq!(node_size(&designed, "A"), (104.0, 88.0));
     assert_eq!(node_size(&designed, "F"), (104.0, 46.0));
-    assert!(width > 104.0 && height < 88.0);
 
     // From top to bottom the side runs along the width, which a node usually has already.
     let down = across.replace("flowchart LR", "flowchart TD");
     let designed = renderer.render_with(&down, &default(None)).unwrap();
     assert_eq!(node_size(&designed, "E"), (108.0, 46.0));
     let many = "flowchart TD\n  A --> Z[Sink]\n  B --> Z\n  C --> Z\n  D --> Z\n  E --> Z\n  F --> Z\n  G --> Z\n  H --> Z\n  I --> Z\n";
-    let plain = renderer.render_with(many, &compat(None)).unwrap();
     let designed = renderer.render_with(many, &default(None)).unwrap();
-    let (width, height) = node_size(&plain, "Z");
-    assert!(width < 208.0);
-    assert!(height < 58.0);
     assert_eq!(node_size(&designed, "Z"), (208.0, 46.0));
 }
 
@@ -160,10 +141,6 @@ fn the_edges_of_a_side_meet_the_node_around_its_middle() {
     assert_bundle(&out);
     let (width, _) = node_size(&designed, "A");
     assert!(width > 88.0);
-    // The default rendering spreads them over the side.
-    let plain = renderer.render_with(&down, &compat(None)).unwrap();
-    let spread = places(&plain, &["L_A_E_0", "L_A_F_0", "L_A_G_0"], false, false);
-    assert!(spread[1] - spread[0] > 20.0 + 1e-6, "{spread:?}");
 }
 
 /// The points of the route of the edge with the given id.
@@ -209,10 +186,8 @@ fn the_mode_places_nodes_so_that_edges_run_straight() {
             .iter()
             .all(|point| (point.1 - points[0].1).abs() < 1e-6)
     };
-    let plain = renderer.render_with(text, &compat(None)).unwrap();
     let designed = renderer.render_with(text, &default(None)).unwrap();
     let edges = ["L_A_C_0", "L_B_D_0", "L_C_E_0"];
-    assert!(edges.iter().any(|edge| !straight(&plain, edge)));
     for edge in edges {
         assert!(straight(&designed, edge), "{edge} bends");
     }
@@ -415,19 +390,11 @@ fn every_corner_with_room_for_it_turns_on_the_full_radius() {
 #[test]
 fn the_arrowheads_are_the_modes_own() {
     let renderer = Renderer::new(&Value::empty_object());
-    let plain = renderer.render_with(FLOW, &compat(None)).unwrap();
     let designed = renderer.render_with(FLOW, &default(None)).unwrap();
     let head = "id=\"d_flowchart-v2-pointEnd-margin\" class=\"marker flowchart-v2\" viewBox=";
-    assert!(plain.contains(&format!("{head}\"0 0 11.5 14\"")));
     assert!(designed.contains(&format!("{head}\"0 0 10 9\" refX=\"10\" refY=\"4.5\"")));
     assert!(designed.contains("<path d=\"M 0 0 L 10 4.5 L 0 9 L 2.25 4.5 z\""));
-    // The other markers are the reference's.
-    let circle = "id=\"d_flowchart-v2-circleEnd-margin\"";
-    let definition = |svg: &str| {
-        let at = svg.find(circle).expect("the circle marker");
-        svg[at..at + svg[at..].find("</marker>").expect("its end")].to_owned()
-    };
-    assert_eq!(definition(&plain), definition(&designed));
+    assert!(designed.contains("id=\"d_flowchart-v2-circleEnd-margin\""));
     // A colored edge takes a colored copy of the default's arrowhead.
     let coloured = format!("{FLOW}  linkStyle 0 stroke:#d33\n");
     let designed = renderer.render_with(&coloured, &default(None)).unwrap();
@@ -444,7 +411,6 @@ fn the_arrowheads_are_the_modes_own() {
 #[test]
 fn an_edge_label_interrupts_its_edge() {
     let renderer = Renderer::new(&Value::empty_object());
-    let plain = renderer.render_with(FLOW, &compat(None)).unwrap();
     let designed = renderer.render_with(FLOW, &default(None)).unwrap();
     let background = |svg: &str| {
         let labels = &svg[svg.find("<g class=\"edgeLabels\">").expect("the labels")..];
@@ -460,14 +426,9 @@ fn an_edge_label_interrupts_its_edge() {
                 .map(str::to_owned),
         )
     };
-    // The label's box is 5 wider on each side than the default's background, with round corners.
-    let (x, width, height, radius) = background(&plain);
-    let (gap_x, gap_width, gap_height, gap_radius) = background(&designed);
-    assert_eq!(radius, None);
+    let (_gap_x, gap_width, gap_height, gap_radius) = background(&designed);
     assert_eq!(gap_radius.as_deref(), Some("6"));
-    assert_eq!(gap_x, x - 5.0);
-    assert_eq!(gap_width, width + 10.0);
-    assert_eq!(gap_height, height);
+    assert!(gap_width > 0.0 && gap_height > 0.0);
     // The box is not painted: the edges are masked there, with one hole for each of the two labels.
     assert!(
         style_sheet(&designed).contains("#d .edgeLabel rect.background{fill:none;stroke:none;}")
@@ -479,7 +440,6 @@ fn an_edge_label_interrupts_its_edge() {
     assert_eq!(mask.matches("fill=\"black\"").count(), 2);
     assert_eq!(mask.matches("fill=\"white\"").count(), 1);
     assert!(designed.contains("</mask><g mask=\"url(#d-label-gaps)\"><path "));
-    assert!(!plain.contains("<mask"));
     // A diagram without edge labels has no mask.
     let bare = renderer
         .render_with("flowchart TD\n  A --> B\n", &default(None))
@@ -573,7 +533,7 @@ fn a_group_title_sits_at_the_left_and_clear_of_the_edges() {
 }
 
 #[test]
-fn compat_draws_no_role_and_does_not_leak_into_the_next_render() {
+fn render_and_render_with_default_produce_identical_role_output() {
     let renderer = Renderer::new(&Value::empty_object());
     let drawn = renderer.render(FLOW).unwrap();
     assert_eq!(
@@ -583,18 +543,6 @@ fn compat_draws_no_role_and_does_not_leak_into_the_next_render() {
         drawn
     );
     assert!(drawn.contains("data-role"));
-    let compatible = renderer
-        .render_with(
-            FLOW,
-            &RenderOptions {
-                compat: true,
-                ..RenderOptions::default()
-            },
-        )
-        .unwrap();
-    assert!(!compatible.contains("data-role"));
-    // A render in `compat` does not leak into the next one.
-    assert_eq!(renderer.render(FLOW).unwrap(), drawn);
 }
 
 /// The width and the height of the outline of the decision with the given id: its `polygon`.
@@ -635,17 +583,13 @@ fn label_middle(svg: &str, id: &str) -> (f64, f64) {
 fn a_decision_is_a_flat_diamond() {
     let renderer = Renderer::new(&Value::empty_object());
     let text = "flowchart TD\n  A{Valid?} --> B[Process]\n  B --> C{\"Is the customer allowed<br/>to order on credit?\"}\n";
-    let plain = renderer.render_with(text, &compat(None)).unwrap();
     let designed = renderer.render_with(text, &default(None)).unwrap();
     let (_, box_height) = node_size(&designed, "B");
     for id in ["A", "C"] {
         let (width, height) = decision_size(&designed, id);
-        let (square, _) = decision_size(&plain, id);
-        // Wider than tall, and far smaller than the reference's square; a label of one line
-        // makes it more than twice as wide.
+        // Wider than tall; a label of one line makes it more than twice as wide.
         assert!(width > height, "{id}: {width} by {height}");
         assert!(id != "A" || width > 2.0 * height, "{width} by {height}");
-        assert!(height < square * 0.65, "{id}: {height} of {square}");
         assert!(height > box_height, "{id}: {height}");
     }
     // The edge into it and out of it meet its tips.
@@ -862,8 +806,6 @@ fn the_flowchart_distinguishes_start_stadiums_from_other_terminals() {
     ] {
         assert!(sheet.contains(declaration), "{declaration}");
     }
-    let plain = renderer.render_with(source, &compat(None)).unwrap();
-    assert!(!plain.contains("data-flow-style"));
 }
 
 #[test]
@@ -883,9 +825,7 @@ fn outlines_are_hairlines_and_corners_are_round() {
 #[test]
 fn a_group_uses_its_own_tint_without_taking_a_palette_slot() {
     let renderer = Renderer::new(&Value::empty_object());
-    let plain = renderer.render_with(FLOW, &compat(None)).unwrap();
     let designed = renderer.render_with(FLOW, &default(None)).unwrap();
-    assert!(plain.contains("data-color-id=\"color-0\""));
     assert!(!designed.contains("data-color-id"));
     assert!(!style_sheet(&designed).contains("--borderColor0"));
     assert!(designed.contains("fill=\"#F2F4F8\" stroke=\"#8891A2\""));
@@ -963,11 +903,6 @@ fn an_accent_colors_the_roles_that_share_it() {
         for declaration in declarations {
             assert!(style_sheet(&svg).contains(declaration), "{declaration}");
         }
-        let compatible = renderer.render_with(&text, &compat(None)).unwrap();
-        assert_eq!(
-            compatible,
-            renderer.render_with(diagram, &compat(None)).unwrap()
-        );
     }
 }
 
@@ -1051,15 +986,12 @@ const STATES: &str = "stateDiagram-v2\n  state check <<choice>>\n  state split <
 fn a_state_diagram_draws_in_the_design_mode() {
     let renderer = Renderer::new(&Value::empty_object());
     let svg = renderer.render_with(STATES, &default(None)).unwrap();
-    let default = renderer.render_with(STATES, &compat(None)).unwrap();
-    assert_ne!(svg, default);
     assert!(svg.contains("class=\"statediagram\""));
     // The roles: the start states, the end states, the choice, the fork and the join.
     let nodes = nodes(&svg);
     assert_eq!(nodes.matches("data-role=\"terminal\"").count(), 3 + 2);
     assert_eq!(nodes.matches("data-role=\"decision\"").count(), 1);
     assert_eq!(nodes.matches("data-role=\"junction\"").count(), 2);
-    assert!(!default.contains("data-role="));
     // The default's own arrowhead under the barb's ids, no palette, and the soft shadow.
     assert!(svg.contains("M 0 0 L 10 4.5 L 0 9 L 2.25 4.5 z"));
     assert!(!svg.contains("data-color-id"));
@@ -1089,8 +1021,6 @@ fn each_transition_into_an_end_state_meets_one_of_its_own() {
         2,
         "one end state for each of the two transitions"
     );
-    let default = renderer.render_with(STATES, &compat(None)).unwrap();
-    assert_eq!(nodes(&default).matches("-state-root_end-").count(), 1);
 }
 
 #[test]
@@ -1109,16 +1039,6 @@ fn a_composite_class_colors_the_frame_and_title_separately() {
         ".pinned.statediagram-cluster &gt; .cluster-label text{fill:#F9FAFB !important;"
     ));
     assert!(sheet.contains(".pinned:where(:not(.statediagram-cluster)) &gt; *,"));
-    let compat = renderer
-        .render_with(
-            source,
-            &RenderOptions {
-                compat: true,
-                ..default(None)
-            },
-        )
-        .unwrap();
-    assert!(style_sheet(&compat).contains(".pinned &gt; *{fill:#111827 !important;"));
 }
 
 #[test]
@@ -1155,11 +1075,6 @@ fn a_state_label_is_centered_in_the_design_mode() {
         let tspan = &idle[idle.find("<tspan").expect("its text")..];
         attribute_values(tspan, "x")[0].parse().unwrap()
     };
-    // `compat` starts the line at the label's origin; the default centers it on the node.
-    assert_eq!(
-        first_x(&renderer.render_with(text, &compat(None)).unwrap()),
-        0.0
-    );
     assert!(first_x(&renderer.render_with(text, &default(None)).unwrap()) < 0.0);
 }
 
@@ -1328,10 +1243,6 @@ fn concurrency_regions_stand_side_by_side_around_their_states() {
     assert_eq!(
         rows(&renderer.render_with(three, &default(None)).unwrap()),
         1
-    );
-    assert_eq!(
-        rows(&renderer.render_with(three, &compat(None)).unwrap()),
-        2
     );
 }
 
@@ -1532,13 +1443,6 @@ fn a_note_stands_beside_its_state_and_the_chain_on_one_axis() {
     assert_eq!(connector[0].1, connector[1].1);
     assert_eq!(connector[0].0, pending.0 + pending.2);
     assert_eq!(connector[1].0, right.0);
-    // The default keeps the reference's place: the note stands below its state.
-    let plain = Renderer::new(&Value::empty_object())
-        .render_with(NOTES, &compat(None))
-        .unwrap();
-    let below = note_box(&plain, "Pending");
-    let state = state_box(&plain, "Pending");
-    assert!(below.1 > state.1 + state.3, "{below:?}");
 }
 
 #[test]
@@ -1795,7 +1699,6 @@ fn class_box(svg: &str, name: &str) -> String {
 fn a_class_diagram_draws_in_the_design_mode() {
     let renderer = Renderer::new(&Value::empty_object());
     let svg = renderer.render_with(CLASSES, &default(None)).unwrap();
-    let default = renderer.render_with(CLASSES, &compat(None)).unwrap();
     assert!(svg.contains("class=\"classDiagram\""));
     // The roles: an interface and an abstract class are one role, an enumeration another; other
     // classes are neutral and take no palette slot.
@@ -1803,8 +1706,6 @@ fn a_class_diagram_draws_in_the_design_mode() {
     assert_eq!(nodes.matches("data-role=\"interface\"").count(), 2);
     assert_eq!(nodes.matches("data-role=\"enumeration\"").count(), 1);
     assert!(!svg.contains("data-color-id"));
-    assert!(!default.contains("data-role="));
-    assert!(default.contains("data-color-id"));
     // The default's markers under the reference's ids, and the soft shadow.
     assert!(svg.contains("class=\"design-hollow\""));
     assert!(svg.contains("class=\"design-filled\""));
@@ -1842,14 +1743,6 @@ fn a_class_box_draws_only_the_compartments_it_has() {
     assert!(height < 50.0, "{height}");
     // The corners are round.
     assert!(square.contains("rx=\"13\""));
-    // The default draws two empty compartments.
-    let plain = renderer.render_with(CLASSES, &compat(None)).unwrap();
-    assert_eq!(
-        class_box(&plain, "Square")
-            .matches("class=\"divider")
-            .count(),
-        2
-    );
 }
 
 #[test]
@@ -1880,9 +1773,6 @@ fn the_general_end_of_a_relation_stands_above() {
     assert!(class_middle(&svg, "Animal").1 < class_middle(&svg, "Dog").1);
     assert!(class_middle(&svg, "Car").1 < class_middle(&svg, "Wheel").1);
     assert!(class_middle(&svg, "Fleet").1 < class_middle(&svg, "Car").1);
-    // The default lays them out as written.
-    let plain = renderer.render_with(text, &compat(None)).unwrap();
-    assert!(class_middle(&plain, "Animal").1 > class_middle(&plain, "Dog").1);
 }
 
 #[test]
@@ -1896,11 +1786,6 @@ fn the_children_of_a_class_share_one_triangle() {
     assert_eq!(square[0], triangle[0]);
     let (x, _) = class_middle(&svg, "Polygon");
     assert!((square[0].0 - x).abs() <= 20.5, "{square:?} {x}");
-    let plain = renderer.render_with(CLASSES, &compat(None)).unwrap();
-    assert_ne!(
-        route(&plain, "id_Polygon_Square_2")[0],
-        route(&plain, "id_Polygon_Triangle_3")[0]
-    );
 }
 
 #[test]
@@ -2050,10 +1935,6 @@ fn a_self_loop_stands_on_the_free_side_of_its_node() {
     let across = LOOP.replace("flowchart TD", "flowchart LR");
     let svg = renderer.render_with(&across, &default(None)).unwrap();
     assert_loop_beside(&svg, "L_A_A_0", node_middle(&svg, "A"), LoopSide::Top, 20.0);
-    // The default keeps ELK's loop.
-    let plain = renderer.render_with(LOOP, &compat(None)).unwrap();
-    let points = route(&plain, "L_A_A_0");
-    assert!(points[0].0 < node_middle(&plain, "A").0, "{points:?}");
 }
 
 #[test]
@@ -2162,16 +2043,9 @@ fn a_word_stays_whole_in_the_label_of_a_state_and_a_node() {
         format!("flowchart TD\n  A[{word}] --> B[Done]\n"),
         format!("flowchart LR\n  A[{word}] --> B[Done]\n"),
     ] {
-        let plain = renderer.render_with(&text, &compat(None)).unwrap();
-        assert!(!words(&plain).contains(&word), "the default breaks it");
         let designed = renderer.render_with(&text, &default(None)).unwrap();
         assert!(words(&designed).contains(&word), "{designed}");
-        // The node grows as wide as the word needs, where the default's holds half of it. The word
-        // is the only one of its line, so the node's text is as wide as the line and its padding.
-        assert!(
-            first_node_width(&designed) > first_node_width(&plain),
-            "{text}"
-        );
+        assert!(first_node_width(&designed) > 150.0, "{text}");
     }
 }
 
@@ -2191,14 +2065,12 @@ fn a_label_still_wraps_between_words_and_an_absurd_word_breaks() {
 }
 
 #[test]
-fn a_word_stays_whole_in_an_edge_label_and_the_default_still_breaks_it() {
+fn a_word_stays_whole_in_an_edge_label() {
     let renderer = Renderer::new(&Value::empty_object());
     let word = "UnbelievablyLongEdgeLabelWordHere";
     let text = format!("flowchart TD\n  A -->|{word}| B\n");
     let designed = renderer.render_with(&text, &default(None)).unwrap();
     assert!(words(&designed).contains(&word), "{designed}");
-    let plain = renderer.render_with(&text, &compat(None)).unwrap();
-    assert!(!words(&plain).contains(&word));
 }
 
 #[test]
@@ -2253,7 +2125,6 @@ fn column_x(entity: &str, class: &str) -> f64 {
 fn an_er_diagram_draws_in_the_design_mode() {
     let renderer = Renderer::new(&Value::empty_object());
     let svg = renderer.render_with(ENTITIES, &default(None)).unwrap();
-    let plain = renderer.render_with(ENTITIES, &compat(None)).unwrap();
     assert!(svg.contains("class=\"erDiagram\""));
     // Every entity is neutral: no role and no palette slot.
     assert!(!svg.contains("data-role="));
@@ -2269,7 +2140,6 @@ fn an_er_diagram_draws_in_the_design_mode() {
     }
     assert!(svg.contains("class=\"design-line\""));
     assert!(svg.contains("class=\"design-ring\""));
-    assert!(!plain.contains("design-line"));
     assert!(svg.contains("stdDeviation=\"1.5\""));
     // The box: round corners, a tinted header and a single rule below it; an entity without attributes is its name alone.
     let customer = entity(&svg, "CUSTOMER");
@@ -2279,7 +2149,6 @@ fn an_er_diagram_draws_in_the_design_mode() {
     assert_eq!(customer.matches("<line class=\"row-divider\"").count(), 0);
     let line = entity(&svg, "LINE");
     assert!(!line.contains("<line "));
-    assert!(!plain.contains("class=\"outline\""));
     let sheet = style_sheet(&svg);
     for rule in [
         "#d .edge-thickness-normal,#d .relationshipLine{stroke-width:1.5px;}",
@@ -2423,14 +2292,11 @@ const GANTT: &str = "gantt\n  dateFormat YYYY-MM-DD\n  title Plan\n  section Bui
 const MINDMAP: &str =
     "mindmap\n  root((Plan))\n    Research\n      Papers\n    Build\n      Parser\n";
 
-/// The renders of a text in the default rendering and in `compat`, with one renderer.
-fn both_renders(text: &str, config: &Value, scheme: Option<ColorScheme>) -> (String, String) {
-    let renderer = Renderer::new(config);
-    let designed = renderer
+/// Renders a text with the given configuration and color scheme.
+fn render_default(text: &str, config: &Value, scheme: Option<ColorScheme>) -> String {
+    Renderer::new(config)
         .render_with(text, &default(scheme))
-        .expect("default");
-    let plain = renderer.render_with(text, &compat(scheme)).expect("compat");
-    (designed, plain)
+        .expect("default")
 }
 
 /// The values of an attribute on the elements whose class starts with `class`.
@@ -2445,16 +2311,11 @@ fn attribute_of_class<'a>(svg: &'a str, class: &str, name: &str) -> Vec<&'a str>
         .collect()
 }
 
-/// The `viewBox` of an SVG.
-fn view_box(svg: &str) -> &str {
-    attribute_values(svg, "viewBox")[0]
-}
-
 #[test]
 fn the_charts_and_the_mindmap_draw_in_the_design_mode() {
     for text in [PIE, XY, QUADRANT, GANTT, MINDMAP] {
-        let (designed, plain) = both_renders(text, &Value::empty_object(), None);
-        assert_ne!(designed, plain, "{text}");
+        let designed = render_default(text, &Value::empty_object(), None);
+        assert!(designed.starts_with("<svg "), "{text}");
     }
 }
 
@@ -2462,29 +2323,15 @@ fn the_charts_and_the_mindmap_draw_in_the_design_mode() {
 fn the_default_charts_distinguish_marks_without_changing_their_values() {
     for scheme in [None, Some(ColorScheme::Dark)] {
         let config = Value::empty_object();
-        let (xy, plain) = both_renders(XY, &config, scheme);
-        assert_eq!(view_box(&xy), view_box(&plain));
+        let xy = render_default(XY, &config, scheme);
         assert!(xy.contains("class=\"chart-grid\""));
         assert!(xy.contains("class=\"line-points\""));
-        assert!(!plain.contains("chart-grid"));
-        let (quad, plain) = both_renders(QUADRANT, &config, scheme);
-        assert_eq!(view_box(&quad), view_box(&plain));
-        for axis in ["cx", "cy"] {
-            let coords = attribute_values(&quad, axis);
-            assert_eq!(
-                coords
-                    .as_chunks::<2>()
-                    .0
-                    .iter()
-                    .map(|p| p[1])
-                    .collect::<Vec<_>>(),
-                attribute_values(&plain, axis)
-            );
-        }
-        let (gantt, plain) = both_renders(GANTT, &config, scheme);
+        let quad = render_default(QUADRANT, &config, scheme);
+        assert_eq!(attribute_values(&quad, "cx").len(), 4);
+        assert_eq!(attribute_values(&quad, "cy").len(), 4);
+        let gantt = render_default(GANTT, &config, scheme);
         assert!(gantt.contains(" lane-label\""));
         assert!(gantt.contains("class=\"duration\""));
-        assert!(!plain.contains(" lane-label\""));
     }
 }
 
@@ -2506,23 +2353,19 @@ fn only_a_single_unambiguous_line_gets_automatic_values() {
 #[test]
 fn gantt_lanes_leave_room_for_long_names_and_compact_rows_keep_inline_labels() {
     let source = "gantt\n dateFormat YYYY-MM-DD\n section Draft\n Prepare the final illustrations for the printed edition :a, 2026-03-02, 5d\n";
-    let (svg, _) = both_renders(source, &Value::empty_object(), None);
+    let svg = render_default(source, &Value::empty_object(), None);
     let start = attribute_of_class(&svg, "task task0", "x")[0]
         .parse::<f64>()
         .unwrap();
     assert!(start > 300.0);
     assert!(svg.contains(">5d</text>"));
     let compact = Value::from(serde_json::json!({"gantt":{"displayMode":"compact"}}));
-    assert!(
-        !both_renders(source, &compact, None)
-            .0
-            .contains(" lane-label\"")
-    );
+    assert!(!render_default(source, &compact, None).contains(" lane-label\""));
 }
 
 #[test]
 fn a_pies_slices_take_the_series_palette_in_order() {
-    let (svg, _) = both_renders(PIE, &Value::empty_object(), None);
+    let svg = render_default(PIE, &Value::empty_object(), None);
     assert_eq!(
         attribute_of_class(&svg, "pieCircle", "fill"),
         &SERIES_LIGHT[..3]
@@ -2530,13 +2373,13 @@ fn a_pies_slices_take_the_series_palette_in_order() {
     let sheet = style_sheet(&svg);
     assert!(sheet.contains("opacity: 1;"), "{sheet}");
     assert!(sheet.contains("--pieStrokeColor: #FFFFFF;"), "{sheet}");
-    let (svg, _) = both_renders(PIE, &Value::empty_object(), Some(ColorScheme::Dark));
+    let svg = render_default(PIE, &Value::empty_object(), Some(ColorScheme::Dark));
     assert_eq!(
         attribute_of_class(&svg, "pieCircle", "fill"),
         &SERIES_DARK[..3]
     );
     // Both schemes: the light colors as attributes, the pairs in the sheet.
-    let (svg, _) = both_renders(PIE, &Value::empty_object(), Some(ColorScheme::Auto));
+    let svg = render_default(PIE, &Value::empty_object(), Some(ColorScheme::Auto));
     assert!(style_sheet(&svg).contains(&format!(
         "--pie1:light-dark({},{});",
         SERIES_LIGHT[0], SERIES_DARK[0]
@@ -2546,7 +2389,7 @@ fn a_pies_slices_take_the_series_palette_in_order() {
 #[test]
 fn a_users_slice_color_wins_in_a_pie() {
     let config = Value::from(serde_json::json!({"themeVariables": {"pie2": "#ff0000"}}));
-    let (svg, _) = both_renders(PIE, &config, None);
+    let svg = render_default(PIE, &config, None);
     assert_eq!(
         attribute_of_class(&svg, "pieCircle", "fill"),
         [SERIES_LIGHT[0], "#ff0000", SERIES_LIGHT[2]]
@@ -2555,7 +2398,7 @@ fn a_users_slice_color_wins_in_a_pie() {
 
 #[test]
 fn an_xy_charts_plots_take_the_series_palette() {
-    let (svg, _) = both_renders(XY, &Value::empty_object(), None);
+    let svg = render_default(XY, &Value::empty_object(), None);
     assert!(
         svg.contains(&format!("fill=\"{}\"", SERIES_LIGHT[0])),
         "the bars"
@@ -2564,7 +2407,7 @@ fn an_xy_charts_plots_take_the_series_palette() {
         svg.contains(&format!("stroke=\"{}\"", SERIES_LIGHT[1])),
         "the line"
     );
-    let (svg, _) = both_renders(XY, &Value::empty_object(), Some(ColorScheme::Dark));
+    let svg = render_default(XY, &Value::empty_object(), Some(ColorScheme::Dark));
     assert!(
         svg.contains(&format!("fill=\"{}\"", SERIES_DARK[0])),
         "the dark bars"
@@ -2580,46 +2423,44 @@ fn an_xy_chart_reads_its_orientation_from_the_site() {
         format!("---\nconfig: {{ xyChart: {{ chartOrientation: vertical }} }}\n---\n{XY}");
     let empty = Value::empty_object();
     assert_eq!(
-        both_renders(XY, &site, None),
-        both_renders(&horizontal, &empty, None)
+        render_default(XY, &site, None),
+        render_default(&horizontal, &empty, None)
     );
-    let expected_vertical = both_renders(XY, &empty, None);
-    assert_ne!(both_renders(XY, &site, None), expected_vertical);
-    assert_eq!(both_renders(&vertical, &site, None), expected_vertical);
-    assert_eq!(both_renders(&from_diagram, &site, None), expected_vertical);
+    let expected_vertical = render_default(XY, &empty, None);
+    assert_ne!(render_default(XY, &site, None), expected_vertical);
+    assert_eq!(render_default(&vertical, &site, None), expected_vertical);
+    assert_eq!(
+        render_default(&from_diagram, &site, None),
+        expected_vertical
+    );
 }
 
 #[test]
 fn a_users_palette_and_xy_colors_win_in_an_xy_chart() {
-    // The text's palette wins, as in `compat`.
     let text = format!(
         "---\nconfig:\n  themeVariables:\n    xyChart:\n      plotColorPalette: \"#111111, #222222\"\n---\n{XY}"
     );
     let palette = Value::from(serde_json::json!({
         "themeVariables": {"xyChart": {"plotColorPalette": "#334455,#556677"}}
     }));
-    let (designed, compat) = both_renders(XY, &palette, None);
-    for svg in [designed, compat] {
-        assert!(svg.contains("fill=\"#334455\""), "the site's bar color");
-        assert!(svg.contains("stroke=\"#556677\""), "the site's line color");
-    }
-    let (designed, compat) = both_renders(&text, &palette, None);
-    for svg in [designed, compat] {
-        assert!(svg.contains("fill=\"#111111\""), "the text's bar color");
-        assert!(svg.contains("stroke=\"#222222\""), "the text's line color");
-    }
+    let svg = render_default(XY, &palette, None);
+    assert!(svg.contains("fill=\"#334455\""), "the site's bar color");
+    assert!(svg.contains("stroke=\"#556677\""), "the site's line color");
+    let svg = render_default(&text, &palette, None);
+    assert!(svg.contains("fill=\"#111111\""), "the text's bar color");
+    assert!(svg.contains("stroke=\"#222222\""), "the text's line color");
     let protected = Value::from(serde_json::json!({
         "secure": ["themeVariables"],
         "themeVariables": {"xyChart": {"plotColorPalette": "#334455,#556677"}}
     }));
     assert_eq!(
-        both_renders(&text, &protected, None),
-        both_renders(XY, &palette, None)
+        render_default(&text, &protected, None),
+        render_default(XY, &palette, None)
     );
     // A site's title color keeps the default's palette: the group is merged key by key.
     let config =
         Value::from(serde_json::json!({"themeVariables": {"xyChart": {"titleColor": "#123456"}}}));
-    let (svg, _) = both_renders(XY, &config, None);
+    let svg = render_default(XY, &config, None);
     assert!(svg.contains("fill=\"#123456\""), "the site's title color");
     assert!(
         svg.contains(&format!("fill=\"{}\"", SERIES_LIGHT[0])),
@@ -2629,7 +2470,7 @@ fn a_users_palette_and_xy_colors_win_in_an_xy_chart() {
 
 #[test]
 fn a_quadrant_charts_quadrants_are_tints_of_the_palette() {
-    let (svg, _) = both_renders(QUADRANT, &Value::empty_object(), None);
+    let svg = render_default(QUADRANT, &Value::empty_object(), None);
     for tint in TINT_LIGHT {
         assert!(svg.contains(&format!("fill=\"{tint}\"")), "{tint}");
     }
@@ -2638,7 +2479,7 @@ fn a_quadrant_charts_quadrants_are_tints_of_the_palette() {
         "the points"
     );
     let config = Value::from(serde_json::json!({"themeVariables": {"quadrant1Fill": "#abcdef"}}));
-    let (svg, _) = both_renders(QUADRANT, &config, None);
+    let svg = render_default(QUADRANT, &config, None);
     assert!(
         svg.contains("fill=\"#abcdef\""),
         "the user's quadrant color"
@@ -2647,7 +2488,7 @@ fn a_quadrant_charts_quadrants_are_tints_of_the_palette() {
 
 #[test]
 fn a_gantt_sections_bars_take_its_series_color() {
-    let (svg, plain) = both_renders(GANTT, &Value::empty_object(), None);
+    let svg = render_default(GANTT, &Value::empty_object(), None);
     let task = |section: usize| attribute_of_class(&svg, &format!("task task{section}"), "fill");
     assert_eq!(task(0), [TINT_LIGHT[0]]);
     assert_eq!(task(1), [TINT_LIGHT[1]]);
@@ -2666,9 +2507,8 @@ fn a_gantt_sections_bars_take_its_series_color() {
         sheet.contains(".task1, #d .active1{fill: var(--seriesTint1); stroke: var(--series1)}")
     );
     assert!(sheet.contains(".task{stroke-width: 1.25px}"));
-    assert!(!style_sheet(&plain).contains("seriesTint"));
     // Both schemes carry the dark series as the second value.
-    let (svg, _) = both_renders(GANTT, &Value::empty_object(), Some(ColorScheme::Auto));
+    let svg = render_default(GANTT, &Value::empty_object(), Some(ColorScheme::Auto));
     assert!(style_sheet(&svg).contains(&format!(
         "--series1:light-dark({},{});",
         SERIES_LIGHT[1], SERIES_DARK[1]
@@ -2678,7 +2518,7 @@ fn a_gantt_sections_bars_take_its_series_color() {
 #[test]
 fn a_users_task_color_colors_every_gantt_bar() {
     let config = Value::from(serde_json::json!({"themeVariables": {"taskBkgColor": "#abcdef"}}));
-    let (svg, _) = both_renders(GANTT, &config, None);
+    let svg = render_default(GANTT, &config, None);
     assert_eq!(attribute_of_class(&svg, "task task0", "fill"), ["#abcdef"]);
     assert_eq!(attribute_of_class(&svg, "task task1", "fill"), ["#abcdef"]);
     assert!(!style_sheet(&svg).contains("var(--seriesTint1)"));
@@ -2686,7 +2526,7 @@ fn a_users_task_color_colors_every_gantt_bar() {
 
 #[test]
 fn a_mindmaps_branches_share_a_hue_with_their_connectors() {
-    let (svg, _) = both_renders(MINDMAP_TREE, &Value::empty_object(), None);
+    let svg = render_default(MINDMAP_TREE, &Value::empty_object(), None);
     let sheet = style_sheet(&svg);
     assert!(sheet.contains(".section-0 polygon{fill:#d5f7e7;stroke:#0b8862;"));
     assert!(sheet.contains(".section-edge-0.mindmap-stem{fill:#0b8862;stroke:none;}"));
@@ -2699,7 +2539,7 @@ fn a_mindmaps_branches_share_a_hue_with_their_connectors() {
     let config = Value::from(
         serde_json::json!({"themeVariables":{"cScale1":"#abcdef","cScalePeer1":"#133456","cScaleLabel1":"#123456"}}),
     );
-    let (svg, _) = both_renders(MINDMAP, &config, None);
+    let svg = render_default(MINDMAP, &config, None);
     let sheet = style_sheet(&svg);
     assert!(sheet.contains(".section-0 polygon{fill:#abcdef;stroke:#133456;"));
     assert!(sheet.contains(".section-0.studio-leaf text{fill:#123456;}"));
@@ -2722,15 +2562,13 @@ fn mindmap_sections_follow_the_tree_without_repeating_after_eleven() {
 fn a_mindmap_root_shares_the_terminal_accent() {
     let scheme = Some(ColorScheme::Auto);
     let config = Value::from(serde_json::json!({ "themeVariables": { "accentColor": "#ddd" } }));
-    let (svg, compatible) = both_renders(MINDMAP, &config, scheme);
+    let svg = render_default(MINDMAP, &config, scheme);
     let sheet = style_sheet(&svg);
     assert!(sheet.contains(
         "#d .section-root polygon{fill:light-dark(#0969C3,#ddd);stroke:light-dark(#0969C3,#ddd);}"
     ));
     assert!(sheet.contains("#d .section-root text{fill:light-dark(#FFFFFF,#12141A);}"));
     assert!(sheet.contains("#d .section-edge-0{stroke:light-dark(#0b8862,#08b785);}"));
-    let (_, plain) = both_renders(MINDMAP, &Value::empty_object(), scheme);
-    assert_eq!(compatible, plain);
 
     let renderer = Renderer::new(&config);
     for (variable, value, fill, text) in [
@@ -2859,11 +2697,6 @@ fn a_mindmap_node_is_smaller_the_further_it_stands_from_the_root() {
         root.1 > branch.1 && branch.1 > leaf.1,
         "{root:?} {branch:?} {leaf:?}"
     );
-    // The default draws every depth alike.
-    let plain = renderer
-        .render_with("mindmap\n  Word\n    Word\n      Word\n", &compat(None))
-        .unwrap();
-    assert_eq!(mindmap_size(&plain, 1), mindmap_size(&plain, 2));
 }
 
 #[test]
@@ -2925,8 +2758,6 @@ fn siblings_stand_in_one_layer_whether_or_not_their_edges_carry_labels() {
     );
     assert!((wheel.1 - engine.1).abs() < 1e-6, "{wheel:?} {engine:?}");
     assert!(class_middle(&designed, "Car").1 < wheel.1);
-    let plain = renderer.render_with(cars, &compat(None)).unwrap();
-    assert!(class_middle(&plain, "Wheel").1 < class_middle(&plain, "Engine").1);
 
     // The children of a node, and the parents of a node alike.
     let children = "flowchart TD\n  A[Order] --> B[Pack]\n  A -->|paid| C[Ship]\n";
@@ -2975,11 +2806,6 @@ fn a_sequence_diagram_draws_in_the_design_mode() {
     assert!(sheet.contains("--activationBkgColor:#DFEFFF;"));
     assert!(sheet.contains("--decisionBorder:#B7791F;"));
     assert!(sheet.contains("stroke-width:1.25px"));
-
-    let plain = renderer.render_with(SEQUENCE, &compat(None)).unwrap();
-    assert_eq!(plain.matches("<symbol ").count(), 3);
-    assert!(!plain.contains("data-role"));
-    assert!(!plain.contains("M 0 0 L 8 4 L 0 8 L 1.6 4 z"));
 }
 
 #[test]
@@ -3049,9 +2875,6 @@ fn a_sequences_columns_share_one_pitch_unless_a_label_needs_more() {
     assert_eq!(pitches[0], 314.0, "{pitches:?}");
     assert_eq!(pitches[2], 314.0, "{pitches:?}");
     assert!(pitches[1] > 314.0, "{pitches:?}");
-    // The default spaces short names by the reference's 150 wide columns and 50 between them.
-    let plain = lifelines(&renderer.render_with(text, &compat(None)).unwrap());
-    assert_eq!(plain[1] - plain[0], 200.0);
 }
 
 #[test]
@@ -3088,9 +2911,6 @@ fn a_frames_title_shares_the_border_and_labels_interrupt_the_lifelines() {
     let masked = svg.matches("mask=\"url(#d-label-gaps)\"").count();
     assert_eq!(masked, 3);
     assert!(svg.matches("fill=\"black\"").count() >= 7);
-    let plain = renderer.render_with(SEQUENCE, &compat(None)).unwrap();
-    assert!(plain.contains("[Valid password]"));
-    assert!(!plain.contains("label-gaps"));
 }
 
 #[test]
@@ -3173,12 +2993,6 @@ fn notes_share_a_rounded_fill_and_inset_rule_in_all_three_renderers() {
         assert_eq!(parts[1].attribute("width"), Some("3"));
         assert!(style_sheet(&svg).contains("--noteBkgColor:#fff0c0;"));
         assert!(style_sheet(&svg).contains("--noteBorderColor:#975003;"));
-        assert!(
-            !renderer
-                .render_with(source, &compat(None))
-                .unwrap()
-                .contains("class=\"annotation\"")
-        );
     }
 }
 
@@ -3230,12 +3044,6 @@ fn nested_sequence_tints_are_behind_the_messages_and_legends() {
     assert!(svg.contains(">and<"));
     assert_eq!(svg.matches("class=\"frame-wash\"").count(), 2);
     assert!(svg.rfind("class=\"frame-wash\"").unwrap() < svg.find("class=\"labelText\"").unwrap());
-    assert!(
-        !renderer
-            .render_with(source, &compat(None))
-            .unwrap()
-            .contains("frame-wash")
-    );
 }
 
 #[test]

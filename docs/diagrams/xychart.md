@@ -4,7 +4,7 @@ The xychart draws lines and bars over a band or a linear x-axis and a linear y-a
 
 ## Default look
 
-By default, ferrigura draws an XY chart in its own look ([0023](../decisions/0023-the-default-rendering.md)); `compat` draws the reference's ([flowchart](./flowchart.md#default-look)). The default draws rounded bars, grid lines at the value labels and markers along the line. In mixed plots the bars recede behind the line unless they carry data labels. A single line gets automatic values where space permits if all plots have identical data and no explicit labels are present. A custom `xyChart` group overrides individual theme keys.
+Ferrigura draws an XY chart in its own look ([0023](../decisions/0023-the-default-rendering.md), [flowchart](./flowchart.md#default-look)). It draws rounded bars, grid lines at the value labels and markers along the line. In mixed plots the bars recede behind the line unless they carry data labels. A single line gets automatic values where space permits if all plots have identical data and no explicit labels are present. A custom `xyChart` group overrides individual theme keys.
 
 | Element             | Default                                                                                                                           |
 | ------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
@@ -15,7 +15,7 @@ By default, ferrigura draws an XY chart in its own look ([0023](../decisions/002
 | Axis lines, ticks   | The node outline's gray                                                                                                           |
 | Data labels         | The series' text color inside a bar, the text color beside it (`showDataLabelOutsideBar`), unless the theme sets `dataLabelColor` |
 
-The chart's colors are presentation attributes, so `colorScheme: auto` draws the light set, as `compat` does.
+The chart's colors are presentation attributes, so `colorScheme: auto` draws the light set.
 
 ## Draw animation
 

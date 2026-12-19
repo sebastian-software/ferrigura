@@ -19,7 +19,6 @@ for (const item of cases) {
   output[item.name] = renderer.render(item.text, {
     id: item.name + suffix,
     now: 1705276800000,
-    compat: item.compat ?? false,
   });
 }
 process.stdout.write(JSON.stringify(output));

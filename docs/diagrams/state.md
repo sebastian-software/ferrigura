@@ -8,7 +8,7 @@ for emphasis in Markdown labels. A `<br>` inside an HTML block starts a new line
 
 ## Default look
 
-By default, ferrigura draws a state diagram in its own look ([0023](../decisions/0023-the-default-rendering.md)); `compat` draws the reference's ([flowchart](./flowchart.md#default-look)). A state diagram is laid out by the flowchart's pipeline and engine, so the measures carry over unchanged: a node grows to give the edges of its busiest side room, the edges of a side meet it as a bundle around its middle, spacings are wider, the default's own node placement puts chains on one line, and an edge label sits in a gap of its edge. Edges, outlines, shadows and arrowheads are the flowchart's. The parts that only a state diagram has are drawn so:
+Ferrigura draws a state diagram in its own look ([0023](../decisions/0023-the-default-rendering.md), [flowchart](./flowchart.md#default-look)). A state diagram is laid out by the flowchart's pipeline and engine, so the measures carry over unchanged: a node grows to give the edges of its busiest side room, the edges of a side meet it as a bundle around its middle, spacings are wider, ferrigura's own node placement puts chains on one line, and an edge label sits in a gap of its edge. Edges, outlines, shadows and arrowheads are the flowchart's. The parts that only a state diagram has are drawn so:
 
 | Element              | Default                                                                                                                                                                                                                                                                                                                                                                         |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -31,7 +31,7 @@ The default lays values for the state's own tokens under the user's `themeVariab
 
 Set `themeVariables.accentColor` to an opaque hex color to change the start dot and the end state's ring and dot. Each tone uses the [shared accent contrast check and fallback](../decisions/0023-the-default-rendering.md#decision).
 
-The regions of a composite stand side by side across their flow, in one row however many there are: stacked along the flow, they would read as one after the other. Where the states of every region run from left to right or back, the regions stand in one column. `compat` leaves the choice to ELK, which starts a new row when the row grows wider than 1.6 times the square root of the regions' area, so that two regions stand side by side or one above the other depending on a few points of their size, and three stand two and one.
+The regions of a composite stand side by side across their flow, in one row however many there are: stacked along the flow, they would read as one after the other. Where the states of every region run from left to right or back, the regions stand in one column.
 
 Two transitions between the same two states that both carry a label, such as a toggle's `A --> B : press` and `B --> A : press`, stand on both sides of the states: with short labels their ends spread along the states' sides and both run straight, with long ones both leave the middle of the sides and turn out alike, and the states stay in the middle of their region ([0023](../decisions/0023-the-default-rendering.md)).
 
@@ -104,7 +104,7 @@ Quirks of the reference that are kept on purpose:
 
 - Fixtures with `look: handDrawn` are not compared in the geometry run.
 
-In `compat`, edge-label backgrounds use the shared full-opacity correction, preserving explicit theme color transparency; the default masks the transitions under their labels instead. Reference patch 12 applies the same paint-only correction without changing layout ([0019](../decisions/0019-mermaid-geometry-with-compat.md)).
+Transitions are masked under their edge labels so labels read cleanly on any ground without an opaque background rectangle.
 
 ## Checking it
 

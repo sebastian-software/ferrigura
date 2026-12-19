@@ -123,14 +123,13 @@ fn render_pie(prepared: &Prepared<'_>, options: &RenderOptions) -> Result<String
             id,
         },
         options.animation,
-        prepared.design.is_some()
-            && ![prepared.site.settings(), &prepared.directive]
-                .iter()
-                .any(|settings| {
-                    settings.get("pie").is_some_and(|pie| {
-                        pie.get("donutHole").is_some() || pie.get("textPosition").is_some()
-                    })
-                }),
+        ![prepared.site.settings(), &prepared.directive]
+            .iter()
+            .any(|settings| {
+                settings.get("pie").is_some_and(|pie| {
+                    pie.get("donutHole").is_some() || pie.get("textPosition").is_some()
+                })
+            }),
     )
 }
 
@@ -177,7 +176,7 @@ fn read_er(value: &Value, config: &mut MermaidConfig) {
 fn render_er(prepared: &Prepared<'_>, _options: &RenderOptions) -> Result<String, RenderError> {
     let id = prepared.id.as_str();
     let mut section = Section::of(&prepared.view.config);
-    section.design = prepared.design;
+    section.design = Some(prepared.design);
     er_render::render(&Context {
         fonts: prepared.fonts,
         diagram: &er::parse_prepared(&prepared.source)?,
@@ -205,7 +204,7 @@ fn read_class(value: &Value, config: &mut MermaidConfig) {
 fn render_class(prepared: &Prepared<'_>, _options: &RenderOptions) -> Result<String, RenderError> {
     let id = prepared.id.as_str();
     let mut section = Section::of(&prepared.view.config);
-    section.design = prepared.design;
+    section.design = Some(prepared.design);
     section.roles = ferrigura_render::design::Roles::Class;
     class_render::render(&Context {
         fonts: prepared.fonts,
@@ -257,7 +256,7 @@ fn render_sequence(
             theme: prepared.theme(),
             id,
         },
-        prepared.design,
+        Some(prepared.design),
         &|key| match key {
             "fontSize" => settings.iter().any(|config| config.get(key).is_some()),
             "boxMargin" | "mirrorActors" | "actorFontWeight" | "messageFontWeight" => {
@@ -290,7 +289,7 @@ fn read_state(value: &Value, config: &mut MermaidConfig) {
 fn render_state(prepared: &Prepared<'_>, _options: &RenderOptions) -> Result<String, RenderError> {
     let id = prepared.id.as_str();
     let mut section = Section::of(&prepared.view.config);
-    section.design = prepared.design;
+    section.design = Some(prepared.design);
     section.roles = ferrigura_render::design::Roles::State;
     state_render::render(&Context {
         fonts: prepared.fonts,
@@ -334,7 +333,7 @@ fn render_gantt(prepared: &Prepared<'_>, options: &RenderOptions) -> Result<Stri
             section: &gantt_render::GanttSection {
                 config: &typed_config.gantt,
                 now,
-                design: prepared.design,
+                design: Some(prepared.design),
             },
             globals: &prepared.view.globals,
             theme: prepared.theme(),
@@ -364,7 +363,7 @@ fn render_mindmap(prepared: &Prepared<'_>, options: &RenderOptions) -> Result<St
     let typed_config = &prepared.view.config;
     let id = prepared.id.as_str();
     let mut section = Section::of(&prepared.view.config);
-    section.design = prepared.design;
+    section.design = Some(prepared.design);
     // Keep an explicit engine local to this render. The view is shared across calls.
     let mut globals = std::borrow::Cow::Borrowed(&prepared.view.globals);
     if prepared.engine == Some(crate::LayoutEngine::Elk) {
@@ -378,7 +377,7 @@ fn render_mindmap(prepared: &Prepared<'_>, options: &RenderOptions) -> Result<St
             section: &MindmapSection {
                 mindmap: &typed_config.mindmap,
                 unified: section,
-                look: prepared.design,
+                look: Some(prepared.design),
             },
             globals: &globals,
             theme: prepared.theme(),
@@ -410,14 +409,8 @@ fn render_xy_chart(
 ) -> Result<String, RenderError> {
     let section = &prepared.view.config.xy_chart;
     let theme = prepared.theme();
-    // Mermaid assigns plot colors as it parses, from the configured theme. The default look uses
-    // its design palette with the same site and diagram overrides.
-    let plot_theme = if prepared.design.is_some() {
-        theme.light
-    } else {
-        &prepared.view.configured_tokens
-    };
-    let palette = plot_theme
+    let palette = theme
+        .light
         .xy_chart
         .as_ref()
         .and_then(|xy| xy.plot_color_palette.value())
@@ -434,7 +427,7 @@ fn render_xy_chart(
             id: &prepared.id,
         },
         options.animation,
-        prepared.design,
+        Some(prepared.design),
     )
 }
 
@@ -468,7 +461,7 @@ fn render_quadrant_chart(
             theme: prepared.theme(),
             id,
         },
-        prepared.design.is_some(),
+        true,
     )
 }
 

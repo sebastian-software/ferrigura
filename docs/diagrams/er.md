@@ -4,7 +4,7 @@ An entity relationship diagram draws entities with their attributes and the rela
 
 ## Default look
 
-The default renderer uses the [shared layout pipeline](./flowchart.md#default-look) and the [default rendering rules](../decisions/0023-the-default-rendering.md). Use `compat` for the reference rendering.
+The renderer uses the [shared layout pipeline](./flowchart.md#default-look) and [ferrigura's rendering rules](../decisions/0023-the-default-rendering.md).
 
 | Element            | Default                                                                                              |
 | ------------------ | ---------------------------------------------------------------------------------------------------- |

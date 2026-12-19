@@ -1,6 +1,6 @@
 # ferrigura
 
-ferrigura renders Mermaid diagram text to SVG in Rust, without a browser. It is a port of Mermaid 12.4.1, checked against Mermaid run in Chromium. By default it draws every type in its own look: hairline outlines, color by a node's role, rounded corners and soft shadows, one calm palette for a series, and roomier measures. `RenderOptions { compat: true, ..Default::default() }` draws Mermaid's geometry and look instead, the rendering the checks against Mermaid run on; font and readability fixes apply in both.
+ferrigura renders Mermaid diagram text to SVG in Rust, without a browser. It draws ten Mermaid diagram types in ferrigura's own look: hairline outlines, color by a node's role, rounded corners and soft shadows, one calm palette for a series, and roomier measures.
 
 The repository is [sebastian-software/ferrigura](https://github.com/sebastian-software/ferrigura).
 
@@ -129,7 +129,6 @@ The constructors of `ferrigura::diagrams` are named after the types (`flowchart`
 | `id`             | `Option<String>`      | The id of the SVG element, which scopes its styles. It must start with an ASCII letter and contain only ASCII letters, digits, `-` and `_`. By default it is derived from the text, configuration, and render options, including the requested layout engine.     |
 | `color_scheme`   | `Option<ColorScheme>` | `Light`, `Dark` or `Auto`. `Auto` writes each color that differs as `light-dark(light, dark)`: inline in a page the diagram follows the page's `color-scheme`, and as a standalone file it follows the viewer's. `None` keeps the colors of the configured theme. |
 | `now`            | `Option<i64>`         | The current time in milliseconds since the epoch, for the dates that depend on it: the today marker of a gantt chart and the dates without a day. `None` reads the system clock.                                                                                  |
-| `compat`         | `bool`                | `false` (default) draws ferrigura's own look and measures for every type. `true` draws Mermaid's geometry and look for every type.                                                                                                                                |
 | `no_embed_fonts` | `bool`                | `false` (default) embeds fonts for standalone SVG. Set `true` for inline SVG when the page loads the same faces under their registered names. Measurement still requires the font files.                                                                          |
 | `font_sources`   | `Vec<FontSource>`     | Optional HTTPS sources for used faces when `no_embed_fonts` is true. Each entry matches a family, weight and style. Only the viewer requests these files.                                                                                                         |
 | `animation`      | `Option<Animation>`   | Optional draw animation for flowchart, Gantt, mind map, pie, and XY chart. `None` (default) preserves static output; `Some(Animation::default())` draws one line at a time. Unsupported diagram types return an option error.                                     |
@@ -265,9 +264,7 @@ assert!(error.to_string().starts_with("ferrigura does not draw sankey diagrams; 
 - The output is SVG only.
 - `Renderer::render_with_warnings` returns uncovered-character diagnostics with the SVG. Embedded SVG draws the primary face's missing glyph and preserves the original label in accessibility metadata. Name-only SVG leaves fallback to the viewer.
 
-Flowcharts, class, state and ER diagrams use ELK Layered by default. With the `tala` feature, small feedback loops can automatically use a shorter TALA grid. An explicit TALA request works in either look. Mindmaps use ferrigura's tree layout by default and cose-bilkent in `compat`. Both modes respect an explicit `layout: tidy-tree` or `layout: elk`.
-
-The geometry of the `compat` output (node and label boxes, edge paths and the viewBox) is compared with Mermaid 12.4.1 run in Chromium, on macOS. It agrees within 0.05 px on every fixture that the comparison covers. The [coverage table](https://github.com/sebastian-software/ferrigura/blob/main/docs/diagrams/README.md) lists the inputs compared and the exclusions by type. The comparison leaves out a fixture only for a stated reason, such as `look: handDrawn`, a layout algorithm other than ELK Layered, or a character that no registered fixture face covers.
+Flowcharts, class, state and ER diagrams use ELK Layered by default. With the `tala` feature, small feedback loops can automatically use a shorter TALA grid, and callers can also select TALA explicitly. Mindmaps use ferrigura's tree layout by default, with `layout: tidy-tree` or `layout: elk` respected when configured.
 
 Repeatable SVG output on a given build and target depends on the same text, configuration, render options and fonts. Set `RenderOptions::now` for a gantt chart that depends on the clock. The [reproducibility checks](https://github.com/sebastian-software/ferrigura/blob/main/docs/decisions/0018-deterministic-output.md) pin whole-corpus bytes on Linux arm64 and compare a sample of SVGs across native targets.
 

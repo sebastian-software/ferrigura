@@ -397,40 +397,37 @@ fn name_only_changes_only_the_stylesheet_across_diagram_types() {
         "xychart\n title \"Alpha\"\n x-axis [Alpha, Beta]\n y-axis 0 --> 10\n line [3,7]",
         "quadrantChart\n title Alpha\n x-axis A --> B\n y-axis C --> D\n Beta: [0.3, 0.6]",
     ] {
-        for compat in [false, true] {
-            let mut options = RenderOptions {
-                compat,
-                id: Some("example".to_owned()),
-                now: Some(0),
-                ..RenderOptions::default()
-            };
-            let embedded = renderer.render_with(text, &options).unwrap();
-            options.no_embed_fonts = true;
-            let named = renderer.render_with(text, &options).unwrap();
-            assert!(embedded.contains("@font-face{"), "{text}");
-            assert!(named.contains("\"Host Sans\""), "{text}");
-            assert!(
-                !named.contains("@font-face") && !named.contains("data:font/"),
-                "{text}"
-            );
-            assert_eq!(
-                without_stylesheet(&embedded),
-                without_stylesheet(&named),
-                "{text}"
-            );
-            let url = "https://example.invalid/host-sans.woff2";
-            options.font_sources.push(font_source("Host Sans", url));
-            let linked = renderer.render_with(text, &options).unwrap();
-            assert!(
-                linked.contains(url) && !linked.contains("data:font/"),
-                "{text}"
-            );
-            assert_eq!(
-                without_stylesheet(&named),
-                without_stylesheet(&linked),
-                "{text}"
-            );
-        }
+        let mut options = RenderOptions {
+            id: Some("example".to_owned()),
+            now: Some(0),
+            ..RenderOptions::default()
+        };
+        let embedded = renderer.render_with(text, &options).unwrap();
+        options.no_embed_fonts = true;
+        let named = renderer.render_with(text, &options).unwrap();
+        assert!(embedded.contains("@font-face{"), "{text}");
+        assert!(named.contains("\"Host Sans\""), "{text}");
+        assert!(
+            !named.contains("@font-face") && !named.contains("data:font/"),
+            "{text}"
+        );
+        assert_eq!(
+            without_stylesheet(&embedded),
+            without_stylesheet(&named),
+            "{text}"
+        );
+        let url = "https://example.invalid/host-sans.woff2";
+        options.font_sources.push(font_source("Host Sans", url));
+        let linked = renderer.render_with(text, &options).unwrap();
+        assert!(
+            linked.contains(url) && !linked.contains("data:font/"),
+            "{text}"
+        );
+        assert_eq!(
+            without_stylesheet(&named),
+            without_stylesheet(&linked),
+            "{text}"
+        );
     }
 }
 

@@ -4,7 +4,7 @@ A class diagram draws classes with their attributes and methods, the relations b
 
 ## Default look
 
-By default, ferrigura draws a class diagram in its own look ([0023](../decisions/0023-the-default-rendering.md)); `compat` draws the reference's ([flowchart](./flowchart.md#default-look)). A class diagram is laid out by the flowchart's pipeline and ELK, so the measures carry over unchanged: a class grows to give the edges of its busiest side room, the edges of a side meet it as a bundle around its middle, spacings and namespace paddings are wider, the default's own node placement puts chains on one line, and a relation's label sits in a gap of its edge. The parts that only a class diagram has are drawn so:
+Ferrigura draws a class diagram in its own look ([0023](../decisions/0023-the-default-rendering.md), [flowchart](./flowchart.md#default-look)). A class diagram is laid out by the flowchart's pipeline and ELK, so the measures carry over unchanged: a class grows to give the edges of its busiest side room, the edges of a side meet it as a bundle around its middle, spacings and namespace paddings are wider, ferrigura's own node placement puts chains on one line, and a relation's label sits in a gap of its edge. The parts that only a class diagram has are drawn so:
 
 | Element                   | Default                                                                                                                                                         |
 | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -36,7 +36,7 @@ The generalizations that meet one side of a class with the same line pattern sha
 
 A cardinality stands beside its end, outside a pair of edges that meet one side, and takes the other side of its line, then steps outward along its segment, where its first place touches a class, a label, a frame, another route or a cardinality placed before it. The reference's passes that move the cardinalities after the layout do not run.
 
-The default lays its colors under the user's `themeVariables`, as for the flowchart, and the class rules keep reading them: `classText` follows `textColor` as the theme derives it. The role colors are custom properties of the default, held to the contrast ratios of the flowchart's in both sets, the muted text on a role's tint included. A class's own `style` and the `classDef` styles it carries are written on its outline, its dividers and its rows, so they keep the last word over the roles; as in `compat`, a `classDef` reaches only the classes that carry its name when it is defined.
+Ferrigura lays its colors under the user's `themeVariables`, as for the flowchart, and the class rules keep reading them: `classText` follows `textColor` as the theme derives it. The role colors are custom properties held to the contrast ratios of the flowchart's in both sets, the muted text on a role's tint included. A class's own `style` and the `classDef` styles it carries are written on its outline, its dividers and its rows, so they keep the last word over the roles; a `classDef` reaches only the classes that carry its name when it is defined.
 
 Set `themeVariables.accentColor` to an opaque hex color to change the outline and header tint of interfaces and abstract classes. Each tone uses the [shared accent contrast check and fallback](../decisions/0023-the-default-rendering.md#decision).
 

@@ -48,7 +48,6 @@ Options:
                           color scheme. By default the configured theme decides.
       --layout-engine <ENGINE>
                           `elk` or `tala` (requires a TALA-enabled build)
-      --compat            Draw Mermaid's geometry and look instead of ferrigura's own
       --animate           Draw a supported diagram once, one line at a time, with embedded CSS
       --animation-speed <N>
                           Positive multiplier of 700 SVG units/s on average; enables animation
@@ -195,12 +194,11 @@ charts, `flow` starts independent elements together. See
 The SVG contains CSS and masks without JavaScript. Reduced motion shows the
 complete diagram. Without animation options, output remains unchanged.
 
-By default, every diagram type is drawn in ferrigura's own look ([flowchart](https://github.com/sebastian-software/ferrigura/blob/main/docs/diagrams/flowchart.md#default-look), [state diagram](https://github.com/sebastian-software/ferrigura/blob/main/docs/diagrams/state.md#default-look), [class diagram](https://github.com/sebastian-software/ferrigura/blob/main/docs/diagrams/class.md#default-look), [ER diagram](https://github.com/sebastian-software/ferrigura/blob/main/docs/diagrams/er.md#default-look), [mindmap](https://github.com/sebastian-software/ferrigura/blob/main/docs/diagrams/mindmap.md#default-look), [pie](https://github.com/sebastian-software/ferrigura/blob/main/docs/diagrams/pie.md#default-look), [XY chart](https://github.com/sebastian-software/ferrigura/blob/main/docs/diagrams/xychart.md#default-look), [quadrant chart](https://github.com/sebastian-software/ferrigura/blob/main/docs/diagrams/quadrant.md#default-look), [gantt](https://github.com/sebastian-software/ferrigura/blob/main/docs/diagrams/gantt.md#default-look), [sequence diagram](https://github.com/sebastian-software/ferrigura/blob/main/docs/diagrams/sequence.md#default-look)): hairline outlines, color by a node's role, one calm palette for a series, rounded corners and soft shadows, with roomier nodes and spacing. `--compat` draws Mermaid's geometry and look for every type instead. Font and readability fixes apply in both.
+Every diagram type is drawn in ferrigura's own look ([flowchart](https://github.com/sebastian-software/ferrigura/blob/main/docs/diagrams/flowchart.md#default-look), [state diagram](https://github.com/sebastian-software/ferrigura/blob/main/docs/diagrams/state.md#default-look), [class diagram](https://github.com/sebastian-software/ferrigura/blob/main/docs/diagrams/class.md#default-look), [ER diagram](https://github.com/sebastian-software/ferrigura/blob/main/docs/diagrams/er.md#default-look), [mindmap](https://github.com/sebastian-software/ferrigura/blob/main/docs/diagrams/mindmap.md#default-look), [pie](https://github.com/sebastian-software/ferrigura/blob/main/docs/diagrams/pie.md#default-look), [XY chart](https://github.com/sebastian-software/ferrigura/blob/main/docs/diagrams/xychart.md#default-look), [quadrant chart](https://github.com/sebastian-software/ferrigura/blob/main/docs/diagrams/quadrant.md#default-look), [gantt](https://github.com/sebastian-software/ferrigura/blob/main/docs/diagrams/gantt.md#default-look), [sequence diagram](https://github.com/sebastian-software/ferrigura/blob/main/docs/diagrams/sequence.md#default-look)): hairline outlines, color by a node's role, one calm palette for a series, rounded corners and soft shadows, with roomier nodes and spacing.
 
 `--layout-engine elk` selects ELK Layered for the diagram types that use it.
 Small feedback loops can automatically use TALA when a compact grid shortens the routes.
-Select `--layout-engine tala` for supported flowcharts in either look.
-Use `--compat` alone for Mermaid geometry or add `--layout-engine tala` for Mermaid styling on TALA geometry.
+Select `--layout-engine tala` for supported flowcharts.
 The installed CLI includes TALA with Cargo's default features.
 
 ```sh

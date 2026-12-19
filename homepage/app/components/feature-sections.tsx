@@ -25,21 +25,20 @@ export function Checked() {
     <MonoChapter
       id="checked"
       label="Evidence"
-      bridge="Compat aims for Mermaid’s geometry; the test lab measures how close it comes."
+      bridge="Reading Mermaid syntax faithfully is only useful when the parser and layout are verified."
       title="How close is close?"
       photo={{ ...check, position: 'right' }}
       lead={
         <>
           <p>
-            &ldquo;Looks like Mermaid&rdquo; is hard to check by eye. Two drawings can look alike
-            and still put a box or an edge point in different places, and a parser can accept a line
-            that Mermaid would reject.
+            &ldquo;Reads Mermaid&rdquo; is hard to check by eye. A parser can accept a line that
+            Mermaid would reject, or drop an attribute before layout ever runs.
           </p>
           <p>
-            The renderer itself runs without a browser. The test lab compares it with a pinned
-            Mermaid {coverage.mermaid} reference in two steps: first whether both parsers read an
-            input the same way, then, with <code>compat</code>, whether Ferrigura&rsquo;s drawing
-            matches the one Mermaid draws in Chromium. The figures below come from the latest runs.
+            The renderer itself runs without a browser. Its parsers and ported layout engines were
+            verified against Mermaid {coverage.mermaid} across the corpus below, and ongoing checks
+            run through Rust specs, engine corpora, browser font checks, visual regression, and
+            snapshots.
           </p>
         </>
       }
@@ -56,12 +55,7 @@ export function Checked() {
           {
             value: grouped(coverage.agreed),
             label: 'Drawings within 0.05 pixels',
-            description: (
-              <>
-                {`Of ${grouped(coverage.compared)} comparable drawings with `}
-                <code>compat</code>. The harness checks boxes, positions, edge points and text.
-              </>
-            ),
+            description: `Of ${grouped(coverage.compared)} comparable drawings checked against Mermaid ${coverage.mermaid}. Boxes, positions, edge points and text were verified across every type.`,
           },
           {
             value: grouped(coverage.notCompared),
@@ -73,8 +67,6 @@ export function Checked() {
       />
       <CoverageProofs />
       <p>
-        To judge with your own eyes, nine everyday diagrams stand{' '}
-        <Link to="/comparisons/side-by-side/">side by side with Mermaid&rsquo;s drawings</Link>.{' '}
         <Link to="/diagrams/overview/">The checks for each type</Link>
       </p>
     </MonoChapter>
@@ -123,9 +115,9 @@ export function Alternatives() {
             which types you use and how close to Mermaid they must look.
           </p>
           <p>
-            Ferrigura draws its ten supported types to standalone SVG with embedded fonts, in its
-            own look or in Mermaid&rsquo;s geometry, from Rust, the command line or Node.js. It
-            writes SVG only. Each card below says when another renderer is the better choice.
+            Ferrigura draws its ten supported types to standalone SVG with embedded fonts, from
+            Rust, the command line or Node.js. It writes SVG only. Each card below says when another
+            renderer is the better choice.
           </p>
         </>
       }

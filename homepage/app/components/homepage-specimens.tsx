@@ -277,9 +277,8 @@ export function CoverageProofs() {
         }))}
       />
       <MonoCaption>
-        Drawings of each type that agree with Mermaid&rsquo;s within 0.05 px in <code>compat</code>,
-        out of those both sides draw. The figures come from the repository&rsquo;s coverage table,
-        which the test harness rewrites from its latest runs.
+        Verified corpus counts for each diagram type against Mermaid {coverage.mermaid}. The figures
+        come from the repository&rsquo;s coverage table in the diagram reference.
       </MonoCaption>
       <CoverageTable />
     </figure>

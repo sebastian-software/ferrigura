@@ -1,7 +1,6 @@
 /* eslint-disable security/detect-non-literal-fs-filename -- Paths are a fresh temporary directory and fixed files in this repository. */
 // Renders every homepage diagram from the current Rust source. The generated
-// files are checked against the same source. A drawing without options is
-// Ferrigura's default rendering; `compat: true` draws Mermaid's geometry.
+// files are checked against the same source.
 // Coordinates may differ by 0.01 on another architecture (published-output.mjs).
 import assert from 'node:assert/strict';
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -206,16 +205,11 @@ const gallery = [
   },
 ];
 
-/**
- * Ferrigura's own look: three flowcharts, a state and a class diagram. The homepage shows the
- * default drawing; the comparison page shows each beside its drawing in `compat`.
- */
+/** Ferrigura's own look: three flowcharts, a state and a class diagram. */
 const designSamples = [
   {
     id: 'pipeline',
     label: 'Pipeline',
-    // A chart from left to right needs the width: its two drawings stand one above the other.
-    stacked: true,
     description:
       'Diagram text is parsed and its labels measured. One of three layouts follows, the SVG is painted and written to a file; a syntax error is reported instead.',
     source: `flowchart LR
@@ -234,7 +228,6 @@ const designSamples = [
   {
     id: 'decision',
     label: 'Decision',
-    stacked: false,
     description:
       'A reader opens a page. A page in the cache is taken from there, another one is rendered first; either way the page is sent and shown.',
     source: `flowchart TD
@@ -249,7 +242,6 @@ const designSamples = [
   {
     id: 'review',
     label: 'Review',
-    stacked: false,
     description:
       'A guide is written, reviewed, approved and published, and the release is announced. Requested changes send it back to writing, and a typo fix is published at once.',
     source: `flowchart TD
@@ -264,7 +256,6 @@ const designSamples = [
   {
     id: 'state',
     label: 'States',
-    stacked: false,
     description:
       'A guide starts as a draft. Submitting it puts it in review, where it is approved and published or sent back with requested changes. A published guide is archived at the end. A note says that two editors read every guide.',
     source: `stateDiagram-v2
@@ -283,7 +274,6 @@ const designSamples = [
   {
     id: 'classes',
     label: 'Classes',
-    stacked: false,
     description:
       'Shape is an interface with an area. Circle and the abstract class Polygon realize it, and Triangle and Rectangle are polygons.',
     source: `classDiagram
@@ -342,7 +332,6 @@ try {
   const design = {
     samples: designSamples.map((sample) => ({
       ...sample,
-      plain: render(`design-${sample.id}-compat`, sample.source, { compat: true }),
       designed: render(`design-${sample.id}`, sample.source),
     })),
     // The second sample again, on a dark ground.
@@ -351,11 +340,6 @@ try {
     }),
   };
   for (const sample of design.samples) {
-    assert.notEqual(
-      svgs.get(sample.plain),
-      svgs.get(sample.designed),
-      `The default rendering must differ from compat on ${sample.id}`
-    );
     assert.match(svgs.get(sample.designed), /data-role="/, `${sample.id} carries no role`);
   }
   const sequence = gallery.find(({ id }) => id === 'sequence');

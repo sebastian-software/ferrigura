@@ -4,7 +4,7 @@ A pie diagram draws labeled values as slices of a circle, with a legend and an o
 
 ## Default look
 
-By default, ferrigura draws a pie in its own look ([0023](../decisions/0023-the-default-rendering.md)); `compat` draws the reference's ([flowchart](./flowchart.md#default-look)). A pie with the standard right legend is a donut. Its center shows the numeric total, and each legend row shows the label, value and percentage. With `showData`, the value stays in brackets beside the label. Shares below 1% remain in the legend. The ring has a 136 px outer radius and the legend grows to fit all rows. Explicit `donutHole` or `textPosition` settings and other legend positions use the reference layout described below. Set `pie.donutHole` to 0 for a solid pie.
+Ferrigura draws a pie in its own look ([0023](../decisions/0023-the-default-rendering.md), [flowchart](./flowchart.md#default-look)). A pie with the standard right legend is a donut. Its center shows the numeric total, and each legend row shows the label, value and percentage. With `showData`, the value stays in brackets beside the label. Shares below 1% remain in the legend. The ring has a 136 px outer radius and the legend grows to fit all rows. Explicit `donutHole` or `textPosition` settings and other legend positions use the reference layout described below. Set `pie.donutHole` to 0 for a solid pie.
 
 | Element       | Default                                                                                                                                                 |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -13,7 +13,7 @@ By default, ferrigura draws a pie in its own look ([0023](../decisions/0023-the-
 | Percentages   | Right-aligned in the legend for donuts with a total. The reference layout uses `pieSectionTextColor` on the slices.                                     |
 | Title, legend | The text color, 18 px and 14 px                                                                                                                         |
 
-`colorScheme: auto` writes the colors of both sets as `light-dark()` values, as in `compat`.
+`colorScheme: auto` writes the colors of both sets as `light-dark()` values.
 
 ## Draw animation
 

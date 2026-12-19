@@ -66,25 +66,16 @@ fn animation_is_optional_and_has_validated_speed_and_order() {
 }
 
 #[test]
-fn the_default_draws_roles_and_compat_and_the_removed_design_option() {
+fn the_default_draws_roles_and_rejects_removed_options() {
     let text = "flowchart TD\n A([Start]) --> B{Review}\n B --> C[Done]\n";
     let drawn = run(&["--id", "look"], text);
     assert!(drawn.status.success(), "{}", stderr(&drawn));
     assert!(stdout(&drawn).contains("data-role=\"terminal\""));
-    assert!(!stdout(&run(&["--id", "look", "--compat"], text)).contains("data-role"));
-    let removed = run(&["--design"], text);
-    assert_eq!(removed.status.code(), Some(2));
-    assert!(stderr(&removed).contains("unknown option --design"));
-}
-
-#[test]
-fn compat_selects_reference_routing_and_the_removed_option_is_rejected() {
-    let text = "flowchart TD\n A[Draft] --> B{Review}\n B -->|Changes| A\n B --> C[Publish]\n";
-    let drawn = run(&["--id", "routing"], text);
-    let compatible = run(&["--id", "routing", "--compat"], text);
-    assert!(drawn.status.success(), "{}", stderr(&drawn));
-    assert!(compatible.status.success(), "{}", stderr(&compatible));
-    assert_ne!(stdout(&drawn), stdout(&compatible));
+    for flag in ["--compat", "--design"] {
+        let removed = run(&[flag], text);
+        assert_eq!(removed.status.code(), Some(2));
+        assert!(stderr(&removed).contains(&format!("unknown option {flag}")));
+    }
     let invalid = run(&["--flowchart-mode", "mermaid"], "");
     assert_eq!(invalid.status.code(), Some(2));
     assert!(stderr(&invalid).contains("unknown option --flowchart-mode"));
@@ -121,15 +112,11 @@ fn tala_selection_requires_a_tala_enabled_build() {
 
 #[cfg(feature = "tala")]
 #[test]
-fn tala_selection_supports_both_looks() {
+fn tala_selection_renders_flowcharts() {
     let flow = "flowchart LR\n A[Input]\n";
     let svg = run(&["--layout-engine", "tala"], flow);
     assert!(svg.status.success(), "{}", stderr(&svg));
     assert!(stdout(&svg).contains("Input"));
-    let compatible = run(&["--layout-engine", "tala", "--compat"], flow);
-    assert!(compatible.status.success(), "{}", stderr(&compatible));
-    assert!(stdout(&compatible).contains("Input"));
-    assert_ne!(stdout(&compatible), stdout(&svg));
     let connected = "flowchart LR\n A{Input?} --> B[Output]\n";
     assert!(run(&["--layout-engine", "elk"], connected).status.success());
     let svg = run(&["--layout-engine", "tala"], connected);
@@ -321,16 +308,14 @@ fn a_type_ferrigura_does_not_draw_is_an_error_of_the_diagram_that_names_it() {
         ("requirementDiagram\n", "requirement"),
         ("info\n", "info"),
     ] {
-        for mode in [&[][..], &["--compat"][..]] {
-            let output = run(mode, text);
-            assert_eq!(output.status.code(), Some(1), "{text:?} {mode:?}");
-            assert!(stdout(&output).is_empty(), "{text:?} {mode:?}");
-            assert_eq!(
-                stderr(&output),
-                format!("ferrigura: ferrigura does not draw {name} diagrams; {drawn}\n"),
-                "{text:?} {mode:?}"
-            );
-        }
+        let output = run(&[], text);
+        assert_eq!(output.status.code(), Some(1), "{text:?}");
+        assert!(stdout(&output).is_empty(), "{text:?}");
+        assert_eq!(
+            stderr(&output),
+            format!("ferrigura: ferrigura does not draw {name} diagrams; {drawn}\n"),
+            "{text:?}"
+        );
     }
 }
 
@@ -484,13 +469,11 @@ fn output_takes_one_input_and_output_dir_takes_files() {
 }
 
 #[test]
-fn compat_selects_reference_geometry_across_diagram_types() {
+fn sequence_participants_use_ferrigura_geometry() {
     let sequence = "sequenceDiagram\n participant App\n participant API\n App->>API: Request\n";
     let drawn = run(&["--id", "mode"], sequence);
-    let compatible = run(&["--id", "mode", "--compat"], sequence);
-    assert!(compatible.status.success(), "{}", stderr(&compatible));
+    assert!(drawn.status.success(), "{}", stderr(&drawn));
     assert!(stdout(&drawn).contains("height=\"56\" name=\"App\""));
-    assert!(stdout(&compatible).contains("height=\"76\" name=\"App\""));
 }
 
 fn font_file(name: &str) -> String {
@@ -770,12 +753,8 @@ fn host_limits_are_enforced() {
     let text = "flowchart LR\n A --> B\n B --> C\n";
     for limit in [1, 2, 3] {
         let config = scratch("limits.json", &format!(r#"{{"maxEdges":{limit}}}"#));
-        for mode in [&[][..], &["--compat"][..]] {
-            let mut args = vec!["--config", config.to_str().unwrap()];
-            args.extend_from_slice(mode);
-            let output = run(&args, text);
-            assert_eq!(output.status.success(), limit >= 2, "{}", stderr(&output));
-        }
+        let output = run(&["--config", config.to_str().unwrap()], text);
+        assert_eq!(output.status.success(), limit >= 2, "{}", stderr(&output));
     }
     let text = "%% 😀\npie\n\"A\": 1";
     let length = text.encode_utf16().count();
