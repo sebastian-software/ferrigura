@@ -67,3 +67,6 @@ mimalloc = { version = "0.1.52", default-features = false, features = ["v2"] }
 [target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
 # The addon is dlopen'd: initial-exec TLS can exhaust the static TLS block, so use local-dynamic.
 mimalloc = { version = "0.1.52", default-features = false, features = ["local_dynamic_tls"] }
+
+[lints]
+workspace = true
