@@ -304,4 +304,18 @@ mod tests {
         assert_eq!(vertical(&graph, &node, &node), 40.0);
         assert_eq!(horizontal(&graph, &node, &node), 40.0);
     }
+
+    #[test]
+    fn spacing_table_is_symmetric_and_default_base_is_a_noop() {
+        let table = build_table();
+        for a in 0..6 {
+            for b in 0..6 {
+                assert_eq!(table[a][b].vertical, table[b][a].vertical);
+                assert_eq!(table[a][b].horizontal, table[b][a].horizontal);
+            }
+        }
+        let mut graph = LGraph::default();
+        apply_base_value(&mut graph, default_of(SPACING_NODE_NODE));
+        assert!(!graph.properties.has(SPACING_NODE_NODE));
+    }
 }
