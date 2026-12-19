@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.15.0](https://github.com/sebastian-software/ferrigura/compare/v0.14.0...v0.15.0) (2026-12-19)
+
+
+### Features
+
+* **render:** compact process nodes and align frame legends ([#559](https://github.com/sebastian-software/ferrigura/issues/559)) ([1f61226](https://github.com/sebastian-software/ferrigura/commit/1f61226efbe9a4387d0af9e31b1bffc05c5702f1))
+
+
+### Bug Fixes
+
+* **deps:** update rust crate kurbo to v0.13.2 ([#558](https://github.com/sebastian-software/ferrigura/issues/558)) ([e0d0c4a](https://github.com/sebastian-software/ferrigura/commit/e0d0c4af3d4170df130ec344feff1c5ff03bf010))
+* **render:** avoid panic on single-point natural curves ([#577](https://github.com/sebastian-software/ferrigura/issues/577)) ([8378822](https://github.com/sebastian-software/ferrigura/commit/83788226af0be03b226bdbfa3bbdf508e8cec0c9))
+
 ## [0.14.0](https://github.com/sebastian-software/ferrigura/compare/v0.13.0...v0.14.0) (2026-12-18)
 
 
