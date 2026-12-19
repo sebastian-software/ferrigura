@@ -367,7 +367,6 @@ version = "0.16.0"
 dependencies = [
  "ferrigura-model",
  "ferroni",
- "indexmap",
  "logos",
  "serde_json",
  "url",
