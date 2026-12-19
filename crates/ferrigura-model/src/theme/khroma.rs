@@ -865,23 +865,13 @@ fn is_integer(value: f64) -> bool {
     value.is_finite() && value.trunc() == value
 }
 
-/// `Hex.stringify` of `color/hex.ts`.
+/// `Hex.stringify` of `color/hex.ts` (`stringify` routes `alpha < 1` to `rgb_string`).
 fn hex_string(channels: &mut Channels) -> String {
     let r = channels.get(Channel::R);
     let g = channels.get(Channel::G);
     let b = channels.get(Channel::B);
-    let alpha = channels.get(Channel::A);
-    if alpha < 1.0 {
-        format!(
-            "#{}{}{}{}",
-            dec2hex(r),
-            dec2hex(g),
-            dec2hex(b),
-            dec2hex(alpha * 255.0)
-        )
-    } else {
-        format!("#{}{}{}", dec2hex(r), dec2hex(g), dec2hex(b))
-    }
+    debug_assert!(channels.get(Channel::A) >= 1.0);
+    format!("#{}{}{}", dec2hex(r), dec2hex(g), dec2hex(b))
 }
 
 /// `RGB.stringify` of `color/rgb.ts`.
@@ -1391,7 +1381,84 @@ mod tests {
     fn colors_khroma_does_not_read_are_errors() {
         assert!(darken("unreadable", 1.0).is_err());
         assert!(darken("rgb(1,2)", 1.0).is_err());
+        assert!(darken("rgbx(1,2,3)", 1.0).is_err());
+        assert!(darken("rgb(.,2,3)", 1.0).is_err());
+        assert!(darken("rgb(a,2,3)", 1.0).is_err());
         assert!(invert("", 100.0).is_err());
         assert!(is_dark("#12345").is_err());
+    }
+
+    #[test]
+    fn khroma_covers_channel_conversion_alpha_exponents_luminance_and_errors() {
+        // Mixing RGB and HSL adjustments fails with khroma's error.
+        assert!(adjust("#112233", &[(Channel::R, 5.0), (Channel::H, 10.0)]).is_err());
+        // Alpha adjustment sets Channel::A and formats rgba.
+        assert_eq!(
+            adjust("#112233", &[(Channel::A, -0.5)]).ok().as_deref(),
+            Some("rgba(17, 34, 51, 0.5)")
+        );
+        // Changing RGB on an HSL color converts HSL -> RGB lazily; changing HSL on RGB converts RGB -> HSL.
+        assert!(
+            adjust(
+                "hsl(120, 50%, 50%)",
+                &[(Channel::R, 10.0), (Channel::G, 5.0), (Channel::B, 5.0)]
+            )
+            .is_ok()
+        );
+        assert!(
+            adjust(
+                "rgb(10, 20, 30)",
+                &[(Channel::H, 10.0), (Channel::S, 5.0), (Channel::L, 5.0)]
+            )
+            .is_ok()
+        );
+        // Exponents in rgb/hsl channel parsing, including negative exponent in hsl.
+        assert!(adjust("hsl(1e2, 5e1%, 5e-0%)", &[(Channel::L, 5.0)]).is_ok());
+        assert!(adjust("rgb(1e2, 2e1, 3e1)", &[(Channel::R, 1.0)]).is_ok());
+        // parse_float with +/-Infinity and signed exponents.
+        assert_eq!(parse_float("Infinity"), f64::INFINITY);
+        assert_eq!(parse_float("-Infinity"), f64::NEG_INFINITY);
+        assert_eq!(parse_float("1e-2"), 0.01);
+        assert_eq!(parse_float("1e+2"), 100.0);
+        // js_max3 / js_min3 / rgb2hsl with NaN channels, and dark channel luminance (normal <= 0.03928).
+        assert!(js_max3(f64::NAN, 1.0, 2.0).is_nan());
+        assert!(js_min3(1.0, f64::NAN, 2.0).is_nan());
+        assert_eq!(
+            rgb2hsl(
+                &Data {
+                    r: Some(f64::NAN),
+                    g: Some(0.0),
+                    b: Some(0.0),
+                    h: None,
+                    s: None,
+                    l: None,
+                    a: 1.0,
+                },
+                Channel::H
+            ),
+            -1.0
+        );
+        assert_eq!(luminance("#000000").ok(), Some(0.0));
+        // mix() with weight_normalized * alpha_delta == -1.0 (weight=100, a1=0, a2=1).
+        assert_eq!(
+            mix("rgba(255, 0, 0, 0)", "#0000ff", 100.0).ok().as_deref(),
+            Some("rgba(255, 0, 0, 0)")
+        );
+        // Lazy ensure_hsl() and ensure_rgb() when reading across color spaces after a partial edit.
+        let mut from_rgb = parse("#112233").expect("hex");
+        from_rgb.set(Channel::L, 50.0).expect("set l");
+        assert!(from_rgb.get(Channel::R).is_finite());
+        let mut from_rgb2 = parse("#112233").expect("hex");
+        from_rgb2.set(Channel::H, 120.0).expect("set h");
+        assert!(from_rgb2.get(Channel::G).is_finite());
+        let mut from_hsl = parse("hsl(120, 50%, 50%)").expect("hsl");
+        from_hsl.set(Channel::R, 40.0).expect("set r");
+        assert!(from_hsl.get(Channel::H).is_finite());
+        let mut from_hsl2 = parse("hsl(120, 50%, 50%)").expect("hsl");
+        from_hsl2.set(Channel::G, 40.0).expect("set g");
+        assert!(from_hsl2.get(Channel::S).is_finite());
+        assert!(adjusted("bad", &[(Channel::L, 1.0)]).starts_with("error: "));
+        assert_eq!(dec2hex(f64::NAN), "undefined");
+        assert_eq!(dec2hex(300.0), "undefined");
     }
 }

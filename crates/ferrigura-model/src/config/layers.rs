@@ -798,9 +798,9 @@ fn sanitize_directive_inner(args: &mut Value, depth: usize, parent: Option<&str>
                     let _ = sanitize_grid_placements(value);
                     continue;
                 }
-                if value.is_object() {
+                if let Value::Object(child_map) = value {
                     match dictionary_pattern(&key) {
-                        Some(pattern) => sanitize_dictionary(value, pattern),
+                        Some(pattern) => sanitize_dictionary(child_map, pattern),
                         None => sanitize_directive_inner(value, depth + 1, Some(&key)),
                     }
                     continue;
@@ -989,20 +989,16 @@ fn dictionary_pattern(key: &str) -> Option<&'static Regex> {
             Regex::new(
                 r"(?i)\A#[0-9a-f]{3,8}\z|\Argb\([0-9\s%,.]+\)\z|\Ahsl\([0-9\s%,.]+\)\z|\A[a-z]+\z",
             )
-            .unwrap_or_else(|_| unreachable!("a fixed pattern"))
+            .expect("a fixed pattern")
         })),
         "filenameIcons" | "extensionIcons" => Some(ICONS.get_or_init(|| {
-            Regex::new(r"\A[A-Za-z0-9_-]+(?::[A-Za-z0-9_-]+)?\z")
-                .unwrap_or_else(|_| unreachable!("a fixed pattern"))
+            Regex::new(r"\A[A-Za-z0-9_-]+(?::[A-Za-z0-9_-]+)?\z").expect("a fixed pattern")
         })),
         _ => None,
     }
 }
 
-fn sanitize_dictionary(value: &mut Value, pattern: &Regex) {
-    let Value::Object(map) = value else {
-        return;
-    };
+fn sanitize_dictionary(map: &mut Map<String, Value>, pattern: &Regex) {
     let rejected: Vec<String> = map
         .iter()
         .filter(|(key, entry)| {
@@ -1022,10 +1018,7 @@ fn sanitize_dictionary(value: &mut Value, pattern: &Regex) {
 
 fn theme_value_pattern() -> &'static Regex {
     static PATTERN: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
-    PATTERN.get_or_init(|| {
-        Regex::new(r##"\A[0-9 "#%(),.;A-Za-z]+\z"##)
-            .unwrap_or_else(|_| unreachable!("a fixed pattern"))
-    })
+    PATTERN.get_or_init(|| Regex::new(r##"\A[0-9 "#%(),.;A-Za-z]+\z"##).expect("a fixed pattern"))
 }
 
 /// Returns the CSS unchanged when its braces balance, and an error comment otherwise, as
