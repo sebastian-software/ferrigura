@@ -618,4 +618,59 @@ mod tests {
             Some(Value::String("hsl(247.5, 0%, 29.2156862745%)".to_owned()))
         );
     }
+
+    #[test]
+    fn helpers_cover_element_length_string_of_and_number_parsing_edges() {
+        let mut vars = Vars::default();
+        vars.text("k", "v");
+        vars.set("k", None);
+        assert_eq!(vars.get("k"), None);
+        assert_eq!(first_truthy(&vars, &["missing1", "missing2"]), None);
+        vars.text("fallback", "ok");
+        assert_eq!(first_truthy(&vars, &["missing1", "fallback"]), text("ok"));
+
+        // element() and length_of() across null, string, object, array, and scalar values.
+        assert!(element(&None, 0.0).is_err());
+        assert!(element(&Some(Value::Null), 0.0).is_err());
+        assert_eq!(element(&text("ab"), 1.0).ok().flatten(), text("b"));
+        assert_eq!(element(&text("ab"), -1.0).ok().flatten(), None);
+        let obj = Some(Value::Object(BTreeMap::from([
+            ("0".to_owned(), Value::from("zero")),
+            ("length".to_owned(), Value::Number(3.0)),
+        ])));
+        assert_eq!(element(&obj, 0.0).ok().flatten(), text("zero"));
+        assert_eq!(element(&Some(Value::Bool(true)), 0.0).ok().flatten(), None);
+        assert!(length_of(&None).is_err());
+        assert_eq!(length_of(&text("abc")).ok(), Some(3.0));
+        assert_eq!(length_of(&obj).ok(), Some(3.0));
+        assert!(
+            length_of(&Some(Value::Bool(true)))
+                .ok()
+                .is_some_and(f64::is_nan)
+        );
+
+        // string_of and number_of edge cases (booleans, nested arrays with commas, infinities, radices, exponents).
+        assert_eq!(to_number(&Some(Value::Bool(false))), 0.0);
+        assert_eq!(string_of(&Value::Null), "null");
+        assert_eq!(string_of(&Value::Bool(true)), "true");
+        assert_eq!(string_of(&Value::Number(4.5)), "4.5");
+        assert_eq!(string_of(&Value::from("hi")), "hi");
+        assert_eq!(
+            string_of(&Value::Array(vec![
+                Value::Null,
+                Value::Bool(true),
+                Value::Bool(false),
+                Value::from("a"),
+                Value::Object(BTreeMap::new()),
+            ])),
+            ",true,false,a,[object Object]"
+        );
+        assert_eq!(string_number("-Infinity"), f64::NEG_INFINITY);
+        assert_eq!(string_number("+Infinity"), f64::INFINITY);
+        assert!(string_number("0x").is_nan());
+        assert!(string_number("0xzz").is_nan());
+        assert_eq!(string_number("1e+2"), 100.0);
+        assert_eq!(string_number("1e-2"), 0.01);
+        assert!(string_number("1e+").is_nan());
+    }
 }

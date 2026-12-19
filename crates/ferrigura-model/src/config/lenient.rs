@@ -862,4 +862,29 @@ mod tests {
         assert_eq!(value, defaults());
         assert!(warnings.is_empty());
     }
+
+    #[test]
+    fn numeric_and_untyped_arrays_coerce_or_keep_items() {
+        const ARRAY_TYPES: &[(&[&str], FieldType)] = &[
+            (&["nums"], FieldType::Array(&[Scalar::Number])),
+            (&["any"], FieldType::Array(&[])),
+        ];
+        assert_eq!(FieldType::Array(&[]).expected(), "array");
+        let schema = Schema::new(ARRAY_TYPES);
+        let empty_defaults = json!({ "nums": [], "any": [] });
+
+        let mut value = json!({ "nums": ["4.5", "bad", 2], "any": [1, "x", true] });
+        let warnings = read_types(&mut value, &empty_defaults, &schema);
+        assert_eq!(value["nums"], json!([4.5, 2.0]));
+        assert_eq!(value["any"], json!([1, "x", true]));
+        assert_eq!(warnings.len(), 2);
+        assert_eq!(warnings[0].path, "nums[0]");
+        assert_eq!(warnings[0].outcome, Outcome::Read(4.5));
+        assert_eq!(warnings[1].path, "nums[1]");
+        assert_eq!(warnings[1].outcome, Outcome::Dropped);
+
+        let mut quiet = json!({ "nums": ["7", "bad"] });
+        read_types_quiet(&mut quiet, &empty_defaults, &schema);
+        assert_eq!(quiet["nums"], json!([7.0]));
+    }
 }

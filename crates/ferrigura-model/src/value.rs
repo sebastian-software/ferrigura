@@ -83,83 +83,7 @@ impl PartialEq for Value {
 
 impl Clone for Value {
     fn clone(&self) -> Self {
-        enum Frame<'a> {
-            Array {
-                src: &'a [Value],
-                index: usize,
-                out: Vec<Value>,
-            },
-            Object {
-                iter: btree_map::Iter<'a, String, Value>,
-                pending_key: Option<String>,
-                out: BTreeMap<String, Value>,
-            },
-        }
-
-        let mut stack: Vec<Frame<'_>> = Vec::new();
-        let mut next: Option<&Value> = Some(self);
-        let mut ready: Option<Value> = None;
-
-        loop {
-            if let Some(value) = next.take() {
-                match value {
-                    Self::Null => ready = Some(Self::Null),
-                    Self::Bool(flag) => ready = Some(Self::Bool(*flag)),
-                    Self::Number(number) => ready = Some(Self::Number(*number)),
-                    Self::String(text) => ready = Some(Self::String(text.clone())),
-                    Self::Array(items) => {
-                        stack.push(Frame::Array {
-                            src: items,
-                            index: 0,
-                            out: Vec::with_capacity(items.len()),
-                        });
-                    }
-                    Self::Object(map) => {
-                        stack.push(Frame::Object {
-                            iter: map.iter(),
-                            pending_key: None,
-                            out: BTreeMap::new(),
-                        });
-                    }
-                }
-            }
-
-            if let Some(value) = ready.take() {
-                match stack.last_mut() {
-                    Some(Frame::Array { out, .. }) => out.push(value),
-                    Some(Frame::Object {
-                        pending_key, out, ..
-                    }) => {
-                        if let Some(key) = pending_key.take() {
-                            out.insert(key, value);
-                        }
-                    }
-                    None => return value,
-                }
-            }
-
-            match stack.last_mut() {
-                Some(Frame::Array { src, index, .. }) => {
-                    if *index < src.len() {
-                        next = Some(&src[*index]);
-                        *index += 1;
-                    } else if let Some(Frame::Array { out, .. }) = stack.pop() {
-                        ready = Some(Self::Array(out));
-                    }
-                }
-                Some(Frame::Object {
-                    iter, pending_key, ..
-                }) => {
-                    if let Some((key, value)) = iter.next() {
-                        *pending_key = Some(key.clone());
-                        next = Some(value);
-                    } else if let Some(Frame::Object { out, .. }) = stack.pop() {
-                        ready = Some(Self::Object(out));
-                    }
-                }
-                None => unreachable!("clone always finishes with a ready value"),
-            }
-        }
+        self.clone_bounded(usize::MAX)
     }
 }
 
@@ -170,85 +94,84 @@ impl Value {
     pub fn clone_bounded(&self, max_depth: usize) -> Self {
         enum Frame<'a> {
             Array {
-                src: &'a [Value],
-                index: usize,
+                iter: std::slice::Iter<'a, Value>,
                 out: Vec<Value>,
             },
             Object {
                 iter: btree_map::Iter<'a, String, Value>,
-                pending_key: Option<String>,
+                key: String,
                 out: BTreeMap<String, Value>,
             },
         }
 
         let mut stack: Vec<Frame<'_>> = Vec::new();
-        let mut next: Option<&Value> = Some(self);
-        let mut ready: Option<Value> = None;
+        let mut current = self;
 
         loop {
-            if let Some(value) = next.take() {
-                match value {
-                    Self::Null => ready = Some(Self::Null),
-                    Self::Bool(flag) => ready = Some(Self::Bool(*flag)),
-                    Self::Number(number) => ready = Some(Self::Number(*number)),
-                    Self::String(text) => ready = Some(Self::String(text.clone())),
-                    Self::Array(_) if stack.len() >= max_depth => {
-                        ready = Some(Self::Array(Vec::new()));
-                    }
-                    Self::Object(_) if stack.len() >= max_depth => {
-                        ready = Some(Self::Object(BTreeMap::new()));
-                    }
-                    Self::Array(items) => {
+            let mut value = match current {
+                Self::Null => Self::Null,
+                Self::Bool(flag) => Self::Bool(*flag),
+                Self::Number(number) => Self::Number(*number),
+                Self::String(text) => Self::String(text.clone()),
+                Self::Array(_) if stack.len() >= max_depth => Self::Array(Vec::new()),
+                Self::Object(_) if stack.len() >= max_depth => Self::Object(BTreeMap::new()),
+                Self::Array(items) => {
+                    let mut iter = items.iter();
+                    if let Some(first) = iter.next() {
                         stack.push(Frame::Array {
-                            src: items,
-                            index: 0,
+                            iter,
                             out: Vec::with_capacity(items.len()),
                         });
+                        current = first;
+                        continue;
                     }
-                    Self::Object(map) => {
+                    Self::Array(Vec::new())
+                }
+                Self::Object(map) => {
+                    let mut iter = map.iter();
+                    if let Some((key, first)) = iter.next() {
                         stack.push(Frame::Object {
-                            iter: map.iter(),
-                            pending_key: None,
+                            iter,
+                            key: key.clone(),
                             out: BTreeMap::new(),
                         });
+                        current = first;
+                        continue;
                     }
+                    Self::Object(BTreeMap::new())
                 }
-            }
+            };
 
-            if let Some(value) = ready.take() {
-                match stack.last_mut() {
-                    Some(Frame::Array { out, .. }) => out.push(value),
-                    Some(Frame::Object {
-                        pending_key, out, ..
-                    }) => {
-                        if let Some(key) = pending_key.take() {
-                            out.insert(key, value);
-                        }
-                    }
+            loop {
+                match stack.pop() {
                     None => return value,
-                }
-            }
-
-            match stack.last_mut() {
-                Some(Frame::Array { src, index, .. }) => {
-                    if *index < src.len() {
-                        next = Some(&src[*index]);
-                        *index += 1;
-                    } else if let Some(Frame::Array { out, .. }) = stack.pop() {
-                        ready = Some(Self::Array(out));
+                    Some(Frame::Array { mut iter, mut out }) => {
+                        out.push(value);
+                        if let Some(next_item) = iter.next() {
+                            stack.push(Frame::Array { iter, out });
+                            current = next_item;
+                            break;
+                        }
+                        value = Self::Array(out);
+                    }
+                    Some(Frame::Object {
+                        mut iter,
+                        key,
+                        mut out,
+                    }) => {
+                        out.insert(key, value);
+                        if let Some((next_key, next_value)) = iter.next() {
+                            stack.push(Frame::Object {
+                                iter,
+                                key: next_key.clone(),
+                                out,
+                            });
+                            current = next_value;
+                            break;
+                        }
+                        value = Self::Object(out);
                     }
                 }
-                Some(Frame::Object {
-                    iter, pending_key, ..
-                }) => {
-                    if let Some((key, value)) = iter.next() {
-                        *pending_key = Some(key.clone());
-                        next = Some(value);
-                    } else if let Some(Frame::Object { out, .. }) = stack.pop() {
-                        ready = Some(Self::Object(out));
-                    }
-                }
-                None => unreachable!("bounded clone always finishes with a ready value"),
             }
         }
     }
@@ -538,74 +461,80 @@ impl From<serde_json::Value> for Value {
             },
             Object {
                 src: serde_json::map::IntoIter,
-                pending_key: Option<String>,
+                key: String,
                 out: BTreeMap<String, Value>,
             },
         }
 
         let mut stack: Vec<Frame> = Vec::new();
-        let mut next: Option<serde_json::Value> = Some(value);
-        let mut ready: Option<Value> = None;
+        let mut current = value;
 
         loop {
-            if let Some(current) = next.take() {
-                match current {
-                    serde_json::Value::Null => ready = Some(Self::Null),
-                    serde_json::Value::Bool(flag) => ready = Some(Self::Bool(flag)),
-                    serde_json::Value::Number(number) => {
-                        ready = Some(Self::Number(number.as_f64().unwrap_or(f64::NAN)));
-                    }
-                    serde_json::Value::String(text) => ready = Some(Self::String(text)),
-                    serde_json::Value::Array(items) => {
-                        let capacity = items.len();
+            let mut converted = match current {
+                serde_json::Value::Null => Self::Null,
+                serde_json::Value::Bool(flag) => Self::Bool(flag),
+                serde_json::Value::Number(number) => {
+                    Self::Number(number.as_f64().unwrap_or(f64::NAN))
+                }
+                serde_json::Value::String(text) => Self::String(text),
+                serde_json::Value::Array(items) => {
+                    let capacity = items.len();
+                    let mut src = items.into_iter();
+                    if let Some(first) = src.next() {
                         stack.push(Frame::Array {
-                            src: items.into_iter(),
+                            src,
                             out: Vec::with_capacity(capacity),
                         });
+                        current = first;
+                        continue;
                     }
-                    serde_json::Value::Object(map) => {
+                    Self::Array(Vec::new())
+                }
+                serde_json::Value::Object(map) => {
+                    let mut src = map.into_iter();
+                    if let Some((key, first)) = src.next() {
                         stack.push(Frame::Object {
-                            src: map.into_iter(),
-                            pending_key: None,
+                            src,
+                            key,
                             out: BTreeMap::new(),
                         });
+                        current = first;
+                        continue;
                     }
+                    Self::Object(BTreeMap::new())
                 }
-            }
+            };
 
-            if let Some(converted) = ready.take() {
-                match stack.last_mut() {
-                    Some(Frame::Array { out, .. }) => out.push(converted),
-                    Some(Frame::Object {
-                        pending_key, out, ..
-                    }) => {
-                        if let Some(key) = pending_key.take() {
-                            out.insert(key, converted);
-                        }
-                    }
+            loop {
+                match stack.pop() {
                     None => return converted,
-                }
-            }
-
-            match stack.last_mut() {
-                Some(Frame::Array { src, .. }) => {
-                    if let Some(item) = src.next() {
-                        next = Some(item);
-                    } else if let Some(Frame::Array { out, .. }) = stack.pop() {
-                        ready = Some(Self::Array(out));
+                    Some(Frame::Array { mut src, mut out }) => {
+                        out.push(converted);
+                        if let Some(next_item) = src.next() {
+                            stack.push(Frame::Array { src, out });
+                            current = next_item;
+                            break;
+                        }
+                        converted = Self::Array(out);
+                    }
+                    Some(Frame::Object {
+                        mut src,
+                        key,
+                        mut out,
+                    }) => {
+                        out.insert(key, converted);
+                        if let Some((next_key, next_value)) = src.next() {
+                            stack.push(Frame::Object {
+                                src,
+                                key: next_key,
+                                out,
+                            });
+                            current = next_value;
+                            break;
+                        }
+                        converted = Self::Object(out);
                     }
                 }
-                Some(Frame::Object {
-                    src, pending_key, ..
-                }) => {
-                    if let Some((key, entry)) = src.next() {
-                        *pending_key = Some(key);
-                        next = Some(entry);
-                    } else if let Some(Frame::Object { out, .. }) = stack.pop() {
-                        ready = Some(Self::Object(out));
-                    }
-                }
-                None => unreachable!("conversion always finishes with a ready value"),
             }
         }
     }
@@ -1007,20 +936,25 @@ mod tests {
 
     #[test]
     fn value_variants_can_be_destructured_by_value() {
-        let array = Value::Array(vec![Value::String("x".to_owned())]);
-        let Value::Array(mut items) = array else {
-            panic!("expected array");
-        };
-        let Value::String(text) = items.pop().expect("one item") else {
-            panic!("expected string");
-        };
-        assert_eq!(text, "x");
-
-        let object = Value::Object(BTreeMap::from([("k".to_owned(), Value::Bool(true))]));
-        let Value::Object(map) = object else {
-            panic!("expected object");
-        };
-        assert_eq!(map.get("k"), Some(&Value::Bool(true)));
+        let mut containers_seen = 0;
+        for value in [
+            Value::Null,
+            Value::Array(vec![Value::String("x".to_owned())]),
+            Value::Object(BTreeMap::from([("k".to_owned(), Value::Bool(true))])),
+        ] {
+            match value {
+                Value::Array(items) => {
+                    assert_eq!(items, vec![Value::String("x".to_owned())]);
+                    containers_seen += 1;
+                }
+                Value::Object(map) => {
+                    assert_eq!(map.get("k"), Some(&Value::Bool(true)));
+                    containers_seen += 1;
+                }
+                Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
+            }
+        }
+        assert_eq!(containers_seen, 2);
     }
 
     #[test]
