@@ -10,18 +10,18 @@ As of version 1.1.3, beautiful-mermaid supports six diagram types: flowcharts, s
 
 ## How it differs from ferrigura
 
-| Topic            | beautiful-mermaid                                                              | ferrigura                                                                                                   |
-| ---------------- | ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
-| Goal             | Modern SVG and ASCII output for common Mermaid types in JavaScript             | Mermaid's syntax with ferrigura's own look, measures and embedded fonts in Rust                             |
-| Diagram types    | 6 (flowchart, state, sequence, class, ER, XY chart)                            | 10 (adds gantt, mindmap, pie and quadrant)                                                                  |
-| Layout           | Its own TypeScript layout                                                      | ELK Layered, cose-bilkent, the tidy tree and optional TALA                                                  |
-| Text measurement | Width heuristics in TypeScript                                                 | Local registered faces or verified defaults; HarfRust and Chromium-aligned metrics                          |
-| Fonts            | External `@import` (`Inter`) with system fallback; no embedded subsets         | Embedded subsets by default, or name-only for inline SVG                                                    |
-| Labels           | SVG text                                                                       | SVG text                                                                                                    |
-| Themes           | 15+ built-in themes, Shiki/VS Code themes, CSS custom properties               | CSS custom properties with attribute fallbacks; Mermaid's redux themes and `accentColor`                    |
-| Output           | SVG, ASCII / Unicode                                                           | SVG                                                                                                         |
-| Runs in          | Any JavaScript runtime (browser, Node.js, edge), zero DOM                      | Rust: a library, a CLI and a native Node addon; no browser, no WebAssembly                                  |
-| License          | MIT                                                                            | MIT; ported parts under EPL-2.0 (ELK), MPL-2.0 (TALA), Apache-2.0 and BSD-3-Clause                          |
+| Topic            | beautiful-mermaid                                                      | ferrigura                                                                                |
+| ---------------- | ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| Goal             | Modern SVG and ASCII output for common Mermaid types in JavaScript     | Mermaid's syntax with ferrigura's own look, measures and embedded fonts in Rust          |
+| Diagram types    | 6 (flowchart, state, sequence, class, ER, XY chart)                    | 10 (adds gantt, mindmap, pie and quadrant)                                               |
+| Layout           | Its own TypeScript layout                                              | ELK Layered, cose-bilkent, the tidy tree and optional TALA                               |
+| Text measurement | Width heuristics in TypeScript                                         | Local registered faces or verified defaults; HarfRust and Chromium-aligned metrics       |
+| Fonts            | External `@import` (`Inter`) with system fallback; no embedded subsets | Embedded subsets by default, or name-only for inline SVG                                 |
+| Labels           | SVG text                                                               | SVG text                                                                                 |
+| Themes           | 15+ built-in themes, Shiki/VS Code themes, CSS custom properties       | CSS custom properties with attribute fallbacks; Mermaid's redux themes and `accentColor` |
+| Output           | SVG, ASCII / Unicode                                                   | SVG                                                                                      |
+| Runs in          | Any JavaScript runtime (browser, Node.js, edge), zero DOM              | Rust: a library, a CLI and a native Node addon; no browser, no WebAssembly               |
+| License          | MIT                                                                    | MIT; ported parts under EPL-2.0 (ELK), MPL-2.0 (TALA), Apache-2.0 and BSD-3-Clause       |
 
 ## What ferrigura can learn from it
 

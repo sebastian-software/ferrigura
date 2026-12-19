@@ -21,7 +21,7 @@ Pele reports 0.05 to 0.3 ms per diagram, against 6 to 82 ms for Mermaid.js, and 
 
 | Topic            | Pele                                                                                  | ferrigura                                                                                                |
 | ---------------- | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| Goal             | Mermaid's syntax, its own drawing                                                     | Mermaid's syntax with ferrigura's own look, measures and ported layout engines                            |
+| Goal             | Mermaid's syntax, its own drawing                                                     | Mermaid's syntax with ferrigura's own look, measures and ported layout engines                           |
 | Layout           | Its own layered, compound and lane layouts                                            | Mermaid's engines, ported: ELK Layered, cose-bilkent, the tidy tree, and each type's own renderer        |
 | Text measurement | Canvas in a browser, an Arial width table elsewhere; depends on the fonts of the host | Registered or verified default faces, shaped with HarfRust and rounded as Chromium rounds                |
 | Fonts            | The page's fonts (`--pele-font`); `mount()` measures again when they change           | Lexica Ultralegible and Atkinson Hyperlegible Mono by default, or local fonts supplied by the host       |
