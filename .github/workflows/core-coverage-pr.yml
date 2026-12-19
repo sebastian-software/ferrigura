@@ -28,6 +28,8 @@ jobs:
             features: ''
           - crate: ferrigura-model
             features: ''
+          - crate: ferrigura-syntax
+            features: ''
           - crate: ferrigura-text
             features: ''
           - crate: ferrigura
