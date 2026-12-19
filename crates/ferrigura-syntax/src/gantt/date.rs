@@ -1541,6 +1541,117 @@ mod tests {
         assert_eq!(parse_duration("3D"), None);
         assert_eq!(parse_duration("-1d"), None);
         assert_eq!(parse_duration("1e3d"), None);
+        assert_eq!(parse_duration("2M"), Some((2.0, Unit::Month)));
+        assert_eq!(parse_duration("1y"), Some((1.0, Unit::Year)));
+        assert_eq!(parse_duration("5m"), Some((5.0, Unit::Minute)));
+        assert_eq!(parse_duration(""), None);
+    }
+
+    #[test]
+    fn format_and_strict_parse_cover_extended_tokens_ordinals_and_offsets() {
+        // 2020-12-31T15:04:05.007Z (Thursday, ISO week 53 of 2020) and 2021-01-01T00:05:06.123Z.
+        let pm = make_date_raw(2020.0, 11.0, 31.0, 15.0, 4.0, 5.0, 7.0);
+        let am = make_date_raw(2021.0, 0.0, 1.0, 0.0, 5.0, 6.0, 123.0);
+        assert_eq!(format(f64::NAN, "YYYY").unwrap_or_default(), "Invalid Date");
+        assert_eq!(
+            format(
+                pm,
+                "[Y=]YYYY YY Q W WW GGGG k kk H HH h hh A a m mm s ss SSS d dd ddd dddd M MM MMM MMMM D DD Do"
+            )
+            .unwrap_or_default(),
+            "Y=2020 20 4 53 53 2020 15 15 15 15 3 03 PM pm 4 04 5 05 007 4 Th Thu Thursday 12 12 Dec December 31 31 31st"
+        );
+        assert_eq!(
+            format(am, "W WW GGGG k kk H h hh A a Do").unwrap_or_default(),
+            "53 53 2020 24 24 0 12 12 AM am 1st"
+        );
+        // Negative / sub-100 year formatting, ordinal 2nd/3rd/11th/12th/13th, and throwing gggg/z.
+        let yr5 = make_date_raw(5.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0);
+        let yr_neg = make_date_raw(-5.0, 0.0, 3.0, 0.0, 0.0, 0.0, 0.0);
+        assert_eq!(format(yr5, "YY Do").unwrap_or_default(), "5 2nd");
+        assert_eq!(format(yr_neg, "YY Do").unwrap_or_default(), "-5 3rd");
+        assert_eq!(
+            format(make_date_raw(2020.0, 0.0, 11.0, 0.0, 0.0, 0.0, 0.0), "Do").unwrap_or_default(),
+            "11th"
+        );
+        assert_eq!(
+            format(make_date_raw(2020.0, 0.0, 12.0, 0.0, 0.0, 0.0, 0.0), "Do").unwrap_or_default(),
+            "12th"
+        );
+        assert_eq!(
+            format(make_date_raw(2020.0, 0.0, 13.0, 0.0, 0.0, 0.0, 0.0), "Do").unwrap_or_default(),
+            "13th"
+        );
+        assert!(format(pm, "gggg").is_err());
+        assert!(format(pm, "wo").is_err());
+        assert!(format(pm, "z").is_err());
+
+        // Strict parsing with 12-hour AM/PM, month names, ordinals, 2-digit years, literals, ms, and UTC offsets.
+        assert_eq!(
+            strict_parse(
+                "2020 Dec 31st 03:04:05.007 PM UTC",
+                "YYYY MMM Do hh:mm:ss.SSS A [UTC]",
+                NOW
+            ),
+            Ok(Some(pm))
+        );
+        assert_eq!(
+            strict_parse(
+                "2021 January 1st 12:5:6.123 am",
+                "YYYY MMMM Do h:m:s.SSS a",
+                NOW
+            ),
+            Ok(Some(am))
+        );
+        // Non-zero UTC offsets parse via `parse_fields`, while strict round-trip under UTC
+        // matches `+00:00` / `+0000`.
+        assert_eq!(
+            parse_fields("20-12-31 15:04+02:00", "YY-MM-DD HH:mmZ", NOW),
+            Some(make_date_raw(2020.0, 11.0, 31.0, 13.0, 4.0, 0.0, 0.0))
+        );
+        assert_eq!(
+            parse_fields("69-01-01 00:00-0530", "YY-MM-DD HH:mmZZ", NOW),
+            Some(make_date_raw(1969.0, 0.0, 1.0, 5.0, 30.0, 0.0, 0.0))
+        );
+        assert_eq!(
+            parse_fields("2020-12-31T15:04:05Z", "YYYY-MM-DD[T]HH:mm:ssZ", NOW),
+            Some(make_date_raw(2020.0, 11.0, 31.0, 15.0, 4.0, 5.0, 0.0))
+        );
+        assert_eq!(
+            strict_parse("20-12-31 15:04+00:00", "YY-MM-DD HH:mmZ", NOW),
+            Ok(Some(make_date_raw(2020.0, 11.0, 31.0, 15.0, 4.0, 0.0, 0.0)))
+        );
+        assert_eq!(
+            strict_parse("69-01-01 00:00+0000", "YY-MM-DD HH:mmZZ", NOW),
+            Ok(Some(make_date_raw(1969.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0)))
+        );
+        // Signed year (`Y`) and 2-digit hour-only UTC offset (`+02`).
+        assert_eq!(
+            parse_fields("2020-01-01", "Y-MM-DD", NOW),
+            Some(make_date_raw(2020.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0))
+        );
+        assert_eq!(
+            parse_fields("-5-01-01", "Y-MM-DD", NOW),
+            Some(make_date_raw(-5.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0))
+        );
+        assert_eq!(
+            parse_fields("2020-01-01+02", "YYYY-MM-DDZ", NOW),
+            Some(make_date_raw(2020.0, 0.0, 1.0, -2.0, 0.0, 0.0, 0.0))
+        );
+        // Invalid strict parses (bad ordinal, bad month name, bad offset, non-finite make_date/make_day).
+        assert_eq!(strict_parse("2020 Foo 1", "YYYY MMM D", NOW), Ok(None));
+        assert_eq!(strict_parse("2020-12-31+99", "YYYY-MM-DDZ", NOW), Ok(None));
+        assert!(make_day(f64::INFINITY, 0.0, 1.0).is_nan());
+        assert!(make_day(2.0e9, 0.0, 1.0).is_nan());
+        assert!(make_date(f64::NAN, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0).is_nan());
+        assert_eq!(js_to_number("0x10"), 16.0);
+        assert_eq!(js_to_number("0b101"), 5.0);
+        assert_eq!(js_to_number("0o10"), 8.0);
+        assert!(js_to_number("+Infinity").is_infinite());
+        assert!(js_to_number("-Infinity").is_infinite());
+        assert_eq!(js_to_number("1e+2"), 100.0);
+        assert_eq!(js_to_number("1e-2"), 0.01);
+        assert_eq!(js_to_number("   "), 0.0);
     }
 
     #[test]

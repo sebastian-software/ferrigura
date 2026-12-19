@@ -36,7 +36,7 @@ Keep an unexplained gap visible. Remove dead paths only after establishing why t
 
 ## Pull request check
 
-The [pull request coverage check](../.github/workflows/core-coverage-pr.yml) measures `ferrigura-path`, `ferrigura-cose`, `ferrigura-model`, `ferrigura-text`, and `ferrigura` (with `--features tala`) on both revisions. The check fails if the proposed merge increases the count of missed lines, functions or regions. Adding covered test lines cannot offset a missed line by raising a percentage. Counts are aggregate, so review the changed code even when a new gap balances an old one.
+The [pull request coverage check](../.github/workflows/core-coverage-pr.yml) measures `ferrigura-path`, `ferrigura-cose`, `ferrigura-model`, `ferrigura-syntax`, `ferrigura-text`, and `ferrigura` (with `--features tala`) on both revisions. The check fails if the proposed merge increases the count of missed lines, functions or regions. Adding covered test lines cannot offset a missed line by raising a percentage. Counts are aggregate, so review the changed code even when a new gap balances an old one.
 
 Run the same comparison locally after generating both reports for a crate:
 
