@@ -16,12 +16,7 @@ use crate::words::{from_words, high_word, low_word, scalbn, set_high_word};
 pub(crate) fn rem_pio2(x: f64, y: &mut [f64; 2]) -> i32 {
     let hx = high_word(x);
     let ix = hx & 0x7FFF_FFFF;
-    if ix <= 0x3FE9_21FB {
-        // |x| ~<= pi/4, no reduction needed.
-        y[0] = x;
-        y[1] = 0.0;
-        return 0;
-    }
+    debug_assert!(ix > 0x3FE9_21FB && ix < 0x7FF0_0000);
     if ix < 0x4002_D97C {
         // |x| < 3pi/4, special case with n = +-1.
         if hx > 0 {
@@ -92,13 +87,7 @@ pub(crate) fn rem_pio2(x: f64, y: &mut [f64; 2]) -> i32 {
             n
         };
     }
-    // All other (large) arguments.
-    if ix >= 0x7FF0_0000 {
-        // x is infinite or NaN.
-        y[0] = f64::NAN;
-        y[1] = f64::NAN;
-        return 0;
-    }
+    // All other (large) finite arguments: callers filter out Inf and NaN.
     // Set z = scalbn(|x|, ilogb(x) - 23), built from the words as the C code does.
     let e0 = (ix >> 20) - 1046;
     let mut z = set_high_word(
@@ -132,10 +121,8 @@ fn kernel_rem_pio2(x: &[f64], y: &mut [f64; 2], e0: i32, ipio2: &[i32]) -> i32 {
     let jk: i32 = 4;
     let jp = jk;
     let jx = x.len() as i32 - 1;
-    let mut jv = (e0 - 3) / 24;
-    if jv < 0 {
-        jv = 0;
-    }
+    let jv = (e0 - 3) / 24;
+    debug_assert!(jv >= 0);
     let mut q0 = e0 - 24 * (jv + 1);
 
     let mut f = [0.0f64; 20];
@@ -207,11 +194,8 @@ fn kernel_rem_pio2(x: &[f64], y: &mut [f64; 2], e0: i32, ipio2: &[i32]) -> i32 {
                 }
             }
             if q0 > 0 {
-                match q0 {
-                    1 => iq[(jz - 1) as usize] &= 0x7F_FFFF,
-                    2 => iq[(jz - 1) as usize] &= 0x3F_FFFF,
-                    _ => {}
-                }
+                // q0 = e0 - 24 * (jv + 1) <= 2, so positive q0 is always 1 or 2.
+                iq[(jz - 1) as usize] &= if q0 == 1 { 0x7F_FFFF } else { 0x3F_FFFF };
             }
             if ih == 2 {
                 z = 1.0 - z;

@@ -400,9 +400,7 @@ fn div_parts([n0, n1, en]: [f64; 3], [d0, d1, ed]: [f64; 3]) -> Option<[f64; 3]>
     let q2 = rem / dh;
     let (qh, ql) = two_sum(q1, q2);
     let eps = 2.0 * ((en + qh.abs() * ed) / abs_d) + TWO_M96 * qh.abs();
-    if !qh.is_finite() || !ql.is_finite() || !eps.is_finite() {
-        return None;
-    }
+    debug_assert!(qh.is_finite() && ql.is_finite() && eps.is_finite());
     Some([qh, ql, eps])
 }
 

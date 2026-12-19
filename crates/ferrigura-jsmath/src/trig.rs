@@ -10,7 +10,7 @@ use crate::constants::{
 };
 use crate::fused::{mul_add, mul_sub, sub_mul};
 use crate::rem_pio2::rem_pio2;
-use crate::words::{from_words, high_word, low_word, set_low_word};
+use crate::words::{from_words, high_word, set_low_word};
 
 /// `sin(x)` (V8's `ieee754::sin`).
 #[must_use]
@@ -127,10 +127,6 @@ fn kernel_tan(x: f64, y: f64, iy: i32) -> f64 {
     let hx = high_word(x);
     let ix = hx & 0x7FFF_FFFF;
     if ix < 0x3E30_0000 && (x as i32) == 0 {
-        let low = low_word(x);
-        if ((ix as u32 | low) | (iy + 1) as u32) == 0 {
-            return TAN_ONE / x.abs();
-        }
         if iy == 1 {
             return x;
         }

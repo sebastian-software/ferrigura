@@ -9,7 +9,7 @@
 // them are the values of the standard constants, which the lint would have us replace.
 #![allow(clippy::approx_constant)]
 
-use crate::fused::{CONTRACTS, mul_add};
+use crate::fused::mul_add;
 
 /// A double-double number: `hi + lo`, with `|lo| <= ulp(hi)/2`. Fields in llvm-libc's order.
 #[derive(Clone, Copy, Debug)]
@@ -40,9 +40,10 @@ pub(crate) fn exact_mult(a: f64, b: f64) -> Dd {
 pub(crate) fn dd_div(a: Dd, b: Dd) -> Dd {
     let q = 1.0 / b.hi;
     let r_hi = a.hi * q;
-    let (e_hi, e_lo) = if CONTRACTS {
-        (mul_add(b.hi, -r_hi, a.hi), mul_add(b.lo, -r_hi, a.lo))
-    } else {
+    #[cfg(any(target_arch = "aarch64", target_feature = "fma"))]
+    let (e_hi, e_lo) = (mul_add(b.hi, -r_hi, a.hi), mul_add(b.lo, -r_hi, a.lo));
+    #[cfg(not(any(target_arch = "aarch64", target_feature = "fma")))]
+    let (e_hi, e_lo) = {
         let bh = exact_mult(b.hi, -r_hi);
         let bl = exact_mult(b.lo, -r_hi);
         ((a.hi + bh.hi) + bh.lo, (a.lo + bl.hi) + bl.lo)
@@ -292,11 +293,9 @@ pub fn atan2(y: f64, x: f64) -> f64 {
             if !scale_down {
                 den *= 2f64.powi(64);
             }
-        } else if scale_down {
+        } else {
             den *= 2f64.powi(-64);
-            if !scale_up {
-                num *= 2f64.powi(-64);
-            }
+            num *= 2f64.powi(-64);
         }
         min_abs = num.to_bits();
         max_abs = den.to_bits();

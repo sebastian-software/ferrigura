@@ -89,5 +89,17 @@ mod tests {
         assert_eq!(scalbn(3.0, 0), 3.0);
         assert_eq!(scalbn(1.0, 1100), f64::INFINITY);
         assert_eq!(scalbn(1.0, -1100), 0.0);
+        // Multi-step scaling in both directions and exponent clamping past +-2046.
+        assert_eq!(
+            scalbn(f64::MIN_POSITIVE, 2045),
+            f64::from_bits(0x7FE0_0000_0000_0000)
+        );
+        assert_eq!(scalbn(f64::from_bits(1), 2047), 2f64.powi(973));
+        assert_eq!(scalbn(f64::MIN_POSITIVE, 3100), f64::INFINITY);
+        assert_eq!(
+            scalbn(f64::MAX, -2045),
+            f64::from_bits(0x001F_FFFF_FFFF_FFFF)
+        );
+        assert_eq!(scalbn(f64::MAX, -3100), 0.0);
     }
 }
