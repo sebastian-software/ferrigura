@@ -69,7 +69,6 @@ Options:
                           color scheme. By default the configured theme decides.
       --layout-engine <ENGINE>
                           `elk` or `tala` (requires a TALA-enabled build)
-      --compat            Draw Mermaid's geometry and look instead of ferrigura's own
       --animate           Draw a supported diagram once, one line at a time, with embedded CSS
       --animation-speed <N>
                           Positive multiplier of 700 SVG units/s on average; enables animation
@@ -105,7 +104,6 @@ struct Job {
     id: Option<String>,
     now: Option<i64>,
     scheme: Option<ColorScheme>,
-    compat: bool,
     no_embed_fonts: bool,
     font_sources: Vec<FontSource>,
     layout_engine: Option<LayoutEngine>,
@@ -264,7 +262,6 @@ fn parse_args<I: IntoIterator<Item = OsString>>(args: I) -> Result<Command, Stri
             "--layout-engine" => {
                 job.layout_engine = Some(layout_engine(&value(&mut args, &argument)?)?);
             }
-            "--compat" => job.compat = true,
             "--no-embed-fonts" => job.no_embed_fonts = true,
             "--animate" => {
                 job.animation.get_or_insert_default();
@@ -477,7 +474,6 @@ fn run(job: &Job) -> Result<(), String> {
     let options = RenderOptions {
         id: job.id.clone(),
         color_scheme: job.scheme,
-        compat: job.compat,
         no_embed_fonts: job.no_embed_fonts,
         font_sources: job.font_sources.clone(),
         animation: job.animation,

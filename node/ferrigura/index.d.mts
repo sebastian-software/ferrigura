@@ -18,8 +18,6 @@ export type FontSource = {
   url: string;
 };
 export type RenderOptions = {
-  /** True draws Mermaid's geometry and look. False (default) draws ferrigura's own look and measures for every type. */
-  compat?: boolean;
   /** Omit font data from the SVG while keeping text measurements. Defaults to false. */
   noEmbedFonts?: boolean;
   /** Include external sources for used faces. Requires noEmbedFonts: true. */

@@ -22,7 +22,6 @@ const options: RenderOptions = {
   now: 1704067200000,
   id: 'example',
   colorScheme: 'auto',
-  compat: true,
   noEmbedFonts: true,
   fontSources: [source],
 };
@@ -42,8 +41,8 @@ render('pie', {}, { colorScheme: 'wrong' });
 // @ts-expect-error The removed flowchart-only option must not reappear.
 render('flowchart TD\n A --> B', {}, { flowchartMode: 'mermaid' });
 
-// @ts-expect-error Compatibility is a boolean render option.
-render('sequenceDiagram', {}, { compat: 'true' });
+// @ts-expect-error The removed compat option must not reappear.
+render('sequenceDiagram', {}, { compat: true });
 // @ts-expect-error Font embedding is a boolean render option.
 render('sequenceDiagram', {}, { noEmbedFonts: 'true' });
 // @ts-expect-error A font source requires a URL.

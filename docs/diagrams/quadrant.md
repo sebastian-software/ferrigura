@@ -4,7 +4,7 @@ The quadrant chart places labeled points on a square divided into four quadrants
 
 ## Default look
 
-By default, ferrigura draws a quadrant chart in its own look ([0023](../decisions/0023-the-default-rendering.md)); `compat` draws the reference's ([flowchart](./flowchart.md#default-look)). The default separates the four rounded panels with narrow gaps and emphasizes each heading. A translucent halo surrounds each point. The renderer measures labels and tries positions below, above and beside the point without moving its coordinates. It checks for collisions with other points and labels on charts with up to 512 points. Dense or oversized labels can still overlap.
+Ferrigura draws a quadrant chart in its own look ([0023](../decisions/0023-the-default-rendering.md), [flowchart](./flowchart.md#default-look)). It separates the four rounded panels with narrow gaps and emphasizes each heading. A translucent halo surrounds each point. The renderer measures labels and tries positions below, above and beside the point without moving its coordinates. It checks for collisions with other points and labels on charts with up to 512 points. Dense or oversized labels can still overlap.
 
 | Element                      | Default                                                                                                                              |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
@@ -13,7 +13,7 @@ By default, ferrigura draws a quadrant chart in its own look ([0023](../decision
 | Quadrant labels, axis labels | The muted `titleColor`                                                                                                               |
 | Points                       | The first series color; their labels and the title in the text color                                                                 |
 
-The chart's colors are presentation attributes, so `colorScheme: auto` draws the light set, as `compat` does.
+The chart's colors are presentation attributes, so `colorScheme: auto` draws the light set.
 
 ## Model
 

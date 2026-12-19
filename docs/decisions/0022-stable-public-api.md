@@ -13,7 +13,7 @@
 
 The promise covers supported diagram syntax, documented configuration keys and value meanings, and documented defaults and precedence. Site settings override defaults. Diagram front matter and then init directives supply document overrides for eligible keys, subject to the merge and typed-reader rules in [0008](./0008-canonical-model-and-typed-views.md). The host controls secure keys and the `maxTextSize` and `maxEdges` limits. The host selects font sources and render options. Documented font discovery, cache, and offline environment settings are part of the interface. See [Fonts](../fonts.md#default-fonts-and-offline-use). An explicitly requested layout engine takes precedence over the document's setting. Keys imported from the Mermaid schema that ferrigura does not implement carry no behavioral promise.
 
-The default mode uses ferrigura's look and measures ([0023](./0023-the-default-rendering.md)). Choose `compat: true` in Rust or Node.js or `--compat` in the CLI for Mermaid's geometry and look, including its flowchart routing ([0019](./0019-mermaid-geometry-with-compat.md)). Layout, visual details, generated IDs, and SVG bytes may change for rendering fixes. The supported options, their documented meanings, and the two render modes stay in place. Determinism is defined for fixed render conditions in [0018](./0018-deterministic-output.md). Output changes go through the snapshot and verification checks in [0005](./0005-quality-gates.md) and [0015](./0015-differential-testing.md).
+Ferrigura renders every supported diagram type with its own look and measures ([0023](./0023-the-default-rendering.md)). Layout, visual details, generated IDs, and SVG bytes may change for rendering fixes. The supported options and their documented meanings stay in place. Determinism is defined for fixed render conditions in [0018](./0018-deterministic-output.md). Output changes go through the snapshot and verification checks in [0005](./0005-quality-gates.md) and [0015](./0015-differential-testing.md).
 
 ## Errors and API growth
 
@@ -24,7 +24,6 @@ Rust exposes `Error::Parse`, `Config`, `Options`, `Text`, `Layout`, and `Unsuppo
 ## Updating pre-1.0 callers
 
 - Use `ferrigura::ParseError` and `ferrigura::TextError` to match error payloads without importing an implementation crate. Match `TextError::Shape(message)` for the diagnostic string. Add a fallback to an exhaustive match on `ferrigura::Error`.
-- Use `RenderOptions { compat: true, ..Default::default() }` in place of `FlowchartMode::Mermaid`, `{ compat: true }` in place of `{ flowchartMode: 'mermaid' }`, and `--compat` in place of `--flowchart-mode mermaid`. Omitting the switch selects ferrigura's layout and look.
 - Geometry comparison tools in the checkout import the flowchart hooks from `ferrigura::probes`.
 
 ## Checks
@@ -33,4 +32,4 @@ CI runs a Rust consumer example through the documented facade paths and compares
 
 ## Related
 
-[0004](./0004-one-version-one-release.md), [0018](./0018-deterministic-output.md), [0019](./0019-mermaid-geometry-with-compat.md), [0020](./0020-diagram-types-as-plugins.md), [0023](./0023-the-default-rendering.md), [0026](./0026-experimental-tala-selection.md).
+[0004](./0004-one-version-one-release.md), [0018](./0018-deterministic-output.md), [0020](./0020-diagram-types-as-plugins.md), [0023](./0023-the-default-rendering.md), [0026](./0026-experimental-tala-selection.md).

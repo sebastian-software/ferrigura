@@ -68,15 +68,6 @@ pub enum LayoutEngine {
 /// The options of a render that are not Mermaid configuration.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RenderOptions {
-    /// Draw Mermaid's geometry and look instead of ferrigura's own. Defaults to false: every
-    /// diagram type is drawn in ferrigura's look, with hairline outlines, color by the role of a
-    /// node, rounded corners and soft shadows, and with its own measures: a node grows to give its
-    /// edges room, spacings and group paddings are wider, and sequence diagrams and mindmaps have
-    /// a layout of their own. `true` uses Mermaid styling and, unless TALA is explicitly
-    /// selected, Mermaid geometry. Font and
-    /// readability fixes apply in both renderings, and the user's `themeVariables` and `classDef`
-    /// styles apply on top of both.
-    pub compat: bool,
     /// Omit font data and refer to the measured families by name. Use this for inline
     /// SVG when the host page provides the same faces under their registered names.
     /// Defaults to false, so standalone SVGs include their fonts.
@@ -223,12 +214,6 @@ pub struct Renderer {
     configuration: String,
     /// The user's theme overrides, which the two schemes below are computed with.
     overrides: Value,
-    /// The tokens of `redux-color` with the site overrides, resolved lazily and shared with views
-    /// whose effective theme variables match.
-    light_tokens: OnceLock<Arc<ThemeTokens>>,
-    /// The tokens of `redux-dark-color` with the site overrides, resolved lazily and shared with
-    /// views whose effective theme variables match.
-    dark_tokens: OnceLock<Arc<ThemeTokens>>,
     /// The light tokens of the default rendering with the site overrides, resolved at first use.
     design_light_tokens: OnceLock<Arc<ThemeTokens>>,
     /// The dark tokens of the default rendering with the site overrides, resolved at first use.
@@ -420,7 +405,6 @@ impl Renderer {
                     #[cfg(feature = "tala")]
                     if kind == DiagramType::Flowchart
                         && engine.is_none()
-                        && !options.compat
                         && !user_sets_layout(Some(self.site.settings()), &prepared.directive)
                         && !ferrigura_syntax::requests_elk(&prepared.source)
                     {
@@ -463,23 +447,6 @@ impl Renderer {
         Ok(max_edges)
     }
 
-    /// Cached typed tokens for a shipped theme with the site's `themeVariables` overrides.
-    fn site_tokens(&self, theme: Theme) -> Arc<ThemeTokens> {
-        let slot = match theme {
-            Theme::ReduxColor => &self.light_tokens,
-            Theme::ReduxDarkColor => &self.dark_tokens,
-        };
-        Arc::clone(slot.get_or_init(|| {
-            if self.site.has_theme_overrides() {
-                Arc::new(ThemeTokens::from_value(
-                    self.site.site_theme_variables(theme),
-                ))
-            } else {
-                theme.default_tokens()
-            }
-        }))
-    }
-
     /// Cached default rendering's tokens for `tone` with the site's `themeVariables` overrides.
     fn design_tone_tokens(&self, tone: Tone) -> Arc<ThemeTokens> {
         let slot = match tone {
@@ -489,20 +456,17 @@ impl Renderer {
         Arc::clone(slot.get_or_init(|| design_tokens_for(tone, &self.overrides)))
     }
 
-    /// Resolves only the scheme or design tokens that `Prepared::theme` will actually read.
+    /// Resolves only the light or dark design tokens that `Prepared::theme` will actually read.
     fn resolve_tokens(
         &self,
         scheme: Option<ColorScheme>,
-        design: Option<Tone>,
+        design: Tone,
         directive: Option<(&Value, &DirectiveTokens)>,
     ) -> (Arc<ThemeTokens>, Arc<ThemeTokens>) {
         let need_light = matches!(scheme, Some(ColorScheme::Light | ColorScheme::Auto))
-            || (scheme.is_none() && design == Some(Tone::Light));
+            || (scheme.is_none() && design == Tone::Light);
         let need_dark = matches!(scheme, Some(ColorScheme::Dark | ColorScheme::Auto))
-            || (scheme.is_none() && design == Some(Tone::Dark));
-        if !need_light && !need_dark {
-            return (ThemeTokens::empty_shared(), ThemeTokens::empty_shared());
-        }
+            || (scheme.is_none() && design == Tone::Dark);
         let directive_overrides = directive.and_then(|(dir, tokens)| {
             if dir.get("themeVariables").is_none() && dir.get("fontFamily").is_none() {
                 return None;
@@ -512,56 +476,32 @@ impl Renderer {
         });
         let Some((overrides, tokens)) = directive_overrides else {
             let light = if need_light {
-                if design.is_some() {
-                    self.design_tone_tokens(Tone::Light)
-                } else {
-                    self.site_tokens(Theme::ReduxColor)
-                }
+                self.design_tone_tokens(Tone::Light)
             } else {
                 ThemeTokens::empty_shared()
             };
             let dark = if need_dark {
-                if design.is_some() {
-                    self.design_tone_tokens(Tone::Dark)
-                } else {
-                    self.site_tokens(Theme::ReduxDarkColor)
-                }
+                self.design_tone_tokens(Tone::Dark)
             } else {
                 ThemeTokens::empty_shared()
             };
             return (light, dark);
         };
         let light = if need_light {
-            if design.is_some() {
-                Arc::clone(
-                    tokens
-                        .design_light
-                        .get_or_init(|| design_tokens_for(Tone::Light, overrides)),
-                )
-            } else {
-                Arc::clone(
-                    tokens
-                        .light
-                        .get_or_init(|| Theme::ReduxColor.tokens_shared(Some(overrides))),
-                )
-            }
+            Arc::clone(
+                tokens
+                    .design_light
+                    .get_or_init(|| design_tokens_for(Tone::Light, overrides)),
+            )
         } else {
             ThemeTokens::empty_shared()
         };
         let dark = if need_dark {
-            if design.is_some() {
-                Arc::clone(
-                    tokens
-                        .design_dark
-                        .get_or_init(|| design_tokens_for(Tone::Dark, overrides)),
-                )
-            } else {
-                Arc::clone(
-                    tokens
-                        .dark
-                        .get_or_init(|| Theme::ReduxDarkColor.tokens_shared(Some(overrides))),
-                )
-            }
+            Arc::clone(
+                tokens
+                    .design_dark
+                    .get_or_init(|| design_tokens_for(Tone::Dark, overrides)),
+            )
         } else {
             ThemeTokens::empty_shared()
         };
@@ -597,7 +537,7 @@ impl Renderer {
         let scheme = options.color_scheme;
         if is_empty_object(&directive) {
             let view = self.view(plugin);
-            let design = (!options.compat).then(|| design_tone(scheme, &view));
+            let design = design_tone(scheme, &view);
             let (light_tokens, dark_tokens) = self.resolve_tokens(scheme, design, None);
             return Ok(Prepared {
                 site: &self.site,
@@ -615,7 +555,7 @@ impl Renderer {
             });
         }
         let (view, directive_tokens) = self.directive_view(plugin, &directive);
-        let design = (!options.compat).then(|| design_tone(scheme, &view));
+        let design = design_tone(scheme, &view);
         let (light_tokens, dark_tokens) =
             self.resolve_tokens(scheme, design, Some((&directive, &directive_tokens)));
         Ok(Prepared {
@@ -661,7 +601,6 @@ impl Renderer {
             plugin,
             directive,
             self.fonts.is_some(),
-            |theme| self.site_tokens(theme),
         ));
         let tokens = Arc::new(DirectiveTokens::default());
         let mut kept = lock(&self.directive_views);
@@ -697,7 +636,6 @@ impl Renderer {
                         plugin,
                         &Value::empty_object(),
                         false,
-                        |theme| self.site_tokens(theme),
                     ));
                     lock(&DEFAULT_VIEWS).entry(kind).or_insert(resolved).clone()
                 }
@@ -712,7 +650,6 @@ impl Renderer {
                     plugin,
                     &Value::empty_object(),
                     self.fonts.is_some(),
-                    |theme| self.site_tokens(theme),
                 ));
                 lock(&self.views).entry(kind).or_insert(resolved).clone()
             }
@@ -976,8 +913,6 @@ impl RendererBuilder {
         let fonts = fonts.map(Arc::new);
         Renderer {
             limits,
-            light_tokens: OnceLock::new(),
-            dark_tokens: OnceLock::new(),
             design_light_tokens: OnceLock::new(),
             design_dark_tokens: OnceLock::new(),
             configuration,
@@ -1117,34 +1052,23 @@ fn validate_layout_engine(kind: DiagramType, engine: LayoutEngine) -> Result<(),
     Err(RenderError::Options(reason.to_owned()))
 }
 
-/// The view of a diagram type, its configuration in the diagram's scope and typed, the tokens of its
-/// configured theme, and the globals the renderers read.
+/// The view of a diagram type, its configuration in the diagram's scope and typed, and the globals
+/// the renderers read.
 #[derive(Debug)]
 struct View {
     /// The configuration in the diagram's scope, untyped: the facade reads from it what the schema
-    /// does not type as the reference reads it (the sequence's `wrap`).
+    /// does not type (the sequence's `wrap`).
     effective: Value,
     /// The sections of the same configuration that the diagram type's renderer reads, typed; the
     /// other sections keep their defaults, and the top level is read into `globals`.
     config: MermaidConfig,
-    /// The tokens of the configured theme: the `themeVariables` of the configuration. A view whose
-    /// theme variables are those of the view without a directive shares that view's tokens.
-    configured_tokens: Arc<ThemeTokens>,
     /// The global options of the configuration, as the view resolves them.
     globals: Globals,
 }
 
 impl View {
     /// The view of a diagram type, with the directive merged on top of the site configuration.
-    /// `site_tokens` supplies the renderer's cached tokens for a shipped theme with site overrides,
-    /// so views whose resolved `themeVariables` match the site's share the same `Arc<ThemeTokens>`.
-    fn resolve(
-        site: &SiteConfig,
-        plugin: Plugin,
-        directive: &Value,
-        supplied_fonts: bool,
-        site_tokens: impl FnOnce(Theme) -> Arc<ThemeTokens>,
-    ) -> Self {
+    fn resolve(site: &SiteConfig, plugin: Plugin, directive: &Value, supplied_fonts: bool) -> Self {
         let kind = plugin.kind();
         let diagram_key = kind.config_key();
         let (mut effective, resolved_theme) =
@@ -1181,27 +1105,8 @@ impl View {
         // plugins links the reading code of their sections only (decision 0020).
         let mut config = MermaidConfig::default();
         plugin.read(&effective, &mut config);
-        // Share the renderer's cached `Arc<ThemeTokens>` whenever the resolved theme variables
-        // match the site's variables for the active theme.
-        let configured_tokens = match resolved_theme {
-            ResolvedThemeVariables::Site(theme) => site_tokens(theme),
-            ResolvedThemeVariables::Custom(variables) => {
-                let theme = Theme::from_name(
-                    effective
-                        .get("theme")
-                        .and_then(Value::as_str)
-                        .unwrap_or(site.site_theme()),
-                );
-                if identical(&variables, site.site_theme_variables(theme)) {
-                    site_tokens(theme)
-                } else {
-                    Arc::new(ThemeTokens::from_value(&variables))
-                }
-            }
-        };
         Self {
             globals: Globals::of_top(&top),
-            configured_tokens,
             effective,
             config,
         }
@@ -1288,27 +1193,24 @@ struct Prepared<'a> {
     light_tokens: Arc<ThemeTokens>,
     dark_tokens: Arc<ThemeTokens>,
     scheme: Option<ColorScheme>,
-    /// The tone of the default rendering, when the render draws in it.
-    design: Option<Tone>,
+    /// The tone of the rendering.
+    design: Tone,
 }
 
 impl Prepared<'_> {
-    /// The theme of the render as typed tokens: the configured theme, or the scheme that the color
-    /// scheme chooses, with the light scheme as the primary one when the render draws both. In the
-    /// default rendering without a color scheme, the configured theme chooses the tone.
+    /// The theme of the render as typed tokens: the configured theme's tone, or the scheme that
+    /// `color_scheme` chooses, with the light scheme as the primary one when the render draws both.
     fn theme(&self) -> ThemeView<'_> {
         match self.scheme {
-            None if self.design == Some(Tone::Dark) => ThemeView {
-                light: &self.dark_tokens,
-                dark: None,
-            },
-            None if self.design.is_some() => ThemeView {
-                light: &self.light_tokens,
-                dark: None,
-            },
-            None => ThemeView {
-                light: &self.view.configured_tokens,
-                dark: None,
+            None => match self.design {
+                Tone::Dark => ThemeView {
+                    light: &self.dark_tokens,
+                    dark: None,
+                },
+                Tone::Light => ThemeView {
+                    light: &self.light_tokens,
+                    dark: None,
+                },
             },
             Some(ColorScheme::Light) => ThemeView {
                 light: &self.light_tokens,
@@ -1443,7 +1345,7 @@ fn with_flowchart<T>(
     )
     .map_err(|ferrigura_syntax::flowchart::FlowchartError::Syntax(error)| error)?;
     let mut section = Section::of(&prepared.view.config);
-    section.design = prepared.design;
+    section.design = Some(prepared.design);
     step(&Context {
         fonts: prepared.fonts,
         diagram: &diagram,
@@ -1515,12 +1417,10 @@ fn directive_hash(kind: DiagramType, value: &Value) -> u64 {
     h
 }
 
-/// Lazily resolved scheme and design tokens for a cached directive, shared across cache hits.
+/// Lazily resolved design tokens for a cached directive, shared across cache hits.
 #[derive(Debug, Default)]
 struct DirectiveTokens {
     overrides: OnceLock<Value>,
-    light: OnceLock<Arc<ThemeTokens>>,
-    dark: OnceLock<Arc<ThemeTokens>>,
     design_light: OnceLock<Arc<ThemeTokens>>,
     design_dark: OnceLock<Arc<ThemeTokens>>,
 }
@@ -1651,7 +1551,6 @@ fn derived_id(
     // Tag non-default options with a byte that cannot occur in UTF-8. Leaving the suffix empty
     // preserves the ID for renders without options. Numbers use a fixed byte order.
     let RenderOptions {
-        compat,
         no_embed_fonts,
         font_sources,
         animation,
@@ -1659,9 +1558,6 @@ fn derived_id(
         color_scheme,
         now,
     } = options;
-    if *compat {
-        hash.write(b"\xffcompat");
-    }
     if *no_embed_fonts {
         hash.write(b"\xffno_embed_fonts");
     }
@@ -2031,7 +1927,6 @@ mod view_tests {
             );
         }
         assert_eq!(shared.config, full.config, "{case}");
-        assert_eq!(*shared.configured_tokens, *full.configured_tokens, "{case}");
         assert_eq!(shared.globals, full.globals, "{case}");
     }
 
@@ -2083,17 +1978,7 @@ mod view_tests {
                     let directive = json(directive.clone());
                     let case = format!("{:?} with {directive:?}", plugin.kind());
                     let full = resolve_full_uncached(&site, plugin, &directive, *supplied_fonts);
-                    let light = OnceLock::new();
-                    let dark = OnceLock::new();
-                    let shared = View::resolve(&site, plugin, &directive, *supplied_fonts, |t| {
-                        let slot = match t {
-                            Theme::ReduxColor => &light,
-                            Theme::ReduxDarkColor => &dark,
-                        };
-                        Arc::clone(slot.get_or_init(|| {
-                            Arc::new(ThemeTokens::from_value(site.site_theme_variables(t)))
-                        }))
-                    });
+                    let shared = View::resolve(&site, plugin, &directive, *supplied_fonts);
                     assert_same(&shared, &full, plugin.kind().config_key(), &case);
                 }
             }
@@ -2135,53 +2020,15 @@ mod view_tests {
         }
         let mut config = MermaidConfig::default();
         plugin.read(&effective, &mut config);
-        let variables = effective.get("themeVariables");
-        let configured_tokens = Arc::new(ThemeTokens::from_value(
-            variables.unwrap_or(&Value::empty_object()),
-        ));
         View {
             globals: Globals::of_top(&top),
-            configured_tokens,
             effective,
             config,
         }
     }
 
     #[test]
-    fn a_directive_that_leaves_the_theme_alone_shares_the_tokens_of_the_plain_view() {
-        let renderer = Renderer::new(&Value::empty_object());
-        let plugin = diagrams::pie();
-        let plain = renderer.view(plugin);
-        let resolve = |directive: serde_json::Value| {
-            View::resolve(&renderer.site, plugin, &json(directive), false, |theme| {
-                renderer.site_tokens(theme)
-            })
-        };
-        let untouched = resolve(serde_json::json!({ "pie": { "textPosition": 0.9 } }));
-        assert!(Arc::ptr_eq(
-            &untouched.configured_tokens,
-            &plain.configured_tokens
-        ));
-        // Plain views of other light-themed diagram types share the exact same `Arc<ThemeTokens>`.
-        let flow = renderer.view(diagrams::flowchart());
-        assert!(Arc::ptr_eq(
-            &flow.configured_tokens,
-            &plain.configured_tokens
-        ));
-        // A dark-themed directive uses the dark site tokens (distinct from light, shared with renderer).
-        let themed = resolve(serde_json::json!({ "theme": "dark" }));
-        assert!(!Arc::ptr_eq(
-            &themed.configured_tokens,
-            &plain.configured_tokens
-        ));
-        assert!(Arc::ptr_eq(
-            &themed.configured_tokens,
-            &renderer.site_tokens(Theme::ReduxDarkColor)
-        ));
-    }
-
-    #[test]
-    fn directive_cache_reuses_scheme_and_design_tokens_with_pinned_parity() {
+    fn directive_cache_reuses_design_tokens_with_pinned_parity() {
         let sites: Vec<(Value, bool)> = vec![
             (Value::empty_object(), false),
             (
@@ -2229,23 +2076,6 @@ mod view_tests {
                 color_scheme: Some(ColorScheme::Auto),
                 ..RenderOptions::default()
             },
-            RenderOptions {
-                id: Some("pinned".into()),
-                compat: true,
-                ..RenderOptions::default()
-            },
-            RenderOptions {
-                id: Some("pinned".into()),
-                compat: true,
-                color_scheme: Some(ColorScheme::Auto),
-                ..RenderOptions::default()
-            },
-            RenderOptions {
-                id: Some("pinned".into()),
-                compat: true,
-                color_scheme: Some(ColorScheme::Dark),
-                ..RenderOptions::default()
-            },
         ];
 
         for (site, with_font) in &sites {
@@ -2285,23 +2115,13 @@ mod view_tests {
                 "themeVariables": { "primaryColor": "#ff4400" },
             }));
             let (v1, t1) = shared.directive_view(diagrams::flowchart(), &dir);
-            let (l1, d1) = shared.resolve_tokens(Some(ColorScheme::Auto), None, Some((&dir, &t1)));
-            let (dl1, dd1) = shared.resolve_tokens(
-                Some(ColorScheme::Auto),
-                Some(Tone::Light),
-                Some((&dir, &t1)),
-            );
+            let (dl1, dd1) =
+                shared.resolve_tokens(Some(ColorScheme::Auto), Tone::Light, Some((&dir, &t1)));
             let (v2, t2) = shared.directive_view(diagrams::flowchart(), &dir);
-            let (l2, d2) = shared.resolve_tokens(Some(ColorScheme::Auto), None, Some((&dir, &t2)));
-            let (dl2, dd2) = shared.resolve_tokens(
-                Some(ColorScheme::Auto),
-                Some(Tone::Light),
-                Some((&dir, &t2)),
-            );
+            let (dl2, dd2) =
+                shared.resolve_tokens(Some(ColorScheme::Auto), Tone::Light, Some((&dir, &t2)));
             assert!(Arc::ptr_eq(&v1, &v2));
             assert!(Arc::ptr_eq(&t1, &t2));
-            assert!(Arc::ptr_eq(&l1, &l2));
-            assert!(Arc::ptr_eq(&d1, &d2));
             assert!(Arc::ptr_eq(&dl1, &dl2));
             assert!(Arc::ptr_eq(&dd1, &dd2));
         }
@@ -2334,33 +2154,30 @@ mod view_tests {
             "%%{init: {'fontFamily': 'Beta'}}%%\n",
             "%%{init: {'themeVariables': {'fontFamily': 'Beta'}}}%%\n",
         ];
-        for compat in [false, true] {
-            for color_scheme in [
-                None,
-                Some(ColorScheme::Light),
-                Some(ColorScheme::Dark),
-                Some(ColorScheme::Auto),
+        for color_scheme in [
+            None,
+            Some(ColorScheme::Light),
+            Some(ColorScheme::Dark),
+            Some(ColorScheme::Auto),
+        ] {
+            let options = RenderOptions {
+                color_scheme,
+                id: Some("sec".into()),
+                ..RenderOptions::default()
+            };
+            for (renderer, prefixes) in [
+                (&shared, blocked_theme.as_slice()),
+                (&font_renderer, blocked_fonts.as_slice()),
             ] {
-                let options = RenderOptions {
-                    compat,
-                    color_scheme,
-                    id: Some("sec".into()),
-                    ..RenderOptions::default()
-                };
-                for (renderer, prefixes) in [
-                    (&shared, blocked_theme.as_slice()),
-                    (&font_renderer, blocked_fonts.as_slice()),
-                ] {
-                    let expected = renderer.render_with(plain, &options).unwrap();
-                    for prefix in prefixes {
-                        let actual = renderer
-                            .render_with(&format!("{prefix}{plain}"), &options)
-                            .unwrap();
-                        assert!(
-                            actual == expected,
-                            "{options:?} with {prefix:?} changed the render"
-                        );
-                    }
+                let expected = renderer.render_with(plain, &options).unwrap();
+                for prefix in prefixes {
+                    let actual = renderer
+                        .render_with(&format!("{prefix}{plain}"), &options)
+                        .unwrap();
+                    assert!(
+                        actual == expected,
+                        "{options:?} with {prefix:?} changed the render"
+                    );
                 }
             }
         }

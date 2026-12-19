@@ -61,15 +61,6 @@ void test('native entry points throw JavaScript errors for Rust panics and remai
   assert.equal(renderer.render(PIE), svg);
 });
 
-void test('the default rendering and compat are chosen per render', () => {
-  const text = 'flowchart TD\n A[Draft] --> B{Review}\n B -->|Changes| A\n B --> C[Publish]\n';
-  const renderer = new Renderer();
-  const compatible = renderer.render(text, { compat: true });
-  assert.equal(renderer.render(text), render(text, {}, { compat: false }));
-  assert.notEqual(renderer.render(text), compatible);
-  assert.equal(renderer.render(text, { compat: true }), compatible);
-});
-
 void test('TALA selection follows the addon build feature', () => {
   const flow = 'flowchart TB\n A[Worker] -->|retry| A\n';
   const options = { id: 'example', layoutEngine: 'tala' };
@@ -83,22 +74,14 @@ void test('TALA selection follows the addon build feature', () => {
   assert.match(svg, />retry<\/tspan>/);
   assert.equal(new Renderer().render(flow, options), svg);
   assert.notEqual(render(flow, undefined, { ...options, layoutEngine: 'elk' }), svg);
-  const compatible = render(flow, undefined, { ...options, compat: true });
-  assert.match(compatible, /^<svg /);
-  assert.notEqual(compatible, svg);
 });
 
-void test('automatic layout respects build features and compatibility mode', () => {
+void test('automatic layout respects build features', () => {
   const flow = readFileSync(join(root, 'tools/tala-pilot/fixtures/delivery-cycle.mmd'), 'utf8');
   const renderer = new Renderer();
-  for (const compat of [false, true]) {
-    const options = { id: 'cycle', compat };
-    const layoutEngine = tala && !compat ? 'tala' : 'elk';
-    assert.equal(
-      renderer.render(flow, options),
-      renderer.render(flow, { ...options, layoutEngine })
-    );
-  }
+  const options = { id: 'cycle' };
+  const layoutEngine = tala ? 'tala' : 'elk';
+  assert.equal(renderer.render(flow, options), renderer.render(flow, { ...options, layoutEngine }));
 });
 
 void test('renders a pie to an SVG document with a derived id', () => {
@@ -178,17 +161,11 @@ void test('a renderer refuses a color scheme that is not known, and text that is
   assert.throws(() => renderer.render('not a diagram\n'), /no diagram type detected/);
 });
 
-void test('compat selects Mermaid geometry for flowcharts and sequence participants', () => {
+void test('sequence participants use ferrigura geometry', () => {
   const renderer = new Renderer();
   const sequence = 'sequenceDiagram\n participant App\n participant API\n App->>API: Request\n';
   const drawn = renderer.render(sequence);
-  const compatible = renderer.render(sequence, { compat: true });
   assert.match(drawn, /height="56" name="App"/);
-  assert.match(compatible, /height="76" name="App"/);
-  assert.equal(renderer.render(sequence, { compat: false }), drawn);
-  assert.equal(renderer.render(sequence, { compat: true }), compatible);
-  const flow = 'flowchart TD\n A[Draft] --> B{Review}\n B -->|Changes| A\n B --> C[Publish]\n';
-  assert.notEqual(renderer.render(flow), renderer.render(flow, { compat: true }));
 });
 
 const FONT_DATA = readFileSync(

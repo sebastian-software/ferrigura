@@ -339,7 +339,7 @@ A rule is only learned by running the reference: the built bundle in Chromium, t
 
 ### Reproduce quirks, and name the exceptions
 
-Parser and syntax quirks that existing Mermaid diagrams rely on are kept and covered by Rust tests. The default rendering ([0023](./decisions/0023-the-default-rendering.md)) uses ferrigura's own look and measures, while `compat` ([0019](./decisions/0019-mermaid-geometry-with-compat.md)) preserves Mermaid's geometry. Any change to rendered output updates the snapshots in the same commit ([0005](./decisions/0005-quality-gates.md)).
+Parser and syntax quirks that existing Mermaid diagrams rely on are kept and covered by Rust tests. Ferrigura renders every diagram in its own look and measures ([0023](./decisions/0023-the-default-rendering.md)). Any change to rendered output updates the snapshots in the same commit ([0005](./decisions/0005-quality-gates.md)).
 
 ### Port the dependency, not a substitute
 
@@ -367,7 +367,7 @@ Where an engine's numbers must match, the port keeps the source's expression tre
 
 ### HTML and SVG edge-label backgrounds differ
 
-Mermaid's HTML-label path gives the paragraph inside an edge label its own background color. The SVG-label path applies an additional opacity of 0.5 to its background rectangle. Changing `edgeLabelBackground` to an opaque color does not remove that multiplier. Ferrigura applies full opacity once in the shared edge-label painter, retaining each type's theme fill in `compat`. State otherwise repeats the same half-opacity bug as flowcharts. Reference patch 12 applies the shared correction in `createText`; patch 11 also corrects the flowchart stylesheet. Neither changes geometry. The theme color's explicit alpha channel still applies ([0019](./decisions/0019-mermaid-geometry-with-compat.md)).
+Mermaid's HTML-label path gives the paragraph inside an edge label its own background color. The SVG-label path applies an additional opacity of 0.5 to its background rectangle. Changing `edgeLabelBackground` to an opaque color does not remove that multiplier. Ferrigura avoids that multiplier by masking the edge behind the label instead of relying on a half-opaque rectangle.
 
 ### Edge storage does not identify the layout container
 
@@ -379,7 +379,7 @@ Sequence text uses the same top-level family for actors, notes and messages. A l
 
 ### Participant boxes do not need the glyph band
 
-Neo sequence rows reserve a glyph band, label and two gaps for icon participants. A plain participant has no glyph: by default its box fits its name ([0023](./decisions/0023-the-default-rendering.md)), and `compat` keeps the reference's row-spanning box ([0019](./decisions/0019-mermaid-geometry-with-compat.md)). The header bottom and footer top stay at the lifeline datum in both, so message positions and wrapping do not depend on the box.
+Neo sequence rows reserve a glyph band, label and two gaps for icon participants. A plain participant has no glyph, so its box fits its name ([0023](./decisions/0023-the-default-rendering.md)). The header bottom and footer top stay at the lifeline datum, so message positions and wrapping do not depend on the box height.
 
 ### Accessible descriptions and the reference
 

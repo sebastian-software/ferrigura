@@ -48,36 +48,21 @@ test('explicit layout selection preserves ELK output and reports TALA errors', (
   assert.equal(renderer.render(flow, { id: 'example' }), plain);
 });
 
-void test('the default draws roles for every graph and compat draws Mermaid geometry', () => {
+void test('the default draws roles for every graph and uses ferrigura geometry', () => {
   const renderer = new Renderer();
   const flow = 'flowchart TD\n A([Start]) --> B{Review}\n B --> C[(Store)]\n';
   const drawn = renderer.render(flow);
   assert.match(drawn, /data-role="terminal"/);
   assert.match(drawn, /data-role="decision"/);
   assert.match(drawn, /data-role="data"/);
-  assert.equal(renderer.render(flow, { compat: false }), drawn);
-  assert.doesNotMatch(renderer.render(flow, { compat: true }), /data-role/);
   const states =
     'stateDiagram-v2\n [*] --> Open\n state pick <<choice>>\n Open --> pick\n pick --> [*]\n';
   assert.match(renderer.render(states), /data-role="decision"/);
-  assert.doesNotMatch(renderer.render(states, { compat: true }), /data-role/);
   const classes = 'classDiagram\n class Shape {\n  <<interface>>\n }\n Shape <|.. Circle\n';
   assert.match(renderer.render(classes), /data-role="interface"/);
-  assert.doesNotMatch(renderer.render(classes, { compat: true }), /data-role/);
   assert.match(renderer.render('pie\n "a" : 1\n'), /<svg/);
-});
-
-void test('compat selects Mermaid geometry for flowcharts and sequence participants', () => {
-  const renderer = new Renderer();
   const sequence = 'sequenceDiagram\n participant App\n participant API\n App->>API: Request\n';
-  const drawn = renderer.render(sequence);
-  const compatible = renderer.render(sequence, { compat: true });
-  assert.match(drawn, /height="56" name="App"/);
-  assert.match(compatible, /height="76" name="App"/);
-  assert.equal(renderer.render(sequence, { compat: false }), drawn);
-  assert.equal(renderer.render(sequence, { compat: true }), compatible);
-  const flow = 'flowchart TD\n A[Draft] --> B{Review}\n B -->|Changes| A\n B --> C[Publish]\n';
-  assert.notEqual(renderer.render(flow), renderer.render(flow, { compat: true }));
+  assert.match(renderer.render(sequence), /height="56" name="App"/);
 });
 
 test('draw animation is optional, defaults to source order and validates its options', () => {
@@ -349,11 +334,9 @@ test('host limits apply to text and flowchart edges', () => {
   }
   assert.throws(() => render(text, { maxTextSize: text.length - 1 }), /maxTextSize/);
   const flow = '---\nconfig:\n  maxEdges: 99\n---\nflowchart LR\n A --> B\n B --> C\n';
-  for (const compat of [false, true]) {
-    assert.match(render(flow, { maxEdges: 2, secure: [] }, { compat }), /<svg/);
-    assert.match(render(flow, { maxEdges: 3 }, { compat }), /<svg/);
-    assert.throws(() => render(flow, { maxEdges: 1, secure: [] }, { compat }), /Edge limit/);
-  }
+  assert.match(render(flow, { maxEdges: 2, secure: [] }), /<svg/);
+  assert.match(render(flow, { maxEdges: 3 }), /<svg/);
+  assert.throws(() => render(flow, { maxEdges: 1, secure: [] }), /Edge limit/);
   assert.throws(() => render(text, { maxEdges: -1 }), /maxEdges/);
 });
 

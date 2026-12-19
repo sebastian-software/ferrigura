@@ -154,19 +154,14 @@ fn empty_blocks_and_time_ranges_have_finite_geometry() {
         "sequenceDiagram\nA->>B: x\nrect rgb(0,0,0)\nend",
         "sequenceDiagram\nloop outer\nopt empty\nend\nA->>B: x\nend",
     ];
-    for compat in [false, true] {
-        let options = RenderOptions {
-            compat,
-            ..RenderOptions::default()
-        };
-        for seed in seeds {
-            let svg = renderer.render_with(seed, &options).expect("seed renders");
-            finite_geometry(&svg, &format!("{seed:?}, compat={compat}"));
-            for (end, _) in seed.match_indices('\n') {
-                let prefix = &seed[..end];
-                if let Ok(svg) = renderer.render_with(prefix, &options) {
-                    finite_geometry(&svg, &format!("{prefix:?}, compat={compat}"));
-                }
+    let options = RenderOptions::default();
+    for seed in seeds {
+        let svg = renderer.render_with(seed, &options).expect("seed renders");
+        finite_geometry(&svg, &format!("{seed:?}"));
+        for (end, _) in seed.match_indices('\n') {
+            let prefix = &seed[..end];
+            if let Ok(svg) = renderer.render_with(prefix, &options) {
+                finite_geometry(&svg, &format!("{prefix:?}"));
             }
         }
     }
@@ -657,27 +652,22 @@ fn container_cycles_are_resolved_before_layout_in_both_renderings() {
         "stateDiagram-v2\nstate A {\nnote left of A : m\n}\n",
         "erDiagram\nsubgraph A\nA\nB\nend\n",
     ];
-    for compat in [false, true] {
-        let options = RenderOptions {
-            compat,
-            ..RenderOptions::default()
-        };
-        for source in cases {
-            let svg = renderer.render_with(source, &options).expect(source);
-            finite_geometry(&svg, source);
-        }
-        // A subgraph shadows an entity with the same name. An edge to that absent
-        // entity must still return a layout error rather than follow a parent cycle.
-        let dangling = "erDiagram\nsubgraph A\nA ||--o{ B : x\nend\n";
-        assert!(matches!(
-            renderer.render_with(dangling, &options),
-            Err(ferrigura::Error::Layout(message)) if message.contains("outside the graph")
-        ));
-        // Cyclic edges between sibling nodes are valid.
-        renderer
-            .render_with("flowchart TD\nA --> B\nB --> A\n", &options)
-            .expect("an ordinary edge cycle renders");
+    let options = RenderOptions::default();
+    for source in cases {
+        let svg = renderer.render_with(source, &options).expect(source);
+        finite_geometry(&svg, source);
     }
+    // A subgraph shadows an entity with the same name. An edge to that absent
+    // entity must still return a layout error rather than follow a parent cycle.
+    let dangling = "erDiagram\nsubgraph A\nA ||--o{ B : x\nend\n";
+    assert!(matches!(
+        renderer.render_with(dangling, &options),
+        Err(ferrigura::Error::Layout(message)) if message.contains("outside the graph")
+    ));
+    // Cyclic edges between sibling nodes are valid.
+    renderer
+        .render_with("flowchart TD\nA --> B\nB --> A\n", &options)
+        .expect("an ordinary edge cycle renders");
 }
 
 #[test]
@@ -962,19 +952,16 @@ fn issue_422_oversized_layout_inputs_are_bounded_before_elk() {
         let input = |font: &str| {
             format!("---\nconfig:\n  themeVariables:\n    fontSize: {font}px\n---\n{diagram}")
         };
-        for compat in [false, true] {
-            let options = RenderOptions {
-                compat,
-                id: Some("bounded".into()),
-                ..Default::default()
-            };
-            let expected = renderer.render_with(&input("4096"), &options).unwrap();
-            let svg = renderer
-                .render_with_engine(&input("3000000000"), &options, LayoutEngine::Elk)
-                .unwrap();
-            assert_eq!(svg, expected, "{diagram}");
-            finite_geometry(&svg, diagram);
-        }
+        let options = RenderOptions {
+            id: Some("bounded".into()),
+            ..Default::default()
+        };
+        let expected = renderer.render_with(&input("4096"), &options).unwrap();
+        let svg = renderer
+            .render_with_engine(&input("3000000000"), &options, LayoutEngine::Elk)
+            .unwrap();
+        assert_eq!(svg, expected, "{diagram}");
+        finite_geometry(&svg, diagram);
     }
     let render = |size| {
         let config = Value::from(

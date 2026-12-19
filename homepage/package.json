@@ -13,8 +13,6 @@
     "typecheck": "node scripts/write-site-data.mjs && tsc --noEmit",
     "sample:write": "node scripts/render-diagram-samples.mjs",
     "sample:check": "node scripts/render-diagram-samples.mjs --check",
-    "comparison:write": "node scripts/render-comparison.mjs",
-    "comparison:check": "node scripts/render-comparison.mjs --check",
     "layouts:write": "node scripts/render-layout-comparison.mjs",
     "layouts:check": "node scripts/render-layout-comparison.mjs --check",
     "layouts:release-check": "node scripts/verify-layout-release.mjs",
@@ -23,12 +21,11 @@
     "size:write": "node scripts/render-size.mjs",
     "size:check": "node scripts/render-size.mjs --check",
     "browser:check": "node scripts/check-browser.mjs",
-    "verify": "pnpm sample:check && pnpm comparison:check && pnpm layouts:check && pnpm docs-diagrams:check && pnpm size:check && pnpm lint && pnpm format:check && pnpm typecheck && pnpm build && pnpm browser:check"
+    "verify": "pnpm sample:check && pnpm layouts:check && pnpm docs-diagrams:check && pnpm size:check && pnpm lint && pnpm format:check && pnpm typecheck && pnpm build && pnpm browser:check"
   },
   "dependencies": {
     "ardo": "^6.9.0",
-    "ferramenta-family": "github:sebastian-software/ferramenta#59cc39691939d5e65675ccf400b3c6d5a2da3b50&path:/packages/family",
-    "react-compare-slider": "^4.0.0"
+    "ferramenta-family": "github:sebastian-software/ferramenta#59cc39691939d5e65675ccf400b3c6d5a2da3b50&path:/packages/family"
   },
   "devDependencies": {
     "axe-core": "4.14.1",

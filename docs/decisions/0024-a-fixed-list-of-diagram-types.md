@@ -6,11 +6,11 @@
 
 ferrigura draws ten diagram types, in three groups:
 
-| Group  | Types                         | Drawn by                                                                                                                          |
-| ------ | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| Graphs | flowchart, state, class, ER   | The unified renderer and ELK Layered, with the default rendering's measures and placement around ELK                              |
-| Single | mindmap, sequence, gantt      | The mindmap on the unified shapes with the default's tree, cose-bilkent in `compat`; sequence and gantt by renderers of their own |
-| Charts | XY chart, pie, quadrant chart | Renderers of their own                                                                                                            |
+| Group  | Types                         | Drawn by                                                                                                                               |
+| ------ | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Graphs | flowchart, state, class, ER   | The unified renderer and ELK Layered, with the default rendering's measures and placement around ELK                                   |
+| Single | mindmap, sequence, gantt      | The mindmap on the unified shapes with ferrigura's tree layout and cose-bilkent fallback; sequence and gantt by renderers of their own |
+| Charts | XY chart, pie, quadrant chart | Renderers of their own                                                                                                                 |
 
 - **Each supported type has a parser, renderer and checks.** The default rendering uses ferrigura's own look ([0023](./0023-the-default-rendering.md)). The [diagram reference](../diagrams/README.md) records the coverage for each type, including known gaps. The snapshots pin output bytes on Linux arm64 ([0018](./0018-deterministic-output.md)).
 - **The list is in one place.** `DiagramType` of `ferrigura-syntax` has one variant per supported type, and `DiagramType::ALL` lists them in the order of the groups. The facade registers one plugin for each ([0020](./0020-diagram-types-as-plugins.md)), the Node addon has one feature for each, and the error below lists them from `ALL`.

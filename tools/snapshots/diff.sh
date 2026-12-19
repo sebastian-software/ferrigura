@@ -8,10 +8,7 @@
 #
 # Each changed file is rendered under the test's three configurations and four color schemes, with
 # the base's renderer and with the working tree's, into target/snapshots/{base,head}/<file>/
-# <configuration>-<scheme>.svg, and the renders that differ are listed. Every file also has its
-# `compat` renders, named compat-<configuration>-<scheme>.svg. Compare them side by side, or check
-# the new `compat` output against the reference with
-# `pnpm -C tools/port port:geometry <type> --filter <file>`.
+# <configuration>-<scheme>.svg, and the renders that differ are listed.
 set -euo pipefail
 
 base="${1:-main}"
@@ -70,34 +67,26 @@ while IFS= read -r file; do
   [ -n "$file" ] || continue
   count=$((count + 1))
   moved=""
-  for mode in default compat; do
-    prefix=""
-    compat=false
-    if [ "$mode" = compat ]; then
-      prefix="compat-"
-      compat=true
-    fi
-    for config in none override dark; do
-      for scheme in none light dark auto; do
-        args=(--config "$work/$config.json" --compat "$compat")
-        if [ "$scheme" != none ]; then
-          args+=(--scheme "$scheme")
-        fi
-        for side in base head; do
-          mkdir -p "$out/$side/$file"
-          target="$out/$side/$file/$prefix$config-$scheme.svg"
-          if [ "$side" = base ] && [ -f "$work/base/$file" ]; then
-            "$base_bin" "${base_args[@]}" "${args[@]}" <"$work/base/$file" >"$target" 2>&1 || true
-          elif [ "$side" = head ] && [ -f "$file" ]; then
-            "$head_bin" --now "$now" --decode-fixture true "${args[@]}" <"$file" >"$target" 2>&1 || true
-          else
-            echo "(no such file at $side)" >"$target"
-          fi
-        done
-        if ! cmp -s "$out/base/$file/$prefix$config-$scheme.svg" "$out/head/$file/$prefix$config-$scheme.svg"; then
-          moved="$moved $prefix$config-$scheme"
+  for config in none override dark; do
+    for scheme in none light dark auto; do
+      args=(--config "$work/$config.json")
+      if [ "$scheme" != none ]; then
+        args+=(--scheme "$scheme")
+      fi
+      for side in base head; do
+        mkdir -p "$out/$side/$file"
+        target="$out/$side/$file/$config-$scheme.svg"
+        if [ "$side" = base ] && [ -f "$work/base/$file" ]; then
+          "$base_bin" "${base_args[@]}" "${args[@]}" <"$work/base/$file" >"$target" 2>&1 || true
+        elif [ "$side" = head ] && [ -f "$file" ]; then
+          "$head_bin" --now "$now" --decode-fixture true "${args[@]}" <"$file" >"$target" 2>&1 || true
+        else
+          echo "(no such file at $side)" >"$target"
         fi
       done
+      if ! cmp -s "$out/base/$file/$config-$scheme.svg" "$out/head/$file/$config-$scheme.svg"; then
+        moved="$moved $config-$scheme"
+      fi
     done
   done
   echo "$file:${moved:- no render differs (only the hash input changed)}"

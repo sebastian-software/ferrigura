@@ -1,7 +1,7 @@
 //! Renders the diagram text on standard input to SVG on standard output.
 //!
 //! Usage: `cargo run -p ferrigura --example render -- [--config file.json] [--fonts
-//! local-fonts.json] [--id ID] [--scheme light|dark|auto] [--now MS] [--compat true|false]
+//! local-fonts.json] [--id ID] [--scheme light|dark|auto] [--now MS]
 //! [--no-embed-fonts true|false]
 //! [--decode-fixture true|false]`
 //!
@@ -40,7 +40,6 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
             "--fonts" => font_inputs = Some(std::path::PathBuf::from(value)),
             "--id" => options.id = Some(value),
-            "--compat" => options.compat = value.parse()?,
             "--no-embed-fonts" => options.no_embed_fonts = value.parse()?,
             "--decode-fixture" => decode_fixture = value.parse()?,
             "--now" => options.now = Some(value.parse()?),

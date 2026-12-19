@@ -101,9 +101,6 @@ pub struct FontSourceInput {
 pub struct RenderOptionsInput {
     /// Optional draw animation. An empty object enables the default speed and source order.
     pub animation: Option<AnimationInput>,
-    /// Mermaid's geometry and look when true. False (default) draws every diagram type in
-    /// ferrigura's own look and measures. Font and readability fixes always apply.
-    pub compat: Option<bool>,
     /// Omit font data from the SVG while keeping text measurements. Defaults to false.
     pub no_embed_fonts: Option<bool>,
     /// External sources for measured faces. Requires `noEmbedFonts: true`.
@@ -571,7 +568,6 @@ fn render_options(input: Option<RenderOptionsInput>) -> Result<RenderSettings> {
                     Ok::<_, Error>(animation)
                 })
                 .transpose()?,
-            compat: input.compat.unwrap_or(false),
             no_embed_fonts: input.no_embed_fonts.unwrap_or(false),
             font_sources: input
                 .font_sources

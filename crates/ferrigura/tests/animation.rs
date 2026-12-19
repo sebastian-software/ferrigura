@@ -22,49 +22,46 @@ fn paths(svg: &str) -> Vec<(String, String, String)> {
 #[test]
 fn enabling_animation_preserves_geometry_styles_links_and_font_subsets() {
     let renderer = Renderer::new(&Value::empty_object());
-    for compat in [false, true] {
-        for order in [AnimationOrder::Source, AnimationOrder::Flow] {
-            let mut options = RenderOptions {
-                id: Some("draw-test".to_owned()),
-                compat,
-                color_scheme: Some(ColorScheme::Auto),
-                ..RenderOptions::default()
-            };
-            let plain = renderer.render_with(TEXT, &options).unwrap();
-            let mut animation = Animation::new(1.5).unwrap();
-            animation.order = order;
-            options.animation = Some(animation);
-            let animated = renderer.render_with(TEXT, &options).unwrap();
-            assert_eq!(paths(&plain), paths(&animated));
-            let plain_xml = roxmltree::Document::parse(&plain).unwrap();
-            let animated_xml = roxmltree::Document::parse(&animated).unwrap();
-            assert_eq!(
-                plain_xml.root_element().attribute("viewBox"),
-                animated_xml.root_element().attribute("viewBox")
-            );
-            assert!(animated.contains("prefers-reduced-motion:no-preference"));
-            assert!(animated.contains("data-draw-duration="));
-            assert!(animated.contains("data:font/ttf;base64,"));
-            assert!(animated.contains("href=\"https://example.com/\""));
-            assert!(!animated.contains("<script"));
-            let draw_style = animated_xml
-                .descendants()
-                .find(|node| node.has_attribute("data-draw-style"))
-                .unwrap()
-                .text()
-                .unwrap();
-            assert!(
-                !draw_style.contains("infinite"),
-                "the draw animation runs once"
-            );
-            assert_eq!(animated, renderer.render_with(TEXT, &options).unwrap());
-            options.animation = None;
-            assert_eq!(
-                plain,
-                renderer.render_with(TEXT, &options).unwrap(),
-                "animation does not leak into a reused renderer"
-            );
-        }
+    for order in [AnimationOrder::Source, AnimationOrder::Flow] {
+        let mut options = RenderOptions {
+            id: Some("draw-test".to_owned()),
+            color_scheme: Some(ColorScheme::Auto),
+            ..RenderOptions::default()
+        };
+        let plain = renderer.render_with(TEXT, &options).unwrap();
+        let mut animation = Animation::new(1.5).unwrap();
+        animation.order = order;
+        options.animation = Some(animation);
+        let animated = renderer.render_with(TEXT, &options).unwrap();
+        assert_eq!(paths(&plain), paths(&animated));
+        let plain_xml = roxmltree::Document::parse(&plain).unwrap();
+        let animated_xml = roxmltree::Document::parse(&animated).unwrap();
+        assert_eq!(
+            plain_xml.root_element().attribute("viewBox"),
+            animated_xml.root_element().attribute("viewBox")
+        );
+        assert!(animated.contains("prefers-reduced-motion:no-preference"));
+        assert!(animated.contains("data-draw-duration="));
+        assert!(animated.contains("data:font/ttf;base64,"));
+        assert!(animated.contains("href=\"https://example.com/\""));
+        assert!(!animated.contains("<script"));
+        let draw_style = animated_xml
+            .descendants()
+            .find(|node| node.has_attribute("data-draw-style"))
+            .unwrap()
+            .text()
+            .unwrap();
+        assert!(
+            !draw_style.contains("infinite"),
+            "the draw animation runs once"
+        );
+        assert_eq!(animated, renderer.render_with(TEXT, &options).unwrap());
+        options.animation = None;
+        assert_eq!(
+            plain,
+            renderer.render_with(TEXT, &options).unwrap(),
+            "animation does not leak into a reused renderer"
+        );
     }
 }
 

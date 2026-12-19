@@ -76,13 +76,6 @@ const notices = await Promise.all(
   noticeFiles.map(async (name) => `${name}\n\n${await readFile(new URL(name, fontRoot), 'utf8')}`)
 );
 await writeFile(new URL('diagram-fonts.txt', noticeDirectory), notices.join('\n\n'));
-// The face Mermaid's drawings on the side-by-side page name (homepage-specimens.css).
-const fontDirectory = new URL('../public/fonts/', import.meta.url);
-await mkdir(fontDirectory, { recursive: true });
-for (const face of ['Regular', 'Bold', 'Italic', 'BoldItalic']) {
-  const name = `LexicaUltralegible-${face}.ttf`;
-  await writeFile(new URL(name, fontDirectory), await readFile(new URL(`fonts/${name}`, fontRoot)));
-}
 const labels = {
   guide: 'Guide',
   reference: 'Reference',

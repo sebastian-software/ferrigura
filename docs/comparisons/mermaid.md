@@ -4,13 +4,10 @@
 
 ## What ferrigura keeps
 
-The following checks use ferrigura’s compatibility mode.
-
-- **The syntax and the models.** Each type's parser and DB are ported with their quirks, and `pnpm -C tools/port port:diff <type>` compares the model with the reference's on every collected input; every ported type has no difference.
-- **The geometry.** `pnpm -C tools/port port:geometry <type>` renders each fixture with both and pairs every element: boxes, origins, path samples and text agree within 0.05 px on every comparable fixture. The comparison forces SVG labels, the fixture font and the strict security level on both sides, and a theme ferrigura ships. The [side-by-side page](https://ferrigura.dev/comparisons/side-by-side/) shows nine everyday diagrams drawn by both with these settings, colors included.
-- **The layouts.** Mermaid's engines are ported rather than replaced: ELK Layered (the default layout since Mermaid 12.0) in `ferrigura-elk`, cose-bilkent in `ferrigura-cose`, the tidy tree, and each type's own renderer with its d3 pieces. They match the JavaScript engines exactly on captured inputs.
-- **The browser's arithmetic where it shows.** Chromium's text rounding, its `Math` functions (`ferrigura-jsmath`) and its path bounds (`ferrigura-path`) are reproduced, because a force layout turns a one-unit difference into tens of pixels.
-- **Even the bugs the output depends on**, such as an attribute the reference writes as `undefined;;;undefined`. Where the reference crashes, ferrigura names an exception and draws (a mindmap with `layout: elk`).
+- **The syntax and the models.** Each type's parser and DB are ported with Mermaid's syntax quirks and covered by Rust spec tests and canonical model checks.
+- **The layouts.** Mermaid's engines are ported rather than replaced: ELK Layered (the default layout since Mermaid 12.0) in `ferrigura-elk`, cose-bilkent in `ferrigura-cose`, the tidy tree, and each type's own renderer with its d3 pieces. They match the JavaScript engines on captured inputs.
+- **The browser's arithmetic where it shows.** Chromium's text rounding, its `Math` functions (`ferrigura-jsmath`) and its path bounds (`ferrigura-path`) are reproduced so layout calculations stay predictable across runs.
+- **Visual design on top of the engines.** Ferrigura renders every supported type with its own look, measures and layout stages ([0023](../decisions/0023-the-default-rendering.md), [0027](../decisions/0027-layout-stages.md)).
 
 ## Where ferrigura differs, by decision
 

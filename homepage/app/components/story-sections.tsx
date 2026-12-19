@@ -163,57 +163,6 @@ export function Text() {
   );
 }
 
-export function Modes() {
-  return (
-    <MonoChapter
-      id="flowchart-mode"
-      label="Compatibility"
-      bridge="Ferrigura’s own look is one choice; a familiar Mermaid layout is the other."
-      title="Keep a familiar layout."
-      align="end"
-      tone="steel"
-      lead={
-        <>
-          <p>
-            Your team already knows where to look on a Mermaid diagram. When you move a manual from
-            Mermaid to Ferrigura, you may want each arrow and label to stay where readers expect it,
-            and change the look later, or not at all.
-          </p>
-          <p>
-            The <code>compat</code> option draws Mermaid&rsquo;s geometry and colors instead of
-            Ferrigura&rsquo;s own look, for each supported type. The diagram text stays the same. A
-            few paint corrections, to fonts, fills and shadows, apply in both renderings, so compat
-            follows Mermaid&rsquo;s geometry rather than every detail of its paint.
-          </p>
-        </>
-      }
-    >
-      <MonoSpread layout="balanced">
-        <div>
-          <h3>One option per render</h3>
-          <p>
-            Set <code>compat: true</code> in Rust or Node.js, or pass <code>--compat</code> on the
-            command line. Front matter and init directives cannot switch it, so the choice stays
-            with whoever runs the render.
-          </p>
-          <Link to="/comparisons/default-look/">Compare default and compat</Link>
-        </div>
-        <div>
-          <h3>Inspect the differences</h3>
-          <p>
-            Mermaid spreads connection points across an edge. Ferrigura’s default groups outgoing
-            arrows at the center. Drag the divider on the comparison page to inspect the alignment.
-          </p>
-          <Link to="/comparisons/side-by-side/">Overlay the two renderers</Link>
-        </div>
-      </MonoSpread>
-      <Link to="/architecture/decisions/0019-mermaid-geometry-with-compat/">
-        What compat preserves
-      </Link>
-    </MonoChapter>
-  );
-}
-
 export function Schemes() {
   return (
     <MonoChapter

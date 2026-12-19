@@ -1,10 +1,7 @@
 //! ferrigura's own output, pinned (`docs/decisions/0015-differential-testing.md`). Every `.mmd` of
 //! the corpus is rendered under three configurations and four color schemes, and one hash over its
-//! twelve SVGs (or errors) is compared with `snapshots/svg.tsv`. Each line has the file and two
-//! hashes: the twelve renders of the default rendering
-//! (`docs/decisions/0023-the-default-rendering.md`), then the twelve of `compat`, Mermaid's
-//! geometry (`docs/decisions/0019-mermaid-geometry-with-compat.md`). Any change of the output fails
-//! the test, the ones the geometry check cannot see included (markup, styles, embedded fonts).
+//! twelve SVGs (or errors) is compared with `snapshots/svg.tsv`. Each line has the file and its
+//! hash. Any change of the output fails the test (markup, styles, embedded fonts).
 //!
 //! An intended change rewrites the manifest in the same commit:
 //!
@@ -13,8 +10,7 @@
 //! ```
 //!
 //! and `tools/snapshots/diff.sh` shows which renders of the changed files moved. When the test
-//! fails, the new renders of the changed files are in `target/snapshots/head/` (the `compat`
-//! renders with a `compat-` prefix).
+//! fails, the new renders of the changed files are in `target/snapshots/head/`.
 //!
 //! The output depends on the machine: `ferrigura_jsmath` rounds as V8 does there, with fused
 //! multiply-adds on aarch64 and without them on x86-64. The manifest holds the aarch64 renders, so
@@ -98,34 +94,28 @@ fn the_draw_animation_is_pinned() {
     ];
     let mut actual = String::new();
     for (name, text) in cases {
-        // One hash for the default rendering, one for `compat`.
-        let mut hashes = Vec::new();
-        for compat in [false, true] {
-            let mut outputs = Vec::new();
-            for (label, order) in [
-                ("source", AnimationOrder::Source),
-                ("flow", AnimationOrder::Flow),
-            ] {
-                for speed in [1.0, 2.0] {
-                    let mut animation = Animation::new(speed).unwrap();
-                    animation.order = order;
-                    let svg = renderer
-                        .render_with(
-                            text,
-                            &RenderOptions {
-                                animation: Some(animation),
-                                now: Some(NOW),
-                                compat,
-                                ..RenderOptions::default()
-                            },
-                        )
-                        .unwrap();
-                    outputs.push((format!("{label}-{speed}"), svg));
-                }
+        let mut outputs = Vec::new();
+        for (label, order) in [
+            ("source", AnimationOrder::Source),
+            ("flow", AnimationOrder::Flow),
+        ] {
+            for speed in [1.0, 2.0] {
+                let mut animation = Animation::new(speed).unwrap();
+                animation.order = order;
+                let svg = renderer
+                    .render_with(
+                        text,
+                        &RenderOptions {
+                            animation: Some(animation),
+                            now: Some(NOW),
+                            ..RenderOptions::default()
+                        },
+                    )
+                    .unwrap();
+                outputs.push((format!("{label}-{speed}"), svg));
             }
-            hashes.push(hash(&outputs));
         }
-        writeln!(actual, "{name}\t{}", hashes.join("\t")).unwrap();
+        writeln!(actual, "{name}\t{}", hash(&outputs)).unwrap();
     }
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("crates/ferrigura/tests/snapshots/animation.tsv");
@@ -172,20 +162,11 @@ fn fnv1a(hash: u64, bytes: &[u8]) -> u64 {
     })
 }
 
-/// The rendering of a hash: the default, or `compat`.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Mode {
-    Default,
-    Compat,
-}
-
-/// The twelve renders of one text in one mode, labeled `<configuration>-<scheme>`: the SVG, or the
-/// error.
+/// The twelve renders of one text, labeled `<configuration>-<scheme>`: the SVG, or the error.
 fn renders(
     name: &str,
     text: &str,
     renderers: &[(&'static str, Renderer, String)],
-    mode: Mode,
 ) -> Vec<(String, String)> {
     let mut out = Vec::with_capacity(renderers.len() * SCHEMES.len());
     for (config, renderer, original_config) in renderers {
@@ -201,7 +182,6 @@ fn renders(
                 now: Some(NOW),
                 id: Some(id.clone()),
                 color_scheme,
-                compat: mode == Mode::Compat,
                 ..RenderOptions::default()
             };
             let result = renderer.render_with(text, &options);
@@ -271,13 +251,7 @@ fn the_output_of_the_corpus_is_unchanged() {
                         .expect("a corpus file in the repository")
                         .to_string_lossy()
                         .replace('\\', "/");
-                    // The second column pins `compat` separately, so updating the default cannot
-                    // silently bless a change in Mermaid's geometry.
-                    let hash = format!(
-                        "{}\t{}",
-                        hash(&renders(&name, &text, &renderers, Mode::Default)),
-                        hash(&renders(&name, &text, &renderers, Mode::Compat))
-                    );
+                    let hash = hash(&renders(&name, &text, &renderers));
                     hashes.lock().expect("hashes").push((name, hash));
                 }
             });
@@ -330,12 +304,8 @@ fn the_output_of_the_corpus_is_unchanged() {
         let text = corpus::read(&root.join(name));
         let folder = head.join(name);
         std::fs::create_dir_all(&folder).expect("the review folder");
-        for (label, result) in renders(name, &text, &renderers, Mode::Default) {
+        for (label, result) in renders(name, &text, &renderers) {
             std::fs::write(folder.join(format!("{label}.svg")), result).expect("a review render");
-        }
-        for (label, result) in renders(name, &text, &renderers, Mode::Compat) {
-            std::fs::write(folder.join(format!("compat-{label}.svg")), result)
-                .expect("a review render");
         }
     }
 

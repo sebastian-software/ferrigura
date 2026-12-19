@@ -133,7 +133,6 @@ function verifyHomepage(html) {
       'overview',
       'example',
       'text',
-      'flowchart-mode',
       'schemes',
       'checked',
       'alternatives',
@@ -144,8 +143,6 @@ function verifyHomepage(html) {
   ];
   const missing = required.filter((fragment) => !html.includes(fragment));
   assert.deepEqual(missing, [], 'The homepage is missing these fragments');
-  // Mermaid's geometry stands on the comparison pages, not on the homepage.
-  assert.doesNotMatch(html, /id="homepage-[\w-]*compat"/, 'The homepage shows a compat drawing');
   assert.doesNotMatch(html, /<foreignObject\b/, 'Homepage drawings must keep their labels as text');
 }
 

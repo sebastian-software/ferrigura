@@ -8,19 +8,16 @@ fn renderer() -> Renderer {
 fn explicit_elk_preserves_the_output_with_a_supplied_id() {
     let renderer = renderer();
     let source = "---\nconfig:\n  layout: dagre\n---\nflowchart LR\nA --> B";
-    for compat in [false, true] {
-        let options = RenderOptions {
-            compat,
-            id: Some("example".to_owned()),
-            ..RenderOptions::default()
-        };
-        assert_eq!(
-            renderer
-                .render_with_engine(source, &options, LayoutEngine::Elk)
-                .unwrap(),
-            renderer.render_with(source, &options).unwrap(),
-        );
-    }
+    let options = RenderOptions {
+        id: Some("example".to_owned()),
+        ..RenderOptions::default()
+    };
+    assert_eq!(
+        renderer
+            .render_with_engine(source, &options, LayoutEngine::Elk)
+            .unwrap(),
+        renderer.render_with(source, &options).unwrap(),
+    );
     let error = renderer
         .render_with_engine(
             "gantt\n  title Plan",
@@ -81,17 +78,8 @@ fn tala_uses_native_placement_and_routing_without_falling_back() {
     assert_eq!(root.root_element().tag_name().name(), "svg");
     assert!(root.descendants().any(|node| node.text() == Some("retry")));
 
-    let compatible = RenderOptions {
-        compat: true,
-        ..options
-    };
-    let styled = renderer
-        .render_with_engine(source, &compatible, LayoutEngine::Tala)
-        .unwrap();
-    assert_ne!(styled, svg);
-    assert_ne!(styled, renderer.render_with(source, &compatible).unwrap());
     let error = renderer
-        .render_with_engine("gantt\n  title Plan", &compatible, LayoutEngine::Tala)
+        .render_with_engine("gantt\n  title Plan", &options, LayoutEngine::Tala)
         .unwrap_err();
     assert!(error.to_string().contains("only available for flowcharts"));
 }
@@ -379,76 +367,66 @@ fn explicit_elk_overrides_mindmap_layout_for_one_render() {
     let map = "mindmap\n  root\n    alpha\n    beta\n      child\n";
     let elk = format!("---\nconfig:\n  layout: elk\n---\n{map}");
     let tidy = format!("---\nconfig:\n  layout: tidy-tree\n---\n{map}");
-    for compat in [false, true] {
-        let options = RenderOptions {
-            id: Some("example".into()),
-            compat,
-            ..RenderOptions::default()
-        };
-        let expected = renderer.render_with(&elk, &options).unwrap();
-        for source in [map, &tidy, &elk] {
-            let previous = renderer.render_with(source, &options).unwrap();
-            let forced = renderer
-                .render_with_engine(source, &options, LayoutEngine::Elk)
-                .unwrap();
-            assert!(forced == expected, "explicit layout for {source}");
-            if source != elk {
-                assert!(previous != forced);
-            }
-            assert!(renderer.render_with(source, &options).unwrap() == previous);
+    let options = RenderOptions {
+        id: Some("example".into()),
+        ..RenderOptions::default()
+    };
+    let expected = renderer.render_with(&elk, &options).unwrap();
+    for source in [map, &tidy, &elk] {
+        let previous = renderer.render_with(source, &options).unwrap();
+        let forced = renderer
+            .render_with_engine(source, &options, LayoutEngine::Elk)
+            .unwrap();
+        assert!(forced == expected, "explicit layout for {source}");
+        if source != elk {
+            assert!(previous != forced);
         }
+        assert!(renderer.render_with(source, &options).unwrap() == previous);
     }
 }
 
 #[test]
-fn unavailable_elk_phases_use_supported_strategies_in_both_modes() {
+fn unavailable_elk_phases_use_supported_strategies() {
     let renderer = renderer();
     let source = |settings: &str| {
         format!(
             "---\nconfig:\n  layout: elk\n  elk: {{ {settings} }}\n---\nflowchart TD\nsubgraph S\nA --> B --> C --> A\nend\nC --> D"
         )
     };
-    for compat in [false, true] {
-        let options = RenderOptions {
-            compat,
-            id: Some("example".to_owned()),
-            ..RenderOptions::default()
-        };
-        let draw = |settings| renderer.render_with(&source(settings), &options).unwrap();
-        for (requested, fallback) in [
-            ("preset: modelOrder", "preset: depthFirst"),
-            (
-                "cycleBreakingStrategy: MODEL_ORDER",
-                "cycleBreakingStrategy: DEPTH_FIRST",
-            ),
-            (
-                "cycleBreakingStrategy: GREEDY_MODEL_ORDER",
-                "cycleBreakingStrategy: DEPTH_FIRST",
-            ),
-            (
-                "cycleBreakingStrategy: INTERACTIVE",
-                "cycleBreakingStrategy: DEPTH_FIRST",
-            ),
-            (
-                "nodePlacementStrategy: SIMPLE",
-                "nodePlacementStrategy: BRANDES_KOEPF",
-            ),
-            (
-                "nodePlacementStrategy: LINEAR_SEGMENTS",
-                "nodePlacementStrategy: BRANDES_KOEPF",
-            ),
-            ("forceNodeModelOrder: true", "forceNodeModelOrder: false"),
-            (
-                "preset: modelOrder, cycleBreakingStrategy: GREEDY",
-                "preset: depthFirst, cycleBreakingStrategy: GREEDY",
-            ),
-        ] {
-            assert_eq!(
-                draw(requested),
-                draw(fallback),
-                "{requested}, compat={compat}"
-            );
-        }
+    let options = RenderOptions {
+        id: Some("example".to_owned()),
+        ..RenderOptions::default()
+    };
+    let draw = |settings| renderer.render_with(&source(settings), &options).unwrap();
+    for (requested, fallback) in [
+        ("preset: modelOrder", "preset: depthFirst"),
+        (
+            "cycleBreakingStrategy: MODEL_ORDER",
+            "cycleBreakingStrategy: DEPTH_FIRST",
+        ),
+        (
+            "cycleBreakingStrategy: GREEDY_MODEL_ORDER",
+            "cycleBreakingStrategy: DEPTH_FIRST",
+        ),
+        (
+            "cycleBreakingStrategy: INTERACTIVE",
+            "cycleBreakingStrategy: DEPTH_FIRST",
+        ),
+        (
+            "nodePlacementStrategy: SIMPLE",
+            "nodePlacementStrategy: BRANDES_KOEPF",
+        ),
+        (
+            "nodePlacementStrategy: LINEAR_SEGMENTS",
+            "nodePlacementStrategy: BRANDES_KOEPF",
+        ),
+        ("forceNodeModelOrder: true", "forceNodeModelOrder: false"),
+        (
+            "preset: modelOrder, cycleBreakingStrategy: GREEDY",
+            "preset: depthFirst, cycleBreakingStrategy: GREEDY",
+        ),
+    ] {
+        assert_eq!(draw(requested), draw(fallback), "{requested}");
     }
 }
 
@@ -457,50 +435,41 @@ fn unavailable_elk_phases_use_supported_strategies_in_both_modes() {
 fn automatic_layout_only_switches_for_a_shorter_compact_cycle() {
     let renderer = renderer();
     let source = include_str!("../../../tools/tala-pilot/fixtures/delivery-cycle.mmd");
-    for (text, compat, engine) in [
-        (source.to_owned(), false, LayoutEngine::Tala),
-        (source.to_owned(), true, LayoutEngine::Elk),
+    let options = RenderOptions {
+        id: Some("test".into()),
+        ..Default::default()
+    };
+    for (text, engine) in [
+        (source.to_owned(), LayoutEngine::Tala),
         (
             source.replace("Watch --> Plan", "Watch ~~~ Plan"),
-            false,
             LayoutEngine::Elk,
         ),
         (
             source.replace("Watch --> Plan", "Watch ---> Plan"),
-            false,
             LayoutEngine::Elk,
         ),
         (
             source.replace("Watch --> Plan", "Watch -->|redo| Plan"),
-            false,
             LayoutEngine::Elk,
         ),
         (
             source.replace("Test --> Plan", "Build --> Plan"),
-            false,
             LayoutEngine::Elk,
         ),
         (
             format!("---\nconfig:\n  layout: elk\n---\n{source}"),
-            false,
             LayoutEngine::Elk,
         ),
         (
             source.replace("flowchart LR", "flowchart-elk LR"),
-            false,
             LayoutEngine::Elk,
         ),
         (
             "flowchart LR\n A --> B --> C --> D".to_owned(),
-            false,
             LayoutEngine::Elk,
         ),
     ] {
-        let options = RenderOptions {
-            id: Some("test".into()),
-            compat,
-            ..Default::default()
-        };
         let automatic = renderer.render_with(&text, &options).unwrap();
         let explicit = renderer
             .render_with_engine(&text, &options, engine)

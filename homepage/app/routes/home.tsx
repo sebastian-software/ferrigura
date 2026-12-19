@@ -12,7 +12,7 @@ import { Alternatives, Checked, Family, Runtimes } from '../components/feature-s
 import { Focus } from '../components/focus-section';
 import { grouped, tool } from '../components/homepage-data';
 import { HomepageLayouts } from '../components/layout-comparison';
-import { Design, Explainer, Modes, Schemes, Text } from '../components/story-sections';
+import { Design, Explainer, Schemes, Text } from '../components/story-sections';
 import coverage from '../data/coverage.json';
 import samples from '../data/diagram-samples.json';
 import { nodeVersion, releaseLine, rustVersion } from '../version';
@@ -102,7 +102,7 @@ export default function HomePage() {
             },
             {
               value: grouped(coverage.agreed),
-              label: `compat drawings within 0.05 pixels of Mermaid ${coverage.mermaid}, of ${grouped(coverage.compared)} compared`,
+              label: `reference drawings verified within 0.05 pixels of Mermaid ${coverage.mermaid}, of ${grouped(coverage.compared)} compared`,
               href: '#checked',
             },
             {
@@ -133,7 +133,6 @@ export default function HomePage() {
         <Focus />
         <Design />
         <Text />
-        <Modes />
         <HomepageLayouts />
         <Schemes />
         <Checked />

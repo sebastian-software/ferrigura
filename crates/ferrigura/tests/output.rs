@@ -1,4 +1,4 @@
-//! The SVG a pie is written as in `compat`: colors as custom properties with presentation attribute
+//! The SVG a pie is written as: colors as custom properties with presentation attribute
 //! fallback (decision 0011), the scope of the styles to the diagram's id, the color schemes, and
 //! the accessible title and description.
 
@@ -10,11 +10,11 @@ use ferrigura::{
 };
 use ferrigura_model::value::Value;
 
-/// The light theme's variables that the tests check, as the shipped light theme writes them.
-const LIGHT_TITLE: &str = "#28253D";
-const LIGHT_FIRST_SLICE: &str = "#f4a8ff";
+/// The light theme's variables that the tests check.
+const LIGHT_TITLE: &str = "#1A1F2B";
+const LIGHT_FIRST_SLICE: &str = "#0969C3";
 /// The dark theme's title color.
-const DARK_TITLE: &str = "#ccc";
+const DARK_TITLE: &str = "#E7E9EE";
 
 const PIE: &str = "pie title Sports in Sweden\n  \"Bandy\" : 40\n  \"Ice-Hockey\" : 80\n";
 
@@ -52,10 +52,9 @@ fn a_host_can_read_boolean_configuration_warnings() {
     assert!(renderer.config_warnings(PIE).unwrap().is_empty());
 }
 
-/// The text drawn in `compat`, whose colors are the shipped themes'.
+/// Renders a diagram with the given color scheme and optional id.
 fn svg_with(text: &str, scheme: Option<ColorScheme>, id: Option<&str>) -> String {
     let options = RenderOptions {
-        compat: true,
         no_embed_fonts: false,
         font_sources: Vec::new(),
         animation: None,
@@ -228,18 +227,15 @@ fn the_mermaid_font_family_is_scoped_to_the_svg() {
         "sequenceDiagram\n  A->>B: Hello",
         "xychart\n  bar [1, 2]",
     ];
-    for compat in [false, true] {
-        let options = RenderOptions {
-            id: Some("example".to_owned()),
-            compat,
-            ..RenderOptions::default()
-        };
-        for diagram in diagrams {
-            let svg = render_with(diagram, &Value::empty_object(), &options).unwrap();
-            let css = style_of(&svg);
-            assert!(css.contains("#example{--mermaid-font-family:"), "{diagram}");
-            assert!(!css.contains(":root{--mermaid-font-family:"), "{diagram}");
-        }
+    let options = RenderOptions {
+        id: Some("example".to_owned()),
+        ..RenderOptions::default()
+    };
+    for diagram in diagrams {
+        let svg = render_with(diagram, &Value::empty_object(), &options).unwrap();
+        let css = style_of(&svg);
+        assert!(css.contains("#example{--mermaid-font-family:"), "{diagram}");
+        assert!(!css.contains(":root{--mermaid-font-family:"), "{diagram}");
     }
 }
 
@@ -298,10 +294,6 @@ fn derived_ids_distinguish_look_animation_and_font_output() {
     let mut ids = HashSet::new();
     for options in [
         RenderOptions::default(),
-        RenderOptions {
-            compat: true,
-            ..RenderOptions::default()
-        },
         RenderOptions {
             animation: Some(animation),
             ..RenderOptions::default()
@@ -363,7 +355,6 @@ fn derived_ids_distinguish_fixed_gantt_times() {
 fn an_id_that_is_not_a_css_identifier_is_refused() {
     for bad in ["1pie", "my pie", "a.b", "", "x{}"] {
         let options = RenderOptions {
-            compat: false,
             no_embed_fonts: false,
             font_sources: Vec::new(),
             animation: None,
@@ -481,56 +472,7 @@ fn sequence_fonts_embed_the_decoded_entity_glyphs() {
 }
 
 #[test]
-fn compat_switches_the_rendering_per_render_without_leaking() {
-    use ferrigura::Renderer;
-    let renderer = Renderer::new(&Value::empty_object());
-    let drawn = RenderOptions {
-        id: Some("mode".to_owned()),
-        ..RenderOptions::default()
-    };
-    let compatible = RenderOptions {
-        compat: true,
-        ..drawn.clone()
-    };
-    let sequence = "sequenceDiagram\n actor User\n participant App\n User->>App: Open\n";
-    let small = renderer.render_with(sequence, &drawn).unwrap();
-    let large = renderer.render_with(sequence, &compatible).unwrap();
-    let top = |svg: &str| {
-        let doc = roxmltree::Document::parse(svg).unwrap();
-        let rect = doc
-            .descendants()
-            .find(|n| {
-                n.has_tag_name("rect")
-                    && n.attribute("name") == Some("App")
-                    && n.attribute("class") == Some("actor actor-top")
-            })
-            .unwrap();
-        rect.attribute("height").unwrap().to_owned()
-    };
-    assert_eq!(top(&small), "56");
-    assert_eq!(top(&large), "76");
-    assert_eq!(renderer.render_with(sequence, &drawn).unwrap(), small);
-    assert_eq!(renderer.render_with(sequence, &compatible).unwrap(), large);
-    let flowchart = "flowchart TD\n A[Draft] --> B{Review}\n B -->|Changes| A\n B --> C[Publish]\n";
-    assert_ne!(
-        renderer.render_with(flowchart, &drawn).unwrap(),
-        renderer.render_with(flowchart, &compatible).unwrap()
-    );
-    for source in [
-        "pie\n \"A\" : 1\n",
-        "classDiagram\n A --> B\n",
-        "stateDiagram-v2\n A --> B\n",
-        "erDiagram\n A ||--o{ B : uses\n",
-    ] {
-        assert_ne!(
-            renderer.render_with(source, &drawn).unwrap(),
-            renderer.render_with(source, &compatible).unwrap()
-        );
-    }
-}
-
-#[test]
-fn edge_labels_mask_their_lines_across_diagram_types_and_render_modes() {
+fn edge_labels_mask_their_lines_across_diagram_types() {
     let sources = [
         "flowchart LR\n A -->|readable| B\n",
         "classDiagram\n A --> B : readable\n",
@@ -540,42 +482,39 @@ fn edge_labels_mask_their_lines_across_diagram_types_and_render_modes() {
     for source in sources {
         for look in ["classic", "neo"] {
             for scheme in [ColorScheme::Light, ColorScheme::Dark, ColorScheme::Auto] {
-                for compat in [false, true] {
-                    let svg = render_with(
-                        source,
-                        &Value::from(serde_json::json!({ "look": look })),
-                        &RenderOptions {
-                            compat,
-                            color_scheme: Some(scheme),
-                            ..RenderOptions::default()
-                        },
-                    )
-                    .expect("renders");
-                    let doc = roxmltree::Document::parse(&svg).expect("valid SVG");
-                    let backgrounds: Vec<_> = doc
-                        .descendants()
-                        .filter(|node| {
-                            node.has_tag_name("rect")
-                                && node.attribute("class") == Some("background")
-                                && node.attribute("width").is_some()
-                                && node.ancestors().any(|ancestor| {
-                                    ancestor.attribute("class") == Some("edgeLabel")
-                                })
-                        })
-                        .collect();
-                    assert!(!backgrounds.is_empty(), "no edge label: {source}");
-                    for background in backgrounds {
-                        // A shared inline default must win over the per-type half-opacity CSS.
-                        // Keep fill in the theme, so explicitly transparent colors still apply.
-                        let style = background.attribute("style").unwrap_or_default();
-                        assert!(
-                            style
-                                .split(';')
-                                .any(|declaration| declaration == "opacity:1"),
-                            "{source}, {look}, {scheme:?}, compat={compat}: {style}"
-                        );
-                        assert!(!style.contains("fill:"), "{style}");
-                    }
+                let svg = render_with(
+                    source,
+                    &Value::from(serde_json::json!({ "look": look })),
+                    &RenderOptions {
+                        color_scheme: Some(scheme),
+                        ..RenderOptions::default()
+                    },
+                )
+                .expect("renders");
+                let doc = roxmltree::Document::parse(&svg).expect("valid SVG");
+                let backgrounds: Vec<_> = doc
+                    .descendants()
+                    .filter(|node| {
+                        node.has_tag_name("rect")
+                            && node.attribute("class") == Some("background")
+                            && node.attribute("width").is_some()
+                            && node
+                                .ancestors()
+                                .any(|ancestor| ancestor.attribute("class") == Some("edgeLabel"))
+                    })
+                    .collect();
+                assert!(!backgrounds.is_empty(), "no edge label: {source}");
+                for background in backgrounds {
+                    // A shared inline default must win over the per-type half-opacity CSS.
+                    // Keep fill in the theme, so explicitly transparent colors still apply.
+                    let style = background.attribute("style").unwrap_or_default();
+                    assert!(
+                        style
+                            .split(';')
+                            .any(|declaration| declaration == "opacity:1"),
+                        "{source}, {look}, {scheme:?}: {style}"
+                    );
+                    assert!(!style.contains("fill:"), "{style}");
                 }
             }
         }

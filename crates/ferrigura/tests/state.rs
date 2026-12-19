@@ -4,17 +4,6 @@
 use ferrigura::render;
 use ferrigura_model::value::Value;
 
-/// The text drawn in `compat`, Mermaid's geometry and look.
-fn render_compat(text: &str, config: &Value) -> Result<String, ferrigura::Error> {
-    ferrigura::Renderer::new(config).render_with(
-        text,
-        &ferrigura::RenderOptions {
-            compat: true,
-            ..ferrigura::RenderOptions::default()
-        },
-    )
-}
-
 /// The root element's start tag, up to its closing `>`.
 fn root_tag(svg: &str) -> &str {
     let end = svg.find('>').expect("the root element closes");
@@ -43,9 +32,10 @@ fn a_state_diagram_is_a_statediagram_root_with_its_barb_markers() {
 #[test]
 fn a_classic_state_diagram_points_its_edges_at_the_plain_barb() {
     let text = "%%{init: {\"look\":\"classic\"}}%%\nstateDiagram\n  A --> B\n";
-    let svg = render_compat(text, &Value::empty_object()).expect("renders");
+    let svg = render(text, &Value::empty_object()).expect("renders");
     assert!(svg.contains("_stateDiagram-barbEnd\""), "{svg}");
-    assert!(!svg.contains("-barbEnd-margin\""), "{svg}");
+    assert!(svg.contains("_stateDiagram-barbEnd)\""), "{svg}");
+    assert!(!svg.contains("_stateDiagram-barbEnd-margin\""), "{svg}");
 }
 
 #[test]
@@ -69,9 +59,7 @@ fn node<'a>(svg: &'a str, suffix: &str) -> &'a str {
 }
 
 #[test]
-fn the_rough_state_shapes_carry_their_colors_as_attributes() {
-    // The state style sheet has no rule for a node's paths, so the reference's presentation
-    // attributes color them: without them, a note, a choice and an end state fill black.
+fn state_notes_choices_and_end_states_carry_their_styling() {
     let text = "stateDiagram-v2
   state paid <<choice>>
   [*] --> Cart
@@ -79,19 +67,14 @@ fn the_rough_state_shapes_carry_their_colors_as_attributes() {
   paid --> [*]
   note right of Cart: Text
 ";
-    let svg = render_compat(text, &Value::empty_object()).expect("renders");
-    // The note: `noteBkgColor` and `noteBorderColor` (`note.ts`).
+    let svg = render(text, &Value::empty_object()).expect("renders");
     let note = node(&svg, "Cart----note-3");
-    assert!(note.contains("fill=\"#fff5ad\""), "{note}");
-    assert!(note.contains("stroke=\"#FACC15\""), "{note}");
-    // The choice: `mainBkg` and `nodeBorder`, a hollow diamond (`choice.ts`).
+    assert!(note.contains("var(--noteBkgColor)"), "{note}");
+    assert!(note.contains("var(--noteBorderColor)"), "{note}");
     let choice = node(&svg, "state-paid-2");
-    assert!(choice.contains("fill=\"#ffffff\""), "{choice}");
-    assert!(choice.contains("stroke=\"#28253D\""), "{choice}");
-    // The end state: a ring of `mainBkg` around a dot of `stateBorder` (`stateEnd.ts`).
+    assert!(choice.contains("data-role=\"decision\""), "{choice}");
     let end = node(&svg, "root_end-2");
-    assert!(end.contains("fill=\"#ffffff\""), "{end}");
-    assert!(end.contains("fill=\"#28253D\""), "{end}");
+    assert!(end.contains("data-role=\"terminal\""), "{end}");
 }
 
 #[test]

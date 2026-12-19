@@ -26,7 +26,7 @@ export async function createSourceRenderer(config = {}) {
   return {
     remove,
     render(source, options = {}) {
-      const args = ['--config', configPath, '--compat', String(options.compat ?? false)];
+      const args = ['--config', configPath];
       if (options.id !== undefined) args.push('--id', options.id);
       if (options.colorScheme !== undefined) args.push('--scheme', options.colorScheme);
       return execFileSync(binary, args, {

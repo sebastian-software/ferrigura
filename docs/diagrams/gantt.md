@@ -4,7 +4,7 @@ A Gantt diagram draws tasks as bars on a time axis, grouped in sections, with mi
 
 ## Default look
 
-By default, ferrigura draws a gantt chart in its own look ([0023](../decisions/0023-the-default-rendering.md)); `compat` draws the reference's ([flowchart](./flowchart.md#default-look)). The default reserves a measured column for task names and a heading row for each named section. The time axis runs across the top. When the tick format is `%b %d` and every tick falls in the same month, the heading carries the month and year. Whole-day durations appear inside bars that have room. Compact charts and charts with vertical markers retain the reference row layout and inline labels.
+Ferrigura draws a gantt chart in its own look ([0023](../decisions/0023-the-default-rendering.md), [flowchart](./flowchart.md#default-look)). It reserves a measured column for task names and a heading row for each named section. The time axis runs across the top. When the tick format is `%b %d` and every tick falls in the same month, the heading carries the month and year. Whole-day durations appear inside bars that have room. Compact charts and charts with vertical markers retain the reference row layout and inline labels.
 
 | Element       | Default                                                                                                     |
 | ------------- | ----------------------------------------------------------------------------------------------------------- |
@@ -17,7 +17,7 @@ By default, ferrigura draws a gantt chart in its own look ([0023](../decisions/0
 | Grid, ticks   | A light gray grid; tick labels and section titles in the muted `titleColor`                                 |
 | Today marker  | The critical red, 1.5 px                                                                                    |
 
-A section's bars take its series color while the task colors are the default's own: a user's `taskBkgColor`, `taskBorderColor`, `activeTaskBkgColor` or `activeTaskBorderColor` colors every bar alike, as in `compat`. The bars carry their colors as presentation attributes, and `colorScheme: auto` writes both sets as `light-dark()` values.
+A section's bars take its series color while the task colors are the default's own: a user's `taskBkgColor`, `taskBorderColor`, `activeTaskBkgColor` or `activeTaskBorderColor` colors every bar alike. The bars carry their colors as presentation attributes, and `colorScheme: auto` writes both sets as `light-dark()` values.
 
 ## Draw animation
 

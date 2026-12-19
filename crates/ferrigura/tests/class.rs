@@ -1,41 +1,18 @@
-//! Class diagrams through the public entry point: the colors of the redux-color theme in `compat`,
-//! as `classBox.ts` and the class `styles.js` write them.
+//! Class diagrams through the public entry point.
 
 use ferrigura::render;
 use ferrigura_model::value::Value;
 
-/// The text drawn in `compat`, Mermaid's geometry and look.
-fn render_compat(text: &str, config: &Value) -> Result<String, ferrigura::Error> {
-    ferrigura::Renderer::new(config).render_with(
-        text,
-        &ferrigura::RenderOptions {
-            compat: true,
-            ..ferrigura::RenderOptions::default()
-        },
-    )
-}
-
 #[test]
-fn each_class_box_takes_its_own_palette_slot() {
-    // `classBox.ts` stamps `data-color-id` (`stampColorSlot`), and the palette rules of the sheet
-    // color the box by it; without the stamp every box is black on white.
-    let svg = render_compat(
+fn each_class_box_carries_its_role_and_class_id() {
+    let svg = render(
         "classDiagram\n  class A\n  class B\n  A --> B\n",
         &Value::empty_object(),
     )
     .expect("renders");
-    assert!(
-        svg.contains("classId-A\" data-color-id=\"color-0\""),
-        "{svg}"
-    );
-    assert!(
-        svg.contains("classId-B\" data-color-id=\"color-1\""),
-        "{svg}"
-    );
-    assert!(
-        svg.contains("[data-color-id=\"color-0\"].node .outer-path path{"),
-        "{svg}"
-    );
+    assert!(svg.contains("classId-A\""), "{svg}");
+    assert!(svg.contains("classId-B\""), "{svg}");
+    assert!(svg.contains("data-role="), "{svg}");
 }
 
 #[test]
@@ -129,29 +106,24 @@ fn class_sanitizer_resolves_html_labels_before_parsing() {
         (&legacy_renderer, String::new(), once),
         (&legacy_renderer, directive.to_owned(), twice),
     ] {
-        for compat in [false, true] {
-            let svg = renderer
-                .render_with(
-                    &format!("{prefix}{body}"),
-                    &ferrigura::RenderOptions {
-                        compat,
-                        ..ferrigura::RenderOptions::default()
-                    },
-                )
-                .expect("renders");
-            let doc = roxmltree::Document::parse(&svg).expect("valid SVG");
-            let title = doc
-                .root_element()
-                .children()
-                .find(|node| node.has_tag_name("title"))
-                .and_then(|node| node.text());
-            assert_eq!(title, Some(expected), "{prefix:?}, compat={compat}");
-            assert!(doc.descendants().all(|node| !node.has_tag_name("a")));
-            assert!(
-                doc.descendants()
-                    .all(|node| !node.has_tag_name("foreignObject"))
-            );
-        }
+        let svg = renderer
+            .render_with(
+                &format!("{prefix}{body}"),
+                &ferrigura::RenderOptions::default(),
+            )
+            .expect("renders");
+        let doc = roxmltree::Document::parse(&svg).expect("valid SVG");
+        let title = doc
+            .root_element()
+            .children()
+            .find(|node| node.has_tag_name("title"))
+            .and_then(|node| node.text());
+        assert_eq!(title, Some(expected), "{prefix:?}");
+        assert!(doc.descendants().all(|node| !node.has_tag_name("a")));
+        assert!(
+            doc.descendants()
+                .all(|node| !node.has_tag_name("foreignObject"))
+        );
     }
 }
 
@@ -591,50 +563,47 @@ fn class_click_urls_resolve_mermaid_entities_and_enforce_security_level() {
 
 #[test]
 fn unified_dom_ids_and_fragment_links_preserve_navigation_and_reserved_defs() {
-    // Optional definitions (such as `{svg_id}-gradient`) are only reserved when the current render
-    // actually emits them: default flowcharts emit no gradient, so a subgraph named `gradient`
-    // keeps `graph-gradient`, while `useGradient: true` disambiguates it.
-    let no_grad = ferrigura::Renderer::new(&Value::empty_object())
+    // Optional definitions (such as `{svg_id}-label-gaps`) are only reserved when the current
+    // render actually emits them: a flowchart with an unlabeled subgraph and no edge labels leaves
+    // `graph-label-gaps` free for a subgraph named `label-gaps`, while adding an edge label
+    // disambiguates it.
+    let no_mask = ferrigura::Renderer::new(&Value::empty_object())
         .render_with(
-            "flowchart LR\n  subgraph gradient\n    A\n  end\n",
+            "flowchart LR\n  subgraph label-gaps[\" \"]\n    A --> B\n  end\n",
             &ferrigura::RenderOptions {
                 id: Some("graph".to_owned()),
-                compat: true,
                 ..ferrigura::RenderOptions::default()
             },
         )
         .expect("renders");
-    let no_grad_doc = roxmltree::Document::parse(&no_grad).expect("well-formed SVG XML");
+    let no_mask_doc = roxmltree::Document::parse(&no_mask).expect("well-formed SVG XML");
     assert!(
-        no_grad_doc
+        no_mask_doc
             .descendants()
-            .any(|node| node.has_tag_name("g") && node.attribute("id") == Some("graph-gradient")),
-        "{no_grad}"
+            .any(|node| node.has_tag_name("g") && node.attribute("id") == Some("graph-label-gaps")),
+        "{no_mask}"
     );
-    let with_grad_cfg =
-        Value::from(serde_json::json!({ "themeVariables": { "useGradient": true } }));
-    let with_grad = ferrigura::Renderer::new(&with_grad_cfg)
+    let with_mask = ferrigura::Renderer::new(&Value::empty_object())
         .render_with(
-            "flowchart LR\n  subgraph gradient\n    A\n  end\n",
+            "flowchart LR\n  subgraph label-gaps[\" \"]\n    A -->|go| B\n  end\n",
             &ferrigura::RenderOptions {
                 id: Some("graph".to_owned()),
-                compat: true,
                 ..ferrigura::RenderOptions::default()
             },
         )
         .expect("renders");
-    let with_grad_doc = roxmltree::Document::parse(&with_grad).expect("well-formed SVG XML");
+    let with_mask_doc = roxmltree::Document::parse(&with_mask).expect("well-formed SVG XML");
     assert!(
-        with_grad_doc.descendants().any(|node| {
-            node.has_tag_name("linearGradient") && node.attribute("id") == Some("graph-gradient")
+        with_mask_doc.descendants().any(|node| {
+            node.has_tag_name("mask") && node.attribute("id") == Some("graph-label-gaps")
         }),
-        "{with_grad}"
+        "{with_mask}"
     );
     assert!(
-        with_grad_doc
-            .descendants()
-            .any(|node| node.has_tag_name("g") && node.attribute("id") == Some("graph-gradient-1")),
-        "{with_grad}"
+        with_mask_doc.descendants().any(|node| {
+            node.has_tag_name("g") && node.attribute("id") == Some("graph-label-gaps-1")
+        }),
+        "{with_mask}"
     );
 
     // Distinct control-character entities (`#1;`, `#2;`) that both serialize as U+FFFD are
@@ -644,7 +613,6 @@ fn unified_dom_ids_and_fragment_links_preserve_navigation_and_reserved_defs() {
             "classDiagram\n  class `Part#1;A`\n  class `Part#2;A`\n  click `Part#1;A` href \"#graph-classId-Part#1;A\"\n  click `Part#2;A` href \"#graph-classId-Part#2;A\"\n",
             &ferrigura::RenderOptions {
                 id: Some("graph".to_owned()),
-                compat: true,
                 ..ferrigura::RenderOptions::default()
             },
         )
@@ -682,7 +650,6 @@ fn unified_dom_ids_and_fragment_links_preserve_navigation_and_reserved_defs() {
             "classDiagram\n  class `Foo#32;`\n  click `Foo#32;` href \"#graph-classId-Foo#32;\"\n",
             &ferrigura::RenderOptions {
                 id: Some("graph".to_owned()),
-                compat: true,
                 ..ferrigura::RenderOptions::default()
             },
         )
@@ -713,7 +680,6 @@ fn unified_dom_ids_and_fragment_links_preserve_navigation_and_reserved_defs() {
             "classDiagram\n  class `Tab\tClass`\n  class Other\n  click `Tab\tClass` href \"#graph-classId-Tab\tClass\"\n  click Other href \"https://example.com/\tkeep\"\n",
             &ferrigura::RenderOptions {
                 id: Some("graph".to_owned()),
-                compat: true,
                 ..ferrigura::RenderOptions::default()
             },
         )
@@ -745,7 +711,6 @@ fn unified_dom_ids_and_fragment_links_preserve_navigation_and_reserved_defs() {
             "classDiagram\n  accTitle: #notebook;\n  class A\n  click A href \"https://example.com/?x=#notebook;\" \"#notebook;\"\n",
             &ferrigura::RenderOptions {
                 id: Some("graph".to_owned()),
-                compat: true,
                 ..ferrigura::RenderOptions::default()
             },
         )
@@ -769,7 +734,6 @@ fn unified_dom_ids_and_fragment_links_preserve_navigation_and_reserved_defs() {
             "classDiagram\n  class A\n  click A href \"https://example.com/?x=#notebook;\" \"#notebook;\"\n",
             &ferrigura::RenderOptions {
                 id: Some("graph".to_owned()),
-                compat: true,
                 ..ferrigura::RenderOptions::default()
             },
         )
@@ -789,7 +753,6 @@ fn unified_dom_ids_and_fragment_links_preserve_navigation_and_reserved_defs() {
             "classDiagram\n  class `Foo#45;Bar`\n  class `Foo-Bar`\n  click `Foo#45;Bar` href \"#graph-classId-Foo#45;Bar\"\n  click `Foo-Bar` href \"#graph-classId-Foo-Bar\"\n",
             &ferrigura::RenderOptions {
                 id: Some("graph".to_owned()),
-                compat: true,
                 ..ferrigura::RenderOptions::default()
             },
         )
@@ -821,7 +784,6 @@ fn unified_dom_ids_and_fragment_links_preserve_navigation_and_reserved_defs() {
             "flowchart LR\n  accTitle: Main\n  A title#45;chart@--> B\n",
             &ferrigura::RenderOptions {
                 id: Some("chart".to_owned()),
-                compat: true,
                 ..ferrigura::RenderOptions::default()
             },
         )
@@ -846,7 +808,6 @@ fn unified_dom_ids_and_fragment_links_preserve_navigation_and_reserved_defs() {
             "flowchart LR\n  A title#45;chart@--> B\n",
             &ferrigura::RenderOptions {
                 id: Some("chart".to_owned()),
-                compat: true,
                 ..ferrigura::RenderOptions::default()
             },
         )
@@ -867,7 +828,6 @@ fn unified_dom_ids_and_fragment_links_preserve_navigation_and_reserved_defs() {
             "classDiagram\n  class `New Item#32;`\n  click `New Item#32;` href \"#graph-classId-New%20Item#32;\"\n",
             &ferrigura::RenderOptions {
                 id: Some("graph".to_owned()),
-                compat: true,
                 ..ferrigura::RenderOptions::default()
             },
         )

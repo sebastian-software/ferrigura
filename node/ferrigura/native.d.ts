@@ -105,11 +105,6 @@ export declare function render(text: string, config?: any | undefined | null, op
 export interface RenderOptionsInput {
   /** Optional draw animation. An empty object enables the default speed and source order. */
   animation?: AnimationInput
-  /**
-   * Mermaid's geometry and look when true. False (default) draws every diagram type in
-   * ferrigura's own look and measures. Font and readability fixes always apply.
-   */
-  compat?: boolean
   /** Omit font data from the SVG while keeping text measurements. Defaults to false. */
   noEmbedFonts?: boolean
   /** External sources for measured faces. Requires `noEmbedFonts: true`. */

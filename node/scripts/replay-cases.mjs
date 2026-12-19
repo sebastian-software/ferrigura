@@ -1,7 +1,6 @@
 const flow = 'flowchart TD\n A[Draft] --> B{Review}\n B -->|Changes| A\n B --> C[Publish]\n';
 export const cases = [
   { name: 'flow-default', text: flow },
-  { name: 'flow-compat', text: flow, compat: true },
   { name: 'gantt', text: 'gantt\n dateFormat HH:mm\n section Work\n Task :a, 00:00, 30d\n' },
   {
     name: 'mindmap',
