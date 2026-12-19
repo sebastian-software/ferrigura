@@ -1,0 +1,21 @@
+erDiagram
+  direction LR
+  CUSTOMER ||..o{ ORDER : places
+  ORDER ||--|{ LINE : contains
+  CUSTOMER {
+    uuid id PK
+    text name
+    text email UK
+  }
+  ORDER {
+    uuid id PK
+    uuid customer_id FK
+    date datePlaced
+    text status
+  }
+  LINE {
+    uuid order_id PK, FK
+    int number PK
+    text item
+    int quantity
+  }

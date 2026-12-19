@@ -1,0 +1,15 @@
+sequenceDiagram
+  participant App
+  participant API
+  participant Cache
+  App->>API: Load profile
+  API->>Cache: Find profile
+  alt Cache hit
+    Cache-->>API: Profile
+    API-->>App: Profile
+  else Cache miss
+    loop Up to 3 attempts
+      API->>API: Fetch profile
+    end
+    API-->>App: Result
+  end

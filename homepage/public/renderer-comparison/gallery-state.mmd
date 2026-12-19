@@ -1,0 +1,9 @@
+stateDiagram-v2
+  [*] --> Draft
+  state Editorial {
+    Draft --> Review: submit
+    Review --> Draft: request changes
+  }
+  Review --> Published: approve
+  Published --> Archived: retire
+  Archived --> [*]

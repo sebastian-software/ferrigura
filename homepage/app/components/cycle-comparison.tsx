@@ -1,51 +1,75 @@
-import cycles from '../data/cycles.json';
+import comparisons from '../data/renderer-comparison.json';
 import { Source } from './homepage-specimens';
 
-const renderers = [
-  ['mermaid', `Mermaid ${cycles.versions.mermaid}`],
-  ['pele', `Pele ${cycles.versions.pele}`],
-  ['ferrigura', 'Ferrigura · TALA'],
-] as const;
+const order = ['mermaid12', 'mermaid13', 'pele', 'beautiful-mermaid', 'mmdr', 'ferrigura'] as const;
+
+type CycleSample = (typeof comparisons.cycles)[number];
+type CycleKey = (typeof order)[number];
+
+const rendererMeta = new Map(comparisons.renderers.map((entry) => [entry.id, entry]));
+
+function CycleRow({
+  sample,
+  base,
+  rendererKey,
+}: {
+  sample: CycleSample;
+  base: string;
+  rendererKey: CycleKey;
+}) {
+  const meta = rendererMeta.get(rendererKey);
+  const size = sample.results[rendererKey];
+  if (meta === undefined) return null;
+  const name = rendererKey === 'ferrigura' ? 'Ferrigura · TALA' : meta.name;
+  const file = `${base}-${rendererKey}.svg`;
+  return (
+    <div
+      className={
+        rendererKey === 'ferrigura' ? 'fgr-cycle-row fgr-cycle-row-featured' : 'fgr-cycle-row'
+      }
+    >
+      <div className="fgr-cycle-label">
+        <span className="fgr-cycle-name">
+          <strong>{name}</strong>
+          <span className="fgr-cycle-runtime">{meta.runtime}</span>
+        </span>
+        <a href={file} aria-label={`${size.width} × ${size.height} ↗ Open the ${name} SVG`}>
+          {size.width} × {size.height} ↗
+        </a>
+      </div>
+      <div className="fgr-cycle-paper">
+        <img
+          src={file}
+          alt={`${sample.label} drawn by ${name}`}
+          width={size.width}
+          height={size.height}
+        />
+      </div>
+    </div>
+  );
+}
 
 export function CycleComparison({ id }: { id: string }) {
-  const sample = cycles.samples.find((entry) => entry.id === id);
+  const sample = comparisons.cycles.find((entry) => entry.id === id);
   if (!sample) throw new Error(`Unknown cycle ${id}`);
-  const base = `/renderer-comparison/${id}`;
+  const base = `/renderer-comparison/${sample.fileBase}`;
   return (
     <figure className="mono-wide fgr-cycle">
       <figcaption>
-        <strong>{sample.title}</strong>
+        <strong>{sample.label}</strong>
         <label>
           <input type="checkbox" /> Show at actual size
         </label>
       </figcaption>
-      {renderers.map(([key, name]) => {
-        const { width, height } = sample.sizes[key];
-        const file = `${base}-${key}.svg`;
-        return (
-          <div key={key} className="fgr-cycle-row">
-            <div className="fgr-cycle-label">
-              <span>{name}</span>
-              <a href={file} aria-label={`${width} × ${height} ↗ Open the ${name} SVG`}>
-                {width} × {height} ↗
-              </a>
-            </div>
-            <div className="fgr-cycle-paper">
-              <img
-                src={file}
-                loading="lazy"
-                alt={`${sample.title} drawn by ${name}`}
-                width={width}
-                height={height}
-              />
-            </div>
-          </div>
-        );
-      })}
+      {order.map((rendererKey) => (
+        <CycleRow key={rendererKey} sample={sample} base={base} rendererKey={rendererKey} />
+      ))}
       <details className="fgr-side-source">
         <summary>Show the shared Mermaid source</summary>
-        <Source label={sample.title}>{sample.source}</Source>
-        <a href={`${base}.mmd`}>Open the Mermaid file</a>
+        <Source label={sample.label}>{sample.source}</Source>
+        <p className="fgr-open">
+          <a href={`${base}.mmd`}>Open the Mermaid file</a>
+        </p>
       </details>
     </figure>
   );

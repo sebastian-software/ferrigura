@@ -1,0 +1,315 @@
+{
+  "versions": {
+    "mermaid12": "12.4.1",
+    "mermaid13": "13.0.0",
+    "pele": "1.13.0",
+    "beautiful-mermaid": "1.1.3",
+    "mmdr": "0.3.1"
+  },
+  "platform": "darwin-arm64",
+  "renderers": [
+    {
+      "id": "ferrigura",
+      "name": "Ferrigura",
+      "shortName": "Ferrigura",
+      "version": "repository source",
+      "runtime": "Rust (ELK + TALA, embedded fonts)"
+    },
+    {
+      "id": "mermaid12",
+      "name": "Mermaid 12.4.1",
+      "shortName": "Mermaid 12",
+      "version": "12.4.1",
+      "runtime": "TypeScript in Chromium (ELK, HTML labels)"
+    },
+    {
+      "id": "mermaid13",
+      "name": "Mermaid 13.0.0",
+      "shortName": "Mermaid 13",
+      "version": "13.0.0",
+      "runtime": "TypeScript in Node.js (DOM-free rewrite)"
+    },
+    {
+      "id": "pele",
+      "name": "Pele 1.13.0",
+      "shortName": "Pele",
+      "version": "1.13.0",
+      "runtime": "TypeScript in Node.js (Obsidian)"
+    },
+    {
+      "id": "beautiful-mermaid",
+      "name": "beautiful-mermaid 1.1.3",
+      "shortName": "beautiful-mermaid",
+      "version": "1.1.3",
+      "runtime": "TypeScript in Node.js (Luki Labs)"
+    },
+    {
+      "id": "mmdr",
+      "name": "mmdr 0.3.1",
+      "shortName": "mmdr",
+      "version": "0.3.1",
+      "runtime": "Rust CLI (mermaid-rs-renderer)"
+    }
+  ],
+  "gallery": [
+    {
+      "id": "flowchart",
+      "label": "Flowchart",
+      "description": "A draft goes through review. Approval leads to publication. A request for changes sends the draft back for another review.",
+      "fileBase": "gallery-flowchart",
+      "source": "flowchart LR\n  draft([Draft]) --> review[Review] --> decision{Approved?}\n  decision -->|Yes| publish[Publish] --> live([Live])\n  decision -->|No| revise[Revise] --> review\n",
+      "results": {
+        "ferrigura": { "width": 801, "height": 191 },
+        "mermaid12": { "width": 1056, "height": 207 },
+        "mermaid13": { "width": 1089, "height": 222 },
+        "pele": { "width": 734, "height": 158 },
+        "beautiful-mermaid": { "width": 791, "height": 231 },
+        "mmdr": { "width": 659, "height": 165 }
+      }
+    },
+    {
+      "id": "sequence",
+      "label": "Sequence",
+      "description": "The API checks the cache for a profile. On a miss it retries the lookup up to three times before returning the result.",
+      "fileBase": "gallery-sequence",
+      "source": "sequenceDiagram\n  participant App\n  participant API\n  participant Cache\n  App->>API: Load profile\n  API->>Cache: Find profile\n  alt Cache hit\n    Cache-->>API: Profile\n    API-->>App: Profile\n  else Cache miss\n    loop Up to 3 attempts\n      API->>API: Fetch profile\n    end\n    API-->>App: Result\n  end\n",
+      "results": {
+        "ferrigura": { "width": 844, "height": 962 },
+        "mermaid12": { "width": 650, "height": 726 },
+        "mermaid13": { "width": 650, "height": 696 },
+        "pele": { "width": 334, "height": 478 },
+        "beautiful-mermaid": { "width": 440, "height": 446 },
+        "mmdr": { "width": 650, "height": 599 }
+      }
+    },
+    {
+      "id": "class",
+      "label": "Class",
+      "description": "PDFExport and SVGExport implement the same export method with different settings.",
+      "fileBase": "gallery-class",
+      "source": "classDiagram\n  class Exporter {\n    <<interface>>\n    +export() File\n  }\n  class PDFExport {\n    -String format\n    -int dpi\n    +export() File\n  }\n  class SVGExport {\n    -bool optimize\n    -String title\n    +export() File\n  }\n  Exporter <|.. PDFExport\n  Exporter <|.. SVGExport\n",
+      "results": {
+        "ferrigura": { "width": 492, "height": 322 },
+        "mermaid12": { "width": 358, "height": 353 },
+        "mermaid13": { "width": 296, "height": 326 },
+        "pele": { "width": 286, "height": 300 },
+        "beautiful-mermaid": { "width": 363, "height": 332 },
+        "mmdr": { "width": 454, "height": 326 }
+      }
+    },
+    {
+      "id": "state",
+      "label": "State",
+      "description": "A page starts as a draft, goes to review, returns to draft when changes are requested, and is published, then archived.",
+      "fileBase": "gallery-state",
+      "source": "stateDiagram-v2\n  [*] --> Draft\n  state Editorial {\n    Draft --> Review: submit\n    Review --> Draft: request changes\n  }\n  Review --> Published: approve\n  Published --> Archived: retire\n  Archived --> [*]\n",
+      "results": {
+        "ferrigura": { "width": 281, "height": 691 },
+        "mermaid12": { "width": 206, "height": 707 },
+        "mermaid13": { "width": 253, "height": 603 },
+        "pele": { "width": 233, "height": 627 },
+        "beautiful-mermaid": { "width": 323, "height": 801 },
+        "mmdr": { "width": 216, "height": 374 }
+      }
+    },
+    {
+      "id": "er",
+      "label": "Entity relationship",
+      "description": "A customer places orders. Each line uses the order ID and a line number as its primary key.",
+      "fileBase": "gallery-er",
+      "source": "erDiagram\n  direction LR\n  CUSTOMER ||..o{ ORDER : places\n  ORDER ||--|{ LINE : contains\n  CUSTOMER {\n    uuid id PK\n    text name\n    text email UK\n  }\n  ORDER {\n    uuid id PK\n    uuid customer_id FK\n    date datePlaced\n    text status\n  }\n  LINE {\n    uuid order_id PK, FK\n    int number PK\n    text item\n    int quantity\n  }\n",
+      "results": {
+        "ferrigura": { "width": 725, "height": 195 },
+        "mermaid12": { "width": 815, "height": 215 },
+        "mermaid13": { "width": 916, "height": 271 },
+        "pele": { "width": 743, "height": 178 },
+        "beautiful-mermaid": { "width": 985, "height": 202 },
+        "mmdr": { "width": 894, "height": 211 }
+      }
+    },
+    {
+      "id": "gantt",
+      "label": "Gantt",
+      "description": "A guide is drafted and its diagrams drawn at the same time; review follows both, and the guide is published once review ends.",
+      "fileBase": "gallery-gantt",
+      "source": "gantt\n  dateFormat YYYY-MM-DD\n  axisFormat %b %d\n  todayMarker off\n  section Writing\n    Draft the guide: draft, 2026-03-02, 5d\n    Draw the diagrams: diagrams, 2026-03-02, 4d\n  section Release\n    Review: review, after draft diagrams, 3d\n    Publish: milestone, after review, 0d\n",
+      "results": {
+        "ferrigura": { "width": 920, "height": 280 },
+        "mermaid12": { "width": 1184, "height": 196 },
+        "mermaid13": { "width": 1200, "height": 196 },
+        "pele": { "width": 800, "height": 157 },
+        "beautiful-mermaid": null,
+        "mmdr": { "width": 717, "height": 174 }
+      }
+    },
+    {
+      "id": "mindmap",
+      "label": "Mindmap",
+      "description": "A release plan with colored branches for code, testing, documentation, and outreach. Each task appears as plain text.",
+      "fileBase": "gallery-mindmap",
+      "source": "mindmap\n  Release\n    Code\n      New shapes\n      Faster layout\n      Bug fixes\n    Testing\n      Snapshots\n      Benchmarks\n    Docs\n      Guide\n      Changelog\n    Outreach\n      Blog post\n      Demo\n      Release notes\n",
+      "results": {
+        "ferrigura": { "width": 991, "height": 256 },
+        "mermaid12": { "width": 764, "height": 372 },
+        "mermaid13": { "width": 654, "height": 364 },
+        "pele": { "width": 685, "height": 204 },
+        "beautiful-mermaid": null,
+        "mmdr": { "width": 759, "height": 329 }
+      }
+    },
+    {
+      "id": "pie",
+      "label": "Pie",
+      "description": "Where the diagrams of a documentation site come from: most are flowcharts, then sequence, class and state diagrams.",
+      "fileBase": "gallery-pie",
+      "source": "pie title Diagrams in the guide\n  \"Flowchart\" : 42\n  \"Sequence\" : 18\n  \"Class\" : 9\n  \"State\" : 6\n",
+      "results": {
+        "ferrigura": { "width": 539, "height": 352 },
+        "mermaid12": { "width": 588, "height": 450 },
+        "mermaid13": { "width": 589, "height": 450 },
+        "pele": { "width": 372, "height": 296 },
+        "beautiful-mermaid": null,
+        "mmdr": { "width": 460, "height": 360 }
+      }
+    },
+    {
+      "id": "quadrant",
+      "label": "Quadrant",
+      "description": "Four pages of a guide placed by how often they are read and how out of date they are; the setup page is read most and needs an update.",
+      "fileBase": "gallery-quadrant",
+      "source": "quadrantChart\n  title Which pages to update first\n  x-axis Rarely read --> Often read\n  y-axis Up to date --> Out of date\n  quadrant-1 Update now\n  quadrant-2 Plan an update\n  quadrant-3 Leave as is\n  quadrant-4 Keep an eye on\n  Setup: [0.8, 0.75]\n  Themes: [0.35, 0.6]\n  API reference: [0.7, 0.25]\n  Changelog: [0.2, 0.15]\n",
+      "results": {
+        "ferrigura": { "width": 500, "height": 500 },
+        "mermaid12": { "width": 500, "height": 500 },
+        "mermaid13": { "width": 500, "height": 500 },
+        "pele": { "width": 500, "height": 500 },
+        "beautiful-mermaid": null,
+        "mmdr": { "width": 558, "height": 534 }
+      }
+    },
+    {
+      "id": "xychart",
+      "label": "XY chart",
+      "description": "Diagrams rendered per month in a documentation build, from January to June, as bars with a line over them; the number grows every month.",
+      "fileBase": "gallery-xychart",
+      "source": "xychart-beta\n  title \"Diagrams rendered per month\"\n  x-axis [Jan, Feb, Mar, Apr, May, Jun]\n  y-axis \"Diagrams\" 0 --> 500\n  bar [120, 180, 210, 290, 360, 430]\n  line [120, 180, 210, 290, 360, 430]\n",
+      "results": {
+        "ferrigura": { "width": 700, "height": 500 },
+        "mermaid12": { "width": 700, "height": 500 },
+        "mermaid13": { "width": 701, "height": 500 },
+        "pele": { "width": 700, "height": 500 },
+        "beautiful-mermaid": { "width": 750, "height": 492 },
+        "mmdr": { "width": 540, "height": 400 }
+      }
+    }
+  ],
+  "hierarchy": [
+    {
+      "id": "pipeline",
+      "label": "Pipeline",
+      "description": "Diagram text is parsed and its labels measured. One of three layouts follows, the SVG is painted and written to a file; a syntax error is reported instead.",
+      "fileBase": "hierarchy-pipeline",
+      "source": "flowchart LR\n  text([Diagram text]) --> parse[Parse]\n  parse --> measure[Measure the labels]\n  measure --> flow[Lay out a flowchart]\n  measure --> sequence[Lay out a sequence]\n  measure --> other[Lay out another type]\n  flow --> paint[Paint the SVG]\n  sequence --> paint\n  other --> paint\n  paint --> file[(SVG file)]\n  parse -. syntax error .-> report[Report the line]\n",
+      "results": {
+        "ferrigura": { "width": 1306, "height": 302 },
+        "mermaid12": { "width": 1159, "height": 358 },
+        "mermaid13": { "width": 1296, "height": 269 },
+        "pele": { "width": 1168, "height": 240 },
+        "beautiful-mermaid": { "width": 1007, "height": 312 },
+        "mmdr": { "width": 1415, "height": 287 }
+      }
+    },
+    {
+      "id": "decision",
+      "label": "Decision",
+      "description": "A reader opens a page. A page in the cache is taken from there, another one is rendered first; either way the page is sent and shown.",
+      "fileBase": "hierarchy-decision",
+      "source": "flowchart TD\n  open([Reader opens a page]) --> cached{In the cache?}\n  cached -->|yes| stored[Take the stored page]\n  cached -->|no| render[Render the page]\n  stored --> send[Send the page]\n  render --> send\n  send --> shown([Page shown])\n",
+      "results": {
+        "ferrigura": { "width": 414, "height": 560 },
+        "mermaid12": { "width": 360, "height": 630 },
+        "mermaid13": { "width": 370, "height": 614 },
+        "pele": { "width": 399, "height": 528 },
+        "beautiful-mermaid": { "width": 412, "height": 631 },
+        "mmdr": { "width": 498, "height": 580 }
+      }
+    },
+    {
+      "id": "review",
+      "label": "Review",
+      "description": "A guide is written, reviewed, approved and published, and the release is announced. Requested changes send it back to writing, and a typo fix is published at once.",
+      "fileBase": "hierarchy-review",
+      "source": "flowchart TD\n  write[Write the guide] --> review[Review it]\n  review --> approve[Approve it]\n  approve --> publish[Publish it]\n  write -->|typo fix| publish\n  review -->|changes requested| write\n  publish --> announce([Announce the release])\n",
+      "results": {
+        "ferrigura": { "width": 326, "height": 559 },
+        "mermaid12": { "width": 252, "height": 483 },
+        "mermaid13": { "width": 264, "height": 465 },
+        "pele": { "width": 228, "height": 473 },
+        "beautiful-mermaid": { "width": 364, "height": 508 },
+        "mmdr": { "width": 421, "height": 479 }
+      }
+    },
+    {
+      "id": "state",
+      "label": "States",
+      "description": "A guide starts as a draft. Submitting it puts it in review, where it is approved and published or sent back with requested changes. A published guide is archived at the end. A note says that two editors read every guide.",
+      "fileBase": "hierarchy-state",
+      "source": "stateDiagram-v2\n  [*] --> Draft\n  Draft --> Review : submit\n  Review --> Draft : request changes\n  Review --> Published : approve\n  Published --> Archived : archive\n  Archived --> [*]\n  note right of Review\n    Two editors read\n    every guide.\n  end note\n",
+      "results": {
+        "ferrigura": { "width": 355, "height": 652 },
+        "mermaid12": { "width": 347, "height": 729 },
+        "mermaid13": { "width": 337, "height": 540 },
+        "pele": { "width": 308, "height": 527 },
+        "beautiful-mermaid": { "width": 390, "height": 483 },
+        "mmdr": { "width": 210, "height": 380 }
+      }
+    },
+    {
+      "id": "classes",
+      "label": "Classes",
+      "description": "Shape is an interface with an area. Circle and the abstract class Polygon realize it, and Triangle and Rectangle are polygons.",
+      "fileBase": "hierarchy-classes",
+      "source": "classDiagram\n  class Shape {\n    <<interface>>\n    +area() double\n  }\n  class Polygon {\n    <<abstract>>\n    #List~Point~ vertices\n    +perimeter() double\n  }\n  class Circle {\n    -double radius\n    +area() double\n  }\n  class Triangle {\n    +area() double\n  }\n  class Rectangle {\n    -double width\n    -double height\n    +area() double\n  }\n  Shape <|.. Circle\n  Shape <|.. Polygon\n  Polygon <|-- Triangle\n  Polygon <|-- Rectangle\n",
+      "results": {
+        "ferrigura": { "width": 742, "height": 522 },
+        "mermaid12": { "width": 467, "height": 549 },
+        "mermaid13": { "width": 415, "height": 513 },
+        "pele": { "width": 400, "height": 480 },
+        "beautiful-mermaid": { "width": 414, "height": 496 },
+        "mmdr": { "width": 596, "height": 522 }
+      }
+    }
+  ],
+  "cycles": [
+    {
+      "id": "delivery-cycle",
+      "label": "Software delivery",
+      "description": "A six-step software delivery loop where failed tests and production issues both return to planning.",
+      "fileBase": "delivery-cycle",
+      "source": "flowchart LR\n  Plan --> Code\n  Code --> Build\n  Build --> Test\n  Test --> Ship\n  Ship --> Watch\n  Watch --> Plan\n  Test --> Plan\n  classDef review fill:#E8F0FF,stroke:#4269C2,color:#173567\n  class Plan,Test review\n",
+      "results": {
+        "ferrigura": { "width": 416, "height": 212 },
+        "mermaid12": { "width": 1128, "height": 103 },
+        "mermaid13": { "width": 1178, "height": 119 },
+        "pele": { "width": 687, "height": 118 },
+        "beautiful-mermaid": { "width": 749, "height": 142 },
+        "mmdr": { "width": 803, "height": 127 }
+      }
+    },
+    {
+      "id": "learning-loop",
+      "label": "Learning loop",
+      "description": "An eight-step learning loop with a shortcut from Adapt back to Observe alongside the full cycle.",
+      "fileBase": "learning-loop",
+      "source": "flowchart LR\n  Observe --> Decide\n  Decide --> Act\n  Act --> Measure\n  Measure --> Reflect\n  Reflect --> Adapt\n  Adapt --> Learn\n  Learn --> Share\n  Share --> Observe\n  Adapt --> Observe\n",
+      "results": {
+        "ferrigura": { "width": 596, "height": 212 },
+        "mermaid12": { "width": 1532, "height": 111 },
+        "mermaid13": { "width": 1582, "height": 119 },
+        "pele": { "width": 1011, "height": 118 },
+        "beautiful-mermaid": { "width": 1067, "height": 142 },
+        "mmdr": { "width": 1181, "height": 131 }
+      }
+    }
+  ]
+}

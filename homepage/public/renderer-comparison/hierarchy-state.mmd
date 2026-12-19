@@ -1,0 +1,11 @@
+stateDiagram-v2
+  [*] --> Draft
+  Draft --> Review : submit
+  Review --> Draft : request changes
+  Review --> Published : approve
+  Published --> Archived : archive
+  Archived --> [*]
+  note right of Review
+    Two editors read
+    every guide.
+  end note

@@ -50,6 +50,8 @@ export function Explainer() {
       <DiagramGallery />
       <MonoCredit>
         <Link to="/guide/getting-started/">Render your first diagram</Link>
+        {' · '}
+        <Link to="/comparisons/renderers/">Compare all ten types across six renderers</Link>
       </MonoCredit>
     </MonoChapter>
   );
@@ -74,7 +76,8 @@ export function VisualHierarchy() {
             Ferrigura&rsquo;s default rendering changes what the layout engine is given, not the
             engine itself: node sizes, spacing and padding. It aligns the boxes so the main path
             reads straight through, and gives shapes with a conventional meaning, such as decisions
-            and data stores, a color of their own.
+            and data stores, a color of their own. Switch the renderer beside Ferrigura below to see
+            how Mermaid 12, Mermaid 13, Pele, beautiful-mermaid and mmdr draw the same text.
           </p>
         </>
       }
@@ -104,6 +107,8 @@ export function VisualHierarchy() {
       </p>
       <HierarchySchemeSheets />
       <MonoCredit>
+        <Link to="/comparisons/renderers/">Compare all ten diagram types</Link>
+        {' · '}
         <Link to="/architecture/decisions/0023-the-default-rendering/">
           How the default rendering works
         </Link>

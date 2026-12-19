@@ -38,7 +38,10 @@ async function checkVersions(directory, dependencies) {
   for (const [name, version] of Object.entries(dependencies)) {
     const manifest = join(directory, 'node_modules', name, 'package.json');
     const installed = JSON.parse(await readFile(manifest, 'utf8'));
-    assert.equal(installed.version, version, `Installed ${name} ${installed.version}`);
+    const expected = version.startsWith('npm:')
+      ? version.slice(version.lastIndexOf('@') + 1)
+      : version;
+    assert.equal(installed.version, expected, `Installed ${name} ${installed.version}`);
   }
 }
 

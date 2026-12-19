@@ -1,0 +1,11 @@
+flowchart LR
+  text([Diagram text]) --> parse[Parse]
+  parse --> measure[Measure the labels]
+  measure --> flow[Lay out a flowchart]
+  measure --> sequence[Lay out a sequence]
+  measure --> other[Lay out another type]
+  flow --> paint[Paint the SVG]
+  sequence --> paint
+  other --> paint
+  paint --> file[(SVG file)]
+  parse -. syntax error .-> report[Report the line]

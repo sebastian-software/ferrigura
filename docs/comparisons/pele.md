@@ -21,7 +21,7 @@ Pele reports 0.05 to 0.3 ms per diagram, against 6 to 82 ms for Mermaid.js, and 
 
 | Topic            | Pele                                                                                  | ferrigura                                                                                                |
 | ---------------- | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| Goal             | Mermaid's syntax, its own drawing                                                     | Mermaid's drawing: the same geometry within 0.05 px on every comparable fixture                          |
+| Goal             | Mermaid's syntax, its own drawing                                                     | Mermaid's syntax with ferrigura's own look, measures and ported layout engines                           |
 | Layout           | Its own layered, compound and lane layouts                                            | Mermaid's engines, ported: ELK Layered, cose-bilkent, the tidy tree, and each type's own renderer        |
 | Text measurement | Canvas in a browser, an Arial width table elsewhere; depends on the fonts of the host | Registered or verified default faces, shaped with HarfRust and rounded as Chromium rounds                |
 | Fonts            | The page's fonts (`--pele-font`); `mount()` measures again when they change           | Lexica Ultralegible and Atkinson Hyperlegible Mono by default, or local fonts supplied by the host       |
@@ -33,7 +33,7 @@ Pele reports 0.05 to 0.3 ms per diagram, against 6 to 82 ms for Mermaid.js, and 
 
 ## What ferrigura can learn from it
 
-- The responsive layout: rendering a model at the container's width, and switching a wide `LR` flowchart to vertical on a narrow screen, is a feature Mermaid lacks. ferrigura could offer it as an option outside the parity mode.
+- The responsive layout: rendering a model at the container's width, and switching a wide `LR` flowchart to vertical on a narrow screen, is a feature Mermaid lacks. ferrigura could offer it as an option.
 - The ordered list of aims for edge routing at the top of `layered.ts` (lines apart from each other, few crossings, short and simple paths, ends at the middle of a side, balance, square ends, source order, compactness) is a clear statement of what a good layered drawing is.
 - Limits on source length, output size and edge count, with a dedicated error code, are a simple guard for untrusted input.
 - Math through a typesetter that the host passes in keeps the library small. ferrigura leaves math out for now; taking it the same way would spare it a TeX engine of its own.

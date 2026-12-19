@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 748.799 142.165" width="748.799" height="142.165" style="--bg:#FFFFFF;--fg:#27272A;background:var(--bg)">
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap');
+  text { font-family: 'Inter', system-ui, sans-serif; }
+  svg {
+    /* Derived from --bg and --fg (overridable via --line, --accent, etc.) */
+    --_text:          var(--fg);
+    --_text-sec:      var(--muted, color-mix(in srgb, var(--fg) 60%, var(--bg)));
+    --_text-muted:    var(--muted, color-mix(in srgb, var(--fg) 40%, var(--bg)));
+    --_text-faint:    color-mix(in srgb, var(--fg) 25%, var(--bg));
+    --_line:          var(--line, color-mix(in srgb, var(--fg) 50%, var(--bg)));
+    --_arrow:         var(--accent, color-mix(in srgb, var(--fg) 85%, var(--bg)));
+    --_node-fill:     var(--surface, color-mix(in srgb, var(--fg) 3%, var(--bg)));
+    --_node-stroke:   var(--border, color-mix(in srgb, var(--fg) 20%, var(--bg)));
+    --_group-fill:    var(--bg);
+    --_group-hdr:     color-mix(in srgb, var(--fg) 5%, var(--bg));
+    --_inner-stroke:  color-mix(in srgb, var(--fg) 12%, var(--bg));
+    --_key-badge:     color-mix(in srgb, var(--fg) 10%, var(--bg));
+  }
+</style>
+<defs>
+  <marker id="arrowhead" markerWidth="8" markerHeight="5" refX="7" refY="2.5" orient="auto">
+    <polygon points="0 0, 8 2.5, 0 5" fill="var(--_arrow)" stroke="var(--_arrow)" stroke-width="0.75" stroke-linejoin="round" />
+  </marker>
+  <marker id="arrowhead-start" markerWidth="8" markerHeight="5" refX="1" refY="2.5" orient="auto-start-reverse">
+    <polygon points="8 0, 0 2.5, 8 5" fill="var(--_arrow)" stroke="var(--_arrow)" stroke-width="0.75" stroke-linejoin="round" />
+  </marker>
+</defs>
+<polyline class="edge" data-from="Plan" data-to="Code" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="468.137,83.715 516.137,83.715" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="Code" data-to="Build" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="589.2090000000001,83.715 625.2090000000001,83.715 625.2090000000001,72.065 637.2090000000001,72.065" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="Build" data-to="Test" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="637.2090000000001,59.76499999999999 625.2090000000001,59.76499999999999 625.2090000000001,40.03999999999999 144.626,40.03999999999999 144.626,60.265 108.626,60.265" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="Test" data-to="Ship" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="108.626,69.49 132.626,69.49 132.626,69.49 156.626,69.49" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="Ship" data-to="Watch" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="225.252,69.49 273.252,69.49" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="Watch" data-to="Plan" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="351.511,69.49 387.511,69.49 387.511,77.565 399.511,77.565" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="Test" data-to="Plan" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="108.626,69.49 132.626,69.49 132.626,83.715 399.511,83.715" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<g class="node" data-id="Plan" data-label="Plan" data-shape="rectangle">
+  <rect x="399.511" y="65.265" width="68.626" height="36.900000000000006" rx="0" ry="0" fill="#E8F0FF" stroke="#4269C2" stroke-width="0.75" />
+  <text x="433.824" y="83.715" text-anchor="middle" font-size="13" font-weight="500" fill="#173567" dy="4.55">Plan</text>
+</g>
+<g class="node" data-id="Code" data-label="Code" data-shape="rectangle">
+  <rect x="516.137" y="65.265" width="73.072" height="36.900000000000006" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="552.673" y="83.715" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">Code</text>
+</g>
+<g class="node" data-id="Build" data-label="Build" data-shape="rectangle">
+  <rect x="637.2090000000001" y="47.46499999999999" width="71.59" height="36.900000000000006" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="673.004" y="65.91499999999999" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">Build</text>
+</g>
+<g class="node" data-id="Test" data-label="Test" data-shape="rectangle">
+  <rect x="40" y="51.03999999999999" width="68.626" height="36.900000000000006" rx="0" ry="0" fill="#E8F0FF" stroke="#4269C2" stroke-width="0.75" />
+  <text x="74.313" y="69.49" text-anchor="middle" font-size="13" font-weight="500" fill="#173567" dy="4.55">Test</text>
+</g>
+<g class="node" data-id="Ship" data-label="Ship" data-shape="rectangle">
+  <rect x="156.626" y="51.03999999999999" width="68.626" height="36.900000000000006" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="190.93900000000002" y="69.49" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">Ship</text>
+</g>
+<g class="node" data-id="Watch" data-label="Watch" data-shape="rectangle">
+  <rect x="273.252" y="51.03999999999999" width="78.259" height="36.900000000000006" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="312.3815" y="69.49" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">Watch</text>
+</g>
+</svg>

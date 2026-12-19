@@ -16,12 +16,14 @@
     "layouts:write": "node scripts/render-layout-comparison.mjs",
     "layouts:check": "node scripts/render-layout-comparison.mjs --check",
     "layouts:release-check": "node scripts/verify-layout-release.mjs",
+    "comparisons:write": "node scripts/render-comparisons.mjs",
+    "comparisons:check": "node scripts/render-comparisons.mjs --check",
     "docs-diagrams:write": "node scripts/render-doc-diagrams.mjs",
     "docs-diagrams:check": "node scripts/render-doc-diagrams.mjs --check",
     "size:write": "node scripts/render-size.mjs",
     "size:check": "node scripts/render-size.mjs --check",
     "browser:check": "node scripts/check-browser.mjs",
-    "verify": "pnpm sample:check && pnpm layouts:check && pnpm docs-diagrams:check && pnpm size:check && pnpm lint && pnpm format:check && pnpm typecheck && pnpm build && pnpm browser:check"
+    "verify": "pnpm sample:check && pnpm layouts:check && pnpm comparisons:check && pnpm docs-diagrams:check && pnpm size:check && pnpm lint && pnpm format:check && pnpm typecheck && pnpm build && pnpm browser:check"
   },
   "dependencies": {
     "ardo": "^6.9.0",

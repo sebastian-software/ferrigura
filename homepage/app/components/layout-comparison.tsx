@@ -153,13 +153,15 @@ export function HomepageLayouts() {
       }
     >
       <p>
-        Mermaid and Pele put all six steps in one row. Ferrigura selects TALA and keeps Plan, Code
-        and Build together on the first row. Follow the arrows back from Test to see where the two
-        paths diverge.
+        Mermaid 12, Mermaid 13, Pele, beautiful-mermaid and mmdr all put the six steps in one row.
+        Ferrigura selects TALA and keeps Plan, Code and Build together on the first row. Follow the
+        arrows back from Test to see where the two paths diverge.
       </p>
       <CycleComparison id="delivery-cycle" />
       <p>
-        <Link to="/comparisons/feedback-loops/">Compare all three renderers</Link>
+        <Link to="/comparisons/feedback-loops/">Compare all six renderers on feedback loops</Link>
+        {' · '}
+        <Link to="/comparisons/renderers/">Compare all ten diagram types</Link>
         {' · '}
         <Link to="/comparisons/elk-and-tala/">Compare ELK and TALA</Link>
         {' · '}

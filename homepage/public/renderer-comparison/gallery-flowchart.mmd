@@ -1,0 +1,4 @@
+flowchart LR
+  draft([Draft]) --> review[Review] --> decision{Approved?}
+  decision -->|Yes| publish[Publish] --> live([Live])
+  decision -->|No| revise[Revise] --> review

@@ -1,0 +1,7 @@
+flowchart TD
+  open([Reader opens a page]) --> cached{In the cache?}
+  cached -->|yes| stored[Take the stored page]
+  cached -->|no| render[Render the page]
+  stored --> send[Send the page]
+  render --> send
+  send --> shown([Page shown])
