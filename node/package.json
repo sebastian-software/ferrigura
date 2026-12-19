@@ -18,7 +18,7 @@
     "@types/node": "26.6.12",
     "ferramenta-native": "github:sebastian-software/ferramenta#fe915905458923e6cf2375e721c20a97af51e6ce&path:/packages/native",
     "oxfmt": "0.83.0",
-    "typescript": "6.0.3"
+    "typescript": "7.0.2"
   },
   "engines": {
     "node": ">=22.13.0"
