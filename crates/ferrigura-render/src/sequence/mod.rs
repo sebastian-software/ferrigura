@@ -72,6 +72,8 @@ pub(super) struct Renderer<'a> {
     pub(super) sequence_numbers: bool,
     /// The boxes of the labels that interrupt the lifelines in the default rendering.
     pub(super) gaps: Vec<measures::Gap>,
+    /// The frame keywords drawn, which the keyword's face embeds.
+    pub(super) keywords: String,
     /// The children of the root that `lower()` moved to the front, in the order they were moved.
     front: Vec<Element>,
     /// The other children of the root, in order.
@@ -104,16 +106,13 @@ impl<'a> Renderer<'a> {
     ) -> Result<Self, RenderError> {
         let mut conf = Conf::new(input.section, input.globals);
         let layout = Layout::new(input.diagram);
-        let weight = conf.actor_font.weight;
         measures::measures(&mut conf, explicit("fontSize"));
         if !explicit("boxMargin") && conf.box_margin == 10.0 {
             conf.box_margin = 36.0;
         }
-        if explicit("actorFontWeight") {
-            conf.actor_font.weight = weight;
-        }
+        conf.keyword_font.size = conf.message_font.size;
         if !explicit("messageFontWeight") {
-            conf.message_font.weight = 600.;
+            conf.keyword_font.weight = measures::KEYWORD_WEIGHT;
         }
         conf.mirror_actors = measures::mirror_actors(
             &layout,
@@ -123,6 +122,7 @@ impl<'a> Renderer<'a> {
             &mut conf.actor_font,
             &mut conf.note_font,
             &mut conf.message_font,
+            &mut conf.keyword_font,
         ] {
             font.fonts = input.text_fonts().with_family(&font.family);
             font.css_family = text::face_of(font)?.css_reference();
@@ -133,6 +133,7 @@ impl<'a> Renderer<'a> {
             conf,
             tone,
             gaps: Vec::new(),
+            keywords: String::new(),
             memo: TextMemo::new(),
             layout,
             bounds: Bounds::default(),
@@ -685,7 +686,8 @@ impl<'a> Renderer<'a> {
     }
 
     /// The embedded font faces of the text the diagram draws, and the family name the style
-    /// refers to. The regular face is embedded; the bold one as well when a font is heavier.
+    /// refers to. The regular face is embedded; the bold one as well when a font is heavier, and
+    /// the keyword's face for the frame keywords alone.
     fn embedded_fonts(&self, text: &str) -> Result<(Vec<EmbeddedFamily>, String), RenderError> {
         let regular = self
             .conf
@@ -698,7 +700,14 @@ impl<'a> Renderer<'a> {
             text::face_of(&self.conf.note_font)?,
             text::face_of(&self.conf.message_font)?,
         ];
-        let runs: Vec<_> = faces.iter().map(|face| Run { text, face }).collect();
+        let keyword = text::face_of(&self.conf.keyword_font)?;
+        let mut runs: Vec<_> = faces.iter().map(|face| Run { text, face }).collect();
+        if !self.keywords.is_empty() {
+            runs.push(Run {
+                text: &self.keywords,
+                face: &keyword,
+            });
+        }
         let families = embed_runs(&runs)?;
         let name = faces[0].css_reference().unwrap_or_else(|| {
             families.first().map_or_else(

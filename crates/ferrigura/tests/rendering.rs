@@ -3104,3 +3104,89 @@ fn a_legend_moves_inside_when_the_arrow_ends_at_its_title() {
     assert!(!frame.has_attribute("stroke-dasharray"));
     assert!(!svg.contains("<mask id=\"d-label-gaps\""));
 }
+
+/// The `style` of each element with the given class, in document order.
+fn styles_of_class<'a>(svg: &'a str, class: &str) -> Vec<&'a str> {
+    let pattern = format!("class=\"{class}\"");
+    svg.match_indices('<')
+        .filter_map(|(at, _)| {
+            let tag = &svg[at..at + svg[at..].find('>')?];
+            tag.contains(&pattern)
+                .then(|| attribute_values(tag, "style").first().copied())
+                .flatten()
+        })
+        .collect()
+}
+
+#[test]
+fn body_text_is_regular_and_only_titles_are_bold() {
+    let renderer = Renderer::new(&Value::empty_object());
+    // Process boxes, terminals and decisions: every run is regular, and the bold face is not
+    // embedded.
+    let flow = "flowchart TD\n  A([Start]) --> B[Write the guide]\n  B --> C{Approved?}\n  C -- yes --> D([Done])\n";
+    let svg = renderer.render_with(flow, &default(None)).unwrap();
+    let weights = attribute_values(nodes(&svg), "font-weight");
+    assert!(!weights.is_empty());
+    assert!(
+        weights.iter().all(|weight| *weight == "normal"),
+        "{weights:?}"
+    );
+    assert!(!style_sheet(&svg).contains("font-weight:700"));
+    // Markdown bold still takes the bold face.
+    let svg = renderer
+        .render_with("flowchart TD\n  A[\"`**Bold** step`\"]\n", &default(None))
+        .unwrap();
+    assert!(attribute_values(nodes(&svg), "font-weight").contains(&"bold"));
+    assert!(style_sheet(&svg).contains("font-weight:700"));
+
+    // A sequence's names and messages are regular; a frame's keyword titles the frame.
+    let sequence = "sequenceDiagram\n  App->>API: Load profile\n  alt Cache hit\n    API-->>App: Profile\n  else Cache miss\n    API->>App: Fetch\n  end\n";
+    let svg = renderer.render_with(sequence, &default(None)).unwrap();
+    let names = styles_of_class(&svg, "actor actor-box");
+    assert!(!names.is_empty());
+    assert!(
+        names
+            .iter()
+            .all(|style| style.contains("font-weight: 400;")),
+        "{names:?}"
+    );
+    let messages = styles_of_class(&svg, "messageText");
+    assert!(!messages.is_empty());
+    assert!(
+        messages
+            .iter()
+            .all(|style| style.contains("font-weight: 400;")),
+        "{messages:?}"
+    );
+    let keywords = styles_of_class(&svg, "labelText");
+    assert_eq!(keywords.len(), 2, "alt and else");
+    assert!(
+        keywords
+            .iter()
+            .all(|style| style.contains("font-weight: 600;")),
+        "{keywords:?}"
+    );
+    assert!(
+        styles_of_class(&svg, "loopText")
+            .iter()
+            .all(|style| !style.contains("600"))
+    );
+    assert!(
+        style_sheet(&svg).contains("font-weight:700"),
+        "the keyword's face is embedded"
+    );
+
+    // An explicit message weight sets the keyword's too.
+    let config = Value::from(serde_json::json!({"sequence": {"messageFontWeight": 400}}));
+    let svg = Renderer::new(&config)
+        .render_with(sequence, &default(None))
+        .unwrap();
+    let keywords = styles_of_class(&svg, "labelText");
+    assert!(
+        keywords
+            .iter()
+            .all(|style| style.contains("font-weight: 400;")),
+        "{keywords:?}"
+    );
+    assert!(!style_sheet(&svg).contains("font-weight:700"));
+}

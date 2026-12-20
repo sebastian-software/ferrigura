@@ -617,15 +617,13 @@ fn font_sources_also_bind_default_faces_and_respect_style() {
         ..RenderOptions::default()
     };
     let svg = renderer
-        .render_with("flowchart LR\n A[\"plain\"]", &options)
+        .render_with("flowchart LR\n A[\"`**plain**`\"]", &options)
         .unwrap();
     assert_eq!(svg.matches("@font-face{").count(), 1);
     assert!(svg.contains("bold.woff2") && !svg.contains("italic.woff2"));
+    // A node label is regular by default.
     let regular = renderer
-        .render_with(
-            "flowchart LR\n A[plain]\n style A font-weight:normal",
-            &options,
-        )
+        .render_with("flowchart LR\n A[\"plain\"]", &options)
         .unwrap();
     assert_eq!(regular.matches("@font-face{").count(), 1);
     assert!(regular.contains("normal.woff2") && !regular.contains("italic.woff2"));
