@@ -25,7 +25,7 @@
   "nodes": [
     {
       "direction": null,
-      "height": 68.0,
+      "height": 81.0,
       "id": "Sensor",
       "isGroup": false,
       "label": "Sensor",
@@ -37,7 +37,7 @@
     },
     {
       "direction": null,
-      "height": 68.0,
+      "height": 81.0,
       "id": "Panel",
       "isGroup": false,
       "label": "Panel",

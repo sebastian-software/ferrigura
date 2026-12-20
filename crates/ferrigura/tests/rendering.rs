@@ -3239,3 +3239,57 @@ fn boxes_take_width_classes_and_share_the_size_of_their_line() {
     );
     assert!(widths.iter().all(|width| *width == widths[0]), "{widths:?}");
 }
+
+/// Whether the route of an edge is one straight line along the flow from top to bottom.
+fn straight_down(points: &[(f64, f64)]) -> bool {
+    points
+        .windows(2)
+        .all(|part| (part[0].0 - part[1].0).abs() < 0.5)
+}
+
+#[test]
+fn twins_run_as_two_straight_parallel_lines() {
+    let renderer = Renderer::new(&Value::empty_object());
+    // Two labeled transitions between two states: the states grow until both run straight.
+    let states = "stateDiagram-v2\n  [*] --> Draft\n  Draft --> Review : submit\n  Review --> Draft : request changes\n  Review --> Published : approve\n";
+    let svg = renderer.render_with(states, &default(None)).unwrap();
+    // `edge1` is `submit`, `edge2` is `request changes`.
+    let (submit, request) = (route(&svg, "edge1"), route(&svg, "edge2"));
+    assert!(
+        straight_down(&submit) && straight_down(&request),
+        "{submit:?} {request:?}"
+    );
+    assert!(
+        (submit[0].0 - request[0].0).abs() > 60.0,
+        "two lines, side by side"
+    );
+    let (draft, review) = (state_box(&svg, "Draft"), state_box(&svg, "Review"));
+    assert_eq!(draft.2, review.2);
+    assert!(draft.2 > 136.0);
+
+    // A flowchart's labeled edge back beside an unlabeled one: the unlabeled runs on the axis,
+    // the labeled one straight beside it.
+    let flow = "flowchart TD\n  A[Write the guide] --> B[Review it]\n  B -->|changes requested| A\n  B --> C[Publish it]\n";
+    let svg = renderer.render_with(flow, &default(None)).unwrap();
+    let (forward, back) = (route(&svg, "L_A_B_0"), route(&svg, "L_B_A_0"));
+    assert!(
+        straight_down(&forward) && straight_down(&back),
+        "{forward:?} {back:?}"
+    );
+    assert_eq!(forward[0].0, node_middle(&svg, "A").0);
+    assert!(
+        back[0].0 - forward[0].0 > 60.0,
+        "the label stands beside the axis"
+    );
+
+    // Two long labels: both nodes grow, both edges stay straight.
+    let long = "flowchart TD\n  A[Open] -->|a much longer label on this edge| B[Closed]\n  B -->|another rather long label here| A\n";
+    let svg = renderer.render_with(long, &default(None)).unwrap();
+    assert!(straight_down(&route(&svg, "L_A_B_0")));
+    assert!(straight_down(&route(&svg, "L_B_A_0")));
+
+    // A third edge on the side keeps the twins' bundle and turns.
+    let beside = "flowchart TD\n  A[Write] --> B[Review]\n  B -->|changes| A\n  A --> C[Publish]\n  B --> C\n";
+    let svg = renderer.render_with(beside, &default(None)).unwrap();
+    assert!(!straight_down(&route(&svg, "L_B_A_0")));
+}

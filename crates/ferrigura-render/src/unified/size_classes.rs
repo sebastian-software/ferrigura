@@ -27,7 +27,7 @@
 
 use std::collections::HashMap;
 
-use super::data::{FlowchartStyle, LayoutData, Node};
+use super::data::{Edge, FlowchartStyle, LayoutData, Node};
 use super::pipeline::node_dir;
 use crate::style::Roles;
 
@@ -116,18 +116,31 @@ pub fn floors(data: &LayoutData, roles: Roles) -> Vec<Option<(f64, f64)>> {
         .iter()
         .map(|node| (node.width.unwrap_or(0.0), node.height.unwrap_or(0.0)))
         .collect();
-    let mut sizes: Vec<(f64, f64)> = measured
-        .iter()
-        .zip(&kinds)
-        .map(|(&(width, height), kind)| match kind {
-            Some(kind) => (class_width(width, kind.base()), height),
-            None => (width, height),
-        })
-        .collect();
-    if data.nodes.len() + data.edges.len() <= LINE_LIMIT {
-        let lines = Lines::of(data);
-        let groups = lines.groups();
-        for (members, along) in groups {
+    let lines = (data.nodes.len() + data.edges.len() <= LINE_LIMIT).then(|| Lines::of(data));
+    let mut sizes = measured.clone();
+    // Two nodes joined by twins take the room their edges need to run straight beside each other.
+    if let Some(lines) = &lines {
+        for &(a, b, need) in &lines.twins {
+            if kinds[a].is_some() && kinds[b].is_some() {
+                for node in [a, b] {
+                    let size = &mut sizes[node];
+                    let value = if lines.across[node] {
+                        &mut size.1
+                    } else {
+                        &mut size.0
+                    };
+                    *value = value.max(need);
+                }
+            }
+        }
+    }
+    for (size, kind) in sizes.iter_mut().zip(&kinds) {
+        if let Some(kind) = kind {
+            size.0 = class_width(size.0, kind.base());
+        }
+    }
+    if let Some(lines) = lines {
+        for (members, along) in lines.groups() {
             share(&members, along, &kinds, &mut sizes);
         }
     }
@@ -188,6 +201,8 @@ struct Lines {
     ranks: Sets,
     /// Whether the flow of each node runs from left to right or back.
     across: Vec<bool>,
+    /// The pairs of nodes joined by twins, and the length across the flow their sides need.
+    twins: Vec<(usize, usize, f64)>,
 }
 
 impl Lines {
@@ -216,17 +231,23 @@ impl Lines {
         // The edges between two different nodes; a state's note is no step of the flow.
         let is_note = |node: usize| data.nodes[node].css_classes.contains("statediagram-note");
         let mut successors: Vec<Vec<usize>> = vec![Vec::new(); count];
+        let mut steps_of_flow: Vec<(usize, usize, &Edge)> = Vec::new();
         for edge in &data.edges {
             let (Some(&from), Some(&to)) =
                 (index.get(edge.start.as_str()), index.get(edge.end.as_str()))
             else {
                 continue;
             };
-            if from != to && !is_note(from) && !is_note(to) && !successors[from].contains(&to) {
+            if from == to || is_note(from) || is_note(to) {
+                continue;
+            }
+            steps_of_flow.push((from, to, edge));
+            if !successors[from].contains(&to) {
                 successors[from].push(to);
             }
         }
         let (forward, order) = forward_edges(&successors);
+        let twins = twins(&steps_of_flow, &forward, &across);
         let reach = Reach::of(&forward, &order);
         // The edges that do not skip ahead: no other edge of the source reaches the target.
         let steps: Vec<Vec<usize>> = forward
@@ -267,6 +288,7 @@ impl Lines {
             chains,
             ranks,
             across,
+            twins,
         }
     }
 
@@ -284,6 +306,71 @@ impl Lines {
         }
         groups
     }
+}
+
+/// The room ELK keeps between the label of an edge and an edge beside it in one layer, rounded
+/// up.
+pub const TWIN_SPACING: f64 = 24.0;
+
+/// The room a port keeps from the end of its side (`flowchart::placement`).
+const END_ROOM: f64 = 12.0;
+
+/// The pairs of nodes joined by twins: two edges between the same two nodes, one or both of them
+/// with a label, that are the only edges of the side of each node that faces the other. The
+/// placement sets twins apart on both sides of the line through the nodes' middles and spreads
+/// their ports as far, where the sides have room for it (`flowchart::placement`); the length is
+/// that room. Where both carry a label, the labels stand side by side; where one does, its label
+/// stands beside the other edge, which runs on the line.
+fn twins(
+    edges: &[(usize, usize, &Edge)],
+    forward: &[Vec<usize>],
+    across: &[bool],
+) -> Vec<(usize, usize, f64)> {
+    let count = forward.len();
+    // ELK lays an edge against the flow out reversed: it meets the other sides of its nodes.
+    let oriented = |from: usize, to: usize| {
+        if forward[from].contains(&to) {
+            (from, to)
+        } else {
+            (to, from)
+        }
+    };
+    let (mut after, mut before) = (vec![0_usize; count], vec![0_usize; count]);
+    let mut pairs: std::collections::BTreeMap<(usize, usize), Vec<&Edge>> =
+        std::collections::BTreeMap::new();
+    for &(from, to, edge) in edges {
+        let (upper, lower) = oriented(from, to);
+        after[upper] += 1;
+        before[lower] += 1;
+        pairs.entry((upper, lower)).or_default().push(edge);
+    }
+    pairs
+        .into_iter()
+        .filter_map(|((upper, lower), edges)| {
+            let [first, second] = edges[..] else {
+                return None;
+            };
+            if after[upper] != 2 || before[lower] != 2 || across[upper] != across[lower] {
+                return None;
+            }
+            // The length of a label across the flow, as the layout is given it.
+            let label = |edge: &Edge| {
+                edge.width.filter(|_| !edge.label.is_empty()).map(|width| {
+                    if across[upper] {
+                        edge.height.unwrap_or(0.0) + 2.0 * crate::style::CHIP_MARGIN
+                    } else {
+                        width
+                    }
+                })
+            };
+            let half = match (label(first), label(second)) {
+                (Some(a), Some(b)) => (f64::midpoint(a, b) + TWIN_SPACING).ceil() / 2.0,
+                (Some(a), None) | (None, Some(a)) => (a / 2.0 + TWIN_SPACING).ceil(),
+                (None, None) => return None,
+            };
+            Some((upper, lower, 2.0 * (half + END_ROOM)))
+        })
+        .collect()
 }
 
 /// Joins the nodes of `nodes` that flow the same way as the first of them.
@@ -432,7 +519,6 @@ impl Sets {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::unified::data::Edge;
 
     #[test]
     fn a_width_rounds_up_to_its_class() {
@@ -509,6 +595,140 @@ mod tests {
         let edges = vec![edge("A", "B"), edge("B", "C"), edge("C", "A")];
         let floors = floors_of(nodes, edges, "LR");
         assert_eq!(floors, vec![None, Some((104.0, 68.0)), Some((104.0, 68.0))]);
+    }
+
+    /// An edge with a label whose box, as the layout is given it, is `width` long.
+    fn labeled(start: &str, end: &str, width: f64) -> Edge {
+        Edge {
+            label: "label".into(),
+            width: Some(width),
+            height: Some(20.0),
+            ..edge(start, end)
+        }
+    }
+
+    #[test]
+    fn twins_give_their_nodes_room_to_run_straight() {
+        let nodes = || vec![process("A", 104.0, 46.0), process("B", 104.0, 46.0)];
+        // Two labels 100 and 60 long, 24 apart: 104 and 12 at both ends, 128 in all.
+        let both = floors_of(
+            nodes(),
+            vec![labeled("A", "B", 100.0), labeled("B", "A", 60.0)],
+            "TB",
+        );
+        assert_eq!(both, vec![Some((128.0, 46.0)); 2]);
+        // One label 100 long beside the axis: 50 and 24 from the line, 12 at the ends, 172 in all,
+        // in the class of 176.
+        let one = floors_of(
+            nodes(),
+            vec![edge("A", "B"), labeled("B", "A", 100.0)],
+            "TB",
+        );
+        assert_eq!(one, vec![Some((176.0, 46.0)); 2]);
+        // From left to right the room runs along the height: the label is 20 high and 6 more on
+        // each side, so 16, 24 and 12 to each side of the line.
+        let across = floors_of(
+            nodes(),
+            vec![edge("A", "B"), labeled("B", "A", 100.0)],
+            "LR",
+        );
+        assert_eq!(across, vec![Some((104.0, 104.0)); 2]);
+        // A third edge on the side of `A` that faces `B`: no twins.
+        let mut three = nodes();
+        three.push(process("C", 104.0, 46.0));
+        let beside = floors_of(
+            three,
+            vec![edge("A", "B"), labeled("B", "A", 100.0), edge("A", "C")],
+            "TB",
+        );
+        assert_eq!(beside, vec![None, None, None]);
+    }
+
+    #[test]
+    fn states_take_their_classes_and_other_diagrams_none() {
+        let state = |id: &str, width: f64| Node {
+            id: id.into(),
+            shape: "rect".into(),
+            rx: Some(5.0),
+            ry: Some(5.0),
+            width: Some(width),
+            height: Some(33.0),
+            ..Node::default()
+        };
+        let data = LayoutData {
+            nodes: vec![state("A", 136.0), state("B", 150.0), state("C", 140.0)],
+            edges: vec![edge("A", "B"), edge("B", "C")],
+            direction: "TB".into(),
+            ..LayoutData::default()
+        };
+        // Three states in a chain, the odd middle of their classes 160: all take 160.
+        assert_eq!(floors(&data, Roles::State), vec![Some((160.0, 33.0)); 3]);
+        // A class diagram's boxes take no class.
+        assert_eq!(floors(&data, Roles::Class), vec![None; 3]);
+        // Two edges without a label are no twins, and a pair of three edges neither. An edge
+        // with a size but an empty label has no label.
+        let mut empty = edge("B", "A");
+        empty.width = Some(50.0);
+        let plain = floors_of(
+            vec![process("A", 104.0, 46.0), process("B", 104.0, 46.0)],
+            vec![edge("A", "B"), empty],
+            "TB",
+        );
+        assert_eq!(plain, vec![None, None]);
+        let three = floors_of(
+            vec![process("A", 104.0, 46.0), process("B", 104.0, 46.0)],
+            vec![
+                labeled("A", "B", 100.0),
+                labeled("B", "A", 100.0),
+                labeled("A", "B", 100.0),
+            ],
+            "TB",
+        );
+        assert_eq!(three, vec![None, None]);
+    }
+
+    #[test]
+    fn lines_keep_to_one_direction_and_twins_to_boxes() {
+        // A twin pair between a box and a diamond: the diamond cannot grow, so neither does the
+        // box.
+        let mut decision = process("D", 152.0, 60.0);
+        decision.flowchart_style = FlowchartStyle::Decision;
+        let floors = floors_of(
+            vec![process("A", 104.0, 46.0), decision],
+            vec![labeled("A", "D", 100.0), labeled("D", "A", 100.0)],
+            "TB",
+        );
+        assert_eq!(floors, vec![None, None]);
+        // The targets of a fan in a group of its own direction are no siblings of one outside
+        // it; a fan that joins again puts its siblings together twice.
+        let group = Node {
+            id: "G".into(),
+            is_group: true,
+            dir: Some("LR".into()),
+            ..Node::default()
+        };
+        let mut inside = process("B", 104.0, 70.0);
+        inside.parent_id = Some("G".into());
+        let nodes = vec![
+            process("A", 104.0, 46.0),
+            inside,
+            process("C", 104.0, 46.0),
+            process("E", 104.0, 46.0),
+            process("F", 104.0, 46.0),
+            process("J", 104.0, 46.0),
+            group,
+        ];
+        let edges = vec![
+            edge("A", "B"),
+            edge("A", "C"),
+            edge("C", "E"),
+            edge("C", "F"),
+            edge("E", "J"),
+            edge("F", "J"),
+        ];
+        let floors = floors_of(nodes, edges, "TB");
+        assert_eq!(floors[2], None, "C keeps its height beside B");
+        assert_eq!(&floors[3..5], &[None, None]);
     }
 
     #[test]

@@ -45,7 +45,7 @@
   "nodes": [
     {
       "direction": null,
-      "height": 68.0,
+      "height": 81.0,
       "id": "sensor",
       "isGroup": false,
       "label": "Temperature sensor",
@@ -53,11 +53,11 @@
       "labelWidth": 0.0,
       "parentId": null,
       "shape": "squareRect",
-      "width": 146.96875
+      "width": 200.0
     },
     {
       "direction": null,
-      "height": 68.0,
+      "height": 81.0,
       "id": "panel",
       "isGroup": false,
       "label": "Control panel",
@@ -65,7 +65,7 @@
       "labelWidth": 0.0,
       "parentId": null,
       "shape": "squareRect",
-      "width": 154.21875
+      "width": 152.0
     },
     {
       "direction": null,
@@ -77,7 +77,7 @@
       "labelWidth": 0.0,
       "parentId": null,
       "shape": "squareRect",
-      "width": 193.765625
+      "width": 200.0
     },
     {
       "direction": null,
@@ -89,7 +89,7 @@
       "labelWidth": 0.0,
       "parentId": null,
       "shape": "squareRect",
-      "width": 136.21875
+      "width": 152.0
     },
     {
       "direction": null,
@@ -101,7 +101,7 @@
       "labelWidth": 0.0,
       "parentId": null,
       "shape": "squareRect",
-      "width": 127.109375
+      "width": 128.0
     }
   ]
 }

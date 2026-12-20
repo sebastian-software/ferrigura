@@ -480,8 +480,23 @@ pub fn measure(mut data: LayoutData, config: &Config<'_>) -> Result<Measured, Re
         shapes.insert(id, shape);
     }
 
-    // The default rendering's width classes, and the boxes in one line that share a size: the
-    // nodes that take a larger size are drawn again with it.
+    let mut edge_labels = HashMap::new();
+    let font_size = config.theme.font_size.px().unwrap_or(DEFAULT_FONT_SIZE);
+    for edge in &mut data.edges {
+        if let Some(label) = edges::label(edge, font_size, &config.fonts)? {
+            let (mut width, height) = edges::label_size(&label);
+            // Draw the label in a chip; give the layout the chip's width and the room around it.
+            width += 2.0 * (crate::style::CHIP_PADDING + crate::style::CHIP_MARGIN);
+            edge.width = Some(width);
+            edge.height = Some(height);
+            edge_labels.insert(edge.id.clone(), label);
+        }
+        edge.terminals = terminal::measure(edge, &config.fonts)?;
+    }
+
+    // The default rendering's width classes, the boxes in one line that share a size, and the
+    // room of twins, which needs their labels' sizes: the nodes that take a larger size are drawn
+    // again with it.
     let floors = super::size_classes::floors(&data, config.section.roles);
     for (index, floor) in floors.into_iter().enumerate() {
         let Some(floor) = floor else {
@@ -499,20 +514,6 @@ pub fn measure(mut data: LayoutData, config: &Config<'_>) -> Result<Measured, Re
         data.nodes[index].width = Some(bbox.width);
         data.nodes[index].height = Some(bbox.height);
         shapes.insert(node.id.clone(), shape);
-    }
-
-    let mut edge_labels = HashMap::new();
-    let font_size = config.theme.font_size.px().unwrap_or(DEFAULT_FONT_SIZE);
-    for edge in &mut data.edges {
-        if let Some(label) = edges::label(edge, font_size, &config.fonts)? {
-            let (mut width, height) = edges::label_size(&label);
-            // Draw the label in a chip; give the layout the chip's width and the room around it.
-            width += 2.0 * (crate::style::CHIP_PADDING + crate::style::CHIP_MARGIN);
-            edge.width = Some(width);
-            edge.height = Some(height);
-            edge_labels.insert(edge.id.clone(), label);
-        }
-        edge.terminals = terminal::measure(edge, &config.fonts)?;
     }
 
     Ok(Measured {

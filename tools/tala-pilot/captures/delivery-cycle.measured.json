@@ -87,7 +87,7 @@
     },
     {
       "direction": null,
-      "height": 46.0,
+      "height": 68.0,
       "id": "Code",
       "isGroup": false,
       "label": "Code",
@@ -99,7 +99,7 @@
     },
     {
       "direction": null,
-      "height": 46.0,
+      "height": 68.0,
       "id": "Build",
       "isGroup": false,
       "label": "Build",
@@ -123,7 +123,7 @@
     },
     {
       "direction": null,
-      "height": 46.0,
+      "height": 68.0,
       "id": "Ship",
       "isGroup": false,
       "label": "Ship",
@@ -135,7 +135,7 @@
     },
     {
       "direction": null,
-      "height": 46.0,
+      "height": 68.0,
       "id": "Watch",
       "isGroup": false,
       "label": "Watch",
