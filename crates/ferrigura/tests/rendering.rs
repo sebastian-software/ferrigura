@@ -3227,6 +3227,12 @@ fn boxes_take_width_classes_and_share_the_size_of_their_line() {
     assert!(stored.1 > 46.0, "two lines: {stored:?}");
     assert_eq!(stored.1, render.1);
     assert_eq!(node_middle(&svg, "stored").1, node_middle(&svg, "render").1);
+    // A wrapped label in a box that grows to the width of its line wraps again where it fits on
+    // fewer lines, and the box's height follows.
+    let rewrap = "flowchart LR\n  A[Start] --> B[Lay out another type]\n  A --> C[Measure_every_single_label]\n";
+    let svg = renderer.render_with(rewrap, &default(None)).unwrap();
+    assert_eq!(node_size(&svg, "B"), node_size(&svg, "C"));
+    assert_eq!(node_size(&svg, "B").1, 46.0, "one line");
     // A much wider box of a line keeps its own class and widens no other box.
     let outlier = "flowchart TD\n  A[Plan] --> B[A step with a much longer name than the others have]\n  B --> C[Ship]\n";
     let svg = renderer.render_with(outlier, &default(None)).unwrap();

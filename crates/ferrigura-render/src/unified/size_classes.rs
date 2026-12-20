@@ -101,8 +101,17 @@ pub fn class_width(width: f64, base: f64) -> f64 {
 /// The size each node takes at least by its class and its lines, where that is more than its own
 /// measured size: `None` for a node that keeps its size. The nodes' `width` and `height` are their
 /// measured sizes.
+///
+/// The widths are decided first. A node that grows wider can then have its label wrapped again
+/// to its new width: `rewrap` gets the node and its width and gives its new height, where the
+/// label takes fewer lines there. The heights are shared after that, so a box whose label no
+/// longer wraps stands as high as the others of its line. Each step runs once.
 #[must_use]
-pub fn floors(data: &LayoutData, roles: Roles) -> Vec<Option<(f64, f64)>> {
+pub fn floors(
+    data: &LayoutData,
+    roles: Roles,
+    mut rewrap: impl FnMut(usize, f64) -> Option<f64>,
+) -> Vec<Option<(f64, f64)>> {
     let kinds: Vec<Option<Kind>> = data
         .nodes
         .iter()
@@ -111,25 +120,25 @@ pub fn floors(data: &LayoutData, roles: Roles) -> Vec<Option<(f64, f64)>> {
     if kinds.iter().all(Option::is_none) {
         return vec![None; data.nodes.len()];
     }
-    let measured: Vec<(f64, f64)> = data
+    let mut measured: Vec<(f64, f64)> = data
         .nodes
         .iter()
         .map(|node| (node.width.unwrap_or(0.0), node.height.unwrap_or(0.0)))
         .collect();
     let lines = (data.nodes.len() + data.edges.len() <= LINE_LIMIT).then(|| Lines::of(data));
     let mut sizes = measured.clone();
-    // Two nodes joined by twins take the room their edges need to run straight beside each other.
+    // Two nodes joined by twins take the room their edges need to run straight beside each other:
+    // across the flow, a width or, from left to right, a height.
+    let mut tall = vec![0.0_f64; sizes.len()];
     if let Some(lines) = &lines {
         for &(a, b, need) in &lines.twins {
             if kinds[a].is_some() && kinds[b].is_some() {
                 for node in [a, b] {
-                    let size = &mut sizes[node];
-                    let value = if lines.across[node] {
-                        &mut size.1
+                    if lines.across[node] {
+                        tall[node] = tall[node].max(need);
                     } else {
-                        &mut size.0
-                    };
-                    *value = value.max(need);
+                        sizes[node].0 = sizes[node].0.max(need);
+                    }
                 }
             }
         }
@@ -139,10 +148,21 @@ pub fn floors(data: &LayoutData, roles: Roles) -> Vec<Option<(f64, f64)>> {
             size.0 = class_width(size.0, kind.base());
         }
     }
-    if let Some(lines) = lines {
-        for (members, along) in lines.groups() {
-            share(&members, along, &kinds, &mut sizes);
+    let groups = lines.map(Lines::groups).unwrap_or_default();
+    for (members, _) in groups.iter().filter(|(_, width)| *width) {
+        share(members, true, &kinds, &mut sizes);
+    }
+    for (index, kind) in kinds.iter().enumerate() {
+        if kind.is_some()
+            && sizes[index].0 > measured[index].0
+            && let Some(height) = rewrap(index, sizes[index].0)
+        {
+            measured[index].1 = height;
         }
+        sizes[index].1 = measured[index].1.max(tall[index]);
+    }
+    for (members, _) in groups.iter().filter(|(_, width)| !*width) {
+        share(members, false, &kinds, &mut sizes);
     }
     sizes
         .iter()
@@ -562,7 +582,7 @@ mod tests {
             direction: direction.into(),
             ..LayoutData::default()
         };
-        floors(&data, Roles::Flowchart)
+        floors(&data, Roles::Flowchart, |_, _| None)
     }
 
     #[test]
@@ -662,9 +682,12 @@ mod tests {
             ..LayoutData::default()
         };
         // Three states in a chain, the odd middle of their classes 160: all take 160.
-        assert_eq!(floors(&data, Roles::State), vec![Some((160.0, 33.0)); 3]);
+        assert_eq!(
+            floors(&data, Roles::State, |_, _| None),
+            vec![Some((160.0, 33.0)); 3]
+        );
         // A class diagram's boxes take no class.
-        assert_eq!(floors(&data, Roles::Class), vec![None; 3]);
+        assert_eq!(floors(&data, Roles::Class, |_, _| None), vec![None; 3]);
         // Two edges without a label are no twins, and a pair of three edges neither. An edge
         // with a size but an empty label has no label.
         let mut empty = edge("B", "A");
@@ -729,6 +752,31 @@ mod tests {
         let floors = floors_of(nodes, edges, "TB");
         assert_eq!(floors[2], None, "C keeps its height beside B");
         assert_eq!(&floors[3..5], &[None, None]);
+    }
+
+    #[test]
+    fn a_label_wraps_again_at_its_new_width_before_the_heights_are_shared() {
+        // From left to right, `B` (two lines, 66 high) takes the width of `C`, where its label
+        // fits on one line: it is 46 high, and the rank of `B` and `C` shares that height.
+        let nodes = vec![
+            process("A", 104.0, 46.0),
+            process("B", 200.0, 66.0),
+            process("C", 272.0, 46.0),
+        ];
+        let edges = vec![edge("A", "B"), edge("A", "C")];
+        let data = LayoutData {
+            nodes,
+            edges,
+            direction: "LR".into(),
+            ..LayoutData::default()
+        };
+        let mut asked = Vec::new();
+        let floors = floors(&data, Roles::Flowchart, |node, width| {
+            asked.push((node, width));
+            (node == 1).then_some(46.0)
+        });
+        assert_eq!(asked, vec![(1, 272.0)]);
+        assert_eq!(floors, vec![None, Some((272.0, 46.0)), None]);
     }
 
     #[test]
