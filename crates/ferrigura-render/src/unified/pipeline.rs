@@ -234,6 +234,67 @@ pub(crate) fn node_dir<'a>(
     Some(data.direction.as_str()).filter(|dir| !dir.is_empty())
 }
 
+/// The anchor of a node's label: `anchor`, or the start for a `labelRect` and for a note of a
+/// state or a class diagram.
+fn label_anchor_of(node: &Node, config: &Config<'_>, anchor: Anchor) -> Anchor {
+    if node.shape == "labelRect"
+        || (node.shape == "note" && config.section.roles != crate::style::Roles::Flowchart)
+    {
+        Anchor::Start
+    } else {
+        anchor
+    }
+}
+
+/// Draws a node's shape around its label. The default rendering gives a node room for the edges
+/// of its busiest side, `busiest`: it draws the shape again with that length as its size along
+/// the side, and keeps the larger drawing.
+fn draw_measured(
+    node: &Node,
+    config: &Config<'_>,
+    dir: Option<&str>,
+    busiest: Option<(f64, bool)>,
+    label_anchor: Anchor,
+) -> Result<ShapeOutput, RenderError> {
+    let label = shapes::node_label(node, config, None, label_anchor)?;
+    let mut shape = shapes::draw(&ShapeInput {
+        node,
+        label: label.as_ref(),
+        config,
+        dir,
+    })?;
+    let grows = !(config.section.roles == crate::style::Roles::State && shapes::is_choice(node));
+    let mut grown = None;
+    for (length, along_height) in busiest.into_iter().filter(|_| grows) {
+        let current = if along_height {
+            shape.bbox.height
+        } else {
+            shape.bbox.width
+        };
+        if length > current {
+            let node = grown.get_or_insert_with(|| node.clone());
+            if along_height {
+                node.height = Some(length);
+            } else {
+                node.width = Some(length);
+            }
+        }
+    }
+    if let Some(grown) = grown {
+        let label = shapes::node_label(&grown, config, None, label_anchor)?;
+        let redrawn = shapes::draw(&ShapeInput {
+            node: &grown,
+            label: label.as_ref(),
+            config,
+            dir,
+        })?;
+        if redrawn.bbox.width * redrawn.bbox.height > shape.bbox.width * shape.bbox.height {
+            shape = redrawn;
+        }
+    }
+    Ok(shape)
+}
+
 /// For each node, the length its busiest side needs in the default rendering
 /// ([`crate::style::side_length`]) and whether that side runs along the node's height: it does in
 /// a layout from left to right, where edges meet the left and the right side, and it runs along
@@ -354,6 +415,12 @@ pub fn measure(mut data: LayoutData, config: &Config<'_>) -> Result<Measured, Re
         Vec::new()
     };
     let mut shapes = HashMap::new();
+    // The sizes the nodes are given before they are measured, which their labels wrap at.
+    let given: Vec<(Option<f64>, Option<f64>)> = data
+        .nodes
+        .iter()
+        .map(|node| (node.width, node.height))
+        .collect();
     for index in 0..data.nodes.len() {
         // Set the type size before measuring so wrapping, routing and painting use the same face.
         let node = &mut data.nodes[index];
@@ -401,53 +468,9 @@ pub fn measure(mut data: LayoutData, config: &Config<'_>) -> Result<Measured, Re
         // origin, and `labelRect.ts` moves the label by half its width (`shapes/rect.rs`). A note
         // of a state or a class diagram is a block of text, which the default rendering keeps at
         // the left.
-        let label_anchor = if node.shape == "labelRect"
-            || (node.shape == "note" && config.section.roles != crate::style::Roles::Flowchart)
-        {
-            Anchor::Start
-        } else {
-            anchor
-        };
-        let label = shapes::node_label(node, config, None, label_anchor)?;
-        let mut shape = shapes::draw(&ShapeInput {
-            node,
-            label: label.as_ref(),
-            config,
-            dir: directions.get(index).and_then(Option::as_deref),
-        })?;
-        // The default rendering gives a node room for the edges of its busiest side: it draws the
-        // shape again with that length as its size along the side, and keeps the larger drawing.
-        let grows =
-            !(config.section.roles == crate::style::Roles::State && shapes::is_choice(node));
-        let lengths: Vec<(f64, bool)> = busiest.get(index).copied().into_iter().collect();
-        let mut grown = None;
-        for (length, along_height) in lengths.into_iter().filter(|_| grows) {
-            let current = if along_height {
-                shape.bbox.height
-            } else {
-                shape.bbox.width
-            };
-            if length > current {
-                let node = grown.get_or_insert_with(|| node.clone());
-                if along_height {
-                    node.height = Some(length);
-                } else {
-                    node.width = Some(length);
-                }
-            }
-        }
-        if let Some(grown) = grown {
-            let label = shapes::node_label(&grown, config, None, label_anchor)?;
-            let redrawn = shapes::draw(&ShapeInput {
-                node: &grown,
-                label: label.as_ref(),
-                config,
-                dir: directions.get(index).and_then(Option::as_deref),
-            })?;
-            if redrawn.bbox.width * redrawn.bbox.height > shape.bbox.width * shape.bbox.height {
-                shape = redrawn;
-            }
-        }
+        let label_anchor = label_anchor_of(node, config, anchor);
+        let dir = directions.get(index).and_then(Option::as_deref);
+        let shape = draw_measured(node, config, dir, busiest.get(index).copied(), label_anchor)?;
         let id = node.id.clone();
         // `insertMeasuredNode` takes the node's size from the `getBBox` of its group (createGraph.ts
         // 61-71, line 67), so it is a float32 value.
@@ -455,6 +478,27 @@ pub fn measure(mut data: LayoutData, config: &Config<'_>) -> Result<Measured, Re
         data.nodes[index].width = Some(bbox.width);
         data.nodes[index].height = Some(bbox.height);
         shapes.insert(id, shape);
+    }
+
+    // The default rendering's width classes, and the boxes in one line that share a size: the
+    // nodes that take a larger size are drawn again with it.
+    let floors = super::size_classes::floors(&data, config.section.roles);
+    for (index, floor) in floors.into_iter().enumerate() {
+        let Some(floor) = floor else {
+            continue;
+        };
+        let mut node = data.nodes[index].clone();
+        node.size_floor = Some(floor);
+        (node.width, node.height) = given[index];
+        let node = &node;
+        let label_anchor = label_anchor_of(node, config, anchor);
+        let dir = directions.get(index).and_then(Option::as_deref);
+        let shape = draw_measured(node, config, dir, busiest.get(index).copied(), label_anchor)?;
+        let bbox = shape.bbox.browser();
+        data.nodes[index].size_floor = Some(floor);
+        data.nodes[index].width = Some(bbox.width);
+        data.nodes[index].height = Some(bbox.height);
+        shapes.insert(node.id.clone(), shape);
     }
 
     let mut edge_labels = HashMap::new();
@@ -1631,6 +1675,43 @@ mod direction_tests {
         assert_eq!(node_dir(&data, 3, &by_id), None);
         assert_eq!(node_dir(&data, 4, &by_id), Some("TB"));
         assert_eq!(node_dir(&data, 5, &by_id), Some("TB"));
+    }
+
+    #[test]
+    fn a_container_cycle_or_a_nesting_too_deep_is_rejected() {
+        let node = |id: String, parent: Option<String>| Node {
+            id,
+            parent_id: parent,
+            is_group: true,
+            ..Node::default()
+        };
+        let cycle = LayoutData {
+            nodes: vec![
+                node("a".into(), Some("b".into())),
+                node("b".into(), Some("a".into())),
+            ],
+            ..LayoutData::default()
+        };
+        let error = validate_hierarchy(&cycle).unwrap_err().to_string();
+        assert!(error.contains("is its own ancestor"), "{error}");
+        let deep = LayoutData {
+            nodes: (0..=MAX_HIERARCHY_DEPTH + 1)
+                .map(|level| {
+                    node(
+                        format!("g{level}"),
+                        (level > 0).then(|| format!("g{}", level - 1)),
+                    )
+                })
+                .collect(),
+            ..LayoutData::default()
+        };
+        let error = validate_hierarchy(&deep).unwrap_err().to_string();
+        assert!(error.contains("nesting exceeds"), "{error}");
+        let flat = LayoutData {
+            nodes: vec![node("a".into(), None), node("b".into(), Some("a".into()))],
+            ..LayoutData::default()
+        };
+        assert!(validate_hierarchy(&flat).is_ok());
     }
 
     #[test]

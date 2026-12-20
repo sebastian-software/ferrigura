@@ -187,6 +187,11 @@ pub struct Node {
     /// corner. ELK takes them as labels without a placement, which the node's margins hold.
     #[serde(skip)]
     pub beside: Vec<(f64, f64, f64, f64)>,
+    /// The size the default rendering gives the node at least, by its width class and the boxes
+    /// in its line (`unified::size_classes`). Unlike `width`, it leaves the label's wrapping as it
+    /// is.
+    #[serde(skip)]
+    pub size_floor: Option<(f64, f64)>,
 }
 
 /// Styling that the flowchart assigns after resolving its graph.

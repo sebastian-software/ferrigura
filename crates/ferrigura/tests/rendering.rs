@@ -82,13 +82,15 @@ fn a_node_gives_the_edges_of_its_busiest_side_room() {
     assert_eq!(node_size(&svg, "A"), (104.0, 88.0));
     assert_eq!(node_size(&svg, "F"), (104.0, 46.0));
 
-    // From top to bottom the side runs along the width, which a node usually has already.
+    // From top to bottom the side runs along the width, which a node usually has already. The
+    // 108 the side needs rounds up to the next width class, 104 and a step of 24.
     let down = across.replace("flowchart LR", "flowchart TD");
     let svg = renderer.render_with(&down, &default(None)).unwrap();
-    assert_eq!(node_size(&svg, "E"), (108.0, 46.0));
+    assert_eq!(node_size(&svg, "E"), (128.0, 46.0));
     let many = "flowchart TD\n  A --> Z[Sink]\n  B --> Z\n  C --> Z\n  D --> Z\n  E --> Z\n  F --> Z\n  G --> Z\n  H --> Z\n  I --> Z\n";
     let svg = renderer.render_with(many, &default(None)).unwrap();
-    assert_eq!(node_size(&svg, "Z"), (208.0, 46.0));
+    // 208 for nine edges, in the class of 224.
+    assert_eq!(node_size(&svg, "Z"), (224.0, 46.0));
 }
 
 #[test]
@@ -3189,4 +3191,51 @@ fn body_text_is_regular_and_only_titles_are_bold() {
         "{keywords:?}"
     );
     assert!(!style_sheet(&svg).contains("font-weight:700"));
+}
+
+#[test]
+fn boxes_take_width_classes_and_share_the_size_of_their_line() {
+    let renderer = Renderer::new(&Value::empty_object());
+    // A chain from top to bottom, with a shortcut and a way back, stands in one column: its
+    // boxes take the widest class among them.
+    let review = "flowchart TD\n  write[Write the guide] --> review[Review it]\n  review --> approve[Approve it]\n  approve --> publish[Publish it]\n  write -->|typo fix| publish\n  review -->|changes requested| write\n";
+    let svg = renderer.render_with(review, &default(None)).unwrap();
+    let widths: Vec<f64> = ["write", "review", "approve", "publish"]
+        .iter()
+        .map(|id| node_size(&svg, id).0)
+        .collect();
+    assert!(widths.iter().all(|width| *width == widths[0]), "{widths:?}");
+    assert_eq!((widths[0] - 104.0) % 24.0, 0.0, "{widths:?}");
+    // The main edges meet the boxes in the middle.
+    for (from, to) in [("review", "approve"), ("approve", "publish")] {
+        let (x, _) = node_middle(&svg, from);
+        assert_eq!(x, node_middle(&svg, to).0, "{from} and {to}");
+    }
+
+    // Siblings from top to bottom stand in one rank and share their height: their tops and
+    // bottoms line up, a one-line box beside a two-line box.
+    let fan = "flowchart TD\n  open([Open]) --> cached{Cached?}\n  cached -->|yes| stored[Take the stored page]\n  cached -->|no| render[Render]\n";
+    let svg = renderer.render_with(fan, &default(None)).unwrap();
+    let (stored, render) = (node_size(&svg, "stored"), node_size(&svg, "render"));
+    assert!(stored.1 > 46.0, "two lines: {stored:?}");
+    assert_eq!(stored.1, render.1);
+    assert_eq!(node_middle(&svg, "stored").1, node_middle(&svg, "render").1);
+    // A much wider box of a line keeps its own class and widens no other box.
+    let outlier = "flowchart TD\n  A[Plan] --> B[A step with a much longer name than the others have]\n  B --> C[Ship]\n";
+    let svg = renderer.render_with(outlier, &default(None)).unwrap();
+    assert_eq!(node_size(&svg, "A").0, 104.0);
+    assert_eq!(node_size(&svg, "C").0, 104.0);
+
+    // A state takes its class above its least width of 136, and a chain of states one width.
+    let states = "stateDiagram-v2\n  [*] --> Draft\n  Draft --> In_editorial_review\n  In_editorial_review --> Published\n";
+    let svg = renderer.render_with(states, &default(None)).unwrap();
+    let widths: Vec<f64> = ["Draft", "In_editorial_review", "Published"]
+        .iter()
+        .map(|id| state_box(&svg, id).2)
+        .collect();
+    assert!(
+        widths[1] > 136.0 && (widths[1] - 136.0) % 24.0 == 0.0,
+        "{widths:?}"
+    );
+    assert!(widths.iter().all(|width| *width == widths[0]), "{widths:?}");
 }

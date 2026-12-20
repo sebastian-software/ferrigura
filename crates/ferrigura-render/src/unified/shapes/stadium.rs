@@ -65,6 +65,10 @@ pub(super) fn stadium(input: &ShapeInput<'_>) -> Part {
     };
     let label = label_helper(input, false);
     let (w, h) = dimensions(label.bbox.width, label.bbox.height, pad_x, pad_y);
+    // The default rendering's width class and line (`unified::size_classes`).
+    let (w, h) = node
+        .size_floor
+        .map_or((w, h), |(width, height)| (w.max(width), h.max(height)));
     let radius = h / 2.0;
 
     let mut points = vec![
@@ -168,6 +172,27 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn takes_the_size_floor_of_its_class_and_line() {
+        let mut node = node("stadium", "neo");
+        node.label = "a label".to_owned();
+        node.size_floor = Some((240.0, 80.0));
+        let shape = draw_box(
+            &node,
+            &LabelLayout::of_box(BBox::new(-60.0, 0.0, 120.0, 21.0)),
+        );
+        // The sampled arcs stand a little inside the round ends, so the box is a hair narrower.
+        assert!((shape.bbox.width - 240.0).abs() < 0.1, "{:?}", shape.bbox);
+        assert!((shape.bbox.height - 80.0).abs() < 1e-4, "{:?}", shape.bbox);
+        // A floor below the stadium's own size leaves it as it is.
+        node.size_floor = Some((10.0, 10.0));
+        let shape = draw_box(
+            &node,
+            &LabelLayout::of_box(BBox::new(-60.0, 0.0, 120.0, 21.0)),
+        );
+        assert!((shape.bbox.height - 45.0).abs() < 1e-9, "{:?}", shape.bbox);
     }
 
     #[test]

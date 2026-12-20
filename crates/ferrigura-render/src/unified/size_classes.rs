@@ -1,0 +1,579 @@
+//! The width classes of the default rendering, and the boxes that stand in one line
+//! (`docs/decisions/0023-the-default-rendering.md`, `docs/diagrams/flowchart.md#default-look`).
+//!
+//! A box is as wide as its label and its padding need, so three labels of nearly the same length
+//! give three boxes a few units apart, which reads as untidy. The default rounds the width of a
+//! flowchart's box and terminal and of a plain state up to a step of [`STEP`] above the type's
+//! least width, and gives the boxes that stand in one line the same size:
+//!
+//! - **A chain stands in one line along the flow**: in a layout from top to bottom its boxes
+//!   stand under one another and take one width, from left to right they stand side by side and
+//!   take one height. Two nodes are a link of a chain when the edge between them is the only one
+//!   out of the first and the only one into the second.
+//! - **Siblings stand in one rank across the flow**: the targets of one node's edges, and the
+//!   sources of the edges into one node. From top to bottom they take one height, so that their
+//!   tops and bottoms line up; from left to right they take one width.
+//!
+//! An edge that skips ahead, whose target another edge of its source reaches by a longer way
+//! (a shortcut such as `A --> C` beside `A --> B --> C`), takes the long way around the chain
+//! and does not count. An edge against the flow, which closes a cycle, does not count either.
+//!
+//! Only boxes of one kind share a size: process boxes, terminals and states each among
+//! themselves. A box more than [`OUTLIER`] times as large as the median of its line keeps its
+//! own size and does not widen the others.
+//!
+//! The rule is decided from the graph before the layout, so the layout engines lay out the final
+//! sizes once; they stay unchanged (`docs/decisions/0012-layout-engines-ported-exactly.md`).
+
+use std::collections::HashMap;
+
+use super::data::{FlowchartStyle, LayoutData, Node};
+use super::pipeline::node_dir;
+use crate::style::Roles;
+
+/// The step of the width classes.
+pub const STEP: f64 = 24.0;
+
+/// The least width of a flowchart's process box (64 for the label and 20 at each side), where
+/// the classes of the flowchart's boxes and terminals start.
+pub const FLOWCHART_BASE: f64 = 104.0;
+
+/// The least width of a plain state, where the classes of the states start.
+pub const STATE_BASE: f64 = 136.0;
+
+/// A box larger than this many times the median of its line keeps its own size.
+pub const OUTLIER: f64 = 1.5;
+
+/// The largest graph, in nodes and edges, whose lines are found; a larger one keeps the classes
+/// alone.
+const LINE_LIMIT: usize = 2_048;
+
+/// The kinds of box that take a class and share a size with the others of their kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Kind {
+    /// A flowchart's process box.
+    Process,
+    /// A flowchart's stadium, a start or a terminal.
+    Terminal,
+    /// A state diagram's plain state.
+    State,
+}
+
+impl Kind {
+    /// The kind of a node, if it takes a class.
+    fn of(node: &Node, roles: Roles) -> Option<Self> {
+        if node.is_group {
+            return None;
+        }
+        match node.flowchart_style {
+            FlowchartStyle::Process => return Some(Self::Process),
+            FlowchartStyle::Start | FlowchartStyle::Terminal => return Some(Self::Terminal),
+            FlowchartStyle::Decision | FlowchartStyle::Standard => {}
+        }
+        (roles == Roles::State
+            && node.shape == "rect"
+            && node.node_type.is_none()
+            && super::shapes::is_process_rect(node))
+        .then_some(Self::State)
+    }
+
+    /// Where the classes of the kind start.
+    fn base(self) -> f64 {
+        match self {
+            Self::Process | Self::Terminal => FLOWCHART_BASE,
+            Self::State => STATE_BASE,
+        }
+    }
+}
+
+/// The width of a box of `width` rounded up to its class: `base`, or above it the next step of
+/// [`STEP`] from `base`. A box narrower than `base` keeps its width.
+#[must_use]
+pub fn class_width(width: f64, base: f64) -> f64 {
+    if width <= base {
+        return width;
+    }
+    // A width a rounding error above a step stays on it.
+    let steps = ((width - base) / STEP - 1e-6).ceil();
+    base + steps * STEP
+}
+
+/// The size each node takes at least by its class and its lines, where that is more than its own
+/// measured size: `None` for a node that keeps its size. The nodes' `width` and `height` are their
+/// measured sizes.
+#[must_use]
+pub fn floors(data: &LayoutData, roles: Roles) -> Vec<Option<(f64, f64)>> {
+    let kinds: Vec<Option<Kind>> = data
+        .nodes
+        .iter()
+        .map(|node| Kind::of(node, roles))
+        .collect();
+    if kinds.iter().all(Option::is_none) {
+        return vec![None; data.nodes.len()];
+    }
+    let measured: Vec<(f64, f64)> = data
+        .nodes
+        .iter()
+        .map(|node| (node.width.unwrap_or(0.0), node.height.unwrap_or(0.0)))
+        .collect();
+    let mut sizes: Vec<(f64, f64)> = measured
+        .iter()
+        .zip(&kinds)
+        .map(|(&(width, height), kind)| match kind {
+            Some(kind) => (class_width(width, kind.base()), height),
+            None => (width, height),
+        })
+        .collect();
+    if data.nodes.len() + data.edges.len() <= LINE_LIMIT {
+        let lines = Lines::of(data);
+        let groups = lines.groups();
+        for (members, along) in groups {
+            share(&members, along, &kinds, &mut sizes);
+        }
+    }
+    sizes
+        .iter()
+        .zip(&measured)
+        .zip(&kinds)
+        .map(|((&size, &own), kind)| {
+            (kind.is_some() && (size.0 > own.0 || size.1 > own.1))
+                .then(|| (size.0.max(own.0), size.1.max(own.1)))
+        })
+        .collect()
+}
+
+/// Gives the members of one line of each kind the size of the largest of them along `width`
+/// (or the height), leaving out a member more than [`OUTLIER`] times the median.
+fn share(members: &[usize], width: bool, kinds: &[Option<Kind>], sizes: &mut [(f64, f64)]) {
+    let mut by_kind: HashMap<Kind, Vec<usize>> = HashMap::new();
+    for &member in members {
+        if let Some(kind) = kinds[member] {
+            by_kind.entry(kind).or_default().push(member);
+        }
+    }
+    let dimension = |size: &(f64, f64)| if width { size.0 } else { size.1 };
+    for (_, members) in by_kind {
+        if members.len() < 2 {
+            continue;
+        }
+        let mut values: Vec<f64> = members.iter().map(|&m| dimension(&sizes[m])).collect();
+        values.sort_by(f64::total_cmp);
+        let middle = values.len() / 2;
+        let median = if values.len().is_multiple_of(2) {
+            f64::midpoint(values[middle - 1], values[middle])
+        } else {
+            values[middle]
+        };
+        let limit = OUTLIER * median;
+        let largest = values
+            .iter()
+            .copied()
+            .filter(|value| *value <= limit)
+            .fold(0.0_f64, f64::max);
+        for &member in &members {
+            let size = &mut sizes[member];
+            let value = if width { &mut size.0 } else { &mut size.1 };
+            if *value <= limit {
+                *value = value.max(largest);
+            }
+        }
+    }
+}
+
+/// The chains and the ranks of siblings of a graph.
+struct Lines {
+    /// The chains: each node's set, by union and find.
+    chains: Sets,
+    /// The ranks of siblings.
+    ranks: Sets,
+    /// Whether the flow of each node runs from left to right or back.
+    across: Vec<bool>,
+}
+
+impl Lines {
+    /// Finds the lines of a graph.
+    fn of(data: &LayoutData) -> Self {
+        let count = data.nodes.len();
+        let by_id: HashMap<&str, &Node> = data
+            .nodes
+            .iter()
+            .map(|node| (node.id.as_str(), node))
+            .collect();
+        let index: HashMap<&str, usize> = data
+            .nodes
+            .iter()
+            .enumerate()
+            .filter(|(_, node)| !node.is_group)
+            .map(|(index, node)| (node.id.as_str(), index))
+            .collect();
+        // `node_dir` gives a node without a parent no direction; the diagram's is meant here.
+        let across: Vec<bool> = (0..count)
+            .map(|node| {
+                let direction = node_dir(data, node, &by_id).unwrap_or(data.direction.as_str());
+                matches!(direction, "LR" | "RL")
+            })
+            .collect();
+        // The edges between two different nodes; a state's note is no step of the flow.
+        let is_note = |node: usize| data.nodes[node].css_classes.contains("statediagram-note");
+        let mut successors: Vec<Vec<usize>> = vec![Vec::new(); count];
+        for edge in &data.edges {
+            let (Some(&from), Some(&to)) =
+                (index.get(edge.start.as_str()), index.get(edge.end.as_str()))
+            else {
+                continue;
+            };
+            if from != to && !is_note(from) && !is_note(to) && !successors[from].contains(&to) {
+                successors[from].push(to);
+            }
+        }
+        let (forward, order) = forward_edges(&successors);
+        let reach = Reach::of(&forward, &order);
+        // The edges that do not skip ahead: no other edge of the source reaches the target.
+        let steps: Vec<Vec<usize>> = forward
+            .iter()
+            .map(|targets| {
+                targets
+                    .iter()
+                    .copied()
+                    .filter(|&target| {
+                        !targets
+                            .iter()
+                            .any(|&other| other != target && reach.reaches(other, target))
+                    })
+                    .collect()
+            })
+            .collect();
+        let mut sources: Vec<Vec<usize>> = vec![Vec::new(); count];
+        for (from, targets) in steps.iter().enumerate() {
+            for &to in targets {
+                sources[to].push(from);
+            }
+        }
+        let mut chains = Sets::new(count);
+        let mut ranks = Sets::new(count);
+        for (from, targets) in steps.iter().enumerate() {
+            if let [to] = targets[..]
+                && sources[to].len() == 1
+                && across[from] == across[to]
+            {
+                chains.join(from, to);
+            }
+            join_all(&mut ranks, targets, &across);
+        }
+        for from in &sources {
+            join_all(&mut ranks, from, &across);
+        }
+        Self {
+            chains,
+            ranks,
+            across,
+        }
+    }
+
+    /// The groups of nodes in one line with more than one member, and whether each shares its
+    /// width (or its height).
+    fn groups(mut self) -> Vec<(Vec<usize>, bool)> {
+        let mut groups = Vec::new();
+        for (sets, chain) in [(&mut self.chains, true), (&mut self.ranks, false)] {
+            for members in sets.groups() {
+                // A chain stands along the flow: from top to bottom it shares its width; a rank
+                // stands across it and shares its height.
+                let width = chain != self.across[members[0]];
+                groups.push((members, width));
+            }
+        }
+        groups
+    }
+}
+
+/// Joins the nodes of `nodes` that flow the same way as the first of them.
+fn join_all(sets: &mut Sets, nodes: &[usize], across: &[bool]) {
+    if let [first, rest @ ..] = nodes {
+        for &node in rest {
+            if across[node] == across[*first] {
+                sets.join(*first, node);
+            }
+        }
+    }
+}
+
+/// The edges of `successors` that run with the flow, and the nodes in an order in which each
+/// comes before the targets of its edges. A depth-first search from each node in turn takes the
+/// edges in their order; an edge back to a node on the search's path closes a cycle and runs
+/// against the flow.
+fn forward_edges(successors: &[Vec<usize>]) -> (Vec<Vec<usize>>, Vec<usize>) {
+    #[derive(Clone, Copy, PartialEq)]
+    enum State {
+        New,
+        Open,
+        Done,
+    }
+    let count = successors.len();
+    let mut state = vec![State::New; count];
+    let mut forward: Vec<Vec<usize>> = vec![Vec::new(); count];
+    let mut finished = Vec::with_capacity(count);
+    let mut stack: Vec<(usize, usize)> = Vec::new();
+    for start in 0..count {
+        if state[start] != State::New {
+            continue;
+        }
+        state[start] = State::Open;
+        stack.push((start, 0));
+        while let Some(&mut (node, ref mut next)) = stack.last_mut() {
+            if let Some(&target) = successors[node].get(*next) {
+                *next += 1;
+                match state[target] {
+                    State::Open => {}
+                    State::Done => forward[node].push(target),
+                    State::New => {
+                        forward[node].push(target);
+                        state[target] = State::Open;
+                        stack.push((target, 0));
+                    }
+                }
+            } else {
+                state[node] = State::Done;
+                finished.push(node);
+                stack.pop();
+            }
+        }
+    }
+    finished.reverse();
+    (forward, finished)
+}
+
+/// Which nodes each node reaches along the edges that run with the flow, as one bit set a node.
+struct Reach {
+    /// The words of a node's set.
+    words: usize,
+    /// The sets, one after the other.
+    bits: Vec<u64>,
+}
+
+impl Reach {
+    /// The sets of a graph without cycles, given its nodes in an order in which each comes before
+    /// the targets of its edges. Only the nodes with two edges or more need them, and the nodes
+    /// they reach.
+    fn of(forward: &[Vec<usize>], order: &[usize]) -> Self {
+        let count = forward.len();
+        if forward.iter().all(|targets| targets.len() < 2) {
+            return Self {
+                words: 0,
+                bits: Vec::new(),
+            };
+        }
+        let words = count.div_ceil(64);
+        let mut bits = vec![0_u64; words * count];
+        for &node in order.iter().rev() {
+            for &target in &forward[node] {
+                bits[node * words + target / 64] |= 1 << (target % 64);
+                for word in 0..words {
+                    let reached = bits[target * words + word];
+                    bits[node * words + word] |= reached;
+                }
+            }
+        }
+        Self { words, bits }
+    }
+
+    /// Whether `from` reaches `to`.
+    fn reaches(&self, from: usize, to: usize) -> bool {
+        self.words > 0 && self.bits[from * self.words + to / 64] & (1 << (to % 64)) != 0
+    }
+}
+
+/// Disjoint sets of nodes, by union and find.
+struct Sets {
+    /// Each node's parent; a root is its own.
+    parent: Vec<usize>,
+}
+
+impl Sets {
+    /// Every node in a set of its own.
+    fn new(count: usize) -> Self {
+        Self {
+            parent: (0..count).collect(),
+        }
+    }
+
+    /// The root of the set of `node`.
+    fn find(&mut self, mut node: usize) -> usize {
+        while self.parent[node] != node {
+            self.parent[node] = self.parent[self.parent[node]];
+            node = self.parent[node];
+        }
+        node
+    }
+
+    /// Puts the sets of `a` and `b` together; the smaller root stays, so the result does not
+    /// depend on the order of the joins.
+    fn join(&mut self, a: usize, b: usize) {
+        let (a, b) = (self.find(a), self.find(b));
+        if a != b {
+            let (keep, drop) = if a < b { (a, b) } else { (b, a) };
+            self.parent[drop] = keep;
+        }
+    }
+
+    /// The sets with more than one member, each in the order of the nodes, in the order of their
+    /// first members.
+    fn groups(&mut self) -> Vec<Vec<usize>> {
+        let count = self.parent.len();
+        let mut members: Vec<Vec<usize>> = vec![Vec::new(); count];
+        for node in 0..count {
+            let root = self.find(node);
+            members[root].push(node);
+        }
+        members.retain(|members| members.len() > 1);
+        members
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::unified::data::Edge;
+
+    #[test]
+    fn a_width_rounds_up_to_its_class() {
+        assert_eq!(class_width(90.0, FLOWCHART_BASE), 90.0);
+        assert_eq!(class_width(104.0, FLOWCHART_BASE), 104.0);
+        assert_eq!(class_width(104.5, FLOWCHART_BASE), 128.0);
+        assert_eq!(class_width(111.14, FLOWCHART_BASE), 128.0);
+        assert_eq!(class_width(128.0, FLOWCHART_BASE), 128.0);
+        assert_eq!(class_width(128.000_000_1, FLOWCHART_BASE), 128.0);
+        assert_eq!(class_width(161.64, FLOWCHART_BASE), 176.0);
+        assert_eq!(class_width(140.0, STATE_BASE), 160.0);
+    }
+
+    /// A flowchart's process box of the given size.
+    fn process(id: &str, width: f64, height: f64) -> Node {
+        Node {
+            id: id.into(),
+            shape: "squareRect".into(),
+            flowchart_style: FlowchartStyle::Process,
+            width: Some(width),
+            height: Some(height),
+            ..Node::default()
+        }
+    }
+
+    /// An edge.
+    fn edge(start: &str, end: &str) -> Edge {
+        Edge {
+            id: format!("{start}-{end}"),
+            start: start.into(),
+            end: end.into(),
+            ..Edge::default()
+        }
+    }
+
+    /// The floors of a graph from top to bottom, or from left to right.
+    fn floors_of(nodes: Vec<Node>, edges: Vec<Edge>, direction: &str) -> Vec<Option<(f64, f64)>> {
+        let data = LayoutData {
+            nodes,
+            edges,
+            direction: direction.into(),
+            ..LayoutData::default()
+        };
+        floors(&data, Roles::Flowchart)
+    }
+
+    #[test]
+    fn a_chain_with_a_shortcut_and_a_way_back_shares_one_width() {
+        // `A --> D` skips ahead, `B --> A` runs back: neither breaks the chain.
+        let nodes = vec![
+            process("A", 161.6, 46.0),
+            process("B", 111.1, 46.0),
+            process("C", 121.2, 46.0),
+            process("D", 113.8, 46.0),
+        ];
+        let edges = vec![
+            edge("A", "B"),
+            edge("B", "C"),
+            edge("C", "D"),
+            edge("A", "D"),
+            edge("B", "A"),
+        ];
+        let floors = floors_of(nodes, edges, "TB");
+        assert_eq!(floors, vec![Some((176.0, 46.0)); 4]);
+    }
+
+    #[test]
+    fn a_chain_from_left_to_right_shares_one_height() {
+        let nodes = vec![
+            process("A", 104.0, 68.0),
+            process("B", 104.0, 46.0),
+            process("C", 104.0, 46.0),
+        ];
+        let edges = vec![edge("A", "B"), edge("B", "C"), edge("C", "A")];
+        let floors = floors_of(nodes, edges, "LR");
+        assert_eq!(floors, vec![None, Some((104.0, 68.0)), Some((104.0, 68.0))]);
+    }
+
+    #[test]
+    fn an_outlier_keeps_its_own_class() {
+        let nodes = vec![
+            process("A", 110.0, 46.0),
+            process("B", 300.0, 46.0),
+            process("C", 120.0, 46.0),
+        ];
+        let floors = floors_of(nodes, vec![edge("A", "B"), edge("B", "C")], "TB");
+        assert_eq!(
+            floors,
+            vec![
+                Some((128.0, 46.0)),
+                Some((320.0, 46.0)),
+                Some((128.0, 46.0))
+            ]
+        );
+    }
+
+    #[test]
+    fn siblings_share_the_size_across_the_flow() {
+        // From top to bottom the targets of a fan share their height, not their width.
+        let nodes = vec![
+            process("A", 104.0, 46.0),
+            process("B", 104.0, 65.8),
+            process("C", 150.0, 46.0),
+        ];
+        let edges = vec![edge("A", "B"), edge("A", "C")];
+        let down = floors_of(nodes.clone(), edges.clone(), "TB");
+        assert_eq!(down, vec![None, None, Some((152.0, 65.8))]);
+        // From left to right they stand in one column and share their width.
+        let across = floors_of(nodes, edges, "LR");
+        assert_eq!(across, vec![None, Some((152.0, 65.8)), Some((152.0, 46.0))]);
+    }
+
+    #[test]
+    fn a_fan_is_no_chain_and_kinds_share_only_among_themselves() {
+        let mut start = process("S", 120.0, 58.0);
+        start.flowchart_style = FlowchartStyle::Start;
+        let nodes = vec![start, process("A", 104.0, 46.0), process("B", 104.0, 46.0)];
+        // `S` leads to two nodes: it is no link of a chain with either.
+        let floors = floors_of(nodes, vec![edge("S", "A"), edge("S", "B")], "TB");
+        assert_eq!(floors, vec![Some((128.0, 58.0)), None, None]);
+    }
+
+    #[test]
+    fn other_nodes_and_large_graphs_keep_their_lines_apart() {
+        // A diamond is no box: it keeps its size and joins no line.
+        let mut decision = process("D", 150.0, 60.0);
+        decision.flowchart_style = FlowchartStyle::Decision;
+        let floors = floors_of(
+            vec![process("A", 104.0, 46.0), decision],
+            vec![edge("A", "D")],
+            "TB",
+        );
+        assert_eq!(floors, vec![None, None]);
+        // Beyond the limit only the classes apply.
+        let mut nodes: Vec<Node> = (0..LINE_LIMIT)
+            .map(|index| process(&format!("n{index}"), 104.0, 46.0))
+            .collect();
+        nodes[1].width = Some(130.0);
+        let edges = vec![edge("n0", "n1")];
+        let floors = floors_of(nodes, edges, "TB");
+        assert_eq!(floors[0], None);
+        assert_eq!(floors[1], Some((152.0, 46.0)));
+    }
+}
