@@ -28,7 +28,7 @@ The renderer counts each message once for each participant involved. A self-mess
 
 Sequences with up to four messages show a single header. Longer sequences repeat the participants at the bottom. Set `sequence.mirrorActors` to choose either behavior explicitly. Open lifelines end 27 units below the last row when the footer is absent.
 
-- **A participant's box fits its name** with 24 units at each side and 12 above and below. Rectangular headers measure at least 156 by 56. The default name is 20 px and messages use 18 px, both regular (400); a frame's keyword is bold. Explicit `fontSize`, `actorFontWeight`, and `messageFontWeight` take precedence; `messageFontWeight` sets the keyword's weight too.
+- **A participant's box fits its name** with 24 units at each side and 12 above and below. Rectangular headers measure at least 156 by 56. The default name is 20 px and messages use 18 px, both regular (400), as are a frame's keyword and condition. Explicit `fontSize`, `actorFontWeight`, and `messageFontWeight` take precedence.
 - **The row of participants is as high as its tallest participant needs**: a box, or a glyph's band (the glyph's 44, 6, the name and 6) where an actor, a boundary, a control, an entity, a database, a queue or a collections stands in it. The boxes stand on the row's bottom, where the lifelines start; at the bottom of the diagram they hang from the lifelines' end.
 - **The columns share a pitch** of at least 314 units. Wide participants or long labels can increase the distance between neighbors.
 - **A message gets at least 72 units** for a single line of text. Multiline labels and larger fonts get additional space.

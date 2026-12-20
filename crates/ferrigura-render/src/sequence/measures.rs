@@ -7,10 +7,6 @@ use super::conf::Conf;
 use super::layout::is_arrow;
 use super::model::Layout;
 
-/// The default weight of a frame's keyword (`alt`, `loop`, `else`), which titles its frame. The
-/// participants' names and the messages keep the configuration's regular weight.
-pub const KEYWORD_WEIGHT: f64 = 600.0;
-
 /// The room between a participant's name and the sides of its box.
 pub const PARTICIPANT_SIDE_ROOM: f64 = 24.0;
 

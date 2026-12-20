@@ -3160,37 +3160,44 @@ fn body_text_is_regular_and_only_titles_are_bold() {
             .all(|style| style.contains("font-weight: 400;")),
         "{messages:?}"
     );
+    // A frame's keyword is regular too, and the bold face is not embedded.
     let keywords = styles_of_class(&svg, "labelText");
     assert_eq!(keywords.len(), 2, "alt and else");
-    assert!(
-        keywords
-            .iter()
-            .all(|style| style.contains("font-weight: 600;")),
-        "{keywords:?}"
-    );
-    assert!(
-        styles_of_class(&svg, "loopText")
-            .iter()
-            .all(|style| !style.contains("600"))
-    );
-    assert!(
-        style_sheet(&svg).contains("font-weight:700"),
-        "the keyword's face is embedded"
-    );
-
-    // An explicit message weight sets the keyword's too.
-    let config = Value::from(serde_json::json!({"sequence": {"messageFontWeight": 400}}));
-    let svg = Renderer::new(&config)
-        .render_with(sequence, &default(None))
-        .unwrap();
-    let keywords = styles_of_class(&svg, "labelText");
     assert!(
         keywords
             .iter()
             .all(|style| style.contains("font-weight: 400;")),
         "{keywords:?}"
     );
-    assert!(!style_sheet(&svg).contains("font-weight:700"));
+    // An explicit message weight still sets the keyword's.
+    let config = Value::from(serde_json::json!({"sequence": {"messageFontWeight": 700}}));
+    let bold = Renderer::new(&config)
+        .render_with(sequence, &default(None))
+        .unwrap();
+    assert!(
+        styles_of_class(&bold, "labelText")
+            .iter()
+            .all(|style| style.contains("font-weight: 700;"))
+    );
+
+    // Only a class's name and a mindmap's root are bold; a mindmap's main branches and an
+    // entity's key badges are regular.
+    let class = "classDiagram\n  class Exporter {\n    +run()\n  }\n";
+    let class = renderer.render_with(class, &default(None)).unwrap();
+    assert!(attribute_values(&class, "font-weight").contains(&"bold"));
+    let mindmap = "mindmap\n  Release\n    Code\n      Tests\n    Docs\n";
+    let mindmap = renderer.render_with(mindmap, &default(None)).unwrap();
+    assert_eq!(
+        attribute_values(&mindmap, "font-weight")
+            .iter()
+            .filter(|weight| **weight == "bold")
+            .count(),
+        1,
+        "the root alone"
+    );
+    let er = "erDiagram\n  USER {\n    int id PK\n    int team FK\n  }\n";
+    let er = renderer.render_with(er, &default(None)).unwrap();
+    assert!(!attribute_values(&er, "font-weight").contains(&"bold"));
 }
 
 #[test]

@@ -101,9 +101,6 @@ pub struct Conf {
     pub note_font: Font,
     /// The font of the messages and of the block labels (`messageFont*`).
     pub message_font: Font,
-    /// The font of a frame's keyword (`alt`, `loop`, `else`): the message font, at the
-    /// default's keyword weight unless `messageFontWeight` is set.
-    pub keyword_font: Font,
     /// `conf.theme`, the top-level theme name (the palettes are chosen by it).
     pub theme: String,
     /// Whether `securityLevel` is `loose`, skipping render-sink URL allowlist enforcement.
@@ -155,7 +152,6 @@ impl Conf {
             actor_font: font(section.actor_font_weight.as_ref()),
             note_font: font(section.note_font_weight.as_ref()),
             message_font: font(section.message_font_weight.as_ref()),
-            keyword_font: font(section.message_font_weight.as_ref()),
             theme: globals.theme.clone(),
             loose: globals.security_level == "loose",
             sanitized: !matches!(globals.security_level.as_str(), "loose" | "sandbox"),

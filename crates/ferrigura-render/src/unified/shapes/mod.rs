@@ -256,12 +256,9 @@ pub fn node_label(
     // The reference's `labelHelper` takes the label's box from `text.getBBox()` (shapes/util.ts
     // 135-140), before `withMinWidth` widens it. That box is a float32 value. Group titles are
     // measured through the same `labelHelper` (createGraph.ts `measureGroupLabel`).
-    // A mindmap's root and main branches title their subtrees; every other node label is body
-    // text in the regular face (`docs/decisions/0023-the-default-rendering.md`).
-    let laid_out = if matches!(
-        node.node_type.as_deref(),
-        Some("mindmapRoot" | "mindmapBranch")
-    ) {
+    // A mindmap's root titles the map; every other node label is body text in the regular face
+    // (`docs/decisions/0023-the-default-rendering.md`).
+    let laid_out = if node.node_type.as_deref() == Some("mindmapRoot") {
         label::layout_with(
             &spec,
             Some(ferrigura_text::FontWeight::Bold),

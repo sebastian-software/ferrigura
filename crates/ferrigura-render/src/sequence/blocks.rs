@@ -128,10 +128,8 @@ impl Renderer<'_> {
     ) -> Result<(), RenderError> {
         use super::measures::{FRAME_RADIUS, Gap, LEGEND_INSET, TITLE_GAP};
         let font = self.conf.message_font.clone();
-        let keyword_font = self.conf.keyword_font.clone();
         let title = block.title.as_deref().unwrap_or_default();
-        let keyword = super::text::dimensions(&mut self.memo, label, &keyword_font)?;
-        self.keywords.push_str(label);
+        let keyword = super::text::dimensions(&mut self.memo, label, &font)?;
         let caption = super::text::dimensions(&mut self.memo, title, &font)?;
         let width = keyword.width
             + if title.is_empty() {
@@ -149,8 +147,7 @@ impl Renderer<'_> {
         };
         for (index, section) in block.sections.iter().enumerate() {
             let desc = block.section_titles.get(index).map_or("", String::as_str);
-            let name = super::text::dimensions(&mut self.memo, section_word, &keyword_font)?;
-            self.keywords.push_str(section_word);
+            let name = super::text::dimensions(&mut self.memo, section_word, &font)?;
             let info = super::text::dimensions(&mut self.memo, desc, &font)?;
             let length = name.width
                 + if desc.is_empty() {
@@ -210,14 +207,13 @@ impl Renderer<'_> {
         let x = startx + LEGEND_INSET;
         let baseline = |y: f64| y + 0.35 * font.size;
         let line = super::text::line_height(&font)?;
-        let mut texts = vec![(label, x, baseline(starty), "labelText", &keyword_font)];
+        let mut texts = vec![(label, x, baseline(starty), "labelText")];
         if !title.is_empty() {
             texts.push((
                 title,
                 x + keyword.width + TITLE_GAP,
                 baseline(starty),
                 "loopText",
-                &font,
             ));
         }
         self.gaps.push(Gap::around(
@@ -238,18 +234,17 @@ impl Renderer<'_> {
                 length,
                 info_height.max(line),
             ));
-            texts.push((section_word, x, baseline(y), "labelText", &keyword_font));
+            texts.push((section_word, x, baseline(y), "labelText"));
             if !desc.is_empty() {
                 texts.push((
                     desc,
                     x + name_width + TITLE_GAP,
                     baseline(y),
                     "sectionTitle",
-                    &font,
                 ));
             }
         }
-        for (content, x, y, class, font) in texts {
+        for (content, x, y, class) in texts {
             let anchor = "start";
             let data = TextData {
                 text: content,
@@ -262,7 +257,7 @@ impl Renderer<'_> {
                 dy: None,
                 class,
                 tspan: class == "loopText",
-                font,
+                font: &font,
             };
             for element in draw_text(&data)? {
                 group.push_child(element);
