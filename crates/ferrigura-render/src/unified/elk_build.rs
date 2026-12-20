@@ -1025,9 +1025,22 @@ fn beside_label((x, y, width, height): (f64, f64, f64, f64)) -> JsonLabel {
 }
 
 /// The root edges of the graph, one per layout-data edge, with their label (`addEdgesToElkGraph`).
+/// The edges of the layout data's `side_order` go before the edge they name.
 fn add_edges(data: &LayoutData) -> Vec<JsonEdge> {
-    data.edges
-        .iter()
+    let moved = |edge: &&Edge| data.side_order.iter().any(|(id, _)| *id == edge.id);
+    let mut order: Vec<&Edge> = Vec::with_capacity(data.edges.len());
+    for edge in data.edges.iter().filter(|edge| !moved(edge)) {
+        for (id, before) in &data.side_order {
+            if *before == edge.id
+                && let Some(ahead) = data.edges.iter().find(|edge| edge.id == *id)
+            {
+                order.push(ahead);
+            }
+        }
+        order.push(edge);
+    }
+    order
+        .into_iter()
         .map(|edge| JsonEdge {
             id: edge.id.clone(),
             sources: vec![edge.start.clone()],

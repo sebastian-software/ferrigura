@@ -111,21 +111,24 @@ pub fn floors(
     data: &LayoutData,
     roles: Roles,
     mut rewrap: impl FnMut(usize, f64) -> Option<f64>,
-) -> Vec<Option<(f64, f64)>> {
+) -> Sizes {
     let kinds: Vec<Option<Kind>> = data
         .nodes
         .iter()
         .map(|node| Kind::of(node, roles))
         .collect();
     if kinds.iter().all(Option::is_none) {
-        return vec![None; data.nodes.len()];
+        return Sizes {
+            floors: vec![None; data.nodes.len()],
+            side_order: Vec::new(),
+        };
     }
     let mut measured: Vec<(f64, f64)> = data
         .nodes
         .iter()
         .map(|node| (node.width.unwrap_or(0.0), node.height.unwrap_or(0.0)))
         .collect();
-    let lines = (data.nodes.len() + data.edges.len() <= LINE_LIMIT).then(|| Lines::of(data));
+    let mut lines = (data.nodes.len() + data.edges.len() <= LINE_LIMIT).then(|| Lines::of(data));
     let mut sizes = measured.clone();
     // Two nodes joined by twins take the room their edges need to run straight beside each other:
     // across the flow, a width or, from left to right, a height.
@@ -148,6 +151,10 @@ pub fn floors(
             size.0 = class_width(size.0, kind.base());
         }
     }
+    let side_order = lines
+        .as_mut()
+        .map(|lines| std::mem::take(&mut lines.moves))
+        .unwrap_or_default();
     let groups = lines.map(Lines::groups).unwrap_or_default();
     for (members, _) in groups.iter().filter(|(_, width)| *width) {
         share(members, true, &kinds, &mut sizes);
@@ -164,7 +171,7 @@ pub fn floors(
     for (members, _) in groups.iter().filter(|(_, width)| !*width) {
         share(members, false, &kinds, &mut sizes);
     }
-    sizes
+    let floors = sizes
         .iter()
         .zip(&measured)
         .zip(&kinds)
@@ -172,7 +179,18 @@ pub fn floors(
             (kind.is_some() && (size.0 > own.0 || size.1 > own.1))
                 .then(|| (size.0.max(own.0), size.1.max(own.1)))
         })
-        .collect()
+        .collect();
+    Sizes { floors, side_order }
+}
+
+/// What [`floors`] decides before the layout.
+#[derive(Debug, Default)]
+pub struct Sizes {
+    /// The size each node takes at least, where that is more than its own.
+    pub floors: Vec<Option<(f64, f64)>>,
+    /// The edges given to ELK before another one, so that the edges off a chain's axis share both
+    /// sides of it: the edge's id, and the id of the edge it goes before.
+    pub side_order: Vec<(String, String)>,
 }
 
 /// Gives the members of one line of each kind the size of the largest of them along `width`
@@ -223,6 +241,9 @@ struct Lines {
     across: Vec<bool>,
     /// The pairs of nodes joined by twins, and the length across the flow their sides need.
     twins: Vec<(usize, usize, f64)>,
+    /// The edges that leave the axis on the other side from the edges that run back
+    /// ([`side_moves`]).
+    moves: Vec<(String, String)>,
 }
 
 impl Lines {
@@ -267,7 +288,6 @@ impl Lines {
             }
         }
         let (forward, order) = forward_edges(&successors);
-        let twins = twins(&steps_of_flow, &forward, &across);
         let reach = Reach::of(&forward, &order);
         // The edges that do not skip ahead: no other edge of the source reaches the target.
         let steps: Vec<Vec<usize>> = forward
@@ -290,6 +310,8 @@ impl Lines {
                 sources[to].push(from);
             }
         }
+        let moves = side_moves(&steps_of_flow, &successors, &forward, &steps);
+        let twins = twins(&steps_of_flow, &forward, &across, &moves);
         let mut chains = Sets::new(count);
         let mut ranks = Sets::new(count);
         for (from, targets) in steps.iter().enumerate() {
@@ -309,6 +331,7 @@ impl Lines {
             ranks,
             across,
             twins,
+            moves,
         }
     }
 
@@ -328,6 +351,83 @@ impl Lines {
     }
 }
 
+/// The edges that skip ahead from a node of a chain, sent to the other side of the axis from the
+/// edges that run back into it, as pairs of the edge's id and the id of the chain's edge it goes
+/// before.
+///
+/// ELK lays the edges that leave one side of a node out in an order that, where crossings do not
+/// decide, follows the order of the edges in the graph it is given (`considerModelOrder`): an
+/// edge given before the edge on the axis leaves on one side of it, an edge given after on the
+/// other. An edge that runs back into a node is laid out reversed, out of the same side as the
+/// chain's edge, and given after it, so it stands on the far side; so would every edge that skips
+/// ahead. Where the next node of the chain leads back into the node, the edges that skip ahead
+/// from it go, in their order, before the chain's edge while fewer stand on that side than on the
+/// other, so that the edges off the axis share both sides of it. Elsewhere ELK's order stays: on a
+/// large graph, moving every edge that skips ahead added crossings. Only edges that skip ahead and stand on no cycle move: the order of the
+/// edges takes part in breaking the cycles, and an edge on one could change the layers.
+fn side_moves(
+    edges: &[(usize, usize, &Edge)],
+    successors: &[Vec<usize>],
+    forward: &[Vec<usize>],
+    steps: &[Vec<usize>],
+) -> Vec<(String, String)> {
+    // Whether `from` reaches `to` along any edges.
+    let reaches = |from: usize, to: usize| {
+        let mut seen = vec![false; successors.len()];
+        let mut stack = vec![from];
+        while let Some(node) = stack.pop() {
+            if node == to {
+                return true;
+            }
+            if !std::mem::replace(&mut seen[node], true) {
+                stack.extend(&successors[node]);
+            }
+        }
+        false
+    };
+    let mut moves = Vec::new();
+    for (node, targets) in steps.iter().enumerate() {
+        let [next] = targets[..] else {
+            continue;
+        };
+        // The chain's edge: the first edge to the next node, which its step comes from.
+        let chains = edges
+            .iter()
+            .filter(|&&(from, to, _)| from == node && to == next)
+            .take(1);
+        for &(_, _, chain) in chains {
+            let back = edges
+                .iter()
+                .filter(|&&(from, to, _)| to == node && !forward[from].contains(&to))
+                .count();
+            // Only a node that the next one of its chain leads back into: its twins stand beside the
+            // axis, and the edges that skip ahead from it go across.
+            if !edges
+                .iter()
+                .any(|&(from, to, _)| from == next && to == node)
+            {
+                continue;
+            }
+            let (mut near, mut far) = (0, back);
+            for &(_, to, edge) in edges
+                .iter()
+                .filter(|&&(from, to, _)| from == node && to != next && forward[from].contains(&to))
+            {
+                if reaches(to, node) {
+                    continue;
+                }
+                if near < far {
+                    near += 1;
+                    moves.push((edge.id.clone(), chain.id.clone()));
+                } else {
+                    far += 1;
+                }
+            }
+        }
+    }
+    moves
+}
+
 /// The room ELK keeps between the label of an edge and an edge beside it in one layer, rounded
 /// up.
 pub const TWIN_SPACING: f64 = 24.0;
@@ -345,6 +445,7 @@ fn twins(
     edges: &[(usize, usize, &Edge)],
     forward: &[Vec<usize>],
     across: &[bool],
+    moved: &[(String, String)],
 ) -> Vec<(usize, usize, f64)> {
     let count = forward.len();
     // ELK lays an edge against the flow out reversed: it meets the other sides of its nodes.
@@ -356,12 +457,19 @@ fn twins(
         }
     };
     let (mut after, mut before) = (vec![0_usize; count], vec![0_usize; count]);
+    // The edges that [`side_moves`] sends to the other side of the axis from the edges that run
+    // back, counted apart.
+    let (mut after_moved, mut before_moved) = (vec![0_usize; count], vec![0_usize; count]);
     let mut pairs: std::collections::BTreeMap<(usize, usize), Vec<&Edge>> =
         std::collections::BTreeMap::new();
     for &(from, to, edge) in edges {
         let (upper, lower) = oriented(from, to);
         after[upper] += 1;
         before[lower] += 1;
+        if moved.iter().any(|(id, _)| *id == edge.id) {
+            after_moved[upper] += 1;
+            before_moved[lower] += 1;
+        }
         pairs.entry((upper, lower)).or_default().push(edge);
     }
     pairs
@@ -370,7 +478,15 @@ fn twins(
             let [first, second] = edges[..] else {
                 return None;
             };
-            if after[upper] != 2 || before[lower] != 2 || across[upper] != across[lower] {
+            if across[upper] != across[lower] {
+                return None;
+            }
+            // Twins with one label may have edges on the far side of the axis beside them.
+            let single = first.label.is_empty() != second.label.is_empty();
+            let alone = |count: usize, moved: usize| count == 2 || (single && count - moved == 2);
+            if !alone(after[upper], after_moved[upper])
+                || !alone(before[lower], before_moved[lower])
+            {
                 return None;
             }
             // The length of a label across the flow, as the layout is given it.
@@ -582,7 +698,7 @@ mod tests {
             direction: direction.into(),
             ..LayoutData::default()
         };
-        floors(&data, Roles::Flowchart, |_, _| None)
+        floors(&data, Roles::Flowchart, |_, _| None).floors
     }
 
     #[test]
@@ -683,11 +799,14 @@ mod tests {
         };
         // Three states in a chain, the odd middle of their classes 160: all take 160.
         assert_eq!(
-            floors(&data, Roles::State, |_, _| None),
+            floors(&data, Roles::State, |_, _| None).floors,
             vec![Some((160.0, 33.0)); 3]
         );
         // A class diagram's boxes take no class.
-        assert_eq!(floors(&data, Roles::Class, |_, _| None), vec![None; 3]);
+        assert_eq!(
+            floors(&data, Roles::Class, |_, _| None).floors,
+            vec![None; 3]
+        );
         // Two edges without a label are no twins, and a pair of three edges neither. An edge
         // with a size but an empty label has no label.
         let mut empty = edge("B", "A");
@@ -749,9 +868,12 @@ mod tests {
             edge("E", "J"),
             edge("F", "J"),
         ];
-        let floors = floors_of(nodes, edges, "TB");
+        let floors = floors_of(nodes.clone(), edges, "TB");
         assert_eq!(floors[2], None, "C keeps its height beside B");
         assert_eq!(&floors[3..5], &[None, None]);
+        // Twins between the group of its own direction and the graph around it take no room.
+        let twins = vec![labeled("A", "B", 100.0), labeled("B", "A", 100.0)];
+        assert_eq!(floors_of(nodes, twins, "TB"), vec![None; 7]);
     }
 
     #[test]
@@ -774,9 +896,66 @@ mod tests {
         let floors = floors(&data, Roles::Flowchart, |node, width| {
             asked.push((node, width));
             (node == 1).then_some(46.0)
-        });
+        })
+        .floors;
         assert_eq!(asked, vec![(1, 272.0)]);
         assert_eq!(floors, vec![None, Some((272.0, 46.0)), None]);
+    }
+
+    #[test]
+    fn edges_off_the_axis_share_both_sides_of_it() {
+        let nodes = || {
+            ["W", "R", "A", "P"]
+                .map(|id| process(id, 104.0, 46.0))
+                .to_vec()
+        };
+        let sides = |edges: Vec<Edge>| {
+            let data = LayoutData {
+                nodes: nodes(),
+                edges,
+                direction: "TB".into(),
+                ..LayoutData::default()
+            };
+            floors(&data, Roles::Flowchart, |_, _| None).side_order
+        };
+        // A chain with an edge back into `W` and one that skips ahead from it: the one that skips
+        // goes before the chain's edge, to the other side.
+        let review = sides(vec![
+            edge("W", "R"),
+            edge("R", "A"),
+            edge("A", "P"),
+            edge("W", "P"),
+            labeled("R", "W", 100.0),
+        ]);
+        assert_eq!(review, vec![("W-P".to_owned(), "W-R".to_owned())]);
+        // Two edges that skip ahead and none back into `W`: ELK's order stays.
+        let two = sides(vec![
+            edge("W", "R"),
+            edge("R", "A"),
+            edge("A", "P"),
+            edge("W", "A"),
+            edge("W", "P"),
+        ]);
+        assert!(two.is_empty(), "{two:?}");
+        // Two edges that skip ahead beside an edge back: one goes across, the other stays.
+        let three = sides(vec![
+            edge("W", "R"),
+            edge("R", "A"),
+            edge("A", "P"),
+            edge("W", "A"),
+            edge("W", "P"),
+            labeled("R", "W", 100.0),
+        ]);
+        assert_eq!(three, vec![("W-A".to_owned(), "W-R".to_owned())]);
+        // An edge that skips ahead on a cycle stays where it is.
+        let cycle = sides(vec![
+            edge("W", "R"),
+            edge("R", "A"),
+            edge("W", "A"),
+            edge("A", "W"),
+            labeled("R", "W", 100.0),
+        ]);
+        assert!(cycle.is_empty(), "{cycle:?}");
     }
 
     #[test]

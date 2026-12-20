@@ -119,7 +119,7 @@
       "fileBase": "gallery-er",
       "source": "erDiagram\n  direction LR\n  CUSTOMER ||..o{ ORDER : places\n  ORDER ||--|{ LINE : contains\n  CUSTOMER {\n    uuid id PK\n    text name\n    text email UK\n  }\n  ORDER {\n    uuid id PK\n    uuid customer_id FK\n    date datePlaced\n    text status\n  }\n  LINE {\n    uuid order_id PK, FK\n    int number PK\n    text item\n    int quantity\n  }\n",
       "results": {
-        "ferrigura": { "width": 725, "height": 195 },
+        "ferrigura": { "width": 724, "height": 195 },
         "mermaid12": { "width": 815, "height": 215 },
         "mermaid13": { "width": 916, "height": 271 },
         "pele": { "width": 743, "height": 178 },
@@ -149,7 +149,7 @@
       "fileBase": "gallery-mindmap",
       "source": "mindmap\n  Release\n    Code\n      New shapes\n      Faster layout\n      Bug fixes\n    Testing\n      Snapshots\n      Benchmarks\n    Docs\n      Guide\n      Changelog\n    Outreach\n      Blog post\n      Demo\n      Release notes\n",
       "results": {
-        "ferrigura": { "width": 991, "height": 256 },
+        "ferrigura": { "width": 980, "height": 256 },
         "mermaid12": { "width": 764, "height": 372 },
         "mermaid13": { "width": 654, "height": 364 },
         "pele": { "width": 685, "height": 204 },
@@ -241,7 +241,7 @@
       "fileBase": "hierarchy-review",
       "source": "flowchart TD\n  write[Write the guide] --> review[Review it]\n  review --> approve[Approve it]\n  approve --> publish[Publish it]\n  write -->|typo fix| publish\n  review -->|changes requested| write\n  publish --> announce([Announce the release])\n",
       "results": {
-        "ferrigura": { "width": 334, "height": 559 },
+        "ferrigura": { "width": 397, "height": 537 },
         "mermaid12": { "width": 252, "height": 483 },
         "mermaid13": { "width": 264, "height": 465 },
         "pele": { "width": 228, "height": 473 },

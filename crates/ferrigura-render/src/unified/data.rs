@@ -72,6 +72,11 @@ pub struct LayoutData {
     /// so it is not written to the layout data's JSON.
     #[serde(skip)]
     pub diagram_type: String,
+    /// The edges the default rendering gives ELK before another edge, so that the edges off a
+    /// chain's axis share both sides of it (`unified::size_classes`): pairs of the edge's id and
+    /// the id of the edge it goes before.
+    #[serde(skip)]
+    pub side_order: Vec<(String, String)>,
 }
 
 /// A node of the layout: a vertex, or a subgraph (`is_group`), or a collapsed subgraph.

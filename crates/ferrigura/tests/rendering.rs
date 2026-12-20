@@ -3301,8 +3301,34 @@ fn twins_run_as_two_straight_parallel_lines() {
     assert!(straight_down(&route(&svg, "L_A_B_0")));
     assert!(straight_down(&route(&svg, "L_B_A_0")));
 
-    // A third edge on the side keeps the twins' bundle and turns.
+    // An edge back with a label and one that skips ahead from the same node share both sides of
+    // the axis, and the one back runs straight beside it.
+    let review = "flowchart TD\n  W[Write the guide] --> R[Review it]\n  R --> A[Approve it]\n  A --> P[Publish it]\n  W -->|typo fix| P\n  R -->|changes requested| W\n";
+    for direction in ["TD", "LR"] {
+        let text = review.replace("flowchart TD", &format!("flowchart {direction}"));
+        let svg = renderer.render_with(&text, &default(None)).unwrap();
+        let (axis, back, skip) = (
+            route(&svg, "L_W_R_0"),
+            route(&svg, "L_R_W_0"),
+            route(&svg, "L_W_P_0"),
+        );
+        let across = |point: (f64, f64)| if direction == "TD" { point.0 } else { point.1 };
+        let straight = |points: &[(f64, f64)]| {
+            points
+                .windows(2)
+                .all(|part| (across(part[0]) - across(part[1])).abs() < 0.5)
+        };
+        assert!(
+            straight(&axis) && straight(&back),
+            "{direction}: {axis:?} {back:?}"
+        );
+        let side = |points: &[(f64, f64)]| (across(points[0]) - across(axis[0])).signum();
+        assert_eq!(side(&back), -side(&skip), "{direction}: {back:?} {skip:?}");
+    }
+
+    // An edge that skips ahead from the twins' node moves to the far side of the axis, so the
+    // labeled twin runs straight beside it.
     let beside = "flowchart TD\n  A[Write] --> B[Review]\n  B -->|changes| A\n  A --> C[Publish]\n  B --> C\n";
     let svg = renderer.render_with(beside, &default(None)).unwrap();
-    assert!(!straight_down(&route(&svg, "L_B_A_0")));
+    assert!(straight_down(&route(&svg, "L_B_A_0")));
 }

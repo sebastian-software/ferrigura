@@ -1,0 +1,104 @@
+//! The default rendering's boxes in one line and the edges off a chain's axis
+//! (`docs/decisions/0023-the-default-rendering.md`): what the layout is given.
+
+use ferrigura_model::config::{defaults, typed};
+use ferrigura_model::flowchart::FlowchartDiagram;
+use ferrigura_model::theme::{Theme, ThemeTokens};
+use ferrigura_render::context::{Context, Globals, ThemeView};
+use ferrigura_render::flowchart;
+use ferrigura_render::style::Roles;
+use ferrigura_render::unified::Section;
+use ferrigura_syntax::flowchart as syntax;
+use serde_json::Value;
+
+/// Calls `check` with the context of a flowchart in the default rendering.
+fn with_flowchart(text: &str, check: impl FnOnce(&Context<'_, FlowchartDiagram, Section<'_>>)) {
+    let mut value = defaults();
+    if let Some(map) = value.as_object_mut() {
+        map.insert(
+            "theme".to_owned(),
+            ferrigura_model::value::Value::String("redux-color".to_owned()),
+        );
+    }
+    let config = typed(&value).expect("the default configuration");
+    let globals = Globals::of(&config);
+    let light = ThemeTokens::from_value(&Theme::ReduxColor.variables(None));
+    let mut section = Section::of(&config);
+    section.roles = Roles::Flowchart;
+    let diagram = syntax::parse(text).expect("a flowchart");
+    let context = Context {
+        fonts: None,
+        diagram: &diagram,
+        section: &section,
+        globals: &globals,
+        theme: ThemeView {
+            light: &light,
+            dark: None,
+        },
+        id: "lines",
+    };
+    check(&context);
+}
+
+/// The measured size of each node of a measured graph, by id.
+fn sizes(graph: &Value) -> Vec<(String, f64, f64)> {
+    graph
+        .get("nodes")
+        .and_then(Value::as_array)
+        .expect("the nodes")
+        .iter()
+        .map(|node| {
+            let number = |key: &str| node.get(key).and_then(Value::as_f64).unwrap_or_default();
+            let id = node.get("id").and_then(Value::as_str).unwrap_or_default();
+            (id.to_owned(), number("width"), number("height"))
+        })
+        .collect()
+}
+
+#[test]
+fn a_shortcut_beside_an_edge_back_is_given_before_the_chains_edge() {
+    let review = "flowchart TD\n  W[Write the guide] --> R[Review it]\n  R --> A[Approve it]\n  A --> P[Publish it]\n  W -->|typo fix| P\n  R -->|changes requested| W\n";
+    with_flowchart(review, |context| {
+        let stages = flowchart::elk_stages(context).expect("the layout");
+        let ids: Vec<&str> = stages
+            .input
+            .edges
+            .iter()
+            .map(|edge| edge.id.as_str())
+            .collect();
+        let at = |id: &str| ids.iter().position(|edge| *edge == id).expect("the edge");
+        assert!(at("L_W_P_0") < at("L_W_R_0"), "{ids:?}");
+        // The twins' nodes keep the room for the label beside the axis.
+        let graph = flowchart::pilot::measured_graph(context).expect("the measured graph");
+        let sizes = sizes(&graph);
+        let width = |id: &str| sizes.iter().find(|size| size.0 == id).expect("the node").1;
+        assert!(width("W") > 200.0 && width("W") == width("R"), "{sizes:?}");
+    });
+    // Without an edge back, the order stays as written.
+    let plain = "flowchart TD\n  W --> R\n  R --> P\n  W --> P\n";
+    with_flowchart(plain, |context| {
+        let stages = flowchart::elk_stages(context).expect("the layout");
+        let ids: Vec<&str> = stages
+            .input
+            .edges
+            .iter()
+            .map(|edge| edge.id.as_str())
+            .collect();
+        assert_eq!(ids, ["L_W_R_0", "L_R_P_0", "L_W_P_0"]);
+    });
+}
+
+#[test]
+fn a_label_wraps_again_where_its_box_grows_wider() {
+    let fan = "flowchart LR\n  A[Start] --> B[Lay out another type]\n  A --> C[Measure_every_single_label]\n";
+    with_flowchart(fan, |context| {
+        let graph = flowchart::pilot::measured_graph(context).expect("the measured graph");
+        let sizes = sizes(&graph);
+        let size = |id: &str| {
+            let size = sizes.iter().find(|size| size.0 == id).expect("the node");
+            (size.1, size.2)
+        };
+        assert_eq!(size("B"), size("C"));
+        assert_eq!(size("B").1, 46.0, "one line");
+    });
+}
