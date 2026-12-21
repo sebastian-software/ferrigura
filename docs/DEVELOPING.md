@@ -232,7 +232,8 @@ ordering rules.
 The Ardo site in `homepage/` uses the shared Ferramenta page systems: Monografie
 for the homepage, with the Monografie header and footer on every page, and the
 Ferra reading layout for the documentation. Its only local stylesheet holds the
-homepage's specimens, every rule under an `fgr-` class.
+homepage's specimens, the column lines and row spacing of its chapters and the
+largest height of a drawing, every rule under an `fgr-` class.
 Its documentation routes are generated from the repository's canonical Markdown;
 edit those source files rather than the ignored generated routes. The authored
 entry guide lives in `homepage/content/`. The figures of the homepage's

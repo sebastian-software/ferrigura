@@ -3,7 +3,7 @@ import { MonoChapter, MonoCredit, MonoSpread } from 'ferramenta-family/monografi
 import { draft, type as lettering, light, route } from 'ferramenta-family/photography/ferrigura';
 
 import samples from '../data/diagram-samples.json';
-import { HierarchySchemeSheets, HierarchySheets } from './hierarchy-specimens';
+import { HierarchySheets } from './hierarchy-specimens';
 import { DiagramGallery, FileContents, SchemeSheets } from './homepage-specimens';
 
 export function Explainer() {
@@ -101,11 +101,6 @@ export function VisualHierarchy() {
         </div>
       </MonoSpread>
       <HierarchySheets />
-      <p>
-        Here is the same decision on two backgrounds. The outline, label and branch colors change
-        together. You can override them with theme variables and class definitions.
-      </p>
-      <HierarchySchemeSheets />
       <MonoCredit>
         <Link to="/comparisons/renderers/">Compare all ten diagram types</Link>
         {' · '}
@@ -194,9 +189,10 @@ export function Schemes() {
     >
       <SchemeSheets />
       <p>
-        CSS custom properties are scoped to each drawing. Put several diagrams on one page and their
-        colors stay independent. Viewers without CSS variable support can read the colors on the
-        elements themselves. An inline diagram on a page that declares no color scheme stays light.{' '}
+        Theme variables and class definitions override any of these colors. CSS custom properties
+        are scoped to each drawing. Put several diagrams on one page and their colors stay
+        independent. Viewers without CSS variable support can read the colors on the elements
+        themselves. An inline diagram on a page that declares no color scheme stays light.{' '}
         <Link to="/architecture/decisions/0011-themes-as-css-variables/">How themes work</Link>
       </p>
     </MonoChapter>

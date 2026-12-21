@@ -208,7 +208,7 @@ export function FileContents() {
 export function SchemeSheets() {
   const { schemes } = samples;
   return (
-    <figure className="mono-wide fgr-pair">
+    <figure className="mono-wide fgr-pair fgr-schemes">
       <MonoFacing>
         <MonoSheet label="Light" meta="colorScheme: 'light'">
           <Drawing svg={schemeLight} label={`${schemes.description} Light colors.`} />
@@ -218,16 +218,17 @@ export function SchemeSheets() {
         </MonoSheet>
       </MonoFacing>
       <MonoCaption>
-        The dark drawing has no ground of its own; it stands on the page behind it.
+        The dark drawing has no ground of its own; it stands on the page behind it. Each set is
+        checked for contrast: 4.5 to 1 for text, 3 to 1 for lines.
       </MonoCaption>
     </figure>
   );
 }
 
-/** The same checks with the layout and the ported specs, folded under the list. */
-function CoverageTable() {
+/** The checks per diagram type, from docs/diagrams/README.md, folded under the totals. */
+export function CoverageTable() {
   return (
-    <MonoTableView summary="Show every check as a table">
+    <MonoTableView summary="Show the checks for each diagram type">
       {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- A scrollable region needs focus. */}
       <div className="fgr-table" role="region" aria-label="Checks per diagram type" tabIndex={0}>
         <table className="mono-table">
@@ -256,26 +257,6 @@ function CoverageTable() {
         </table>
       </div>
     </MonoTableView>
-  );
-}
-
-/** The parse agreement per diagram type, from docs/diagrams/README.md. */
-export function CoverageProofs() {
-  return (
-    <figure className="mono-wide fgr-coverage">
-      <MonoProofs
-        className="fgr-proofs"
-        items={coverage.types.map((row) => ({
-          label: row.type,
-          value: `${grouped(row.parsed)} inputs`,
-        }))}
-      />
-      <MonoCaption>
-        Inputs each parser reads as Mermaid {coverage.mermaid} reads them, per diagram type. The
-        figures come from the repository&rsquo;s coverage table in the diagram reference.
-      </MonoCaption>
-      <CoverageTable />
-    </figure>
   );
 }
 

@@ -110,8 +110,7 @@
         "source": "classDiagram\n  class Shape {\n    <<interface>>\n    +area() double\n  }\n  class Polygon {\n    <<abstract>>\n    #List~Point~ vertices\n    +perimeter() double\n  }\n  class Circle {\n    -double radius\n    +area() double\n  }\n  class Triangle {\n    +area() double\n  }\n  class Rectangle {\n    -double width\n    -double height\n    +area() double\n  }\n  Shape <|.. Circle\n  Shape <|.. Polygon\n  Polygon <|-- Triangle\n  Polygon <|-- Rectangle\n",
         "file": "hierarchy-classes.svg"
       }
-    ],
-    "dark": "hierarchy-decision-dark.svg"
+    ]
   },
   "schemes": {
     "source": "sequenceDiagram\n  participant App\n  participant API\n  participant Cache\n  App->>API: Load profile\n  API->>Cache: Find profile\n  alt Cache hit\n    Cache-->>API: Profile\n    API-->>App: Profile\n  else Cache miss\n    loop Up to 3 attempts\n      API->>API: Fetch profile\n    end\n    API-->>App: Result\n  end\n",

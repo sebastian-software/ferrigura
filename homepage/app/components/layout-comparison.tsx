@@ -12,12 +12,20 @@ import { CycleComparison } from './cycle-comparison';
 import { Source } from './homepage-specimens';
 
 type Sample = (typeof comparison.examples)[number];
+type ViewBox = { width: number; height: number };
 
 const asset = (id: string, suffix: string) => `/layout-comparison/${id}${suffix}`;
 
+/** A drawing much wider than tall is unreadable in half a column, so its pair stands stacked. */
+const isWide = ({ width, height }: ViewBox) => width > 600 && width / height > 2.2;
+
 function LayoutPair({ sample }: { sample: Sample }) {
+  const stacked = isWide(sample.elk) || isWide(sample.tala);
   return (
-    <figure className="mono-wide fgr-pair fgr-layout-pair" data-layout={sample.id}>
+    <figure
+      className={`mono-wide fgr-pair fgr-layout-pair${stacked ? ' fgr-stacked' : ''}`}
+      data-layout={sample.id}
+    >
       <MonoFacing>
         {[
           { engine: 'elk', label: 'ELK Layered', fileLabel: 'ELK', size: sample.elk },
@@ -25,7 +33,7 @@ function LayoutPair({ sample }: { sample: Sample }) {
         ].map(({ engine, label: name, fileLabel, size }) => {
           const svg = asset(sample.id, `-${engine}.svg`);
           return (
-            <MonoSheet key={engine} label={name}>
+            <MonoSheet key={engine} label={name} className="fgr-sheet-paper">
               <img
                 className="fgr-layout-drawing"
                 src={svg}
@@ -41,12 +49,6 @@ function LayoutPair({ sample }: { sample: Sample }) {
           );
         })}
       </MonoFacing>
-      <MonoTableView summary="Show the Mermaid source">
-        <Source label={`${sample.title} Mermaid source`}>{sample.source}</Source>
-        <p className="fgr-open">
-          <a href={asset(sample.id, '.mmd')}>Open the Mermaid source file</a>
-        </p>
-      </MonoTableView>
       <MonoCaption>
         {sample.title}. {sample.nodes} {sample.nodes === 1 ? 'node' : 'nodes'}, {sample.edges}{' '}
         {sample.edges === 1 ? 'edge' : 'edges'}
@@ -55,6 +57,12 @@ function LayoutPair({ sample }: { sample: Sample }) {
           : `, ${sample.groups} ${sample.groups === 1 ? 'group' : 'groups'}`}
         . Ferrigura paints both SVGs from the same Mermaid source.
       </MonoCaption>
+      <MonoTableView summary="Show the Mermaid source">
+        <Source label={`${sample.title} Mermaid source`}>{sample.source}</Source>
+        <p className="fgr-open">
+          <a href={asset(sample.id, '.mmd')}>Open the Mermaid source file</a>
+        </p>
+      </MonoTableView>
     </figure>
   );
 }
@@ -67,8 +75,6 @@ const metrics = [
   ['labelOverlaps', 'Edge-label overlaps'],
   ['resizedNodes', 'Resized nodes'],
 ] as const;
-
-type ViewBox = { width: number; height: number };
 
 const dimensions = ({ width, height }: ViewBox) => `${width} × ${height}`;
 const area = ({ width, height }: ViewBox) => (width * height).toLocaleString('en-US');

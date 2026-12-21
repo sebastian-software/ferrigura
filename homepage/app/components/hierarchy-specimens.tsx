@@ -8,19 +8,12 @@ import {
 } from 'ferramenta-family/monografie';
 
 import samples from '../data/diagram-samples.json';
-import hierarchyDark from '../data/diagrams/hierarchy-decision-dark.svg?raw';
-import hierarchyLight from '../data/diagrams/hierarchy-decision.svg?raw';
 import firstSampleSvg from '../data/diagrams/hierarchy-pipeline.svg?raw';
 import comparisons from '../data/renderer-comparison.json';
 import { Drawing, Source } from './homepage-specimens';
 
 const drawings = import.meta.glob<string>(
-  [
-    '../data/diagrams/hierarchy-*.svg',
-    '!../data/diagrams/hierarchy-pipeline.svg',
-    '!../data/diagrams/hierarchy-decision.svg',
-    '!../data/diagrams/hierarchy-decision-dark.svg',
-  ],
+  ['../data/diagrams/hierarchy-*.svg', '!../data/diagrams/hierarchy-pipeline.svg'],
   { query: '?raw', import: 'default' }
 );
 
@@ -58,7 +51,6 @@ function useHierarchySample() {
   const [selected, setSelected] = useState(first.id);
   const [loaded, setLoaded] = useState<Record<string, string>>({
     [first.file]: firstSampleSvg,
-    'hierarchy-decision.svg': hierarchyLight,
   });
   const sample = samples.hierarchy.samples.find(({ id }) => id === selected) ?? first;
   const choose = (id: string) => {
@@ -222,30 +214,6 @@ export function HierarchySheets() {
           <a href={`/renderer-comparison/${compared.fileBase}.mmd`}>Open the Mermaid source file</a>
         </p>
       </MonoTableView>
-    </figure>
-  );
-}
-
-/** The decision sample of the default rendering in its light and its dark set. */
-export function HierarchySchemeSheets() {
-  const sample = samples.hierarchy.samples.find(({ id }) => id === 'decision') ?? first;
-  return (
-    <figure className="mono-wide fgr-pair">
-      <MonoFacing>
-        <MonoSheet label="Light" meta="colorScheme: 'light'" className="fgr-sheet-paper">
-          <div className="fgr-compare-paper">
-            <Drawing svg={hierarchyLight} label={`${sample.description} Light colors.`} />
-          </div>
-        </MonoSheet>
-        <MonoSheet label="Dark" meta="colorScheme: 'dark'" className="fgr-dark">
-          <div className="fgr-compare-paper fgr-compare-paper-dark">
-            <Drawing svg={hierarchyDark} label={`${sample.description} Dark colors.`} />
-          </div>
-        </MonoSheet>
-      </MonoFacing>
-      <MonoCaption>
-        Each set is checked for contrast: 4.5 to 1 for text, 3 to 1 for lines.
-      </MonoCaption>
     </figure>
   );
 }

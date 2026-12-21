@@ -69,6 +69,7 @@ try {
   await verifyExample(page, origin);
   await verifyHierarchyComparison(page);
   await verifyMagazine(page);
+  await verifyQuickInstall(page);
   await verifyRenderersPage(page, origin);
   await verifyLayouts(page, origin);
   await verifyNavigation(page, origin);
@@ -191,6 +192,18 @@ async function verifyRenderersPage(page, origin) {
     .getByRole('button', { name: 'Side by side', exact: true })
     .click();
   await page.locator('.fgr-compare-drawing').first().waitFor();
+}
+
+/** The first command stands under the banner, inside a common desktop's opening screen. */
+async function verifyQuickInstall(page) {
+  const quick = page.locator('.fgr-quick-install');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const command = await quick.evaluate(
+    (element) => element.getBoundingClientRect().bottom + globalThis.scrollY
+  );
+  assert(command <= 900, `The first command ends at ${command}px, below the opening screen`);
+  await quick.getByRole('button', { name: 'Rust', exact: true }).click();
+  assert.equal(await quick.locator('code').textContent(), 'cargo add ferrigura');
 }
 
 async function verifyMagazine(page) {

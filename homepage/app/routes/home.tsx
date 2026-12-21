@@ -12,6 +12,7 @@ import { Alternatives, Checked, Family, Runtimes } from '../components/feature-s
 import { Focus } from '../components/focus-section';
 import { grouped, tool } from '../components/homepage-data';
 import { HomepageLayouts } from '../components/layout-comparison';
+import { Opening } from '../components/opening';
 import { Explainer, Schemes, Text, VisualHierarchy } from '../components/story-sections';
 import coverage from '../data/coverage.json';
 import samples from '../data/diagram-samples.json';
@@ -68,6 +69,30 @@ const install = {
   ],
 } satisfies MonoProductPageProps['install'];
 
+/** Four proven figures, each leading to the chapter that proves it. */
+const figures = [
+  {
+    value: coverage.types.length,
+    label: 'Mermaid diagram types, drawn to SVG without a browser',
+    href: '#types',
+  },
+  {
+    value: samples.file.htmlElements,
+    label: 'HTML elements in the sample flowchart’s SVG: its labels stay selectable SVG text',
+    href: '#text',
+  },
+  {
+    value: grouped(coverage.parsed),
+    label: `test inputs that Ferrigura’s parsers read exactly as Mermaid ${coverage.mermaid} reads them`,
+    href: '#checked',
+  },
+  {
+    value: install.commands.length,
+    label: 'ways to run one Rust engine: a crate, a Node.js addon and a command line',
+    href: '#runtimes',
+  },
+];
+
 export default function HomePage() {
   return (
     <div id="overview">
@@ -88,29 +113,6 @@ export default function HomePage() {
               <a href="#example">Explore ten diagrams&nbsp;↓</a>
             </>
           ),
-          figures: [
-            {
-              value: coverage.types.length,
-              label: 'Mermaid diagram types, drawn to SVG without a browser',
-              href: '#types',
-            },
-            {
-              value: samples.file.htmlElements,
-              label:
-                'HTML elements in the sample flowchart’s SVG: its labels stay selectable SVG text',
-              href: '#text',
-            },
-            {
-              value: grouped(coverage.parsed),
-              label: `test inputs that Ferrigura’s parsers read exactly as Mermaid ${coverage.mermaid} reads them`,
-              href: '#checked',
-            },
-            {
-              value: install.commands.length,
-              label: 'ways to run one Rust engine: a crate, a Node.js addon and a command line',
-              href: '#runtimes',
-            },
-          ],
         }}
         guide="/guide/getting-started/"
         install={install}
@@ -129,6 +131,7 @@ export default function HomePage() {
           </MonoActions>
         }
       >
+        <Opening figures={figures} commands={install.commands} />
         <Explainer />
         <Focus />
         <VisualHierarchy />

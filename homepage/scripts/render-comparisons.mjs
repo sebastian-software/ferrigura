@@ -167,7 +167,8 @@ async function renderMermaid12(browser, script, { source, key }) {
           deterministicIDSeed: id,
         });
         const result = await globalThis.mermaid.render(id, text);
-        return result.svg;
+        // Mermaid 12 returns HTML; a standalone SVG file is XML and needs its line breaks closed.
+        return result.svg.replaceAll('<br>', '<br/>');
       },
       [source, `m12-${key}`]
     );
@@ -189,6 +190,7 @@ async function renderMermaid13(mermaid13, { source, key }) {
 function svgDimensions(svg, label) {
   assert.match(svg, /<svg\b/, `${label} is not an SVG`);
   assert.doesNotMatch(svg, /<script\b/i, `${label} must not contain scripts`);
+  assert.doesNotMatch(svg, /<br>/, `${label} has an unclosed line break and is not valid XML`);
   const box = /viewBox="([^"]+)"/.exec(svg);
   assert(box, `${label} has no viewBox`);
   const parts = box[1]

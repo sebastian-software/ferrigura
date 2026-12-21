@@ -1,3 +1,5 @@
+import type { CSSProperties } from 'ardo/react';
+
 import comparisons from '../data/renderer-comparison.json';
 import { Source } from './homepage-specimens';
 
@@ -22,6 +24,10 @@ function CycleRow({
   if (meta === undefined) return null;
   const name = rendererKey === 'ferrigura' ? 'Ferrigura · TALA' : meta.name;
   const file = `${base}-${rendererKey}.svg`;
+  const widest = Math.max(...order.map((key) => sample.results[key].width));
+  const share: CSSProperties & Record<'--fgr-share', number> = {
+    '--fgr-share': size.width / widest,
+  };
   return (
     <div
       className={
@@ -43,6 +49,7 @@ function CycleRow({
           alt={`${sample.label} drawn by ${name}`}
           width={size.width}
           height={size.height}
+          style={share}
         />
       </div>
     </div>

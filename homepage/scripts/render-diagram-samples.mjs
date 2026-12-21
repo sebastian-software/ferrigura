@@ -334,10 +334,6 @@ try {
       ...sample,
       file: render(`hierarchy-${sample.id}`, sample.source),
     })),
-    // The second sample again, on a dark ground.
-    dark: render(`hierarchy-${hierarchySamples[1].id}-dark`, hierarchySamples[1].source, {
-      colorScheme: 'dark',
-    }),
   };
   for (const sample of hierarchy.samples) {
     assert.match(svgs.get(sample.file), /data-role="/, `${sample.id} carries no role`);

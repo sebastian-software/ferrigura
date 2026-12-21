@@ -124,7 +124,7 @@ function verifyHomepage(html) {
     `<dd class="mono-figure">${grouped(coverage.parsed)}</dd>`,
     `<dd class="mono-figure">${grouped(coverage.specs)}</dd>`,
     `<dd class="mono-figure">${grouped(coverage.pinned)}</dd>`,
-    ...coverage.types.map((row) => `${grouped(row.parsed)} inputs`),
+    ...coverage.types.map((row) => `<td class="mono-num">${grouped(row.parsed)}</td>`),
     // The origin record, set apart from today's checks.
     'Where it started',
     'What is checked today',
@@ -146,14 +146,15 @@ function verifyHomepage(html) {
   ];
   const missing = required.filter((fragment) => !html.includes(fragment));
   assert.deepEqual(missing, [], 'The homepage is missing these fragments');
-  // The match with Mermaid is a record of the origin, set out after its heading,
+  // The match with Mermaid is a record of the origin, folded away under its own summary,
   // never a figure of the hero or of today's checks.
   const started = html.indexOf('Where it started');
-  const today = html.indexOf('What is checked today');
+  const ended = html.indexOf('</details>', started);
+  assert(html.indexOf('What is checked today') < started, 'The origin record precedes the checks');
   const pixels = [...html.matchAll(/within [\d.]+ pixels/g)].map((match) => match.index);
   assert(pixels.length > 0, 'The homepage lost its origin record');
   assert(
-    pixels.every((index) => index > started && index < today),
+    pixels.every((index) => index > started && index < ended),
     'The homepage presents pixel agreement with Mermaid outside its origin record'
   );
   assert.doesNotMatch(html, /<foreignObject\b/, 'Homepage drawings must keep their labels as text');

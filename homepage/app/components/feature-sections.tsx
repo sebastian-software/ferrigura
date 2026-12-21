@@ -7,6 +7,7 @@ import {
   MonoChapter,
   MonoCredit,
   MonoFigures,
+  MonoTableView,
   MonoVerdict,
   MonoWide,
 } from 'ferramenta-family/monografie';
@@ -16,7 +17,7 @@ import { WORKSHOP } from 'ferramenta-family/registry';
 import coverage from '../data/coverage.json';
 import origin from '../data/origin.json';
 import { grouped, tool } from './homepage-data';
-import { CoverageProofs, StartCards } from './homepage-specimens';
+import { CoverageTable, StartCards } from './homepage-specimens';
 
 /* The homepage's later chapters: where Ferrigura started and what is checked
    today, the alternatives, the three ways in and the family. */
@@ -44,33 +45,6 @@ export function Checked() {
         </>
       }
     >
-      <h3>Where it started</h3>
-      <p>
-        Before Ferrigura drew its own look, every drawing that could be compared matched Mermaid{' '}
-        {origin.mermaid}. These figures are a record of that match. No check repeats them today.
-      </p>
-      <MonoFigures
-        label={`The match with Mermaid ${origin.mermaid}, before Ferrigura drew its own look`}
-        items={[
-          {
-            value: origin.types,
-            label: 'Types matched',
-            description:
-              'Every type Ferrigura draws, from the flowchart to the quadrant chart, before any of them took the new look.',
-          },
-          {
-            value: grouped(origin.agreed),
-            label: `Drawings within ${origin.tolerance} pixels`,
-            description: `Of ${grouped(origin.compared)} comparable drawings. Boxes, positions, edge points and text agreed with Mermaid ${origin.mermaid} in every one.`,
-          },
-          {
-            value: grouped(origin.notCompared),
-            label: 'Left out, each for a reason',
-            description:
-              'A hand-drawn look Ferrigura never drew, a script no fixture font covered, or an input on which Mermaid itself failed.',
-          },
-        ]}
-      />
       <h3>What is checked today</h3>
       <p>
         The parsers still read Mermaid as Mermaid {coverage.mermaid} does. The drawing is
@@ -99,7 +73,35 @@ export function Checked() {
           },
         ]}
       />
-      <CoverageProofs />
+      <CoverageTable />
+      <MonoTableView summary={`Where it started: the match with Mermaid ${origin.mermaid}`}>
+        <p>
+          Before Ferrigura drew its own look, every drawing that could be compared matched Mermaid{' '}
+          {origin.mermaid}. These figures are a record of that match. No check repeats them today.
+        </p>
+        <MonoFigures
+          label={`The match with Mermaid ${origin.mermaid}, before Ferrigura drew its own look`}
+          items={[
+            {
+              value: origin.types,
+              label: 'Types matched',
+              description:
+                'Every type Ferrigura draws, from the flowchart to the quadrant chart, before any of them took the new look.',
+            },
+            {
+              value: grouped(origin.agreed),
+              label: `Drawings within ${origin.tolerance} pixels`,
+              description: `Of ${grouped(origin.compared)} comparable drawings. Boxes, positions, edge points and text agreed with Mermaid ${origin.mermaid} in every one.`,
+            },
+            {
+              value: grouped(origin.notCompared),
+              label: 'Left out, each for a reason',
+              description:
+                'A hand-drawn look Ferrigura never drew, a script no fixture font covered, or an input on which Mermaid itself failed.',
+            },
+          ]}
+        />
+      </MonoTableView>
       <p>
         Ferrigura draws differently from Mermaid on purpose: calmer type, edges that meet a node
         around its middle, color that follows a node&rsquo;s role.{' '}
@@ -170,7 +172,7 @@ export function Alternatives() {
       }
     >
       <MonoWide>
-        <MonoCards>
+        <MonoCards layout="two" className="fgr-cards">
           {alternatives.map((entry) => (
             <MonoCard key={entry.name} title={entry.name} api={entry.runs}>
               <p className="fgr-card-text">{entry.fit}</p>
