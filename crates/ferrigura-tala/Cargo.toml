@@ -1,6 +1,6 @@
 [package]
 name = "ferrigura-tala"
-version = "0.16.1"
+version = "0.17.0"
 description = "Native Rust port of the D2 TALA layout engine"
 readme = "README.md"
 include = [

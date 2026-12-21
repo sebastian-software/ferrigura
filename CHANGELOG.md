@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.17.0](https://github.com/sebastian-software/ferrigura/compare/v0.16.1...v0.17.0) (2026-12-21)
+
+
+### Features
+
+* **render:** calmer default text, box sizes and edge routing ([#596](https://github.com/sebastian-software/ferrigura/issues/596)) ([c2ed222](https://github.com/sebastian-software/ferrigura/commit/c2ed222733517eecdc679a3c97471692ea71c2a1))
+
 ## [0.16.1](https://github.com/sebastian-software/ferrigura/compare/v0.16.0...v0.16.1) (2026-12-19)
 
 
