@@ -1,6 +1,9 @@
 //! The labels against the reference: `label::layout` compared with `createText` (`htmlLabels: false`)
 //! run in Chromium, from the committed recording `fixtures/labels-chromium.json`. For every label the lines, their words and their styles, the start of every word, the
 //! width of every line, the box of the text and the background must agree within 0.001 px.
+//!
+//! The labels of [`READ_AS_MERMAID_13`] are left out: ferrigura reads label text as Mermaid 13 does
+//! (`ferrigura_syntax::label`), and these labels mean something else there than in the recording.
 
 use ferrigura_model::flowchart::LabelType;
 use ferrigura_render::RenderError;
@@ -15,6 +18,34 @@ const TOLERANCE: f64 = 0.001;
 
 const FIXTURE: &str = include_str!("fixtures/labels-chromium.json");
 
+/// The recorded labels whose text Mermaid 13 reads differently from Mermaid 12.4.1's `createText`:
+/// breaks at the end are dropped, a tag is no word of its own and `<b>` draws bold, every reference
+/// decodes, and Markdown reads code spans, escapes, list items and bold italic but no headings,
+/// links, images, strike-through or hard breaks.
+const READ_AS_MERMAID_13: &[&str] = &[
+    "plain-trailing-br",
+    "plain-only-breaks",
+    "plain-brackets",
+    "plain-tags-split",
+    "plain-entities",
+    "plain-placeholder",
+    "plain-html-tags",
+    "md-both",
+    "md-nested",
+    "md-mixed",
+    "md-hard-break",
+    "md-codespan",
+    "md-link",
+    "md-strikethrough",
+    "md-escape",
+    "md-image",
+    "md-entities-other",
+    "md-inline-html",
+    "md-heading",
+    "md-list",
+    "cluster-plain-trailing-empty",
+];
+
 #[test]
 fn labels_match_the_reference_in_chromium() {
     let fixture: Value = serde_json::from_str(FIXTURE).expect("the fixture is valid JSON");
@@ -24,6 +55,9 @@ fn labels_match_the_reference_in_chromium() {
     let mut deviation = Deviation::default();
     let mut failures = Vec::new();
     for label in labels {
+        if READ_AS_MERMAID_13.contains(&label["id"].as_str().unwrap_or_default()) {
+            continue;
+        }
         if let Err(message) = check(label, &mut deviation) {
             failures.push(message);
         }

@@ -246,7 +246,7 @@ impl Layout {
             .map(|actor| Actor {
                 id: actor.id.clone(),
                 name: actor.name.clone(),
-                description: value_text(&actor.description),
+                description: written_breaks(&value_text(&actor.description)),
                 actor_type: match &actor.actor_type {
                     Value::String(text) => text.clone(),
                     _ => String::new(),
@@ -295,7 +295,7 @@ impl Layout {
                 from: message.from.clone(),
                 to: message.to.clone(),
                 text: match &message.message {
-                    ferrigura_model::sequence::MessageText::Text(text) => text.clone(),
+                    ferrigura_model::sequence::MessageText::Text(text) => written_breaks(text),
                     ferrigura_model::sequence::MessageText::Autonumber(_) => String::new(),
                 },
                 autonumber: match &message.message {
@@ -345,6 +345,12 @@ impl Layout {
     pub fn actor_index(&self, id: &str) -> Option<usize> {
         self.actor_indices.get(id).copied()
     }
+}
+
+/// A text with each written `\n` read as a line break, `<br>`, as Mermaid 13 reads every label
+/// (decision D797 of its log); Mermaid 12 drew it as written in a sequence diagram.
+fn written_breaks(text: &str) -> String {
+    ferrigura_syntax::label::written_breaks(text).into_owned()
 }
 
 /// The text of a configuration value, as a string: a string as it is, a number as JavaScript

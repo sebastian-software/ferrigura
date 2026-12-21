@@ -4,9 +4,7 @@ A flowchart draws nodes of many shapes, the edges between them and subgraphs tha
 
 This page is also the reference for the unified renderer. Other diagram types link to its sections for shapes, labels, edges, clusters and the ELK glue.
 
-In both renderings, inline HTML such as `<b>`, `<i>`, and `<sub>` can appear as literal text
-with extra spaces in flowchart nodes, edges, subgraph titles, and state descriptions. Use Markdown
-for emphasis in Markdown labels. A `<br>` inside an HTML block starts a new line.
+Label text is read as Mermaid 13 reads it ([0028](../decisions/0028-label-text-as-mermaid-13-reads-it.md)): `<b>` and `<i>` format the text, `<br>` and a written `\n` break the line, and any other tag, such as `<sub>`, is drawn as written.
 
 ## Default look
 
@@ -205,11 +203,11 @@ The `*_get_data_spec.rs` tests in `crates/ferrigura-render/tests` check the layo
 
 ### Labels
 
-Labels are SVG text ([0009](../decisions/0009-svg-text-labels.md)): a port of `createText` on its `htmlLabels: false` path, with `handle-markdown-text.ts` and `splitText.ts` (`unified/label.rs`, `markdown.rs`, `marked.rs`).
+Labels are SVG text ([0009](../decisions/0009-svg-text-labels.md)), read as Mermaid 13 reads them ([0028](../decisions/0028-label-text-as-mermaid-13-reads-it.md)) by `ferrigura_syntax::label` and laid out by `unified/label.rs`.
 
-- **Kinds.** Only `labelType: markdown` takes the Markdown path. `text` and `string` take the plain path. An edge or subgraph that has no type counts as `markdown`, because `sanitizeNodeLabelType(undefined)` says so.
-- **Plain lines.** The text splits at `\n`, a literal `\n` and `<br>` tags. Each line's words are what `\s` and the angle brackets leave, where a `<…>` tag is one word, so tab and NBSP separate words and a lone `<` or `>` is dropped. An empty line stays as an empty line.
-- **Markdown.** `markdown.rs` runs a port of marked 16.3.0's lexer (`marked.rs`, with the lexer's regular expressions translated to Oniguruma and compiled with ferroni) and reads the tokens as the reference's SVG path does: text is split at newlines and single spaces, `strong` and `em` give their words their type (the innermost wins), inline HTML is one word, a top-level block other than a paragraph is its raw source as one word. Escapes, code spans, links, images, deletions, autolinks and hard breaks are dropped with the text inside them, because the reference's code has no branch for them. The unit tests of `markdown.rs` and `marked.rs` pin the lines and words.
+- **Kinds.** A label is Markdown when its `labelType` is `markdown`, when it is a quoted Markdown string, or when `markdownAlwaysOn` is on (`flowchart.markdownAlwaysOn`, then the top-level key; off by default for flowchart and class, on for state, ER and mindmap).
+- **Lines.** The text splits at line breaks, a written `\n` and `<br>` tags; blank lines collapse and breaks at the ends are dropped. Runs of blanks collapse to one space. `<b>`, `<strong>`, `<i>` and `<em>` set bold and italic; any other tag is text. Character references are decoded by Mermaid 13's table of 70 names, and an unknown name stays as written.
+- **Markdown.** On top of the plain rules, `**…**`, `__…__`, `*…*` and `_…_` set bold and italic, a code span is its text as written, a backslash escapes ASCII punctuation, and `-`, `*` and `+` items become `•` lines (`◦` when nested). Links and images are drawn as written.
 - **Wrapping.** A line is packed greedily word by word, a word fits when the line's width is at most the limit, and a word wider than the limit is split into graphemes, the first grapheme always staying. Every word is a `tspan` in its own face (bold or italic from Markdown or the label's style), the space before it in the same face. The limits: a node label 120 (`flowchart.wrappingWidth`), an edge label 200 (`createText`'s default), a plain subgraph title never wraps, a Markdown subgraph title wraps at 200 when painted and at 120 when measured.
 - **Geometry.** A label of N lines has baselines at `S * (1 + 1.1 i)` for font size `S`, and a text box of height `1.1 * S * (N - 1) + A + D`, with `A` and `D` the ascent and descent rounded to whole pixels on their own. The width is the widest line. Each run is placed at an explicit `x` with `text-anchor="start"`, the lines of a centered label at minus half their width ([0010](../decisions/0010-text-measurement-and-fonts.md)).
 - **Placement.** A node label sits `S - A` below the node's center, because the reference moves it by half its height only. An edge label with its background (the text box padded by 2 on each side) is centered on the label point. A subgraph title is placed at the top edge of the frame.

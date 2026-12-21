@@ -14,7 +14,7 @@ use read_fonts::types::Tag;
 use read_fonts::{FontRef, TableProvider};
 
 use crate::embed::Fnv1a;
-use crate::fonts::{FaceMeta, FontData, SharedFaceMeta};
+use crate::fonts::{FaceMeta, FontData, SharedFaceMeta, style_fallback_key};
 use crate::measure::ShapePlans;
 use crate::{Face, FontFamily, FontStyle, FontWeight, TextError};
 
@@ -302,8 +302,9 @@ impl FontRegistry {
 
     /// Resolves the first registered family in a CSS family list, then the nearest weight in the
     /// requested style. If italic is absent, the upright face is used. Equal weight distances favor
-    /// the lighter weight. Remaining registered families form the per-character fallback chain,
-    /// followed by the registry's explicit fallback families.
+    /// the lighter weight. The per-character fallback chain starts with the family's other
+    /// designs, nearest weight first, then the same style, then the lighter weight; the remaining
+    /// registered families follow, then the registry's explicit fallback families.
     ///
     /// The returned handle owns every face it uses, independently of this registry.
     ///
@@ -346,7 +347,7 @@ impl FontRegistry {
         })?;
         let mut resolved = (*primary).clone();
         resolved.variable = OnceLock::new();
-        resolved.fallbacks = Vec::new();
+        resolved.fallbacks = self.style_fallbacks(&primary, weight, style);
         for candidate in requested_faces.chain(
             self.fallbacks
                 .iter()
@@ -408,6 +409,34 @@ impl FontRegistry {
                 .saturating_add((cache.entries.len() - prev_len) * key_len);
         }
         Ok(resolved)
+    }
+
+    /// The other registered designs of `primary`'s family, in the order of
+    /// [`style_fallback_key`] from the requested weight and style.
+    fn style_fallbacks(
+        &self,
+        primary: &Face,
+        weight: FontWeight,
+        style: FontStyle,
+    ) -> Vec<Arc<Face>> {
+        let requested = (weight.css_value(), style);
+        let mut siblings: Vec<Arc<Face>> = self
+            .faces
+            .iter()
+            .filter(|entry| {
+                entry
+                    .face
+                    .family_name()
+                    .eq_ignore_ascii_case(primary.family_name())
+                    && (entry.face.weight().css_value() != primary.weight().css_value()
+                        || entry.face.style() != primary.style())
+            })
+            .map(|entry| Arc::clone(&entry.face))
+            .collect();
+        siblings.sort_by_key(|sibling| {
+            style_fallback_key(requested, (sibling.weight().css_value(), sibling.style()))
+        });
+        siblings
     }
 
     fn resolve_family(

@@ -43,6 +43,7 @@ A new decision that is hard to reverse gets the next free number. Code comments 
 | [0025](./0025-tala-pilot.md)                      | The TALA pilot compares measured flowcharts with ELK and keeps the Rust port in an isolated MPL-2.0 crate             |
 | [0026](./0026-tala-selection.md)                  | Automatic and explicit TALA selection, its Rust feature and release notices                                           |
 | [0027](./0027-layout-stages.md)                  | The renderer owns layout stages around the ELK port                                                                  |
+| [0028](./0028-label-text-as-mermaid-13-reads-it.md) | Label text is read as Mermaid 13 reads it: references, formatting tags, written line breaks, Markdown and style commas |
 
 ## Verification
 

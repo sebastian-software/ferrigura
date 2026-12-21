@@ -4,7 +4,6 @@ use std::f64::consts::PI;
 use std::fmt::Write as _;
 
 use ferrigura_jsmath::{cos, sin};
-use ferrigura_syntax::decode_entities;
 use ferrigura_text::EmbeddedFamily;
 
 use crate::common::d3::d3_number;
@@ -55,9 +54,8 @@ pub(crate) fn label_text_into(out: &mut String, text: &str, face: &ferrigura_tex
 
 /// Writes a visible label whose XML spelling can differ from its decoded text.
 pub(crate) fn label_markup(raw: &str, face: &ferrigura_text::Face) -> String {
-    let xml = entity_markup(raw);
-    let plain = ferrigura_syntax::sanitize::decode_references(&xml);
-    crate::missing_glyphs::label_markup(&plain, face, || xml)
+    let plain = crate::common::shown_text(raw);
+    crate::missing_glyphs::label_markup(&plain, face, || escape(&plain))
 }
 
 /// Lookup table marking bytes that require inspection in [`escape_into`]: XML specials
@@ -191,22 +189,20 @@ pub(crate) fn escape_url_attr_into(out: &mut String, text: &str) {
     out.push_str(&text[start..]);
 }
 
-/// The markup of a text as the reference's final pass leaves it, for an XML parser: the text
-/// escaped, then the placeholders of `encodeEntities` decoded on the markup (`decodeEntities`,
-/// `mermaidAPI.ts` 359), then the references that XML does not define rewritten
-/// ([`xml_references`]).
+/// The markup of a text: the text as [`crate::common::shown_text`] reads it, escaped.
 #[must_use]
 pub fn entity_markup(text: &str) -> String {
-    xml_references(&decode_entities(&escape(text)))
+    escape(&crate::common::shown_text(text))
 }
 
 /// Markup with every character reference that XML does not read as HTML does replaced by the text
 /// that the HTML parser reads from it. The placeholders of the entities a user types decode to
 /// references by name (`#nbsp;` to `&nbsp;`), which the browser's HTML parser reads and an XML
 /// parser rejects. The five references XML defines and a numeric reference to a character that XML
-/// allows and HTML reads as itself are kept. Any other reference is decoded as the HTML parser's
-/// text state decodes it and escaped again: `&nbsp;` becomes U+00A0, `&#128;` becomes `€`, and a
-/// name HTML does not know, `&amp;name;`.
+/// allows and HTML reads as itself are kept. Any other numeric reference is decoded as the HTML
+/// parser's text state decodes it and escaped again (`&#128;` becomes `€`). A reference by name is
+/// decoded as Mermaid 13's labels decode it (`&nbsp;` becomes U+00A0), and a name they do not
+/// decode is kept as written text, `&amp;name;`.
 #[must_use]
 pub fn xml_references(markup: &str) -> String {
     let mut out = String::with_capacity(markup.len());
@@ -227,8 +223,13 @@ pub fn xml_references(markup: &str) -> String {
         let reference = &rest[..length];
         if is_xml_reference(reference) {
             out.push_str(reference);
-        } else {
+        } else if reference.starts_with("&#") {
             out.push_str(&escape(&ferrigura_syntax::sanitize::decode_references(
+                reference,
+            )));
+        } else {
+            // A name: decoded as Mermaid 13's labels decode it, or kept as written.
+            out.push_str(&escape(&ferrigura_syntax::label::decode_label_entities(
                 reference,
             )));
         }
@@ -592,13 +593,14 @@ mod tests {
     }
 
     #[test]
-    fn other_references_are_written_as_the_html_parser_reads_them() {
+    fn other_references_are_read_by_mermaid_13s_table() {
         assert_eq!(xml_references("a&nbsp;b"), "a\u{a0}b");
-        assert_eq!(xml_references("&LT;&copy;"), "&lt;\u{a9}");
+        // `LT` and `not` are not names of the table, `copy` is.
+        assert_eq!(xml_references("&LT;&copy;"), "&amp;LT;\u{a9}");
         assert_eq!(xml_references("&#128;&#0;&#1;"), "\u{20ac}\u{fffd}\u{fffd}");
         assert_eq!(
             xml_references("&unknown; &not_x;"),
-            "&amp;unknown; \u{ac}_x;"
+            "&amp;unknown; &amp;not_x;"
         );
         assert_eq!(xml_references("& x &"), "&amp; x &amp;");
     }
@@ -609,7 +611,7 @@ mod tests {
             entity_markup(
                 "Plan\u{fb02}\u{b0}nbsp\u{b6}\u{df}A <\u{fb02}\u{b0}\u{b0}9829\u{b6}\u{df}>"
             ),
-            "Plan\u{a0}A &lt;&#9829;&gt;"
+            "Plan\u{a0}A &lt;\u{2665}&gt;"
         );
     }
 

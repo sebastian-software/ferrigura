@@ -9,6 +9,7 @@ use ferrigura_model::flowchart::{
     FlowClass, FlowSubgraph, FlowVertex, FlowchartDiagram, GRID_LAYOUT_METADATA_KEYS,
 };
 use ferrigura_model::value::Value;
+use ferrigura_syntax::join_style;
 
 use crate::context::Globals;
 use crate::unified::Section;
@@ -409,7 +410,7 @@ fn vertex_nodes(
         }
         if let Some(&position) = positions.get(id) {
             let node = &mut nodes[position];
-            node.css_styles = vertex.styles.clone();
+            node.css_styles = join_style(vertex.styles.iter().map(String::as_str));
             node.css_compiled_styles =
                 compiled_styles(classes, vertex.classes.iter().map(String::as_str));
             node.css_classes = vertex.classes.join(" ");
@@ -428,7 +429,7 @@ fn vertex_nodes(
                 .get(id)
                 .map(|&parent| parent.to_owned()),
             padding,
-            css_styles: vertex.styles.clone(),
+            css_styles: join_style(vertex.styles.iter().map(String::as_str)),
             css_compiled_styles: compiled_styles(
                 classes,
                 ["default", "node"]
@@ -527,9 +528,13 @@ fn edges(
             continue;
         }
 
-        let mut styles = diagram.default_style.clone().unwrap_or_default();
+        let mut styles = diagram
+            .default_style
+            .as_deref()
+            .map(|style| join_style(style.iter().map(String::as_str)))
+            .unwrap_or_default();
         if let Some(style) = &raw.style {
-            styles.extend(style.iter().cloned());
+            styles.extend(join_style(style.iter().map(String::as_str)));
         }
         let invisible = raw.stroke == "invisible";
         let hidden_arrows = invisible || raw.edge_type == "arrow_open";
@@ -605,7 +610,7 @@ fn destruct_edge_type(edge_type: &str) -> (String, String) {
 /// `getCompiledStyles` (`flowDb.ts` 1105-1117): for each class name that is defined, its styles and
 /// then its text styles, each trimmed. The text styles are the styles that mention `color`, with the
 /// first `fill` renamed `bgFill` (`flowDb.ts` 431-434), which the reference derives while adding the
-/// class.
+/// class. The comma pieces of one value are joined first, as Mermaid 13 does (D706).
 fn compiled_styles<'n>(
     classes: &HashMap<&str, &FlowClass>,
     names: impl IntoIterator<Item = &'n str>,
@@ -615,10 +620,10 @@ fn compiled_styles<'n>(
         let Some(class) = classes.get(name) else {
             continue;
         };
-        compiled.extend(class.styles.iter().map(|style| js_trim(style).to_owned()));
+        let styles = join_style(class.styles.iter().map(String::as_str));
+        compiled.extend(styles.iter().map(|style| js_trim(style).to_owned()));
         compiled.extend(
-            class
-                .styles
+            styles
                 .iter()
                 .filter(|style| style.contains("color"))
                 .map(|style| js_trim(&style.replacen("fill", "bgFill", 1)).to_owned()),

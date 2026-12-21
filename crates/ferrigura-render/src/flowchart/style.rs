@@ -15,6 +15,7 @@ use std::fmt::{self, Write as _};
 
 use ferrigura_model::flowchart::FlowClass;
 use ferrigura_model::theme::{ThemeTokens, Token};
+use ferrigura_syntax::join_style;
 use ferrigura_text::EmbeddedFamily;
 
 use crate::context::{Globals, ThemeView};
@@ -420,22 +421,22 @@ fn write_property(css: &mut String, name: fmt::Arguments<'_>, value: &str) {
 /// shapes of its nodes with `!important`, and the text of its labels when it has a color. A class
 /// whose id holds braces or a comma, or whose styles hold braces, is left out: the reference would
 /// scope such text under the id, which is not worth reproducing for a style that could only be an
-/// attack.
+/// attack. The comma pieces of one value are joined first, as Mermaid 13 does (D706).
 fn write_class_rules(css: &mut String, id: &str, classes: &[FlowClass]) {
     for class in classes {
         let class_id = &class.id;
         if class_id.contains(['{', '}', ',']) {
             continue;
         }
-        if let Some(declarations) = important(&class.styles) {
+        let styles = join_style(class.styles.iter().map(String::as_str));
+        if let Some(declarations) = important(&styles) {
             for element in ["rect", "polygon", "ellipse", "circle", "path"] {
                 let _ = write!(css, "{id} .{class_id} {element}{{{declarations}}}");
             }
         }
         // The DB keeps the entries with a color as text styles, with `fill` renamed `bgFill`; the
         // rule then names the color `fill`, as `mermaidAPI.ts` does.
-        let text: Vec<String> = class
-            .styles
+        let text: Vec<String> = styles
             .iter()
             .filter(|style| style.contains("color"))
             .map(|style| {

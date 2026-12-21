@@ -16,7 +16,7 @@ The renderer uses the [shared layout pipeline](./flowchart.md#default-look) and 
 | Type               | Muted monospace, with literal angle brackets around generic parameters                               |
 | Keys               | Separate right-aligned badges for PK (green), FK (blue) and UK (amber), including combined keys      |
 | Comment            | At 0.875 of the font size, muted                                                                     |
-| Text               | Plain: entities decoded, no Markdown, so `*id` keeps its asterisk                                    |
+| Text               | Markdown, as `er.markdownAlwaysOn` is on by default; a lone `*id` keeps its asterisk                 |
 | Entities           | Neutral: no role and no palette slot, whatever the theme                                             |
 | Relation           | `lineColor` at the edge's 1.5 px; identifying solid, non-identifying dashed (5 on, 4 off)            |
 | Exactly one        | Two bars 5 px apart                                                                                  |

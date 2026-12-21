@@ -79,6 +79,47 @@ pub struct LayoutData {
     pub side_order: Vec<(String, String)>,
 }
 
+impl LayoutData {
+    /// Reads the labels as Mermaid 13 reads them (`markdownAlwaysOn`, decisions D799, D927 and D938
+    /// of its log). With `always_on`, every label is Markdown, and a quoted markdown string
+    /// (`` "`…`" ``) is read without its wrapper. Without it, a label is plain unless it is a
+    /// markdown string. `implicit` says that the type's `getData` marks every label as Markdown, as
+    /// Mermaid 12 read the labels of state, class, ER and mind map diagrams: such a label keeps its
+    /// Markdown sizing and is read as plain text ([`Node::read_plain`]). Otherwise a Markdown label
+    /// is a markdown string the parser found, which stays Markdown.
+    pub fn read_labels(&mut self, always_on: bool, implicit: bool) {
+        let labels = self
+            .nodes
+            .iter_mut()
+            .map(|node| (&mut node.label, &mut node.label_type, &mut node.read_plain))
+            .chain(
+                self.edges
+                    .iter_mut()
+                    .map(|edge| (&mut edge.label, &mut edge.label_type, &mut edge.read_plain)),
+            );
+        for (label, label_type, read_plain) in labels {
+            if *label_type == LabelType::Markdown && !implicit {
+                continue;
+            }
+            if always_on {
+                if let Some(inner) =
+                    ferrigura_syntax::label::quoted_markdown(label.trim_matches(is_js_space))
+                {
+                    *label = inner.to_owned();
+                }
+                *label_type = LabelType::Markdown;
+            } else if *label_type == LabelType::Markdown {
+                *read_plain = true;
+            }
+        }
+    }
+}
+
+/// JavaScript's `\s`, which `trim` removes.
+fn is_js_space(c: char) -> bool {
+    crate::common::is_js_whitespace(c)
+}
+
 /// A node of the layout: a vertex, or a subgraph (`is_group`), or a collapsed subgraph.
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -92,6 +133,11 @@ pub struct Node {
     pub label: String,
     /// How the label is written.
     pub label_type: LabelType,
+    /// Whether a label that [`Node::label_type`] sizes as Markdown is read as plain text: Mermaid 13
+    /// reads a class diagram's labels so, where Mermaid 12 read them as Markdown
+    /// ([`LayoutData::read_labels`]). Not part of `getData`.
+    #[serde(skip)]
+    pub read_plain: bool,
     /// The label's own style; empty for flowcharts.
     pub label_style: String,
     /// The innermost subgraph that contains the node.
@@ -216,6 +262,17 @@ pub enum FlowchartStyle {
 }
 
 impl Node {
+    /// How the label is read: its [`Node::label_type`], or plain text when
+    /// [`Node::read_plain`] is set.
+    #[must_use]
+    pub fn label_reading(&self) -> LabelType {
+        if self.read_plain {
+            LabelType::Text
+        } else {
+            self.label_type
+        }
+    }
+
     /// Whether the node is drawn in the `neo` look.
     #[must_use]
     pub fn is_neo(&self) -> bool {
@@ -263,6 +320,9 @@ pub struct Edge {
     pub label: String,
     /// How the label is written.
     pub label_type: LabelType,
+    /// As [`Node::read_plain`]. Not part of `getData`.
+    #[serde(skip)]
+    pub read_plain: bool,
     /// The label position; `c`.
     pub labelpos: String,
     /// The stroke: `normal`, `thick`, `dotted` or `invisible`.
@@ -332,6 +392,18 @@ pub struct Edge {
     /// clipped at the outlines (`elkPorts`). Set when a terminal label has a center.
     #[serde(skip)]
     pub ports: Option<(Point, Point)>,
+}
+
+impl Edge {
+    /// As [`Node::label_reading`].
+    #[must_use]
+    pub fn label_reading(&self) -> LabelType {
+        if self.read_plain {
+            LabelType::Text
+        } else {
+            self.label_type
+        }
+    }
 }
 
 /// Which end of an edge a terminal label belongs to, and on which side of the line it sits

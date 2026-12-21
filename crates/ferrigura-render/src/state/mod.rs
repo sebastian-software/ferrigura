@@ -30,6 +30,13 @@ fn measure(
     unified: &Config<'_>,
 ) -> Result<Measured, RenderError> {
     let mut data = data::get_data(input.diagram, input.section, input.globals);
+    // Mermaid 13 reads a state diagram's labels as Markdown by default (`markdownAlwaysOn`).
+    data.read_labels(
+        input
+            .globals
+            .markdown_always_on(input.section.state.markdown_always_on, true),
+        true,
+    );
     // `stateRenderer-v3-unified.ts` 59 sets the diagram type on the layout data after `getData`.
     data.diagram_type = DIAGRAM_TYPE.to_owned();
     split_end_states(&mut data);

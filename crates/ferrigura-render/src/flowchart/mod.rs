@@ -39,6 +39,13 @@ pub use crate::unified::pipeline::ElkStages;
 /// `getData` and the measure step of the unified renderer.
 fn measure(input: &Context<'_, FlowchartDiagram, Section<'_>>) -> Result<Measured, RenderError> {
     let mut data = data::get_data(input.diagram, input.section, input.globals);
+    // Mermaid 13 reads a flowchart's labels as plain text unless they are markdown strings.
+    data.read_labels(
+        input
+            .globals
+            .markdown_always_on(input.section.flowchart.markdown_always_on, false),
+        false,
+    );
     // `flowRenderer-v3-unified.ts` sets the diagram type on the layout data after `getData`.
     data.diagram_type = markers::FLOWCHART.to_owned();
     pipeline::measure(data, &Config::of(input))

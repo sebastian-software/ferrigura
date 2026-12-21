@@ -107,7 +107,7 @@ fn rect(node: &Node, config: &Config<'_>, edges: &[Edge]) -> Result<Cluster, Ren
     let title = label::layout_keeping_words(&LabelSpec {
         fonts: config.fonts.clone(),
         text: &node.label,
-        label_type: node.label_type,
+        label_type: node.label_reading(),
         width,
         is_node: true,
         add_background: false,

@@ -124,10 +124,11 @@ pub fn render_with_ring(
     let legend_labels: Vec<String> = sections
         .iter()
         .map(|section| {
+            let label = pie_text(&section.label);
             if input.diagram.show_data {
-                format!("{} [{}]", section.label, number(section.value))
+                format!("{label} [{}]", number(section.value))
             } else {
-                section.label.clone()
+                label
             }
         })
         .collect();
@@ -220,7 +221,8 @@ pub fn render_with_ring(
         _ => chart_width += LEGEND_RECT_SIZE + LEGEND_SPACING + longest_text_width,
     }
 
-    let title = input.diagram.title.as_str();
+    let title = pie_text(&input.diagram.title);
+    let title = title.as_str();
     // The title is centered by `text-anchor: middle` on its advance, and the view box takes its box.
     let title_advance = if title.is_empty() {
         0.0
@@ -765,6 +767,13 @@ fn to_fixed0(percent: f64) -> String {
         return "NaN".to_owned();
     }
     number((percent + 0.5).floor())
+}
+
+/// The text of a title or a slice's name, as Mermaid 13 reads it (decisions D225 and D561 of its
+/// log): the codes and references are decoded, and a name labels do not decode stays as written.
+fn pie_text(raw: &str) -> String {
+    ferrigura_syntax::label::decode_label_entities(&ferrigura_syntax::label::decode_codes(raw))
+        .into_owned()
 }
 
 /// The text of a slice's label: its share of the total in whole per cent.

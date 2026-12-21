@@ -1256,16 +1256,36 @@ fn remap_encoded_line_column(
 /// `decodeEntities` (`utils.ts:904-906`): the placeholders that `encode_entities` writes become
 /// `&#`, `&` and `;` again. The reference decodes them in labels and in the whole SVG string once
 /// it is rendered (`mermaidAPI.ts:359`), so a placeholder the user typed is decoded as well.
+///
+/// A code by name follows Mermaid 13 (decision D561 of its log, `label::decode_code`): `#name;`
+/// becomes `&name;` only when the name is one that labels decode, and stays `#name;` otherwise,
+/// where Mermaid 12 made every name `&name;`.
 #[must_use]
 pub fn decode_entities(text: &str) -> String {
     if !text.contains("ﬂ°") && !text.contains("¶ß") {
         return text.to_owned();
     }
-    let mut out = if text.contains("ﬂ°°") {
-        text.replace("ﬂ°°", "&#")
-    } else {
-        text.to_owned()
-    };
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find("ﬂ°") {
+        out.push_str(&rest[..at]);
+        let after = &rest[at + "ﬂ°".len()..];
+        let length = after
+            .bytes()
+            .take_while(|&byte| byte == b'_' || byte.is_ascii_alphanumeric())
+            .count();
+        if length > 0 && after[length..].starts_with("¶ß") {
+            out.push_str(&crate::label::decode_code(&after[..length]));
+            rest = &after[length + "¶ß".len()..];
+        } else {
+            out.push_str("ﬂ°");
+            rest = after;
+        }
+    }
+    out.push_str(rest);
+    if out.contains("ﬂ°°") {
+        out = out.replace("ﬂ°°", "&#");
+    }
     if out.contains("ﬂ°") {
         out = out.replace("ﬂ°", "&");
     }
@@ -2222,7 +2242,14 @@ mod tests {
     fn decoding_restores_the_references_the_encoding_replaced() {
         let encoded = encode_entities("a #9829; b #amp; c #x;y");
         assert_eq!(encoded, "a ﬂ°°9829¶ß b ﬂ°amp¶ß c ﬂ°x¶ßy");
-        assert_eq!(decode_entities(&encoded), "a &#9829; b &amp; c &x;y");
+        // Mermaid 13 (D561): a name that labels do not decode is written back as `#name;`.
+        assert_eq!(decode_entities(&encoded), "a &#9829; b &amp; c #x;y");
+        assert_eq!(
+            decode_entities(&encode_entities("#colon; #bogus; #ltx; #35;")),
+            "&colon; #bogus; &ltx; &#35;"
+        );
+        // A marker without a name is read as the character it stands for.
+        assert_eq!(decode_entities("a ﬂ° b ¶ß"), "a & b ;");
     }
 
     #[test]
