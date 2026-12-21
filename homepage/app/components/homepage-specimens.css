@@ -443,7 +443,10 @@
 /* ---------- Homepage: one alignment system ---------- */
 /* Every section starts on the left edge of the same measure: a short head, then
    its material at full width. Two-column rows always split 5 to 7. */
-.mono .fgr-section {
+/* The edition sets the inset, as in the opening and the header: Monografie's
+   own side padding on every section would push the sections further in. */
+.mono section.fgr-section {
+  padding-inline: 0;
   border-top: 1px solid var(--mono-hair);
   scroll-margin-top: 70px;
 }
