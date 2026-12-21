@@ -51,6 +51,10 @@ pub struct ElkState {
     /// The padding a group's frame keeps around its members when the post-processing pulls the
     /// frame in: the default rendering's, or `None` for the reference's.
     pub group_padding: Option<f64>,
+    /// The groups whose title row is inside the frame along its bottom border (a class
+    /// namespace with `groupTitlePosition: bottom-…`): the post-processing keeps their padding
+    /// at the bottom.
+    pub title_rows_below: HashSet<String>,
 }
 
 /// The graph for elkjs and the state for the post-processing.
@@ -176,7 +180,20 @@ pub fn build(data: &LayoutData, config: &Config<'_>) -> ElkInput {
     crate::flowchart::policy::relax(&mut graph, place);
     // Siblings stand in one layer whether or not their edges carry labels.
     crate::flowchart::policy::hold_label_layers(&mut graph);
-    if section.roles != crate::style::Roles::Class {
+    if section.roles == crate::style::Roles::Class {
+        state.title_rows_below = data
+            .nodes
+            .iter()
+            .filter(|node| {
+                node.is_group
+                    && node
+                        .title_position
+                        .is_some_and(super::clusters::TitlePosition::is_bottom)
+            })
+            .map(|node| node.id.clone())
+            .collect();
+        pad_title_rows_below(&mut graph, &state.title_rows_below);
+    } else {
         pad_framed_groups(&mut graph, &shapes, &kept);
     }
     // An ER relation's cardinality marker needs a straight end before its line turns.
@@ -189,6 +206,19 @@ pub fn build(data: &LayoutData, config: &Config<'_>) -> ElkInput {
         crate::style::GROUP_SIDE_PADDING
     });
     ElkInput { graph, state }
+}
+
+/// Moves the title row of the class namespaces in `below` to the bottom of their frame.
+fn pad_title_rows_below(node: &mut JsonNode, below: &HashSet<String>) {
+    for child in &mut node.children {
+        if below.contains(&child.id) {
+            child.layout_options.get_or_insert_default().insert(
+                "elk.padding".to_owned(),
+                crate::style::GROUP_PADDING_TITLE_BELOW.into(),
+            );
+        }
+        pad_title_rows_below(child, below);
+    }
 }
 
 /// The padding a note's group has before the default rendering relaxes the graph, by the group's

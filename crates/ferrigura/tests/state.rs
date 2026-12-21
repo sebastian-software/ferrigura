@@ -335,3 +335,36 @@ fn state_click_urls_are_sanitized_under_default_security_level() {
         .expect("xlink:href");
     assert_eq!(ws_href, "#graph-state-A%2541-0");
 }
+
+/// The `translate(…)` of the first group title in an SVG.
+fn group_title_place(svg: &str) -> &str {
+    let start = svg
+        .find("class=\"cluster-label\" transform=\"")
+        .expect("a group title");
+    let start = start + "class=\"cluster-label\" transform=\"".len();
+    let end = svg[start..].find('"').expect("the transform closes") + start;
+    &svg[start..end]
+}
+
+#[test]
+fn a_state_diagram_keeps_group_titles_on_the_top_border() {
+    let text = "stateDiagram-v2\n  state Active {\n    Idle --> Busy\n  }\n";
+    let default = render(text, &Value::empty_object()).expect("renders");
+    // Bottom positions are not offered to state diagrams, from either key.
+    let bottom = render(
+        text,
+        &Value::from(serde_json::json!({
+            "groupTitlePosition": "bottom-right",
+            "state": { "groupTitlePosition": "bottom-center" }
+        })),
+    )
+    .expect("renders");
+    assert_eq!(group_title_place(&bottom), group_title_place(&default));
+    // A top position is.
+    let right = render(
+        text,
+        &Value::from(serde_json::json!({ "state": { "groupTitlePosition": "top-right" } })),
+    )
+    .expect("renders");
+    assert_ne!(group_title_place(&right), group_title_place(&default));
+}

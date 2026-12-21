@@ -37,6 +37,12 @@ fn measure(
             .markdown_always_on(input.section.state.markdown_always_on, true),
         true,
     );
+    // Mermaid 13 places a composite's title along the top border only (D899).
+    data.place_titles(
+        input
+            .globals
+            .group_title_position(input.section.state.group_title_position.as_deref(), false),
+    );
     // `stateRenderer-v3-unified.ts` 59 sets the diagram type on the layout data after `getData`.
     data.diagram_type = DIAGRAM_TYPE.to_owned();
     split_end_states(&mut data);

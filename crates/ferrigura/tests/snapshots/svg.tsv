@@ -134,6 +134,7 @@ e2e/diagrams/class-diagram/nightly-check/handdrawn/should-render-a-simple-class-
 e2e/diagrams/class-diagram/nightly-check/handdrawn/should-render-a-simple-class-diagram-with-styles-and-the-handdrawn-look.mmd	5d2c2805bcd60d62
 e2e/diagrams/class-diagram/nightly-check/handdrawn/should-render-a-simple-class-diagram-with-the-handdrawn-look.mmd	b06b207669afe76e
 e2e/diagrams/class-diagram/nightly-check/has-a-label-with-char-sequence-graph.mmd	560caa043b12ea98
+e2e/diagrams/class-diagram/nightly-check/namespace-title-position-auto.mmd	4a4168d832bc326a
 e2e/diagrams/class-diagram/nightly-check/renders-a-class-diagram-with-a-generic-class-in-a-namespace.mmd	d9ab7d8e40d82c32
 e2e/diagrams/class-diagram/nightly-check/renders-a-class-diagram-with-multiple-classes-and-relationships-in-a-namespace.mmd	8950c58c02097a9c
 e2e/diagrams/class-diagram/nightly-check/renders-a-class-diagram-with-nested-namespaces-and-relationships.mmd	36b6f644e593183a
@@ -455,6 +456,10 @@ e2e/diagrams/er-diagram/visual-check/simple-er-diagram-handdrawn-look.mmd	db20fa
 e2e/diagrams/er-diagram/visual-check/simple-er-diagram-without-htmllabels-default.mmd	d6769125f4d66d47
 e2e/diagrams/er-diagram/visual-check/simple-er-diagram-without-htmllabels-elk-layout.mmd	04a20925ca58e65b
 e2e/diagrams/er-diagram/visual-check/simple-er-diagram-without-htmllabels-handdrawn-look.mmd	0150b221e693fb57
+e2e/diagrams/flowchart/baseline/subgraphs/title-position-config.mmd	3cc8d30ef3e619af
+e2e/diagrams/flowchart/baseline/subgraphs/title-position-edge-from-above.mmd	8ffebd3f356e83b1
+e2e/diagrams/flowchart/baseline/subgraphs/title-position-elk.mmd	a7bd48f4a9cab4e3
+e2e/diagrams/flowchart/baseline/subgraphs/title-position-per-subgraph.mmd	188c030adf191f79
 e2e/diagrams/flowchart/nightly-check/02-1-should-render-a-simple-flowchart.mmd	331515095416f351
 e2e/diagrams/flowchart/nightly-check/03-1-should-render-a-simple-flowchart.mmd	62d2d254a0f98d2d
 e2e/diagrams/flowchart/nightly-check/05-should-include-classes-on-the-edges.mmd	c6af43a3fea4c747
@@ -643,6 +648,8 @@ e2e/diagrams/flowchart/nightly-check/should-keep-the-entry-node-on-top-of-a-recu
 e2e/diagrams/flowchart/nightly-check/should-keep-the-entry-node-on-top-when-a-flow-recurses-with-keepentrynodeontop-true-7827.mmd	05139ea9e25afca9
 e2e/diagrams/flowchart/nightly-check/should-merge-edges-within-subgraphs-when-mergeedges-is-true-7659.mmd	5bdd9637376e19a7
 e2e/diagrams/flowchart/nightly-check/sub-graphs.mmd	a8a0423e2dd5154b
+e2e/diagrams/flowchart/nightly-check/title-position-auto.mmd	afc4514148e05497
+e2e/diagrams/flowchart/nightly-check/title-position-unknown.mmd	50005e7b53500265
 e2e/diagrams/flowchart/nightly-check/v2/01-7-should-render-a-flowchart-when-usemaxwidth-is-true-default.mmd	ad1c783c8a30bbcf
 e2e/diagrams/flowchart/nightly-check/v2/02-8-should-render-a-flowchart-when-usemaxwidth-is-false.mmd	451a46f768cc7a5f
 e2e/diagrams/flowchart/nightly-check/v2/03-should-render-raw-strings.mmd	a2cb0a5fe3dd4351
@@ -1256,6 +1263,7 @@ e2e/diagrams/state-diagram/nightly-check/a-state-with-a-note-neo-look-redux-them
 e2e/diagrams/state-diagram/nightly-check/dark-theme.mmd	b9d15659a8d7804f
 e2e/diagrams/state-diagram/nightly-check/default-theme.mmd	2ae770ded6a47e4e
 e2e/diagrams/state-diagram/nightly-check/forest-theme.mmd	e9398514d57803c4
+e2e/diagrams/state-diagram/nightly-check/group-title-position-auto.mmd	2ed94e88b781f053
 e2e/diagrams/state-diagram/nightly-check/neutral-theme.mmd	bdd2790ea4b32072
 e2e/diagrams/state-diagram/nightly-check/should-group-all-state-elements-under-a-single-root-g-wrapper.mmd	b03d66a57bce0c9f
 e2e/diagrams/state-diagram/nightly-check/should-handle-multiline-notes-with-different-line-breaks.mmd	2ee56a0bc045b32d

@@ -70,6 +70,12 @@ properties:
     default: 'classic'
   markdownAlwaysOn:
     $ref: '#/$defs/BaseDiagramConfig/properties/markdownAlwaysOn'
+  groupTitlePosition:
+    $ref: '#/$defs/GroupTitlePosition'
+    description: |
+      Where the title of every group sits in its frame, for the flowchart, class,
+      ER and state diagrams that do not set their own `groupTitlePosition`
+      (Mermaid 13). Unset by default.
   handDrawnSeed:
     description: |
       Defines the seed to be used when using handDrawn look. This is important for the automated tests as they will always find differences without the seed. The default value is 0 which gives a random seed.
@@ -552,6 +558,24 @@ $defs: # JSON Schema definition (maybe we should move these to a separate file)
           value applies, and unset there as well, the diagram type's default: on
           for state, ER and mindmap diagrams, off for every other type.
         type: boolean
+  GroupTitlePosition:
+    description: |
+      Where the title of a group sits in its frame (Mermaid 13): at the top or the
+      bottom, and at the left, the middle or the right. `auto` takes the first
+      place along the top border that no edge crosses, then the bottom border.
+      Precedence, strongest first: a flowchart subgraph's own
+      `id@{ titlePosition: … }`, the diagram type's key, the top-level key. A value
+      that is not one of these is ignored. A state diagram takes the top positions
+      and `auto` only.
+    type: string
+    enum:
+      - top-left
+      - top-center
+      - top-right
+      - bottom-left
+      - bottom-center
+      - bottom-right
+      - auto
   GridHorizontalAlign:
     description: Horizontal alignment for items within a grid cell.
     type: string
@@ -1748,6 +1772,8 @@ $defs: # JSON Schema definition (maybe we should move these to a separate file)
       # TODO: fontSize is the only property that is not required, is this correct?
       - useMaxWidth
     properties:
+      groupTitlePosition:
+        $ref: '#/$defs/GroupTitlePosition'
       theme:
         $ref: '#/$defs/BaseDiagramConfig/properties/theme'
         default: 'redux-color'
@@ -1820,6 +1846,8 @@ $defs: # JSON Schema definition (maybe we should move these to a separate file)
       - wrappingWidth
       - minNodeWidth
     properties:
+      groupTitlePosition:
+        $ref: '#/$defs/GroupTitlePosition'
       theme:
         $ref: '#/$defs/BaseDiagramConfig/properties/theme'
         default: 'redux-color'
@@ -1886,6 +1914,8 @@ $defs: # JSON Schema definition (maybe we should move these to a separate file)
       - titleTopMargin
       - useMaxWidth
     properties:
+      groupTitlePosition:
+        $ref: '#/$defs/GroupTitlePosition'
       theme:
         $ref: '#/$defs/BaseDiagramConfig/properties/theme'
         default: 'redux-color'
@@ -2622,6 +2652,8 @@ $defs: # JSON Schema definition (maybe we should move these to a separate file)
       - wrappingWidth
       - minNodeWidth
     properties:
+      groupTitlePosition:
+        $ref: '#/$defs/GroupTitlePosition'
       theme:
         $ref: '#/$defs/BaseDiagramConfig/properties/theme'
         default: 'redux-color'
