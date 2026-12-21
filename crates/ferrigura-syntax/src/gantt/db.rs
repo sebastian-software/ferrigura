@@ -59,6 +59,20 @@ struct RawTask {
     render_end: Option<Time>,
 }
 
+/// A start or an end: a time, or the task whose end (for a start) or start (for an end) it waits on.
+#[derive(Debug, Clone, Copy)]
+enum Resolved {
+    Time(Time),
+    Waits(usize),
+}
+
+/// The tasks that wait on another task's start or end, by the task they wait on.
+#[derive(Debug, Default)]
+struct Waiting {
+    start: HashMap<usize, Vec<usize>>,
+    end: HashMap<usize, Vec<usize>>,
+}
+
 /// The state of one gantt diagram while it is parsed and compiled.
 #[derive(Debug, Clone)]
 pub(crate) struct Db {
@@ -295,59 +309,81 @@ impl Db {
         }
     }
 
-    /// `getTasks` (lines 169-181): `compileTasks` once, then up to ten more passes while a task is
-    /// unprocessed.
+    /// `getTasks` as Mermaid 13 schedules it (`packages/diagram-gantt/src/schedule/schedule.ts`,
+    /// #4424): one pass in source order, then the tasks that wait on a reference are compiled again
+    /// in waves, each time a task they wait on gets its start or its end, until nothing changes. A
+    /// task in a cycle of references stays unresolved. Mermaid 12 stopped after eleven passes and
+    /// let `after a b` start after `a` alone when `b` came later.
     pub(crate) fn get_tasks(&mut self) -> Result<(), DbError> {
-        let mut all_processed = self.compile_tasks()?;
-        let mut passes = 0;
-        while !all_processed && passes < 10 {
-            all_processed = self.compile_tasks()?;
-            passes += 1;
+        let mut waiting: Waiting = Waiting::default();
+        let mut wave: Vec<usize> = Vec::new();
+        for position in 0..self.tasks.len() {
+            self.compile_task(position, &mut waiting, &mut wave)?;
+        }
+        while !wave.is_empty() {
+            let mut current = std::mem::take(&mut wave);
+            current.sort_unstable();
+            current.dedup();
+            for position in current {
+                self.compile_task(position, &mut waiting, &mut wave)?;
+            }
         }
         Ok(())
     }
 
-    /// `compileTasks` (lines 658-704): every task in order; the result is whether all are processed.
-    fn compile_tasks(&mut self) -> Result<bool, DbError> {
-        let mut all_processed = true;
-        for position in 0..self.tasks.len() {
-            self.compile_task(position)?;
-            all_processed = all_processed && self.tasks[position].processed;
+    /// `compileTask` (lines 659-695), with Mermaid 13's waiting: a task whose start or end names a
+    /// task that has no end or start yet is registered in `waiting` and left unprocessed, and the
+    /// tasks waiting on this one join `wave` once it has its start or its end.
+    fn compile_task(
+        &mut self,
+        position: usize,
+        waiting: &mut Waiting,
+        wave: &mut Vec<usize>,
+    ) -> Result<(), DbError> {
+        if self.tasks[position].processed {
+            return Ok(());
         }
-        Ok(all_processed)
-    }
-
-    /// `compileTask` (lines 659-695). Every pass recomputes the start and the end from the raw
-    /// data, and the other tasks are read as they stand.
-    fn compile_task(&mut self, position: usize) -> Result<bool, DbError> {
         let offset = self.tasks[position].offset;
-        match self.tasks[position].start_spec.clone() {
-            StartSpec::PrevTaskEnd => {
-                let key = self.tasks[position]
-                    .prev_task_id
-                    .clone()
-                    .unwrap_or_else(|| "undefined".to_owned());
-                let Some(previous) = self.find_task(&key) else {
-                    // `findTaskById(...).endTime` reads a property of undefined.
-                    return Err(DbError {
-                        offset,
-                        message: "the task before this one is not defined".to_owned(),
-                    });
-                };
-                self.tasks[position].start = self.tasks[previous].end;
-            }
-            StartSpec::GetStartDate(text) => {
-                if let Some(start) = self.get_start_date(&text, offset)? {
+        if self.tasks[position].start.is_none() {
+            let start = match self.tasks[position].start_spec.clone() {
+                StartSpec::PrevTaskEnd => {
+                    let key = self.tasks[position]
+                        .prev_task_id
+                        .clone()
+                        .unwrap_or_else(|| "undefined".to_owned());
+                    let Some(previous) = self.find_task(&key) else {
+                        // `findTaskById(...).endTime` reads a property of undefined.
+                        return Err(DbError {
+                            offset,
+                            message: "the task before this one is not defined".to_owned(),
+                        });
+                    };
+                    match self.tasks[previous].end {
+                        Some(end) => Resolved::Time(end),
+                        None => Resolved::Waits(previous),
+                    }
+                }
+                StartSpec::GetStartDate(text) => self.get_start_date(&text, offset)?,
+            };
+            match start {
+                Resolved::Time(start) => {
                     self.tasks[position].start = Some(start);
+                    wave.extend(waiting.start.remove(&position).unwrap_or_default());
+                }
+                Resolved::Waits(task) => {
+                    waiting.end.entry(task).or_default().push(position);
+                    return Ok(());
                 }
             }
         }
 
-        if let Some(start) = self.tasks[position].start {
-            let end_data = self.tasks[position].end_data.clone();
-            let end = self.get_end_date(start, &end_data, offset)?;
-            self.tasks[position].end = end;
-            if end.is_some() {
+        let Some(start) = self.tasks[position].start else {
+            return Ok(());
+        };
+        let end_data = self.tasks[position].end_data.clone();
+        match self.get_end_date(start, &end_data, offset)? {
+            Resolved::Time(end) => {
+                self.tasks[position].end = Some(end);
                 self.tasks[position].processed = true;
                 self.tasks[position].manual_end_time =
                     date::strict_parse(&end_data, "YYYY-MM-DD", self.now)
@@ -355,13 +391,49 @@ impl Db {
                         .flatten()
                         .is_some();
                 self.check_task_dates(position)?;
+                wave.extend(waiting.end.remove(&position).unwrap_or_default());
+            }
+            Resolved::Waits(task) => {
+                waiting.start.entry(task).or_default().push(position);
             }
         }
-        Ok(self.tasks[position].processed)
+        Ok(())
+    }
+
+    /// The time an `after` or `until` list of task ids gives (#4424): the latest end (`after`) or
+    /// the earliest start (`until`) of the tasks it names, once every one of them has it; today
+    /// when it names no task.
+    fn reference_time(&self, ids: &str, after: bool) -> Resolved {
+        let mut best: Option<Time> = None;
+        let mut found = false;
+        for id in ids.split(' ').filter(|id| !id.is_empty()) {
+            let Some(task) = self.find_task(id) else {
+                continue;
+            };
+            found = true;
+            let value = if after {
+                self.tasks[task].end
+            } else {
+                self.tasks[task].start
+            };
+            let Some(value) = value else {
+                return Resolved::Waits(task);
+            };
+            best = Some(match best {
+                None => value,
+                Some(best) if best.is_nan() || value.is_nan() => f64::NAN,
+                Some(best) if after => best.max(value),
+                Some(best) => best.min(value),
+            });
+        }
+        match best {
+            Some(time) if found => Resolved::Time(time),
+            _ => Resolved::Time(date::start_of_day(self.now)),
+        }
     }
 
     /// `getStartDate` (lines 305-375).
-    fn get_start_date(&self, text: &str, offset: usize) -> Result<Option<Time>, DbError> {
+    fn get_start_date(&self, text: &str, offset: usize) -> Result<Resolved, DbError> {
         let text = js_trim(text);
         let format = self.date_format.trim();
 
@@ -371,36 +443,16 @@ impl Db {
             && text.bytes().all(|b| b.is_ascii_digit())
         {
             let value: f64 = text.parse().unwrap_or(f64::NAN);
-            return Ok(Some(date::time_clip(value)));
+            return Ok(Resolved::Time(date::time_clip(value)));
         }
 
-        // `after` takes the latest end of the tasks it names; with none found, today.
+        // `after` waits for the end of every task it names and takes the latest.
         if let Some(ids) = reference_ids(text, "after") {
-            let mut latest: Option<usize> = None;
-            for id in ids.split(' ').filter(|id| !id.is_empty()) {
-                let Some(task) = self.find_task(id) else {
-                    continue;
-                };
-                match latest {
-                    None => latest = Some(task),
-                    Some(current) => {
-                        if let (Some(end), Some(best)) =
-                            (self.tasks[task].end, self.tasks[current].end)
-                            && end > best
-                        {
-                            latest = Some(task);
-                        }
-                    }
-                }
-            }
-            return Ok(match latest {
-                Some(task) => self.tasks[task].end,
-                None => Some(date::start_of_day(self.now)),
-            });
+            return Ok(self.reference_time(ids, true));
         }
 
         if let Some(time) = strict(text, format, self.now, offset)? {
-            return Ok(Some(time));
+            return Ok(Resolved::Time(time));
         }
         // The legacy fallback of `new Date(str)`, with the reference's range check.
         let time = date::legacy_parse(text);
@@ -411,38 +463,17 @@ impl Db {
                 message: format!("Invalid date:{text}"),
             });
         }
-        Ok(Some(time))
+        Ok(Resolved::Time(time))
     }
 
-    /// `getEndDate` (lines 409-466), without its warnings. `None` is an `undefined` result, which
-    /// happens only for an `until` whose tasks have no start yet.
-    fn get_end_date(&self, prev: Time, text: &str, offset: usize) -> Result<Option<Time>, DbError> {
+    /// `getEndDate` (lines 409-466), without its warnings. An `until` waits for the start of every
+    /// task it names and takes the earliest.
+    fn get_end_date(&self, prev: Time, text: &str, offset: usize) -> Result<Resolved, DbError> {
         let text = js_trim(text);
         let format = self.date_format.trim();
 
-        // `until` takes the earliest start of the tasks it names; with none found, today.
         if let Some(ids) = reference_ids(text, "until") {
-            let mut earliest: Option<usize> = None;
-            for id in ids.split(' ').filter(|id| !id.is_empty()) {
-                let Some(task) = self.find_task(id) else {
-                    continue;
-                };
-                match earliest {
-                    None => earliest = Some(task),
-                    Some(current) => {
-                        if let (Some(start), Some(best)) =
-                            (self.tasks[task].start, self.tasks[current].start)
-                            && start < best
-                        {
-                            earliest = Some(task);
-                        }
-                    }
-                }
-            }
-            return Ok(match earliest {
-                Some(task) => self.tasks[task].start,
-                None => Some(date::start_of_day(self.now)),
-            });
+            return Ok(self.reference_time(ids, false));
         }
 
         if let Some(time) = strict(text, format, self.now, offset)? {
@@ -451,17 +482,17 @@ impl Db {
             } else {
                 time
             };
-            return Ok(Some(time));
+            return Ok(Resolved::Time(time));
         }
 
         // A duration from the start; an unparsable one leaves the end at the start.
-        Ok(match date::parse_duration(text) {
-            None => Some(prev),
+        Ok(Resolved::Time(match date::parse_duration(text) {
+            None => prev,
             Some((value, unit)) => {
                 let end = date::add(prev, value, unit);
-                Some(if end.is_nan() { prev } else { end })
+                if end.is_nan() { prev } else { end }
             }
-        })
+        }))
     }
 
     /// `checkTaskDates` (lines 227-254): with `excludes`, the end moves past the excluded days.

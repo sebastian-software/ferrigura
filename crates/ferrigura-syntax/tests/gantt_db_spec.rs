@@ -737,3 +737,102 @@ fn should_warn_when_a_milestone_is_declared_without_a_duration_issue_4121() {
     let d = parsed("gantt\ndateFormat YYYY-MM-DD\nM1:milestone, 2023-01-01, m1");
     assert_eq!(d.tasks[0].end_time, d.tasks[0].start_time);
 }
+
+/// Mermaid 13's schedule (`packages/diagram-gantt/src/schedule/schedule.spec.ts`, #4424): `after`
+/// and `until` wait for every task they name, also one defined later, references resolve past
+/// Mermaid 12's eleven passes, and a cycle stays unresolved.
+mod mermaid_13_schedule {
+    use super::*;
+
+    fn times(task: &GanttTask) -> (Option<i64>, Option<i64>) {
+        (task.start_time, task.end_time)
+    }
+
+    #[test]
+    fn waits_for_every_after_id_defined_later_even_when_an_earlier_id_is_already_resolved() {
+        let d = parsed(
+            "gantt\ndateFormat YYYY-MM-DD\nnode1 :node1, 2000-01-01, 1d\nnode2 :node2, after node1 node3, 1d\nnode3 :node3, after node1, 1d",
+        );
+        assert_eq!(
+            times(&d.tasks[2]),
+            (Some(at(2000, 1, 2)), Some(at(2000, 1, 3)))
+        );
+        assert_eq!(
+            times(&d.tasks[1]),
+            (Some(at(2000, 1, 3)), Some(at(2000, 1, 4)))
+        );
+    }
+
+    #[test]
+    fn waits_for_every_until_id_defined_later_even_when_an_earlier_id_is_already_resolved() {
+        let d = parsed(
+            "gantt\ndateFormat YYYY-MM-DD\ntask1 :id1, 2013-02-10, 1d\ntask2 :id2, 2013-01-01, until id1 id3\ntask3 :id3, 2013-01-20, 1d",
+        );
+        assert_eq!(
+            times(&d.tasks[1]),
+            (Some(at(2013, 1, 1)), Some(at(2013, 1, 20)))
+        );
+    }
+
+    #[test]
+    fn resolves_a_long_chain_of_forward_referenced_after_ids_past_eleven_tasks() {
+        let mut text = "gantt\ndateFormat YYYY-MM-DD\nseed :seed, 2000-01-01, 1d\n".to_owned();
+        for i in 1..15 {
+            text.push_str(&format!("t{i} :t{i}, after seed t{}, 1d\n", i + 1));
+        }
+        text.push_str("t15 :t15, after seed, 1d\n");
+        let d = parsed(&text);
+        assert_eq!(d.tasks.len(), 16);
+        assert_eq!(
+            times(&d.tasks[15]),
+            (Some(at(2000, 1, 2)), Some(at(2000, 1, 3)))
+        );
+        assert_eq!(
+            times(&d.tasks[1]),
+            (Some(at(2000, 1, 16)), Some(at(2000, 1, 17)))
+        );
+    }
+
+    #[test]
+    fn resolves_mutual_until_references_combined_forward_after_until_duplicate_ids_and_one_field_tasks()
+     {
+        let d = parsed(
+            "gantt\ndateFormat YYYY-MM-DD\nmutualA :ma, 2020-01-01, until mb\nmutualB :mb, 2020-01-20, until ma\nboth :both, after later1 later1, until later2\nfollow :2d\nlater1 :later1, 2020-01-02, 1d\nlater2 :later2, after later3, 1d\nlater3 :later3, 2020-01-10, 1d",
+        );
+        assert_eq!(
+            times(&d.tasks[0]),
+            (Some(at(2020, 1, 1)), Some(at(2020, 1, 20)))
+        );
+        assert_eq!(
+            times(&d.tasks[1]),
+            (Some(at(2020, 1, 20)), Some(at(2020, 1, 1)))
+        );
+        assert_eq!(
+            times(&d.tasks[2]),
+            (Some(at(2020, 1, 3)), Some(at(2020, 1, 11)))
+        );
+        assert_eq!(
+            times(&d.tasks[3]),
+            (Some(at(2020, 1, 11)), Some(at(2020, 1, 13)))
+        );
+    }
+
+    #[test]
+    fn leaves_a_cycle_of_references_unresolved() {
+        let d = parsed(
+            "gantt\ndateFormat YYYY-MM-DD\nseed :seed, 2000-01-01, 1d\na :a, after seed b, 1d\nb :b, after a, 1d",
+        );
+        assert_eq!(d.tasks[0].end_time, Some(at(2000, 1, 2)));
+        assert_eq!(d.tasks[1].start_time, None);
+        assert_eq!(d.tasks[2].start_time, None);
+    }
+
+    /// The survey's input: `c` waits for `b`, which comes after it.
+    #[test]
+    fn starts_after_the_latest_of_a_task_before_and_a_task_after() {
+        let d = parsed(
+            "gantt\n  dateFormat YYYY-MM-DD\n  section S\n    a : a, 2024-01-01, 1d\n    c : c, after a b, 1d\n    b : b, 2024-01-10, 2d",
+        );
+        assert_eq!(d.tasks[1].start_time, Some(at(2024, 1, 12)));
+    }
+}
