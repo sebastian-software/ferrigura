@@ -8,7 +8,7 @@ A diagram type is a module inside the crates, not a crate of its own ([ARCHITECT
 
 | Type                                | Keywords                                                                         | Layout                                 | Specs                    | Parse                            |
 | ----------------------------------- | -------------------------------------------------------------------------------- | -------------------------------------- | ------------------------ | -------------------------------- |
-| [flowchart](./flowchart.md)         | `flowchart`, `flowchart-elk`, `graph`                                            | ELK Layered                            | 1070 / 1100 (30 ignored) | 860 inputs as Mermaid reads them |
+| [flowchart](./flowchart.md)         | `flowchart`, `flowchart-elk`, `graph`                                            | ELK Layered                            | 1094 / 1124 (30 ignored) | 860 inputs as Mermaid reads them |
 | [state](./state.md)                 | `stateDiagram`, `stateDiagram-v2`                                                | ELK Layered                            | 120 / 124 (4 ignored)    | 396 inputs as Mermaid reads them |
 | [class](./class.md)                 | `classDiagram`, `classDiagram-v2`                                                | ELK Layered                            | 243 / 250 (7 ignored)    | 345 inputs as Mermaid reads them |
 | [er](./er.md)                       | `erDiagram`                                                                      | ELK Layered                            | 657 / 660 (3 ignored)    | 760 inputs as Mermaid reads them |

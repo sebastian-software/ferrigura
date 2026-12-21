@@ -4,6 +4,7 @@
 //! data, with the same inputs and the same expectations.
 
 use ferrigura_model::flowchart::{FlowEdge, FlowVertex, FlowchartDiagram};
+use ferrigura_model::value::Value;
 use ferrigura_syntax::flowchart::parse;
 
 /// The vertex with the given id. Panics with the id when there is none, as the spec's
@@ -106,6 +107,160 @@ mod edges_when_parsing {
             assert_eq!(diagram.edges.len(), 2);
             assert_eq!(diagram.edges[0].id, "e1");
             assert_eq!(diagram.edges[1].id, "e2");
+        }
+
+        #[test]
+        fn keeps_grid_metadata_on_a_node_while_still_parsing_nearby_edge_ids() {
+            let diagram = parse(
+                "flowchart LR\nA id1@--> B\nA@{ row: 2, column: 3, horizontalAlign: left, verticalAlign: top }",
+            )
+            .expect("parses");
+            let metadata = &vertex(&diagram, "A").layout_metadata;
+            assert_eq!(metadata["row"], Value::Number(2.0));
+            assert_eq!(metadata["column"], Value::Number(3.0));
+            assert_eq!(
+                metadata["horizontalAlign"],
+                Value::String("left".to_owned())
+            );
+            assert_eq!(metadata["verticalAlign"], Value::String("top".to_owned()));
+            assert_eq!(diagram.edges[0].id, "id1");
+        }
+
+        /// Issue #7032 of the reference: an edge id (`e1@`) written right after a node with
+        /// brackets or shape data. The link id stops at a bracket, so the shape is read first.
+        mod edge_ids_attached_to_the_preceding_node {
+            use super::*;
+
+            /// A test that `flowchart TD` and `$graph` give one edge `e1` from A to B.
+            macro_rules! attached_id_test {
+                ($name:ident, $graph:expr) => {
+                    #[test]
+                    fn $name() {
+                        let diagram = parse(&format!("flowchart TD\n{}", $graph)).expect("parses");
+                        assert_eq!(diagram.edges.len(), 1);
+                        let edge = &diagram.edges[0];
+                        assert_eq!(edge.id, "e1");
+                        assert_eq!(edge.start, "A");
+                        assert_eq!(edge.end, "B");
+                    }
+                };
+            }
+
+            attached_id_test!(square_brackets_and_space_before_edge_id, "A[bla] e1@--> B");
+            attached_id_test!(
+                square_brackets_and_no_space_before_edge_id,
+                "A[bla]e1@--> B"
+            );
+            attached_id_test!(
+                shape_data_full_and_no_space_before_edge_id,
+                "A@{shape:circle, label: bla}e1@--> B"
+            );
+            attached_id_test!(
+                shape_data_full_and_space_before_edge_id,
+                "A@{shape:circle, label: bla} e1@--> B"
+            );
+            attached_id_test!(
+                shape_data_trailing_comma_and_space,
+                "A@{shape:circle, }e1@--> B"
+            );
+            attached_id_test!(shape_data_trailing_comma, "A@{shape:circle,}e1@--> B");
+            attached_id_test!(shape_data_no_trailing_comma, "A@{shape:circle}e1@--> B");
+            attached_id_test!(round_node_and_no_space_before_edge_id, "A(bla)e1@--> B");
+            attached_id_test!(diamond_node_and_no_space_before_edge_id, "A{bla}e1@--> B");
+            attached_id_test!(circle_node_and_no_space_before_edge_id, "A((bla))e1@--> B");
+            attached_id_test!(odd_node_and_no_space_before_edge_id, "A>bla]e1@--> B");
+            attached_id_test!(stadium_node_and_no_space_before_edge_id, "A([bla])e1@--> B");
+            attached_id_test!(
+                subroutine_node_and_no_space_before_edge_id,
+                "A[[bla]]e1@--> B"
+            );
+            attached_id_test!(
+                cylinder_node_and_no_space_before_edge_id,
+                "A[(bla)]e1@--> B"
+            );
+            attached_id_test!(hexagon_node_and_no_space_before_edge_id, "A{{bla}}e1@--> B");
+            attached_id_test!(
+                trapezoid_node_and_no_space_before_edge_id,
+                "A[/bla/]e1@--> B"
+            );
+
+            #[test]
+            fn should_handle_a_chain_of_shape_data_nodes_with_edge_ids() {
+                let diagram =
+                    parse("flowchart TD\nA@{shape:circle} e1@--> B@{shape:circle} e2@--> C")
+                        .expect("parses");
+                let mut ids: Vec<&str> = diagram.vertices.iter().map(|v| v.id.as_str()).collect();
+                ids.sort_unstable();
+                assert_eq!(ids, ["A", "B", "C"]);
+                assert_eq!(diagram.edges.len(), 2);
+                assert_eq!(
+                    (
+                        diagram.edges[0].id.as_str(),
+                        diagram.edges[0].start.as_str()
+                    ),
+                    ("e1", "A")
+                );
+                assert_eq!(diagram.edges[0].end, "B");
+                assert_eq!(
+                    (
+                        diagram.edges[1].id.as_str(),
+                        diagram.edges[1].start.as_str()
+                    ),
+                    ("e2", "B")
+                );
+                assert_eq!(diagram.edges[1].end, "C");
+            }
+
+            #[test]
+            fn should_handle_a_shape_data_node_followed_by_trailing_spaces() {
+                let diagram = parse("flowchart TD\nA@{shape:circle}   ").expect("parses");
+                assert_eq!(diagram.vertices.len(), 1);
+                assert_eq!(diagram.vertices[0].id, "A");
+                assert!(diagram.edges.is_empty());
+            }
+
+            #[test]
+            fn should_keep_the_shape_data_of_a_node_at_the_end_of_a_line_with_trailing_spaces() {
+                let diagram = parse("flowchart TD\nA@{shape: circle}   ").expect("parses");
+                assert_eq!(diagram.vertices.len(), 1);
+                assert_eq!(diagram.vertices[0].id, "A");
+                assert_eq!(diagram.vertices[0].shape.as_deref(), Some("circle"));
+            }
+
+            /// The bracket characters are left out of the edge id token on purpose: that keeps
+            /// `A[bla]e1@--> B` from being read as one edge id.
+            mod edge_ids_may_not_contain_node_bracket_characters {
+                use super::*;
+
+                #[test]
+                fn should_reject_an_edge_id_containing_square_brackets() {
+                    assert!(parse("flowchart TD\nA e[1]@--> B").is_err());
+                }
+
+                #[test]
+                fn should_reject_an_edge_id_containing_parentheses() {
+                    assert!(parse("flowchart TD\nA e(1)@--> B").is_err());
+                }
+
+                #[test]
+                fn should_reject_an_edge_id_containing_braces() {
+                    assert!(parse("flowchart TD\nA e{1}@--> B").is_err());
+                }
+
+                #[test]
+                fn should_reject_an_edge_id_containing_a_pipe() {
+                    assert!(parse("flowchart TD\nA e|1|@--> B").is_err());
+                }
+            }
+
+            /// Mermaid 13's survey input: an `@` inside a node label is no edge id.
+            #[test]
+            fn an_at_sign_in_a_label_is_no_edge_id() {
+                let diagram = parse("flowchart LR\n  E[me@example.com] --> F").expect("parses");
+                assert_eq!(vertex(&diagram, "E").text, "me@example.com");
+                assert_eq!(diagram.edges.len(), 1);
+                assert!(!diagram.edges[0].is_user_defined_id);
+            }
         }
 
         mod open_ended_edges_with_ids_and_labels {

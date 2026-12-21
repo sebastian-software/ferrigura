@@ -143,7 +143,7 @@ Quirks of the grammar that ferrigura keeps on purpose:
 - **Edge length.** The length of a link is the number of its dashes minus two, capped at 10, and ELK never reads it.
 - **`linkStyle` index.** An index out of range is an error with the reference's text; `linkStyle` before the first edge is an error too.
 - **Edge limit.** More than `maxEdges` edges is an error from `addSingleLink`, after the edge's id is computed.
-- **`@` and shape data.** `e1@-->B` is a link id, and `e1@{ animate: true }` is shape data on an edge id. Spaces and tabs may separate a node from its shape data on the same line. A named edge can follow it, as in `A @{ shape: circle } e1@--> B`. A `^` in unquoted shape data is a lexical error.
+- **`@` and shape data.** `e1@-->B` is a link id, and `e1@{ animate: true }` is shape data on an edge id. A link id has no blank, quote, bracket or `|`, so it can follow a node's shape without a blank (`A[bla]e1@--> B`, `A@{ shape: circle }e1@--> B`), `E[me@example.com]` is a label, and `A e[1]@--> B` is an error. Spaces and tabs may separate a node from its shape data on the same line. A `^` in unquoted shape data is a lexical error.
 - **Dead grammar.** `TESTSTR`, `PCT`, `UNIT`, the lexer states `vertex` and `href`, and the `double_arrow` branch of `destructLink` are never reached, and ferrigura has no code for them.
 
 Error texts are ferrigura's own. Where a ported spec asserts Mermaid's exact text, it asserts that the parse fails, and where. The DB's own messages (an unknown shape, the edge limit, the `linkStyle` index) keep the reference's wording.
