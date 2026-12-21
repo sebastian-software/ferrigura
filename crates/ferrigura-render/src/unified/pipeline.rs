@@ -300,8 +300,9 @@ fn draw_measured(
 /// ([`crate::style::side_length`]) and whether that side runs along the node's height: it does in
 /// a layout from left to right, where edges meet the left and the right side, and it runs along
 /// the width in a layout from top to bottom. The edges into a node meet one side and the edges out
-/// of it the other; a self-loop is left out.
-fn busiest_sides(data: &LayoutData) -> Vec<(f64, bool)> {
+/// of it the other; a self-loop is left out, and so is the edge `aside`, which meets its nodes on
+/// another side (the edge back from a single retry, `flowchart::turns::retry_return`).
+fn busiest_sides(data: &LayoutData, aside: Option<usize>) -> Vec<(f64, bool)> {
     let by_id: HashMap<&str, &Node> = data
         .nodes
         .iter()
@@ -315,8 +316,12 @@ fn busiest_sides(data: &LayoutData) -> Vec<(f64, bool)> {
             .get(id)
             .is_some_and(|node| node.css_classes.contains("statediagram-note"))
     };
-    for edge in &data.edges {
-        if edge.start == edge.end || is_note(&edge.start) || is_note(&edge.end) {
+    for (index, edge) in data.edges.iter().enumerate() {
+        if edge.start == edge.end
+            || is_note(&edge.start)
+            || is_note(&edge.end)
+            || aside == Some(index)
+        {
             continue;
         }
         degrees.entry(edge.start.as_str()).or_default().1 += 1;
@@ -411,7 +416,11 @@ pub fn measure(mut data: LayoutData, config: &Config<'_>) -> Result<Measured, Re
     let anchor = Anchor::Middle;
     // A mindmap's edges do not meet a side of a node in a bundle, so its nodes keep their size.
     let busiest = if data.diagram_type != crate::mindmap::data::DIAGRAM_TYPE {
-        busiest_sides(&data)
+        // The edge back from a single retry enters its node across the flow.
+        let aside = (own_placement(config) && data.diagram_type == super::markers::FLOWCHART)
+            .then(|| crate::flowchart::turns::retry_return(&data))
+            .flatten();
+        busiest_sides(&data, aside)
     } else {
         Vec::new()
     };
@@ -1670,13 +1679,16 @@ mod direction_tests {
             ],
             ..LayoutData::default()
         };
-        let sides = busiest_sides(&data);
+        let sides = busiest_sides(&data, None);
         // `a` has three edges out: 2 * 20 + 2 * 24 along its height, from left to right.
         assert_eq!(sides[0], (88.0, true));
         // `b` has three edges in; its self-loop does not count.
         assert_eq!(sides[1], (88.0, true));
         // `c` has one edge on each side and needs nothing; its group runs from top to bottom.
         assert_eq!(sides[3], (0.0, false));
+        // An edge that meets its nodes on another side is left out: `b` has two edges in.
+        let aside = busiest_sides(&data, Some(3));
+        assert_eq!(aside[1], (68.0, true));
     }
 
     #[test]

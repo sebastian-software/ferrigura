@@ -102,3 +102,17 @@ fn a_label_wraps_again_where_its_box_grows_wider() {
         assert_eq!(size("B").1, 46.0, "one line");
     });
 }
+
+#[test]
+fn the_edge_back_from_a_retry_takes_no_room_on_its_side() {
+    let retry = "flowchart LR\n  D([Draft]) --> R[Review] --> A{Approved?}\n  A -->|Yes| P[Publish] --> L([Live])\n  A -->|No| V[Revise] --> R\n";
+    with_flowchart(retry, |context| {
+        let graph = flowchart::pilot::measured_graph(context).expect("the measured graph");
+        let sizes = sizes(&graph);
+        let height = |id: &str| sizes.iter().find(|size| size.0 == id).expect("the node").2;
+        // The edge back from `V` enters `R` from below, beside the edge from `D`: `R` stands as
+        // high as `P`, which has one edge on each side.
+        assert_eq!(height("R"), height("P"), "{sizes:?}");
+        assert_eq!(height("R"), 46.0);
+    });
+}

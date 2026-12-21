@@ -59,7 +59,7 @@
       "fileBase": "gallery-flowchart",
       "source": "flowchart LR\n  draft([Draft]) --> review[Review] --> decision{Approved?}\n  decision -->|Yes| publish[Publish] --> live([Live])\n  decision -->|No| revise[Revise] --> review\n",
       "results": {
-        "ferrigura": { "width": 797, "height": 191 },
+        "ferrigura": { "width": 797, "height": 187 },
         "mermaid12": { "width": 1056, "height": 207 },
         "mermaid13": { "width": 1089, "height": 222 },
         "pele": { "width": 734, "height": 158 },

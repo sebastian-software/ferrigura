@@ -487,6 +487,14 @@ fn candidate(
     })
 }
 
+/// The edge back from a single retry that [`retry_layout`] lays out beside its decision. It enters
+/// the step before the decision from the side across the flow, not from the side the flow enters,
+/// so it takes no room on that side (`busiest_sides` in `unified/pipeline.rs`).
+pub(crate) fn retry_return(data: &LayoutData) -> Option<usize> {
+    Flow::of(&data.direction)?;
+    retry_branch(data).map(|(_, _, back)| back)
+}
+
 /// Locate a single retry step in an otherwise linear flow. Use connectivity,
 /// never the order or wording of the alternatives, to identify the return.
 fn retry_branch(data: &LayoutData) -> Option<(usize, usize, usize)> {
