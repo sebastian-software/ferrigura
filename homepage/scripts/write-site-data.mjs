@@ -103,8 +103,9 @@ await writeData(
   })
 );
 /**
- * The checks against Mermaid, per diagram type, from the hand-maintained coverage table of
- * docs/diagrams/README.md.
+ * What is checked today, per diagram type: the ported specs and the parse agreement from the
+ * hand-maintained coverage table of docs/diagrams/README.md, and the drawings the snapshots pin.
+ * The match with Mermaid that Ferrigura started from is the fixed record of app/data/origin.json.
  */
 async function readCoverage() {
   const source = await readFile(new URL('docs/diagrams/README.md', repository), 'utf8');
@@ -123,32 +124,28 @@ async function readCoverage() {
         .slice(1, -1)
         .map((cell) => cell.trim());
       const type = /^\[([^\]]+)\]/.exec(cells[0])?.[1];
-      const parse = /^(\d+) inputs, no difference$/.exec(cells[4]);
-      const geometry = /^(\d+) of (\d+) within tolerance/.exec(cells[6]);
-      const left = /\((\d+) not compared\)$/.exec(cells[6]);
-      if (!type || !parse || !geometry)
+      const specs = /^(\d+) \/ \d+/.exec(cells[3]);
+      const parse = /^(\d+) inputs as Mermaid reads them$/.exec(cells[4]);
+      if (!type || !specs || !parse)
         throw new Error(`docs/diagrams/README.md: cannot read the coverage row ${cells[0]}`);
       return {
         type,
         layout: cells[2],
+        specs: Number(specs[1]),
         parsed: Number(parse[1]),
-        agreed: Number(geometry[1]),
-        compared: Number(geometry[2]),
-        notCompared: Number(left?.[1] ?? 0),
       };
     });
   if (types.length === 0) throw new Error('docs/diagrams/README.md has no coverage rows.');
   const sum = (key) => types.reduce((total, row) => total + row[key], 0);
   if (types.length !== drawn)
     throw new Error(`docs/diagrams/README.md lists ${types.length} of ${count} types.`);
-  return {
-    mermaid,
-    types,
-    parsed: sum('parsed'),
-    agreed: sum('agreed'),
-    compared: sum('compared'),
-    notCompared: sum('notCompared'),
-  };
+  const manifest = await readFile(
+    new URL('crates/ferrigura/tests/snapshots/svg.tsv', repository),
+    'utf8'
+  );
+  const pinned = manifest.split('\n').filter((line) => /^\S+\t[0-9a-f]+$/.test(line)).length;
+  if (pinned === 0) throw new Error('The snapshot manifest pins no drawings.');
+  return { mermaid, types, specs: sum('specs'), parsed: sum('parsed'), pinned };
 }
 
 async function writeData(name, value) {

@@ -14,59 +14,97 @@ import { check } from 'ferramenta-family/photography/ferrigura';
 import { WORKSHOP } from 'ferramenta-family/registry';
 
 import coverage from '../data/coverage.json';
+import origin from '../data/origin.json';
 import { grouped, tool } from './homepage-data';
 import { CoverageProofs, StartCards } from './homepage-specimens';
 
-/* The homepage's later chapters: the checks against Mermaid, the alternatives,
-   the three ways in and the family. */
+/* The homepage's later chapters: where Ferrigura started and what is checked
+   today, the alternatives, the three ways in and the family. */
 
 export function Checked() {
   return (
     <MonoChapter
       id="checked"
-      label="Evidence"
-      bridge="Reading Mermaid syntax faithfully is only useful when the parser and layout are verified."
-      title="How close is close?"
+      label="Origin"
+      bridge="Every choice in these drawings is Ferrigura’s own. It did not start that way."
+      title="Learn the rules, then draw your own."
       photo={{ ...check, position: 'right' }}
       lead={
         <>
           <p>
-            &ldquo;Reads Mermaid&rdquo; is hard to check by eye. A parser can accept a line that
-            Mermaid would reject, or drop an attribute before layout ever runs.
+            Ferrigura began as a copy. The first goal was to draw exactly what Mermaid{' '}
+            {origin.mermaid} draws: the same parse, the same layout, the same boxes, edge points and
+            text.
           </p>
           <p>
-            The renderer itself runs without a browser. Its parsers and ported layout engines were
-            verified against Mermaid {coverage.mermaid} across the corpus below, and ongoing checks
-            run through Rust specs, engine corpora, browser font checks, visual regression, and
-            snapshots.
+            Once every type matched, we built a look of our own on that foundation: lines with room
+            to turn, boxes that give their edges space, one palette across all ten types. Then we
+            dropped the copy. Ferrigura now draws only its own look.
           </p>
         </>
       }
     >
+      <h3>Where it started</h3>
+      <p>
+        Before Ferrigura drew its own look, every drawing that could be compared matched Mermaid{' '}
+        {origin.mermaid}. These figures are a record of that match. No check repeats them today.
+      </p>
       <MonoFigures
-        label="What the checks measure"
+        label={`The match with Mermaid ${origin.mermaid}, before Ferrigura drew its own look`}
+        items={[
+          {
+            value: origin.types,
+            label: 'Types matched',
+            description:
+              'Every type Ferrigura draws, from the flowchart to the quadrant chart, before any of them took the new look.',
+          },
+          {
+            value: grouped(origin.agreed),
+            label: `Drawings within ${origin.tolerance} pixels`,
+            description: `Of ${grouped(origin.compared)} comparable drawings. Boxes, positions, edge points and text agreed with Mermaid ${origin.mermaid} in every one.`,
+          },
+          {
+            value: grouped(origin.notCompared),
+            label: 'Left out, each for a reason',
+            description:
+              'A hand-drawn look Ferrigura never drew, a script no fixture font covered, or an input on which Mermaid itself failed.',
+          },
+        ]}
+      />
+      <h3>What is checked today</h3>
+      <p>
+        The parsers still read Mermaid as Mermaid {coverage.mermaid} does. The drawing is
+        Ferrigura&rsquo;s own, and every change to it shows in review.
+      </p>
+      <MonoFigures
+        label="What is checked today"
         items={[
           {
             value: grouped(coverage.parsed),
-            label: 'Inputs read',
+            label: 'Inputs read as Mermaid reads them',
             description:
-              'The parsers produced matching structures or both rejected the input. The cases include Mermaid’s tests, documentation examples and project fixtures.',
+              'Mermaid’s tests, documentation examples and project fixtures, parsed into the same structure or rejected alike.',
           },
           {
-            value: grouped(coverage.agreed),
-            label: 'Drawings within 0.05 pixels',
-            description: `Of ${grouped(coverage.compared)} comparable drawings checked against Mermaid ${coverage.mermaid}. Boxes, positions, edge points and text were verified across every type.`,
+            value: grouped(coverage.specs),
+            label: 'Ported Mermaid specs',
+            description:
+              'Tests from Mermaid’s own spec files, rewritten in Rust, that keep the parsers on Mermaid’s syntax.',
           },
           {
-            value: grouped(coverage.notCompared),
-            label: 'Left out, each for a reason',
+            value: grouped(coverage.pinned),
+            label: 'Drawings pinned',
             description:
-              'A hand-drawn look Ferrigura does not draw, a script no fixture font covers, or an input on which Mermaid itself fails.',
+              'Snapshots fix the output of every fixture. Engine corpora, browser font checks and pixel diffs of each pull request run beside them.',
           },
         ]}
       />
       <CoverageProofs />
       <p>
+        Ferrigura draws differently from Mermaid on purpose: calmer type, edges that meet a node
+        around its middle, color that follows a node&rsquo;s role.{' '}
+        <Link to="/comparisons/renderers/">Compare all ten types across six renderers</Link>
+        {' · '}
         <Link to="/diagrams/overview/">The checks for each type</Link>
       </p>
     </MonoChapter>
@@ -113,7 +151,7 @@ export function Alternatives() {
     <MonoChapter
       id="alternatives"
       label="Alternatives"
-      bridge="Closeness to Mermaid is one way to judge a renderer; where it runs is another."
+      bridge="How a drawing reads is one way to judge a renderer; where it runs is another."
       align="end"
       title="Other ways to draw Mermaid diagrams."
       lead={

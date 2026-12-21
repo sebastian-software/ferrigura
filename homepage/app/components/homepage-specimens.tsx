@@ -224,7 +224,7 @@ export function SchemeSheets() {
   );
 }
 
-/** The same checks with the layout and the parse comparison, folded under the list. */
+/** The same checks with the layout and the ported specs, folded under the list. */
 function CoverageTable() {
   return (
     <MonoTableView summary="Show every check as a table">
@@ -236,13 +236,10 @@ function CoverageTable() {
               <th scope="col">Type</th>
               <th scope="col">Layout</th>
               <th scope="col" className="mono-num">
+                Ported specs passing
+              </th>
+              <th scope="col" className="mono-num">
                 Inputs read as Mermaid reads them
-              </th>
-              <th scope="col" className="mono-num">
-                Drawings within 0.05 px
-              </th>
-              <th scope="col" className="mono-num">
-                Not compared
               </th>
             </tr>
           </thead>
@@ -251,11 +248,8 @@ function CoverageTable() {
               <tr key={row.type}>
                 <td>{row.type}</td>
                 <td>{row.layout.replaceAll('`', '')}</td>
+                <td className="mono-num">{grouped(row.specs)}</td>
                 <td className="mono-num">{grouped(row.parsed)}</td>
-                <td className="mono-num">
-                  {grouped(row.agreed)} of {grouped(row.compared)}
-                </td>
-                <td className="mono-num">{row.notCompared}</td>
               </tr>
             ))}
           </tbody>
@@ -265,7 +259,7 @@ function CoverageTable() {
   );
 }
 
-/** The geometry check per diagram type, from docs/diagrams/README.md. */
+/** The parse agreement per diagram type, from docs/diagrams/README.md. */
 export function CoverageProofs() {
   return (
     <figure className="mono-wide fgr-coverage">
@@ -273,12 +267,12 @@ export function CoverageProofs() {
         className="fgr-proofs"
         items={coverage.types.map((row) => ({
           label: row.type,
-          value: `${grouped(row.agreed)} of ${grouped(row.compared)}`,
+          value: `${grouped(row.parsed)} inputs`,
         }))}
       />
       <MonoCaption>
-        Verified corpus counts for each diagram type against Mermaid {coverage.mermaid}. The figures
-        come from the repository&rsquo;s coverage table in the diagram reference.
+        Inputs each parser reads as Mermaid {coverage.mermaid} reads them, per diagram type. The
+        figures come from the repository&rsquo;s coverage table in the diagram reference.
       </MonoCaption>
       <CoverageTable />
     </figure>

@@ -1,0 +1,9 @@
+{
+  "$comment": "Hand-maintained origin record: Ferrigura's match with Mermaid 12.4.1 before it drew its own look. These figures are final; no check in the repository reproduces them.",
+  "mermaid": "12.4.1",
+  "tolerance": 0.05,
+  "types": 10,
+  "agreed": 1194,
+  "compared": 1194,
+  "notCompared": 174
+}

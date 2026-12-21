@@ -235,8 +235,10 @@ Ferra reading layout for the documentation. Its only local stylesheet holds the
 homepage's specimens, every rule under an `fgr-` class.
 Its documentation routes are generated from the repository's canonical Markdown;
 edit those source files rather than the ignored generated routes. The authored
-entry guide lives in `homepage/content/`, and the figures of the homepage's
-checks come from the coverage table of `docs/diagrams/README.md`.
+entry guide lives in `homepage/content/`. The figures of the homepage's
+checks come from the coverage table of `docs/diagrams/README.md` and the
+snapshot manifest; the figures of the match with Mermaid 12.4.1 that
+ferrigura started from are a fixed record in `homepage/app/data/origin.json`.
 Register a new top-level documentation page in the `featured` map of
 `homepage/scripts/site-pages.mjs` under its navigation section, such as `guide/`.
 

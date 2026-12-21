@@ -85,8 +85,8 @@ export function Focus() {
     >
       <Groups />
       <p>
-        Ferrigura compares parsing and drawing fixtures for each type with Mermaid{' '}
-        {coverage.mermaid}. The <Link to="/diagrams/overview/">diagram reference</Link> lists
+        Each type reads Mermaid {coverage.mermaid} syntax, held there by specs ported from
+        Mermaid&rsquo;s own. The <Link to="/diagrams/overview/">diagram reference</Link> lists
         coverage and known gaps by type.
       </p>
       <p>
