@@ -22,7 +22,7 @@ export type RenderOptions = {
   noEmbedFonts?: boolean;
   /** Include external sources for used faces. Requires noEmbedFonts: true. */
   fontSources?: readonly FontSource[];
-  /** Explicit layout selection. Experimental TALA needs a TALA-enabled build. */
+  /** Explicit layout engine: `'elk'` or `'tala'`. The published package includes both. */
   layoutEngine?: 'elk' | 'tala';
   /** An empty object enables draw animation with the defaults. Omit to keep static output. */
   animation?: Animation;

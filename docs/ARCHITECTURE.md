@@ -45,7 +45,7 @@ The implementation crates expose experimental APIs. The documented `ferrigura` f
 | `ferrigura-render` | The renderers, the unified renderer (shapes, clusters, edges, the ELK glue, the tidy tree), the Markdown reader, SVG output | MIT                                                     |
 | `ferrigura-text`   | Font registration, default font verification, measurement, wrapping and subsetting                                          | MIT                                                     |
 | `ferrigura-elk`    | ELK Layered, ported from Java                                                                                               | EPL-2.0                                                 |
-| `ferrigura-tala`   | Optional flowchart layout and edge routing, ported from D2                                                                  | MPL-2.0 AND BSD-3-Clause AND MIT                        |
+| `ferrigura-tala`   | TALA, the flowchart layout and edge routing ported from D2                                                                  | MPL-2.0 AND BSD-3-Clause AND MIT                        |
 | `ferrigura-cose`   | cose-bilkent, the mindmap fallback layout for non-tree inputs                                                               | MIT                                                     |
 | `ferrigura-jsmath` | JavaScript's `Math` as V8 computes it, bit for bit                                                                          | MIT AND Apache-2.0 WITH LLVM-exception AND BSD-3-Clause |
 | `ferrigura-path`   | Chromium's bounding box of an SVG path, bit for bit                                                                         | MIT AND BSD-3-Clause                                    |
