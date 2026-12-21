@@ -33,6 +33,18 @@ struct Description {
     wrap: Option<bool>,
 }
 
+/// The participant types of the DB's `PARTICIPANT_TYPE`.
+const PARTICIPANT_TYPES: [&str; 8] = [
+    "participant",
+    "actor",
+    "boundary",
+    "control",
+    "entity",
+    "database",
+    "collections",
+    "queue",
+];
+
 /// The sequence DB state.
 pub(crate) struct Db {
     options: Options,
@@ -94,7 +106,6 @@ impl Db {
                         *draw,
                         config.as_deref(),
                     )?;
-                    self.created.insert(actor.clone(), self.messages.len());
                 } else {
                     self.add_actor(
                         actor,
@@ -107,7 +118,6 @@ impl Db {
             }
             Item::Destroy(actor) => {
                 self.last_destroyed = Some(actor.clone());
-                self.destroyed.insert(actor.clone(), self.messages.len());
             }
             Item::Message {
                 from,
@@ -118,13 +128,17 @@ impl Db {
                 central,
             } => {
                 // The created and destroyed checks of `apply` (`:615-638`). The reference reads
-                // `.name` of the id string, so the name is `undefined`.
+                // `.name` of the id string, so the name is `undefined`. As in Mermaid 13 (D123),
+                // the creation or destruction takes effect at this message, the one that creates
+                // or destroys the participant, not at the next row of any kind after the
+                // statement.
                 if let Some(created) = self.last_created.clone() {
                     if to != &created {
                         return Err(DbError(
                             "The created participant undefined does not have an associated creating message after its declaration. Please check the sequence diagram.".to_owned(),
                         ));
                     }
+                    self.created.insert(created, self.messages.len());
                     self.last_created = None;
                 } else if let Some(destroyed) = self.last_destroyed.clone() {
                     if to != &destroyed && from != &destroyed {
@@ -132,6 +146,7 @@ impl Db {
                             "The destroyed participant undefined does not have an associated destroying message after its declaration. Please check the sequence diagram.".to_owned(),
                         ));
                     }
+                    self.destroyed.insert(destroyed, self.messages.len());
                     self.last_destroyed = None;
                 }
                 self.add_signal(
@@ -228,11 +243,18 @@ impl Db {
             }
             None => None,
         };
-        // `type = doc?.type ?? type`: a null `type` falls back to the one the statement gives. The
-        // value keeps the YAML type (a number stays a number, as the DB holds it).
+        // `type = doc?.type ?? type`: a null `type` falls back to the one the statement gives. As in
+        // Mermaid 13 (`participantData`), a `type` that is not one of the participant types is
+        // read as `participant`, so the participant is drawn as a box; Mermaid 12 kept it and drew
+        // nothing.
         let mut actor_type = yaml_field(&doc, "type")
             .filter(|value| !matches!(value, Yaml::Null))
-            .map(yaml_value)
+            .map(|value| match value {
+                Yaml::String(kind) if PARTICIPANT_TYPES.contains(&kind.as_str()) => {
+                    Value::String(kind.clone())
+                }
+                _ => Value::String("participant".to_owned()),
+            })
             .or_else(|| draw.map(|draw| Value::String(draw.to_owned())));
         let mut description = description;
 
