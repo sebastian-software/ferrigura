@@ -354,7 +354,7 @@ jobs:
             -e FERRIGURA_OFFLINE -e FERRIGURA_FONT_DIR=/repo/crates/ferrigura-text/tests/fixtures/defaults/fonts \
             -e "FERRIGURA_EXPECTED_SOURCE_SHA=$source_sha" \
             -v "$PWD/..:/repo" -w /repo/node node:26-alpine sh -ec '
-            npm install --global pnpm@12.21.0
+            npm install --global pnpm@12.30.1
             pnpm install --frozen-lockfile --ignore-scripts
             pnpm test
             pnpm pack:check
