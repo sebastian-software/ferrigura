@@ -96,6 +96,13 @@ aliases) are the run's `text-decoration`: they change no measure, and the viewer
 the face's `post` and `OS/2` tables, which the embedded subsets keep. A formatted run falls back to
 the other designs of its family and the fallback faces as every run does.
 
+A code span is a run in the monospace family: the bundled Atkinson Hyperlegible Mono by default, or
+the family registered under the alias `monospace`, and the text face when that alias is not
+registered. Its weight and style follow the run. Its `tspan` names the family through the CSS
+variable `--fg-code`, which the embedded output binds to the embedded mono subset only when a code
+run exists, so a diagram with no code span declares nothing more. The space before a code span is
+measured and drawn in the face of the text around it.
+
 ## Renderer roles
 
 Global primary selection reaches the unified labels and titles and every custom renderer.

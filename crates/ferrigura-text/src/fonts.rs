@@ -239,6 +239,9 @@ pub struct Face {
     pub(crate) fallbacks: Vec<Arc<Face>>,
     pub(crate) variable: OnceLock<String>,
     pub(crate) data_fingerprint: Option<u64>,
+    /// Whether the face draws a code span: a default mono design that a label's run refers to by
+    /// the variable [`CODE_VARIABLE`] ([`code_face`]).
+    pub(crate) code: bool,
     /// Parsed on first use, then shared by every measurement of this face.
     pub(crate) font: OnceLock<Option<Font>>,
     /// Built on first use for each script a run of this face is written in.
@@ -260,6 +263,12 @@ impl fmt::Debug for Face {
 }
 
 impl Face {
+    /// Whether this is a default mono design for a code span ([`code_face`]).
+    #[must_use]
+    pub fn is_code(&self) -> bool {
+        self.code
+    }
+
     /// The registered family name, independent of its embedded subset name.
     #[must_use]
     pub fn family_name(&self) -> &str {
@@ -398,6 +407,7 @@ static UNRESOLVED_REGISTERED: Face = Face {
     fallbacks: Vec::new(),
     variable: OnceLock::new(),
     data_fingerprint: None,
+    code: false,
     font: OnceLock::new(),
     plans: ShapePlans::new(),
     meta: SharedFaceMeta::new(),
@@ -413,6 +423,7 @@ static LEXICA_REGULAR: Face = Face {
     fallbacks: Vec::new(),
     variable: OnceLock::new(),
     data_fingerprint: None,
+    code: false,
     font: OnceLock::new(),
     plans: ShapePlans::new(),
     meta: SharedFaceMeta::new(),
@@ -428,6 +439,7 @@ static LEXICA_ITALIC: Face = Face {
     fallbacks: Vec::new(),
     variable: OnceLock::new(),
     data_fingerprint: None,
+    code: false,
     font: OnceLock::new(),
     plans: ShapePlans::new(),
     meta: SharedFaceMeta::new(),
@@ -443,6 +455,7 @@ static LEXICA_BOLD: Face = Face {
     fallbacks: Vec::new(),
     variable: OnceLock::new(),
     data_fingerprint: None,
+    code: false,
     font: OnceLock::new(),
     plans: ShapePlans::new(),
     meta: SharedFaceMeta::new(),
@@ -458,6 +471,7 @@ static LEXICA_BOLD_ITALIC: Face = Face {
     fallbacks: Vec::new(),
     variable: OnceLock::new(),
     data_fingerprint: None,
+    code: false,
     font: OnceLock::new(),
     plans: ShapePlans::new(),
     meta: SharedFaceMeta::new(),
@@ -473,6 +487,7 @@ static ATKINSON_MONO_REGULAR: Face = Face {
     fallbacks: Vec::new(),
     variable: OnceLock::new(),
     data_fingerprint: None,
+    code: false,
     font: OnceLock::new(),
     plans: ShapePlans::new(),
     meta: SharedFaceMeta::new(),
@@ -488,6 +503,7 @@ static ATKINSON_MONO_ITALIC: Face = Face {
     fallbacks: Vec::new(),
     variable: OnceLock::new(),
     data_fingerprint: None,
+    code: false,
     font: OnceLock::new(),
     plans: ShapePlans::new(),
     meta: SharedFaceMeta::new(),
@@ -503,6 +519,7 @@ static ATKINSON_MONO_BOLD: Face = Face {
     fallbacks: Vec::new(),
     variable: OnceLock::new(),
     data_fingerprint: None,
+    code: false,
     font: OnceLock::new(),
     plans: ShapePlans::new(),
     meta: SharedFaceMeta::new(),
@@ -518,6 +535,73 @@ static ATKINSON_MONO_BOLD_ITALIC: Face = Face {
     fallbacks: Vec::new(),
     variable: OnceLock::new(),
     data_fingerprint: None,
+    code: false,
+    font: OnceLock::new(),
+    plans: ShapePlans::new(),
+    meta: SharedFaceMeta::new(),
+    data: FontData::Default(7),
+};
+
+// The default mono designs as the faces of code spans: the same files, marked so that a run in
+// one refers to the variable a diagram binds to the embedded mono family (`code_face`).
+static CODE_REGULAR: Face = Face {
+    family: FontFamily::Mono,
+    weight: FontWeight::Normal,
+    style: FontStyle::Normal,
+    file_name: Cow::Borrowed("AtkinsonHyperlegibleMono-Regular.ttf"),
+    family_name: Cow::Borrowed("Atkinson Hyperlegible Mono"),
+    fallbacks: Vec::new(),
+    variable: OnceLock::new(),
+    data_fingerprint: None,
+    code: true,
+    font: OnceLock::new(),
+    plans: ShapePlans::new(),
+    meta: SharedFaceMeta::new(),
+    data: FontData::Default(4),
+};
+
+static CODE_ITALIC: Face = Face {
+    family: FontFamily::Mono,
+    weight: FontWeight::Normal,
+    style: FontStyle::Italic,
+    file_name: Cow::Borrowed("AtkinsonHyperlegibleMono-Italic.ttf"),
+    family_name: Cow::Borrowed("Atkinson Hyperlegible Mono"),
+    fallbacks: Vec::new(),
+    variable: OnceLock::new(),
+    data_fingerprint: None,
+    code: true,
+    font: OnceLock::new(),
+    plans: ShapePlans::new(),
+    meta: SharedFaceMeta::new(),
+    data: FontData::Default(5),
+};
+
+static CODE_BOLD: Face = Face {
+    family: FontFamily::Mono,
+    weight: FontWeight::Bold,
+    style: FontStyle::Normal,
+    file_name: Cow::Borrowed("AtkinsonHyperlegibleMono-Bold.ttf"),
+    family_name: Cow::Borrowed("Atkinson Hyperlegible Mono"),
+    fallbacks: Vec::new(),
+    variable: OnceLock::new(),
+    data_fingerprint: None,
+    code: true,
+    font: OnceLock::new(),
+    plans: ShapePlans::new(),
+    meta: SharedFaceMeta::new(),
+    data: FontData::Default(6),
+};
+
+static CODE_BOLD_ITALIC: Face = Face {
+    family: FontFamily::Mono,
+    weight: FontWeight::Bold,
+    style: FontStyle::Italic,
+    file_name: Cow::Borrowed("AtkinsonHyperlegibleMono-BoldItalic.ttf"),
+    family_name: Cow::Borrowed("Atkinson Hyperlegible Mono"),
+    fallbacks: Vec::new(),
+    variable: OnceLock::new(),
+    data_fingerprint: None,
+    code: true,
     font: OnceLock::new(),
     plans: ShapePlans::new(),
     meta: SharedFaceMeta::new(),
@@ -536,6 +620,7 @@ static NOTO_MATH_ARROWS: Face = Face {
     fallbacks: Vec::new(),
     variable: OnceLock::new(),
     data_fingerprint: None,
+    code: false,
     font: OnceLock::new(),
     plans: ShapePlans::new(),
     meta: SharedFaceMeta::new(),
@@ -553,6 +638,7 @@ static NOTO_SANS_SYMBOLS2_TEXT: Face = Face {
     fallbacks: Vec::new(),
     variable: OnceLock::new(),
     data_fingerprint: None,
+    code: false,
     font: OnceLock::new(),
     plans: ShapePlans::new(),
     meta: SharedFaceMeta::new(),
@@ -570,6 +656,7 @@ static TWEMOJI_EMOJI: Face = Face {
     fallbacks: Vec::new(),
     variable: OnceLock::new(),
     data_fingerprint: None,
+    code: false,
     font: OnceLock::new(),
     plans: ShapePlans::new(),
     meta: SharedFaceMeta::new(),
@@ -626,6 +713,24 @@ pub(crate) fn default_style_fallbacks(primary: &Face) -> impl Iterator<Item = &'
         .into_iter()
         .filter(move |&(weight, style)| text_family && (weight.css_value(), style) != requested)
         .map(move |(weight, style)| face(family, weight, style))
+}
+
+/// The CSS variable that a run in a [`code_face`] refers to for its family. A diagram that draws
+/// such a run binds it to the embedded mono family ([`crate::embed_runs`]).
+pub const CODE_VARIABLE: &str = "--fg-code";
+
+/// The default mono design for a code span in a label: the face of [`face`] for
+/// [`FontFamily::Mono`], marked as code. It is measured, subset and embedded as that face, and a
+/// run in it refers to its family by [`CODE_VARIABLE`], so that a label of text and code draws
+/// each run in the family it was measured in.
+#[must_use]
+pub fn code_face(weight: FontWeight, style: FontStyle) -> &'static Face {
+    match (weight.css_value() > 500, style) {
+        (false, FontStyle::Normal) => &CODE_REGULAR,
+        (false, FontStyle::Italic) => &CODE_ITALIC,
+        (true, FontStyle::Normal) => &CODE_BOLD,
+        (true, FontStyle::Italic) => &CODE_BOLD_ITALIC,
+    }
 }
 
 /// The default face for one (family, weight, style) choice.

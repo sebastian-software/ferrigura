@@ -25,7 +25,7 @@ use crate::fast_hash::FastHashMap;
 use crate::fonts::FontFace;
 use crate::svg::{escape_into, label_text_into, push_number};
 use ferrigura_syntax::label::{
-    BOLD, ITALIC, Piece as TextPiece, STRIKE, SUB, SUP, UNDERLINE, label_lines, label_source,
+    BOLD, CODE, ITALIC, Piece as TextPiece, STRIKE, SUB, SUP, UNDERLINE, label_lines, label_source,
 };
 
 /// The line height of labels, in ems: `lh` in `createFormattedText`.
@@ -102,6 +102,11 @@ pub struct LabelRun {
     pub size: Option<f64>,
     /// How far the run's baseline lies above the line's, in pixels.
     pub rise: f64,
+    /// Whether the run is a code span drawn in the monospace family.
+    pub code: bool,
+    /// The face of the space the run starts with, when it is not the run's own: a code span after
+    /// text sets that space in the text face.
+    pub lead: Option<crate::fonts::FontFace>,
 }
 
 /// One line of a label.
@@ -152,10 +157,7 @@ impl LabelLayout {
         self.lines
             .iter()
             .flat_map(|line| &line.runs)
-            .map(|run| Run {
-                text: &run.text,
-                face: &run.face,
-            })
+            .flat_map(|run| word_runs(&run.text, &run.face, run.lead.as_deref()))
             .collect()
     }
 
@@ -314,11 +316,13 @@ impl LabelLayout {
         flat: bool,
     ) {
         let line_class = if self.title { "title-row" } else { "row" };
+        // The text takes the family of its first run that is not code, so that the runs which
+        // name no family of their own (the default text faces) draw in it.
         let first_family = self
             .lines
             .iter()
             .flat_map(|line| &line.runs)
-            .next()
+            .find(|run| !run.code)
             .and_then(|run| run.face.css_reference());
         out.push_str(r#"<text y="-10.1" text-anchor="start" style=""#);
         escape_into(out, text_style);
@@ -371,7 +375,11 @@ impl LabelLayout {
                     }
                 }
                 out.push('"');
-                if let Some(family) = run.face.css_reference() {
+                let own_family = match &run.lead {
+                    Some(lead) => lead.css_reference(),
+                    None => run.face.css_reference(),
+                };
+                if let Some(family) = own_family {
                     out.push_str(r#" style="font-family:"#);
                     out.push_str(&family);
                     out.push('"');
@@ -392,28 +400,46 @@ impl LabelLayout {
                 // The space before a word is drawn without the word's lines unless the word
                 // before has them too, as the tag that draws them starts at the word.
                 let decoration = run.format.decoration();
+                // A code span after text sets its space in the text face: the run names the text's
+                // family, if it has one, and the code's family on the text after the space.
+                let code_family = run.lead.as_ref().map(|_| run.face.css_reference());
                 let (lead, body) = match run.text.strip_prefix(' ') {
-                    Some(body) if decoration.is_some() && previous != decoration => (" ", body),
+                    Some(body)
+                        if code_family.is_some()
+                            || (decoration.is_some() && previous != decoration) =>
+                    {
+                        (" ", body)
+                    }
                     _ => ("", run.text.as_str()),
                 };
                 if let Some(decoration) = decoration
-                    && lead.is_empty()
+                    && (lead.is_empty() || previous == Some(decoration))
                 {
                     out.push_str(r#" text-decoration=""#);
                     out.push_str(decoration);
                     out.push('"');
                 }
                 out.push('>');
-                match decoration {
-                    Some(decoration) if !lead.is_empty() => {
-                        out.push_str(lead);
-                        out.push_str(r#"<tspan text-decoration=""#);
-                        out.push_str(decoration);
-                        out.push_str(r#"">"#);
-                        label_text_into(out, body, &run.face);
-                        out.push_str("</tspan>");
+                if lead.is_empty() {
+                    label_text_into(out, body, &run.face);
+                } else {
+                    out.push_str(lead);
+                    out.push_str("<tspan");
+                    if let Some(Some(family)) = &code_family {
+                        out.push_str(r#" style="font-family:"#);
+                        out.push_str(family);
+                        out.push('"');
                     }
-                    _ => label_text_into(out, body, &run.face),
+                    if let Some(decoration) = decoration
+                        && previous != Some(decoration)
+                    {
+                        out.push_str(r#" text-decoration=""#);
+                        out.push_str(decoration);
+                        out.push('"');
+                    }
+                    out.push('>');
+                    label_text_into(out, body, &run.face);
+                    out.push_str("</tspan>");
                 }
                 out.push_str("</tspan>");
                 previous = decoration;
@@ -572,36 +598,63 @@ fn measure_label(
     } else {
         fonts.face(inherited.unwrap_or(FontWeight::Normal), style)?
     };
-    // The faces of the styles the label uses, by their style bits: bold, italic and bold italic, in
-    // the label's family. A code span keeps the text face: a run has no family of its own to draw
-    // it in monospace.
-    let mut used = [false; 4];
+    // The faces of the styles the label uses, by their style bits: bold, italic and bold italic in
+    // the label's family, and the same four for a code span in the monospace family. A code span
+    // in a label without a registered `monospace` family keeps the text face.
+    let mut used = [false; 8];
     for word in lines.iter().flatten() {
-        used[style_slot(word.style)] = true;
+        let slot = style_slot(word.style);
+        used[slot] = true;
+        // The space before a code span is set in the text face of its style.
+        used[slot & 3] = true;
     }
     let styled = |slot: usize| -> Result<Option<FontFace>, RenderError> {
         if !used[slot] {
             return Ok(None);
         }
-        let (weight, slant) = match slot {
+        let (weight, slant) = match slot & 3 {
+            0 => (inherited.unwrap_or(FontWeight::Normal), style),
             1 => (inherited.unwrap_or(FontWeight::Bold), style),
             2 => (inherited.unwrap_or(FontWeight::Normal), FontStyle::Italic),
             _ => (inherited.unwrap_or(FontWeight::Bold), FontStyle::Italic),
         };
-        let face = if type_column {
-            match fonts.mono(weight, slant) {
-                Err(ferrigura_text::TextError::Registration(_)) => fonts.face(weight, slant)?,
-                other => other?,
-            }
+        let mono = if type_column {
+            fonts.mono(weight, slant)
+        } else if slot & 4 != 0 {
+            fonts.code(weight, slant)
         } else {
-            fonts.face(weight, slant)?
+            return Ok(Some(fonts.face(weight, slant)?));
+        };
+        let face = match mono {
+            Err(ferrigura_text::TextError::Registration(_)) => fonts.face(weight, slant)?,
+            other => other?,
         };
         Ok(Some(face))
     };
-    let faces = [None, styled(1)?, styled(2)?, styled(3)?];
+    let faces = [
+        None,
+        styled(1)?,
+        styled(2)?,
+        styled(3)?,
+        styled(4)?,
+        styled(5)?,
+        styled(6)?,
+        styled(7)?,
+    ];
 
     let face_for_style =
         |bits: u8| -> &FontFace { faces[style_slot(bits)].as_ref().unwrap_or(&normal) };
+    // A face of a code span that is not also a face of the text: without a registered
+    // `monospace` family, a code span keeps the text face.
+    let is_code = |face: &Face| -> bool {
+        let among = |faces: &[Option<FontFace>]| {
+            faces
+                .iter()
+                .flatten()
+                .any(|candidate| std::ptr::eq(face, &**candidate))
+        };
+        among(&faces[4..]) && !std::ptr::eq(face, &*normal) && !among(&faces[..4])
+    };
     let font_face_for = |face: &Face| -> &FontFace {
         if std::ptr::eq(face, &*normal) {
             return &normal;
@@ -613,15 +666,39 @@ fn measure_label(
             .unwrap_or(&normal)
     };
 
+    // The face of the space before a word, when it is not the word's own: the text face of a code
+    // span's style, for a code word that follows text (`TEXT_SPACE`).
+    let lead_for = |text: &str, face: &Face, leading: bool| -> Option<&FontFace> {
+        if !leading || !text.starts_with(TEXT_SPACE) || !is_code(face) {
+            return None;
+        }
+        let slot = (4..8).find(|&slot| {
+            faces[slot]
+                .as_ref()
+                .is_some_and(|candidate| std::ptr::eq(face, &**candidate))
+        })?;
+        Some(faces[slot - 4].as_ref().unwrap_or(&normal))
+    };
+    let measure_one = |word: &Word<'_>, leading: bool, size: f64| -> Result<f64, TextError> {
+        measure_word(
+            word,
+            leading,
+            size,
+            lead_for(&word.text, word.face, leading).map(|f| &**f),
+        )
+    };
+
     enum Piece<'f> {
         Unmeasured {
             text: String,
             face: &'f FontFace,
+            lead: Option<&'f FontFace>,
             format: TextFormat,
         },
         Measured {
             text: String,
             face: &'f FontFace,
+            lead: Option<&'f FontFace>,
             format: TextFormat,
             width: f64,
             ink: ferrigura_text::Extent,
@@ -635,10 +712,14 @@ fn measure_label(
             .map(|line| {
                 line.iter()
                     .enumerate()
-                    .map(|(index, word)| Piece::Unmeasured {
-                        text: rendered_word(&word.text, index != 0),
-                        face: face_for_style(word.style),
-                        format: format_of(word.style),
+                    .map(|(index, word)| {
+                        let face = face_for_style(word.style);
+                        Piece::Unmeasured {
+                            text: rendered_word(&word.text, index != 0),
+                            face,
+                            lead: lead_for(&word.text, face, index != 0),
+                            format: format_of(word.style),
+                        }
                     })
                     .collect()
             })
@@ -655,17 +736,19 @@ fn measure_label(
             let mut whole_width = 0.0;
             for (index, word) in line.iter().enumerate() {
                 let face = face_for_style(word.style);
+                let lead = lead_for(&word.text, face, index != 0);
                 let format = format_of(word.style);
                 let text = rendered_word(&word.text, index != 0);
                 let size = format.size(face, wrap_size)?;
                 if same_size {
-                    match measure_line_metrics(&[Run { text: &text, face }], size) {
+                    match measure_line_metrics(&word_runs(&text, face, lead.map(|f| &**f)), size) {
                         Ok((advance, ink)) => {
                             first_pass.push(advance);
                             whole_width += advance;
                             line_pieces.push(Piece::Measured {
                                 text,
                                 face,
+                                lead,
                                 format,
                                 width: advance,
                                 ink,
@@ -674,17 +757,27 @@ fn measure_label(
                         Err(_) => {
                             // Fall back to advance-only measurement so outline errors on words
                             // that wrap away are deferred to placement, matching the two-pass path.
-                            let advance = layout_width(measure(face, &text, size)?);
+                            let advance = word_advance(&text, face, lead.map(|f| &**f), size)?;
                             first_pass.push(advance);
                             whole_width += advance;
-                            line_pieces.push(Piece::Unmeasured { text, face, format });
+                            line_pieces.push(Piece::Unmeasured {
+                                text,
+                                face,
+                                lead,
+                                format,
+                            });
                         }
                     }
                 } else {
-                    let advance = layout_width(measure(face, &text, size)?);
+                    let advance = word_advance(&text, face, lead.map(|f| &**f), size)?;
                     first_pass.push(advance);
                     whole_width += advance;
-                    line_pieces.push(Piece::Unmeasured { text, face, format });
+                    line_pieces.push(Piece::Unmeasured {
+                        text,
+                        face,
+                        lead,
+                        format,
+                    });
                 }
             }
             if whole_width <= width {
@@ -710,7 +803,7 @@ fn measure_label(
                     if is_original(line) {
                         return Ok(false);
                     }
-                    Ok(measure_line_uncached(line, wrap_size)? <= width)
+                    Ok(measure_line_uncached(line, wrap_size, &measure_one)? <= width)
                 };
                 if keep_words {
                     let limit = width * crate::style::WHOLE_WORD_LIMIT;
@@ -718,7 +811,7 @@ fn measure_label(
                         if is_original(line) {
                             return Ok(whole_width <= limit);
                         }
-                        Ok(measure_line_uncached(line, wrap_size)? <= limit)
+                        Ok(measure_line_uncached(line, wrap_size, &measure_one)? <= limit)
                     };
                     split_line_keeping_words(&words, &mut fits, Some(&mut whole))?
                 } else {
@@ -747,7 +840,7 @@ fn measure_label(
                             if let Some(value) = cached.as_ref().and_then(|entry| entry[variant]) {
                                 value
                             } else {
-                                let value = measure_word(word, variant != 0, wrap_size)?;
+                                let value = measure_one(word, variant != 0, wrap_size)?;
                                 if let Some(entry) = cached {
                                     entry[variant] = Some(value);
                                 }
@@ -777,6 +870,7 @@ fn measure_label(
                         .map(|(index, word)| Piece::Unmeasured {
                             text: rendered_word(&word.text, index != 0),
                             face: font_face_for(word.face),
+                            lead: lead_for(&word.text, word.face, index != 0),
                             format: word.format,
                         })
                         .collect(),
@@ -796,34 +890,40 @@ fn measure_label(
             let mut width_sum = 0.0;
             let mut blank = true;
             for piece in line {
-                let (text, face, format, run_width, ink) = match piece {
+                let (text, face, lead, format, run_width, ink) = match piece {
                     Piece::Measured {
                         text,
                         face,
+                        lead,
                         format,
                         width: run_width,
                         ink,
-                    } => (text, face, format, run_width, ink),
-                    Piece::Unmeasured { text, face, format } => {
+                    } => (text, face, lead, format, run_width, ink),
+                    Piece::Unmeasured {
+                        text,
+                        face,
+                        lead,
+                        format,
+                    } => {
                         let (run_width, ink) = measure_line_metrics(
-                            &[Run { text: &text, face }],
+                            &word_runs(&text, face, lead.map(|f| &**f)),
                             format.size(face, font_size)?,
                         )?;
-                        (text, face, format, run_width, ink)
+                        (text, face, lead, format, run_width, ink)
                     }
                 };
                 if blank && text.bytes().any(|b| b != b' ') {
                     blank = false;
                 }
                 width_sum += run_width;
-                widths.push((text, face, format, run_width, ink));
+                widths.push((text, face, lead, format, run_width, ink));
             }
             let mut x = match spec.anchor {
                 Anchor::Middle => -width_sum / 2.0,
                 Anchor::Start | Anchor::Origin => 0.0,
             };
             let mut runs = Vec::with_capacity(widths.len());
-            for (text, face, format, run_width, ink) in widths {
+            for (text, face, lead, format, run_width, ink) in widths {
                 let face_ptr = std::ptr::from_ref::<Face>(face);
                 let size = format.size(face, font_size)?;
                 let rise = format.rise(face, font_size)?;
@@ -856,6 +956,8 @@ fn measure_label(
                     format,
                     size: (format.script != Script::Baseline).then_some(size),
                     rise,
+                    code: is_code(face),
+                    lead: lead.cloned(),
                 });
                 x += run_width;
             }
@@ -901,6 +1003,7 @@ type WordAdvances<'a> = FastHashMap<(*const Face, Script), HashMap<&'a str, [Opt
 /// The text of a word as it is drawn: after the first word of a line, with the space before it,
 /// unless it continues the word before ([`GLUE`]).
 fn rendered_word(text: &str, leading_space: bool) -> String {
+    let text = text.strip_prefix(TEXT_SPACE).unwrap_or(text);
     if let Some(rest) = text.strip_prefix(GLUE) {
         rest.to_owned()
     } else if leading_space {
@@ -925,20 +1028,35 @@ struct LabelWord {
 /// with one in front reads the same.
 const GLUE: char = '\u{2060}';
 
+/// Marks a code word whose space before it belongs to the text before the code span, as in
+/// Mermaid 13, where a code span's run holds only the span: the space is set in the text face.
+/// U+2063 INVISIBLE SEPARATOR is not drawn.
+const TEXT_SPACE: char = '\u{2063}';
+
 /// The words of a line read by `label_lines`: its pieces split at the spaces. A word whose text
 /// changes style is split there into words that carry [`GLUE`].
 fn words_of(line: &[TextPiece]) -> Vec<LabelWord> {
     let mut words = Vec::new();
     // Whether the last word ends the text so far, so that a piece starting with text continues it.
     let mut open = false;
+    // The style of the piece the last space was in.
+    let mut space_style = 0;
     for piece in line {
         for (index, text) in piece.text.split(' ').enumerate() {
             if text.is_empty() {
                 open = false;
+                space_style = piece.style;
                 continue;
+            }
+            // A word at the start of a piece follows a space of the piece before; any other word
+            // a space of its own piece.
+            if index > 0 {
+                space_style = piece.style;
             }
             let text = if index == 0 && open {
                 format!("{GLUE}{text}")
+            } else if piece.style & CODE != 0 && space_style & CODE == 0 && !words.is_empty() {
+                format!("{TEXT_SPACE}{text}")
             } else {
                 text.to_owned()
             };
@@ -968,23 +1086,61 @@ pub(crate) fn format_of(style: u8) -> TextFormat {
     }
 }
 
-/// The index of a style's face: 0 regular, 1 bold, 2 italic, 3 bold italic.
+/// The index of a style's face: 0 regular, 1 bold, 2 italic, 3 bold italic, and 4 to 7 the same
+/// in a code span.
 fn style_slot(style: u8) -> usize {
-    usize::from(style & BOLD != 0) + 2 * usize::from(style & ITALIC != 0)
+    usize::from(style & BOLD != 0)
+        + 2 * usize::from(style & ITALIC != 0)
+        + 4 * usize::from(style & CODE != 0)
 }
 
-fn measure_word(word: &Word<'_>, leading_space: bool, size: f64) -> Result<f64, TextError> {
-    Ok(layout_width(measure(
-        word.face,
+/// The runs of a word as drawn: its text in its face, or, when `lead` is given and the text starts
+/// with a space, that space in `lead` and the rest in the face.
+fn word_runs<'t, 'f>(text: &'t str, face: &'f Face, lead: Option<&'f Face>) -> Vec<Run<'t, 'f>> {
+    match (lead, text.strip_prefix(' ')) {
+        (Some(lead), Some(rest)) => vec![
+            Run {
+                text: &text[..1],
+                face: lead,
+            },
+            Run { text: rest, face },
+        ],
+        _ => vec![Run { text, face }],
+    }
+}
+
+/// The advance of a word's runs ([`word_runs`]) at `size`, each run snapped as Chromium lays it
+/// out.
+fn word_advance(text: &str, face: &Face, lead: Option<&Face>, size: f64) -> Result<f64, TextError> {
+    let mut total = 0.0;
+    for run in word_runs(text, face, lead) {
+        total += layout_width(measure(run.face, run.text, size)?);
+    }
+    Ok(total)
+}
+
+fn measure_word(
+    word: &Word<'_>,
+    leading_space: bool,
+    size: f64,
+    lead: Option<&Face>,
+) -> Result<f64, TextError> {
+    word_advance(
         &rendered_word(&word.text, leading_space),
+        word.face,
+        lead,
         word.format.size(word.face, size)?,
-    )?))
+    )
 }
 
-fn measure_line_uncached(line: &[Word<'_>], size: f64) -> Result<f64, TextError> {
+fn measure_line_uncached(
+    line: &[Word<'_>],
+    size: f64,
+    measure_one: &dyn Fn(&Word<'_>, bool, f64) -> Result<f64, TextError>,
+) -> Result<f64, TextError> {
     let mut total = 0.0;
     for (index, word) in line.iter().enumerate() {
-        total += measure_word(word, index != 0, size)?;
+        total += measure_one(word, index != 0, size)?;
     }
     Ok(total)
 }
@@ -1001,10 +1157,7 @@ fn place_bbox(lines: &[LabelLine], size: f64, anchor: Anchor) -> Result<BBox, Te
         let mut blank = true;
         for run in &line.runs {
             let (run_width, ink) = measure_line_metrics(
-                &[Run {
-                    text: &run.text,
-                    face: &run.face,
-                }],
+                &word_runs(&run.text, &run.face, run.lead.as_deref()),
                 run.format.size(&run.face, size)?,
             )?;
             if blank && run.text.bytes().any(|b| b != b' ') {
@@ -1206,6 +1359,81 @@ mod tests {
         );
         // Only the `<text>` and its line carry a `y`: no run leaves the baseline.
         assert_eq!(svg.matches(" y=\"").count(), 2, "{svg}");
+    }
+
+    /// A code span is drawn in the default mono design marked as code, which names its family by
+    /// a variable, and the space before it, which belongs to the text, in the text face.
+    #[test]
+    fn draws_a_code_span_in_the_monospace_family() {
+        let spec = spec("a `b c` **`d`**", LabelType::Markdown, &[]);
+        let layout = layout(&spec).expect("lays out");
+        let runs: Vec<(&str, bool, bool, Option<bool>)> = layout.lines[0]
+            .runs
+            .iter()
+            .map(|run| {
+                (
+                    run.text.as_str(),
+                    run.code,
+                    run.face.is_code(),
+                    run.lead.as_ref().map(|lead| lead.is_code()),
+                )
+            })
+            .collect();
+        assert_eq!(
+            runs,
+            [
+                ("a", false, false, None),
+                (" b", true, true, Some(false)),
+                (" c", true, true, None),
+                (" d", true, true, Some(false)),
+            ]
+        );
+        let bold = &layout.lines[0].runs[3];
+        assert_eq!(bold.face.weight(), FontWeight::Bold);
+        assert_eq!(bold.lead.as_ref().unwrap().weight(), FontWeight::Bold);
+        // The space before `b` is as wide as a space of the text face, and the run is the sum.
+        let text_face = &layout.lines[0].runs[0].face;
+        let space = layout_width(measure(text_face, " ", 16.0).unwrap());
+        let code = layout_width(measure(&layout.lines[0].runs[1].face, "b", 16.0).unwrap());
+        assert_eq!(layout.lines[0].runs[1].width, space + code);
+        let svg = layout.svg("");
+        assert!(
+            svg.contains(r#"> <tspan style="font-family:var(--fg-code)">b</tspan></tspan>"#),
+            "{svg}"
+        );
+        assert!(
+            svg.contains(r#" style="font-family:var(--fg-code)" x=""#),
+            "{svg}"
+        );
+        // The text names no family: its runs in the text face take the diagram's.
+        assert!(
+            svg.contains(r#"<text y="-10.1" text-anchor="start" style="">"#),
+            "{svg}"
+        );
+        // Both subsets: the space in the text face, the span in the mono design.
+        let embedded: Vec<(&str, bool)> = layout
+            .text_runs()
+            .iter()
+            .map(|run| (run.text, run.face.is_code()))
+            .collect();
+        assert_eq!(
+            embedded,
+            [
+                ("a", false),
+                (" ", false),
+                ("b", true),
+                (" c", true),
+                (" ", false),
+                ("d", true)
+            ]
+        );
+    }
+
+    /// A plain label reads no code span, and its backticks are text.
+    #[test]
+    fn a_plain_label_draws_backticks_as_written() {
+        let layout = layout(&spec("a `b`", LabelType::String, &[])).expect("lays out");
+        assert!(layout.lines[0].runs.iter().all(|run| !run.code));
     }
 
     /// The text of a label as the SVG shows it: the words of all lines, one after the other, as
