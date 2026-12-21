@@ -24,7 +24,7 @@ const DRAWN: &str = "it draws flowchart, state, class, ER, mindmap, sequence, ga
 
 /// One text per header of a diagram type that ferrigura does not draw, with the name the error
 /// gives the type.
-const NOT_DRAWN: [(&str, &str); 42] = [
+const NOT_DRAWN: [(&str, &str); 53] = [
     ("info", "info"),
     ("info showInfo", "info"),
     ("timeline\n  title T\n  2020 : a", "timeline"),
@@ -70,6 +70,18 @@ const NOT_DRAWN: [(&str, &str); 42] = [
     ("venn-beta\n  set A", "venn"),
     ("wardley-beta\n  title T", "wardley"),
     ("Wardley-Beta\n  title T", "wardley"),
+    // Mermaid 13's bare keywords and its new types (D946).
+    ("radar\n  axis a, b, c", "radar"),
+    ("railroad\n  r = \"a\" ;", "railroad"),
+    ("swimlane LR\n  lane a", "swimlane"),
+    ("treeView\n  root", "tree view"),
+    ("usecase\n  actor A", "use case"),
+    ("venn\n  set A", "venn"),
+    ("wardley\n  title T", "wardley"),
+    ("cynefin\n  title T", "cynefin"),
+    ("json\n{}", "JSON"),
+    ("yaml\na: 1", "YAML"),
+    ("zenuml\n  A.method()", "ZenUML"),
     ("---\ntitle: T\n---\nkanban\n  Todo", "kanban"),
     (
         "%%{init: {\"theme\": \"dark\"}}%%\nsankey-beta\n  a,b,8",

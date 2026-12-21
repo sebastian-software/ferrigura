@@ -86,10 +86,11 @@ pub fn render_with_tone(
     }
     let data = config::chart_data(diagram);
 
-    // `labelData` is read before the chart is built (`xychartRenderer.ts` 17). With no plot, the
-    // reference fails there.
+    // A chart without a plot is an error. Mermaid 12 failed here reading `labelData`
+    // (`xychartRenderer.ts` 17); Mermaid 13 rejects it with the message of the builder's own check
+    // (`XYCHART_NO_PLOT`).
     let first = data.plots.first().ok_or_else(|| {
-        RenderError::Layout("Cannot read properties of undefined (reading 'data')".to_owned())
+        RenderError::Layout("No Plot to render, please provide a plot with some data".to_owned())
     })?;
     let label_data: Vec<Option<f64>> = first.data().iter().map(|point| point.y).collect();
 

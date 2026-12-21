@@ -279,9 +279,8 @@ flowchart TD
     assert!(flowchart::parse("flowchart TD\n  accTitle:").is_ok());
     assert!(flowchart::parse("flowchart TD\n  accDescr:").is_ok());
 
-    // Anonymous subgraph and invalid shape metadata errors + FlowchartError Display impl.
+    // Invalid shape metadata errors + FlowchartError Display impl.
     for bad in [
-        "flowchart TD\n  subgraph\n    A --> B\n  end\n",
         "flowchart TD\n  A@{ shape: 123 }\n",
         "flowchart TD\n  A@{ shape: Bad_Shape }\n",
         "flowchart TD\n  A@{ shape: unknownshape }\n",

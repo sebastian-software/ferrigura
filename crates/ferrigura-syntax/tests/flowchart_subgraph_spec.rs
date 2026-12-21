@@ -312,3 +312,33 @@ mod when_parsing_subgraphs {
         assert_eq!(nodes.iter().filter(|node| *node == "__proto__").count(), 1);
     }
 }
+
+/// From Mermaid 13's `packages/diagram-flowchart/src/parser/parse.spec.ts`: a bare `subgraph`, which
+/// Mermaid 12 failed on, is accepted with a generated id and an empty title.
+mod mermaid_13_bare_subgraph {
+    use ferrigura_syntax::flowchart::parse;
+
+    #[test]
+    fn accepts_a_subgraph_without_an_id_which_v12_crashed_on() {
+        let diagram = parse("flowchart TD\n  subgraph\n    A\n  end\n").expect("parses");
+        let found: Vec<(&str, &str, &[String])> = diagram
+            .subgraphs
+            .iter()
+            .map(|sub| (sub.id.as_str(), sub.title.as_str(), sub.nodes.as_slice()))
+            .collect();
+        assert_eq!(found, [("subGraph0", "", &[String::from("A")][..])]);
+    }
+
+    #[test]
+    fn counts_the_generated_id_with_the_named_subgraphs() {
+        let diagram =
+            parse("flowchart TD\n  subgraph one\n    A\n  end\n  subgraph\n    B\n  end\n")
+                .expect("parses");
+        let ids: Vec<&str> = diagram
+            .subgraphs
+            .iter()
+            .map(|sub| sub.id.as_str())
+            .collect();
+        assert_eq!(ids, ["one", "subGraph1"]);
+    }
+}

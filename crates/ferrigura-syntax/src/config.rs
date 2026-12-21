@@ -34,16 +34,10 @@ pub fn read_prepared(
 ) -> Result<Value, ParseError> {
     let front_matter = front_matter_config(&prepared.front_matter);
     let diagram = diagram.map(DiagramType::config_key);
-    let found = directives(&prepared.text).ok();
-    let mut directive = found
-        .as_deref()
-        .map(|list| detect_init_from(list, diagram))
-        .transpose()?
-        .flatten()
-        .unwrap_or_else(|| Value::Object(Map::new()));
-    if let (Some(wrap), Value::Object(map)) =
-        (found.as_deref().and_then(detect_wrap_from), &mut directive)
-    {
+    let found = directives(&prepared.text);
+    let mut directive =
+        detect_init_from(&found, diagram)?.unwrap_or_else(|| Value::Object(Map::new()));
+    if let (Some(wrap), Value::Object(map)) = (detect_wrap_from(&found), &mut directive) {
         map.insert("wrap".to_owned(), Value::Bool(wrap));
     }
 
@@ -160,30 +154,19 @@ fn is_truthy(value: &Value) -> bool {
     }
 }
 
-/// `wrap` as `processDirectives` sets it: `Some(true)` for a `%%{wrap}%%` directive, `Some(false)`
-/// when several directives named like `wrap` appear and none is exactly `wrap`, `None` otherwise.
+/// `wrap` as Mermaid 13 sets it: `Some(true)` when a directive is named exactly `wrap`, `None`
+/// otherwise.
 fn detect_wrap_from(found: &[Directive]) -> Option<bool> {
-    let wraps: Vec<&Directive> = found
+    found
         .iter()
-        .filter(|directive| directive.kind.contains("wrap"))
-        .collect();
-    match wraps.as_slice() {
-        [] => None,
-        [only] => (only.kind == "wrap").then_some(true),
-        many => Some(many.iter().any(|directive| directive.kind == "wrap")),
-    }
+        .any(|directive| directive.kind == "wrap")
+        .then_some(true)
 }
 
-/// `init\b` or `initialize\b` anywhere in the type name, as the reference matches it.
+/// Whether a directive sets configuration: Mermaid 13 takes the names `init` and `initialize`
+/// exactly, where Mermaid 12 took `init` anywhere in the name (`reinit`).
 fn is_init_type(kind: &str) -> bool {
-    ["init", "initialize"].iter().any(|word| {
-        kind.match_indices(word).any(|(at, _)| {
-            kind[at + word.len()..]
-                .chars()
-                .next()
-                .is_none_or(|next| !is_word(next))
-        })
-    })
+    matches!(kind, "init" | "initialize")
 }
 
 /// A directive as `detectDirective` returns it.
@@ -192,15 +175,16 @@ struct Directive {
     args: Value,
 }
 
-/// `detectDirective(text)`: every `%%{ … }%%` directive in the text, in order. `Err` when the
-/// arguments of any directive are not JSON; the reference then reports no directive at all.
-fn directives(text: &str) -> Result<Vec<Directive>, ()> {
+/// `detectDirective(text)`: every `%%{ … }%%` directive in the text, in order. A directive whose
+/// arguments are not JSON is left out, as Mermaid 13 drops it with `INVALID_DIRECTIVE`; Mermaid 12
+/// dropped every directive then.
+fn directives(text: &str) -> Vec<Directive> {
     if !text.contains("%%{") && !text.contains("%%}%%") {
-        return Ok(Vec::new());
+        return Vec::new();
     }
     let cleaned = remove_comment_lines(text.trim());
     if !cleaned.contains("%%{") {
-        return Ok(Vec::new());
+        return Vec::new();
     }
     let replaced: Cow<'_, str> = if cleaned.contains('\'') {
         Cow::Owned(cleaned.replace('\'', "\""))
@@ -215,16 +199,17 @@ fn directives(text: &str) -> Result<Vec<Directive>, ()> {
         let args = match next.args {
             Args::None => Value::Null,
             Args::Word(word) => Value::String(word),
-            Args::Json(json) => serde_json::from_str::<serde_json::Value>(json.trim())
-                .map(Value::from)
-                .map_err(|_| ())?,
+            Args::Json(json) => match serde_json::from_str::<serde_json::Value>(json.trim()) {
+                Ok(json) => Value::from(json),
+                Err(_) => continue,
+            },
         };
         found.push(Directive {
             kind: next.kind,
             args,
         });
     }
-    Ok(found)
+    found
 }
 
 /// The arguments of one directive, before they are parsed.
@@ -406,10 +391,27 @@ A"#;
         assert_eq!(config, json!({ "theme": "forest", "look": "neo" }));
     }
 
+    /// Mermaid 13 drops only the directive that is not JSON; Mermaid 12 dropped all of them.
     #[test]
-    fn invalid_json_drops_every_directive() {
+    fn invalid_json_drops_only_that_directive() {
         let text = "%%{init: {\"theme\": \"forest\"}}%%\n%%{init: {theme: dark}}%%\npie";
+        assert_eq!(read(text).expect("reads"), json!({ "theme": "forest" }));
+        let text = "%%{init: {bad json}}%%\n%%{init: {\"theme\": \"dark\"}}%%\npie";
+        assert_eq!(read(text).expect("reads"), json!({ "theme": "dark" }));
+    }
+
+    /// Mermaid 13 matches directive names exactly.
+    #[test]
+    fn directive_names_must_match_exactly() {
+        let text = "%%{reinit: {\"theme\": \"dark\"}}%%\npie";
         assert_eq!(read(text).expect("reads"), json!({}));
+        let text = "%%{init_x: {\"theme\": \"dark\"}}%%\npie";
+        assert_eq!(read(text).expect("reads"), json!({}));
+        assert_eq!(read("%%{nowrap}%%\npie").expect("reads"), json!({}));
+        assert_eq!(
+            read("%%{wrapper}%%\n%%{wrap}%%\npie").expect("reads"),
+            json!({ "wrap": true })
+        );
     }
 
     #[test]

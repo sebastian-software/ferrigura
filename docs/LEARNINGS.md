@@ -24,7 +24,7 @@ Jison, Chevrotain and Langium lexers try their rules in the written order and ta
 
 ### Detectors are stricter than lexers
 
-The detectors are regular expressions on the start of the text, case-sensitive (`^\s*erDiagram`), and skip only directives and `%%` lines, while several lexers are case-insensitive: `erdiagram` never reaches the ER parser. A type with several keywords (`stateDiagram` and `stateDiagram-v2`) shares one model and renderer, and the SVG's `aria-roledescription` is the detector's id, not the keyword. The headers of the types that ferrigura does not draw are detected with the reference's rules too, so that such a text gets an error that names its type. **Where:** `crates/ferrigura-syntax/src/lib.rs` (`skip_hidden_prefix`, the detectors), `unsupported.rs`, `crates/ferrigura/src/lib.rs`.
+The detectors are regular expressions on the start of the text, case-sensitive (`^\s*erDiagram`), and skip only directives and `%%` lines, while several lexers are case-insensitive: `erdiagram` never reaches the ER parser. A type with several keywords (`stateDiagram` and `stateDiagram-v2`) shares one model and renderer, and the SVG's `aria-roledescription` is the detector's id, not the keyword. The headers of the types that ferrigura does not draw are detected with the reference's rules too, so that such a text gets an error that names its type; they follow Mermaid 13, which takes the bare keywords of the former `-beta` types (`radar`, `venn`, `railroad-ebnf`) and adds `json`, `yaml` and `zenuml`. **Where:** `crates/ferrigura-syntax/src/lib.rs` (`skip_hidden_prefix`, the detectors), `unsupported.rs`, `crates/ferrigura/src/lib.rs`.
 
 ## Text measurement and fonts
 

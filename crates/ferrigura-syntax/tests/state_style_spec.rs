@@ -376,3 +376,54 @@ mod comments_parsing {
         assert!(find_state(&diagram, "Still%Active").is_some());
     }
 }
+
+/// Mermaid 13 keeps a comma inside a `style` or `classDef` value (D706): a piece without `:`
+/// after an open parenthesis or a `font-family` list belongs to the value before it.
+mod mermaid_13_commas_in_values {
+    use super::*;
+
+    #[test]
+    fn keeps_commas_inside_a_class_def_value() {
+        let diagram = parse_grammar(
+            "stateDiagram-v2\n  A --> B\n  classDef warm fill:rgb(255, 200, 200),font-family:Georgia, \"Times New Roman\", serif\n  class A warm\n",
+        )
+        .expect("parses");
+        assert_eq!(
+            class(&diagram, "warm").styles,
+            [
+                "fill:rgb(255, 200, 200)",
+                "font-family:Georgia, \"Times New Roman\", serif"
+            ]
+        );
+    }
+
+    #[test]
+    fn keeps_commas_inside_a_style_value() {
+        let diagram = parse_grammar(
+            "stateDiagram-v2\n  A --> B\n  style B fill:hsl(210, 60%, 40%),stroke:#333\n",
+        )
+        .expect("parses");
+        assert_eq!(
+            state(&diagram, "B").styles,
+            ["fill:hsl(210, 60%, 40%)", "stroke:#333"]
+        );
+    }
+
+    #[test]
+    fn still_splits_declarations_at_commas() {
+        let diagram =
+            parse_grammar("stateDiagram-v2\n  classDef c fill:#f00,stroke:#00f,color:red\n")
+                .expect("parses");
+        assert_eq!(
+            class(&diagram, "c").styles,
+            ["fill:#f00", "stroke:#00f", "color:red"]
+        );
+    }
+
+    #[test]
+    fn does_not_join_a_piece_after_a_closed_parenthesis() {
+        let diagram =
+            parse_grammar("stateDiagram-v2\n  classDef c fill:rgb(1,2,3),bold\n").expect("parses");
+        assert_eq!(class(&diagram, "c").styles, ["fill:rgb(1, 2, 3)", "bold"]);
+    }
+}

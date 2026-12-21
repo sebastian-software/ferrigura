@@ -9,7 +9,7 @@
 use std::borrow::Cow;
 
 use crate::ParseError;
-use crate::text::{is_cr_lf, is_js_space, is_line_term, is_word};
+use crate::text::{is_js_space, is_line_term, is_word};
 use crate::yaml::{self, Yaml};
 
 /// Text prepared for the lexer.
@@ -54,17 +54,14 @@ fn normalize_line_breaks(raw: &str) -> Cow<'_, str> {
     Cow::Owned(out)
 }
 
-/// Whether `text` begins with optional horizontal JavaScript whitespace followed by `---`.
-fn has_leading_front_matter_fence(text: &str) -> bool {
-    let rest = text.trim_start_matches(|c: char| is_js_space(c) && !is_cr_lf(c));
-    rest.starts_with("---")
-}
-
 /// Normalizes line breaks and quotes HTML attributes, then removes the front matter and reads it.
+///
+/// The front matter is found as Mermaid 13 finds it (`scanFrontMatter`). The blank, comment and
+/// directive lines before its opening fence stay in the text, so their directives still apply.
 pub fn prepare(raw: &str) -> Result<Prepared, ParseError> {
     let line_norm = normalize_line_breaks(raw);
     let normalized = quote_html_attributes(&line_norm);
-    if !has_leading_front_matter_fence(&normalized) {
+    if !normalized.contains("---") {
         return Ok(Prepared {
             text: normalized.into_owned(),
             title: None,
@@ -72,8 +69,7 @@ pub fn prepare(raw: &str) -> Result<Prepared, ParseError> {
             line_offset: 0,
         });
     }
-    let chars: Vec<char> = normalized.chars().collect();
-    let Some(front_matter) = match_front_matter(&chars) else {
+    let Some(front_matter) = scan_front_matter(&normalized) else {
         return Ok(Prepared {
             text: normalized.into_owned(),
             title: None,
@@ -82,22 +78,24 @@ pub fn prepare(raw: &str) -> Result<Prepared, ParseError> {
         });
     };
 
-    let removed = &chars[..front_matter.length];
-    let fields = front_matter_fields(
-        &front_matter.body,
-        &front_matter.indent,
-        front_matter.body_line_offset,
-    )?;
+    let fields = match &front_matter.yaml {
+        Some((body, indent)) => front_matter_fields(body, indent, front_matter.body_line_offset)?,
+        None => Vec::new(),
+    };
     let title = fields
         .iter()
         .find(|(key, _)| key == "title")
         .and_then(|(_, value)| value.truthy_string())
         .filter(|title| !title.is_empty());
+    let before = normalized[..front_matter.fence_start]
+        .strip_prefix('\u{FEFF}')
+        .unwrap_or(&normalized[..front_matter.fence_start]);
+    let removed = &normalized[front_matter.fence_start..front_matter.body_start];
     Ok(Prepared {
-        text: chars[front_matter.length..].iter().collect(),
+        text: format!("{before}{}", &normalized[front_matter.body_start..]),
         title,
         front_matter: fields,
-        line_offset: removed.iter().filter(|&&c| c == '\n').count(),
+        line_offset: removed.matches('\n').count(),
     })
 }
 
@@ -109,7 +107,7 @@ fn front_matter_fields(
     body_line_offset: usize,
 ) -> Result<Vec<(String, Yaml)>, ParseError> {
     let body = dedent(raw_body, indent);
-    match yaml::load(&body) {
+    match yaml::load_without_properties(&body) {
         Ok(Some(Yaml::Mapping(pairs))) => Ok(pairs),
         Ok(_) => Ok(Vec::new()),
         Err(error) => {
@@ -246,105 +244,173 @@ fn quote_attributes(attributes: &str) -> String {
     out
 }
 
+/// A front matter block that [`scan_front_matter`] found.
 struct FrontMatter {
-    indent: String,
-    body: String,
+    /// Where the line of the opening fence starts: the blank, comment and directive lines before
+    /// it stay in the text.
+    fence_start: usize,
+    /// Where the diagram text starts, after the closing fence's line.
+    body_start: usize,
+    /// The YAML between the fences and the indent of the opening fence, or `None` for a block that
+    /// is skipped unread.
+    yaml: Option<(String, String)>,
+    /// The lines before the YAML's first line.
     body_line_offset: usize,
-    length: usize,
 }
 
-fn starts_at(text: &[char], at: usize, pattern: &[char]) -> bool {
-    text.get(at..at + pattern.len()) == Some(pattern)
+/// End of the run of blanks without line breaks at `at`.
+fn hspace_end(text: &str, at: usize) -> usize {
+    text[at..]
+        .char_indices()
+        .find(|&(_, c)| c == '\n' || !is_js_space(c))
+        .map_or(text.len(), |(index, _)| at + index)
 }
 
-/// The index of the last line break in the whitespace run that starts at `from`.
-fn last_line_break_in_run(text: &[char], from: usize) -> Option<usize> {
-    let mut last = None;
-    let mut i = from;
-    while i < text.len() && is_js_space(text[i]) {
-        if is_cr_lf(text[i]) {
-            last = Some(i);
-        }
-        i += 1;
-    }
-    last
+/// End of the line that holds `at`, before its line break.
+fn line_end(text: &str, at: usize) -> usize {
+    text[at..].find('\n').map_or(text.len(), |index| at + index)
 }
 
-/// Port of `matchFrontMatter` in `packages/mermaid/src/diagram-api/regexes.ts`, which follows the
-/// backtracking of `frontMatterRegex`: the longest opening that still leaves a closing fence, and
-/// the first closing fence after the body.
-/// The text after a front matter block at its start, as `detectType` strips it
-/// (`detectType.ts` 15-18, `matchFrontMatter`): the block is only located, its YAML is not read.
-pub(crate) fn strip_front_matter(text: &str) -> Cow<'_, str> {
-    if !has_leading_front_matter_fence(text) {
-        return Cow::Borrowed(text);
-    }
-    let chars: Vec<char> = text.chars().collect();
-    match match_front_matter(&chars) {
-        Some(front_matter) => Cow::Owned(chars[front_matter.length..].iter().collect()),
-        None => Cow::Borrowed(text),
+/// Start of the next line after the line end `end`, or `end` at the end of the text.
+fn next_line(text: &str, end: usize) -> usize {
+    if text[end..].starts_with('\n') {
+        end + 1
+    } else {
+        end
     }
 }
 
-fn match_front_matter(text: &[char]) -> Option<FrontMatter> {
-    let n = text.len();
-    let mut cursor = 0;
-    while cursor < n && is_js_space(text[cursor]) && !is_cr_lf(text[cursor]) {
-        cursor += 1;
-    }
-    let indent: String = text[..cursor].iter().collect();
-    let dashes = ['-', '-', '-'];
-    if !starts_at(text, cursor, &dashes) {
+/// Whether the line `[start, end)` is `indent`, `---` and blanks.
+fn is_fence(text: &str, start: usize, end: usize, indent: &str) -> bool {
+    let dash = start + indent.len();
+    text[start..end].starts_with(indent)
+        && text[dash..end].starts_with("---")
+        && hspace_end(text, dash + 3) == end
+}
+
+/// When the line at `start` is blank, a `%%` comment, or one `%%{…}%%` directive with nothing
+/// after it, the start of the next line. A line that ends the text is never skipped.
+fn skippable_line(text: &str, start: usize) -> Option<usize> {
+    let first = hspace_end(text, start);
+    let end = line_end(text, first);
+    if end >= text.len() {
         return None;
     }
-
-    let mut opening_ends = Vec::new();
-    let mut i = cursor + 3;
-    while i < n && is_js_space(text[i]) {
-        if is_cr_lf(text[i]) {
-            opening_ends.push(i);
+    if end > first {
+        let line = &text[first..end];
+        let comment = line.strip_prefix("%%")?;
+        if let Some(directive) = comment.strip_prefix('{') {
+            let close = directive.find("}%%")?;
+            let after = first + 3 + close + 3;
+            if hspace_end(text, after) != end {
+                return None;
+            }
         }
-        i += 1;
     }
-    let first_opening_end = *opening_ends.first()?;
+    Some(next_line(text, end))
+}
 
-    let closing: Vec<char> = indent.chars().chain(dashes).collect();
-    let closing_end = |i: usize| -> Option<usize> {
-        if i < n && is_cr_lf(text[i]) && starts_at(text, i + 1, &closing) {
-            last_line_break_in_run(text, i + 1 + closing.len())
-        } else {
-            None
-        }
+/// Port of Mermaid 13's `scanFrontMatter` (`packages/core/src/preprocess/frontmatter.ts`). The
+/// opening `---` is on the first line that is not blank, a `%%` comment or a whole directive, after
+/// a byte order mark. The first later `---` line with the same indent closes the block. A `---`
+/// after the opening one with only blank lines between them closes an empty block only when no
+/// other fence follows; when one does, that one closes, and the first is the YAML's
+/// document-start marker. An indented opening fence that only a `---` at column 0 closes starts a
+/// block that is skipped unread. `None` when there is no opening fence or nothing closes it.
+fn scan_front_matter(text: &str) -> Option<FrontMatter> {
+    let mut line_start = if text.starts_with('\u{FEFF}') {
+        '\u{FEFF}'.len_utf8()
+    } else {
+        0
     };
-
-    let mut last_closing_fence = None;
-    for i in first_opening_end + 1..n {
-        if closing_end(i).is_some() {
-            last_closing_fence = Some(i);
-        }
+    while let Some(next) = skippable_line(text, line_start) {
+        line_start = next;
     }
-    let last_closing_fence = last_closing_fence?;
+    let dash = hspace_end(text, line_start);
+    let open_end = line_end(text, dash);
+    if !is_fence(text, dash, open_end, "") {
+        return None;
+    }
+    let indent = &text[line_start..dash];
+    let yaml_start = next_line(text, open_end);
 
-    let mut opening_end = first_opening_end;
-    for &candidate in &opening_ends {
-        if candidate < last_closing_fence {
-            opening_end = candidate;
+    let mut first = yaml_start;
+    let mut closer: Option<usize> = None;
+    let mut unindented: Option<usize> = None;
+    let mut at = yaml_start;
+    while at < text.len() && closer.is_none_or(|closer| closer <= first) {
+        let end = line_end(text, at);
+        if is_fence(text, at, end, indent) {
+            closer = Some(at);
+        } else if at == first && text[at..end].bytes().all(|b| b == b' ' || b == b'\t') {
+            first = next_line(text, end);
+        } else if unindented.is_none() && !indent.is_empty() && is_fence(text, at, end, "") {
+            unindented = Some(at);
         }
+        let next = next_line(text, end);
+        if next == at {
+            break;
+        }
+        at = next;
     }
 
-    let body_start = opening_end + 1;
-    let body_line_offset = text[..body_start].iter().filter(|&&c| is_cr_lf(c)).count();
-    for i in body_start..=last_closing_fence {
-        if let Some(match_end) = closing_end(i) {
-            return Some(FrontMatter {
-                indent,
-                body: text[body_start..i].iter().collect(),
-                body_line_offset,
-                length: match_end + 1,
-            });
+    if let Some(closer) = closer {
+        let body_start = next_line(text, line_end(text, closer));
+        let yaml_end = if closer > yaml_start && text[..closer].ends_with('\n') {
+            closer - 1
+        } else {
+            closer
+        };
+        return Some(FrontMatter {
+            fence_start: line_start,
+            body_start,
+            yaml: Some((
+                text[yaml_start..yaml_end.max(yaml_start)].to_owned(),
+                indent.to_owned(),
+            )),
+            body_line_offset: text[..yaml_start].matches('\n').count(),
+        });
+    }
+    unindented.map(|unindented| FrontMatter {
+        fence_start: line_start,
+        body_start: next_line(text, line_end(text, unindented)),
+        yaml: None,
+        body_line_offset: 0,
+    })
+}
+
+/// Port of Mermaid 13's `closedFrontMatterEnd`: the end of a closed front matter block whose
+/// opening `---` starts `text`, which detection strips once more after the comments and directives
+/// are gone. The closing fence is the first `---` line at column 0, and a line break must follow
+/// it.
+fn closed_front_matter_end(text: &str) -> Option<usize> {
+    let open_end = line_end(text, 0);
+    if !is_fence(text, 0, open_end, "") {
+        return None;
+    }
+    let mut line = next_line(text, open_end);
+    while line > open_end && line < text.len() {
+        let end = line_end(text, line);
+        if is_fence(text, line, end, "") {
+            let after = next_line(text, end);
+            return (after != end).then_some(after);
         }
+        let next = next_line(text, end);
+        if next == line {
+            break;
+        }
+        line = next;
     }
     None
+}
+
+/// The text after a front matter block at its start, as detection strips it
+/// ([`closed_front_matter_end`]): the block is only located, its YAML is not read.
+pub(crate) fn strip_front_matter(text: &str) -> Cow<'_, str> {
+    match closed_front_matter_end(text) {
+        Some(end) => Cow::Borrowed(&text[end..]),
+        None => Cow::Borrowed(text),
+    }
 }
 
 /// Byte length of the blanks at the start of `text`.

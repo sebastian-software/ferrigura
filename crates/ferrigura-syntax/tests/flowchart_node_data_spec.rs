@@ -433,3 +433,15 @@ mod when_parsing_directions {
         );
     }
 }
+
+/// Mermaid 13 reads shape data with a YAML reader of its own, which rejects the anchors, aliases
+/// and tags that js-yaml accepted (MIGRATION "Flowchart syntax").
+#[test]
+fn rejects_a_yaml_anchor_in_shape_data() {
+    let error = parse("flowchart LR\n  A@{ shape: &s circle, label: x }\n").unwrap_err();
+    assert!(
+        format!("{error:?}").contains("tags, anchors and aliases"),
+        "{error:?}"
+    );
+    assert!(parse("flowchart LR\n  A@{ shape: circle, label: !!str x }\n").is_err());
+}
