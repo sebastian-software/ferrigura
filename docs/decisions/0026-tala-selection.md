@@ -3,6 +3,10 @@
 **Scope.** The engine selection used by Ferrigura and the distribution
 boundary of the TALA port.
 
+ELK Layered and TALA are the two flowchart layout engines. Both are supported
+engines with the same standing: their selection is part of the public
+interface described in [0022](./0022-stable-public-api.md).
+
 ## Decision
 
 Request the engine on the render call in Rust with
@@ -35,8 +39,7 @@ same spacing in both looks.
 
 The Rust library exposes a `tala` Cargo feature. It links the separately
 licensed `ferrigura-tala` crate. The CLI includes TALA in its default features,
-and the official npm package includes a TALA-enabled addon. The
-`experimental-tala` Cargo feature is an alias for `tala`.
+and the official npm package includes a TALA-enabled addon.
 
 ## Consequences
 

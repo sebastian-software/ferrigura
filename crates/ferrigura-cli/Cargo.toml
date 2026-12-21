@@ -22,7 +22,6 @@ doc = false
 [features]
 default = ["tala"]
 tala = ["dep:ferrigura-tala", "ferrigura/tala"]
-experimental-tala = ["tala"]
 
 [dependencies]
 ferrigura = { path = "../..", version = "0.17.1" }

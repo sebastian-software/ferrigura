@@ -108,7 +108,6 @@ path = "crates/ferrigura/tests/well_formed.rs"
 
 [features]
 tala = ["ferrigura-render/tala"]
-experimental-tala = ["tala"]
 
 [dependencies]
 ferrigura-text = { path = "crates/ferrigura-text", version = "0.17.1" }
