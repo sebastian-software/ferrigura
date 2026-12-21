@@ -15,6 +15,7 @@ use read_fonts::{FontRef, TableProvider};
 
 use crate::embed::{Fnv1a, parse_variation_defaults};
 use crate::error::TextError;
+use crate::format::ScriptMetrics;
 use crate::measure::ShapePlans;
 
 /// The default family selector, or the marker for a host-registered family.
@@ -123,6 +124,8 @@ pub(crate) struct FaceMeta {
     pub(crate) outlines: OutlineTable,
     /// Bitmask of covered ASCII code points (`0..128`) from the font's Unicode `cmap`.
     pub(crate) ascii_coverage: [u64; 2],
+    /// The sub- and superscript metrics from the `OS/2` table.
+    pub(crate) scripts: ScriptMetrics,
 }
 
 impl FaceMeta {
@@ -162,12 +165,20 @@ impl FaceMeta {
         } else {
             OutlineTable::Invalid
         };
+        let scripts = font.os2().map_or(ScriptMetrics::FALLBACK, |os2| {
+            ScriptMetrics::from_os2(
+                f64::from(metrics.units_per_em),
+                (os2.y_subscript_y_size(), os2.y_subscript_y_offset()),
+                (os2.y_superscript_y_size(), os2.y_superscript_y_offset()),
+            )
+        });
         Self {
             is_cff,
             h_line,
             variation_defaults,
             outlines,
             ascii_coverage,
+            scripts,
         }
     }
 

@@ -14,8 +14,8 @@ use std::fmt::Write as _;
 
 use ferrigura_model::flowchart::LabelType;
 use ferrigura_text::{
-    Face, FontStyle, FontWeight, Run, TextError, Word, layout_width, measure, measure_line_metrics,
-    split_line_keeping_words, split_line_to_fit_width, text_box,
+    Face, FontStyle, FontWeight, Run, Script, TextError, TextFormat, Word, layout_width, measure,
+    measure_line_metrics, split_line_keeping_words, split_line_to_fit_width, text_box,
 };
 
 use super::geom::{BBox, Point};
@@ -24,7 +24,9 @@ use crate::common::decode_entities;
 use crate::fast_hash::FastHashMap;
 use crate::fonts::FontFace;
 use crate::svg::{escape_into, label_text_into, push_number};
-use ferrigura_syntax::label::{BOLD, ITALIC, Piece as TextPiece, label_lines, label_source};
+use ferrigura_syntax::label::{
+    BOLD, ITALIC, Piece as TextPiece, STRIKE, SUB, SUP, UNDERLINE, label_lines, label_source,
+};
 
 /// The line height of labels, in ems: `lh` in `createFormattedText`.
 const LINE_HEIGHT: f64 = 1.1;
@@ -94,6 +96,12 @@ pub struct LabelRun {
     pub x: f64,
     /// The measured width.
     pub width: f64,
+    /// The run's place on the line and its lines.
+    pub format: TextFormat,
+    /// The size the run is drawn at, when it is not the label's: a sub- or superscript.
+    pub size: Option<f64>,
+    /// How far the run's baseline lies above the line's, in pixels.
+    pub rise: f64,
 }
 
 /// One line of a label.
@@ -347,6 +355,10 @@ impl LabelLayout {
                 out.push_str("</tspan>");
                 continue;
             }
+            // A line with a raised or lowered run places every run's baseline, so the run after
+            // a sub- or superscript is back on the line's.
+            let shifted = line.runs.iter().any(|run| run.rise != 0.0);
+            let mut previous: Option<&'static str> = None;
             for run in &line.runs {
                 out.push_str(r#"<tspan font-style=""#);
                 out.push_str(run.style.css_keyword());
@@ -364,11 +376,47 @@ impl LabelLayout {
                     out.push_str(&family);
                     out.push('"');
                 }
+                if let Some(size) = run.size {
+                    out.push_str(r#" font-size=""#);
+                    push_number(out, size);
+                    out.push('"');
+                }
                 out.push_str(r#" x=""#);
                 push_number(out, run.x);
-                out.push_str(r#"">"#);
-                label_text_into(out, &run.text, &run.face);
+                if shifted {
+                    out.push_str(r#"" y=""#);
+                    // To 1/1000 px, as the size and the shift are.
+                    push_number(out, ((line.baseline - run.rise) * 1000.0).round() / 1000.0);
+                }
+                out.push('"');
+                // The space before a word is drawn without the word's lines unless the word
+                // before has them too, as the tag that draws them starts at the word.
+                let decoration = run.format.decoration();
+                let (lead, body) = match run.text.strip_prefix(' ') {
+                    Some(body) if decoration.is_some() && previous != decoration => (" ", body),
+                    _ => ("", run.text.as_str()),
+                };
+                if let Some(decoration) = decoration
+                    && lead.is_empty()
+                {
+                    out.push_str(r#" text-decoration=""#);
+                    out.push_str(decoration);
+                    out.push('"');
+                }
+                out.push('>');
+                match decoration {
+                    Some(decoration) if !lead.is_empty() => {
+                        out.push_str(lead);
+                        out.push_str(r#"<tspan text-decoration=""#);
+                        out.push_str(decoration);
+                        out.push_str(r#"">"#);
+                        label_text_into(out, body, &run.face);
+                        out.push_str("</tspan>");
+                    }
+                    _ => label_text_into(out, body, &run.face),
+                }
                 out.push_str("</tspan>");
+                previous = decoration;
             }
             out.push_str("</tspan>");
         }
@@ -569,10 +617,12 @@ fn measure_label(
         Unmeasured {
             text: String,
             face: &'f FontFace,
+            format: TextFormat,
         },
         Measured {
             text: String,
             face: &'f FontFace,
+            format: TextFormat,
             width: f64,
             ink: ferrigura_text::Extent,
         },
@@ -588,6 +638,7 @@ fn measure_label(
                     .map(|(index, word)| Piece::Unmeasured {
                         text: rendered_word(&word.text, index != 0),
                         face: face_for_style(word.style),
+                        format: format_of(word.style),
                     })
                     .collect()
             })
@@ -604,15 +655,18 @@ fn measure_label(
             let mut whole_width = 0.0;
             for (index, word) in line.iter().enumerate() {
                 let face = face_for_style(word.style);
+                let format = format_of(word.style);
                 let text = rendered_word(&word.text, index != 0);
+                let size = format.size(face, wrap_size)?;
                 if same_size {
-                    match measure_line_metrics(&[Run { text: &text, face }], wrap_size) {
+                    match measure_line_metrics(&[Run { text: &text, face }], size) {
                         Ok((advance, ink)) => {
                             first_pass.push(advance);
                             whole_width += advance;
                             line_pieces.push(Piece::Measured {
                                 text,
                                 face,
+                                format,
                                 width: advance,
                                 ink,
                             });
@@ -620,17 +674,17 @@ fn measure_label(
                         Err(_) => {
                             // Fall back to advance-only measurement so outline errors on words
                             // that wrap away are deferred to placement, matching the two-pass path.
-                            let advance = layout_width(measure(face, &text, wrap_size)?);
+                            let advance = layout_width(measure(face, &text, size)?);
                             first_pass.push(advance);
                             whole_width += advance;
-                            line_pieces.push(Piece::Unmeasured { text, face });
+                            line_pieces.push(Piece::Unmeasured { text, face, format });
                         }
                     }
                 } else {
-                    let advance = layout_width(measure(face, &text, wrap_size)?);
+                    let advance = layout_width(measure(face, &text, size)?);
                     first_pass.push(advance);
                     whole_width += advance;
-                    line_pieces.push(Piece::Unmeasured { text, face });
+                    line_pieces.push(Piece::Unmeasured { text, face, format });
                 }
             }
             if whole_width <= width {
@@ -642,12 +696,14 @@ fn measure_label(
                 .map(|word| Word {
                     text: word.text.clone(),
                     face: face_for_style(word.style),
+                    format: format_of(word.style),
                 })
                 .collect();
             let wrapped_lines = if words.len() == 1 {
                 let is_original = |line: &[Word]| {
                     line.len() == 1
                         && std::ptr::eq(line[0].face, words[0].face)
+                        && line[0].format == words[0].format
                         && line[0].text == words[0].text
                 };
                 let mut fits = |line: &[Word]| -> Result<bool, TextError> {
@@ -671,11 +727,10 @@ fn measure_label(
             } else {
                 // Cache only original words. Wrapping also tries transient prefixes and
                 // suffixes of oversized words; retaining those could use quadratic space.
-                let mut advances: FastHashMap<*const Face, HashMap<&str, [Option<f64>; 2]>> =
-                    FastHashMap::default();
+                let mut advances: WordAdvances<'_> = FastHashMap::default();
                 for (index, word) in words.iter().enumerate() {
                     let entry = advances
-                        .entry(std::ptr::from_ref(word.face))
+                        .entry((std::ptr::from_ref(word.face), word.format.script))
                         .or_default()
                         .entry(word.text.as_str())
                         .or_insert([None; 2]);
@@ -686,7 +741,7 @@ fn measure_label(
                     for (index, word) in line.iter().enumerate() {
                         let variant = usize::from(index != 0);
                         let cached = advances
-                            .get_mut(&std::ptr::from_ref(word.face))
+                            .get_mut(&(std::ptr::from_ref(word.face), word.format.script))
                             .and_then(|words| words.get_mut(word.text.as_str()));
                         let advance =
                             if let Some(value) = cached.as_ref().and_then(|entry| entry[variant]) {
@@ -722,6 +777,7 @@ fn measure_label(
                         .map(|(index, word)| Piece::Unmeasured {
                             text: rendered_word(&word.text, index != 0),
                             face: font_face_for(word.face),
+                            format: word.format,
                         })
                         .collect(),
                 );
@@ -733,50 +789,57 @@ fn measure_label(
     let (lines, bbox) = {
         let mut placed_lines = Vec::with_capacity(pieces.len());
         let mut bbox: Option<BBox> = None;
-        let mut last_metrics: Option<(*const Face, ferrigura_text::TextBox)> = None;
+        let mut last_metrics: Option<(*const Face, Script, ferrigura_text::TextBox)> = None;
         for (index, line) in pieces.into_iter().enumerate() {
             let baseline = font_size * (1.0 + LINE_HEIGHT * index as f64);
             let mut widths = Vec::with_capacity(line.len());
             let mut width_sum = 0.0;
             let mut blank = true;
             for piece in line {
-                let (text, face, run_width, ink) = match piece {
+                let (text, face, format, run_width, ink) = match piece {
                     Piece::Measured {
                         text,
                         face,
+                        format,
                         width: run_width,
                         ink,
-                    } => (text, face, run_width, ink),
-                    Piece::Unmeasured { text, face } => {
-                        let (run_width, ink) =
-                            measure_line_metrics(&[Run { text: &text, face }], font_size)?;
-                        (text, face, run_width, ink)
+                    } => (text, face, format, run_width, ink),
+                    Piece::Unmeasured { text, face, format } => {
+                        let (run_width, ink) = measure_line_metrics(
+                            &[Run { text: &text, face }],
+                            format.size(face, font_size)?,
+                        )?;
+                        (text, face, format, run_width, ink)
                     }
                 };
                 if blank && text.bytes().any(|b| b != b' ') {
                     blank = false;
                 }
                 width_sum += run_width;
-                widths.push((text, face, run_width, ink));
+                widths.push((text, face, format, run_width, ink));
             }
             let mut x = match spec.anchor {
                 Anchor::Middle => -width_sum / 2.0,
                 Anchor::Start | Anchor::Origin => 0.0,
             };
             let mut runs = Vec::with_capacity(widths.len());
-            for (text, face, run_width, ink) in widths {
+            for (text, face, format, run_width, ink) in widths {
                 let face_ptr = std::ptr::from_ref::<Face>(face);
+                let size = format.size(face, font_size)?;
+                let rise = format.rise(face, font_size)?;
                 let metrics = match last_metrics {
-                    Some((ptr, metrics)) if ptr == face_ptr => metrics,
+                    Some((ptr, script, metrics)) if ptr == face_ptr && script == format.script => {
+                        metrics
+                    }
                     _ => {
-                        let metrics = text_box(face, font_size)?;
-                        last_metrics = Some((face_ptr, metrics));
+                        let metrics = text_box(face, size)?;
+                        last_metrics = Some((face_ptr, format.script, metrics));
                         metrics
                     }
                 };
                 let run_box = BBox::new(
                     x + ink.left,
-                    baseline - metrics.ascent,
+                    baseline - rise - metrics.ascent,
                     ink.width(),
                     metrics.height,
                 );
@@ -790,6 +853,9 @@ fn measure_label(
                     style: face.style(),
                     x,
                     width: run_width,
+                    format,
+                    size: (format.script != Script::Baseline).then_some(size),
+                    rise,
                 });
                 x += run_width;
             }
@@ -827,6 +893,10 @@ fn measure_label(
         anchor: spec.anchor,
     })
 }
+
+/// The advances of a line's words by face and script, then text: without and with the space
+/// before the word.
+type WordAdvances<'a> = FastHashMap<(*const Face, Script), HashMap<&'a str, [Option<f64>; 2]>>;
 
 /// The text of a word as it is drawn: after the first word of a line, with the space before it,
 /// unless it continues the word before ([`GLUE`]).
@@ -882,6 +952,22 @@ fn words_of(line: &[TextPiece]) -> Vec<LabelWord> {
     words
 }
 
+/// The format of a word from its style bits: a superscript wins over a subscript, as in Mermaid 13
+/// (`shiftOf` in `label.ts`).
+pub(crate) fn format_of(style: u8) -> TextFormat {
+    TextFormat {
+        script: if style & SUP != 0 {
+            Script::Super
+        } else if style & SUB != 0 {
+            Script::Sub
+        } else {
+            Script::Baseline
+        },
+        underline: style & UNDERLINE != 0,
+        strike: style & STRIKE != 0,
+    }
+}
+
 /// The index of a style's face: 0 regular, 1 bold, 2 italic, 3 bold italic.
 fn style_slot(style: u8) -> usize {
     usize::from(style & BOLD != 0) + 2 * usize::from(style & ITALIC != 0)
@@ -891,7 +977,7 @@ fn measure_word(word: &Word<'_>, leading_space: bool, size: f64) -> Result<f64, 
     Ok(layout_width(measure(
         word.face,
         &rendered_word(&word.text, leading_space),
-        size,
+        word.format.size(word.face, size)?,
     )?))
 }
 
@@ -907,7 +993,7 @@ fn measure_line_uncached(line: &[Word<'_>], size: f64) -> Result<f64, TextError>
 /// edge-label background box) without reconstructing [`LabelLine`] runs.
 fn place_bbox(lines: &[LabelLine], size: f64, anchor: Anchor) -> Result<BBox, TextError> {
     let mut bbox: Option<BBox> = None;
-    let mut last_metrics: Option<(*const Face, ferrigura_text::TextBox)> = None;
+    let mut last_metrics: Option<(*const Face, Script, ferrigura_text::TextBox)> = None;
     for (index, line) in lines.iter().enumerate() {
         let baseline = size * (1.0 + LINE_HEIGHT * index as f64);
         let mut widths = Vec::with_capacity(line.runs.len());
@@ -919,31 +1005,33 @@ fn place_bbox(lines: &[LabelLine], size: f64, anchor: Anchor) -> Result<BBox, Te
                     text: &run.text,
                     face: &run.face,
                 }],
-                size,
+                run.format.size(&run.face, size)?,
             )?;
             if blank && run.text.bytes().any(|b| b != b' ') {
                 blank = false;
             }
             width += run_width;
-            widths.push((&run.face, run_width, ink));
+            widths.push((&run.face, run.format, run_width, ink));
         }
         let mut x = match anchor {
             Anchor::Middle => -width / 2.0,
             Anchor::Start | Anchor::Origin => 0.0,
         };
-        for (face, run_width, ink) in widths {
+        for (face, format, run_width, ink) in widths {
             let face_ptr = std::ptr::from_ref::<Face>(face);
             let metrics = match last_metrics {
-                Some((ptr, metrics)) if ptr == face_ptr => metrics,
+                Some((ptr, script, metrics)) if ptr == face_ptr && script == format.script => {
+                    metrics
+                }
                 _ => {
-                    let metrics = text_box(face, size)?;
-                    last_metrics = Some((face_ptr, metrics));
+                    let metrics = text_box(face, format.size(face, size)?)?;
+                    last_metrics = Some((face_ptr, format.script, metrics));
                     metrics
                 }
             };
             let run_box = BBox::new(
                 x + ink.left,
-                baseline - metrics.ascent,
+                baseline - format.rise(face, size)? - metrics.ascent,
                 ink.width(),
                 metrics.height,
             );
@@ -1030,6 +1118,94 @@ mod tests {
                 .iter()
                 .all(|family| *family == ferrigura_text::FontFamily::Mono)
         );
+    }
+
+    /// Mermaid 13's `label.spec.ts` input (D710): `<sub>` and `<sup>` are measured and drawn at the
+    /// face's script size, off the baseline, and the run after them is back on it.
+    #[test]
+    fn draws_sub_and_superscripts_at_their_size_and_place() {
+        let spec = spec("H<sub>2</sub>O x<sup>2</sup>", LabelType::String, &[]);
+        let layout = layout(&spec).expect("lays out");
+        let line = &layout.lines[0];
+        let runs: Vec<(&str, Option<f64>, f64)> = line
+            .runs
+            .iter()
+            .map(|run| (run.text.as_str(), run.size, run.rise))
+            .collect();
+        assert_eq!(
+            runs,
+            [
+                ("H", None, 0.0),
+                ("2", Some(11.184), -2.24),
+                ("O", None, 0.0),
+                (" x", None, 0.0),
+                ("2", Some(11.184), 7.664),
+            ]
+        );
+        // Measurement equals drawing: each run starts where the one before ends, and a script
+        // run is as wide as its text at the script's size.
+        for pair in line.runs.windows(2) {
+            assert_eq!(pair[1].x, pair[0].x + pair[0].width);
+        }
+        let face = &line.runs[1].face;
+        assert_eq!(
+            line.runs[1].width,
+            measure_line_metrics(&[Run { text: "2", face }], 11.184)
+                .unwrap()
+                .0
+        );
+        // The superscript reaches above the line's own box, and the box follows it.
+        let plain = super::layout(&spec_with("Hx", LabelType::String)).expect("lays out");
+        assert!(layout.bbox.y < plain.bbox.y);
+        let svg = layout.svg("");
+        assert!(
+            svg.contains(r#"font-size="11.184" x=""#)
+                && svg.contains(r#"" y="18.24">2</tspan>"#)
+                && svg.contains(r#"" y="8.336">2</tspan>"#),
+            "{svg}"
+        );
+        assert!(svg.contains(r#"" y="16">O</tspan>"#), "{svg}");
+    }
+
+    fn spec_with(text: &str, label_type: LabelType) -> LabelSpec<'_> {
+        spec(text, label_type, &[])
+    }
+
+    /// `<u>` and `<s>` draw their lines on the words they hold; the space before a word is
+    /// underlined only when the word before is too.
+    #[test]
+    fn draws_underline_and_strike_through_on_their_words() {
+        let spec = spec(
+            "a <u>b c</u> <s>d</s> <b><u>e</u></b>",
+            LabelType::String,
+            &[],
+        );
+        let layout = layout(&spec).expect("lays out");
+        let plain =
+            layout_inheriting(&spec_with("a b c d e", LabelType::String), None).expect("lays out");
+        let widths = |layout: &LabelLayout| -> Vec<f64> {
+            layout.lines[0].runs.iter().map(|run| run.width).collect()
+        };
+        assert_eq!(widths(&layout)[..4], widths(&plain)[..4]);
+        let svg = layout.svg("");
+        assert!(
+            svg.contains(r#"> <tspan text-decoration="underline">b</tspan></tspan>"#),
+            "{svg}"
+        );
+        assert!(
+            svg.contains(r#" text-decoration="underline"> c</tspan>"#),
+            "{svg}"
+        );
+        assert!(
+            svg.contains(r#"> <tspan text-decoration="line-through">d</tspan></tspan>"#),
+            "{svg}"
+        );
+        assert!(
+            svg.contains(r#"font-weight="bold" x=""#) && svg.contains("underline\">e</tspan>"),
+            "{svg}"
+        );
+        // Only the `<text>` and its line carry a `y`: no run leaves the baseline.
+        assert_eq!(svg.matches(" y=\"").count(), 2, "{svg}");
     }
 
     /// The text of a label as the SVG shows it: the words of all lines, one after the other, as
