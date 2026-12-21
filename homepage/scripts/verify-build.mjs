@@ -2,9 +2,9 @@
 // Checks the prerendered site after `ardo build`: every page wears the
 // Monografie header and footer, documentation reads in the Monografie reading
 // layout and nothing renders or bundles the retired Ferra theme,
-// the homepage carries the release, its drawings, the qualified share of the ten types and
-// the figures of the coverage table and of the origin record, the diagram reference carries the
-// per-type figures, and the only local stylesheet stays scoped to the homepage.
+// the homepage carries the release, its drawings and
+// the figures of the coverage table and of the origin record, and the only local stylesheet stays
+// scoped to the homepage's specimens.
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -92,13 +92,6 @@ for (const page of expectedPages) {
     verifyHomepage(html);
     continue;
   }
-  // The per-type figures left the homepage for the diagram reference.
-  if (page === 'diagrams/overview/index.html') {
-    const missing = coverage.types
-      .map((row) => `${row.parsed} inputs as Mermaid reads them`)
-      .filter((fragment) => !html.includes(fragment));
-    assert.deepEqual(missing, [], 'The diagram reference is missing per-type figures');
-  }
   const blocks = [...html.matchAll(/<pre\b[^>]*>/g)];
   assert(
     blocks.every(([tag]) => tag.includes('tabindex="0"')),
@@ -116,30 +109,22 @@ for (const page of expectedPages) {
 }
 
 function verifyHomepage(html) {
-  // The headings spell the number of types as a word.
-  assert.equal(coverage.types.length, 10, 'The homepage says "ten types"; update its wording');
   const required = [
     `v${site.version}`,
     'class="mono fgr-site"',
     'data-product="ferrigura"',
-    'Same Mermaid. Calmer drawings. No browser.',
-    // The opening shows real output: the same loop drawn by Mermaid 13 and by Ferrigura.
-    'src="/renderer-comparison/delivery-cycle-mermaid13.svg"',
-    'src="/renderer-comparison/delivery-cycle-ferrigura.svg"',
-    // The layout decision shows the review flowchart from the gallery.
-    'src="/renderer-comparison/gallery-flowchart-mermaid13.svg"',
-    'src="/renderer-comparison/gallery-flowchart-ferrigura.svg"',
+    'A diagram you can edit in a pull request.',
     // The drawings that stand on the page before any choice is made.
-    'id="homepage-hierarchy-decision"',
-    'src="/renderer-comparison/hierarchy-decision-mermaid13.svg"',
+    'id="homepage-flowchart"',
+    'id="homepage-hierarchy-pipeline"',
     'id="homepage-scheme-light"',
     'id="homepage-scheme-dark"',
-    // The share of the ten types keeps its method beside it.
-    'not an official statistic',
     // Today's figures, recomputed from the coverage table and the snapshot manifest.
+    `${coverage.types.length}</em>`,
     `<dd class="mono-figure">${grouped(coverage.parsed)}</dd>`,
     `<dd class="mono-figure">${grouped(coverage.specs)}</dd>`,
     `<dd class="mono-figure">${grouped(coverage.pinned)}</dd>`,
+    ...coverage.types.map((row) => `${grouped(row.parsed)} inputs`),
     // The origin record, set apart from today's checks.
     'Where it started',
     'What is checked today',
@@ -149,18 +134,13 @@ function verifyHomepage(html) {
     // The published anchors.
     ...[
       'overview',
-      'compare',
-      'why',
-      'layout-engines',
       'example',
       'text',
       'schemes',
-      'types',
       'checked',
       'alternatives',
       'runtimes',
       'family',
-      'install',
       'start',
     ].map((id) => `id="${id}"`),
   ];
