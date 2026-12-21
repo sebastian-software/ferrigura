@@ -834,3 +834,10 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* The shared table view sizes its summary to its text. On a narrow phone with
+   wide system fonts that text is wider than the page, so let it wrap. */
+.mono .fgr-pair .mono-table-view summary,
+.mono .fgr-hero-figure .mono-table-view summary {
+  max-width: 100%;
+}
