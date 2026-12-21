@@ -51,7 +51,7 @@ Quirks of the lexer and grammar that ferrigura keeps:
 - A quoted string may span lines. An empty string gives no token (the closing quote pops the state before the string rule runs), so `title ""` is an error while `title " "` is accepted. A backtick outside quotes is a lexical error; Mermaid's Markdown-string rule is garbled by Jison and never matches a text a reader writes.
 - Statements need no line break between them (`line [1, 2] bar [3, 4]`), and `;` is a line break. The header may be left out. `accTitle:` and `accDescr:` take the rest of the line; `accDescr { … }` keeps its lines and collapses blank runs.
 - An axis or band given without a title sets the axis title to `""`; a title given with the data is set after the axis setter.
-- A plot with no data (`line []`) is a parse error; a diagram with a title and no plot parses and fails when drawn.
+- A plot with no data (`line []`) is a parse error; a diagram with a title and no plot parses and fails when drawn, with Mermaid 13's message `No Plot to render, please provide a plot with some data`. Mermaid 13 rejects it already at the parse; ferrigura keeps the parse of the 12.4.1 grammar, whose ported spec parses charts without a plot.
 
 The DB keeps these behaviors of `xychartDb.ts`:
 

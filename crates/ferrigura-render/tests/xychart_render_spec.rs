@@ -201,6 +201,23 @@ fn a_chart_without_a_plot_is_an_error() {
     assert!(matches!(result, Err(RenderError::Layout(_))), "{result:?}");
 }
 
+/// A chart without a plot fails with Mermaid 13's message (`XYCHART_NO_PLOT`, #508), whatever else
+/// it declares.
+#[test]
+fn a_chart_without_a_plot_names_the_missing_plot() {
+    for text in [
+        "xychart\n  title \"Only\"\n",
+        "xychart\n  title No plot\n  x-axis [a, b]\n",
+    ] {
+        let result = draw_with(text, &[], false);
+        assert!(
+            matches!(&result, Err(RenderError::Layout(message))
+                if message == "No Plot to render, please provide a plot with some data"),
+            "{result:?}"
+        );
+    }
+}
+
 #[test]
 fn an_entity_placeholder_in_the_title_reads_as_an_entity() {
     // `#quot;` is `&quot;` on the page, which the browser reads as a quotation mark.
