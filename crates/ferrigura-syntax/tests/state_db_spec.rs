@@ -89,3 +89,71 @@ fn should_have_functions_used_in_flow_jison_as_own_property() {
     // stateDb.spec.js checks that the JISON's helper functions are own properties of the JS
     // object. The port has no such object, so there is nothing to check.
 }
+
+/// From Mermaid 13's `packages/diagram-state/src/parser/parse.spec.ts` (D115): a composite whose
+/// last region is empty (`--` right before `}`) loses its dividers and is drawn without regions.
+/// Mermaid 13 also warns (`EMPTY_REGION`); ferrigura's parse has no warnings.
+mod mermaid_13_trailing_empty_region {
+    use super::*;
+    use ferrigura_model::state::Statement;
+
+    fn kinds(doc: &[Statement]) -> Vec<(String, Option<String>)> {
+        doc.iter()
+            .filter_map(|statement| match statement {
+                Statement::State(state) => Some((state.id.clone(), state.kind.clone())),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn drops_a_trailing_empty_region() {
+        let diagram = parse_ok(
+            "stateDiagram-v2\n  state X {\n    A\n    --\n  }\n  state Y {\n    B\n    --\n  }\n",
+        );
+        for (composite, member) in [("X", "A"), ("Y", "B")] {
+            let doc = state(&diagram, composite)
+                .doc
+                .as_deref()
+                .expect("a composite");
+            assert_eq!(
+                kinds(doc),
+                [(member.to_owned(), Some("default".to_owned()))]
+            );
+        }
+        assert!(diagram.states.iter().all(|entry| entry.kind != "divider"));
+    }
+
+    #[test]
+    fn drops_every_divider_of_the_composite() {
+        let diagram = parse_ok("stateDiagram-v2\n  state X {\n    A\n    --\n    B\n    --\n  }\n");
+        let doc = state(&diagram, "X").doc.as_deref().expect("a composite");
+        assert_eq!(
+            kinds(doc),
+            [
+                ("A".to_owned(), Some("default".to_owned())),
+                ("B".to_owned(), Some("default".to_owned()))
+            ]
+        );
+    }
+
+    #[test]
+    fn still_splits_regions_when_the_last_one_has_states() {
+        let diagram = parse_ok("stateDiagram-v2\n  state X {\n    A\n    --\n    B\n  }\n");
+        let composite = diagram
+            .document
+            .iter()
+            .find_map(|statement| match statement {
+                Statement::State(state) if state.id == "X" => state.doc.as_deref(),
+                _ => None,
+            })
+            .expect("the composite X");
+        let regions = kinds(composite);
+        assert_eq!(regions.len(), 2, "{regions:?}");
+        assert!(
+            regions
+                .iter()
+                .all(|(_, kind)| kind.as_deref() == Some("divider"))
+        );
+    }
+}

@@ -116,8 +116,10 @@ pub(crate) fn translate_root(document: &mut [Statement], regions: &mut usize) {
                 };
 
                 // Each divider takes the statements before it; the statements after the last one
-                // become a trailing region. Without a divider, or with an empty trailing list, the
-                // document stays.
+                // become a trailing region. Without a divider the document stays, and so does a
+                // document the first pass already split into regions. With an empty trailing list
+                // Mermaid 13 drops the `--` dividers and draws the composite without regions
+                // (D115); Mermaid 12 kept them and could not draw them.
                 let mut split = Vec::new();
                 let mut current = Vec::new();
                 for statement in &document {
@@ -137,8 +139,17 @@ pub(crate) fn translate_root(document: &mut [Statement], regions: &mut usize) {
                     trailing.doc = Some(current);
                     split.push(Statement::State(trailing));
                     split
+                } else if split.is_empty() {
+                    document
                 } else {
                     document
+                        .into_iter()
+                        .filter(|statement| {
+                            !matches!(statement, Statement::State(divider)
+                                if divider.kind.as_deref() == Some("divider")
+                                    && divider.doc.is_none())
+                        })
+                        .collect()
                 };
 
                 state.doc = Some(document);

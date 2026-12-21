@@ -73,7 +73,7 @@ Quirks of the reference that are kept on purpose:
 - Whitespace before a line break swallows it, so `click A "x" "y"  ` followed by a line is an error.
 - A block note keeps the indentation of its later lines; `note right of A  : text` (two blanks before the colon) keeps the colon in the text.
 - `state "x" as S1:alt` has the descriptions `["x", "alt"]` and the id `S1`; with a body the description and id are kept raw. `[*] : desc` gives the start state a description.
-- A trailing `--` in a composite is a leaf divider with no `doc`. The reference cannot draw it (`No such shape: divider`), and neither does the renderer.
+- A composite whose last region is empty (a `--` right before `}`) loses its dividers and is drawn without regions, as in Mermaid 13 (D115). Mermaid 12 kept each `--` as a leaf divider and could not draw it (`No such shape: divider`). Mermaid 13 also warns (`EMPTY_REGION`); the parse has no warnings.
 - A composite id with a trailing blank (`state "x" as [*] {`) is keyed `[*]` in the DB and drawn as `<parent>_start`, because the second `docTranslator` pass trims it.
 - `classDef … color:x` also puts `fill:x` into `textStyles`, which only the DB holds. `style A …` twice replaces the first; `class A,B foo` gives both `foo`.
 - A `style` or `classDef` statement is split at every comma, and, as in Mermaid 13, a piece without `:` is joined back onto the one before it when that one has an open parenthesis or is a `font-family` list, so `fill:rgb(255, 200, 200)` stays one declaration.
