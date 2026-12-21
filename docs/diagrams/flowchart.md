@@ -144,6 +144,7 @@ Quirks of the grammar that ferrigura keeps on purpose:
 - **`linkStyle` index.** An index out of range is an error with the reference's text; `linkStyle` before the first edge is an error too.
 - **Edge limit.** More than `maxEdges` edges is an error from `addSingleLink`, after the edge's id is computed.
 - **`@` and shape data.** `e1@-->B` is a link id, and `e1@{ animate: true }` is shape data on an edge id. A link id has no blank, quote, bracket or `|`, so it can follow a node's shape without a blank (`A[bla]e1@--> B`, `A@{ shape: circle }e1@--> B`), `E[me@example.com]` is a label, and `A e[1]@--> B` is an error. Spaces and tabs may separate a node from its shape data on the same line. A `^` in unquoted shape data is a lexical error.
+- **A bare `subgraph`.** A subgraph with neither id nor title gets the id `subGraph` and the count of subgraphs before it, with an empty title, as in Mermaid 13; Mermaid 12 failed on it.
 - **Dead grammar.** `TESTSTR`, `PCT`, `UNIT`, the lexer states `vertex` and `href`, and the `double_arrow` branch of `destructLink` are never reached, and ferrigura has no code for them.
 
 Error texts are ferrigura's own. Where a ported spec asserts Mermaid's exact text, it asserts that the parse fails, and where. The DB's own messages (an unknown shape, the edge limit, the `linkStyle` index) keep the reference's wording.

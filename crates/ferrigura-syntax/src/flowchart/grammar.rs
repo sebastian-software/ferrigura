@@ -390,14 +390,14 @@ impl Parser<'_> {
                     },
                     &body,
                 );
-                return self.db(subgraph_id).map(Statement::Subgraph);
+                return Ok(Statement::Subgraph(subgraph_id));
             }
             _ => return self.syntax("expected a subgraph id or title"),
         }
         let body = self.document(true)?;
         self.expect(Kind::End, "'end'")?;
         let subgraph_id = self.db.add_subgraph(Some(&id), id_is_title, &title, &body);
-        self.db(subgraph_id).map(Statement::Subgraph)
+        Ok(Statement::Subgraph(subgraph_id))
     }
 
     /// `vertexStatement`: a chain of node groups joined by links. The DB gets each vertex when
