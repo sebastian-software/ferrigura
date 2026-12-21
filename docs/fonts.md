@@ -69,6 +69,14 @@ the nearest registered weight in the requested style, choosing the lighter weigh
 distance. Missing italic uses an upright design. The SVG disables synthetic weight and slant and
 binds each supplied design to its own subset family, so the browser selects the measured design.
 
+A character the selected design lacks comes first from another design of the same family: the
+nearest weight, then the same style, then the lighter weight. A bold italic label therefore takes
+a character from the bold, then the italic, then the regular, before the next family in the list,
+the explicit fallbacks or the default symbol and emoji faces. Supplied designs stand at the front of
+the resolved fallback chain. The default text families embed the borrowed characters in a family
+named after their own with the suffix `-styles`, declared with the requested weight and style and
+limited to those characters by `unicode-range`, so the browser draws them from the measured design.
+
 Each renderer owns immutable font bytes and resolved handles. It is safe to reuse or render
 concurrently; renderers with different bytes under the same alias have different identities and
 do not share a configuration-only font cache. Low-level resolved `Arc<Face>` handles also remain

@@ -581,6 +581,42 @@ pub static FACES: [&Face; 11] = [
     &TWEMOJI_EMOJI,
 ];
 
+/// The order in which the other designs of a family stand in for a character that the requested
+/// design lacks: the nearest weight first, then the same style before the other, then the lighter
+/// weight. Weight is kept before slant, as resolution already sets a missing italic in the upright
+/// design, so a bold italic label borrows from the bold before the italic, and from the regular
+/// last.
+pub(crate) fn style_fallback_key(
+    requested: (u16, FontStyle),
+    candidate: (u16, FontStyle),
+) -> (u16, bool, u16) {
+    (
+        candidate.0.abs_diff(requested.0),
+        candidate.1 != requested.1,
+        candidate.0,
+    )
+}
+
+/// The other designs of a default text family (sans or mono) in the order of
+/// [`style_fallback_key`], or nothing for any other family.
+pub(crate) fn default_style_fallbacks(primary: &Face) -> impl Iterator<Item = &'static Face> {
+    let family = primary.family();
+    let requested = (primary.weight().css_value(), primary.style());
+    let text_family = matches!(family, FontFamily::Sans | FontFamily::Mono);
+    let mut designs = [
+        (FontWeight::Normal, FontStyle::Normal),
+        (FontWeight::Normal, FontStyle::Italic),
+        (FontWeight::Bold, FontStyle::Normal),
+        (FontWeight::Bold, FontStyle::Italic),
+    ];
+    designs
+        .sort_by_key(|&(weight, style)| style_fallback_key(requested, (weight.css_value(), style)));
+    designs
+        .into_iter()
+        .filter(move |&(weight, style)| text_family && (weight.css_value(), style) != requested)
+        .map(move |(weight, style)| face(family, weight, style))
+}
+
 /// The default face for one (family, weight, style) choice.
 ///
 /// Every default combination has a face. `Registered` is not a default family: use

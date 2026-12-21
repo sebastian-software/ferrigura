@@ -16,7 +16,9 @@ use harfrust::{Buffer, ShapeOptions, ShapePlan, ShapePlanKey, ShaperFont, shape}
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::error::TextError;
-use crate::fonts::{Face, FontData, FontFamily, FontStyle, FontWeight, face};
+use crate::fonts::{
+    Face, FontData, FontFamily, FontStyle, FontWeight, default_style_fallbacks, face,
+};
 
 /// One run of text set in one face, for [`measure_line`].
 #[derive(Debug, Clone, Copy)]
@@ -85,9 +87,13 @@ pub fn checked_fallback_runs<'a, 'f>(
 }
 
 /// The stretches of a run as a browser sets them with the run's font-family list, which is the
-/// run's own face and then the fallback faces of [`fallback_faces`].
+/// run's own face, then the other designs of its family, then the fallback faces of
+/// [`fallback_faces`].
 ///
-/// A character the run's face lacks is set in the first fallback face that covers it. Every other
+/// A character the run's face lacks is set in the first of those faces that covers it. The other
+/// designs of the family come in the order of nearest weight, then the same style, then the lighter
+/// weight, so a bold italic run borrows from the bold, then the italic, then the regular. A
+/// registered face carries the same order at the front of its fallback chain. Every other
 /// character stays in the run's face, where a character that no face covers is drawn with the
 /// face's own missing glyph. Consecutive characters in one face form one stretch, so the stretches
 /// follow each other in the order of the text and cover all of it. A run without any such character
@@ -176,8 +182,8 @@ fn find_fallback(primary: &Face, character: char) -> &Face {
             .find(|fallback| fallback.covers(character))
             .unwrap_or(primary)
     } else {
-        fallback_faces()
-            .into_iter()
+        default_style_fallbacks(primary)
+            .chain(fallback_faces())
             .find(|fallback| fallback.covers(character))
             .unwrap_or(primary)
     }

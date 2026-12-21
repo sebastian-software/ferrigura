@@ -32,7 +32,8 @@ for warning in FontRegistry::missing_glyphs(&face, "Hello →") {
 # Ok::<(), ferrigura_text::TextError>(())
 ```
 
-Family matching ignores ASCII case. The first registered name wins; other registered names in the
+Family matching ignores ASCII case. The first registered name wins; the family's other designs
+(nearest weight, then the same style, then the lighter weight), other registered names in the
 list, then `set_fallbacks`, supply per-character fallback. Generic names have no implicit meaning:
 register `sans-serif` explicitly if that is the name callers request. An unresolved primary list
 fails even when the fallback chain contains a font. Weights use the nearest registered design in

@@ -287,3 +287,34 @@ fn a_comma_inside_a_style_value_keeps_the_value_whole() {
     assert!(er.contains("font-family:Georgia, serif"), "{er}");
     assert!(er.contains("font-family:Courier, monospace"), "{er}");
 }
+
+#[test]
+fn styled_text_draws_a_character_its_design_lacks_from_another_design_of_the_family() {
+    // `er-diagram/visual-check/an-er-diagram-with-unicode-text-default.mmd`: the bold italic
+    // design lacks `ζ`, which the bold has. The bold designs lack the spacing tonos `΄`, which has
+    // no canonical decomposition, and the italic and bold designs lack `Ά`; the regular has both.
+    // Each styled path draws them as text, from the family's style fallback.
+    let mut failures = Vec::new();
+    for (kind, source) in [
+        ("<b> and <i>", "flowchart LR\n  A[\"<b>΄</b> <i>Ά</i>\"]\n"),
+        (
+            "flowchart Markdown",
+            "flowchart LR\n  A[\"`**΄** *Ά* ***ζ***`\"]\n",
+        ),
+        ("state Markdown", "stateDiagram-v2\n  A: **΄** *Ά*\n"),
+        (
+            "ER Markdown",
+            "erDiagram\n  _**testζ**_ {\n    string **΄** \"*Ά*\"\n  }\n",
+        ),
+        ("mindmap Markdown", "mindmap\n  root\n    **΄** _Ά_\n"),
+    ] {
+        let svg = svg(source);
+        if svg.contains("fg-notdef") {
+            failures.push(format!("{kind} draws a missing glyph"));
+        }
+        if !svg.contains("-sans-styles\"") {
+            failures.push(format!("{kind} has no style fallback"));
+        }
+    }
+    assert_eq!(failures, Vec::<String>::new());
+}
