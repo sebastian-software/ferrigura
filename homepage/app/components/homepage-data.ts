@@ -1,6 +1,6 @@
 import { family } from 'ferramenta-family/registry';
 
-/* Facts the homepage's chapters share: the registry entry and number formatting. */
+/* Facts the homepage's sections share: the registry entry and number formatting. */
 
 const member = family.find((entry) => entry.name === 'ferrigura');
 if (member === undefined) throw new Error('Ferrigura is missing from the family registry.');
