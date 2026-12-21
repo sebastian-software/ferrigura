@@ -258,7 +258,7 @@ dependencies = [
 
 [[package]]
 name = "ferrigura"
-version = "0.17.0"
+version = "0.17.1"
 dependencies = [
  "ferrigura-model",
  "ferrigura-render",
@@ -271,7 +271,7 @@ dependencies = [
 
 [[package]]
 name = "ferrigura-cli"
-version = "0.17.0"
+version = "0.17.1"
 dependencies = [
  "ferrigura",
  "ferrigura-elk",
@@ -287,7 +287,7 @@ dependencies = [
 
 [[package]]
 name = "ferrigura-cose"
-version = "0.17.0"
+version = "0.17.1"
 dependencies = [
  "ferrigura-jsmath",
  "serde_json",
@@ -295,7 +295,7 @@ dependencies = [
 
 [[package]]
 name = "ferrigura-elk"
-version = "0.17.0"
+version = "0.17.1"
 dependencies = [
  "indexmap",
  "serde",
@@ -304,11 +304,11 @@ dependencies = [
 
 [[package]]
 name = "ferrigura-jsmath"
-version = "0.17.0"
+version = "0.17.1"
 
 [[package]]
 name = "ferrigura-model"
-version = "0.17.0"
+version = "0.17.1"
 dependencies = [
  "ferroni",
  "ryu-js",
@@ -319,7 +319,7 @@ dependencies = [
 
 [[package]]
 name = "ferrigura-node"
-version = "0.17.0"
+version = "0.17.1"
 dependencies = [
  "ferrigura",
  "ferrigura-model",
@@ -332,7 +332,7 @@ dependencies = [
 
 [[package]]
 name = "ferrigura-path"
-version = "0.17.0"
+version = "0.17.1"
 dependencies = [
  "ferrigura-jsmath",
  "serde_json",
@@ -341,7 +341,7 @@ dependencies = [
 
 [[package]]
 name = "ferrigura-render"
-version = "0.17.0"
+version = "0.17.1"
 dependencies = [
  "base64",
  "ferrigura-cose",
@@ -360,7 +360,7 @@ dependencies = [
 
 [[package]]
 name = "ferrigura-syntax"
-version = "0.17.0"
+version = "0.17.1"
 dependencies = [
  "ferrigura-model",
  "ferroni",
@@ -371,7 +371,7 @@ dependencies = [
 
 [[package]]
 name = "ferrigura-tala"
-version = "0.17.0"
+version = "0.17.1"
 dependencies = [
  "allocation-counter",
  "ryu-js",
@@ -381,7 +381,7 @@ dependencies = [
 
 [[package]]
 name = "ferrigura-text"
-version = "0.17.0"
+version = "0.17.1"
 dependencies = [
  "base64",
  "harfrust",

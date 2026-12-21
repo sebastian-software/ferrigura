@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.17.1](https://github.com/sebastian-software/ferrigura/compare/v0.17.0...v0.17.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* **deps:** update rust crate libc to v0.2.192 ([#598](https://github.com/sebastian-software/ferrigura/issues/598)) ([abf3d34](https://github.com/sebastian-software/ferrigura/commit/abf3d34d5c3c18c0aad60fb39278ba167f352f97))
+* **deps:** update rust crates and build tooling ([#602](https://github.com/sebastian-software/ferrigura/issues/602)) ([d499670](https://github.com/sebastian-software/ferrigura/commit/d499670ef58da59f042fffde3b027e1032c52311))
+
 ## [0.17.0](https://github.com/sebastian-software/ferrigura/compare/v0.16.1...v0.17.0) (2026-12-21)
 
 
