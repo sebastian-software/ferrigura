@@ -51,8 +51,6 @@ jobs:
       - name: Install website dependencies
         working-directory: homepage
         run: pnpm install --frozen-lockfile
-      - name: Install the native link checker
-        run: cargo install --locked ferrolink --version 0.2.1
       - name: Install Chromium
         working-directory: homepage
         run: pnpm exec playwright install --with-deps chromium
