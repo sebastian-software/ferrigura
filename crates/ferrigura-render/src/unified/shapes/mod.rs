@@ -237,7 +237,7 @@ pub fn node_label(
         } else {
             &text
         },
-        label_type: node.label_type,
+        label_type: node.label_reading(),
         width: wrapping_width,
         is_node: true,
         add_background: node.icon.is_some() || node.img.is_some(),

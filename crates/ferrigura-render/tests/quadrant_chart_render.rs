@@ -206,10 +206,10 @@ fn a_bare_chart_writes_its_empty_texts_and_groups() {
 }
 
 #[test]
-fn an_entity_placeholder_is_written_as_an_entity_and_the_font_covers_its_character() {
-    // `#35;` is a placeholder in the model; the whole-SVG pass writes it as the entity (`&#35;`).
+fn an_entity_placeholder_is_written_as_its_character_and_the_font_covers_it() {
+    // `#35;` is a placeholder in the model; the text is written with the character it names.
     let svg = draw("quadrantChart\n  quadrant-2 #35; hash\n");
-    assert!(svg.contains(">&#35; hash</text>"), "{svg}");
+    assert!(svg.contains("># hash</text>"), "{svg}");
     assert!(!svg.contains("ﬂ°°"), "{svg}");
     assert!(svg.contains("@font-face"), "{svg}");
 }

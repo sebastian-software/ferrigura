@@ -306,7 +306,7 @@ pub fn label_wrapped(
     let spec = LabelSpec {
         fonts: fonts.clone(),
         text: &edge.label,
-        label_type: edge.label_type,
+        label_type: edge.label_reading(),
         width,
         is_node: false,
         add_background: true,

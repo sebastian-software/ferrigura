@@ -97,7 +97,7 @@ The renderer ports `ganttRenderer.js` and `styles.js`. `mod.rs` sizes the diagra
 
 ## Known gaps
 
-- Entity names other than the five of XML stay as text (`&name;`); a browser would decode the HTML names. Placeholders written by the parser (`ﬂ°°N¶ß`, `ﬂ°name¶ß`) are read back to the character they name.
+- Character references are decoded by Mermaid 13's table of 70 names, typed (`&amp;`) or written as `#name;`; other names stay as written (`&alpha;`) ([0028](../decisions/0028-label-text-as-mermaid-13-reads-it.md)). Tags, Markdown strings and written line breaks are drawn as written, on one line.
 - Clickable task labels request bold in CSS. The [task renderer](../../crates/ferrigura-render/src/gantt/draw.rs) requests the bold face from a registered family. Without a matching face a viewer can synthesize bold.
 - A `weekday` that is not a day name makes the reference's tick function undefined and throw; ferrigura returns a render error.
 - A task whose dates cannot be resolved is drawn with `NaN` in `x`, `width` and `transform-origin`, as the reference does; no fixture has one.

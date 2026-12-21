@@ -41,19 +41,14 @@ pub fn js_trim(text: &str) -> &str {
     text.trim_matches(is_js_whitespace)
 }
 
-/// The text an SVG text node shows for a string of the diagram. The reference's text is the string
-/// itself; its markup escapes it, and `decodeEntities` (`utils.ts` 904-906) turns the placeholders of
-/// the entities the user typed into the references they stand for. The browser reads those
-/// references, so the shown text is the string with its placeholders read and its references decoded
-/// (`decode_references`), and the element that holds it escapes it again on output. A title that
-/// holds `&amp;` after sanitizing therefore shows `&amp;`, as the reference's does.
+/// The text an SVG text node shows for a string of the diagram, as Mermaid 13 reads text drawn
+/// without label layout (`decodeEntities` of its core, decisions D561 and D563 of its log): the
+/// placeholders of the codes the user typed (`#name;`) become references, and every reference that
+/// labels decode, typed or not, becomes its character. A code or reference by a name that labels
+/// do not decode stays as written.
 #[must_use]
 pub fn shown_text(text: &str) -> String {
-    let escaped = text
-        .replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;");
-    ferrigura_syntax::sanitize::decode_references(&decode_entities(&escaped))
+    ferrigura_syntax::label::decode_label_entities(&decode_entities(text)).into_owned()
 }
 
 /// Resolves Mermaid's internal entity placeholders (`ﬂ°°<digits>¶ß` and `ﬂ°<name>¶ß`) into their

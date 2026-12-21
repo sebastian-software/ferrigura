@@ -38,6 +38,14 @@ pub fn render(input: &Context<'_, ClassDiagram, Section<'_>>) -> Result<String, 
     let diagram = input.diagram;
 
     let mut data = data::get_data(diagram, input.section, input.globals, input.theme.light);
+    // Mermaid 13 reads a class diagram's labels as plain text by default, so that a private
+    // member written `- String id` is no list item (`markdownAlwaysOn`, its D938).
+    data.read_labels(
+        input
+            .globals
+            .markdown_always_on(input.section.class.markdown_always_on, false),
+        true,
+    );
     // `classRenderer-v3-unified.ts` 59: the diagram type names the markers and their class.
     data.diagram_type = markers::CLASS.to_owned();
     let tone = input.section.tone;

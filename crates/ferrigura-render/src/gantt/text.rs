@@ -4,7 +4,7 @@
 use ferrigura_text::{Face, measure_box};
 
 use crate::RenderError;
-use crate::svg::{escape_into, xml_references};
+use crate::svg::escape_into;
 
 /// A label's text: what the SVG writes (`xml`, with the entity references the reference's decoding
 /// leaves in it) and what the DOM reads from it (`plain`).
@@ -16,120 +16,15 @@ pub(crate) struct Label {
     pub(crate) plain: String,
 }
 
-/// The placeholders that the parser writes for an entity code (`ferrigura-syntax`'s
-/// `encode_entities`, which follows `utils.ts:874-896`): `ﬂ°°N¶ß` for a number and `ﬂ°name¶ß` for a
-/// name. The reference decodes them in the SVG string (`decodeEntities`, `utils.ts:904-906`), so the
-/// entity is read back as the character it names.
-const NUMBER_OPEN: &str = "ﬂ°°";
-const NAME_OPEN: &str = "ﬂ°";
-const CLOSE: &str = "¶ß";
-
-/// The text of a label, from the text the model holds. Entity placeholders become entity
-/// references, which the SVG parser reads as the characters they name; an entity name that XML
-/// does not define stays as the literal text `&name;`. Every other character is escaped as it is.
-/// The XML is well-formed: a number that XML cannot hold is written as [`xml_references`] writes it.
+/// The text of a label, from the text the model holds, read as Mermaid 13 reads gantt text
+/// (decisions D561 and D563 of its log, [`crate::common::shown_text`]): the codes the user typed
+/// (`#name;`) and the references, typed or not, become the characters they stand for, and a name
+/// that labels do not decode stays as written. The XML is the plain text escaped.
 pub(crate) fn label(raw: &str) -> Label {
-    if !raw.contains(NAME_OPEN) {
-        let mut xml = String::with_capacity(raw.len());
-        escape_into(&mut xml, raw);
-        return Label {
-            xml,
-            plain: raw.to_owned(),
-        };
-    }
-    let mut xml = String::with_capacity(raw.len());
-    let mut plain = String::with_capacity(raw.len());
-    let mut rest = raw;
-    while !rest.is_empty() {
-        let Some(pos) = rest.find(NAME_OPEN) else {
-            push_literal(&mut xml, &mut plain, rest);
-            break;
-        };
-        if pos > 0 {
-            push_literal(&mut xml, &mut plain, &rest[..pos]);
-            rest = &rest[pos..];
-        }
-        if let Some((entity, after)) = placeholder(rest) {
-            match entity {
-                Entity::Number(number) => match number.parse::<u32>().ok().and_then(char::from_u32)
-                {
-                    Some(character) => {
-                        xml.push_str(&xml_references(&format!("&#{number};")));
-                        plain.push(character);
-                    }
-                    None => push_literal(&mut xml, &mut plain, &format!("&#{number};")),
-                },
-                Entity::Name(name) => match named(name) {
-                    Some(character) => {
-                        xml.push('&');
-                        xml.push_str(name);
-                        xml.push(';');
-                        plain.push(character);
-                    }
-                    None => push_literal(&mut xml, &mut plain, &format!("&{name};")),
-                },
-            }
-            rest = after;
-            continue;
-        }
-        // Leading `NAME_OPEN` was not a valid placeholder: emit its first char and continue.
-        let mut characters = rest.chars();
-        if let Some(character) = characters.next() {
-            let mut buf = [0u8; 4];
-            push_literal(&mut xml, &mut plain, character.encode_utf8(&mut buf));
-        }
-        rest = characters.as_str();
-    }
+    let plain = crate::common::shown_text(raw);
+    let mut xml = String::with_capacity(plain.len());
+    escape_into(&mut xml, &plain);
     Label { xml, plain }
-}
-
-/// A placeholder of an entity code.
-enum Entity<'a> {
-    Number(&'a str),
-    Name(&'a str),
-}
-
-/// The entity placeholder at the start of `text`, and the text after it.
-fn placeholder(text: &str) -> Option<(Entity<'_>, &str)> {
-    let (body, number) = if let Some(body) = text.strip_prefix(NUMBER_OPEN) {
-        (body, true)
-    } else {
-        (text.strip_prefix(NAME_OPEN)?, false)
-    };
-    let end = body.find(CLOSE)?;
-    let inner = &body[..end];
-    let after = &body[end + CLOSE.len()..];
-    if inner.is_empty() {
-        return None;
-    }
-    if number {
-        return inner
-            .bytes()
-            .all(|byte| byte.is_ascii_digit())
-            .then_some((Entity::Number(inner), after));
-    }
-    inner
-        .bytes()
-        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
-        .then_some((Entity::Name(inner), after))
-}
-
-/// The character of a name that XML defines.
-fn named(name: &str) -> Option<char> {
-    match name {
-        "amp" => Some('&'),
-        "lt" => Some('<'),
-        "gt" => Some('>'),
-        "quot" => Some('"'),
-        "apos" => Some('\''),
-        _ => None,
-    }
-}
-
-/// Appends literal text to both the XML and the plain text.
-fn push_literal(xml: &mut String, plain: &mut String, text: &str) {
-    escape_into(xml, text);
-    plain.push_str(text);
 }
 
 /// The pieces of a section name between its line breaks: `<br>`, `</br>`, `<br/>` and `<br />` in
@@ -238,6 +133,10 @@ fn laid_out(plain: &str) -> std::borrow::Cow<'_, str> {
 mod tests {
     use super::*;
 
+    const NAME_OPEN: &str = "ﬂ°";
+    const NUMBER_OPEN: &str = "ﬂ°°";
+    const CLOSE: &str = "¶ß";
+
     fn name(text: &str) -> String {
         format!("{NAME_OPEN}{text}{CLOSE}")
     }
@@ -250,25 +149,33 @@ mod tests {
     fn a_placeholder_is_read_as_the_character_it_names() {
         let label = label(&format!("a {} b {}", name("quot"), number("35")));
         assert_eq!(label.plain, "a \" b #");
-        assert_eq!(label.xml, "a &quot; b &#35;");
+        assert_eq!(label.xml, "a &quot; b #");
     }
 
     #[test]
-    fn a_name_xml_does_not_define_stays_as_text() {
-        let label = label(&name("nbsp"));
-        assert_eq!(label.plain, "&nbsp;");
-        assert_eq!(label.xml, "&amp;nbsp;");
+    fn the_names_labels_decode_are_read_and_others_stay_as_written() {
+        // Mermaid 13 (D561, D563): `nbsp` and `colon` are names labels decode, `bogus` is not.
+        let label = label(&format!(
+            "{}{}{}",
+            name("nbsp"),
+            name("colon"),
+            name("bogus")
+        ));
+        assert_eq!(label.plain, "\u{a0}:#bogus;");
+    }
+
+    #[test]
+    fn a_typed_reference_is_decoded() {
+        let label = label("a &amp; b &lt;c&gt; &bogus;");
+        assert_eq!(label.plain, "a & b <c> &bogus;");
+        assert_eq!(label.xml, "a &amp; b &lt;c&gt; &amp;bogus;");
     }
 
     #[test]
     fn malformed_placeholder_stays_literal_without_stalling() {
         let raw = format!("pre {NAME_OPEN}broken & mid {} post", name("amp"));
         let label = label(&raw);
-        assert_eq!(label.plain, format!("pre {NAME_OPEN}broken & mid & post"));
-        assert_eq!(
-            label.xml,
-            format!("pre {NAME_OPEN}broken &amp; mid &amp; post")
-        );
+        assert_eq!(label.plain, "pre &broken & mid & post");
     }
 
     #[test]

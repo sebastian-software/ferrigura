@@ -4,7 +4,6 @@
 use std::fmt::Write as _;
 
 use ferrigura_model::er::ErAttribute;
-use ferrigura_model::flowchart::LabelType;
 use ferrigura_syntax::class::parse_generic_types;
 use ferrigura_text::{FontStyle, FontWeight};
 
@@ -51,7 +50,8 @@ fn line(
     let spec = LabelSpec {
         fonts: input.config.fonts.clone(),
         text: &decoded,
-        label_type: LabelType::Text,
+        // Mermaid 13 reads every cell of an attribute as the entity's label is read.
+        label_type: input.node.label_reading(),
         width: f64::INFINITY,
         is_node: true,
         anchor: Anchor::Start,

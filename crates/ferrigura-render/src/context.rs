@@ -61,6 +61,8 @@ pub struct Globals {
     pub layout: String,
     /// `htmlLabels`, when the configuration sets it.
     pub html_labels: Option<bool>,
+    /// The top-level `markdownAlwaysOn`, when the configuration sets it.
+    pub markdown_always_on: Option<bool>,
 }
 
 /// The globals of a configuration, from the whole configuration or from its top level only.
@@ -74,6 +76,7 @@ macro_rules! globals_of {
             security_level: $config.security_level.clone(),
             layout: $config.layout.clone(),
             html_labels: $config.html_labels,
+            markdown_always_on: $config.markdown_always_on,
         }
     };
 }
@@ -83,6 +86,14 @@ impl Globals {
     #[must_use]
     pub fn of(config: &MermaidConfig) -> Self {
         globals_of!(config)
+    }
+
+    /// Whether every label of a diagram is read as Markdown (`markdownAlwaysOn`): the value of the
+    /// diagram type's section when it sets one, else the top level's, else the type's `default`
+    /// (Mermaid 13: on for state, ER and mindmap diagrams).
+    #[must_use]
+    pub fn markdown_always_on(&self, section: Option<bool>, default: bool) -> bool {
+        section.or(self.markdown_always_on).unwrap_or(default)
     }
 
     /// The globals of the top level of a configuration, which is all they read.

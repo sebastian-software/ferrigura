@@ -14,7 +14,6 @@ use crate::RenderError;
 use crate::svg::number;
 use crate::unified::geom::BBox;
 use crate::unified::label::{self, Anchor, LabelLayout, LabelSpec};
-use ferrigura_model::flowchart::LabelType;
 use ferrigura_text::{FontStyle, FontWeight, text_box};
 
 /// `rectWithTitle.ts`: the outer box, the divider under the title, and the label group with the
@@ -44,7 +43,7 @@ pub(super) fn rect_with_title(
         label::layout(&LabelSpec {
             fonts: input.config.fonts.clone(),
             text,
-            label_type: LabelType::Text,
+            label_type: node.label_reading(),
             width: f64::INFINITY,
             is_node: true,
             // The state stylesheet does not center the lines of a label (`state/styles.js`).

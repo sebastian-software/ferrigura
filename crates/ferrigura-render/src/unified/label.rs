@@ -19,12 +19,12 @@ use ferrigura_text::{
 };
 
 use super::geom::{BBox, Point};
-use super::markdown::{MarkdownWordType, br_tag_length, lines_for_wrapping, non_markdown_to_lines};
 use crate::RenderError;
 use crate::common::decode_entities;
 use crate::fast_hash::FastHashMap;
 use crate::fonts::FontFace;
 use crate::svg::{escape_into, label_text_into, push_number};
+use ferrigura_syntax::label::{BOLD, ITALIC, Piece as TextPiece, label_lines, label_source};
 
 /// The line height of labels, in ems: `lh` in `createFormattedText`.
 const LINE_HEIGHT: f64 = 1.1;
@@ -489,12 +489,15 @@ fn measure_label(
         spec.font_size
     };
 
-    // `createText`: `<br>` tags are normalized, then the entity placeholders are decoded.
-    let text = decode_entities(&normalize_breaks(spec.text));
-    let lines = match spec.label_type {
-        LabelType::Markdown => lines_for_wrapping(&text),
-        LabelType::Text | LabelType::String => non_markdown_to_lines(&text),
-    };
+    // The entity placeholders are decoded, then the label is read as Mermaid 13 reads every label
+    // (`ferrigura_syntax::label`): written breaks, the drawn tags, character references and, in a
+    // Markdown label, emphasis, code spans and list items.
+    let decoded = decode_entities(spec.text);
+    let source = label_source(&decoded, spec.label_type == LabelType::Markdown, false);
+    let lines: Vec<Vec<LabelWord>> = label_lines(&source.text, source.markup)
+        .iter()
+        .map(|line| words_of(line))
+        .collect();
 
     let width = spec.width;
     let fonts: Cow<'_, crate::fonts::FontContext> = spec
@@ -521,55 +524,45 @@ fn measure_label(
     } else {
         fonts.face(inherited.unwrap_or(FontWeight::Normal), style)?
     };
-    let (has_strong, has_em) = if spec.label_type == LabelType::Markdown {
-        let mut has_strong = false;
-        let mut has_em = false;
-        for word in lines.iter().flat_map(|line| line.iter()) {
-            match word.kind {
-                MarkdownWordType::Strong => has_strong = true,
-                MarkdownWordType::Em => has_em = true,
-                MarkdownWordType::Normal => {}
-            }
-            if has_strong && has_em {
-                break;
-            }
+    // The faces of the styles the label uses, by their style bits: bold, italic and bold italic, in
+    // the label's family. A code span keeps the text face: a run has no family of its own to draw
+    // it in monospace.
+    let mut used = [false; 4];
+    for word in lines.iter().flatten() {
+        used[style_slot(word.style)] = true;
+    }
+    let styled = |slot: usize| -> Result<Option<FontFace>, RenderError> {
+        if !used[slot] {
+            return Ok(None);
         }
-        (has_strong, has_em)
-    } else {
-        (false, false)
+        let (weight, slant) = match slot {
+            1 => (inherited.unwrap_or(FontWeight::Bold), style),
+            2 => (inherited.unwrap_or(FontWeight::Normal), FontStyle::Italic),
+            _ => (inherited.unwrap_or(FontWeight::Bold), FontStyle::Italic),
+        };
+        let face = if type_column {
+            match fonts.mono(weight, slant) {
+                Err(ferrigura_text::TextError::Registration(_)) => fonts.face(weight, slant)?,
+                other => other?,
+            }
+        } else {
+            fonts.face(weight, slant)?
+        };
+        Ok(Some(face))
     };
-    let strong = if has_strong {
-        Some(fonts.face(inherited.unwrap_or(FontWeight::Bold), style)?)
-    } else {
-        None
-    };
-    let emphasis = if has_em {
-        Some(fonts.face(inherited.unwrap_or(FontWeight::Normal), FontStyle::Italic)?)
-    } else {
-        None
-    };
+    let faces = [None, styled(1)?, styled(2)?, styled(3)?];
 
-    let face_for_kind = |kind: MarkdownWordType| -> &FontFace {
-        match kind {
-            MarkdownWordType::Strong => strong.as_ref().unwrap_or(&normal),
-            MarkdownWordType::Em => emphasis.as_ref().unwrap_or(&normal),
-            MarkdownWordType::Normal => &normal,
-        }
-    };
+    let face_for_style =
+        |bits: u8| -> &FontFace { faces[style_slot(bits)].as_ref().unwrap_or(&normal) };
     let font_face_for = |face: &Face| -> &FontFace {
         if std::ptr::eq(face, &*normal) {
-            &normal
-        } else if let Some(ref strong) = strong
-            && std::ptr::eq(face, &**strong)
-        {
-            strong
-        } else if let Some(ref emphasis) = emphasis
-            && std::ptr::eq(face, &**emphasis)
-        {
-            emphasis
-        } else {
-            &normal
+            return &normal;
         }
+        faces
+            .iter()
+            .flatten()
+            .find(|candidate| std::ptr::eq(face, &***candidate))
+            .unwrap_or(&normal)
     };
 
     enum Piece<'f> {
@@ -593,8 +586,8 @@ fn measure_label(
                 line.iter()
                     .enumerate()
                     .map(|(index, word)| Piece::Unmeasured {
-                        text: rendered_word(&word.content, index != 0),
-                        face: face_for_kind(word.kind),
+                        text: rendered_word(&word.text, index != 0),
+                        face: face_for_style(word.style),
                     })
                     .collect()
             })
@@ -610,8 +603,8 @@ fn measure_label(
             let mut line_pieces = Vec::with_capacity(line.len());
             let mut whole_width = 0.0;
             for (index, word) in line.iter().enumerate() {
-                let face = face_for_kind(word.kind);
-                let text = rendered_word(&word.content, index != 0);
+                let face = face_for_style(word.style);
+                let text = rendered_word(&word.text, index != 0);
                 if same_size {
                     match measure_line_metrics(&[Run { text: &text, face }], wrap_size) {
                         Ok((advance, ink)) => {
@@ -647,8 +640,8 @@ fn measure_label(
             let words: Vec<Word> = line
                 .iter()
                 .map(|word| Word {
-                    text: word.content.clone(),
-                    face: face_for_kind(word.kind),
+                    text: word.text.clone(),
+                    face: face_for_style(word.style),
                 })
                 .collect();
             let wrapped_lines = if words.len() == 1 {
@@ -835,28 +828,71 @@ fn measure_label(
     })
 }
 
-fn rendered_word(raw: &str, leading_space: bool) -> String {
-    let shown = decode_html_entities(raw);
-    if leading_space {
-        let mut out = String::with_capacity(shown.len() + 1);
+/// The text of a word as it is drawn: after the first word of a line, with the space before it,
+/// unless it continues the word before ([`GLUE`]).
+fn rendered_word(text: &str, leading_space: bool) -> String {
+    if let Some(rest) = text.strip_prefix(GLUE) {
+        rest.to_owned()
+    } else if leading_space {
+        let mut out = String::with_capacity(text.len() + 1);
         out.push(' ');
-        out.push_str(&shown);
+        out.push_str(text);
         out
     } else {
-        shown.into_owned()
+        text.to_owned()
     }
 }
 
-fn measure_word(word: &Word<'_>, leading_space: bool, size: f64) -> Result<f64, TextError> {
-    let shown = decode_html_entities(&word.text);
-    if leading_space {
-        let mut text = String::with_capacity(shown.len() + 1);
-        text.push(' ');
-        text.push_str(&shown);
-        Ok(layout_width(measure(word.face, &text, size)?))
-    } else {
-        Ok(layout_width(measure(word.face, &shown, size)?))
+/// A word of a label line: its text as it is drawn, and its style bits.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct LabelWord {
+    text: String,
+    style: u8,
+}
+
+/// Marks a word that continues the one before it, where a style changes inside a word
+/// (`ema*i*l`): no space is drawn before it. U+2060 WORD JOINER draws nothing, so a word written
+/// with one in front reads the same.
+const GLUE: char = '\u{2060}';
+
+/// The words of a line read by `label_lines`: its pieces split at the spaces. A word whose text
+/// changes style is split there into words that carry [`GLUE`].
+fn words_of(line: &[TextPiece]) -> Vec<LabelWord> {
+    let mut words = Vec::new();
+    // Whether the last word ends the text so far, so that a piece starting with text continues it.
+    let mut open = false;
+    for piece in line {
+        for (index, text) in piece.text.split(' ').enumerate() {
+            if text.is_empty() {
+                open = false;
+                continue;
+            }
+            let text = if index == 0 && open {
+                format!("{GLUE}{text}")
+            } else {
+                text.to_owned()
+            };
+            words.push(LabelWord {
+                text,
+                style: piece.style,
+            });
+            open = true;
+        }
     }
+    words
+}
+
+/// The index of a style's face: 0 regular, 1 bold, 2 italic, 3 bold italic.
+fn style_slot(style: u8) -> usize {
+    usize::from(style & BOLD != 0) + 2 * usize::from(style & ITALIC != 0)
+}
+
+fn measure_word(word: &Word<'_>, leading_space: bool, size: f64) -> Result<f64, TextError> {
+    Ok(layout_width(measure(
+        word.face,
+        &rendered_word(&word.text, leading_space),
+        size,
+    )?))
 }
 
 fn measure_line_uncached(line: &[Word<'_>], size: f64) -> Result<f64, TextError> {
@@ -943,54 +979,6 @@ fn strip_suffix_ignore_case<'a>(text: &'a str, suffix: &str) -> Option<&'a str> 
     let start = text.len().checked_sub(suffix.len())?;
     let tail = text.get(start..)?;
     tail.eq_ignore_ascii_case(suffix).then(|| &text[..start])
-}
-
-/// `text.replace(/<br\s*\/?>/g, '<br/>')`: every `<br>` tag becomes `<br/>`, in lower case only.
-fn normalize_breaks(text: &str) -> Cow<'_, str> {
-    if !text.contains("<br") {
-        return Cow::Borrowed(text);
-    }
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while !rest.is_empty() {
-        if let Some(length) = br_tag_length(rest, false) {
-            out.push_str("<br/>");
-            rest = &rest[length..];
-        } else if let Some(character) = rest.chars().next() {
-            out.push(character);
-            rest = &rest[character.len_utf8()..];
-        }
-    }
-    Cow::Owned(out)
-}
-
-/// `decodeHTMLEntities` in `createText.ts`: `&amp;`, `&lt;` and `&gt;` become their characters,
-/// in one pass, and nothing else is decoded.
-fn decode_html_entities(text: &str) -> Cow<'_, str> {
-    if !text.contains('&') {
-        return Cow::Borrowed(text);
-    }
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(position) = rest.find('&') {
-        out.push_str(&rest[..position]);
-        let tail = &rest[position..];
-        let decoded = [("&amp;", '&'), ("&lt;", '<'), ("&gt;", '>')]
-            .into_iter()
-            .find(|(entity, _)| tail.starts_with(entity));
-        match decoded {
-            Some((entity, character)) => {
-                out.push(character);
-                rest = &tail[entity.len()..];
-            }
-            None => {
-                out.push('&');
-                rest = &tail[1..];
-            }
-        }
-    }
-    out.push_str(rest);
-    Cow::Owned(out)
 }
 
 #[cfg(test)]

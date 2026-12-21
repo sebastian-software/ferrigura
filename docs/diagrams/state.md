@@ -2,9 +2,7 @@
 
 A state diagram draws states, the transitions between them, composite states with concurrent regions, forks, joins, choices and notes. It starts with `stateDiagram` or `stateDiagram-v2`; both headers are one diagram type with one configuration section, `state`. ferrigura parses it with a hand-written scanner and recursive-descent parser in `ferrigura-syntax` (`src/state/`), draws it with the unified renderer in `ferrigura-render` (`src/state/`, with the state shapes and cluster kinds under `src/unified/`) and lays it out with ELK Layered. The shared machinery is in [flowchart.md](./flowchart.md); this page covers what is specific to states.
 
-In both renderings, inline HTML such as `<b>`, `<i>`, and `<sub>` can appear as literal text
-with extra spaces in flowchart nodes, edges, subgraph titles, and state descriptions. Use Markdown
-for emphasis in Markdown labels. A `<br>` inside an HTML block starts a new line.
+Every label is read as Markdown, as `state.markdownAlwaysOn` is on by default, and as Mermaid 13 reads it ([0028](../decisions/0028-label-text-as-mermaid-13-reads-it.md), [flowchart labels](./flowchart.md#labels)): emphasis, code spans and list items, `<b>` and `<i>`, and a line break at `<br>` and a written `\n`; any other tag is drawn as written.
 
 ## Default look
 

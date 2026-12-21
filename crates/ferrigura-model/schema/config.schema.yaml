@@ -68,6 +68,8 @@ properties:
   look:
     $ref: '#/$defs/BaseDiagramConfig/properties/look'
     default: 'classic'
+  markdownAlwaysOn:
+    $ref: '#/$defs/BaseDiagramConfig/properties/markdownAlwaysOn'
   handDrawnSeed:
     description: |
       Defines the seed to be used when using handDrawn look. This is important for the automated tests as they will always find differences without the seed. The default value is 0 which gives a random seed.
@@ -543,6 +545,13 @@ $defs: # JSON Schema definition (maybe we should move these to a separate file)
         description: |
           Defines which layout algorithm to use for rendering the diagram.
         type: string
+      markdownAlwaysOn:
+        description: |
+          Reads every label of the diagram as Markdown, as a quoted markdown string
+          is read (Mermaid 13). Unset in the diagram type's section, the top-level
+          value applies, and unset there as well, the diagram type's default: on
+          for state, ER and mindmap diagrams, off for every other type.
+        type: boolean
   GridHorizontalAlign:
     description: Horizontal alignment for items within a grid cell.
     type: string

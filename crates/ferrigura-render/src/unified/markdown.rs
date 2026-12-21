@@ -53,18 +53,12 @@ pub type MarkdownLine = Vec<MarkdownWord>;
 /// keep, so it is read as plain text, which is what the reference's tokens would show for it.
 #[must_use]
 pub fn markdown_to_lines(markdown: &str) -> Vec<MarkdownLine> {
-    build_lines(markdown, false)
+    build_lines(markdown)
 }
 
-/// Split multiline HTML only for SVG wrapping. The public token conversion follows marked.
-pub(super) fn lines_for_wrapping(markdown: &str) -> Vec<MarkdownLine> {
-    build_lines(markdown, true)
-}
-
-fn build_lines(markdown: &str, split_html: bool) -> Vec<MarkdownLine> {
+fn build_lines(markdown: &str) -> Vec<MarkdownLine> {
     let source = preprocess_markdown(markdown);
     let mut builder = Builder {
-        split_html,
         lines: vec![Vec::new()],
     };
     for block in marked::lex(&source) {
@@ -237,7 +231,6 @@ fn remove_indent_after_newlines(text: &str, minimum: usize) -> String {
 
 /// Collects the lines of a document, as `markdownToLines`' `processNode` and its top-level loop do.
 struct Builder {
-    split_html: bool,
     lines: Vec<MarkdownLine>,
 }
 
@@ -273,26 +266,10 @@ impl Builder {
     }
 
     fn html(&mut self, content: &str) {
-        if !self.split_html {
-            self.current().push(MarkdownWord {
-                content: content.to_owned(),
-                kind: MarkdownWordType::Normal,
-            });
-            return;
-        }
-        // A raw HTML block may contain breaks introduced by preprocessing.
-        // Keep spaces inside each fragment, but never send a multiline word to wrapping.
-        for (index, fragment) in content.split('\n').enumerate() {
-            if index > 0 {
-                self.lines.push(Vec::new());
-            }
-            if !fragment.is_empty() {
-                self.current().push(MarkdownWord {
-                    content: fragment.to_owned(),
-                    kind: MarkdownWordType::Normal,
-                });
-            }
-        }
+        self.current().push(MarkdownWord {
+            content: content.to_owned(),
+            kind: MarkdownWordType::Normal,
+        });
     }
 
     fn current(&mut self) -> &mut MarkdownLine {
@@ -486,14 +463,10 @@ with no formatting";
     }
 
     #[test]
-    fn html_block_breaks_start_new_lines_without_splitting_spaces() {
+    fn html_block_breaks_stay_in_one_word() {
         assert_eq!(
             markdown_to_lines("<p>Compare the<br/>results</p>"),
             vec![vec![normal("<p>Compare the\nresults</p>")]]
-        );
-        assert_eq!(
-            lines_for_wrapping("<p>Compare the<br/>results</p>"),
-            vec![vec![normal("<p>Compare the")], vec![normal("results</p>")]]
         );
     }
 

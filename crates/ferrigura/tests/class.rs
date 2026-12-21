@@ -704,8 +704,9 @@ fn unified_dom_ids_and_fragment_links_preserve_navigation_and_reserved_defs() {
         "graph-classId-Tab Class"
     );
 
-    // Accessibility text uses HTML text-context entity matching (legacy `&not` prefix inside
-    // `#notebook;` -> `¬ebook;`), while URLs and tooltips keep the stricter attribute rule.
+    // Accessibility text reads codes as Mermaid 13 does (D561): `notebook` is no name labels
+    // decode, so `#notebook;` stays as written, where Mermaid 12 read the `&not` prefix of the
+    // `&notebook;` it made. URLs and tooltips keep the stricter attribute rule.
     let notebook_strict = ferrigura::Renderer::new(&Value::empty_object())
         .render_with(
             "classDiagram\n  accTitle: #notebook;\n  class A\n  click A href \"https://example.com/?x=#notebook;\" \"#notebook;\"\n",
@@ -721,13 +722,13 @@ fn unified_dom_ids_and_fragment_links_preserve_navigation_and_reserved_defs() {
         .find(|node| node.has_tag_name("title"))
         .and_then(|node| node.text())
         .expect("title text");
-    assert_eq!(notebook_title, "¬ebook;");
+    assert_eq!(notebook_title, "#notebook;");
     let notebook_tooltip = notebook_doc
         .descendants()
         .find(|node| node.has_tag_name("g") && node.attribute("id") == Some("graph-classId-A"))
         .and_then(|node| node.attribute("title"))
         .expect("tooltip");
-    assert_eq!(notebook_tooltip, "&notebook;");
+    assert_eq!(notebook_tooltip, "#notebook;");
 
     let notebook_loose = ferrigura::Renderer::new(&loose_config)
         .render_with(
@@ -1435,7 +1436,8 @@ fn style_hex_colors_block_ids_entity_fragments_and_image_filenames() {
         .filter(|n| n.is_text())
         .filter_map(|n| n.text())
         .collect();
-    assert!(b_text.contains("letter: &#100;"), "{b_text:?}");
+    // The label decodes the reference the code stands for, as every Mermaid 13 label does.
+    assert!(b_text.contains("letter: d"), "{b_text:?}");
     assert!(!b_text.contains("letter: #100;"), "{b_text:?}");
 
     // Loose-mode links bypass URL normalization, so literal percent-encoded filenames stay intact.
@@ -1643,11 +1645,12 @@ fn style_hex_colors_block_ids_entity_fragments_and_image_filenames() {
         &Value::empty_object(),
     )
     .expect("renders");
+    // The label decodes the reference the code stands for (Mermaid 13), so both draw `©`.
     assert!(
-        single_line_label.contains("&amp;#169;"),
+        single_line_label.contains(" ©</tspan>"),
         "{single_line_label}"
     );
-    assert!(multiline_label.contains("&amp;#169;"), "{multiline_label}");
+    assert!(multiline_label.contains(" ©</tspan>"), "{multiline_label}");
     assert!(!multiline_label.contains("#169<"), "{multiline_label}");
 
     // Standalone closing entity markers (`¶ß`) decode to `;` in accessibility titles/descriptions.

@@ -21,6 +21,7 @@ mod entities;
 mod error;
 pub mod flowchart;
 pub mod gantt;
+pub mod label;
 mod lexer;
 pub mod preprocess;
 mod scan;

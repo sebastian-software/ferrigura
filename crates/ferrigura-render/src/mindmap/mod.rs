@@ -100,6 +100,13 @@ pub fn render_with_overrides(
         input.section.mindmap,
         input.theme.light.font_size.px().unwrap_or(14.0),
     );
+    // Mermaid 13 reads a mind map's labels as Markdown by default (`markdownAlwaysOn`).
+    data.read_labels(
+        input
+            .globals
+            .markdown_always_on(input.section.mindmap.markdown_always_on, true),
+        true,
+    );
     let bare_root = data
         .nodes
         .first()

@@ -59,6 +59,13 @@ fn measure(
     config: &Config<'_>,
 ) -> Result<Measured, RenderError> {
     let mut data = data::get_data(input.diagram, input.globals);
+    // Mermaid 13 reads an ER diagram's labels as Markdown by default (`markdownAlwaysOn`).
+    data.read_labels(
+        input
+            .globals
+            .markdown_always_on(input.section.er.markdown_always_on, true),
+        true,
+    );
     // `erRenderer-unified.ts` 22: the diagram type of the layout data, which names the markers.
     data.diagram_type = markers::ER.to_owned();
     pipeline::measure(data, config)
