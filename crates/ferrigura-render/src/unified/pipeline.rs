@@ -526,7 +526,7 @@ pub fn measure(mut data: LayoutData, config: &Config<'_>) -> Result<Measured, Re
                 .map_or(0, |label| label.lines.len())
         })
         .collect();
-    let rewrap = |index: usize, width: f64| {
+    let mut rewrap = |index: usize, width: f64| {
         let node = &data.nodes[index];
         let shape = shapes.get(&node.id)?;
         let label = shape.label.as_ref()?;
@@ -547,14 +547,19 @@ pub fn measure(mut data: LayoutData, config: &Config<'_>) -> Result<Measured, Re
     };
     // The label of twins wraps narrower where that keeps it within the sides of their nodes.
     let chrome = 2.0 * (crate::style::CHIP_PADDING + crate::style::CHIP_MARGIN);
-    let wrap_label = |index: usize, width: f64| {
+    let mut wrap_label = |index: usize, width: f64| {
         let label =
             edges::label_wrapped(&data.edges[index], font_size, &config.fonts, width).ok()??;
         let (size, height) = edges::label_size(&label);
         Some((size + chrome, height, label.lines.len()))
     };
-    let sizes =
-        super::size_classes::floors(&data, config.section.roles, &lines, rewrap, wrap_label);
+    let sizes = super::size_classes::floors(
+        &data,
+        config.section.roles,
+        &lines,
+        &mut rewrap,
+        &mut wrap_label,
+    );
     for &(index, width) in &sizes.label_wraps {
         let edge = &mut data.edges[index];
         if let Some(label) = edges::label_wrapped(edge, font_size, &config.fonts, width)? {

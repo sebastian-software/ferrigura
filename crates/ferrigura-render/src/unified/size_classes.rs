@@ -120,8 +120,8 @@ pub fn floors(
     data: &LayoutData,
     roles: Roles,
     lines: &[usize],
-    mut rewrap: impl FnMut(usize, f64) -> Option<(f64, usize)>,
-    mut wrap_label: impl FnMut(usize, f64) -> Option<(f64, f64, usize)>,
+    rewrap: &mut dyn FnMut(usize, f64) -> Option<(f64, usize)>,
+    wrap_label: &mut dyn FnMut(usize, f64) -> Option<(f64, f64, usize)>,
 ) -> Sizes {
     let kinds: Vec<Option<Kind>> = data
         .nodes
@@ -160,7 +160,7 @@ pub fn floors(
             if !twin.across {
                 let own = class_width(measured[a].0.max(measured[b].0), kind.base());
                 if let Some((width, wraps)) =
-                    fit_twin_labels(twin, &lengths, own, kind.base(), &mut wrap_label)
+                    fit_twin_labels(twin, &lengths, own, kind.base(), wrap_label)
                 {
                     need = width;
                     label_wraps.extend(wraps);
@@ -186,7 +186,7 @@ pub fn floors(
         .unwrap_or_default();
     let groups = graph.map(Lines::groups).unwrap_or_default();
     for (members, _) in &groups {
-        unwrap_in_line(members, &kinds, lines, &mut sizes, &mut rewrap);
+        unwrap_in_line(members, &kinds, lines, &mut sizes, rewrap);
     }
     for (members, _) in groups.iter().filter(|(_, width)| *width) {
         share(members, true, &kinds, &mut sizes);
@@ -241,7 +241,7 @@ fn unwrap_in_line(
     kinds: &[Option<Kind>],
     lines: &[usize],
     sizes: &mut [(f64, f64)],
-    rewrap: &mut impl FnMut(usize, f64) -> Option<(f64, usize)>,
+    rewrap: &mut dyn FnMut(usize, f64) -> Option<(f64, usize)>,
 ) {
     let mut by_kind: HashMap<Kind, Vec<usize>> = HashMap::new();
     for &member in members {
@@ -255,9 +255,13 @@ fn unwrap_in_line(
             continue;
         }
         // The box whose label takes the most lines, and the most lines of the others.
-        let Some(&most) = members.iter().max_by_key(|&&member| count(member)) else {
-            continue;
-        };
+        let most = members.iter().copied().fold(members[0], |most, member| {
+            if count(member) > count(most) {
+                member
+            } else {
+                most
+            }
+        });
         let others = members
             .iter()
             .filter(|&&member| member != most)
@@ -283,14 +287,12 @@ fn unwrap_in_line(
     }
 }
 
-/// The median of some values.
+/// The median of two values or more.
 fn median(values: impl Iterator<Item = f64>) -> f64 {
     let mut values: Vec<f64> = values.collect();
     values.sort_by(f64::total_cmp);
     let middle = values.len() / 2;
-    if values.is_empty() {
-        0.0
-    } else if values.len().is_multiple_of(2) {
+    if values.len().is_multiple_of(2) {
         f64::midpoint(values[middle - 1], values[middle])
     } else {
         values[middle]
@@ -555,10 +557,11 @@ fn label_length(edge: &Edge, across: bool) -> f64 {
 /// where one does, its label stands beside the other edge, which runs on the line. The placement
 /// sets them so (`flowchart::placement`), each label [`TWIN_SPACING`] from the edge beside it.
 fn twin_room(lengths: &[f64]) -> (f64, f64) {
-    let (half, longest) = match *lengths {
-        [a, b] => ((f64::midpoint(a, b) + TWIN_SPACING).ceil() / 2.0, a.max(b)),
-        [a] => ((a / 2.0 + TWIN_SPACING).ceil(), a),
-        _ => return (0.0, 0.0),
+    let longest = lengths.iter().copied().fold(0.0_f64, f64::max);
+    let half = if let [a, b] = *lengths {
+        (f64::midpoint(a, b) + TWIN_SPACING).ceil() / 2.0
+    } else {
+        (longest / 2.0 + TWIN_SPACING).ceil()
     };
     let reach = half + longest / 2.0 - crate::style::CHIP_MARGIN;
     (2.0 * (half + END_ROOM), reach)
@@ -580,7 +583,7 @@ fn fit_twin_labels(
     lengths: &[f64],
     own: f64,
     base: f64,
-    wrap_label: &mut impl FnMut(usize, f64) -> Option<(f64, f64, usize)>,
+    wrap_label: &mut dyn FnMut(usize, f64) -> Option<(f64, f64, usize)>,
 ) -> Option<(f64, Vec<(usize, f64)>)> {
     use crate::style::{CHIP_MARGIN, CHIP_PADDING};
     let (need, reach) = twin_room(lengths);
@@ -883,7 +886,14 @@ mod tests {
             direction: direction.into(),
             ..LayoutData::default()
         };
-        floors(&data, Roles::Flowchart, &[], |_, _| None, |_, _| None).floors
+        floors(
+            &data,
+            Roles::Flowchart,
+            &[],
+            &mut |_, _| None,
+            &mut |_, _| None,
+        )
+        .floors
     }
 
     #[test]
@@ -981,8 +991,8 @@ mod tests {
                 &data,
                 Roles::Flowchart,
                 &[],
-                |_, _| None,
-                |edge, width| {
+                &mut |_, _| None,
+                &mut |edge, width| {
                     asked.push((edge, width));
                     (width >= 62.0).then_some((88.0, 36.4, lines))
                 },
@@ -1010,8 +1020,8 @@ mod tests {
             &data,
             Roles::Flowchart,
             &[],
-            |_, _| None,
-            |_, _| panic!("no label wraps"),
+            &mut |_, _| None,
+            &mut |_, _| None,
         );
         assert!(sizes.label_wraps.is_empty());
         // Two labels 70 long reach 76 from the line, past the 64 of the 128 their edges need:
@@ -1026,9 +1036,31 @@ mod tests {
             &data,
             Roles::Flowchart,
             &[],
-            |_, _| None,
-            |_, _| panic!("no label wraps"),
+            &mut |_, _| None,
+            &mut |_, _| None,
         );
+        assert!(sizes.label_wraps.is_empty());
+        assert_eq!(sizes.floors, vec![Some((152.0, 46.0)); 2]);
+        // A short label beside a long one: the short one fits the room as it is, the long one
+        // finds none up to the 152 the edges need, so neither wraps.
+        let data = LayoutData {
+            nodes: vec![process("A", 104.0, 46.0), process("B", 104.0, 46.0)],
+            edges: vec![labeled("A", "B", 40.0), labeled("B", "A", 143.36)],
+            direction: "TB".into(),
+            ..LayoutData::default()
+        };
+        let mut asked = Vec::new();
+        let sizes = floors(
+            &data,
+            Roles::Flowchart,
+            &[],
+            &mut |_, _| None,
+            &mut |edge, width| {
+                asked.push((edge, width));
+                (width >= 62.0).then_some((88.0, 36.4, 2))
+            },
+        );
+        assert_eq!(asked, vec![(1, 23.5), (1, 35.5), (1, 47.5)]);
         assert!(sizes.label_wraps.is_empty());
         assert_eq!(sizes.floors, vec![Some((152.0, 46.0)); 2]);
     }
@@ -1052,12 +1084,12 @@ mod tests {
         };
         // Three states in a chain, the odd middle of their classes 160: all take 160.
         assert_eq!(
-            floors(&data, Roles::State, &[], |_, _| None, |_, _| None).floors,
+            floors(&data, Roles::State, &[], &mut |_, _| None, &mut |_, _| None).floors,
             vec![Some((160.0, 33.0)); 3]
         );
         // A class diagram's boxes take no class.
         assert_eq!(
-            floors(&data, Roles::Class, &[], |_, _| None, |_, _| None).floors,
+            floors(&data, Roles::Class, &[], &mut |_, _| None, &mut |_, _| None).floors,
             vec![None; 3]
         );
         // Two edges without a label are no twins, and a pair of three edges neither. An edge
@@ -1150,11 +1182,11 @@ mod tests {
             &data,
             Roles::Flowchart,
             &[],
-            |node, width| {
+            &mut |node, width| {
                 asked.push((node, width));
                 (node == 1).then_some((46.0, 1))
             },
-            |_, _| None,
+            &mut |_, _| None,
         )
         .floors;
         assert_eq!(asked, vec![(1, 272.0)]);
@@ -1185,11 +1217,11 @@ mod tests {
                 &data,
                 Roles::Flowchart,
                 &[1, 2, 1, 1],
-                |node, width| {
+                &mut |node, width| {
                     asked.push((node, width));
                     (node == 1 && width >= one_line_at).then_some((46.0, 1))
                 },
-                |_, _| None,
+                &mut |_, _| None,
             )
             .floors;
             (floors, asked)
@@ -1218,6 +1250,25 @@ mod tests {
             wide,
             vec![None, None, Some((200.0, 66.0)), Some((176.0, 66.0))]
         );
+        // A box narrower than the least width tries the least width first.
+        let data = LayoutData {
+            nodes: vec![
+                process("A", 104.0, 46.0),
+                process("B", 90.0, 66.0),
+                process("C", 90.0, 46.0),
+            ],
+            edges: vec![edge("A", "B"), edge("A", "C")],
+            direction: "TB".into(),
+            ..LayoutData::default()
+        };
+        let sizes = floors(
+            &data,
+            Roles::Flowchart,
+            &[1, 2, 1],
+            &mut |node, width| (node == 1 && width >= 104.0).then_some((46.0, 1)),
+            &mut |_, _| None,
+        );
+        assert_eq!(sizes.floors, vec![None, Some((104.0, 46.0)), None]);
     }
 
     #[test]
@@ -1234,7 +1285,14 @@ mod tests {
                 direction: "TB".into(),
                 ..LayoutData::default()
             };
-            floors(&data, Roles::Flowchart, &[], |_, _| None, |_, _| None).side_order
+            floors(
+                &data,
+                Roles::Flowchart,
+                &[],
+                &mut |_, _| None,
+                &mut |_, _| None,
+            )
+            .side_order
         };
         // A chain with an edge back into `W` and one that skips ahead from it: the one that skips
         // goes before the chain's edge, to the other side.
