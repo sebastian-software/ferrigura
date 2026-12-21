@@ -95,7 +95,7 @@ jobs:
             printf '%s  %s\n' "$checksum" "$package.tar.gz" | sha256sum --check
             tar -xzf "$package.tar.gz" -C ferrigura-cargo-tools --strip-components=1 "$package/$tool"
           }
-          install_tool cargo-deny 0.19.9 f1f8eedc2a3ac297c540873f93785d4104b102c0079506b2a6b3221b7ec956af
+          install_tool cargo-deny 0.22.3 f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c
           install_tool cargo-about 0.9.3 3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4
           printf '%s\n' "$PWD/ferrigura-cargo-tools" >> "$GITHUB_PATH"
       - run: cargo deny --locked --workspace check advisories licenses bans
