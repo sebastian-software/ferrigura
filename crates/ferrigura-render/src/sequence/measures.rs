@@ -7,9 +7,6 @@ use super::conf::Conf;
 use super::layout::is_arrow;
 use super::model::Layout;
 
-/// The default weight of a participant's name.
-pub const NAME_WEIGHT: f64 = 700.0;
-
 /// The room between a participant's name and the sides of its box.
 pub const PARTICIPANT_SIDE_ROOM: f64 = 24.0;
 
@@ -86,9 +83,6 @@ pub fn frame_role(keyword: &str) -> Option<&'static str> {
     }
 }
 
-/// The weight of the configuration's defaults, which the default replaces for the names.
-const DEFAULT_WEIGHT: f64 = 400.0;
-
 /// The `actorMargin` of the configuration's defaults, which the default replaces.
 const DEFAULT_ACTOR_MARGIN: f64 = 50.0;
 
@@ -98,9 +92,6 @@ pub fn measures(conf: &mut Conf, has_explicit_font_size: bool) {
     if !has_explicit_font_size && conf.actor_font.size == 16.0 {
         conf.actor_font.size = 20.0;
         conf.message_font.size = 18.0;
-    }
-    if conf.actor_font.weight == DEFAULT_WEIGHT {
-        conf.actor_font.weight = NAME_WEIGHT;
     }
     if conf.actor_margin == DEFAULT_ACTOR_MARGIN {
         conf.actor_margin = ACTOR_MARGIN;

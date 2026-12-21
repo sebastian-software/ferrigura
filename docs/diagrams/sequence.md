@@ -6,21 +6,21 @@ A sequence diagram draws participants as columns and the messages between them a
 
 Ferrigura draws a sequence diagram in its own look ([0023](../decisions/0023-the-default-rendering.md), [flowchart](./flowchart.md#default-look)), using neo geometry whatever `look` says, with participant boxes that fit their names, and its own paint and measures (`crates/ferrigura-render/src/sequence/measures.rs`).
 
-| Element                 | Default                                                                                                                           |
-| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| Participant             | Flat header with radius 14 and a bold name. A unique busiest participant gets a blue tint. Explicit actor colors take precedence. |
-| Actor                   | Role `actor`: the figure's lines in the accent of the flowchart's `terminal`, 1.5 px                                              |
-| Database                | Role `data`: the cylinder in the `data` tint and outline, as the flowchart's cylinder                                             |
-| Other glyphs            | Neutral: `actorBorder` lines on `actorBkg`                                                                                        |
-| Lifeline                | 1.5 px in `actorLineColor`, with a 4 px dash and a 6 px gap                                                                       |
-| Message                 | 2 px with a notched arrowhead. Solid lines are blue. Dotted messages use teal arrows and a 6 px dash with a 6 px gap.             |
-| Message text            | Labels use 18 px at weight 600. Labels on dotted messages use teal. Lifelines stop at the label box.                              |
-| Frame                   | Tinted background behind messages, rounded outline, dashed section dividers and a legend in the top border                        |
-| `alt`, `opt`            | Role `decision`: the outline and keyword in the decision's colors                                                                 |
-| Activation              | `activationBkgColor` bar with a 1.25 px `activationBorderColor` outline, corner radius 2                                          |
-| Note                    | Rounded `noteBkgColor` fill with a 3 px inset rule in `noteBorderColor` and no shadow                                             |
-| Box around participants | The user's color as a tint at 16 % opacity, a hairline outline, corner radius 12                                                  |
-| `rect` background       | The user's color, corner radius 8, no shadow                                                                                      |
+| Element                 | Default                                                                                                                              |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Participant             | Flat header with radius 14 and a regular name. A unique busiest participant gets a blue tint. Explicit actor colors take precedence. |
+| Actor                   | Role `actor`: the figure's lines in the accent of the flowchart's `terminal`, 1.5 px                                                 |
+| Database                | Role `data`: the cylinder in the `data` tint and outline, as the flowchart's cylinder                                                |
+| Other glyphs            | Neutral: `actorBorder` lines on `actorBkg`                                                                                           |
+| Lifeline                | 1.5 px in `actorLineColor`, with a 4 px dash and a 6 px gap                                                                          |
+| Message                 | 2 px with a notched arrowhead. Solid lines are blue. Dotted messages use teal arrows and a 6 px dash with a 6 px gap.                |
+| Message text            | Labels use 18 px, regular. Labels on dotted messages use teal. Lifelines stop at the label box.                                      |
+| Frame                   | Tinted background behind messages, rounded outline, dashed section dividers and a legend in the top border                           |
+| `alt`, `opt`            | Role `decision`: the outline and keyword in the decision's colors                                                                    |
+| Activation              | `activationBkgColor` bar with a 1.25 px `activationBorderColor` outline, corner radius 2                                             |
+| Note                    | Rounded `noteBkgColor` fill with a 3 px inset rule in `noteBorderColor` and no shadow                                                |
+| Box around participants | The user's color as a tint at 16 % opacity, a hairline outline, corner radius 12                                                     |
+| `rect` background       | The user's color, corner radius 8, no shadow                                                                                         |
 
 ### Layout
 
@@ -28,7 +28,7 @@ The renderer counts each message once for each participant involved. A self-mess
 
 Sequences with up to four messages show a single header. Longer sequences repeat the participants at the bottom. Set `sequence.mirrorActors` to choose either behavior explicitly. Open lifelines end 27 units below the last row when the footer is absent.
 
-- **A participant's box fits its name** with 24 units at each side and 12 above and below. Rectangular headers measure at least 156 by 56. The default name is 20 px at weight 700 and messages use 18 px at weight 600. Explicit `fontSize`, `actorFontWeight`, and `messageFontWeight` take precedence.
+- **A participant's box fits its name** with 24 units at each side and 12 above and below. Rectangular headers measure at least 156 by 56. The default name is 20 px and messages use 18 px, both regular (400), as are a frame's keyword and condition. Explicit `fontSize`, `actorFontWeight`, and `messageFontWeight` take precedence.
 - **The row of participants is as high as its tallest participant needs**: a box, or a glyph's band (the glyph's 44, 6, the name and 6) where an actor, a boundary, a control, an entity, a database, a queue or a collections stands in it. The boxes stand on the row's bottom, where the lifelines start; at the bottom of the diagram they hang from the lifelines' end.
 - **The columns share a pitch** of at least 314 units. Wide participants or long labels can increase the distance between neighbors.
 - **A message gets at least 72 units** for a single line of text. Multiline labels and larger fonts get additional space.

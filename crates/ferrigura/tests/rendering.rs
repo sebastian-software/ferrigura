@@ -82,13 +82,15 @@ fn a_node_gives_the_edges_of_its_busiest_side_room() {
     assert_eq!(node_size(&svg, "A"), (104.0, 88.0));
     assert_eq!(node_size(&svg, "F"), (104.0, 46.0));
 
-    // From top to bottom the side runs along the width, which a node usually has already.
+    // From top to bottom the side runs along the width, which a node usually has already. The
+    // 108 the side needs rounds up to the next width class, 104 and a step of 24.
     let down = across.replace("flowchart LR", "flowchart TD");
     let svg = renderer.render_with(&down, &default(None)).unwrap();
-    assert_eq!(node_size(&svg, "E"), (108.0, 46.0));
+    assert_eq!(node_size(&svg, "E"), (128.0, 46.0));
     let many = "flowchart TD\n  A --> Z[Sink]\n  B --> Z\n  C --> Z\n  D --> Z\n  E --> Z\n  F --> Z\n  G --> Z\n  H --> Z\n  I --> Z\n";
     let svg = renderer.render_with(many, &default(None)).unwrap();
-    assert_eq!(node_size(&svg, "Z"), (208.0, 46.0));
+    // 208 for nine edges, in the class of 224.
+    assert_eq!(node_size(&svg, "Z"), (224.0, 46.0));
 }
 
 #[test]
@@ -3103,4 +3105,230 @@ fn a_legend_moves_inside_when_the_arrow_ends_at_its_title() {
         .unwrap();
     assert!(!frame.has_attribute("stroke-dasharray"));
     assert!(!svg.contains("<mask id=\"d-label-gaps\""));
+}
+
+/// The `style` of each element with the given class, in document order.
+fn styles_of_class<'a>(svg: &'a str, class: &str) -> Vec<&'a str> {
+    let pattern = format!("class=\"{class}\"");
+    svg.match_indices('<')
+        .filter_map(|(at, _)| {
+            let tag = &svg[at..at + svg[at..].find('>')?];
+            tag.contains(&pattern)
+                .then(|| attribute_values(tag, "style").first().copied())
+                .flatten()
+        })
+        .collect()
+}
+
+#[test]
+fn body_text_is_regular_and_only_titles_are_bold() {
+    let renderer = Renderer::new(&Value::empty_object());
+    // Process boxes, terminals and decisions: every run is regular, and the bold face is not
+    // embedded.
+    let flow = "flowchart TD\n  A([Start]) --> B[Write the guide]\n  B --> C{Approved?}\n  C -- yes --> D([Done])\n";
+    let svg = renderer.render_with(flow, &default(None)).unwrap();
+    let weights = attribute_values(nodes(&svg), "font-weight");
+    assert!(!weights.is_empty());
+    assert!(
+        weights.iter().all(|weight| *weight == "normal"),
+        "{weights:?}"
+    );
+    assert!(!style_sheet(&svg).contains("font-weight:700"));
+    // Markdown bold still takes the bold face.
+    let svg = renderer
+        .render_with("flowchart TD\n  A[\"`**Bold** step`\"]\n", &default(None))
+        .unwrap();
+    assert!(attribute_values(nodes(&svg), "font-weight").contains(&"bold"));
+    assert!(style_sheet(&svg).contains("font-weight:700"));
+
+    // A sequence's names and messages are regular; a frame's keyword titles the frame.
+    let sequence = "sequenceDiagram\n  App->>API: Load profile\n  alt Cache hit\n    API-->>App: Profile\n  else Cache miss\n    API->>App: Fetch\n  end\n";
+    let svg = renderer.render_with(sequence, &default(None)).unwrap();
+    let names = styles_of_class(&svg, "actor actor-box");
+    assert!(!names.is_empty());
+    assert!(
+        names
+            .iter()
+            .all(|style| style.contains("font-weight: 400;")),
+        "{names:?}"
+    );
+    let messages = styles_of_class(&svg, "messageText");
+    assert!(!messages.is_empty());
+    assert!(
+        messages
+            .iter()
+            .all(|style| style.contains("font-weight: 400;")),
+        "{messages:?}"
+    );
+    // A frame's keyword is regular too, and the bold face is not embedded.
+    let keywords = styles_of_class(&svg, "labelText");
+    assert_eq!(keywords.len(), 2, "alt and else");
+    assert!(
+        keywords
+            .iter()
+            .all(|style| style.contains("font-weight: 400;")),
+        "{keywords:?}"
+    );
+    // An explicit message weight still sets the keyword's.
+    let config = Value::from(serde_json::json!({"sequence": {"messageFontWeight": 700}}));
+    let bold = Renderer::new(&config)
+        .render_with(sequence, &default(None))
+        .unwrap();
+    assert!(
+        styles_of_class(&bold, "labelText")
+            .iter()
+            .all(|style| style.contains("font-weight: 700;"))
+    );
+
+    // Only a class's name and a mindmap's root are bold; a mindmap's main branches and an
+    // entity's key badges are regular.
+    let class = "classDiagram\n  class Exporter {\n    +run()\n  }\n";
+    let class = renderer.render_with(class, &default(None)).unwrap();
+    assert!(attribute_values(&class, "font-weight").contains(&"bold"));
+    let mindmap = "mindmap\n  Release\n    Code\n      Tests\n    Docs\n";
+    let mindmap = renderer.render_with(mindmap, &default(None)).unwrap();
+    assert_eq!(
+        attribute_values(&mindmap, "font-weight")
+            .iter()
+            .filter(|weight| **weight == "bold")
+            .count(),
+        1,
+        "the root alone"
+    );
+    let er = "erDiagram\n  USER {\n    int id PK\n    int team FK\n  }\n";
+    let er = renderer.render_with(er, &default(None)).unwrap();
+    assert!(!attribute_values(&er, "font-weight").contains(&"bold"));
+}
+
+#[test]
+fn boxes_take_width_classes_and_share_the_size_of_their_line() {
+    let renderer = Renderer::new(&Value::empty_object());
+    // A chain from top to bottom, with a shortcut and a way back, stands in one column: its
+    // boxes take the widest class among them.
+    let review = "flowchart TD\n  write[Write the guide] --> review[Review it]\n  review --> approve[Approve it]\n  approve --> publish[Publish it]\n  write -->|typo fix| publish\n  review -->|changes requested| write\n";
+    let svg = renderer.render_with(review, &default(None)).unwrap();
+    let widths: Vec<f64> = ["write", "review", "approve", "publish"]
+        .iter()
+        .map(|id| node_size(&svg, id).0)
+        .collect();
+    assert!(widths.iter().all(|width| *width == widths[0]), "{widths:?}");
+    assert_eq!((widths[0] - 104.0) % 24.0, 0.0, "{widths:?}");
+    // The main edges meet the boxes in the middle.
+    for (from, to) in [("review", "approve"), ("approve", "publish")] {
+        let (x, _) = node_middle(&svg, from);
+        assert_eq!(x, node_middle(&svg, to).0, "{from} and {to}");
+    }
+
+    // Siblings from top to bottom stand in one rank and share their height: their tops and
+    // bottoms line up, a one-line box beside a two-line box.
+    let fan = "flowchart TD\n  open([Open]) --> cached{Cached?}\n  cached -->|yes| stored[Take the stored page]\n  cached -->|no| render[Render]\n";
+    let svg = renderer.render_with(fan, &default(None)).unwrap();
+    let (stored, render) = (node_size(&svg, "stored"), node_size(&svg, "render"));
+    assert!(stored.1 > 46.0, "two lines: {stored:?}");
+    assert_eq!(stored.1, render.1);
+    assert_eq!(node_middle(&svg, "stored").1, node_middle(&svg, "render").1);
+    // A wrapped label in a box that grows to the width of its line wraps again where it fits on
+    // fewer lines, and the box's height follows.
+    let rewrap = "flowchart LR\n  A[Start] --> B[Lay out another type]\n  A --> C[Measure_every_single_label]\n";
+    let svg = renderer.render_with(rewrap, &default(None)).unwrap();
+    assert_eq!(node_size(&svg, "B"), node_size(&svg, "C"));
+    assert_eq!(node_size(&svg, "B").1, 46.0, "one line");
+    // A much wider box of a line keeps its own class and widens no other box.
+    let outlier = "flowchart TD\n  A[Plan] --> B[A step with a much longer name than the others have]\n  B --> C[Ship]\n";
+    let svg = renderer.render_with(outlier, &default(None)).unwrap();
+    assert_eq!(node_size(&svg, "A").0, 104.0);
+    assert_eq!(node_size(&svg, "C").0, 104.0);
+
+    // A state takes its class above its least width of 136, and a chain of states one width.
+    let states = "stateDiagram-v2\n  [*] --> Draft\n  Draft --> In_editorial_review\n  In_editorial_review --> Published\n";
+    let svg = renderer.render_with(states, &default(None)).unwrap();
+    let widths: Vec<f64> = ["Draft", "In_editorial_review", "Published"]
+        .iter()
+        .map(|id| state_box(&svg, id).2)
+        .collect();
+    assert!(
+        widths[1] > 136.0 && (widths[1] - 136.0) % 24.0 == 0.0,
+        "{widths:?}"
+    );
+    assert!(widths.iter().all(|width| *width == widths[0]), "{widths:?}");
+}
+
+/// Whether the route of an edge is one straight line along the flow from top to bottom.
+fn straight_down(points: &[(f64, f64)]) -> bool {
+    points
+        .windows(2)
+        .all(|part| (part[0].0 - part[1].0).abs() < 0.5)
+}
+
+#[test]
+fn twins_run_as_two_straight_parallel_lines() {
+    let renderer = Renderer::new(&Value::empty_object());
+    // Two labeled transitions between two states: the states grow until both run straight.
+    let states = "stateDiagram-v2\n  [*] --> Draft\n  Draft --> Review : submit\n  Review --> Draft : request changes\n  Review --> Published : approve\n";
+    let svg = renderer.render_with(states, &default(None)).unwrap();
+    // `edge1` is `submit`, `edge2` is `request changes`.
+    let (submit, request) = (route(&svg, "edge1"), route(&svg, "edge2"));
+    assert!(
+        straight_down(&submit) && straight_down(&request),
+        "{submit:?} {request:?}"
+    );
+    assert!(
+        (submit[0].0 - request[0].0).abs() > 60.0,
+        "two lines, side by side"
+    );
+    let (draft, review) = (state_box(&svg, "Draft"), state_box(&svg, "Review"));
+    assert_eq!(draft.2, review.2);
+    assert!(draft.2 > 136.0);
+
+    // A flowchart's labeled edge back beside an unlabeled one: the unlabeled runs on the axis,
+    // the labeled one straight beside it.
+    let flow = "flowchart TD\n  A[Write the guide] --> B[Review it]\n  B -->|changes requested| A\n  B --> C[Publish it]\n";
+    let svg = renderer.render_with(flow, &default(None)).unwrap();
+    let (forward, back) = (route(&svg, "L_A_B_0"), route(&svg, "L_B_A_0"));
+    assert!(
+        straight_down(&forward) && straight_down(&back),
+        "{forward:?} {back:?}"
+    );
+    assert_eq!(forward[0].0, node_middle(&svg, "A").0);
+    assert!(
+        back[0].0 - forward[0].0 > 60.0,
+        "the label stands beside the axis"
+    );
+
+    // Two long labels: both nodes grow, both edges stay straight.
+    let long = "flowchart TD\n  A[Open] -->|a much longer label on this edge| B[Closed]\n  B -->|another rather long label here| A\n";
+    let svg = renderer.render_with(long, &default(None)).unwrap();
+    assert!(straight_down(&route(&svg, "L_A_B_0")));
+    assert!(straight_down(&route(&svg, "L_B_A_0")));
+
+    // An edge back with a label and one that skips ahead from the same node share both sides of
+    // the axis, and the one back runs straight beside it.
+    let review = "flowchart TD\n  W[Write the guide] --> R[Review it]\n  R --> A[Approve it]\n  A --> P[Publish it]\n  W -->|typo fix| P\n  R -->|changes requested| W\n";
+    for direction in ["TD", "LR"] {
+        let text = review.replace("flowchart TD", &format!("flowchart {direction}"));
+        let svg = renderer.render_with(&text, &default(None)).unwrap();
+        let (axis, back, skip) = (
+            route(&svg, "L_W_R_0"),
+            route(&svg, "L_R_W_0"),
+            route(&svg, "L_W_P_0"),
+        );
+        let across = |point: (f64, f64)| if direction == "TD" { point.0 } else { point.1 };
+        let straight = |points: &[(f64, f64)]| {
+            points
+                .windows(2)
+                .all(|part| (across(part[0]) - across(part[1])).abs() < 0.5)
+        };
+        assert!(
+            straight(&axis) && straight(&back),
+            "{direction}: {axis:?} {back:?}"
+        );
+        let side = |points: &[(f64, f64)]| (across(points[0]) - across(axis[0])).signum();
+        assert_eq!(side(&back), -side(&skip), "{direction}: {back:?} {skip:?}");
+    }
+
+    // An edge that skips ahead from the twins' node moves to the far side of the axis, so the
+    // labeled twin runs straight beside it.
+    let beside = "flowchart TD\n  A[Write] --> B[Review]\n  B -->|changes| A\n  A --> C[Publish]\n  B --> C\n";
+    let svg = renderer.render_with(beside, &default(None)).unwrap();
+    assert!(straight_down(&route(&svg, "L_B_A_0")));
 }

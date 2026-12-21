@@ -69,6 +69,7 @@ pub fn get_data(
         default_style: diagram.default_style.clone(),
         default_interpolate: diagram.default_interpolate.clone(),
         diagram_type: String::new(),
+        side_order: Vec::new(),
     }
 }
 

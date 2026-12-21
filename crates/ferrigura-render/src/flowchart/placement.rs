@@ -277,7 +277,36 @@ fn spread_twins(layers: &mut Layers) {
                             .all(|&port| (absolute(port) - line).abs() < 1e-6)
                     })
             };
-            if !sole
+            // An edge without a label stays the axis: twins are equals only when both carry a label.
+            let labeled = |dummies: &[usize]| {
+                dummies
+                    .iter()
+                    .any(|&dummy| layers.nodes[dummy].kind == Kind::Label)
+            };
+            let middle = |node: usize| layers.nodes[node].place + layers.nodes[node].size / 2.0;
+            // A single label beside an edge on the axis through both nodes' middles, where every
+            // other edge of both sides stands on the far side of the axis: the twins are alone on
+            // the label's side.
+            let clear = !sole && !inside && labeled(&left) != labeled(&right) && {
+                let (plain, arrival, sign) = if labeled(&left) {
+                    (*second, arrive_right, -1.0)
+                } else {
+                    (*first, arrive_left, 1.0)
+                };
+                let axis = middle(node);
+                let far = |side: &[usize], twins: [usize; 2]| {
+                    side.iter()
+                        .filter(|port| !twins.contains(port))
+                        .all(|&port| (absolute(port) - axis) * sign < -0.5)
+                };
+                (middle(other) - axis).abs() <= 0.5
+                    && (absolute(plain) - axis).abs() <= 0.5
+                    && (absolute(arrival) - axis).abs() <= 0.5
+                    && far(&ports, [*first, *second])
+                    && far(&arrivals, [arrive_left, arrive_right])
+            };
+            let alone = sole || clear;
+            if !alone
                 && (straight_way(*first, &left, arrive_left)
                     || straight_way(*second, &right, arrive_right))
             {
@@ -285,12 +314,11 @@ fn spread_twins(layers: &mut Layers) {
             }
             // The line of the twins: through the middles of both nodes where they stand on one and
             // the twins are alone, else through the middles of both pairs of ports.
-            let middle = |node: usize| layers.nodes[node].place + layers.nodes[node].size / 2.0;
             let bundles = (
                 (absolute(*first) + absolute(*second)) / 2.0,
                 (absolute(arrive_left) + absolute(arrive_right)) / 2.0,
             );
-            let line = if sole && (middle(node) - middle(other)).abs() <= 0.5 {
+            let line = if alone && (middle(node) - middle(other)).abs() <= 0.5 {
                 middle(node)
             } else if (bundles.0 - bundles.1).abs() <= 0.5 {
                 bundles.0
@@ -315,13 +343,21 @@ fn spread_twins(layers: &mut Layers) {
                 .fold(0.0_f64, f64::max)
                 .ceil();
             let half = apart / 2.0;
+            // Where both carry a label, they stand on both sides of the line; where one does, the
+            // other stays on the line and the label stands beside it.
+            let offsets = match (labeled(&left), labeled(&right)) {
+                (true, true) => (-half, half),
+                (true, false) if alone => (-apart, 0.0),
+                (false, true) if alone => (0.0, apart),
+                _ => continue,
+            };
             let places: Vec<(usize, f64)> = left
                 .iter()
-                .map(|&a| (a, line - half - layers.nodes[a].size / 2.0))
+                .map(|&a| (a, line + offsets.0 - layers.nodes[a].size / 2.0))
                 .chain(
                     right
                         .iter()
-                        .map(|&b| (b, line + half - layers.nodes[b].size / 2.0)),
+                        .map(|&b| (b, line + offsets.1 - layers.nodes[b].size / 2.0)),
                 )
                 .collect();
             let room = places.iter().all(|&(dummy, place)| {
@@ -341,18 +377,10 @@ fn spread_twins(layers: &mut Layers) {
                     layers.nodes[other].place - place >= layers.nodes[other].gap
                 })
             });
-            // An edge without a label stays the axis: twins are equals only when both carry a label.
-            let labeled = |dummies: &[usize]| {
-                dummies
-                    .iter()
-                    .any(|&dummy| layers.nodes[dummy].kind == Kind::Label)
-            };
-            if !room || !labeled(&left) || !labeled(&right) {
+            if !room {
                 continue;
             }
-            for &(dummy, place) in &places {
-                layers.nodes[dummy].place = place;
-            }
+            let one = offsets.0 == 0.0 || offsets.1 == 0.0;
             // The middle of each end's side, from its node's place, and the room from there to
             // [`END_ROOM`] before the nearer end of the side.
             let ends = [(*first, *second), (arrive_left, arrive_right)].map(|(a, b)| {
@@ -361,7 +389,27 @@ fn spread_twins(layers: &mut Layers) {
                 let reach = (middle - END_ROOM).min(owner.size - END_ROOM - middle);
                 (a, b, middle, reach)
             });
-            let straight = sole && ends.iter().all(|&(_, _, _, reach)| half <= reach);
+            let reaches = |offset: f64| ends.iter().all(|&(_, _, _, reach)| offset <= reach);
+            if one {
+                // The label beside the line only where its edge then runs straight; elsewhere the
+                // twins keep their ports and their turns.
+                if !reaches(apart) {
+                    continue;
+                }
+                for &(dummy, place) in &places {
+                    layers.nodes[dummy].place = place;
+                }
+                for (a, b, middle, _) in ends {
+                    layers.ports[a].at = middle + offsets.0;
+                    layers.ports[b].at = middle + offsets.1;
+                }
+                index += 1;
+                continue;
+            }
+            for &(dummy, place) in &places {
+                layers.nodes[dummy].place = place;
+            }
+            let straight = sole && reaches(half);
             for (a, b, middle, _) in ends {
                 let bundle = (layers.ports[b].at - layers.ports[a].at) / 2.0;
                 let spread = if straight { half.max(bundle) } else { bundle };
@@ -1463,7 +1511,110 @@ mod tests {
     }
 
     #[test]
-    fn twins_of_which_one_has_no_label_keep_their_axis() {
+    fn a_single_label_of_twins_stands_beside_the_axis_where_the_sides_have_room() {
+        let mut layers = twins([Kind::Bend, Kind::Label]);
+        // The edge without a label on the line through the middles of sides 136 long, a label 40
+        // long 24 beside it: 44 from the line, within the 56 the sides have before their ends.
+        layers.nodes[1].size = 0.0;
+        layers.nodes[1].place = 68.0;
+        layers.nodes[2].size = 40.0;
+        layers.nodes[2].gap = 24.0;
+        for dummy in [1, 2] {
+            for port in layers.nodes[dummy].ports.clone() {
+                layers.ports[port].at = layers.nodes[dummy].size / 2.0;
+            }
+        }
+        spread_twins(&mut layers);
+        assert_eq!(layers.nodes[1].place, 68.0);
+        assert_eq!(layers.nodes[2].place + 20.0, 112.0);
+        let at: Vec<f64> = layers.ports.iter().map(|port| port.at).collect();
+        assert_eq!(at, [68.0, 0.0, 0.0, 68.0, 112.0, 20.0, 20.0, 112.0]);
+        assert!(
+            layers
+                .edges
+                .iter()
+                .enumerate()
+                .all(|(edge, _)| layers.step(edge) == 0.0)
+        );
+    }
+
+    #[test]
+    fn a_single_label_of_twins_stands_on_either_side_of_the_axis() {
+        // The labeled twin first: its label stands before the line.
+        let mut layers = twins([Kind::Label, Kind::Bend]);
+        layers.nodes[1].size = 40.0;
+        layers.nodes[1].place = 0.0;
+        layers.nodes[2].size = 0.0;
+        layers.nodes[2].gap = 64.0;
+        for dummy in [1, 2] {
+            for port in layers.nodes[dummy].ports.clone() {
+                layers.ports[port].at = layers.nodes[dummy].size / 2.0;
+            }
+        }
+        spread_twins(&mut layers);
+        // 64 from the label's start to the bend, 44 from its middle: 24 beside the line.
+        assert_eq!(layers.nodes[1].place + 20.0, 68.0 - 44.0);
+        assert_eq!(layers.nodes[2].place, 68.0);
+        let at: Vec<f64> = layers.ports.iter().map(|port| port.at).collect();
+        assert_eq!(at, [24.0, 20.0, 20.0, 24.0, 68.0, 0.0, 0.0, 68.0]);
+    }
+
+    #[test]
+    fn a_single_label_of_twins_runs_straight_where_other_edges_stand_across_the_axis() {
+        // The edge without a label on the axis at 68, the labeled one before it, and a third edge
+        // of the side after it, on the far side of the axis.
+        let mut layers = twins_beside([Kind::Label, Kind::Bend]);
+        layers.nodes[1].size = 40.0;
+        layers.nodes[2].size = 0.0;
+        layers.nodes[2].place = 68.0;
+        layers.nodes[2].gap = 64.0;
+        for (port, at) in [(0, 48.0), (3, 48.0), (4, 68.0), (7, 68.0), (8, 88.0)] {
+            layers.ports[port].at = at;
+        }
+        for (port, at) in [(1, 20.0), (2, 20.0), (5, 0.0), (6, 0.0)] {
+            layers.ports[port].at = at;
+        }
+        spread_twins(&mut layers);
+        // 64 from the label's start to the bend, 44 from its middle.
+        assert_eq!(layers.nodes[1].place + 20.0, 24.0);
+        assert_eq!(layers.nodes[2].place, 68.0);
+        let at: Vec<f64> = layers.ports.iter().map(|port| port.at).collect();
+        assert_eq!(
+            &at[..9],
+            [24.0, 20.0, 20.0, 24.0, 68.0, 0.0, 0.0, 68.0, 88.0]
+        );
+        // With the third edge on the label's side, the twins keep their places.
+        let mut layers = twins_beside([Kind::Bend, Kind::Label]);
+        let before = layers.clone();
+        spread_twins(&mut layers);
+        for (port, kept) in layers.ports.iter().zip(&before.ports) {
+            assert_eq!(port.at, kept.at);
+        }
+    }
+
+    #[test]
+    fn twins_without_labels_keep_their_places() {
+        let mut layers = twins([Kind::Bend, Kind::Bend]);
+        let before = layers.clone();
+        spread_twins(&mut layers);
+        for (port, kept) in layers.ports.iter().zip(&before.ports) {
+            assert_eq!(port.at, kept.at);
+        }
+    }
+
+    #[test]
+    fn a_single_label_of_twins_beside_another_edge_keeps_its_turns() {
+        let mut layers = twins_beside([Kind::Bend, Kind::Label]);
+        let before = layers.clone();
+        spread_twins(&mut layers);
+        for (port, kept) in layers.ports.iter().zip(&before.ports) {
+            assert_eq!(port.at, kept.at);
+        }
+    }
+
+    #[test]
+    fn twins_of_which_one_has_no_label_keep_their_axis_without_room() {
+        // The label, 100 long, would stand 120 from the line, beyond the 56 of the sides.
         let mut layers = twins([Kind::Label, Kind::Bend]);
         let before = layers.clone();
         spread_twins(&mut layers);
@@ -1593,5 +1744,21 @@ mod tests {
             at,
             [58.0, 50.0, 50.0, 58.0, 78.0, 50.0, 50.0, 78.0, 98.0, 50.0]
         );
+    }
+
+    #[test]
+    fn labeled_twins_without_room_in_their_layer_stay_where_they_are() {
+        let mut layers = twins_beside([Kind::Label, Kind::Label]);
+        // The node beside the right label stands 172 after where the label would go, short of
+        // its gap of 200.
+        layers.nodes[4].place = 250.0;
+        let before = layers.clone();
+        spread_twins(&mut layers);
+        for (node, kept) in layers.nodes.iter().zip(&before.nodes) {
+            assert_eq!(node.place, kept.place);
+        }
+        for (port, kept) in layers.ports.iter().zip(&before.ports) {
+            assert_eq!(port.at, kept.at);
+        }
     }
 }

@@ -18,6 +18,11 @@
           "path": "node/platforms/*/package.json",
           "glob": true,
           "jsonpath": "$.version"
+        },
+        {
+          "type": "toml",
+          "path": "tools/tala-pilot/rust/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value==='ferrigura-tala')].version"
         }
       ]
     }

@@ -104,16 +104,9 @@ impl<'a> Renderer<'a> {
     ) -> Result<Self, RenderError> {
         let mut conf = Conf::new(input.section, input.globals);
         let layout = Layout::new(input.diagram);
-        let weight = conf.actor_font.weight;
         measures::measures(&mut conf, explicit("fontSize"));
         if !explicit("boxMargin") && conf.box_margin == 10.0 {
             conf.box_margin = 36.0;
-        }
-        if explicit("actorFontWeight") {
-            conf.actor_font.weight = weight;
-        }
-        if !explicit("messageFontWeight") {
-            conf.message_font.weight = 600.;
         }
         conf.mirror_actors = measures::mirror_actors(
             &layout,

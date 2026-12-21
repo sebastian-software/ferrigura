@@ -123,7 +123,7 @@
     },
     {
       "direction": null,
-      "height": 46.0,
+      "height": 68.0,
       "id": "portal",
       "isGroup": false,
       "label": "Reader portal",
@@ -131,7 +131,7 @@
       "labelWidth": 0.0,
       "parentId": "intake",
       "shape": "squareRect",
-      "width": 155.6875
+      "width": 152.0
     },
     {
       "direction": null,
@@ -143,11 +143,11 @@
       "labelWidth": 0.0,
       "parentId": "intake",
       "shape": "squareRect",
-      "width": 178.84375
+      "width": 176.0
     },
     {
       "direction": null,
-      "height": 46.0,
+      "height": 68.0,
       "id": "queue",
       "isGroup": false,
       "label": "Transfer queue",
@@ -155,7 +155,7 @@
       "labelWidth": 0.0,
       "parentId": "stock",
       "shape": "squareRect",
-      "width": 166.8125
+      "width": 176.0
     },
     {
       "direction": null,
@@ -167,7 +167,7 @@
       "labelWidth": 0.0,
       "parentId": "stock",
       "shape": "squareRect",
-      "width": 168.703125
+      "width": 176.0
     },
     {
       "direction": null,
@@ -179,11 +179,11 @@
       "labelWidth": 0.0,
       "parentId": "delivery",
       "shape": "squareRect",
-      "width": 198.078125
+      "width": 200.0
     },
     {
       "direction": null,
-      "height": 65.80000305175781,
+      "height": 68.0,
       "id": "alert",
       "isGroup": false,
       "label": "Reader notification",
@@ -191,7 +191,7 @@
       "labelWidth": 0.0,
       "parentId": "delivery",
       "shape": "squareRect",
-      "width": 136.421875
+      "width": 200.0
     }
   ]
 }

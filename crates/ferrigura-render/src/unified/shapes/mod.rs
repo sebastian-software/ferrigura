@@ -227,8 +227,6 @@ pub fn node_label(
         .filter(|declaration| !declaration.is_empty())
         .map(str::to_owned)
         .collect();
-    use crate::unified::data::FlowchartStyle;
-    let emphasized = node.flowchart_style != FlowchartStyle::Standard;
     // `labelHelper` sanitizes the decoded label again when it draws it (`shapes/util.ts`), so the
     // label of an `@{ label }` node, which the DB did not sanitize, is sanitized here.
     let text = sanitize_text(&decode_entities(&node.label));
@@ -258,20 +256,9 @@ pub fn node_label(
     // The reference's `labelHelper` takes the label's box from `text.getBBox()` (shapes/util.ts
     // 135-140), before `withMinWidth` widens it. That box is a float32 value. Group titles are
     // measured through the same `labelHelper` (createGraph.ts `measureGroupLabel`).
-    let laid_out = if emphasized
-        && node.label_type != ferrigura_model::flowchart::LabelType::Markdown
-        && !styles.label.contains("font-weight")
-    {
-        label::layout_with(
-            &spec,
-            Some(ferrigura_text::FontWeight::Number(600)),
-            ferrigura_text::FontStyle::Normal,
-            true,
-        )
-    } else if matches!(
-        node.node_type.as_deref(),
-        Some("mindmapRoot" | "mindmapBranch")
-    ) {
+    // A mindmap's root titles the map; every other node label is body text in the regular face
+    // (`docs/decisions/0023-the-default-rendering.md`).
+    let laid_out = if node.node_type.as_deref() == Some("mindmapRoot") {
         label::layout_with(
             &spec,
             Some(ferrigura_text::FontWeight::Bold),

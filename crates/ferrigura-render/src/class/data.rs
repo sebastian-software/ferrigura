@@ -145,6 +145,7 @@ pub fn get_data(
         default_style: None,
         default_interpolate: None,
         diagram_type: String::new(),
+        side_order: Vec::new(),
     }
 }
 

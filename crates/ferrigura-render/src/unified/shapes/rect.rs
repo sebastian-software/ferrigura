@@ -60,8 +60,13 @@ fn draw_rect(
     } else {
         (pad_x, pad_y)
     };
-    let total_width = (label.bbox.width + 2.0 * pad_x).max(node.width.unwrap_or(0.0));
-    let total_height = (label.bbox.height + 2.0 * pad_y).max(node.height.unwrap_or(0.0));
+    let (floor_width, floor_height) = node.size_floor.unwrap_or_default();
+    let total_width = (label.bbox.width + 2.0 * pad_x)
+        .max(node.width.unwrap_or(0.0))
+        .max(floor_width);
+    let total_height = (label.bbox.height + 2.0 * pad_y)
+        .max(node.height.unwrap_or(0.0))
+        .max(floor_height);
     let x = -total_width / 2.0;
     let y = -total_height / 2.0;
     let radius = if node.flowchart_style == FlowchartStyle::Process {

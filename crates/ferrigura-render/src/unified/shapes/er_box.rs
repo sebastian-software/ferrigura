@@ -144,7 +144,7 @@ impl Row {
                     "UK" => "uk",
                     _ => "other",
                 };
-                let label = line(input, styles, key, size, Some(FontWeight::Bold), false)?;
+                let label = line(input, styles, key, size, None, false)?;
                 Ok(Badge { label, kind })
             })
             .collect::<Result<Vec<_>, RenderError>>()?;

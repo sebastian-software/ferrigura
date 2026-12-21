@@ -121,12 +121,12 @@
   },
   "file": {
     "sample": "flowchart",
-    "bytes": 114648,
-    "fontFaces": 2,
-    "fontBytes": 5908,
+    "bytes": 112205,
+    "fontFaces": 1,
+    "fontBytes": 4296,
     "textElements": 8,
     "htmlElements": 0,
     "scripts": 0,
-    "label": "<g class=\"label\" style=\"font-size:14px !important\" transform=\"translate(0, -8.5)\">\n  <rect></rect>\n  <g>\n    <rect class=\"background\" style=\"stroke: none\"></rect>\n    <text y=\"-10.1\" text-anchor=\"start\" style=\"font-size:14px !important\">\n      <tspan class=\"text-outer-tspan row\" x=\"-35.90625\" y=\"14\" text-anchor=\"start\">\n        <tspan font-style=\"normal\" class=\"text-inner-tspan\" font-weight=\"bold\" x=\"-35.90625\">Approved?</tspan>\n      </tspan>\n    </text>\n  </g>\n</g>"
+    "label": "<g class=\"label\" style=\"font-size:14px !important\" transform=\"translate(0, -8.5)\">\n  <rect></rect>\n  <g>\n    <rect class=\"background\" style=\"stroke: none\"></rect>\n    <text y=\"-10.1\" text-anchor=\"start\" style=\"font-size:14px !important\">\n      <tspan class=\"text-outer-tspan row\" x=\"-33\" y=\"14\" text-anchor=\"start\">\n        <tspan font-style=\"normal\" class=\"text-inner-tspan\" font-weight=\"normal\" x=\"-33\">Approved?</tspan>\n      </tspan>\n    </text>\n  </g>\n</g>"
   }
 }

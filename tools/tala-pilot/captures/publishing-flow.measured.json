@@ -95,7 +95,7 @@
   "nodes": [
     {
       "direction": null,
-      "height": 46.0,
+      "height": 68.0,
       "id": "draft",
       "isGroup": false,
       "label": "Draft",
@@ -107,7 +107,7 @@
     },
     {
       "direction": null,
-      "height": 46.0,
+      "height": 68.0,
       "id": "read",
       "isGroup": false,
       "label": "Editorial review",
@@ -115,7 +115,7 @@
       "labelWidth": 0.0,
       "parentId": null,
       "shape": "squareRect",
-      "width": 172.859375
+      "width": 176.0
     },
     {
       "direction": null,
@@ -127,7 +127,7 @@
       "labelWidth": 0.0,
       "parentId": null,
       "shape": "squareRect",
-      "width": 130.53125
+      "width": 128.0
     },
     {
       "direction": null,
@@ -139,7 +139,7 @@
       "labelWidth": 0.0,
       "parentId": null,
       "shape": "squareRect",
-      "width": 141.078125
+      "width": 200.0
     },
     {
       "direction": null,
@@ -151,7 +151,7 @@
       "labelWidth": 0.0,
       "parentId": null,
       "shape": "squareRect",
-      "width": 164.046875
+      "width": 176.0
     },
     {
       "direction": null,
@@ -163,7 +163,7 @@
       "labelWidth": 0.0,
       "parentId": null,
       "shape": "squareRect",
-      "width": 149.203125
+      "width": 152.0
     },
     {
       "direction": null,
@@ -175,11 +175,11 @@
       "labelWidth": 0.0,
       "parentId": null,
       "shape": "squareRect",
-      "width": 104.0
+      "width": 176.0
     },
     {
       "direction": null,
-      "height": 65.80000305175781,
+      "height": 46.0,
       "id": "permissions",
       "isGroup": false,
       "label": "Check image rights",
@@ -187,7 +187,7 @@
       "labelWidth": 0.0,
       "parentId": null,
       "shape": "squareRect",
-      "width": 150.25
+      "width": 200.0
     },
     {
       "direction": null,
@@ -199,7 +199,7 @@
       "labelWidth": 0.0,
       "parentId": null,
       "shape": "squareRect",
-      "width": 184.421875
+      "width": 176.0
     }
   ]
 }

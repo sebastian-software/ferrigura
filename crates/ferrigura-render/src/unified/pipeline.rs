@@ -234,12 +234,75 @@ pub(crate) fn node_dir<'a>(
     Some(data.direction.as_str()).filter(|dir| !dir.is_empty())
 }
 
+/// The anchor of a node's label: `anchor`, or the start for a `labelRect` and for a note of a
+/// state or a class diagram.
+fn label_anchor_of(node: &Node, config: &Config<'_>, anchor: Anchor) -> Anchor {
+    if node.shape == "labelRect"
+        || (node.shape == "note" && config.section.roles != crate::style::Roles::Flowchart)
+    {
+        Anchor::Start
+    } else {
+        anchor
+    }
+}
+
+/// Draws a node's shape around its label, wrapped at `wrap` where given. The default rendering
+/// gives a node room for the edges of its busiest side, `busiest`: it draws the shape again with
+/// that length as its size along the side, and keeps the larger drawing.
+fn draw_measured(
+    node: &Node,
+    config: &Config<'_>,
+    dir: Option<&str>,
+    busiest: Option<(f64, bool)>,
+    label_anchor: Anchor,
+    wrap: Option<f64>,
+) -> Result<ShapeOutput, RenderError> {
+    let label = shapes::node_label(node, config, wrap, label_anchor)?;
+    let mut shape = shapes::draw(&ShapeInput {
+        node,
+        label: label.as_ref(),
+        config,
+        dir,
+    })?;
+    let grows = !(config.section.roles == crate::style::Roles::State && shapes::is_choice(node));
+    let mut grown = None;
+    for (length, along_height) in busiest.into_iter().filter(|_| grows) {
+        let current = if along_height {
+            shape.bbox.height
+        } else {
+            shape.bbox.width
+        };
+        if length > current {
+            let node = grown.get_or_insert_with(|| node.clone());
+            if along_height {
+                node.height = Some(length);
+            } else {
+                node.width = Some(length);
+            }
+        }
+    }
+    if let Some(grown) = grown {
+        let label = shapes::node_label(&grown, config, wrap, label_anchor)?;
+        let redrawn = shapes::draw(&ShapeInput {
+            node: &grown,
+            label: label.as_ref(),
+            config,
+            dir,
+        })?;
+        if redrawn.bbox.width * redrawn.bbox.height > shape.bbox.width * shape.bbox.height {
+            shape = redrawn;
+        }
+    }
+    Ok(shape)
+}
+
 /// For each node, the length its busiest side needs in the default rendering
 /// ([`crate::style::side_length`]) and whether that side runs along the node's height: it does in
 /// a layout from left to right, where edges meet the left and the right side, and it runs along
 /// the width in a layout from top to bottom. The edges into a node meet one side and the edges out
-/// of it the other; a self-loop is left out.
-fn busiest_sides(data: &LayoutData) -> Vec<(f64, bool)> {
+/// of it the other; a self-loop is left out, and so is the edge `aside`, which meets its nodes on
+/// another side (the edge back from a single retry, `flowchart::turns::retry_return`).
+fn busiest_sides(data: &LayoutData, aside: Option<usize>) -> Vec<(f64, bool)> {
     let by_id: HashMap<&str, &Node> = data
         .nodes
         .iter()
@@ -253,8 +316,12 @@ fn busiest_sides(data: &LayoutData) -> Vec<(f64, bool)> {
             .get(id)
             .is_some_and(|node| node.css_classes.contains("statediagram-note"))
     };
-    for edge in &data.edges {
-        if edge.start == edge.end || is_note(&edge.start) || is_note(&edge.end) {
+    for (index, edge) in data.edges.iter().enumerate() {
+        if edge.start == edge.end
+            || is_note(&edge.start)
+            || is_note(&edge.end)
+            || aside == Some(index)
+        {
             continue;
         }
         degrees.entry(edge.start.as_str()).or_default().1 += 1;
@@ -349,11 +416,21 @@ pub fn measure(mut data: LayoutData, config: &Config<'_>) -> Result<Measured, Re
     let anchor = Anchor::Middle;
     // A mindmap's edges do not meet a side of a node in a bundle, so its nodes keep their size.
     let busiest = if data.diagram_type != crate::mindmap::data::DIAGRAM_TYPE {
-        busiest_sides(&data)
+        // The edge back from a single retry enters its node across the flow.
+        let aside = (own_placement(config) && data.diagram_type == super::markers::FLOWCHART)
+            .then(|| crate::flowchart::turns::retry_return(&data))
+            .flatten();
+        busiest_sides(&data, aside)
     } else {
         Vec::new()
     };
     let mut shapes = HashMap::new();
+    // The sizes the nodes are given before they are measured, which their labels wrap at.
+    let given: Vec<(Option<f64>, Option<f64>)> = data
+        .nodes
+        .iter()
+        .map(|node| (node.width, node.height))
+        .collect();
     for index in 0..data.nodes.len() {
         // Set the type size before measuring so wrapping, routing and painting use the same face.
         let node = &mut data.nodes[index];
@@ -401,53 +478,16 @@ pub fn measure(mut data: LayoutData, config: &Config<'_>) -> Result<Measured, Re
         // origin, and `labelRect.ts` moves the label by half its width (`shapes/rect.rs`). A note
         // of a state or a class diagram is a block of text, which the default rendering keeps at
         // the left.
-        let label_anchor = if node.shape == "labelRect"
-            || (node.shape == "note" && config.section.roles != crate::style::Roles::Flowchart)
-        {
-            Anchor::Start
-        } else {
-            anchor
-        };
-        let label = shapes::node_label(node, config, None, label_anchor)?;
-        let mut shape = shapes::draw(&ShapeInput {
+        let label_anchor = label_anchor_of(node, config, anchor);
+        let dir = directions.get(index).and_then(Option::as_deref);
+        let shape = draw_measured(
             node,
-            label: label.as_ref(),
             config,
-            dir: directions.get(index).and_then(Option::as_deref),
-        })?;
-        // The default rendering gives a node room for the edges of its busiest side: it draws the
-        // shape again with that length as its size along the side, and keeps the larger drawing.
-        let grows =
-            !(config.section.roles == crate::style::Roles::State && shapes::is_choice(node));
-        let lengths: Vec<(f64, bool)> = busiest.get(index).copied().into_iter().collect();
-        let mut grown = None;
-        for (length, along_height) in lengths.into_iter().filter(|_| grows) {
-            let current = if along_height {
-                shape.bbox.height
-            } else {
-                shape.bbox.width
-            };
-            if length > current {
-                let node = grown.get_or_insert_with(|| node.clone());
-                if along_height {
-                    node.height = Some(length);
-                } else {
-                    node.width = Some(length);
-                }
-            }
-        }
-        if let Some(grown) = grown {
-            let label = shapes::node_label(&grown, config, None, label_anchor)?;
-            let redrawn = shapes::draw(&ShapeInput {
-                node: &grown,
-                label: label.as_ref(),
-                config,
-                dir: directions.get(index).and_then(Option::as_deref),
-            })?;
-            if redrawn.bbox.width * redrawn.bbox.height > shape.bbox.width * shape.bbox.height {
-                shape = redrawn;
-            }
-        }
+            dir,
+            busiest.get(index).copied(),
+            label_anchor,
+            None,
+        )?;
         let id = node.id.clone();
         // `insertMeasuredNode` takes the node's size from the `getBBox` of its group (createGraph.ts
         // 61-71, line 67), so it is a float32 value.
@@ -469,6 +509,84 @@ pub fn measure(mut data: LayoutData, config: &Config<'_>) -> Result<Measured, Re
             edge_labels.insert(edge.id.clone(), label);
         }
         edge.terminals = terminal::measure(edge, &config.fonts)?;
+    }
+
+    // The default rendering's width classes, the boxes in one line that share a size, and the
+    // room of twins, which needs their labels' sizes: the nodes that take a larger size are drawn
+    // again with it.
+    // A node that grows wider wraps its label again at its new width where that takes fewer lines.
+    let mut wraps: Vec<Option<f64>> = vec![None; data.nodes.len()];
+    let lines: Vec<usize> = data
+        .nodes
+        .iter()
+        .map(|node| {
+            shapes
+                .get(&node.id)
+                .and_then(|shape| shape.label.as_ref())
+                .map_or(0, |label| label.lines.len())
+        })
+        .collect();
+    let mut rewrap = |index: usize, width: f64| {
+        let node = &data.nodes[index];
+        let shape = shapes.get(&node.id)?;
+        let label = shape.label.as_ref()?;
+        let wrap = width - (shape.bbox.width - label.bbox.width);
+        let mut probe = node.clone();
+        (probe.width, probe.height) = given[index];
+        let label_anchor = label_anchor_of(&probe, config, anchor);
+        let relaid = shapes::node_label(&probe, config, Some(wrap), label_anchor).ok()??;
+        if relaid.bbox.height + 0.5 >= label.bbox.height || relaid.bbox.width > wrap + 0.5 {
+            return None;
+        }
+        probe.size_floor = Some((width, 0.0));
+        let dir = directions.get(index).and_then(Option::as_deref);
+        let busy = busiest.get(index).copied();
+        let redrawn = draw_measured(&probe, config, dir, busy, label_anchor, Some(wrap)).ok()?;
+        wraps[index] = Some(wrap);
+        Some((redrawn.bbox.browser().height, relaid.lines.len()))
+    };
+    // The label of twins wraps narrower where that keeps it within the sides of their nodes.
+    let chrome = 2.0 * (crate::style::CHIP_PADDING + crate::style::CHIP_MARGIN);
+    let mut wrap_label = |index: usize, width: f64| {
+        let label =
+            edges::label_wrapped(&data.edges[index], font_size, &config.fonts, width).ok()??;
+        let (size, height) = edges::label_size(&label);
+        Some((size + chrome, height, label.lines.len()))
+    };
+    let sizes = super::size_classes::floors(
+        &data,
+        config.section.roles,
+        &lines,
+        &mut rewrap,
+        &mut wrap_label,
+    );
+    for &(index, width) in &sizes.label_wraps {
+        let edge = &mut data.edges[index];
+        if let Some(label) = edges::label_wrapped(edge, font_size, &config.fonts, width)? {
+            let (size, height) = edges::label_size(&label);
+            edge.width = Some(size + chrome);
+            edge.height = Some(height);
+            edge_labels.insert(edge.id.clone(), label);
+        }
+    }
+    data.side_order = sizes.side_order;
+    for (index, floor) in sizes.floors.into_iter().enumerate() {
+        let Some(floor) = floor else {
+            continue;
+        };
+        let mut node = data.nodes[index].clone();
+        node.size_floor = Some(floor);
+        (node.width, node.height) = given[index];
+        let node = &node;
+        let label_anchor = label_anchor_of(node, config, anchor);
+        let dir = directions.get(index).and_then(Option::as_deref);
+        let busy = busiest.get(index).copied();
+        let shape = draw_measured(node, config, dir, busy, label_anchor, wraps[index])?;
+        let bbox = shape.bbox.browser();
+        data.nodes[index].size_floor = Some(floor);
+        data.nodes[index].width = Some(bbox.width);
+        data.nodes[index].height = Some(bbox.height);
+        shapes.insert(node.id.clone(), shape);
     }
 
     Ok(Measured {
@@ -1595,13 +1713,16 @@ mod direction_tests {
             ],
             ..LayoutData::default()
         };
-        let sides = busiest_sides(&data);
+        let sides = busiest_sides(&data, None);
         // `a` has three edges out: 2 * 20 + 2 * 24 along its height, from left to right.
         assert_eq!(sides[0], (88.0, true));
         // `b` has three edges in; its self-loop does not count.
         assert_eq!(sides[1], (88.0, true));
         // `c` has one edge on each side and needs nothing; its group runs from top to bottom.
         assert_eq!(sides[3], (0.0, false));
+        // An edge that meets its nodes on another side is left out: `b` has two edges in.
+        let aside = busiest_sides(&data, Some(3));
+        assert_eq!(aside[1], (68.0, true));
     }
 
     #[test]
@@ -1631,6 +1752,43 @@ mod direction_tests {
         assert_eq!(node_dir(&data, 3, &by_id), None);
         assert_eq!(node_dir(&data, 4, &by_id), Some("TB"));
         assert_eq!(node_dir(&data, 5, &by_id), Some("TB"));
+    }
+
+    #[test]
+    fn a_container_cycle_or_a_nesting_too_deep_is_rejected() {
+        let node = |id: String, parent: Option<String>| Node {
+            id,
+            parent_id: parent,
+            is_group: true,
+            ..Node::default()
+        };
+        let cycle = LayoutData {
+            nodes: vec![
+                node("a".into(), Some("b".into())),
+                node("b".into(), Some("a".into())),
+            ],
+            ..LayoutData::default()
+        };
+        let error = validate_hierarchy(&cycle).unwrap_err().to_string();
+        assert!(error.contains("is its own ancestor"), "{error}");
+        let deep = LayoutData {
+            nodes: (0..=MAX_HIERARCHY_DEPTH + 1)
+                .map(|level| {
+                    node(
+                        format!("g{level}"),
+                        (level > 0).then(|| format!("g{}", level - 1)),
+                    )
+                })
+                .collect(),
+            ..LayoutData::default()
+        };
+        let error = validate_hierarchy(&deep).unwrap_err().to_string();
+        assert!(error.contains("nesting exceeds"), "{error}");
+        let flat = LayoutData {
+            nodes: vec![node("a".into(), None), node("b".into(), Some("a".into()))],
+            ..LayoutData::default()
+        };
+        assert!(validate_hierarchy(&flat).is_ok());
     }
 
     #[test]

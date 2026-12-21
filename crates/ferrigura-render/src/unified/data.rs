@@ -72,6 +72,11 @@ pub struct LayoutData {
     /// so it is not written to the layout data's JSON.
     #[serde(skip)]
     pub diagram_type: String,
+    /// The edges the default rendering gives ELK before another edge, so that the edges off a
+    /// chain's axis share both sides of it (`unified::size_classes`): pairs of the edge's id and
+    /// the id of the edge it goes before.
+    #[serde(skip)]
+    pub side_order: Vec<(String, String)>,
 }
 
 /// A node of the layout: a vertex, or a subgraph (`is_group`), or a collapsed subgraph.
@@ -187,6 +192,11 @@ pub struct Node {
     /// corner. ELK takes them as labels without a placement, which the node's margins hold.
     #[serde(skip)]
     pub beside: Vec<(f64, f64, f64, f64)>,
+    /// The size the default rendering gives the node at least, by its width class and the boxes
+    /// in its line (`unified::size_classes`). Unlike `width`, it leaves the label's wrapping as it
+    /// is.
+    #[serde(skip)]
+    pub size_floor: Option<(f64, f64)>,
 }
 
 /// Styling that the flowchart assigns after resolving its graph.

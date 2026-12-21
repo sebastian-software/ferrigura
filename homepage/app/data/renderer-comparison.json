@@ -59,7 +59,7 @@
       "fileBase": "gallery-flowchart",
       "source": "flowchart LR\n  draft([Draft]) --> review[Review] --> decision{Approved?}\n  decision -->|Yes| publish[Publish] --> live([Live])\n  decision -->|No| revise[Revise] --> review\n",
       "results": {
-        "ferrigura": { "width": 801, "height": 191 },
+        "ferrigura": { "width": 797, "height": 187 },
         "mermaid12": { "width": 1056, "height": 207 },
         "mermaid13": { "width": 1089, "height": 222 },
         "pele": { "width": 734, "height": 158 },
@@ -119,7 +119,7 @@
       "fileBase": "gallery-er",
       "source": "erDiagram\n  direction LR\n  CUSTOMER ||..o{ ORDER : places\n  ORDER ||--|{ LINE : contains\n  CUSTOMER {\n    uuid id PK\n    text name\n    text email UK\n  }\n  ORDER {\n    uuid id PK\n    uuid customer_id FK\n    date datePlaced\n    text status\n  }\n  LINE {\n    uuid order_id PK, FK\n    int number PK\n    text item\n    int quantity\n  }\n",
       "results": {
-        "ferrigura": { "width": 725, "height": 195 },
+        "ferrigura": { "width": 724, "height": 195 },
         "mermaid12": { "width": 815, "height": 215 },
         "mermaid13": { "width": 916, "height": 271 },
         "pele": { "width": 743, "height": 178 },
@@ -149,7 +149,7 @@
       "fileBase": "gallery-mindmap",
       "source": "mindmap\n  Release\n    Code\n      New shapes\n      Faster layout\n      Bug fixes\n    Testing\n      Snapshots\n      Benchmarks\n    Docs\n      Guide\n      Changelog\n    Outreach\n      Blog post\n      Demo\n      Release notes\n",
       "results": {
-        "ferrigura": { "width": 991, "height": 256 },
+        "ferrigura": { "width": 980, "height": 256 },
         "mermaid12": { "width": 764, "height": 372 },
         "mermaid13": { "width": 654, "height": 364 },
         "pele": { "width": 685, "height": 204 },
@@ -211,7 +211,7 @@
       "fileBase": "hierarchy-pipeline",
       "source": "flowchart LR\n  text([Diagram text]) --> parse[Parse]\n  parse --> measure[Measure the labels]\n  measure --> flow[Lay out a flowchart]\n  measure --> sequence[Lay out a sequence]\n  measure --> other[Lay out another type]\n  flow --> paint[Paint the SVG]\n  sequence --> paint\n  other --> paint\n  paint --> file[(SVG file)]\n  parse -. syntax error .-> report[Report the line]\n",
       "results": {
-        "ferrigura": { "width": 1306, "height": 302 },
+        "ferrigura": { "width": 1389, "height": 263 },
         "mermaid12": { "width": 1159, "height": 358 },
         "mermaid13": { "width": 1296, "height": 269 },
         "pele": { "width": 1168, "height": 240 },
@@ -226,7 +226,7 @@
       "fileBase": "hierarchy-decision",
       "source": "flowchart TD\n  open([Reader opens a page]) --> cached{In the cache?}\n  cached -->|yes| stored[Take the stored page]\n  cached -->|no| render[Render the page]\n  stored --> send[Send the page]\n  render --> send\n  send --> shown([Page shown])\n",
       "results": {
-        "ferrigura": { "width": 414, "height": 560 },
+        "ferrigura": { "width": 460, "height": 540 },
         "mermaid12": { "width": 360, "height": 630 },
         "mermaid13": { "width": 370, "height": 614 },
         "pele": { "width": 399, "height": 528 },
@@ -241,7 +241,7 @@
       "fileBase": "hierarchy-review",
       "source": "flowchart TD\n  write[Write the guide] --> review[Review it]\n  review --> approve[Approve it]\n  approve --> publish[Publish it]\n  write -->|typo fix| publish\n  review -->|changes requested| write\n  publish --> announce([Announce the release])\n",
       "results": {
-        "ferrigura": { "width": 326, "height": 559 },
+        "ferrigura": { "width": 348, "height": 552 },
         "mermaid12": { "width": 252, "height": 483 },
         "mermaid13": { "width": 264, "height": 465 },
         "pele": { "width": 228, "height": 473 },
@@ -256,7 +256,7 @@
       "fileBase": "hierarchy-state",
       "source": "stateDiagram-v2\n  [*] --> Draft\n  Draft --> Review : submit\n  Review --> Draft : request changes\n  Review --> Published : approve\n  Published --> Archived : archive\n  Archived --> [*]\n  note right of Review\n    Two editors read\n    every guide.\n  end note\n",
       "results": {
-        "ferrigura": { "width": 355, "height": 652 },
+        "ferrigura": { "width": 367, "height": 652 },
         "mermaid12": { "width": 347, "height": 729 },
         "mermaid13": { "width": 337, "height": 540 },
         "pele": { "width": 308, "height": 527 },
@@ -303,7 +303,7 @@
       "fileBase": "learning-loop",
       "source": "flowchart LR\n  Observe --> Decide\n  Decide --> Act\n  Act --> Measure\n  Measure --> Reflect\n  Reflect --> Adapt\n  Adapt --> Learn\n  Learn --> Share\n  Share --> Observe\n  Adapt --> Observe\n",
       "results": {
-        "ferrigura": { "width": 596, "height": 212 },
+        "ferrigura": { "width": 660, "height": 212 },
         "mermaid12": { "width": 1532, "height": 111 },
         "mermaid13": { "width": 1582, "height": 119 },
         "pele": { "width": 1011, "height": 118 },
