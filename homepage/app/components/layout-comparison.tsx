@@ -1,6 +1,14 @@
-import { MonoCaption, MonoFacing, MonoSheet, MonoTableView } from 'ferramenta-family/monografie';
+import { ArdoLink as Link } from 'ardo/runtime';
+import {
+  MonoCaption,
+  MonoChapter,
+  MonoFacing,
+  MonoSheet,
+  MonoTableView,
+} from 'ferramenta-family/monografie';
 
 import comparison from '../data/layout-comparison.json';
+import { CycleComparison } from './cycle-comparison';
 import { Source } from './homepage-specimens';
 
 type Sample = (typeof comparison.examples)[number];
@@ -118,5 +126,47 @@ export function LayoutExample({ id }: { id: string }) {
       <LayoutPair sample={sample} />
       <LayoutMetrics sample={sample} />
     </>
+  );
+}
+
+export function HomepageLayouts() {
+  return (
+    <MonoChapter
+      id="layout-engines"
+      label="Layout engines"
+      bridge="The layout matters most where an arrow has to turn back."
+      title="Where does the feedback go?"
+      lead={
+        <>
+          <p>
+            A delivery process has a way back. A failed test returns work to planning, and so does a
+            problem in production. A layout that puts every step in one line has to draw those
+            returns as long arrows across the whole drawing.
+          </p>
+          <p>
+            For small loops of four to eight steps, Ferrigura lays the flowchart out with two
+            engines, ELK Layered and TALA, and keeps TALA when it draws a compact grid with shorter
+            routes. The comparison costs extra render time; choose an engine yourself to skip it. In
+            Rust, it needs the <code>tala</code> feature.
+          </p>
+        </>
+      }
+    >
+      <p>
+        Mermaid 12, Mermaid 13, Pele, beautiful-mermaid and mmdr all put the six steps in one row.
+        Ferrigura selects TALA and keeps Plan, Code and Build together on the first row. Follow the
+        arrows back from Test to see where the two paths diverge.
+      </p>
+      <CycleComparison id="delivery-cycle" />
+      <p>
+        <Link to="/comparisons/feedback-loops/">Compare all six renderers on feedback loops</Link>
+        {' · '}
+        <Link to="/comparisons/renderers/">Compare all ten diagram types</Link>
+        {' · '}
+        <Link to="/comparisons/elk-and-tala/">Compare ELK and TALA</Link>
+        {' · '}
+        <Link to="/guide/layout-engines/">Choose a layout engine</Link>
+      </p>
+    </MonoChapter>
   );
 }
