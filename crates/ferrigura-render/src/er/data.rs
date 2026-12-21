@@ -13,6 +13,7 @@ use std::collections::{HashMap, HashSet};
 
 use ferrigura_model::er::{Cardinality, ErClass, ErDiagram, Identification};
 use ferrigura_model::flowchart::LabelType;
+use ferrigura_syntax::join_style;
 
 use crate::context::Globals;
 use crate::unified::data::EntityFields;
@@ -61,7 +62,7 @@ pub fn get_data(diagram: &ErDiagram, globals: &Globals) -> LayoutData {
             label_style: String::new(),
             parent_id: parent.get(subgraph.id.as_str()).map(|id| (*id).to_owned()),
             padding: SUBGRAPH_PADDING,
-            css_styles: subgraph.styles.clone(),
+            css_styles: join_style(subgraph.styles.iter().map(String::as_str)),
             css_compiled_styles: compiled_styles(
                 &classes,
                 subgraph.classes.iter().map(String::as_str),
@@ -97,7 +98,7 @@ pub fn get_data(diagram: &ErDiagram, globals: &Globals) -> LayoutData {
             label_style: String::new(),
             parent_id: parent.get(entity.name.as_str()).map(|id| (*id).to_owned()),
             padding: 0.0,
-            css_styles: entity.styles.clone(),
+            css_styles: join_style(entity.styles.iter().map(String::as_str)),
             css_compiled_styles: compiled_styles(&classes, css_classes.split(' ')),
             css_classes,
             dir: None,
@@ -170,7 +171,8 @@ fn cardinality_name(cardinality: Cardinality) -> String {
 }
 
 /// `getCompiledStyles` (`erDb.ts` 168-180): for each class name that is defined, its styles and
-/// then its text styles, each trimmed.
+/// then its text styles, each trimmed. The comma pieces of one value are joined first, as Mermaid
+/// 13 does (D706).
 fn compiled_styles<'n>(
     classes: &HashMap<&str, &ErClass>,
     names: impl IntoIterator<Item = &'n str>,
@@ -180,13 +182,13 @@ fn compiled_styles<'n>(
         let Some(class) = classes.get(name) else {
             continue;
         };
-        compiled.extend(class.styles.iter().map(|style| js_trim(style).to_owned()));
-        compiled.extend(
-            class
-                .text_styles
-                .iter()
-                .map(|style| js_trim(style).to_owned()),
-        );
+        for styles in [&class.styles, &class.text_styles] {
+            compiled.extend(
+                join_style(styles.iter().map(String::as_str))
+                    .iter()
+                    .map(|style| js_trim(style).to_owned()),
+            );
+        }
     }
     compiled
 }

@@ -174,6 +174,48 @@ pub fn newline_then_space_to_newline(s: &str) -> String {
     out
 }
 
+/// Mermaid 13's `joinStyle` (`packages/core/src/svg/declarations.ts`, D706): the pieces of one
+/// `style` or `classDef` statement, split at every comma, with a piece that has no `:` joined
+/// back onto the one before it when that one has an open parenthesis (`rgb(255, 200, 200)`) or
+/// is a `font-family` list. A piece with a `:` always starts a declaration.
+pub fn join_style<'a>(pieces: impl Iterator<Item = &'a str>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for piece in pieces {
+        if let Some(prev) = out.last_mut()
+            && !piece.contains(':')
+            && !js_trim(piece).is_empty()
+            && (has_open_paren(prev) || is_font_family(prev))
+        {
+            let joined = format!("{}, {}", prev.trim_end_matches(is_js_space), js_trim(piece));
+            *prev = joined;
+        } else {
+            out.push(piece.to_owned());
+        }
+    }
+    out
+}
+
+/// Whether `text` has a `(` that no `)` after it closes.
+fn has_open_paren(text: &str) -> bool {
+    let mut depth = 0usize;
+    for c in text.chars() {
+        if c == '(' {
+            depth += 1;
+        } else if c == ')' && depth > 0 {
+            depth -= 1;
+        }
+    }
+    depth > 0
+}
+
+/// `/^\s*font-family\s*:/i`.
+fn is_font_family(text: &str) -> bool {
+    let rest = text.trim_start_matches(is_js_space);
+    rest.get(..11)
+        .is_some_and(|word| word.eq_ignore_ascii_case("font-family"))
+        && rest[11..].trim_start_matches(is_js_space).starts_with(':')
+}
+
 /// `Number(text)`: JavaScript's conversion of a string to a number (`StringToNumber`). Blank text is
 /// 0; `0x`, `0o` and `0b` take no sign; `Infinity` takes an optional sign; a decimal literal takes a
 /// sign, a fraction and an exponent. Anything else, `NaN` included, is NaN.
@@ -264,6 +306,29 @@ fn radix_number(digits: &str, radix: u32) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn joins_the_comma_pieces_of_a_function_or_a_font_list() {
+        // `packages/core/src/svg/declarations.ts` `joinStyle` (D706).
+        let joined = join_style(
+            "fill:rgb(255, 0, 0),stroke:#333,font-family:Georgia, serif, x:1".split(','),
+        );
+        assert_eq!(
+            joined,
+            [
+                "fill:rgb(255, 0, 0)",
+                "stroke:#333",
+                "font-family:Georgia, serif",
+                " x:1"
+            ]
+        );
+        // A piece with a `:` starts a declaration even after an unclosed parenthesis.
+        assert_eq!(
+            join_style("fill:rgb(1,stroke:red".split(',')),
+            ["fill:rgb(1", "stroke:red"]
+        );
+        assert_eq!(join_style("a:1,,b:2".split(',')), ["a:1", "", "b:2"]);
+    }
 
     #[test]
     fn strips_whitespace_around_line_breaks_like_the_js_regexes() {

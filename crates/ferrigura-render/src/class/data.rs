@@ -21,6 +21,7 @@ use ferrigura_model::class::{
 use ferrigura_model::flowchart::LabelType;
 use ferrigura_model::theme::{ThemeTokens, Token};
 use ferrigura_model::value::Value;
+use ferrigura_syntax::join_style;
 
 use crate::context::Globals;
 use crate::unified::Section;
@@ -199,7 +200,8 @@ fn class_node(class: &ClassNode, parent: Option<String>, look: &str, index: usiz
             annotations: class.annotations.clone(),
             members: class.members.clone(),
             methods: class.methods.clone(),
-            styles: class.styles.clone(),
+            // Mermaid 13 joins the comma pieces of one value back together (D706).
+            styles: join_style(class.styles.iter().map(String::as_str)),
             parent: class.parent.clone(),
             have_callback: class.have_callback,
         }),
