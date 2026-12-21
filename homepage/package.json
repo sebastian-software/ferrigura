@@ -30,6 +30,7 @@
     "ferramenta-family": "github:sebastian-software/ferramenta#59cc39691939d5e65675ccf400b3c6d5a2da3b50&path:/packages/family"
   },
   "devDependencies": {
+    "@typescript/native": "npm:typescript@^7.1.2",
     "axe-core": "4.14.1",
     "eslint": "^10.15.0",
     "eslint-config-setup": "^0.6.0",
@@ -37,7 +38,7 @@
     "oxfmt": "0.83.0",
     "oxlint": "^1.85.0",
     "playwright": "1.66.1",
-    "typescript": "^6.0.3",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
     "vite": "^8.3.0"
   },
   "packageManager": "pnpm@12.30.1"
