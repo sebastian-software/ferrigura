@@ -19,9 +19,11 @@ const HEADERS: &[Header] = &[
     ("requirement", |rest| rest.starts_with("requirement")),
     // `block/blockDetector.ts`: `/^\s*block(-beta)?(?![\w-])/` (word boundary enforced).
     ("block", |rest| has_keyword_alone(rest, "block")),
-    // `usecase/usecaseDetector.ts`: `/^\s*usecase-beta(?:\s|$)/`.
+    // Mermaid 13's `usecase`: `/^\s*usecase(?:-beta)?(?:\s|$)/`.
     ("use case", |rest| {
-        keyword_followed_by(rest, "usecase-beta", text::is_js_space)
+        ["usecase", "usecase-beta"]
+            .into_iter()
+            .any(|keyword| keyword_followed_by(rest, keyword, text::is_js_space))
     }),
     // `agentflow/afDetector.ts`: `/^\s*agentflow(?:-beta)?(?=\s|;|$)/`.
     ("agentflow", |rest| {
@@ -29,14 +31,14 @@ const HEADERS: &[Header] = &[
             .into_iter()
             .any(|keyword| keyword_followed_by(rest, keyword, |c| c == ';' || text::is_js_space(c)))
     }),
-    // `swimlanes/detector.ts`: `/^\s*swimlane-beta\b/`.
+    // Mermaid 13's `swimlane`: `/^\s*swimlane(?:-beta\b|(?![\w-]))/`.
     ("swimlane", |rest| {
-        has_keyword_at_word_boundary(rest, "swimlane-beta")
+        has_keyword_at_word_boundary(rest, "swimlane-beta") || bare(rest, "swimlane", false)
     }),
-    // `venn/vennDetector.ts`: `/^\s*venn-beta/`.
-    ("venn", |rest| rest.starts_with("venn-beta")),
-    // `treeView/detector.ts`: `/^\s*treeView-beta/`.
-    ("tree view", |rest| rest.starts_with("treeView-beta")),
+    // Mermaid 13's `venn`: `/^\s*venn(?:-beta|(?![\w-]))/`.
+    ("venn", |rest| bare_or_beta(rest, "venn", false)),
+    // Mermaid 13's `treeView`: `/^\s*treeView(?:-beta|(?![\w-]))/`.
+    ("tree view", |rest| bare_or_beta(rest, "treeView", false)),
     // `ishikawa/ishikawaDetector.ts`: `/^\s*ishikawa(-beta)?\b/i`.
     ("ishikawa", is_ishikawa_header),
     // `git/gitGraphDetector.ts`: `/^\s*gitGraph/`.
@@ -51,10 +53,8 @@ const HEADERS: &[Header] = &[
     ("event modeling", |rest| rest.starts_with("eventmodeling")),
     // The four railroad detectors: `/^\s*railroad-beta/i` and its EBNF, ABNF and PEG forms.
     ("railroad", is_railroad_header),
-    // `wardley/wardleyDetector.ts`: `/^\s*wardley-beta/i`.
-    ("wardley", |rest| {
-        starts_with_ignore_ascii_case(rest, "wardley-beta")
-    }),
+    // Mermaid 13's `wardley`: `/^\s*wardley(?:-beta|(?![\w-]))/i`.
+    ("wardley", |rest| bare_or_beta(rest, "wardley", true)),
     // `timeline/detector.ts`: `/^\s*timeline/`.
     ("timeline", |rest| rest.starts_with("timeline")),
     // `user-journey/journeyDetector.ts`: `/^\s*journey/`.
@@ -63,14 +63,19 @@ const HEADERS: &[Header] = &[
     ("kanban", |rest| rest.starts_with("kanban")),
     // `sankey/sankeyDetector.ts`: `/^\s*sankey(-beta)?(?![\w-])/` (word boundary enforced).
     ("sankey", |rest| has_keyword_alone(rest, "sankey")),
-    // `radar/detector.ts`: `/^\s*radar-beta/`.
-    ("radar", |rest| rest.starts_with("radar-beta")),
+    // Mermaid 13's `radar`: `/^\s*radar(?:-beta|(?![\w-]))/`.
+    ("radar", |rest| bare_or_beta(rest, "radar", false)),
     // `packet/detector.ts`: `/^\s*packet(-beta)?(?![\w-])/` (word boundary enforced).
     ("packet", |rest| has_keyword_alone(rest, "packet")),
     // `treemap/detector.ts`: `/^\s*treemap/`.
     ("treemap", |rest| rest.starts_with("treemap")),
     // `info/infoDetector.ts`: `/^\s*info/`.
     ("info", |rest| rest.starts_with("info")),
+    // Mermaid 13's `json` and `yaml`: `/^\s*json(?:-beta)?(?![\w-])/`, the same for `yaml`.
+    ("JSON", |rest| has_keyword_alone(rest, "json")),
+    ("YAML", |rest| has_keyword_alone(rest, "yaml")),
+    // Mermaid 13's `zenuml`: `/^\s*zenuml(?![\w-])/`.
+    ("ZenUML", |rest| bare(rest, "zenuml", false)),
 ];
 
 /// The name of the type that ferrigura does not draw whose header starts `rest`, the text from the
@@ -120,30 +125,58 @@ fn starts_with_ignore_ascii_case(text: &str, keyword: &str) -> bool {
         .is_some_and(|head| head.eq_ignore_ascii_case(keyword))
 }
 
-/// The four railroad headers: `railroad-beta`, `railroad-ebnf-beta`, `railroad-abnf-beta` and
-/// `railroad-peg-beta`, with the `i` flag. None of them is a prefix of another.
+/// The four railroad headers of Mermaid 13, with the `i` flag:
+/// `^\s*railroad(?:-beta|(?![\w-]|%%\{))` and `^\s*railroad-<form>(?:-beta|(?![\w-]))` for the
+/// forms `ebnf`, `abnf` and `peg`.
 fn is_railroad_header(text: &str) -> bool {
-    [
-        "railroad-beta",
-        "railroad-ebnf-beta",
-        "railroad-abnf-beta",
-        "railroad-peg-beta",
-    ]
-    .iter()
-    .any(|keyword| starts_with_ignore_ascii_case(text, keyword))
+    ["railroad-ebnf", "railroad-abnf", "railroad-peg"]
+        .iter()
+        .any(|keyword| bare_or_beta(text, keyword, true))
+        || starts_with_ignore_ascii_case(text, "railroad-beta")
+        || (bare(text, "railroad", true)
+            && !text
+                .get("railroad".len()..)
+                .is_some_and(|after| after.starts_with("%%{")))
 }
 
-/// `^\s*cynefin-beta(?:[\s:]|$)` on the text after `stripAnyComments`, as `detectType` matches it
-/// (`diagram-api/detectType.ts`, `diagram-api/regexes.ts`). That function replaces a `%%` comment
-/// that ends in a line break with a line break, so `cynefin-beta%%note` followed by a line is the
-/// header too, and the same comment without a line break after it is not.
+/// `^\s*<keyword>(?![\w-])`: the keyword with no ASCII word character or hyphen after it, with the
+/// ASCII case folded when `fold` is set (the `i` flag without `u`).
+fn bare(text: &str, keyword: &str, fold: bool) -> bool {
+    let head = text.get(..keyword.len());
+    let matches = if fold {
+        head.is_some_and(|head| head.eq_ignore_ascii_case(keyword))
+    } else {
+        head == Some(keyword)
+    };
+    matches
+        && !matches!(text.as_bytes().get(keyword.len()), Some(&byte) if byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
+}
+
+/// `^\s*<keyword>(?:-beta|(?![\w-]))`, the form Mermaid 13 gives the headers that were `-beta`
+/// only: the `-beta` alias with nothing required after it, or the bare keyword alone.
+fn bare_or_beta(text: &str, keyword: &str, fold: bool) -> bool {
+    let beta = format!("{keyword}-beta");
+    let has_beta = if fold {
+        starts_with_ignore_ascii_case(text, &beta)
+    } else {
+        text.starts_with(&beta)
+    };
+    has_beta || bare(text, keyword, fold)
+}
+
+/// Mermaid 13's `^\s*cynefin(?:-beta)?(?:[\s:]|$)` on the text after `stripAnyComments`, as
+/// `detectType` matches it (`diagram-api/detectType.ts`, `diagram-api/regexes.ts`). That function
+/// replaces a `%%` comment that ends in a line break with a line break, so `cynefin-beta%%note`
+/// followed by a line is the header too, and the same comment without a line break after it is
+/// not.
 fn cynefin_header(text: &str) -> bool {
-    if keyword_followed_by(text, "cynefin-beta", |c| text::is_js_space(c) || c == ':') {
-        return true;
-    }
-    text.strip_prefix("cynefin-beta")
-        .and_then(|after| after.strip_prefix("%%"))
-        .is_some_and(|comment| comment.contains('\n'))
+    ["cynefin-beta", "cynefin"].into_iter().any(|keyword| {
+        keyword_followed_by(text, keyword, |c| text::is_js_space(c) || c == ':')
+            || text
+                .strip_prefix(keyword)
+                .and_then(|after| after.strip_prefix("%%"))
+                .is_some_and(|comment| comment.contains('\n'))
+    })
 }
 
 /// Whether `text` starts with `keyword`, and the character after it is absent or accepted by
