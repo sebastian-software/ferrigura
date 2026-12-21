@@ -191,8 +191,10 @@ impl<'a> Grammar<'a, '_> {
         Ok(())
     }
 
-    /// `text: alphaNum | STR | MD_STR`. The words of `alphaNum` join with no space. Markdown never
-    /// occurs.
+    /// `text: alphaNum | STR | MD_STR`. As in Mermaid 13 (#683, and Mermaid 12's fix #8575), the
+    /// words of `alphaNum` join with one space where blanks separated them and with none where
+    /// they touched, so `title Sales Report` reads `Sales Report` and `R&D-2024` stays as written.
+    /// Markdown never occurs.
     fn text(&mut self) -> Option<String> {
         match self.peek() {
             Token::Str(text) => {
@@ -201,8 +203,17 @@ impl<'a> Grammar<'a, '_> {
             }
             Token::AlphaNum(_) => {
                 let mut joined = String::new();
-                while let Token::AlphaNum(word) = self.peek() {
+                let mut end: Option<usize> = None;
+                while let Some(Spanned {
+                    token: Token::AlphaNum(word),
+                    start,
+                }) = self.tokens.get(self.pos)
+                {
+                    if end.is_some_and(|end| *start > end) {
+                        joined.push(' ');
+                    }
                     joined.push_str(word);
+                    end = Some(start + word.len());
                     self.pos += 1;
                 }
                 Some(joined)

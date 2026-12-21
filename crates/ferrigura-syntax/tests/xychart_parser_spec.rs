@@ -231,6 +231,8 @@ fn parse_x_axis_complete_variant_2() {
     );
 }
 
+/// The spec pins `cat2asdf`; Mermaid 13 keeps one space between unquoted words (#683, as Mermaid
+/// 12's fix #8575), and its port of this spec expects `cat2 asdf`.
 #[test]
 fn parse_x_axis_complete_variant_3() {
     let diagram = parses(
@@ -238,7 +240,7 @@ fn parse_x_axis_complete_variant_3() {
     );
     assert_eq!(
         diagram.x_axis,
-        band("xAxisName", &["cat1  with space", "cat2asdf", "cat3"])
+        band("xAxisName", &["cat1  with space", "cat2 asdf", "cat3"])
     );
 }
 
@@ -609,4 +611,87 @@ fn accessibility_should_handle_both_acc_title_and_acc_descr() {
     assert_eq!(diagram.acc_title, "Sales Overview");
     assert_eq!(diagram.acc_descr, "Revenue report for Q1-Q4");
     assert_eq!(diagram.title, "Revenue Report");
+}
+
+/// Port of the `unquoted text keeps the spaces between its words (#683)` block of Mermaid 13's
+/// `packages/diagram-xychart/src/parser/parse.spec.ts`. A blank between two words of unquoted text
+/// is one space; the ends are trimmed, quoted text is kept as written, and a line break still ends
+/// the statement unless blanks come before it. The symbol-name case has no counterpart here.
+mod mermaid_13_unquoted_text_keeps_the_spaces_between_its_words {
+    use super::*;
+
+    fn title(body: &str) -> String {
+        parses(&format!("xychart\n{body}\nbar [1]")).title
+    }
+
+    #[test]
+    fn in_the_title() {
+        assert_eq!(title("title Sales Report"), "Sales Report");
+    }
+
+    #[test]
+    fn in_axis_titles_and_categories() {
+        let diagram =
+            parses("xychart\nx-axis Big Months [jan feb, mar]\ny-axis Total Sales\nbar [3, 7]");
+        assert_eq!(diagram.x_axis, band("Big Months", &["jan feb", "mar"]));
+        assert_eq!(y_title(&diagram), "Total Sales");
+    }
+
+    #[test]
+    fn in_plot_names() {
+        let diagram = parses("xychart\nline Net Profit [1, 2]\nbar Gross Sales [3]");
+        let names: Vec<&str> = diagram.plots.iter().map(plot_title).collect();
+        assert_eq!(names, ["Net Profit", "Gross Sales"]);
+    }
+
+    #[test]
+    fn keeps_the_punctuation_and_digits_between_the_words() {
+        assert_eq!(
+            title("title Q1 2024 - R&D + Ops = Total_Cost"),
+            "Q1 2024 - R&D + Ops = Total_Cost"
+        );
+    }
+
+    #[test]
+    fn adds_no_space_where_the_text_had_none() {
+        assert_eq!(title("title R&D-2024 plan"), "R&D-2024 plan");
+    }
+
+    #[test]
+    fn makes_a_run_of_blanks_one_space_and_trims_the_ends() {
+        assert_eq!(title("title Sales   \t  Report"), "Sales Report");
+        let diagram = parses("xychart\ny-axis   Total   Sales   \nbar [1]");
+        assert_eq!(y_title(&diagram), "Total Sales");
+    }
+
+    #[test]
+    fn reads_a_line_break_after_a_blank_as_one_space() {
+        assert_eq!(title("title Sales \nReport"), "Sales Report");
+    }
+
+    #[test]
+    fn still_ends_the_statement_at_a_line_break_with_no_blank_before_it() {
+        assert!(parse("xychart\ntitle Sales\nReport\nbar [1]").is_err());
+    }
+
+    #[test]
+    fn brings_back_no_empty_quoted_string_between_two_words() {
+        assert_eq!(title("title a \"\" b"), "a b");
+    }
+
+    #[test]
+    fn leaves_quoted_text_as_written() {
+        assert_eq!(title("title \"Sales   Report\""), "Sales   Report");
+    }
+
+    #[test]
+    fn joins_unquoted_words_with_one_space_and_trims_what_v12_trimmed() {
+        let diagram = parses(
+            "xychart\ntitle Sales 2024 & co\nx-axis Month name [jan feb, \" mar \"]\nline \" n \" [1 \" p \", 2]\nbar b [3 \"x\"]",
+        );
+        assert_eq!(diagram.title, "Sales 2024 & co");
+        assert_eq!(diagram.x_axis, band("Month name", &["jan feb", "mar"]));
+        assert_eq!(line(&diagram, "n").1, Some(strings(&["p", ""])));
+        assert_eq!(bar(&diagram, "b")[0], Some(3.0));
+    }
 }
