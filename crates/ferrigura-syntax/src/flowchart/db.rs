@@ -575,14 +575,16 @@ fn unique_items(body: &[BodyItem]) -> (Vec<String>, Option<String>) {
 }
 
 /// `yaml.load(…, JSON_SCHEMA)` of the shape data. A single line is wrapped in braces, as the
-/// reference does; a line break inside it makes it a block mapping.
+/// reference does; a line break inside it makes it a block mapping. Tags, anchors and aliases are
+/// errors, as in Mermaid 13.
 fn parse_shape_data(metadata: &str) -> Result<Option<Yaml>, DbError> {
     let text = if metadata.contains('\n') {
         format!("{metadata}\n")
     } else {
         format!("{{\n{metadata}\n}}")
     };
-    let mut doc = crate::yaml::load(&text).map_err(|error| DbError(error.message))?;
+    let mut doc =
+        crate::yaml::load_without_properties(&text).map_err(|error| DbError(error.message))?;
     if let Some(value) = &mut doc {
         strip_prototype_keys(value);
         if let Yaml::Mapping(pairs) = value {

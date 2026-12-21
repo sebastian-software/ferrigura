@@ -224,7 +224,7 @@ impl Db {
                 } else {
                     format!("{{\n{metadata}\n}}")
                 };
-                yaml::load(&text).map_err(|error| DbError(error.message))?
+                yaml::load_without_properties(&text).map_err(|error| DbError(error.message))?
             }
             None => None,
         };

@@ -344,6 +344,11 @@ fn small_and_moderate_nesting_stays_isolated() {
     }
 }
 
+/// As in Mermaid 13, front matter and shape data refuse YAML tags, anchors and aliases, so an alias
+/// bomb or a cyclic anchor fails at its first anchor, before anything is expanded. The expansion
+/// limits of the YAML reader itself are tested in `ferrigura-syntax`.
+const ANCHORS_REFUSED: &str = "tags, anchors and aliases (`!`, `&`, `*`) are not supported";
+
 #[test]
 fn yaml_alias_bombs_and_cyclic_anchors_fail_cleanly() {
     let renderer = Renderer::new(&Value::empty_object());
@@ -382,37 +387,37 @@ fn yaml_alias_bombs_and_cyclic_anchors_fail_cleanly() {
         (
             "billion laughs front matter",
             billion_laughs.as_str(),
-            "YAML alias expansion exceeded size limit",
-            16usize,
+            ANCHORS_REFUSED,
+            2usize,
         ),
         (
             "string amplification front matter",
             string_bomb.as_str(),
-            "YAML alias expansion exceeded size limit",
-            5usize,
+            ANCHORS_REFUSED,
+            2usize,
         ),
         (
             "deep alias chain front matter",
             deep_chain.as_str(),
-            "YAML alias expansion exceeded nesting limit",
-            252usize,
+            ANCHORS_REFUSED,
+            2usize,
         ),
         (
             "cyclic sequence front matter",
             cyclic_seq.as_str(),
-            "a collection that contains itself has no tree",
+            ANCHORS_REFUSED,
             2usize,
         ),
         (
             "cyclic mapping front matter",
             cyclic_map.as_str(),
-            "a collection that contains itself has no tree",
+            ANCHORS_REFUSED,
             2usize,
         ),
         (
             "billion laughs shape data",
             shape_bomb.as_str(),
-            "YAML alias expansion exceeded size limit",
+            ANCHORS_REFUSED,
             2usize,
         ),
     ] {
@@ -437,19 +442,19 @@ fn yaml_alias_bombs_and_cyclic_anchors_fail_cleanly() {
     }
 
     // Blank lines after the opening fence and indented fences keep accurate YAML line and column.
-    // On line 3 (`  a: &x [*x]`), the cyclic alias `*x` starts at 1-based column 10.
+    // On line 3 (`  a: &x [*x]`), the refused anchor `&x` starts at 1-based column 6.
     let indented_with_blank = "  ---\n\n  a: &x [*x]\n  ---\nflowchart LR\nA --> B\n";
     let indented_err = renderer
         .render(indented_with_blank)
         .expect_err("indented cyclic front matter must fail")
         .to_string();
     assert!(
-        indented_err.starts_with("line 3, column 10:"),
-        "expected line 3, column 10 for indented cyclic front matter, got {indented_err}"
+        indented_err.starts_with("line 3, column 6:"),
+        "expected line 3, column 6 for indented cyclic front matter, got {indented_err}"
     );
 
-    // A later mapping entry that crosses the byte budget blames that entry's line (line 6), not
-    // the leading `title:` line (line 2), across both `Renderer::render` and `ferrigura_syntax::parse`.
+    // The first anchor is blamed on its own line (line 3), not on the leading `title:` line
+    // (line 2), across both `Renderer::render` and `ferrigura_syntax::parse`.
     let titled_bomb = format!(
         "---\ntitle: Demo\ns: &s \"{payload}\"\na: &a [*s, *s, *s, *s]\nb: &b [*a, *a, *a, *a]\nc: [*b, *b, *b, *b]\n---\nflowchart LR\nA --> B\n"
     );
@@ -458,28 +463,26 @@ fn yaml_alias_bombs_and_cyclic_anchors_fail_cleanly() {
         .expect_err("titled string bomb must fail in render")
         .to_string();
     assert!(
-        render_err.starts_with("line 6,")
-            && render_err.contains("YAML alias expansion exceeded size limit"),
-        "expected line 6 size limit error from render, got {render_err}"
+        render_err.starts_with("line 3, column 4:") && render_err.contains(ANCHORS_REFUSED),
+        "expected the anchor on line 3 from render, got {render_err}"
     );
     let parse_err = ferrigura_syntax::parse(&titled_bomb)
         .expect_err("titled string bomb must fail in syntax::parse")
         .to_string();
     assert!(
-        parse_err.starts_with("line 6,")
-            && parse_err.contains("YAML alias expansion exceeded size limit"),
-        "expected line 6 size limit error from parse, got {parse_err}"
+        parse_err.starts_with("line 3, column 4:") && parse_err.contains(ANCHORS_REFUSED),
+        "expected the anchor on line 3 from parse, got {parse_err}"
     );
 
-    // Value spans, flow-sequence pair spans, and non-BMP character columns stay exact.
+    // The columns of a refused anchor or alias stay exact, after a non-BMP character and a BOM too.
     let multiline_value_cycle = "---\nx: &x\n  self:\n    *x\n---\nflowchart LR\nA --> B\n";
     let value_err = renderer
         .render(multiline_value_cycle)
         .expect_err("multiline mapping value cycle must fail")
         .to_string();
     assert!(
-        value_err.starts_with("line 4, column 5:"),
-        "expected line 4, column 5 for multiline value cycle, got {value_err}"
+        value_err.starts_with("line 2, column 4:"),
+        "expected line 2, column 4 for multiline value cycle, got {value_err}"
     );
 
     let flow_pair_cycle = "---\nx: &x [key: *x\n]\n---\nflowchart LR\nA --> B\n";
@@ -488,18 +491,18 @@ fn yaml_alias_bombs_and_cyclic_anchors_fail_cleanly() {
         .expect_err("flow pair cycle must fail")
         .to_string();
     assert!(
-        flow_err.starts_with("line 2, column 13:"),
-        "expected line 2, column 13 for flow pair cycle, got {flow_err}"
+        flow_err.starts_with("line 2, column 4:"),
+        "expected line 2, column 4 for flow pair cycle, got {flow_err}"
     );
 
-    let emoji_cycle = "---\nemoji: &x [\"😀\", *x]\n---\nflowchart LR\nA --> B\n";
+    let emoji_cycle = "---\nemoji: [\"😀\", *x]\n---\nflowchart LR\nA --> B\n";
     let emoji_err = renderer
         .render(emoji_cycle)
         .expect_err("emoji cyclic front matter must fail")
         .to_string();
     assert!(
-        emoji_err.starts_with("line 2, column 17:"),
-        "expected line 2, column 17 for emoji cycle, got {emoji_err}"
+        emoji_err.starts_with("line 2, column 14:"),
+        "expected line 2, column 14 for emoji alias, got {emoji_err}"
     );
 
     let bom_cycle = "---\n\u{FEFF}a: &x [*x]\n---\nflowchart LR\nA --> B\n";
@@ -508,8 +511,8 @@ fn yaml_alias_bombs_and_cyclic_anchors_fail_cleanly() {
         .expect_err("BOM cyclic front matter must fail")
         .to_string();
     assert!(
-        bom_err.starts_with("line 2, column 9:"),
-        "expected line 2, column 9 for BOM cycle, got {bom_err}"
+        bom_err.starts_with("line 2, column 5:"),
+        "expected line 2, column 5 for BOM cycle, got {bom_err}"
     );
 }
 
