@@ -159,3 +159,32 @@ fn should_handle_sections_with_multi_line_acc_descr() {
     assert_eq!(diagram.sections[1].label, "GitLab");
     assert_eq!(diagram.sections[1].value, 50.0);
 }
+
+/// `pie.jison` skips a `---` block wherever it stands. The preparation removes only the front
+/// matter before the header, as Mermaid 13 finds it, so a block after the header reaches the
+/// lexer.
+mod a_yaml_block_after_the_header {
+    use super::accepts;
+
+    #[test]
+    fn is_skipped_with_its_body() {
+        for input in [
+            "pie\n---\nx: 1\n---\n\"A\": 1\n",
+            "pie\n---\r\nx: 1\r\n---\r\n\"A\": 1\n",
+            "pie\n---\n---\n\"A\": 1\n",
+            "pie\n---  \nx: 1\n--- \"A\": 1\n",
+            "pie\n\"A\": 1\n---\nx: 1\n---",
+        ] {
+            let diagram = accepts(input);
+            assert_eq!(diagram.sections.len(), 1, "{input:?}");
+            assert_eq!(diagram.sections[0].label, "A", "{input:?}");
+        }
+    }
+
+    #[test]
+    fn needs_a_closing_fence() {
+        for input in ["pie\n---\nx: 1\n\"A\": 1\n", "pie\n--- x\n---\n"] {
+            assert!(ferrigura_syntax::pie::parse(input).is_err(), "{input:?}");
+        }
+    }
+}

@@ -139,6 +139,21 @@ impl Yaml {
 /// Loads the single document of `text`, as `js-yaml`'s `load` does. `None` is a stream with no
 /// document to read, which `load` returns as `undefined`.
 pub fn load(text: &str) -> Result<Option<Yaml>, YamlError> {
+    load_with(text, false)
+}
+
+/// The error for a tag, an anchor or an alias in [`load_without_properties`], in Mermaid 13's
+/// words.
+pub const NO_PROPERTIES: &str = "tags, anchors and aliases (`!`, `&`, `*`) are not supported";
+
+/// Loads `text` as [`load`] does, except that a tag (`!`), an anchor (`&`) or an alias (`*`) is an
+/// error. Mermaid 13 reads front matter and flowchart shape data with a YAML reader of its own that
+/// rejects them, where Mermaid 12's `js-yaml` accepted them.
+pub fn load_without_properties(text: &str) -> Result<Option<Yaml>, YamlError> {
+    load_with(text, true)
+}
+
+fn load_with(text: &str, no_properties: bool) -> Result<Option<Yaml>, YamlError> {
     // `loadDocuments`: a line break is added at the end when there is none, and a byte order mark
     // is removed.
     let mut input: Vec<u16> = text.encode_utf16().collect();
@@ -163,6 +178,7 @@ pub fn load(text: &str) -> Result<Option<Yaml>, YamlError> {
         });
     }
     let mut state = State::new(input, text.len());
+    state.no_properties = no_properties;
     while state.at(state.position) == SPACE {
         state.line_indent += 1;
         state.position += 1;
@@ -427,6 +443,8 @@ struct State {
     kind: Option<Kind>,
     result: Node,
     last_node_span: Span,
+    /// Whether a tag, an anchor or an alias is an error ([`load_without_properties`]).
+    no_properties: bool,
 }
 
 /// The reader's state, saved and restored by `js-yaml` when it reads a node twice.
@@ -478,6 +496,7 @@ impl State {
             kind: None,
             result: Node::Null,
             last_node_span: (1, 0),
+            no_properties: false,
         }
     }
 
@@ -1182,6 +1201,9 @@ impl State {
         if self.ch() != unit(b'!') {
             return Ok(false);
         }
+        if self.no_properties {
+            return Err(self.error(NO_PROPERTIES));
+        }
         if self.tag.is_some() {
             return Err(self.error("duplication of a tag property"));
         }
@@ -1270,6 +1292,9 @@ impl State {
         if self.ch() != unit(b'&') {
             return Ok(false);
         }
+        if self.no_properties {
+            return Err(self.error(NO_PROPERTIES));
+        }
         if self.anchor.is_some() {
             return Err(self.error("duplication of an anchor property"));
         }
@@ -1291,6 +1316,9 @@ impl State {
     fn read_alias(&mut self) -> Res<bool> {
         if self.ch() != unit(b'*') {
             return Ok(false);
+        }
+        if self.no_properties {
+            return Err(self.error(NO_PROPERTIES));
         }
         self.position += 1;
         let start = self.position;

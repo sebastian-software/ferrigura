@@ -14,7 +14,7 @@ Comparing layouts costs more time than running ELK alone. Select `elk` to skip t
 
 ## Select TALA
 
-The CLI and npm distribution include TALA in Ferrigura 0.11 and later. Rust
+The CLI and the npm package include TALA. Rust
 library consumers enable the `tala` Cargo feature. TALA lays out Mermaid flowcharts with nested subgraphs,
 labeled edges, parallel connections, cycles, and self-loops. The measured
 adapter supports rectangular and rounded nodes, diamonds, circles, stadiums,

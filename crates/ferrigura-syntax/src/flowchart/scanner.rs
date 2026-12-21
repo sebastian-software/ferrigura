@@ -322,7 +322,7 @@ const DIRECTION_WORDS: [&str; 5] = ["TB", "BT", "RL", "LR", "TD"];
 struct Index {
     /// The length of the text.
     len: usize,
-    /// Blanks and quotes: a run of an id stops at one of these.
+    /// Blanks, quotes, brackets and `|`: a run of a link id stops at one of these.
     breaks: Vec<usize>,
     /// Line terminators: the `.` of the direction rules cannot cross one.
     line_breaks: Vec<usize>,
@@ -339,7 +339,7 @@ impl Index {
         let mut line_breaks = Vec::new();
         let mut ats = Vec::new();
         for (index, c) in text.char_indices() {
-            if is_js_space(c) || c == '"' {
+            if is_js_space(c) || matches!(c, '"' | '[' | ']' | '(' | ')' | '{' | '}' | '|') {
                 breaks.push(index);
             }
             if is_line_term(c) {
@@ -854,8 +854,10 @@ impl Lexer {
 }
 
 impl Lexer {
-    /// `[^\s"]+@(?=[^{"])` at the current position: an id followed by `@`, with the longest run
-    /// the look-ahead allows. The `@` must come after at least one character of the id.
+    /// `[^\s"[\](){}|]+@(?=[^{"])` at the current position (`flow.jison` of Mermaid 12.3 and later):
+    /// an id followed by `@`, with the longest run the look-ahead allows. The `@` must come after at
+    /// least one character of the id, and the run stops at a blank, a quote, a bracket or `|`, so
+    /// that `A[bla]e1@-->` reads the shape before the id and `E[me@example.com]` is no link id.
     fn link_id_len(&self, rest: &str) -> Option<usize> {
         let pos = self.pos;
         let breaks = &self.index.breaks;

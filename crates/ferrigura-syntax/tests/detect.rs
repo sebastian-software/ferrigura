@@ -215,11 +215,14 @@ fn the_cynefin_and_use_case_headers_need_a_space_or_the_end_after_the_keyword() 
 }
 
 #[test]
-fn the_four_railroad_headers_are_each_taken_and_the_family_name_is_not() {
-    // The family has four keywords with one type. `railroad-beta` is a prefix of none of the others,
-    // and the family name alone is not a header.
-    assert_eq!(detect_unsupported("railroad\n  rule"), None);
-    assert_eq!(detect_unsupported("railroad-ebnf\n  rule"), None);
+fn the_four_railroad_headers_are_each_taken_and_a_longer_family_word_is_not() {
+    // The family has four keywords with one type. Mermaid 13 takes each bare and with `-beta`; a
+    // form it does not know is no header.
+    assert_eq!(detect_unsupported("railroad\n  rule"), Some("railroad"));
+    assert_eq!(
+        detect_unsupported("railroad-ebnf\n  rule"),
+        Some("railroad")
+    );
     assert_eq!(detect_unsupported("railroad-x-beta\n"), None);
 }
 
@@ -317,4 +320,59 @@ fn unknown_state_version_reports_the_whole_header() {
         error.to_string().contains("found 'stateDiagram-v3'"),
         "{error}"
     );
+}
+
+/// Mermaid 13 (D946, mermaid-js/mermaid#9374) accepts the bare keywords of the types that were
+/// `-beta` only and adds `json`, `yaml` and `zenuml`; each is a type ferrigura does not draw.
+#[test]
+fn names_the_bare_keywords_mermaid_13_accepts() {
+    let cases = [
+        ("radar\n  axis a", "radar"),
+        ("venn\n  set A", "venn"),
+        ("swimlane LR\n  lane A", "swimlane"),
+        ("swimlane\n", "swimlane"),
+        ("treeView\n  root", "tree view"),
+        ("usecase\n  actor A", "use case"),
+        ("cynefin\n  title T", "cynefin"),
+        ("cynefin:\n  title T", "cynefin"),
+        ("wardley\n  title T", "wardley"),
+        ("Wardley\n  title T", "wardley"),
+        ("railroad\n  rule", "railroad"),
+        ("railroad-ebnf\n  rule", "railroad"),
+        ("railroad-abnf\n  rule", "railroad"),
+        ("RAILROAD-PEG\n  rule", "railroad"),
+        ("json\n{}", "JSON"),
+        ("json-beta\n{}", "JSON"),
+        ("yaml\na: 1", "YAML"),
+        ("yaml-beta\na: 1", "YAML"),
+        ("zenuml\n  A.method()", "ZenUML"),
+    ];
+    for (text, name) in cases {
+        assert_eq!(detect(text), None, "{text:?}");
+        assert_eq!(detect_unsupported(text), Some(name), "{text:?}");
+    }
+}
+
+/// The bare keywords end at `(?![\w-])`, as Mermaid 13 words them: a longer word is no header.
+#[test]
+fn the_bare_keywords_need_the_end_of_the_word() {
+    for text in [
+        "radarX\n",
+        "venn_x\n",
+        "swimlane-x\n",
+        "treeView1\n",
+        "usecase:\n",
+        "cynefin-x\n",
+        "wardleys\n",
+        "railroads\n",
+        "railroad-ebnfx\n",
+        "jsonx\n",
+        "yaml-x\n",
+        "zenuml-beta\n",
+        "zenumlx\n",
+        "Radar\n",
+        "ZenUML\n",
+    ] {
+        assert_eq!(detect_unsupported(text), None, "{text:?}");
+    }
 }

@@ -24,7 +24,7 @@ Jison, Chevrotain and Langium lexers try their rules in the written order and ta
 
 ### Detectors are stricter than lexers
 
-The detectors are regular expressions on the start of the text, case-sensitive (`^\s*erDiagram`), and skip only directives and `%%` lines, while several lexers are case-insensitive: `erdiagram` never reaches the ER parser. A type with several keywords (`stateDiagram` and `stateDiagram-v2`) shares one model and renderer, and the SVG's `aria-roledescription` is the detector's id, not the keyword. The headers of the types that ferrigura does not draw are detected with the reference's rules too, so that such a text gets an error that names its type. **Where:** `crates/ferrigura-syntax/src/lib.rs` (`skip_hidden_prefix`, the detectors), `unsupported.rs`, `crates/ferrigura/src/lib.rs`.
+The detectors are regular expressions on the start of the text, case-sensitive (`^\s*erDiagram`), and skip only directives and `%%` lines, while several lexers are case-insensitive: `erdiagram` never reaches the ER parser. A type with several keywords (`stateDiagram` and `stateDiagram-v2`) shares one model and renderer, and the SVG's `aria-roledescription` is the detector's id, not the keyword. The headers of the types that ferrigura does not draw are detected with the reference's rules too, so that such a text gets an error that names its type; they follow Mermaid 13, which takes the bare keywords of the former `-beta` types (`radar`, `venn`, `railroad-ebnf`) and adds `json`, `yaml` and `zenuml`. **Where:** `crates/ferrigura-syntax/src/lib.rs` (`skip_hidden_prefix`, the detectors), `unsupported.rs`, `crates/ferrigura/src/lib.rs`.
 
 ## Text measurement and fonts
 
@@ -314,6 +314,10 @@ arm64 with an Apple M1 Ultra and Rust 1.100.1, the stripped CLI grows by 644 KiB
 only TALA's optimization level and uses 15 render samples per fixture after
 5 warmups. Every fixture produces the same SVG bytes under both profiles.
 [TALA benchmark harness](../tools/tala-pilot/README.md#benchmark-a-release-build)
+
+### TypeScript 7 ships a compiler, not the compiler API
+
+The `typescript` package from 7.0 on runs the native compiler. It exports neither the JavaScript compiler API nor its `bin` scripts. A script that needs `tsc` reads the path from `bin.tsc` in `typescript/package.json`. A tool that imports `typescript` for its API fails under 7. typescript-eslint accepts only `typescript` below 6.1 and crashes on 7 with `Cannot read properties of undefined (reading 'Intrinsic')`. The homepage therefore installs TypeScript 7 as `@typescript/native` (`npm:typescript@…`), which provides `tsc` for `pnpm typecheck`. Its `typescript` dependency is Microsoft's `@typescript/typescript6`, which reexports the TypeScript 6 API for the ESLint plugins and installs its compiler only as `tsc6`. `@typescript/native` is also the name under which typescript-eslint and ardo look for the native API. `@napi-rs/cli` brings its own TypeScript 6 for the same reason. **Where:** `homepage/package.json`, `node/scripts/verify-consumer.mjs`.
 
 ## The porting method
 

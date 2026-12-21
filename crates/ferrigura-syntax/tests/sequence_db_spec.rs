@@ -822,3 +822,49 @@ Bob->>Alice:Got it!
         }
     }
 }
+
+/// Mermaid 13 (D123, #139): `create` and `destroy` take effect at the message that creates or
+/// destroys the participant. Mermaid 12 stored the next row of any kind, so a note, a block start
+/// or another participant's message in between dropped the creation or the destruction. The
+/// inputs are the conformance cases `create-after-note`, `destroy-then-create` and
+/// `destroy-before-loop`.
+mod mermaid_13_create_and_destroy_at_their_message {
+    use super::*;
+
+    #[test]
+    fn a_note_between_create_and_the_message() {
+        let diagram =
+            parsed("sequenceDiagram\nA->>B: x\ncreate participant C\nnote over A: n\nA->>C: y");
+        assert_eq!(diagram.messages[2].to.as_deref(), Some("C"));
+        assert_eq!(diagram.created_actors.get("C"), Some(&2));
+    }
+
+    #[test]
+    fn a_create_between_destroy_and_the_message() {
+        let diagram = parsed(
+            "sequenceDiagram\nA->>B: x\ndestroy B\ncreate participant C\nA->>C: y\nB->>A: z",
+        );
+        assert_eq!(diagram.created_actors.get("C"), Some(&1));
+        assert_eq!(diagram.messages[2].from.as_deref(), Some("B"));
+        assert_eq!(diagram.destroyed_actors.get("B"), Some(&2));
+    }
+
+    #[test]
+    fn a_block_between_destroy_and_the_message() {
+        let diagram = parsed("sequenceDiagram\nA->>B: x\ndestroy B\nloop L\nA->>B: y\nend");
+        assert_eq!(diagram.messages[2].to.as_deref(), Some("B"));
+        assert_eq!(diagram.destroyed_actors.get("B"), Some(&2));
+    }
+}
+
+/// Mermaid 13 (MIGRATION "Sequence syntax"): a `type` in the metadata that is not a participant
+/// type is read as `participant`, so the participant is drawn as a box; Mermaid 12 drew nothing.
+#[test]
+fn an_unknown_participant_type_is_a_participant() {
+    let diagram = parsed("sequenceDiagram\n  participant R@{ \"type\": \"robot\" }\n  R->>R: beep");
+    assert_eq!(actor_type(&diagram, "R"), Some("participant"));
+    let diagram = parsed("sequenceDiagram\n  participant N@{ type: 42 }\n  N->>N: x");
+    assert_eq!(actor_type(&diagram, "N"), Some("participant"));
+    let diagram = parsed("sequenceDiagram\n  participant Q@{ type: queue }\n  Q->>Q: x");
+    assert_eq!(actor_type(&diagram, "Q"), Some("queue"));
+}

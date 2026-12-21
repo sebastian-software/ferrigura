@@ -489,20 +489,16 @@ impl Db {
 
     /// `addSubGraph`. `id` is the text of the id, `None` when the subgraph has none; `title` is the
     /// title with its kind, and `id_is_title` says that the two are the same text (the form without
-    /// brackets). The result is the subgraph's id.
+    /// brackets). The result is the subgraph's id. A bare `subgraph` gets a generated id, as in
+    /// Mermaid 13; Mermaid 12 failed on it.
     pub(crate) fn add_subgraph(
         &mut self,
         id: Option<&str>,
         id_is_title: bool,
         title: &FlowText,
         body: &[BodyItem],
-    ) -> Result<String, DbError> {
-        let Some(id) = id else {
-            return Err(DbError(String::from(
-                "subgraph needs an id or a title: the reference reads the text of an undefined id",
-            )));
-        };
-        let mut id = Some(js_trim(id).to_owned());
+    ) -> String {
+        let mut id = id.map(|id| js_trim(id).to_owned());
         if id_is_title && title.text.chars().any(is_js_space) {
             id = None;
         }
@@ -548,7 +544,7 @@ impl Db {
                     .insert(id.clone(), self.subgraphs.len() - 1);
             }
         }
-        Ok(id)
+        id
     }
 }
 
@@ -575,14 +571,16 @@ fn unique_items(body: &[BodyItem]) -> (Vec<String>, Option<String>) {
 }
 
 /// `yaml.load(…, JSON_SCHEMA)` of the shape data. A single line is wrapped in braces, as the
-/// reference does; a line break inside it makes it a block mapping.
+/// reference does; a line break inside it makes it a block mapping. Tags, anchors and aliases are
+/// errors, as in Mermaid 13.
 fn parse_shape_data(metadata: &str) -> Result<Option<Yaml>, DbError> {
     let text = if metadata.contains('\n') {
         format!("{metadata}\n")
     } else {
         format!("{{\n{metadata}\n}}")
     };
-    let mut doc = crate::yaml::load(&text).map_err(|error| DbError(error.message))?;
+    let mut doc =
+        crate::yaml::load_without_properties(&text).map_err(|error| DbError(error.message))?;
     if let Some(value) = &mut doc {
         strip_prototype_keys(value);
         if let Yaml::Mapping(pairs) = value {

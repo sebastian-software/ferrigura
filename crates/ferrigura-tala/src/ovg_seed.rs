@@ -75,7 +75,7 @@ pub struct PortOwner {
 ///
 /// # Errors
 /// Returns an error for invalid rectangle geometry or subgraphs beyond the
-/// experimental work limit.
+/// work limit.
 pub fn rectangular_visibility_seed(nodes: &[NodeGeometry]) -> Result<VisibilitySeed, Error> {
     let bounds = rectangle_bounds(nodes)?;
     Ok(visibility_seed(nodes, &bounds, 0, None, None, None))

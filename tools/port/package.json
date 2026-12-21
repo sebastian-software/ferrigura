@@ -41,6 +41,6 @@
     "oxlint": "^1.89.0",
     "playwright": "^1.62.1",
     "tsx": "^4.20.6",
-    "typescript": "~6.0.0"
+    "typescript": "~7.1.2"
   }
 }

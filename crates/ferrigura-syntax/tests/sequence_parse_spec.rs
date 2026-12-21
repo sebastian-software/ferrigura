@@ -859,6 +859,77 @@ deactivate Bob",
         assert_eq!(messages[3].from.as_deref(), Some("Bob"));
     }
 
+    /// Mermaid 13 and the 12.x develop line after 12.4.1 (mermaid#8830): `-x` right after an arrow
+    /// is the deactivation shortcut before an actor starting with `x`.
+    #[test]
+    fn should_handle_one_line_deactivation_before_an_actor_starting_with_x() {
+        let diagram = parsed(
+            "
+    sequenceDiagram
+    xAlice->>+John: John, can you hear me?
+    John-->>-xAlice: Hi Alice, I can hear you!",
+        );
+
+        assert_eq!(description(&diagram, "xAlice"), Some("xAlice"));
+        assert_eq!(description(&diagram, "John"), Some("John"));
+
+        let messages = &diagram.messages;
+        assert_eq!(messages.len(), 4);
+        assert_eq!(messages[2].line_type, LineType::Dotted);
+        assert_eq!(messages[2].from.as_deref(), Some("John"));
+        assert_eq!(messages[2].to.as_deref(), Some("xAlice"));
+        assert_eq!(messages[3].line_type, LineType::ActiveEnd);
+        assert_eq!(messages[3].from.as_deref(), Some("John"));
+    }
+
+    /// Outside `ARROW_END` a `+` or `-` that no actor or arrow takes is still its own token, which
+    /// no statement starts with.
+    #[test]
+    fn rejects_a_plus_or_minus_that_follows_no_arrow() {
+        for text in [
+            "sequenceDiagram\n- B\n",
+            "sequenceDiagram\nA->>B: x\n+\n",
+            "sequenceDiagram\nactivate A\n-\n",
+        ] {
+            assert!(parse(text).is_err(), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn should_handle_one_line_deactivation_before_an_actor_named_x() {
+        let diagram = parsed(
+            "
+    sequenceDiagram
+    x->>+Bob: Hello
+    Bob-x-x: Bye",
+        );
+
+        let messages = &diagram.messages;
+        assert_eq!(messages.len(), 4);
+        assert_eq!(messages[2].line_type, LineType::SolidCross);
+        assert_eq!(messages[2].to.as_deref(), Some("x"));
+        assert_eq!(messages[3].line_type, LineType::ActiveEnd);
+        assert_eq!(messages[3].from.as_deref(), Some("Bob"));
+    }
+
+    /// The shortcut after a blank, before an upper-case `X` (Mermaid 13).
+    #[test]
+    fn should_handle_one_line_deactivation_after_a_blank_before_an_actor_starting_with_upper_x() {
+        let diagram = parsed(
+            "
+    sequenceDiagram
+    Xavier->>+John: Hello
+    John-->> -Xavier: Bye",
+        );
+
+        let messages = &diagram.messages;
+        assert_eq!(messages.len(), 4);
+        assert_eq!(messages[2].line_type, LineType::Dotted);
+        assert_eq!(messages[2].to.as_deref(), Some("Xavier"));
+        assert_eq!(messages[3].line_type, LineType::ActiveEnd);
+        assert_eq!(messages[3].from.as_deref(), Some("John"));
+    }
+
     #[test]
     fn should_handle_stacked_activations() {
         let diagram = parsed(

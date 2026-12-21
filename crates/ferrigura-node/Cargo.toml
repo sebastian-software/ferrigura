@@ -19,7 +19,6 @@ crate-type = ["cdylib"]
 [features]
 default = ["all"]
 tala = ["flowchart", "ferrigura/tala"]
-experimental-tala = ["tala"]
 all = [
     "pie",
     "flowchart",

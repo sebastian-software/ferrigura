@@ -13,7 +13,10 @@ import {
 
 // Compile the same public API examples against the installed tarball, not the checkout's types.
 const fixture = new URL('../ferrigura/test/types.mts', import.meta.url);
-const compiler = fileURLToPath(import.meta.resolve('typescript/bin/tsc'));
+// TypeScript exports only its package.json, not its bin scripts: find tsc through the manifest.
+const typescriptManifest = import.meta.resolve('typescript/package.json');
+const { bin: typescriptBin } = JSON.parse(await readFile(new URL(typescriptManifest), 'utf8'));
+const compiler = fileURLToPath(new URL(typescriptBin.tsc, typescriptManifest));
 const archiveDirectory = process.argv[2];
 const consumerConfig = {
   ...config,
