@@ -5,23 +5,14 @@ import {
   MonoCards,
   MonoCompare,
   MonoCredit,
-  MonoFacing,
-  MonoProofs,
   MonoSegmented,
-  MonoSheet,
-  MonoTableView,
   MonoVerdict,
   MonoWide,
 } from 'ferramenta-family/monografie';
 
-import coverage from '../data/coverage.json';
 import samples from '../data/diagram-samples.json';
-import firstDrawing from '../data/diagrams/flowchart.svg?raw';
-import schemeDark from '../data/diagrams/scheme-dark.svg?raw';
-import schemeLight from '../data/diagrams/scheme-light.svg?raw';
 import snippets from '../data/runtime-examples.json';
 import { nodeVersion, rustVersion } from '../version';
-import { grouped } from './homepage-data';
 import { Source } from './source';
 
 /* Every drawing here is real output of the published npm package, written by
@@ -29,15 +20,10 @@ import { Source } from './source';
 
 export { Source } from './source';
 
-// The gallery's other drawings load when a visitor asks for them; the ones on
-// the page from the start are imported above.
+// The gallery opens on its overview of small images; each drawing loads when a
+// visitor asks for it.
 const drawings = import.meta.glob<string>(
-  [
-    '../data/diagrams/*.svg',
-    '!../data/diagrams/flowchart.svg',
-    '!../data/diagrams/scheme-*.svg',
-    '!../data/diagrams/hierarchy-*.svg',
-  ],
+  ['../data/diagrams/*.svg', '!../data/diagrams/scheme-*.svg', '!../data/diagrams/hierarchy-*.svg'],
   { query: '?raw', import: 'default' }
 );
 const fileUrls = import.meta.glob<string>('../data/diagrams/*.svg', {
@@ -82,8 +68,9 @@ export function Drawing({
 
 /** The gallery: one diagram of each of the ten types, the text facing its drawing. */
 function useGallery() {
-  const [selected, setSelected] = useState(first.id);
-  const [loaded, setLoaded] = useState<Record<string, string>>({ [first.file]: firstDrawing });
+  // The gallery opens on the overview of all ten types.
+  const [selected, setSelected] = useState('all');
+  const [loaded, setLoaded] = useState<Record<string, string>>({});
   const sample = samples.samples.find(({ id }) => id === selected) ?? first;
   const choose = (id: string) => {
     setSelected(id);
@@ -166,115 +153,6 @@ export function DiagramGallery() {
         <code>{"renderer.render(text, { colorScheme: 'light' })"}</code>. The page switches between
         files rendered ahead of time; no renderer runs in your browser.
       </MonoCaption>
-    </figure>
-  );
-}
-
-const kilobytes = (bytes: number) => `${(bytes / 1000).toFixed(1)} kB`;
-
-/** What one file carries, counted in the gallery's flowchart, and one of its labels. */
-export function FileContents() {
-  const { file } = samples;
-  return (
-    <figure className="mono-wide fgr-file">
-      <div className="fgr-single">
-        <MonoSheet label="One label in the file, the decision node" meta={`${file.sample}.svg`}>
-          <Source label="The markup of the Approved? label">{file.label}</Source>
-        </MonoSheet>
-      </div>
-      <MonoProofs
-        className="fgr-proofs"
-        items={[
-          { label: 'The whole file', value: kilobytes(file.bytes) },
-          {
-            label: `Embedded font data, ${file.fontFaces === 1 ? 'one face' : `${file.fontFaces} faces`}`,
-            value: kilobytes(file.fontBytes),
-          },
-          { label: 'Labels as SVG text', value: file.textElements },
-          { label: 'HTML inside the drawing', value: file.htmlElements || 'none' },
-          { label: 'Scripts', value: file.scripts || 'none' },
-          { label: 'A second render on the same build and target', value: 'the same bytes' },
-        ]}
-      />
-      <MonoCaption>
-        These figures describe the flowchart from the top of the page. The label&rsquo;s markup is
-        indented here for reading; in the file it stands on one line.
-      </MonoCaption>
-    </figure>
-  );
-}
-
-/** The sequence diagram from the gallery in the light and the dark scheme. */
-export function SchemeSheets() {
-  const { schemes } = samples;
-  return (
-    <figure className="mono-wide fgr-pair">
-      <MonoFacing>
-        <MonoSheet label="Light" meta="colorScheme: 'light'">
-          <Drawing svg={schemeLight} label={`${schemes.description} Light colors.`} />
-        </MonoSheet>
-        <MonoSheet label="Dark" meta="colorScheme: 'dark'" className="fgr-dark">
-          <Drawing svg={schemeDark} label={`${schemes.description} Dark colors.`} />
-        </MonoSheet>
-      </MonoFacing>
-      <MonoCaption>
-        The dark drawing has no ground of its own; it stands on the page behind it.
-      </MonoCaption>
-    </figure>
-  );
-}
-
-/** The same checks with the layout and the ported specs, folded under the list. */
-function CoverageTable() {
-  return (
-    <MonoTableView summary="Show every check as a table">
-      {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- A scrollable region needs focus. */}
-      <div className="fgr-table" role="region" aria-label="Checks per diagram type" tabIndex={0}>
-        <table className="mono-table">
-          <thead>
-            <tr>
-              <th scope="col">Type</th>
-              <th scope="col">Layout</th>
-              <th scope="col" className="mono-num">
-                Ported specs passing
-              </th>
-              <th scope="col" className="mono-num">
-                Inputs read as Mermaid reads them
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {coverage.types.map((row) => (
-              <tr key={row.type}>
-                <td>{row.type}</td>
-                <td>{row.layout.replaceAll('`', '')}</td>
-                <td className="mono-num">{grouped(row.specs)}</td>
-                <td className="mono-num">{grouped(row.parsed)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </MonoTableView>
-  );
-}
-
-/** The parse agreement per diagram type, from docs/diagrams/README.md. */
-export function CoverageProofs() {
-  return (
-    <figure className="mono-wide fgr-coverage">
-      <MonoProofs
-        className="fgr-proofs"
-        items={coverage.types.map((row) => ({
-          label: row.type,
-          value: `${grouped(row.parsed)} inputs`,
-        }))}
-      />
-      <MonoCaption>
-        Inputs each parser reads as Mermaid {coverage.mermaid} reads them, per diagram type. The
-        figures come from the repository&rsquo;s coverage table in the diagram reference.
-      </MonoCaption>
-      <CoverageTable />
     </figure>
   );
 }

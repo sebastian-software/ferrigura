@@ -88,7 +88,7 @@ try {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await capture(page, origin);
   console.log(
-    'Verified all pages at eight widths, diagram choices and files, ELK/TALA comparisons, both menus, search, focus return, reduced motion and runtime errors.'
+    'Verified all pages at eight widths, the opening, diagram choices and files, ELK/TALA comparisons, both menus, search, focus return, reduced motion and runtime errors.'
   );
 } finally {
   await browser?.close();
@@ -160,17 +160,21 @@ async function verifySourceColors(example, label) {
   assert(colors > 1, `Missing syntax colors for ${label}`);
 }
 async function verifyHierarchyComparison(page) {
-  const section = page.locator('#visual-hierarchy');
+  const section = page.locator('#compare');
   const compareChoice = section.getByRole('group', { name: 'Compare with', exact: true });
+  // The current Mermaid release leads the choice and is the one compared first.
+  const first = compareChoice.getByRole('button').first();
+  assert.equal(await first.textContent(), 'Mermaid 13');
+  assert.equal(await first.getAttribute('aria-pressed'), 'true');
   for (const [id, label] of [
-    ['mermaid13', 'Mermaid 13'],
+    ['mermaid12', 'Mermaid 12'],
     ['pele', 'Pele'],
     ['beautiful-mermaid', 'beautiful-mermaid'],
     ['mmdr', 'mmdr'],
-    ['mermaid12', 'Mermaid 12'],
+    ['mermaid13', 'Mermaid 13'],
   ]) {
     await compareChoice.getByRole('button', { name: label, exact: true }).click();
-    const img = section.locator(`img[src="/renderer-comparison/hierarchy-pipeline-${id}.svg"]`);
+    const img = section.locator(`img[src="/renderer-comparison/hierarchy-decision-${id}.svg"]`);
     await img.waitFor();
     await img.evaluate((image) => image.decode());
   }
@@ -194,53 +198,60 @@ async function verifyRenderersPage(page, origin) {
 }
 
 async function verifyMagazine(page) {
-  const sources = await page.locator('.mono-photograph').evaluateAll(async (photos) =>
-    Promise.all(
-      photos.map(async (photo) => {
-        photo.loading = 'eager';
-        await photo.decode();
-        return photo.currentSrc;
-      })
-    )
-  );
-  assert.equal(sources.length, 5);
-  assert.equal(new Set(sources).size, 5);
-  await verifyBanner(page, sources);
+  await verifyHero(page);
   const views = page.getByRole('group', { name: 'Diagram view' });
   for (const name of ['Source', 'SVG', 'Both']) {
     await views.getByRole('button', { name, exact: true }).click();
     assert.equal(await page.locator('#example .fgr-drawing').count(), name === 'Source' ? 0 : 1);
     assert.equal(await page.locator('#example .fgr-source').count(), name === 'SVG' ? 0 : 1);
   }
-  await page.locator('#install').getByRole('button', { name: 'CLI' }).click();
-  assert.equal(
-    await page.locator('#install .mono-command code').textContent(),
-    'cargo install --locked ferrigura-cli'
+  // The install command stands in the opening and again at the end.
+  for (const where of ['.fgr-hero-install', '#install']) {
+    await page.locator(where).getByRole('button', { name: 'CLI' }).click();
+    assert.equal(
+      await page.locator(`${where} .mono-command code`).textContent(),
+      'cargo install --locked ferrigura-cli'
+    );
+    assert.equal(
+      await page.locator(where).getByRole('button', { name: 'Copy command' }).count(),
+      1
+    );
+  }
+}
+
+/** The opening shows real output above the fold, and each fact leads to the section that proves it. */
+async function verifyHero(page) {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.evaluate(() => globalThis.scrollTo({ top: 0, behavior: 'instant' }));
+  assert.equal(await page.locator('.fgr-hero h1').count(), 1);
+  const drawings = page.locator('.fgr-hero-figure img');
+  assert.deepEqual(
+    await drawings.evaluateAll((images) => images.map((image) => image.getAttribute('src'))),
+    [
+      '/renderer-comparison/gallery-flowchart-mermaid13.svg',
+      '/renderer-comparison/gallery-flowchart-ferrigura.svg',
+    ]
   );
-}
-
-/** The opening photograph is the banner, with the heading on its left side and the figures below. */
-async function verifyBanner(page, sources) {
-  const opening = page.locator('.mono-banner img.mono-banner-photo');
-  assert.equal(await opening.count(), 1);
-  assert.equal(await opening.evaluate((image) => image.closest('a, button') === null), true);
-  const banner = await opening.evaluate(async (image) => {
-    await image.decode();
-    return image.currentSrc;
-  });
-  assert(!sources.includes(banner), 'The banner repeats a chapter photograph');
-  assert.equal(await page.locator('.mono-banner .mono-banner-copy h1').count(), 1);
-  // Each figure under the banner leads to the chapter that proves it.
-  const figures = await page
-    .locator('.mono-hero-after .mono-hero-figures a')
+  for (const drawing of await drawings.all()) {
+    await drawing.evaluate((image) => image.decode());
+    const box = await drawing.boundingBox();
+    assert(box && box.y + box.height <= 900, 'The opening drawings fall below the first screen');
+  }
+  const facts = await page
+    .locator('.fgr-facts a')
     .evaluateAll((links) => links.map((link) => link.getAttribute('href')));
-  assert.equal(figures.length, 4);
-  for (const href of figures)
-    assert.equal(await page.locator(`.mono-chapter${href}`).count(), 1, `${href} is no chapter`);
+  assert.equal(facts.length, 4);
+  for (const href of facts)
+    assert.equal(await page.locator(href).count(), 1, `${href} leads nowhere`);
+  const photo = page.locator('.fgr-close-photo');
+  await photo.evaluate(async (image) => {
+    image.loading = 'eager';
+    await image.decode();
+  });
 }
 
-async function checkCycle(homeComparison) {
-  const cycle = homeComparison.locator('.fgr-cycle');
+async function checkCycle(page) {
+  const cycle = page.locator('.fgr-cycle').first();
   const pictures = cycle.locator('img');
   assert.equal(await pictures.count(), 6);
   for (const picture of await pictures.all()) {
@@ -261,10 +272,17 @@ async function checkCycle(homeComparison) {
 
 async function openLayouts(page, origin) {
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(new URL('/comparisons/feedback-loops/', origin).href, { waitUntil: 'load' });
+  await checkCycle(page);
   await page.goto(new URL('/', origin).href, { waitUntil: 'load' });
   const homeComparison = page.locator('#layout-engines');
-  await checkCycle(homeComparison);
-  await homeComparison.getByRole('link', { name: 'Compare ELK and TALA' }).click();
+  const pictures = homeComparison.locator('img');
+  assert.equal(await pictures.count(), 2);
+  for (const picture of await pictures.all()) {
+    await picture.scrollIntoViewIfNeeded();
+    await picture.evaluate((image) => image.decode());
+  }
+  await homeComparison.getByRole('link', { name: 'ELK and TALA compared' }).click();
   await page.waitForURL('**/comparisons/elk-and-tala/');
 }
 
