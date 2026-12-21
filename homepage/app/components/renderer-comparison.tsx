@@ -190,7 +190,11 @@ const viewOptions = [
   { value: 'all', label: 'All six renderers' },
   { value: 'pair', label: 'Side by side' },
 ];
-const competitorOptions = competitors.map(({ id, shortName }) => ({ value: id, label: shortName }));
+// The current Mermaid release leads the choice of renderer to pair with.
+const competitorOptions = [
+  ...competitors.filter(({ id }) => id === 'mermaid13'),
+  ...competitors.filter(({ id }) => id !== 'mermaid13'),
+].map(({ id, shortName }) => ({ value: id, label: shortName }));
 const typeOptions = [
   { value: 'all', label: 'All ten' },
   ...comparisons.gallery.map(({ id, label }) => ({ value: id, label })),
@@ -248,7 +252,7 @@ function ComparisonToolbar({
 export function AllTypesComparison() {
   const [selectedType, setSelectedType] = useState('all');
   const [mode, setMode] = useState<'all' | 'pair'>('all');
-  const [competitorId, setCompetitorId] = useState<CompetitorId>('mermaid12');
+  const [competitorId, setCompetitorId] = useState<CompetitorId>('mermaid13');
 
   const visible =
     selectedType === 'all'

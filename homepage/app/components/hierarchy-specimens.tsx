@@ -8,16 +8,13 @@ import {
 } from 'ferramenta-family/monografie';
 
 import samples from '../data/diagram-samples.json';
-import hierarchyDark from '../data/diagrams/hierarchy-decision-dark.svg?raw';
-import hierarchyLight from '../data/diagrams/hierarchy-decision.svg?raw';
-import firstSampleSvg from '../data/diagrams/hierarchy-pipeline.svg?raw';
+import openingSvg from '../data/diagrams/hierarchy-decision.svg?raw';
 import comparisons from '../data/renderer-comparison.json';
 import { Drawing, Source } from './homepage-specimens';
 
 const drawings = import.meta.glob<string>(
   [
     '../data/diagrams/hierarchy-*.svg',
-    '!../data/diagrams/hierarchy-pipeline.svg',
     '!../data/diagrams/hierarchy-decision.svg',
     '!../data/diagrams/hierarchy-decision-dark.svg',
   ],
@@ -38,28 +35,30 @@ function isCompetitorId(value: string): value is CompetitorId {
   return competitorIds.has(value);
 }
 
-const competitors = comparisons.renderers.filter(
+const others = comparisons.renderers.filter(
   (entry): entry is (typeof comparisons.renderers)[number] & { id: CompetitorId } =>
     isCompetitorId(entry.id)
 );
+/** The other renderers, the current Mermaid release first. */
+const competitors = [
+  ...others.filter(({ id }) => id === 'mermaid13'),
+  ...others.filter(({ id }) => id !== 'mermaid13'),
+];
 
-/** The first sample, the one the page is prerendered with. */
-function firstSample() {
-  const [entry] = samples.hierarchy.samples;
-  if (entry?.file !== 'hierarchy-pipeline.svg') {
-    throw new Error('The hierarchy samples start with the pipeline');
+/** The sample the page is prerendered with: the decision reads on a phone and side by side. */
+function openingSample() {
+  const entry = samples.hierarchy.samples.find(({ id }) => id === 'decision');
+  if (entry?.file !== 'hierarchy-decision.svg') {
+    throw new Error('The hierarchy samples need the decision');
   }
   return entry;
 }
-const first = firstSample();
+const first = openingSample();
 
 /** The chosen sample and its drawing, loaded when it is chosen first. */
 function useHierarchySample() {
   const [selected, setSelected] = useState(first.id);
-  const [loaded, setLoaded] = useState<Record<string, string>>({
-    [first.file]: firstSampleSvg,
-    'hierarchy-decision.svg': hierarchyLight,
-  });
+  const [loaded, setLoaded] = useState<Record<string, string>>({ [first.file]: openingSvg });
   const sample = samples.hierarchy.samples.find(({ id }) => id === selected) ?? first;
   const choose = (id: string) => {
     const next = samples.hierarchy.samples.find((entry) => entry.id === id);
@@ -75,7 +74,7 @@ function useHierarchySample() {
       setSelected(id);
     });
   };
-  return { sample, choose, svg: loaded[sample.file] ?? firstSampleSvg };
+  return { sample, choose, svg: loaded[sample.file] ?? openingSvg };
 }
 
 function HierarchyControls({
@@ -188,7 +187,7 @@ function HierarchyPair({
 /** Three flowcharts, a state diagram and a class diagram compared beside other renderers. */
 export function HierarchySheets() {
   const { sample, choose, svg } = useHierarchySample();
-  const [competitorId, setCompetitorId] = useState<CompetitorId>('mermaid12');
+  const [competitorId, setCompetitorId] = useState<CompetitorId>('mermaid13');
   const compared =
     comparisons.hierarchy.find(({ id }) => id === sample.id) ?? comparisons.hierarchy[0];
   const competitor = competitors.find(({ id }) => id === competitorId) ?? competitors[0];
@@ -222,30 +221,6 @@ export function HierarchySheets() {
           <a href={`/renderer-comparison/${compared.fileBase}.mmd`}>Open the Mermaid source file</a>
         </p>
       </MonoTableView>
-    </figure>
-  );
-}
-
-/** The decision sample of the default rendering in its light and its dark set. */
-export function HierarchySchemeSheets() {
-  const sample = samples.hierarchy.samples.find(({ id }) => id === 'decision') ?? first;
-  return (
-    <figure className="mono-wide fgr-pair">
-      <MonoFacing>
-        <MonoSheet label="Light" meta="colorScheme: 'light'" className="fgr-sheet-paper">
-          <div className="fgr-compare-paper">
-            <Drawing svg={hierarchyLight} label={`${sample.description} Light colors.`} />
-          </div>
-        </MonoSheet>
-        <MonoSheet label="Dark" meta="colorScheme: 'dark'" className="fgr-dark">
-          <div className="fgr-compare-paper fgr-compare-paper-dark">
-            <Drawing svg={hierarchyDark} label={`${sample.description} Dark colors.`} />
-          </div>
-        </MonoSheet>
-      </MonoFacing>
-      <MonoCaption>
-        Each set is checked for contrast: 4.5 to 1 for text, 3 to 1 for lines.
-      </MonoCaption>
     </figure>
   );
 }
