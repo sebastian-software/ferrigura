@@ -219,7 +219,7 @@ async function verifyMagazine(page) {
   }
 }
 
-/** The opening shows real output above the fold, and each fact leads to the section that proves it. */
+/** The opening shows real output above the fold, at one readable scale, and each fact leads to the section that proves it. */
 async function verifyHero(page) {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.evaluate(() => globalThis.scrollTo({ top: 0, behavior: 'instant' }));
@@ -228,8 +228,8 @@ async function verifyHero(page) {
   assert.deepEqual(
     await drawings.evaluateAll((images) => images.map((image) => image.getAttribute('src'))),
     [
-      '/renderer-comparison/gallery-flowchart-mermaid13.svg',
-      '/renderer-comparison/gallery-flowchart-ferrigura.svg',
+      '/renderer-comparison/delivery-cycle-mermaid13.svg',
+      '/renderer-comparison/delivery-cycle-ferrigura.svg',
     ]
   );
   for (const drawing of await drawings.all()) {
@@ -237,6 +237,7 @@ async function verifyHero(page) {
     const box = await drawing.boundingBox();
     assert(box && box.y + box.height <= 900, 'The opening drawings fall below the first screen');
   }
+  await verifyHeroScale(page, drawings);
   const facts = await page
     .locator('.fgr-facts a')
     .evaluateAll((links) => links.map((link) => link.getAttribute('href')));
@@ -248,6 +249,33 @@ async function verifyHero(page) {
     image.loading = 'eager';
     await image.decode();
   });
+}
+
+/**
+ * Both opening drawings share one scale, never above 1:1, and large enough to read: at least
+ * 0.9 on a wide screen and 0.65 on a phone, where Mermaid's strip may scroll inside its sheet.
+ */
+async function verifyHeroScale(page, drawings) {
+  for (const [width, least] of [
+    [1440, 0.9],
+    [390, 0.65],
+  ]) {
+    await page.setViewportSize({ width, height: 900 });
+    const scales = await drawings.evaluateAll((images) =>
+      images.map(
+        (image) => image.getBoundingClientRect().width / Number(image.getAttribute('width'))
+      )
+    );
+    assert(
+      Math.max(...scales) - Math.min(...scales) < 0.005,
+      `The opening drawings differ in scale at ${width} px: ${scales.join(', ')}`
+    );
+    assert(
+      scales[0] >= least && scales[0] <= 1,
+      `The opening drawings are drawn at ${scales[0].toFixed(2)} at ${width} px`
+    );
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
 }
 
 async function checkCycle(page) {

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'ardo/react';
+import type { CSSProperties, ReactNode } from 'ardo/react';
 
 import { ArdoLink as Link } from 'ardo/runtime';
 import {
@@ -90,58 +90,74 @@ function Section({
   );
 }
 
-const hero = (() => {
-  const entry = comparisons.gallery.find(({ id }) => id === 'flowchart');
+/** Inline style with the CSS custom properties a stylesheet reads. */
+type CustomProperties = CSSProperties & Record<`--${string}`, string>;
+const widthShare = (ratio: number): CustomProperties => ({ '--fgr-share': ratio.toFixed(4) });
+
+const loop = (() => {
+  const entry = comparisons.cycles.find(({ id }) => id === 'delivery-cycle');
   const mermaid = comparisons.renderers.find(({ id }) => id === 'mermaid13');
   if (entry?.results.mermaid13 == null || mermaid === undefined) {
-    throw new Error('The opening needs the flowchart drawn by Mermaid 13');
+    throw new Error('The opening needs the delivery cycle drawn by Mermaid 13');
   }
   return { entry, mermaid };
 })();
 
-/** The opening's drawings: the same text by Mermaid 13 and by Ferrigura, at one scale. */
+/* The opening's drawings share one scale, which the figure sets in CSS from its own width:
+   the widest drawing fills the column where that keeps the scale at 0.7 or more, otherwise
+   the narrowest fills it, up to 0.7, and the widest scrolls sideways. Never above 1:1. */
 function HeroDrawings() {
-  const { entry, mermaid } = hero;
+  const { entry, mermaid } = loop;
   const sides = [
     { id: 'mermaid13', name: mermaid.name, size: entry.results.mermaid13 },
     { id: 'ferrigura', name: 'Ferrigura', size: entry.results.ferrigura },
-  ];
+  ] as const;
   const widest = Math.max(...sides.map(({ size }) => size.width));
+  const narrowest = Math.min(...sides.map(({ size }) => size.width));
+  const scale: CustomProperties = {
+    '--fgr-hero-widest': `${widest}px`,
+    '--fgr-hero-ratio': (widest / narrowest).toFixed(4),
+  };
   return (
-    <figure className="fgr-hero-figure">
+    <figure className="fgr-hero-figure" style={scale}>
       {sides.map(({ id, name, size }) => {
         const file = `/renderer-comparison/${entry.fileBase}-${id}.svg`;
+        const own = id === 'ferrigura';
         return (
-          <div
-            key={id}
-            className={id === 'ferrigura' ? 'fgr-hero-sheet fgr-hero-own' : 'fgr-hero-sheet'}
-          >
+          <div key={id} className={own ? 'fgr-hero-sheet fgr-hero-own' : 'fgr-hero-sheet'}>
             <p className="fgr-hero-sheet-head">
               <strong>{name}</strong>
               <a href={file} aria-label={`${size.width} × ${size.height}, open the ${name} SVG`}>
                 {size.width} × {size.height}
               </a>
             </p>
-            <div className="fgr-hero-paper">
+            <div
+              className="fgr-hero-paper"
+              {...(own ? {} : { role: 'region', tabIndex: 0, 'aria-label': `${name} drawing` })}
+            >
               <img
                 src={file}
                 alt={`${entry.description} Drawn by ${name}.`}
                 width={size.width}
                 height={size.height}
-                style={{ width: `${((100 * size.width) / widest).toFixed(2)}%` }}
-                fetchPriority={id === 'ferrigura' ? 'high' : 'auto'}
+                style={widthShare(size.width / widest)}
+                fetchPriority={own ? 'high' : 'auto'}
               />
             </div>
           </div>
         );
       })}
-      <MonoCaption>
-        The same Mermaid text, drawn at one scale with each renderer&rsquo;s default settings.{' '}
-        <a href="#compare">Compare more examples&nbsp;↓</a>
-      </MonoCaption>
-      <MonoTableView summary="Show the Mermaid text">
-        <Source label="The flowchart’s Mermaid text">{entry.source}</Source>
-      </MonoTableView>
+      <div className="fgr-hero-note">
+        <MonoCaption>
+          The same Mermaid text, drawn at one scale with each renderer&rsquo;s default settings. For
+          this loop, Ferrigura&rsquo;s defaults pick its TALA layout. Where Mermaid&rsquo;s strip
+          does not fit, it scrolls sideways at the same scale.{' '}
+          <a href="#compare">Compare more examples&nbsp;↓</a>
+        </MonoCaption>
+        <MonoTableView summary="Show the Mermaid text">
+          <Source label="The loop’s Mermaid text">{entry.source}</Source>
+        </MonoTableView>
+      </div>
     </figure>
   );
 }
@@ -239,17 +255,17 @@ export function Difference() {
   );
 }
 
-const cycle = (() => {
-  const entry = comparisons.cycles.find(({ id }) => id === 'delivery-cycle');
-  if (entry === undefined) throw new Error('Missing the delivery cycle');
+const flowchart = (() => {
+  const entry = comparisons.gallery.find(({ id }) => id === 'flowchart');
+  if (entry?.results.mermaid13 == null) throw new Error('Missing the gallery flowchart');
   return entry;
 })();
 
-/** The delivery cycle by Mermaid 13 and by Ferrigura's TALA pass, each at most its own size. */
-function CycleStrip() {
+/** The gallery's review flowchart by Mermaid 13 and by Ferrigura, each at most its own size. */
+function FlowchartPair() {
   const sides = [
-    { id: 'mermaid13', name: 'Mermaid 13', size: cycle.results.mermaid13 },
-    { id: 'ferrigura', name: 'Ferrigura · TALA', size: cycle.results.ferrigura },
+    { id: 'mermaid13', name: 'Mermaid 13', size: flowchart.results.mermaid13 },
+    { id: 'ferrigura', name: 'Ferrigura', size: flowchart.results.ferrigura },
   ] as const;
   return (
     <figure className="fgr-reason-visual fgr-cycle-pair">
@@ -263,8 +279,8 @@ function CycleStrip() {
           </p>
           <div className="fgr-hero-paper">
             <img
-              src={`/renderer-comparison/${cycle.fileBase}-${id}.svg`}
-              alt={`${cycle.label} drawn by ${name}.`}
+              src={`/renderer-comparison/${flowchart.fileBase}-${id}.svg`}
+              alt={`${flowchart.description} Drawn by ${name}.`}
               width={size.width}
               height={size.height}
               loading="lazy"
@@ -273,8 +289,8 @@ function CycleStrip() {
         </div>
       ))}
       <MonoCaption>
-        {cycle.label}: each drawing at most its own size. A failed test and a problem in production
-        both lead back to planning.
+        A review flowchart, each drawing at most its own size. Ferrigura keeps Draft to Live on one
+        line, colors the decision and folds the request for changes back underneath.
       </MonoCaption>
     </figure>
   );
@@ -371,7 +387,7 @@ export function Reasons() {
         <Reason
           id="layout-engines"
           title="Loops fold back instead of stretching out."
-          visual={<CycleStrip />}
+          visual={<FlowchartPair />}
           links={
             <>
               <Link to="/comparisons/feedback-loops/">Feedback loops in six renderers</Link>
@@ -383,7 +399,8 @@ export function Reasons() {
           <p>
             Ferrigura has two layout engines, ELK Layered and TALA. For a small feedback loop of
             four to eight steps it tries both and keeps TALA when TALA draws a compact grid with
-            shorter routes. Choose an engine yourself to skip the comparison.
+            shorter routes, as for the loop at the top of this page. Choose an engine yourself to
+            skip the comparison.
           </p>
           <p>
             Decisions sit between their branches, the main path reads straight through, and shapes

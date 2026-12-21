@@ -123,7 +123,10 @@ function verifyHomepage(html) {
     'class="mono fgr-site"',
     'data-product="ferrigura"',
     'Same Mermaid. Calmer drawings. No browser.',
-    // The opening shows real output: the same text drawn by Mermaid 13 and by Ferrigura.
+    // The opening shows real output: the same loop drawn by Mermaid 13 and by Ferrigura.
+    'src="/renderer-comparison/delivery-cycle-mermaid13.svg"',
+    'src="/renderer-comparison/delivery-cycle-ferrigura.svg"',
+    // The layout decision shows the review flowchart from the gallery.
     'src="/renderer-comparison/gallery-flowchart-mermaid13.svg"',
     'src="/renderer-comparison/gallery-flowchart-ferrigura.svg"',
     // The drawings that stand on the page before any choice is made.

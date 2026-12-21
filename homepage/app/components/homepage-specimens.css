@@ -524,18 +524,17 @@
   height: clamp(96px, 9vw, 140px);
 }
 
-/* ---------- Opening: the claim and the install on the left, the drawings on the right ---------- */
+/* ---------- Opening: the claim beside the install, the drawings under both at full width ---------- */
 .mono .fgr-hero > .mono-edition {
   display: grid;
-  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   grid-template-areas:
-    'copy figure'
-    'install figure';
-  grid-template-rows: auto 1fr;
+    'copy install'
+    'figure figure';
   column-gap: clamp(40px, 5cqi, 80px);
-  row-gap: 28px;
-  align-items: start;
-  padding-block: clamp(32px, 4vw, 64px) clamp(40px, 4.5vw, 72px);
+  row-gap: clamp(28px, 3cqi, 40px);
+  align-items: end;
+  padding-block: clamp(32px, 3.6vw, 56px) clamp(40px, 4.5vw, 72px);
 }
 .mono .fgr-hero-copy {
   grid-area: copy;
@@ -562,9 +561,50 @@
 .mono .fgr-hero-figure {
   grid-area: figure;
   display: grid;
-  gap: 14px;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 14px clamp(24px, 3cqi, 48px);
+  align-items: start;
   margin: 0;
   min-width: 0;
+  /* One scale for both drawings (see HeroDrawings): the room is the figure's width less
+     the sheet's and the paper's padding and the paper's border. */
+  container-type: inline-size;
+  --fgr-hero-room: calc(100cqi - 62px);
+  --fgr-hero-strip: min(
+    var(--fgr-hero-widest),
+    max(
+      var(--fgr-hero-room),
+      min(var(--fgr-hero-room) * var(--fgr-hero-ratio), var(--fgr-hero-widest) * 0.7)
+    )
+  );
+}
+.mono .fgr-hero-figure > .fgr-hero-sheet:first-child {
+  grid-column: 1 / -1;
+}
+.mono .fgr-hero-figure > .fgr-hero-own {
+  justify-self: start;
+  max-width: 100%;
+}
+.mono .fgr-hero-figure .fgr-hero-paper {
+  display: block;
+  padding: 16px;
+  overflow-x: auto;
+}
+.mono .fgr-hero-figure .fgr-hero-paper:focus-visible {
+  outline: 2px solid var(--mono-ink);
+  outline-offset: 2px;
+}
+.mono .fgr-hero-figure .fgr-hero-paper img {
+  width: calc(var(--fgr-hero-strip) * var(--fgr-share));
+  max-width: none;
+  margin-inline: auto;
+}
+.mono .fgr-hero-note {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  max-width: 34em;
+  padding-top: 8px;
 }
 .mono .fgr-hero-install {
   grid-area: install;
@@ -578,8 +618,9 @@
   padding: 16px 18px;
   gap: 12px 20px;
 }
+/* The command keeps one line beside its button where both fit; otherwise the button moves under it. */
 .mono :is(.fgr-hero-install, .fgr-close) .mono-command code {
-  flex-basis: 14em;
+  flex: 1 1 max-content;
   font-size: clamp(15px, 1.3vw, 18px);
 }
 .mono :is(.fgr-hero-install, .fgr-close) .mono-command button {
@@ -639,7 +680,7 @@
   border: 0;
   box-shadow: none;
 }
-.mono .fgr-hero-figure .mono-caption {
+.mono .fgr-hero-note .mono-caption {
   margin: 0;
 }
 .mono .fgr-hero-figure .mono-table-view .fgr-source {
@@ -819,7 +860,9 @@
       'copy'
       'figure'
       'install';
-    grid-template-rows: none;
+  }
+  .mono .fgr-hero-figure {
+    grid-template-columns: minmax(0, 1fr);
   }
   .mono .fgr-reason,
   .mono .fgr-origin,
