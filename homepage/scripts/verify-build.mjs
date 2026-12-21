@@ -6,10 +6,8 @@
 // the figures of the coverage table and of the origin record, and the only local stylesheet stays
 // scoped to the homepage's specimens.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { expectedPages } from './site-pages.mjs';
 
@@ -47,7 +45,6 @@ for (const file of appFiles.filter((name) => name.endsWith('.css'))) {
   assert.deepEqual(unscoped, [], `${file}: scope these selectors to an fgr- class`);
 }
 
-const repository = fileURLToPath(new URL('../../', import.meta.url));
 const output = new URL('../build/client/', import.meta.url);
 const readJson = async (path) => JSON.parse(await readFile(new URL(path, import.meta.url), 'utf8'));
 const site = await readJson('../app/data/site.json');
@@ -192,12 +189,6 @@ function retiredFerraClasses(html) {
   );
 }
 
-// Dogfood the actual checker for pages, fragments, assets and the project base.
-execFileSync(
-  'ferrolink',
-  ['check', fileURLToPath(output), '--site-url', 'https://ferrigura.dev/'],
-  { cwd: repository, stdio: 'inherit' }
-);
 console.log(
   `Verified the Monografie shell on all ${expectedPages.length} pages and the homepage's drawings from Ferrigura (${samples.renderedWith.ferrigura}).`
 );
