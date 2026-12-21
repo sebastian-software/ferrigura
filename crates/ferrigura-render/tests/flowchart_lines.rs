@@ -116,3 +116,35 @@ fn the_edge_back_from_a_retry_takes_no_room_on_its_side() {
         assert_eq!(height("R"), 46.0);
     });
 }
+
+#[test]
+fn a_wrapped_label_beside_single_lines_takes_a_wider_class() {
+    // From left to right the three steps share their width; the third label wraps at the wrapping
+    // width and fits on one line in the next class, so all three take it.
+    let fan = "flowchart LR\n  M[Measure the labels] --> F[Lay out a flowchart]\n  M --> S[Lay out a sequence]\n  M --> O[Lay out another type]\n  F --> P[Paint]\n  S --> P\n  O --> P\n";
+    with_flowchart(fan, |context| {
+        let graph = flowchart::pilot::measured_graph(context).expect("the measured graph");
+        let sizes = sizes(&graph);
+        let size = |id: &str| {
+            let size = sizes.iter().find(|size| size.0 == id).expect("the node");
+            (size.1, size.2)
+        };
+        assert_eq!(size("O"), size("F"), "{sizes:?}");
+        assert_eq!(size("O"), size("S"));
+        assert_eq!(size("O").1, 46.0, "one line");
+    });
+    // From top to bottom the branches share their height: the wrapped one grows wider alone, and
+    // both stand on one line.
+    let branches = "flowchart TD\n  D{In the cache?} -->|yes| T[Take the stored page]\n  D -->|no| R[Render the page]\n  T --> S[Send the page]\n  R --> S\n";
+    with_flowchart(branches, |context| {
+        let graph = flowchart::pilot::measured_graph(context).expect("the measured graph");
+        let sizes = sizes(&graph);
+        let size = |id: &str| {
+            let size = sizes.iter().find(|size| size.0 == id).expect("the node");
+            (size.1, size.2)
+        };
+        assert_eq!(size("T").1, 46.0, "{sizes:?}");
+        assert_eq!(size("R").1, 46.0);
+        assert!(size("T").0 > size("R").0);
+    });
+}

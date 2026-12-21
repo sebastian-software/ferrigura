@@ -103,14 +103,20 @@ pub fn class_width(width: f64, base: f64) -> f64 {
 /// measured sizes.
 ///
 /// The widths are decided first. A node that grows wider can then have its label wrapped again
-/// to its new width: `rewrap` gets the node and its width and gives its new height, where the
-/// label takes fewer lines there. The heights are shared after that, so a box whose label no
-/// longer wraps stands as high as the others of its line. Each step runs once.
+/// to its new width: `rewrap` gets the node and its width and gives its new height and number of
+/// lines, where the label takes fewer lines there. The heights are shared after that, so a box
+/// whose label no longer wraps stands as high as the others of its line. Each step runs once.
+///
+/// `lines` gives the number of lines of each node's label as measured. A box whose label takes
+/// more lines than the label of every other box of its kind in one of its lines takes the next
+/// wider class where its label then takes as many lines as the most of theirs, up to [`OUTLIER`]
+/// times the median width of that line (`unwrap_in_line`).
 #[must_use]
 pub fn floors(
     data: &LayoutData,
     roles: Roles,
-    mut rewrap: impl FnMut(usize, f64) -> Option<f64>,
+    lines: &[usize],
+    mut rewrap: impl FnMut(usize, f64) -> Option<(f64, usize)>,
 ) -> Sizes {
     let kinds: Vec<Option<Kind>> = data
         .nodes
@@ -128,12 +134,12 @@ pub fn floors(
         .iter()
         .map(|node| (node.width.unwrap_or(0.0), node.height.unwrap_or(0.0)))
         .collect();
-    let mut lines = (data.nodes.len() + data.edges.len() <= LINE_LIMIT).then(|| Lines::of(data));
+    let mut graph = (data.nodes.len() + data.edges.len() <= LINE_LIMIT).then(|| Lines::of(data));
     let mut sizes = measured.clone();
     // Two nodes joined by twins take the room their edges need to run straight beside each other:
     // across the flow, a width or, from left to right, a height.
     let mut tall = vec![0.0_f64; sizes.len()];
-    if let Some(lines) = &lines {
+    if let Some(lines) = &graph {
         for &(a, b, need) in &lines.twins {
             if kinds[a].is_some() && kinds[b].is_some() {
                 for node in [a, b] {
@@ -151,18 +157,21 @@ pub fn floors(
             size.0 = class_width(size.0, kind.base());
         }
     }
-    let side_order = lines
+    let side_order = graph
         .as_mut()
         .map(|lines| std::mem::take(&mut lines.moves))
         .unwrap_or_default();
-    let groups = lines.map(Lines::groups).unwrap_or_default();
+    let groups = graph.map(Lines::groups).unwrap_or_default();
+    for (members, _) in &groups {
+        unwrap_in_line(members, &kinds, lines, &mut sizes, &mut rewrap);
+    }
     for (members, _) in groups.iter().filter(|(_, width)| *width) {
         share(members, true, &kinds, &mut sizes);
     }
     for (index, kind) in kinds.iter().enumerate() {
         if kind.is_some()
             && sizes[index].0 > measured[index].0
-            && let Some(height) = rewrap(index, sizes[index].0)
+            && let Some((height, _)) = rewrap(index, sizes[index].0)
         {
             measured[index].1 = height;
         }
@@ -193,6 +202,72 @@ pub struct Sizes {
     pub side_order: Vec<(String, String)>,
 }
 
+/// Widens a box of one line whose label takes more lines than the label of every other box of its
+/// kind there, such as a label that wraps at the default wrapping width beside labels that do not:
+/// it takes the next wider class where its label then takes as many lines as the most of theirs,
+/// trying class after class up to [`OUTLIER`] times the median width of its kind in the line, so
+/// that it does not become an outlier of the line. `rewrap` gives the number of lines at a width.
+fn unwrap_in_line(
+    members: &[usize],
+    kinds: &[Option<Kind>],
+    lines: &[usize],
+    sizes: &mut [(f64, f64)],
+    rewrap: &mut impl FnMut(usize, f64) -> Option<(f64, usize)>,
+) {
+    let mut by_kind: HashMap<Kind, Vec<usize>> = HashMap::new();
+    for &member in members {
+        if let Some(kind) = kinds[member] {
+            by_kind.entry(kind).or_default().push(member);
+        }
+    }
+    let count = |node: usize| lines.get(node).copied().unwrap_or_default();
+    for (kind, members) in by_kind {
+        if members.len() < 2 {
+            continue;
+        }
+        // The box whose label takes the most lines, and the most lines of the others.
+        let Some(&most) = members.iter().max_by_key(|&&member| count(member)) else {
+            continue;
+        };
+        let others = members
+            .iter()
+            .filter(|&&member| member != most)
+            .map(|&member| count(member))
+            .max()
+            .unwrap_or_default();
+        if count(most) <= others {
+            continue;
+        }
+        let limit = OUTLIER * median(members.iter().map(|&member| sizes[member].0));
+        let mut width = if sizes[most].0 < kind.base() {
+            kind.base()
+        } else {
+            sizes[most].0 + STEP
+        };
+        while width <= limit {
+            if rewrap(most, width).is_some_and(|(_, taken)| taken <= others) {
+                sizes[most].0 = width;
+                break;
+            }
+            width += STEP;
+        }
+    }
+}
+
+/// The median of some values.
+fn median(values: impl Iterator<Item = f64>) -> f64 {
+    let mut values: Vec<f64> = values.collect();
+    values.sort_by(f64::total_cmp);
+    let middle = values.len() / 2;
+    if values.is_empty() {
+        0.0
+    } else if values.len().is_multiple_of(2) {
+        f64::midpoint(values[middle - 1], values[middle])
+    } else {
+        values[middle]
+    }
+}
+
 /// Gives the members of one line of each kind the size of the largest of them along `width`
 /// (or the height), leaving out a member more than [`OUTLIER`] times the median.
 fn share(members: &[usize], width: bool, kinds: &[Option<Kind>], sizes: &mut [(f64, f64)]) {
@@ -207,18 +282,9 @@ fn share(members: &[usize], width: bool, kinds: &[Option<Kind>], sizes: &mut [(f
         if members.len() < 2 {
             continue;
         }
-        let mut values: Vec<f64> = members.iter().map(|&m| dimension(&sizes[m])).collect();
-        values.sort_by(f64::total_cmp);
-        let middle = values.len() / 2;
-        let median = if values.len().is_multiple_of(2) {
-            f64::midpoint(values[middle - 1], values[middle])
-        } else {
-            values[middle]
-        };
-        let limit = OUTLIER * median;
-        let largest = values
-            .iter()
-            .copied()
+        let values = || members.iter().map(|&m| dimension(&sizes[m]));
+        let limit = OUTLIER * median(values());
+        let largest = values()
             .filter(|value| *value <= limit)
             .fold(0.0_f64, f64::max);
         for &member in &members {
@@ -698,7 +764,7 @@ mod tests {
             direction: direction.into(),
             ..LayoutData::default()
         };
-        floors(&data, Roles::Flowchart, |_, _| None).floors
+        floors(&data, Roles::Flowchart, &[], |_, _| None).floors
     }
 
     #[test]
@@ -799,12 +865,12 @@ mod tests {
         };
         // Three states in a chain, the odd middle of their classes 160: all take 160.
         assert_eq!(
-            floors(&data, Roles::State, |_, _| None).floors,
+            floors(&data, Roles::State, &[], |_, _| None).floors,
             vec![Some((160.0, 33.0)); 3]
         );
         // A class diagram's boxes take no class.
         assert_eq!(
-            floors(&data, Roles::Class, |_, _| None).floors,
+            floors(&data, Roles::Class, &[], |_, _| None).floors,
             vec![None; 3]
         );
         // Two edges without a label are no twins, and a pair of three edges neither. An edge
@@ -893,13 +959,66 @@ mod tests {
             ..LayoutData::default()
         };
         let mut asked = Vec::new();
-        let floors = floors(&data, Roles::Flowchart, |node, width| {
+        let floors = floors(&data, Roles::Flowchart, &[], |node, width| {
             asked.push((node, width));
-            (node == 1).then_some(46.0)
+            (node == 1).then_some((46.0, 1))
         })
         .floors;
         assert_eq!(asked, vec![(1, 272.0)]);
         assert_eq!(floors, vec![None, Some((272.0, 46.0)), None]);
+    }
+
+    #[test]
+    fn a_label_on_more_lines_than_its_line_takes_a_wider_class() {
+        // `B` wraps onto two lines at 200 and fits on one at 224, beside `C` and `D` on one line.
+        let nodes = || {
+            vec![
+                process("A", 104.0, 46.0),
+                process("B", 200.0, 66.0),
+                process("C", 200.0, 46.0),
+                process("D", 176.0, 46.0),
+            ]
+        };
+        let edges = || vec![edge("A", "B"), edge("A", "C"), edge("A", "D")];
+        let run = |direction: &str, one_line_at: f64| {
+            let data = LayoutData {
+                nodes: nodes(),
+                edges: edges(),
+                direction: direction.into(),
+                ..LayoutData::default()
+            };
+            let mut asked = Vec::new();
+            let floors = floors(&data, Roles::Flowchart, &[1, 2, 1, 1], |node, width| {
+                asked.push((node, width));
+                (node == 1 && width >= one_line_at).then_some((46.0, 1))
+            })
+            .floors;
+            (floors, asked)
+        };
+        // From left to right the siblings share the width: all take 224.
+        let (across, asked) = run("LR", 224.0);
+        assert_eq!(asked, vec![(1, 224.0), (1, 224.0), (2, 224.0), (3, 224.0)]);
+        assert_eq!(
+            across,
+            vec![
+                None,
+                Some((224.0, 46.0)),
+                Some((224.0, 46.0)),
+                Some((224.0, 46.0))
+            ]
+        );
+        // From top to bottom they share the height: only `B` grows, and stands as high as the
+        // others.
+        let (down, _) = run("TB", 224.0);
+        assert_eq!(down, vec![None, Some((224.0, 46.0)), None, None]);
+        // Where one line takes more than 1.5 times the median width (200), `B` keeps its lines
+        // and its siblings stand as high as it.
+        let (wide, asked) = run("TB", 320.0);
+        assert_eq!(asked, vec![(1, 224.0), (1, 248.0), (1, 272.0), (1, 296.0)]);
+        assert_eq!(
+            wide,
+            vec![None, None, Some((200.0, 66.0)), Some((176.0, 66.0))]
+        );
     }
 
     #[test]
@@ -916,7 +1035,7 @@ mod tests {
                 direction: "TB".into(),
                 ..LayoutData::default()
             };
-            floors(&data, Roles::Flowchart, |_, _| None).side_order
+            floors(&data, Roles::Flowchart, &[], |_, _| None).side_order
         };
         // A chain with an edge back into `W` and one that skips ahead from it: the one that skips
         // goes before the chain's edge, to the other side.

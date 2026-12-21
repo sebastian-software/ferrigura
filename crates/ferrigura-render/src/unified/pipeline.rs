@@ -516,7 +516,17 @@ pub fn measure(mut data: LayoutData, config: &Config<'_>) -> Result<Measured, Re
     // again with it.
     // A node that grows wider wraps its label again at its new width where that takes fewer lines.
     let mut wraps: Vec<Option<f64>> = vec![None; data.nodes.len()];
-    let sizes = super::size_classes::floors(&data, config.section.roles, |index, width| {
+    let lines: Vec<usize> = data
+        .nodes
+        .iter()
+        .map(|node| {
+            shapes
+                .get(&node.id)
+                .and_then(|shape| shape.label.as_ref())
+                .map_or(0, |label| label.lines.len())
+        })
+        .collect();
+    let sizes = super::size_classes::floors(&data, config.section.roles, &lines, |index, width| {
         let node = &data.nodes[index];
         let shape = shapes.get(&node.id)?;
         let label = shape.label.as_ref()?;
@@ -533,7 +543,7 @@ pub fn measure(mut data: LayoutData, config: &Config<'_>) -> Result<Measured, Re
         let busy = busiest.get(index).copied();
         let redrawn = draw_measured(&probe, config, dir, busy, label_anchor, Some(wrap)).ok()?;
         wraps[index] = Some(wrap);
-        Some(redrawn.bbox.browser().height)
+        Some((redrawn.bbox.browser().height, relaid.lines.len()))
     });
     data.side_order = sizes.side_order;
     for (index, floor) in sizes.floors.into_iter().enumerate() {

@@ -211,7 +211,7 @@
       "fileBase": "hierarchy-pipeline",
       "source": "flowchart LR\n  text([Diagram text]) --> parse[Parse]\n  parse --> measure[Measure the labels]\n  measure --> flow[Lay out a flowchart]\n  measure --> sequence[Lay out a sequence]\n  measure --> other[Lay out another type]\n  flow --> paint[Paint the SVG]\n  sequence --> paint\n  other --> paint\n  paint --> file[(SVG file)]\n  parse -. syntax error .-> report[Report the line]\n",
       "results": {
-        "ferrigura": { "width": 1365, "height": 263 },
+        "ferrigura": { "width": 1389, "height": 263 },
         "mermaid12": { "width": 1159, "height": 358 },
         "mermaid13": { "width": 1296, "height": 269 },
         "pele": { "width": 1168, "height": 240 },
@@ -226,7 +226,7 @@
       "fileBase": "hierarchy-decision",
       "source": "flowchart TD\n  open([Reader opens a page]) --> cached{In the cache?}\n  cached -->|yes| stored[Take the stored page]\n  cached -->|no| render[Render the page]\n  stored --> send[Send the page]\n  render --> send\n  send --> shown([Page shown])\n",
       "results": {
-        "ferrigura": { "width": 412, "height": 560 },
+        "ferrigura": { "width": 460, "height": 540 },
         "mermaid12": { "width": 360, "height": 630 },
         "mermaid13": { "width": 370, "height": 614 },
         "pele": { "width": 399, "height": 528 },
