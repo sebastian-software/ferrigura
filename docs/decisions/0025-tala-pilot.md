@@ -1,7 +1,7 @@
 # 0025 TALA in a separate layout pilot
 
 **Scope.** The development harness that evaluates D2's TALA on measured Mermaid
-flowcharts and compares it with ELK Layered. [0026](./0026-experimental-tala-selection.md)
+flowcharts and compares it with ELK Layered. [0026](./0026-tala-selection.md)
 covers the Rust engine available through `Renderer::render_with_engine`.
 
 ## Decision

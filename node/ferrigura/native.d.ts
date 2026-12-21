@@ -109,7 +109,7 @@ export interface RenderOptionsInput {
   noEmbedFonts?: boolean
   /** External sources for measured faces. Requires `noEmbedFonts: true`. */
   fontSources?: Array<FontSourceInput>
-  /** Explicit layout engine: `elk` or experimental `tala` on a TALA-enabled build. */
+  /** Explicit layout engine: `elk` or `tala`. TALA needs a build with the `tala` feature. */
   layoutEngine?: string
   /**
    * The id of the SVG element, which scopes its styles. By default it is derived from the text,

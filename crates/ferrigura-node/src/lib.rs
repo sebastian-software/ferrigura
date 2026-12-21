@@ -105,7 +105,7 @@ pub struct RenderOptionsInput {
     pub no_embed_fonts: Option<bool>,
     /// External sources for measured faces. Requires `noEmbedFonts: true`.
     pub font_sources: Option<Vec<FontSourceInput>>,
-    /// Explicit layout engine: `elk` or experimental `tala` on a TALA-enabled build.
+    /// Explicit layout engine: `elk` or `tala`. TALA needs a build with the `tala` feature.
     pub layout_engine: Option<String>,
     /// The id of the SVG element, which scopes its styles. By default it is derived from the text,
     /// configuration, and render options, including the requested layout engine.

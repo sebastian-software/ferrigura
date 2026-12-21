@@ -110,7 +110,7 @@ impl<'a> Topology<'a> {
 /// Geometry is committed only when the entire pass succeeds.
 ///
 /// # Errors
-/// Refuses inconsistent topology and work beyond the experimental stage budget.
+/// Refuses inconsistent topology and work beyond the stage budget.
 pub fn simplify_routes(graph: &Graph, layout: &mut Layout) -> Result<(), Error> {
     let topology = Topology::new(graph, &layout.nodes, &layout.edges)?;
     simplify_positioned(&topology, &mut layout.edges)
