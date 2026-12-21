@@ -695,3 +695,13 @@ mod mermaid_13_unquoted_text_keeps_the_spaces_between_its_words {
         assert_eq!(bar(&diagram, "b")[0], Some(3.0));
     }
 }
+
+/// Mermaid 13 reads the `config` key of an `init` directive into the `xyChart` section (#513);
+/// Mermaid 12 put it under `xychart`, which nothing read.
+#[test]
+fn mermaid_13_reads_an_init_config_key_as_the_xychart_section() {
+    let diagram = parses(
+        "%%{init: {\"config\": {\"chartOrientation\": \"horizontal\"}}}%%\nxychart\n  x-axis [a, b]\n  bar [1, 2]\n",
+    );
+    assert_eq!(diagram.orientation, "horizontal");
+}
