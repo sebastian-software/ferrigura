@@ -101,8 +101,8 @@ export default function HomePage() {
               href: '#text',
             },
             {
-              value: grouped(coverage.agreed),
-              label: `reference drawings verified within 0.05 pixels of Mermaid ${coverage.mermaid}, of ${grouped(coverage.compared)} compared`,
+              value: grouped(coverage.parsed),
+              label: `test inputs that Ferrigura’s parsers read exactly as Mermaid ${coverage.mermaid} reads them`,
               href: '#checked',
             },
             {

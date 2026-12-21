@@ -3,7 +3,7 @@
 // Monografie header and footer, documentation reads in the Monografie reading
 // layout and nothing renders or bundles the retired Ferra theme,
 // the homepage carries the release, its drawings and
-// the figures of the coverage table, and the only local stylesheet stays
+// the figures of the coverage table and of the origin record, and the only local stylesheet stays
 // scoped to the homepage's specimens.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -52,6 +52,7 @@ const output = new URL('../build/client/', import.meta.url);
 const readJson = async (path) => JSON.parse(await readFile(new URL(path, import.meta.url), 'utf8'));
 const site = await readJson('../app/data/site.json');
 const coverage = await readJson('../app/data/coverage.json');
+const origin = await readJson('../app/data/origin.json');
 const samples = await readJson('../app/data/diagram-samples.json');
 const grouped = (value) => value.toLocaleString('en-US');
 
@@ -121,13 +122,18 @@ function verifyHomepage(html) {
     'id="homepage-hierarchy-pipeline"',
     'id="homepage-scheme-light"',
     'id="homepage-scheme-dark"',
-    // The figures, recomputed from the coverage table.
+    // Today's figures, recomputed from the coverage table and the snapshot manifest.
     `${coverage.types.length}</em>`,
     `<dd class="mono-figure">${grouped(coverage.parsed)}</dd>`,
-    `<dd class="mono-figure">${grouped(coverage.agreed)}</dd>`,
-    `Of ${grouped(coverage.compared)} comparable drawings`,
-    `<dd class="mono-figure">${grouped(coverage.notCompared)}</dd>`,
-    ...coverage.types.map((row) => `${grouped(row.agreed)} of ${grouped(row.compared)}`),
+    `<dd class="mono-figure">${grouped(coverage.specs)}</dd>`,
+    `<dd class="mono-figure">${grouped(coverage.pinned)}</dd>`,
+    ...coverage.types.map((row) => `${grouped(row.parsed)} inputs`),
+    // The origin record, set apart from today's checks.
+    'Where it started',
+    'What is checked today',
+    `<dd class="mono-figure">${grouped(origin.agreed)}</dd>`,
+    `Of ${grouped(origin.compared)} comparable drawings`,
+    `<dd class="mono-figure">${grouped(origin.notCompared)}</dd>`,
     // The published anchors.
     ...[
       'overview',
@@ -143,6 +149,16 @@ function verifyHomepage(html) {
   ];
   const missing = required.filter((fragment) => !html.includes(fragment));
   assert.deepEqual(missing, [], 'The homepage is missing these fragments');
+  // The match with Mermaid is a record of the origin, set out after its heading,
+  // never a figure of the hero or of today's checks.
+  const started = html.indexOf('Where it started');
+  const today = html.indexOf('What is checked today');
+  const pixels = [...html.matchAll(/within [\d.]+ pixels/g)].map((match) => match.index);
+  assert(pixels.length > 0, 'The homepage lost its origin record');
+  assert(
+    pixels.every((index) => index > started && index < today),
+    'The homepage presents pixel agreement with Mermaid outside its origin record'
+  );
   assert.doesNotMatch(html, /<foreignObject\b/, 'Homepage drawings must keep their labels as text');
 }
 
