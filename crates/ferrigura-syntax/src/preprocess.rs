@@ -2248,6 +2248,8 @@ mod tests {
             decode_entities(&encode_entities("#colon; #bogus; #ltx; #35;")),
             "&colon; #bogus; &ltx; &#35;"
         );
+        // A marker without a name is read as the character it stands for.
+        assert_eq!(decode_entities("a ﬂ° b ¶ß"), "a & b ;");
     }
 
     #[test]

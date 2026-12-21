@@ -546,3 +546,38 @@ mindmap
         assert_valid_svg(&svg, label);
     }
 }
+
+#[test]
+fn style_commas_and_markdown_strings_are_read_as_mermaid_13_reads_them() {
+    // D706: the comma pieces of a `linkStyle default` value are joined back.
+    let setup = RenderSetup::new("classic", "elk", Theme::ReduxColor, Theme::ReduxDarkColor);
+    let section = setup.section(Tone::Light, Roles::Flowchart);
+    let src =
+        "flowchart LR\n  A --> B\n  linkStyle default stroke:#f00,font-family:Georgia,serif\n";
+    let diag = fc_syntax::parse(src).expect("parse flowchart");
+    let ctx = Context {
+        fonts: None,
+        diagram: &diag,
+        section: &section,
+        globals: &setup.globals,
+        theme: setup.theme_view(false),
+        id: "commas",
+    };
+    let svg = flowchart::render(&ctx).expect("renders");
+    assert!(svg.contains("font-family:Georgia, serif"), "{svg}");
+
+    // A state label that is wholly a quoted Markdown string is drawn without its quotes.
+    let src = "stateDiagram-v2\n  A: \"`**md** str`\"\n";
+    let diag = state_syntax::parse(src).expect("parse state diagram");
+    let ctx = Context {
+        fonts: None,
+        diagram: &diag,
+        section: &section,
+        globals: &setup.globals,
+        theme: setup.theme_view(false),
+        id: "md",
+    };
+    let svg = state::render(&ctx).expect("renders");
+    assert!(svg.contains(r#"font-weight="bold" x="#), "{svg}");
+    assert!(!svg.contains("`"), "{svg}");
+}

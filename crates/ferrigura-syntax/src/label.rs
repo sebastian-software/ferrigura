@@ -800,6 +800,64 @@ mod tests {
     }
 
     #[test]
+    fn a_numeric_reference_needs_a_digit() {
+        assert_eq!(entity_at("&#;", 0), None);
+        assert_eq!(entity_at("&#x;", 0), None);
+        assert_eq!(decode_codes("no codes"), "no codes");
+    }
+
+    #[test]
+    fn readers_return_nothing_where_nothing_starts() {
+        assert_eq!(entity_at("&amp;", 9), None);
+        assert_eq!(entity_at("amp;", 0), None);
+        assert_eq!(entity_at("&;", 0), None);
+        assert_eq!(quoted_markdown("\"`open"), None);
+        assert_eq!(bullet("-  "), None);
+        assert_eq!(formatting_tag("b>"), None);
+        assert_eq!(formatting_tag("<b"), None);
+        assert_eq!(formatting_tag("<b x"), None);
+    }
+
+    #[test]
+    fn an_unclosed_math_block_is_text() {
+        assert_eq!(written_breaks("a $$ b\\nc"), "a $$ b<br>c");
+    }
+
+    #[test]
+    fn reads_the_line_ends_and_blank_runs_of_a_label() {
+        assert_eq!(
+            plain("a\r\nb\rc"),
+            [line(&[("a", 0)]), line(&[("b", 0)]), line(&[("c", 0)])]
+        );
+        assert_eq!(
+            label_lines("a\n\nb", LabelMarkup::Markdown).len(),
+            2,
+            "a blank Markdown line is dropped"
+        );
+        assert_eq!(
+            label_lines("", LabelMarkup::Markdown),
+            [Vec::<Piece>::new()]
+        );
+        let tidied: Vec<String> = label_lines("<b> </b>a  b ", LabelMarkup::Plain)[0]
+            .iter()
+            .map(|piece| piece.text.clone())
+            .collect();
+        assert_eq!(tidied, ["a b"]);
+    }
+
+    #[test]
+    fn reads_tags_with_attributes_self_closing_and_malformed() {
+        // A `<br>` with attributes is a tag that does not break the line, as in Mermaid 13.
+        assert_eq!(plain("a<br class=\"x\">b"), [line(&[("ab", 0)])]);
+        // Only a `/` before the name closes a tag, so `<b/>` opens bold.
+        assert_eq!(plain("a<b/>c"), [line(&[("a", 0), ("c", BOLD)])]);
+        assert_eq!(plain("<b x<y"), [line(&[("<b x<y", 0)])]);
+        assert_eq!(plain("<b1>"), [line(&[("<b1>", 0)])]);
+        assert_eq!(plain("<b>a<b>b</b></b>"), [line(&[("ab", BOLD)])]);
+        assert_eq!(runs("<b>**x**</b>", true, false), [line(&[("x", BOLD)])]);
+    }
+
+    #[test]
     fn decodes_the_punctuation_names() {
         let names = "colon semi vert verbar lpar rpar lsqb rsqb lcub rcub num excl quest commat equals plus comma period sol bsol grave lowbar percnt dollar ast";
         let source: String = names.split(' ').map(|n| format!("&{n};")).collect();

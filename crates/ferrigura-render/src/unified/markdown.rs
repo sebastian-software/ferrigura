@@ -385,6 +385,31 @@ mod tests {
     }
 
     #[test]
+    fn markdown_to_lines_reads_nested_emphasis_and_lists() {
+        let text = |markdown: &str| -> Vec<String> {
+            markdown_to_lines(markdown)
+                .iter()
+                .map(|line| {
+                    line.iter()
+                        .map(|word| word.content.as_str())
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                })
+                .collect()
+        };
+        for sample in [
+            "*__List<List<int>>sdfds__*",
+            "***The license #***",
+            "_**last**Name_",
+            "ema*i*l",
+            "* one\n* two",
+            "-\n\nafter",
+        ] {
+            assert!(!text(sample).is_empty(), "{sample}");
+        }
+    }
+
+    #[test]
     fn markdown_to_lines_basic_test() {
         let input = "This is regular text
 Here is a new line

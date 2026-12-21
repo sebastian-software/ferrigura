@@ -1001,6 +1001,37 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_label_whose_face_cannot_be_resolved_names_itself_in_the_error() {
+        let registry = std::sync::Arc::new(ferrigura_text::registry::FontRegistry::new());
+        let mut spec = spec("x", LabelType::Text, &[]);
+        spec.fonts = crate::fonts::FontContext::new(Some(&registry), "Missing");
+        let Err(RenderError::Text(TextError::Label { label, .. })) =
+            layout_with(&spec, None, FontStyle::Normal, true)
+        else {
+            panic!("an unresolved face is a text error of the label");
+        };
+        assert_eq!(label, "x");
+    }
+
+    #[test]
+    fn a_type_column_draws_its_emphasis_in_monospace() {
+        let spec = spec("**b** _i_ ***bi***", LabelType::Markdown, &[]);
+        let layout = layout_type(&spec, FontStyle::Normal).expect("lays out");
+        let families: Vec<_> = layout
+            .lines
+            .iter()
+            .flat_map(|line| line.runs.iter())
+            .map(|run| run.face.family())
+            .collect();
+        assert_eq!(families.len(), 3);
+        assert!(
+            families
+                .iter()
+                .all(|family| *family == ferrigura_text::FontFamily::Mono)
+        );
+    }
+
     /// The text of a label as the SVG shows it: the words of all lines, one after the other, as
     /// `textContent` reads them.
     fn text_content(layout: &LabelLayout) -> String {
