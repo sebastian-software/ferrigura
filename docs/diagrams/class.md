@@ -106,6 +106,7 @@ Quirks of the reference's grammar that are kept on purpose, because a fix would 
 - **`layout: dagre`** is laid out with ELK ([0012](../decisions/0012-layout-engines-ported-exactly.md)); `look: handDrawn` takes the classic geometry.
 - **Callbacks** (`click A call f()`) set `haveCallback` and the `clickable` class, and the function is not kept ([0006](../decisions/0006-rust-only-no-browser.md)).
 - **`sanitizeUrl`** follows `@braintree/sanitize-url` 7.1.2 on the `url` crate, with three differences: it does not percent-encode a caret in the path of an `http(s)` URL, it rejects an `xn--` label whose punycode does not decode, and it bounds obfuscation decoding to 8 passes (failing closed to `about:blank` on deeply nested escapes rather than running unbounded passes). A lone surrogate that an entity could produce becomes U+FFFD, since a Rust string cannot hold it.
+- **Curves.** `class.curve` and the top-level `curve` are accepted and draw nothing differently: the default rendering draws every relation with rounded corners ([0023](../decisions/0023-the-default-rendering.md)).
 - **DOM ids** of classes are `classId-<name>` without the page-wide counter that the reference appends; names are unique in a diagram already.
 
 ## Known gaps

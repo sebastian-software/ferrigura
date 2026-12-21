@@ -66,6 +66,7 @@ e2e/diagrams/class-diagram/nightly-check/8-should-render-a-simple-class-diagram-
 e2e/diagrams/class-diagram/nightly-check/9-should-render-a-simple-class-diagram-with-clickable-link-2.mmd	54d4e9d9d27debb0
 e2e/diagrams/class-diagram/nightly-check/9-should-render-a-simple-class-diagram-with-clickable-link-3.mmd	9885fcce444129b2
 e2e/diagrams/class-diagram/nightly-check/9-should-render-a-simple-class-diagram-with-clickable-link.mmd	1d2d793d480468ea
+e2e/diagrams/class-diagram/nightly-check/curve-key.mmd	78aa6077bcbeca86
 e2e/diagrams/class-diagram/nightly-check/handdrawn/hd-0-should-render-a-simple-class-diagram.mmd	1eca7eeca7d5a610
 e2e/diagrams/class-diagram/nightly-check/handdrawn/hd-1-1-should-render-a-simple-class-diagram-without-htmllabels.mmd	0633383c376b4964
 e2e/diagrams/class-diagram/nightly-check/handdrawn/hd-1-should-render-a-simple-class-diagram.mmd	c1680a86addab452
@@ -134,6 +135,7 @@ e2e/diagrams/class-diagram/nightly-check/handdrawn/should-render-a-simple-class-
 e2e/diagrams/class-diagram/nightly-check/handdrawn/should-render-a-simple-class-diagram-with-styles-and-the-handdrawn-look.mmd	5d2c2805bcd60d62
 e2e/diagrams/class-diagram/nightly-check/handdrawn/should-render-a-simple-class-diagram-with-the-handdrawn-look.mmd	b06b207669afe76e
 e2e/diagrams/class-diagram/nightly-check/has-a-label-with-char-sequence-graph.mmd	560caa043b12ea98
+e2e/diagrams/class-diagram/nightly-check/line-hops-close-crossings.mmd	adbb964e47accb7e
 e2e/diagrams/class-diagram/nightly-check/namespace-title-position-auto.mmd	4a4168d832bc326a
 e2e/diagrams/class-diagram/nightly-check/renders-a-class-diagram-with-a-generic-class-in-a-namespace.mmd	d9ab7d8e40d82c32
 e2e/diagrams/class-diagram/nightly-check/renders-a-class-diagram-with-multiple-classes-and-relationships-in-a-namespace.mmd	8950c58c02097a9c
@@ -200,6 +202,7 @@ e2e/diagrams/class-diagram/pr-check/2-should-render-a-simple-class-diagrams-with
 e2e/diagrams/class-diagram/pr-check/5-1-should-render-a-simple-class-diagram-with-abstract-method-without-htmllabels.mmd	1e6425db5c870cba
 e2e/diagrams/class-diagram/pr-check/6-should-render-a-simple-class-diagram-with-static-method.mmd	03c047bf22a9eff6
 e2e/diagrams/class-diagram/pr-check/hd-8-should-render-a-simple-class-diagram-with-generic-class-and-relations.mmd	d15bde4f2decf2a6
+e2e/diagrams/class-diagram/pr-check/line-hops.mmd	573c17fe6576b7ac
 e2e/diagrams/class-diagram/visual-check/all-relationships-classic-look-neo-dark-theme.mmd	dbed42dbd44674f4
 e2e/diagrams/class-diagram/visual-check/all-relationships-classic-look-neo-theme.mmd	f6e3fcd6f942d325
 e2e/diagrams/class-diagram/visual-check/all-relationships-classic-look-redux-color-theme.mmd	7686066654750fb9
@@ -456,6 +459,9 @@ e2e/diagrams/er-diagram/visual-check/simple-er-diagram-handdrawn-look.mmd	db20fa
 e2e/diagrams/er-diagram/visual-check/simple-er-diagram-without-htmllabels-default.mmd	d6769125f4d66d47
 e2e/diagrams/er-diagram/visual-check/simple-er-diagram-without-htmllabels-elk-layout.mmd	04a20925ca58e65b
 e2e/diagrams/er-diagram/visual-check/simple-er-diagram-without-htmllabels-handdrawn-look.mmd	0150b221e693fb57
+e2e/diagrams/flowchart/baseline/edges/curve-step-after.mmd	8e8987f642ca917d
+e2e/diagrams/flowchart/baseline/edges/line-hops-off.mmd	219a5d43c07161cf
+e2e/diagrams/flowchart/baseline/edges/line-hops-on.mmd	8bd04045d18660ff
 e2e/diagrams/flowchart/baseline/subgraphs/title-position-config.mmd	3cc8d30ef3e619af
 e2e/diagrams/flowchart/baseline/subgraphs/title-position-edge-from-above.mmd	8ffebd3f356e83b1
 e2e/diagrams/flowchart/baseline/subgraphs/title-position-elk.mmd	a7bd48f4a9cab4e3
@@ -482,6 +488,7 @@ e2e/diagrams/flowchart/nightly-check/8326-should-merge-repeated-subgraph-ids.mmd
 e2e/diagrams/flowchart/nightly-check/classic/01-38-should-render-a-flowchart-when-usemaxwidth-is-true-default.mmd	5873edeb288ba101
 e2e/diagrams/flowchart/nightly-check/classic/02-39-should-render-a-flowchart-when-usemaxwidth-is-false.mmd	cfd5d7c495456241
 e2e/diagrams/flowchart/nightly-check/classic/03-40-should-add-edge-animation.mmd	1e590bda33562639
+e2e/diagrams/flowchart/nightly-check/curve-global.mmd	e61efac14360628d
 e2e/diagrams/flowchart/nightly-check/elk-container-algorithms/elk-box-layout-with-edges.mmd	01fe0a32876f9489
 e2e/diagrams/flowchart/nightly-check/elk-container-algorithms/elk-rectpacking-layout-with-edges.mmd	8339c2e351dbbbfd
 e2e/diagrams/flowchart/nightly-check/elk-container-algorithms/elk-subgraph-with-box-algorithm.mmd	16566f72ad16022d
@@ -1203,6 +1210,8 @@ e2e/diagrams/state-diagram-v2/nightly-check/special-state-types-neo-look-neo-dar
 e2e/diagrams/state-diagram-v2/nightly-check/special-state-types-neo-look-neo-theme.mmd	00b1e1318c9a3b96
 e2e/diagrams/state-diagram-v2/nightly-check/special-state-types-neo-look-redux-dark-theme.mmd	aba69049f238b009
 e2e/diagrams/state-diagram-v2/nightly-check/special-state-types-neo-look-redux-theme.mmd	88ee677c2707606c
+e2e/diagrams/state-diagram-v2/nightly-check/state-curve-global.mmd	e0f477b19cc8b852
+e2e/diagrams/state-diagram-v2/nightly-check/state-curve-step.mmd	2a446efe90419682
 e2e/diagrams/state-diagram-v2/nightly-check/states-with-descriptions-neo-look-neo-dark-theme.mmd	04dab4aa2aa611ed
 e2e/diagrams/state-diagram-v2/nightly-check/states-with-descriptions-neo-look-neo-theme.mmd	995c03bf2ea4e3b4
 e2e/diagrams/state-diagram-v2/nightly-check/states-with-descriptions-neo-look-redux-dark-theme.mmd	32bc0a7bec579e4d

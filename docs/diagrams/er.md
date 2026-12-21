@@ -9,7 +9,7 @@ The renderer uses the [shared layout pipeline](./flowchart.md#default-look) and 
 | Element            | Default                                                                                                                                                                    |
 | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Entity box         | Flat outline with a 13 px corner radius, 10 px horizontal padding and a minimum width of 150 px                                                                            |
-| Name               | Left-aligned on a blue header, with 12 px above and below                                                                                                                  |
+| Name               | Left-aligned on a blue header, with 12 px above and below; without attributes it wraps between words at `er.wrappingWidth` (120), and a wider word stays whole             |
 | Attribute rows     | At least 32 px tall. Only the header has a dividing line.                                                                                                                  |
 | Columns            | Name, type, keys and comment. Only populated columns take space.                                                                                                           |
 | Attribute name     | 87.5% of the base size                                                                                                                                                     |

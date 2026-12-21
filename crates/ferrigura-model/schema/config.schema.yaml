@@ -190,12 +190,12 @@ properties:
           The edge that gives way loses its corner rounding for the segment
           carrying the hop, which is the trade for a readable crossing. Curved
           edges are skipped rather than rewritten, to avoid corrupting their
-          geometry. Set to `false` to draw plain crossings.
+          geometry. Set to `false` to draw plain crossings. Unset, it draws arcs, unless the
+          top-level `lineHops` is set.
         oneOf:
           - type: boolean
           - type: string
             enum: ['arc', 'gap']
-        default: true
       layeringStrategy:
         description: |
           Elk specific option deciding which layer each node is assigned to — the
@@ -335,6 +335,27 @@ properties:
     description: |
       Flag for setting whether or not a html tag should be used for rendering labels on nodes and edges.
     type: boolean
+  curve:
+    $ref: '#/$defs/Curve'
+    description: |
+      How the edges of every diagram type with a curve key of its own are drawn between their
+      route points, under that key: a per-edge curve, then `flowchart.curve`, `class.curve` or
+      `state.curve`, then this key. Unset by default. The default rendering draws every routed
+      edge with rounded corners, whatever the curve says.
+  lineHops:
+    description: |
+      Draws edge crossings as small arcs ("hops") or breaks in the line, for every diagram that
+      draws edges. `true` and `arc` draw an arc, `gap` breaks the line. The layout engine's own
+      key (`elk.lineHops`) wins when it is set; `false` here turns hops off everywhere, the
+      engine's key included. Unset by default, which leaves the engine's own default.
+    type: [boolean, string]
+    enum: [false, true, 'arc', 'gap']
+  imageLabels:
+    description: |
+      Draws HTML `<img>` tags in labels as SVG images. Integrator-only: diagram text cannot set
+      it. Ferrigura draws the tags of a label as it always does, whatever the key says.
+    type: boolean
+    default: false
   fontFamily:
     description: |
       Specifies the font to be used in the rendered diagrams.
@@ -578,6 +599,25 @@ $defs: # JSON Schema definition (maybe we should move these to a separate file)
           value applies, and unset there as well, the diagram type's default: on
           for state, ER and mindmap diagrams, off for every other type.
         type: boolean
+  Curve:
+    description: A curve that draws an edge between its route points.
+    type: string
+    enum:
+      [
+        'basis',
+        'bumpX',
+        'bumpY',
+        'cardinal',
+        'catmullRom',
+        'linear',
+        'monotoneX',
+        'monotoneY',
+        'natural',
+        'step',
+        'stepAfter',
+        'stepBefore',
+        'rounded',
+      ]
   GroupTitlePosition:
     description: |
       Where the title of a group sits in its frame (Mermaid 13): at the top or the
@@ -1832,6 +1872,14 @@ $defs: # JSON Schema definition (maybe we should move these to a separate file)
         type: integer
         default: 15
         minimum: 0
+      wrappingWidth:
+        description: |
+          Width, in pixels, at which the name of an entity with no attributes wraps, between
+          words; a word wider than this stays whole. An entity with attributes keeps its name on
+          one line.
+        type: number
+        default: 120
+        minimum: 0
       nodeSpacing:
         type: integer
         default: 140
@@ -1868,6 +1916,11 @@ $defs: # JSON Schema definition (maybe we should move these to a separate file)
     properties:
       groupTitlePosition:
         $ref: '#/$defs/GroupTitlePosition'
+      curve:
+        $ref: '#/$defs/Curve'
+        description: |
+          How transitions are drawn between their route points: this key, then the top-level
+          `curve`, then `rounded`. `flowchart.curve` does not apply to state diagrams.
       theme:
         $ref: '#/$defs/BaseDiagramConfig/properties/theme'
         default: 'redux-color'
@@ -1936,6 +1989,11 @@ $defs: # JSON Schema definition (maybe we should move these to a separate file)
     properties:
       groupTitlePosition:
         $ref: '#/$defs/GroupTitlePosition'
+      curve:
+        $ref: '#/$defs/Curve'
+        description: |
+          How class edges are drawn between their route points: this key, then the top-level
+          `curve`, then `rounded`. `flowchart.curve` does not apply to class diagrams.
       theme:
         $ref: '#/$defs/BaseDiagramConfig/properties/theme'
         default: 'redux-color'

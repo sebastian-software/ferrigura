@@ -3332,3 +3332,28 @@ fn twins_run_as_two_straight_parallel_lines() {
     let svg = renderer.render_with(beside, &default(None)).unwrap();
     assert!(straight_down(&route(&svg, "L_B_A_0")));
 }
+
+/// The lines of the name of the first entity in an SVG.
+fn entity_name_lines(svg: &str) -> usize {
+    let start = svg.find("<g class=\"label name\"").expect("an entity name");
+    let end = svg[start..].find("</text>").expect("the name closes") + start;
+    svg[start..end].matches("text-outer-tspan row").count()
+}
+
+#[test]
+fn the_name_of_an_entity_without_attributes_wraps_at_the_er_wrapping_width() {
+    let render = |config: serde_json::Value, text: &str| {
+        Renderer::new(&Value::from(config))
+            .render_with(text, &default(None))
+            .unwrap()
+    };
+    let bare = "erDiagram\n  \"A rather long entity name\" ||--|| B : has\n";
+    assert_eq!(entity_name_lines(&render(serde_json::json!({}), bare)), 2);
+    let wide = serde_json::json!({ "er": { "wrappingWidth": 400 } });
+    assert_eq!(entity_name_lines(&render(wide, bare)), 1);
+    // A word wider than the width stays whole, and a table keeps its name on one line.
+    let word = "erDiagram\n  CUSTOMER_ACCOUNT_HOLDER_RECORD ||--|| B : has\n";
+    assert_eq!(entity_name_lines(&render(serde_json::json!({}), word)), 1);
+    let table = "erDiagram\n  \"A rather long entity name\" {\n    string id\n  }\n";
+    assert_eq!(entity_name_lines(&render(serde_json::json!({}), table)), 1);
+}

@@ -61,6 +61,8 @@ pub struct Section<'a> {
     pub state: &'a StateDiagramConfig,
     /// The `tala` section.
     pub tala: Option<&'a MermaidConfigTala>,
+    /// The top-level `lineHops`, when the configuration sets it.
+    pub line_hops: Option<&'a ferrigura_model::value::Value>,
 }
 
 impl<'a> Section<'a> {
@@ -76,6 +78,7 @@ impl<'a> Section<'a> {
             er: &config.er,
             state: &config.state,
             tala: config.tala.as_ref(),
+            line_hops: config.line_hops.as_ref(),
         }
     }
 }

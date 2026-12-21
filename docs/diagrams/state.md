@@ -98,6 +98,7 @@ Quirks of the reference that are kept on purpose:
 - **One `extract`.** The reference runs `extract` at the parse and again when it draws, and `docTranslator` twice during the parse; the second runs give the same states, relations, classes and links, so the port runs it once. The exception is the trimmed-id case above, which the parse reproduces.
 - **Clicked state links.** Unless `securityLevel` is `loose`, disallowed URL schemes are replaced with `about:blank` at render time while accepted URLs stay verbatim.
 - **Callbacks** are not kept ([0006](../decisions/0006-rust-only-no-browser.md)).
+- **Curves.** `state.curve` and the top-level `curve` are accepted and draw nothing differently: ELK routes every transition, and the default rendering draws it rounded or straight ([0023](../decisions/0023-the-default-rendering.md)).
 
 ## Known gaps
 
@@ -105,9 +106,8 @@ Transitions are masked under their edge labels so labels read cleanly on any gro
 
 ## Checking it
 
-ELK sets a transition's curve to `linear` or `rounded` during routing. For an edge without an
-explicit curve, both the SVG renderer and Mermaid's `resolveEdgeCurveType` fall back to
-`flowchart.curve`. The [curve probe](../../tools/port/geometry/probes/state/p01-flowchart-curve.mmd)
+ELK sets a transition's curve to `linear` or `rounded` during routing, so no curve key reaches
+it. The [curve probe](../../tools/port/geometry/probes/state/p01-flowchart-curve.mmd)
 compares branching and returning transitions with `flowchart.curve: stepAfter` in Chromium.
 
 - The fixtures of both folders (`e2e/diagrams/state-diagram/`, `e2e/diagrams/state-diagram-v2/`) and the probes under `tools/port/geometry/probes/state/` are pinned in the snapshots (`crates/ferrigura/tests/snapshots/svg.tsv`), and the visual regression suite renders the state cases of `tools/port/visual/corpus.txt` in Chromium.

@@ -566,3 +566,30 @@ fn a_subgraphs_own_title_position_beats_the_configured_one() {
     );
     assert!(bottom(unknown) && !right(unknown));
 }
+
+#[test]
+fn the_top_level_line_hops_turn_hops_off_or_give_way_to_the_engine_key() {
+    let crossing =
+        "flowchart TD\n  A --> D\n  A --> E\n  B --> D\n  B --> F\n  C --> E\n  C --> F\n";
+    let hops = |config: serde_json::Value| {
+        let svg = Renderer::new(&Value::from(config))
+            .render_with(crossing, &options())
+            .unwrap();
+        (svg.matches(" A6,6 ").count(), svg.matches(" M").count())
+    };
+    let (arcs, _) = hops(serde_json::json!({}));
+    assert!(arcs > 0, "the default draws arcs");
+    assert_eq!(hops(serde_json::json!({ "lineHops": false })).0, 0);
+    assert_eq!(
+        hops(serde_json::json!({ "lineHops": false, "elk": { "lineHops": "arc" } })).0,
+        0
+    );
+    // `gap` breaks the line instead of drawing an arc; the engine's key wins over it.
+    let (gap_arcs, gap_moves) = hops(serde_json::json!({ "lineHops": "gap" }));
+    assert_eq!(gap_arcs, 0);
+    assert!(gap_moves > 0);
+    assert_eq!(
+        hops(serde_json::json!({ "lineHops": "gap", "elk": { "lineHops": true } })).0,
+        arcs
+    );
+}
