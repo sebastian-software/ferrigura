@@ -113,6 +113,7 @@ pub(crate) fn lex(text: &str) -> Result<Vec<Spanned>, LexError> {
         pos: 0,
         states: StateStack::new(State::Initial),
         out: Vec::new(),
+        arrow_end: false,
     };
     while lexer.pos < text.len() {
         lexer.step()?;
@@ -169,6 +170,10 @@ struct Lexer<'a> {
     pos: usize,
     states: StateStack<State>,
     out: Vec<Spanned>,
+    /// The `ARROW_END` state of Mermaid 12.4.1's develop line and of Mermaid 13 (mermaid#8830):
+    /// entered by an arrow, so that a `-` or `+` right after it is the activation shortcut and
+    /// never the start of another arrow, as in `John-->>-xAlice`.
+    arrow_end: bool,
 }
 
 impl<'a> Lexer<'a> {
@@ -202,6 +207,10 @@ impl<'a> Lexer<'a> {
     }
 
     fn step(&mut self) -> Result<(), LexError> {
+        if std::mem::take(&mut self.arrow_end) {
+            self.arrow_end_state();
+            return Ok(());
+        }
         match self.states.top() {
             State::Initial => self.initial(),
             State::Id => self.id(),
@@ -382,10 +391,11 @@ impl<'a> Lexer<'a> {
             self.take(start, actor, Tok::Actor(name));
             return Ok(());
         }
-        // 85-118: the arrows, in order.
+        // 85-118: the arrows, in order. Each one enters `ARROW_END`.
         for (literal, line_type) in ARROWS {
             if rest.starts_with(literal) {
                 self.take(start, literal.len(), Tok::Arrow(*line_type));
+                self.arrow_end = true;
                 return Ok(());
             }
         }
@@ -417,6 +427,19 @@ impl<'a> Lexer<'a> {
         }
         self.take(start, first.len_utf8(), Tok::Invalid);
         Ok(())
+    }
+
+    /// The `ARROW_END` state: blanks on the same line are skipped, then a `-` or `+` is the
+    /// activation shortcut, and anything else is read again in the state below.
+    fn arrow_end_state(&mut self) {
+        let rest = self.rest();
+        let blanks = run_while(rest, |c| c != '\n' && is_js_space(c));
+        let start = self.pos + blanks;
+        match rest[blanks..].chars().next() {
+            Some('-') => self.take(start, 1, Tok::Minus),
+            Some('+') => self.take(start, 1, Tok::Plus),
+            _ => self.pos = start,
+        }
     }
 
     /// The ID state (lines 26, 27, 31, 35-39): the name of a participant or of an activation.

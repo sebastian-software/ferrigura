@@ -56,7 +56,7 @@ The model leaves out the second copy of each note that the DB keeps in `notes`, 
 
 ## Parsing
 
-**Lexer.** `lexer.rs` runs the rule table of the Jison grammar in its written order; the first rule that matches wins, not the longest. It has the states `INITIAL`, `ID`, `ALIAS`, `LINE`, `CONFIG`, `acc_title`, `acc_descr` and `acc_descr_multiline`, a stack of them (`scan.rs`), and Jison's implicit word boundary after a keyword literal. Keywords are case-insensitive. The ACTOR rule accepts any run of characters that does not start an arrow, so `A-B` is one actor name.
+**Lexer.** `lexer.rs` runs the rule table of the Jison grammar in its written order; the first rule that matches wins, not the longest. It has the states `INITIAL`, `ID`, `ALIAS`, `LINE`, `CONFIG`, `acc_title`, `acc_descr` and `acc_descr_multiline`, a stack of them (`scan.rs`), and Jison's implicit word boundary after a keyword literal. As in Mermaid 13, an arrow enters an `ARROW_END` state, where a `-` or `+` after same-line blanks is the activation shortcut: `John-->>-xAlice` is a message to `xAlice` that ends John's activation, not a cross arrow. Keywords are case-insensitive. The ACTOR rule accepts any run of characters that does not start an arrow, so `A-B` is one actor name.
 
 **Grammar.** `grammar.rs` is recursive descent with one token of lookahead. It builds the same list of items as the Jison actions (`addParticipant`, `addMessage`, `activeStart`, `loopStart`, …); the DB applies them in order after the whole parse, so a syntax error wins over a DB error. The actions that run during the parse in the reference (`setDiagramTitle`, `setAccTitle`, `setAccDescription`, `parseMessage`, `parseBoxData`) run here as well. A box holds only participant statements.
 
