@@ -241,7 +241,7 @@
       "fileBase": "hierarchy-review",
       "source": "flowchart TD\n  write[Write the guide] --> review[Review it]\n  review --> approve[Approve it]\n  approve --> publish[Publish it]\n  write -->|typo fix| publish\n  review -->|changes requested| write\n  publish --> announce([Announce the release])\n",
       "results": {
-        "ferrigura": { "width": 397, "height": 537 },
+        "ferrigura": { "width": 348, "height": 552 },
         "mermaid12": { "width": 252, "height": 483 },
         "mermaid13": { "width": 264, "height": 465 },
         "pele": { "width": 228, "height": 473 },

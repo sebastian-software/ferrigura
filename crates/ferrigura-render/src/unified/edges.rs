@@ -283,6 +283,22 @@ pub fn label(
     font_size: f64,
     fonts: &crate::fonts::FontContext,
 ) -> Result<Option<LabelLayout>, RenderError> {
+    label_wrapped(edge, font_size, fonts, 200.0)
+}
+
+/// Lays out an edge's label as [`label()`] does, wrapped at `width` instead of 200 pixels. The
+/// default rendering wraps the label of twins narrower where that keeps it within the sides of
+/// their nodes (`unified/size_classes.rs`).
+///
+/// # Errors
+///
+/// Returns an error if a default font cannot be read.
+pub fn label_wrapped(
+    edge: &Edge,
+    font_size: f64,
+    fonts: &crate::fonts::FontContext,
+    width: f64,
+) -> Result<Option<LabelLayout>, RenderError> {
     if edge.label.is_empty() {
         return Ok(None);
     }
@@ -291,7 +307,7 @@ pub fn label(
         fonts: fonts.clone(),
         text: &edge.label,
         label_type: edge.label_type,
-        width: 200.0,
+        width,
         is_node: false,
         add_background: true,
         anchor: Anchor::Middle,

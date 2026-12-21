@@ -73,6 +73,26 @@ fn a_shortcut_beside_an_edge_back_is_given_before_the_chains_edge() {
         let sizes = sizes(&graph);
         let width = |id: &str| sizes.iter().find(|size| size.0 == id).expect("the node").1;
         assert!(width("W") > 200.0 && width("W") == width("R"), "{sizes:?}");
+        // The label beside the axis wraps onto two lines, so that it stands within the boxes:
+        // the 24 from the axis and its length, 6 of it margin, reach no farther than half the box.
+        let edges = graph
+            .get("edges")
+            .and_then(Value::as_array)
+            .expect("the edges");
+        let label = edges
+            .iter()
+            .find(|edge| edge.get("label").and_then(Value::as_str) == Some("changes requested"))
+            .expect("the label");
+        let length = label
+            .get("labelWidth")
+            .and_then(Value::as_f64)
+            .expect("its width");
+        let height = label
+            .get("labelHeight")
+            .and_then(Value::as_f64)
+            .expect("its height");
+        assert!(height > 30.0, "two lines: {label}");
+        assert!(24.0 + length - 6.0 <= width("W") / 2.0, "{label}");
     });
     // Without an edge back, the order stays as written.
     let plain = "flowchart TD\n  W --> R\n  R --> P\n  W --> P\n";

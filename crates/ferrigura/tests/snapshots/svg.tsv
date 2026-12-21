@@ -1167,7 +1167,7 @@ e2e/diagrams/state-diagram-v2/nightly-check/concurrent-states-neo-look-redux-dar
 e2e/diagrams/state-diagram-v2/nightly-check/concurrent-states-neo-look-redux-theme.mmd	53d8e4cfd57b5c84
 e2e/diagrams/state-diagram-v2/nightly-check/dark-theme.mmd	9ee43b0897814f01
 e2e/diagrams/state-diagram-v2/nightly-check/default-theme.mmd	e647772cdcafc078
-e2e/diagrams/state-diagram-v2/nightly-check/elk/elk-composite-entry-default-centering.mmd	e59706b6a02e71cd
+e2e/diagrams/state-diagram-v2/nightly-check/elk/elk-composite-entry-default-centering.mmd	46d676350e3707f7
 e2e/diagrams/state-diagram-v2/nightly-check/elk/elk-notes-keep-their-layout.mmd	88f0af3aab07f85b
 e2e/diagrams/state-diagram-v2/nightly-check/elk/elk-start-end-edge-centering.mmd	3f84292ec2cf89b0
 e2e/diagrams/state-diagram-v2/nightly-check/forest-theme.mmd	77517471d47f02f4
@@ -1211,7 +1211,7 @@ e2e/diagrams/state-diagram-v2/nightly-check/v2-can-have-multiple-classes-applied
 e2e/diagrams/state-diagram-v2/nightly-check/v2-it-should-be-possible-to-use-a-choice.mmd	ed802b4b39d7998c
 e2e/diagrams/state-diagram-v2/nightly-check/v2-should-handle-different-rendering-directions-in-composite-states.mmd	7ba0314e14794043
 e2e/diagrams/state-diagram-v2/nightly-check/v2-should-handle-multiline-notes-with-different-line-breaks.mmd	a69b609f0e1f155b
-e2e/diagrams/state-diagram-v2/nightly-check/v2-should-handle-multiple-arrows-from-one-node-to-another.mmd	3b27c9e6084ad96f
+e2e/diagrams/state-diagram-v2/nightly-check/v2-should-handle-multiple-arrows-from-one-node-to-another.mmd	6ef8dbd402e0bfe9
 e2e/diagrams/state-diagram-v2/nightly-check/v2-should-handle-multiple-notes-added-to-one-state.mmd	4093d0165407ec81
 e2e/diagrams/state-diagram-v2/nightly-check/v2-should-render-a-compact-self-loop-edge.mmd	ff47ba728cdcc6d9
 e2e/diagrams/state-diagram-v2/nightly-check/v2-should-render-a-long-descriptions-with-additional-descriptions.mmd	e53d46f131dbe347
@@ -1228,7 +1228,7 @@ e2e/diagrams/state-diagram-v2/nightly-check/v2-should-render-a-states-with-descr
 e2e/diagrams/state-diagram-v2/nightly-check/v2-should-render-a-transition-descriptions-with-new-lines.mmd	2e8f464f00c1857f
 e2e/diagrams/state-diagram-v2/nightly-check/v2-should-render-forks-and-joins.mmd	d8712246d2ba505a
 e2e/diagrams/state-diagram-v2/nightly-check/v2-should-render-forks-in-composite-states.mmd	51fad4abe70bb5ae
-e2e/diagrams/state-diagram-v2/nightly-check/v2-should-render-multiple-composite-states.mmd	aca6ec4361bbdcf3
+e2e/diagrams/state-diagram-v2/nightly-check/v2-should-render-multiple-composite-states.mmd	2f3e28c4448ca2bd
 e2e/diagrams/state-diagram-v2/nightly-check/v2-should-render-state-descriptions.mmd	7ead2a1432d09e41
 e2e/diagrams/state-diagram-v2/nightly-check/v2-simplest-composite-state.mmd	ebfd625db4df1031
 e2e/diagrams/state-diagram-v2/nightly-check/v2-state-label-with-names-in-it.mmd	e8fd0256e771efaf
@@ -1259,7 +1259,7 @@ e2e/diagrams/state-diagram/nightly-check/forest-theme.mmd	e9398514d57803c4
 e2e/diagrams/state-diagram/nightly-check/neutral-theme.mmd	bdd2790ea4b32072
 e2e/diagrams/state-diagram/nightly-check/should-group-all-state-elements-under-a-single-root-g-wrapper.mmd	b03d66a57bce0c9f
 e2e/diagrams/state-diagram/nightly-check/should-handle-multiline-notes-with-different-line-breaks.mmd	2ee56a0bc045b32d
-e2e/diagrams/state-diagram/nightly-check/should-handle-multiple-arrows-from-one-node-to-another.mmd	030549d99a747fdf
+e2e/diagrams/state-diagram/nightly-check/should-handle-multiple-arrows-from-one-node-to-another.mmd	ec3a201fbe0c4a15
 e2e/diagrams/state-diagram/nightly-check/should-render-a-long-descriptions-instead-of-id-when-available.mmd	618e470333ad6f1f
 e2e/diagrams/state-diagram/nightly-check/should-render-a-long-descriptions-with-additional-descriptions.mmd	0ad51a06ac41fa3b
 e2e/diagrams/state-diagram/nightly-check/should-render-a-note-with-multiple-lines-in-it.mmd	51b7bb7e750742ad
@@ -1285,7 +1285,7 @@ e2e/diagrams/state-diagram/pr-check/should-render-composite-states.mmd	0cfc6f075
 e2e/diagrams/state-diagram/pr-check/should-render-concurrency-states.mmd	36f62a7c0598cea5
 e2e/diagrams/state-diagram/pr-check/should-render-forks-and-joins.mmd	b963a7441663af44
 e2e/diagrams/state-diagram/pr-check/should-render-forks-in-composit-states.mmd	4a1824fc899042f6
-e2e/diagrams/state-diagram/pr-check/should-render-multiple-composit-states.mmd	8eeb08e468a9b945
+e2e/diagrams/state-diagram/pr-check/should-render-multiple-composit-states.mmd	b10af7a0e554a0bf
 e2e/diagrams/state-diagram/pr-check/should-render-state-descriptions.mmd	5afe24eb8b0e31b9
 e2e/diagrams/xychart/nightly-check/correct-distances-between-data-points.mmd	a5ec5682c506c744
 e2e/diagrams/xychart/nightly-check/data-labels-single-bar-horizontal.mmd	4609e83b965a131f

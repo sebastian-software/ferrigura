@@ -111,12 +111,17 @@ pub fn class_width(width: f64, base: f64) -> f64 {
 /// more lines than the label of every other box of its kind in one of its lines takes the next
 /// wider class where its label then takes as many lines as the most of theirs, up to [`OUTLIER`]
 /// times the median width of that line (`unwrap_in_line`).
+///
+/// The label of twins that would stand past the sides of their nodes is wrapped narrower where
+/// that keeps it within them (`fit_twin_labels`): `wrap_label` gets the edge and the width to
+/// wrap its text at and gives the label's size as the layout is given it and its number of lines.
 #[must_use]
 pub fn floors(
     data: &LayoutData,
     roles: Roles,
     lines: &[usize],
     mut rewrap: impl FnMut(usize, f64) -> Option<(f64, usize)>,
+    mut wrap_label: impl FnMut(usize, f64) -> Option<(f64, f64, usize)>,
 ) -> Sizes {
     let kinds: Vec<Option<Kind>> = data
         .nodes
@@ -126,7 +131,7 @@ pub fn floors(
     if kinds.iter().all(Option::is_none) {
         return Sizes {
             floors: vec![None; data.nodes.len()],
-            side_order: Vec::new(),
+            ..Sizes::default()
         };
     }
     let mut measured: Vec<(f64, f64)> = data
@@ -139,15 +144,33 @@ pub fn floors(
     // Two nodes joined by twins take the room their edges need to run straight beside each other:
     // across the flow, a width or, from left to right, a height.
     let mut tall = vec![0.0_f64; sizes.len()];
+    let mut label_wraps = Vec::new();
     if let Some(lines) = &graph {
-        for &(a, b, need) in &lines.twins {
-            if kinds[a].is_some() && kinds[b].is_some() {
-                for node in [a, b] {
-                    if lines.across[node] {
-                        tall[node] = tall[node].max(need);
-                    } else {
-                        sizes[node].0 = sizes[node].0.max(need);
-                    }
+        for twin in &lines.twins {
+            let (a, b) = twin.ends;
+            let (Some(kind), Some(_)) = (kinds[a], kinds[b]) else {
+                continue;
+            };
+            let lengths: Vec<f64> = twin
+                .labels
+                .iter()
+                .map(|&edge| label_length(&data.edges[edge], twin.across))
+                .collect();
+            let (mut need, _) = twin_room(&lengths);
+            if !twin.across {
+                let own = class_width(measured[a].0.max(measured[b].0), kind.base());
+                if let Some((width, wraps)) =
+                    fit_twin_labels(twin, &lengths, own, kind.base(), &mut wrap_label)
+                {
+                    need = width;
+                    label_wraps.extend(wraps);
+                }
+            }
+            for node in [a, b] {
+                if twin.across {
+                    tall[node] = tall[node].max(need);
+                } else {
+                    sizes[node].0 = sizes[node].0.max(need);
                 }
             }
         }
@@ -189,7 +212,11 @@ pub fn floors(
                 .then(|| (size.0.max(own.0), size.1.max(own.1)))
         })
         .collect();
-    Sizes { floors, side_order }
+    Sizes {
+        floors,
+        side_order,
+        label_wraps,
+    }
 }
 
 /// What [`floors`] decides before the layout.
@@ -200,6 +227,8 @@ pub struct Sizes {
     /// The edges given to ELK before another one, so that the edges off a chain's axis share both
     /// sides of it: the edge's id, and the id of the edge it goes before.
     pub side_order: Vec<(String, String)>,
+    /// The labels of twins wrapped narrower: the edge's index and the width its text wraps at.
+    pub label_wraps: Vec<(usize, f64)>,
 }
 
 /// Widens a box of one line whose label takes more lines than the label of every other box of its
@@ -305,8 +334,8 @@ struct Lines {
     ranks: Sets,
     /// Whether the flow of each node runs from left to right or back.
     across: Vec<bool>,
-    /// The pairs of nodes joined by twins, and the length across the flow their sides need.
-    twins: Vec<(usize, usize, f64)>,
+    /// The pairs of nodes joined by twins.
+    twins: Vec<Twin>,
     /// The edges that leave the axis on the other side from the edges that run back
     /// ([`side_moves`]).
     moves: Vec<(String, String)>,
@@ -377,7 +406,7 @@ impl Lines {
             }
         }
         let moves = side_moves(&steps_of_flow, &successors, &forward, &steps);
-        let twins = twins(&steps_of_flow, &forward, &across, &moves);
+        let twins = twins(&data.edges, &steps_of_flow, &forward, &across, &moves);
         let mut chains = Sets::new(count);
         let mut ranks = Sets::new(count);
         for (from, targets) in steps.iter().enumerate() {
@@ -501,18 +530,114 @@ pub const TWIN_SPACING: f64 = 24.0;
 /// The room a port keeps from the end of its side (`flowchart::placement`).
 const END_ROOM: f64 = 12.0;
 
+/// Two nodes joined by twins.
+struct Twin {
+    /// The nodes, the one the edges leave first.
+    ends: (usize, usize),
+    /// The indexes of the edges with a label, one or two.
+    labels: Vec<usize>,
+    /// Whether the flow runs from left to right or back, so that the room is a height.
+    across: bool,
+}
+
+/// The length of an edge's label across the flow, as the layout is given it.
+fn label_length(edge: &Edge, across: bool) -> f64 {
+    if across {
+        edge.height.unwrap_or(0.0) + 2.0 * crate::style::CHIP_MARGIN
+    } else {
+        edge.width.unwrap_or(0.0)
+    }
+}
+
+/// The length the sides of two nodes joined by twins need across the flow for labels of
+/// `lengths`, and how far the farther end of a label stands from the line through the nodes'
+/// middles. Where both carry a label, the labels stand side by side on both sides of the line;
+/// where one does, its label stands beside the other edge, which runs on the line. The placement
+/// sets them so (`flowchart::placement`), each label [`TWIN_SPACING`] from the edge beside it.
+fn twin_room(lengths: &[f64]) -> (f64, f64) {
+    let (half, longest) = match *lengths {
+        [a, b] => ((f64::midpoint(a, b) + TWIN_SPACING).ceil() / 2.0, a.max(b)),
+        [a] => ((a / 2.0 + TWIN_SPACING).ceil(), a),
+        _ => return (0.0, 0.0),
+    };
+    let reach = half + longest / 2.0 - crate::style::CHIP_MARGIN;
+    (2.0 * (half + END_ROOM), reach)
+}
+
+/// The most lines a twin's label is wrapped onto to keep it within the sides of its nodes.
+const TWIN_LABEL_LINES: usize = 2;
+
+/// The width two nodes joined by twins from top to bottom take so that the labels stand within
+/// their sides, and the labels wrapped narrower for it, where the labels as they are would stand
+/// past the sides of the width the edges need. Where one class more holds the labels as they are,
+/// the nodes take it. Else each class from `own`, the wider of the two nodes' own classes, up to
+/// that width is tried: the labels wider than the room beside the line wrap at it, onto at most
+/// [`TWIN_LABEL_LINES`] lines, and the first class that then holds them is taken. `None` where
+/// the labels fit as they are, or no class up to that width holds them; the label then stands
+/// past the sides as before, and the nodes take the width the edges need.
+fn fit_twin_labels(
+    twin: &Twin,
+    lengths: &[f64],
+    own: f64,
+    base: f64,
+    wrap_label: &mut impl FnMut(usize, f64) -> Option<(f64, f64, usize)>,
+) -> Option<(f64, Vec<(usize, f64)>)> {
+    use crate::style::{CHIP_MARGIN, CHIP_PADDING};
+    let (need, reach) = twin_room(lengths);
+    let widest = class_width(need.max(own), base);
+    if 2.0 * reach <= widest + 0.5 {
+        return None;
+    }
+    if 2.0 * reach <= widest + STEP + 0.5 {
+        return Some((widest + STEP, Vec::new()));
+    }
+    // The room a label's text has beside the line at half a width of `half`, by [`twin_room`]:
+    // a label of length `l` reaches at most `l + TWIN_SPACING + 1 - CHIP_MARGIN` alone, and
+    // `l + (TWIN_SPACING + 1) / 2 - CHIP_MARGIN` beside another.
+    let beside = if lengths.len() == 2 {
+        (TWIN_SPACING + 1.0) / 2.0
+    } else {
+        TWIN_SPACING + 1.0
+    };
+    let chrome = 2.0 * (CHIP_PADDING + CHIP_MARGIN);
+    let mut width = own;
+    while width <= widest {
+        let text = width / 2.0 - beside + CHIP_MARGIN - chrome;
+        let mut wraps = Vec::new();
+        let mut wrapped = lengths.to_vec();
+        let fits = twin.labels.iter().zip(&mut wrapped).all(|(&edge, length)| {
+            if *length - chrome <= text {
+                return true;
+            }
+            match wrap_label(edge, text) {
+                Some((size, _, lines)) if lines <= TWIN_LABEL_LINES => {
+                    *length = size;
+                    wraps.push((edge, text));
+                    true
+                }
+                _ => false,
+            }
+        });
+        let (need, reach) = twin_room(&wrapped);
+        if fits && need <= width && 2.0 * reach <= width + 0.5 {
+            return Some((width, wraps));
+        }
+        width += STEP;
+    }
+    None
+}
+
 /// The pairs of nodes joined by twins: two edges between the same two nodes, one or both of them
 /// with a label, that are the only edges of the side of each node that faces the other. The
 /// placement sets twins apart on both sides of the line through the nodes' middles and spreads
-/// their ports as far, where the sides have room for it (`flowchart::placement`); the length is
-/// that room. Where both carry a label, the labels stand side by side; where one does, its label
-/// stands beside the other edge, which runs on the line.
+/// their ports as far, where the sides have room for it (`flowchart::placement`).
 fn twins(
+    all: &[Edge],
     edges: &[(usize, usize, &Edge)],
     forward: &[Vec<usize>],
     across: &[bool],
     moved: &[(String, String)],
-) -> Vec<(usize, usize, f64)> {
+) -> Vec<Twin> {
     let count = forward.len();
     // ELK lays an edge against the flow out reversed: it meets the other sides of its nodes.
     let oriented = |from: usize, to: usize| {
@@ -555,22 +680,16 @@ fn twins(
             {
                 return None;
             }
-            // The length of a label across the flow, as the layout is given it.
-            let label = |edge: &Edge| {
-                edge.width.filter(|_| !edge.label.is_empty()).map(|width| {
-                    if across[upper] {
-                        edge.height.unwrap_or(0.0) + 2.0 * crate::style::CHIP_MARGIN
-                    } else {
-                        width
-                    }
-                })
-            };
-            let half = match (label(first), label(second)) {
-                (Some(a), Some(b)) => (f64::midpoint(a, b) + TWIN_SPACING).ceil() / 2.0,
-                (Some(a), None) | (None, Some(a)) => (a / 2.0 + TWIN_SPACING).ceil(),
-                (None, None) => return None,
-            };
-            Some((upper, lower, 2.0 * (half + END_ROOM)))
+            let labels: Vec<usize> = [first, second]
+                .into_iter()
+                .filter(|edge| edge.width.is_some() && !edge.label.is_empty())
+                .filter_map(|edge| all.iter().position(|other| std::ptr::eq(other, edge)))
+                .collect();
+            (!labels.is_empty()).then(|| Twin {
+                ends: (upper, lower),
+                labels,
+                across: across[upper],
+            })
         })
         .collect()
 }
@@ -764,7 +883,7 @@ mod tests {
             direction: direction.into(),
             ..LayoutData::default()
         };
-        floors(&data, Roles::Flowchart, &[], |_, _| None).floors
+        floors(&data, Roles::Flowchart, &[], |_, _| None, |_, _| None).floors
     }
 
     #[test]
@@ -847,6 +966,74 @@ mod tests {
     }
 
     #[test]
+    fn a_twins_label_wraps_to_stand_within_the_sides() {
+        // `changes requested`: a label 143.36 long beside the axis reaches 161.68 from it, past
+        // the 112 of the 224 its edges need; on two lines, 88 long, it reaches 106.
+        let run = |lines: usize| {
+            let data = LayoutData {
+                nodes: vec![process("A", 165.0, 46.0), process("B", 104.0, 46.0)],
+                edges: vec![edge("A", "B"), labeled("B", "A", 143.36)],
+                direction: "TB".into(),
+                ..LayoutData::default()
+            };
+            let mut asked = Vec::new();
+            let sizes = floors(
+                &data,
+                Roles::Flowchart,
+                &[],
+                |_, _| None,
+                |edge, width| {
+                    asked.push((edge, width));
+                    (width >= 62.0).then_some((88.0, 36.4, lines))
+                },
+            );
+            (sizes.floors, sizes.label_wraps, asked)
+        };
+        // The classes from the boxes' own 176 up: the text has 47, 59 and 71 beside the line.
+        let (wrapped, wraps, asked) = run(2);
+        assert_eq!(asked, vec![(1, 47.0), (1, 59.0), (1, 71.0)]);
+        assert_eq!(wraps, vec![(1, 71.0)]);
+        assert_eq!(wrapped, vec![Some((224.0, 46.0)); 2]);
+        // A label that would take three lines stays as it is, and the nodes take the room of its
+        // edges.
+        let (kept, wraps, _) = run(3);
+        assert!(wraps.is_empty());
+        assert_eq!(kept, vec![Some((224.0, 46.0)); 2]);
+        // Labels that stand within the sides as they are keep their lines.
+        let data = LayoutData {
+            nodes: vec![process("A", 104.0, 46.0), process("B", 104.0, 46.0)],
+            edges: vec![labeled("A", "B", 40.0), labeled("B", "A", 40.0)],
+            direction: "TB".into(),
+            ..LayoutData::default()
+        };
+        let sizes = floors(
+            &data,
+            Roles::Flowchart,
+            &[],
+            |_, _| None,
+            |_, _| panic!("no label wraps"),
+        );
+        assert!(sizes.label_wraps.is_empty());
+        // Two labels 70 long reach 76 from the line, past the 64 of the 128 their edges need:
+        // one class more, 152, holds them as they are.
+        let data = LayoutData {
+            nodes: vec![process("A", 104.0, 46.0), process("B", 104.0, 46.0)],
+            edges: vec![labeled("A", "B", 70.0), labeled("B", "A", 70.0)],
+            direction: "TB".into(),
+            ..LayoutData::default()
+        };
+        let sizes = floors(
+            &data,
+            Roles::Flowchart,
+            &[],
+            |_, _| None,
+            |_, _| panic!("no label wraps"),
+        );
+        assert!(sizes.label_wraps.is_empty());
+        assert_eq!(sizes.floors, vec![Some((152.0, 46.0)); 2]);
+    }
+
+    #[test]
     fn states_take_their_classes_and_other_diagrams_none() {
         let state = |id: &str, width: f64| Node {
             id: id.into(),
@@ -865,12 +1052,12 @@ mod tests {
         };
         // Three states in a chain, the odd middle of their classes 160: all take 160.
         assert_eq!(
-            floors(&data, Roles::State, &[], |_, _| None).floors,
+            floors(&data, Roles::State, &[], |_, _| None, |_, _| None).floors,
             vec![Some((160.0, 33.0)); 3]
         );
         // A class diagram's boxes take no class.
         assert_eq!(
-            floors(&data, Roles::Class, &[], |_, _| None).floors,
+            floors(&data, Roles::Class, &[], |_, _| None, |_, _| None).floors,
             vec![None; 3]
         );
         // Two edges without a label are no twins, and a pair of three edges neither. An edge
@@ -959,10 +1146,16 @@ mod tests {
             ..LayoutData::default()
         };
         let mut asked = Vec::new();
-        let floors = floors(&data, Roles::Flowchart, &[], |node, width| {
-            asked.push((node, width));
-            (node == 1).then_some((46.0, 1))
-        })
+        let floors = floors(
+            &data,
+            Roles::Flowchart,
+            &[],
+            |node, width| {
+                asked.push((node, width));
+                (node == 1).then_some((46.0, 1))
+            },
+            |_, _| None,
+        )
         .floors;
         assert_eq!(asked, vec![(1, 272.0)]);
         assert_eq!(floors, vec![None, Some((272.0, 46.0)), None]);
@@ -988,10 +1181,16 @@ mod tests {
                 ..LayoutData::default()
             };
             let mut asked = Vec::new();
-            let floors = floors(&data, Roles::Flowchart, &[1, 2, 1, 1], |node, width| {
-                asked.push((node, width));
-                (node == 1 && width >= one_line_at).then_some((46.0, 1))
-            })
+            let floors = floors(
+                &data,
+                Roles::Flowchart,
+                &[1, 2, 1, 1],
+                |node, width| {
+                    asked.push((node, width));
+                    (node == 1 && width >= one_line_at).then_some((46.0, 1))
+                },
+                |_, _| None,
+            )
             .floors;
             (floors, asked)
         };
@@ -1035,7 +1234,7 @@ mod tests {
                 direction: "TB".into(),
                 ..LayoutData::default()
             };
-            floors(&data, Roles::Flowchart, &[], |_, _| None).side_order
+            floors(&data, Roles::Flowchart, &[], |_, _| None, |_, _| None).side_order
         };
         // A chain with an edge back into `W` and one that skips ahead from it: the one that skips
         // goes before the chain's edge, to the other side.
