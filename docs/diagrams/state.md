@@ -76,6 +76,7 @@ Quirks of the reference that are kept on purpose:
 - A trailing `--` in a composite is a leaf divider with no `doc`. The reference cannot draw it (`No such shape: divider`), and neither does the renderer.
 - A composite id with a trailing blank (`state "x" as [*] {`) is keyed `[*]` in the DB and drawn as `<parent>_start`, because the second `docTranslator` pass trims it.
 - `classDef … color:x` also puts `fill:x` into `textStyles`, which only the DB holds. `style A …` twice replaces the first; `class A,B foo` gives both `foo`.
+- A `style` or `classDef` statement is split at every comma, and, as in Mermaid 13, a piece without `:` is joined back onto the one before it when that one has an open parenthesis or is a `font-family` list, so `fill:rgb(255, 200, 200)` stays one declaration.
 - `click A "url" "tip"` keeps the quotes of both values; the renderer strips them.
 
 ## Layout and rendering

@@ -13,7 +13,7 @@ use ferrigura_model::state::{
 };
 
 use crate::sanitize::sanitize_text;
-use crate::text::js_trim;
+use crate::text::{is_js_space, js_trim};
 
 /// The id of the `number`-th trailing concurrency region, counted from 1 in the order the reference
 /// creates them (`docTranslator` splits a composite before it translates the composite's children).
@@ -350,9 +350,8 @@ impl Db {
     /// `handleStyleDef`: the styles of each listed state are replaced by the split list, with
     /// every `;` removed; a missing state is created.
     fn handle_style_def(&mut self, style: &StyleStmt) {
-        let styles: Vec<String> = style
-            .style_class
-            .split(',')
+        let styles: Vec<String> = join_style(style.style_class.split(','))
+            .iter()
             .map(|part| js_trim(&part.replace(';', "")).to_owned())
             .collect();
         for part in js_trim(&style.id).split(',') {
@@ -385,7 +384,7 @@ impl Db {
             return;
         };
         let class = &mut self.classes[index];
-        for attribute in attributes.split(',') {
+        for attribute in &join_style(attributes.split(',')) {
             let fixed = js_trim(&remove_first_semicolon(attribute)).to_owned();
             if attribute.contains("color") {
                 let renamed = fixed
@@ -543,4 +542,46 @@ fn update_description(node: &mut Node, id: &str, description: &Description) {
             NodeText::List(list.iter().map(|text| sanitize_text(text)).collect())
         }
     };
+}
+
+/// Mermaid 13's `joinStyle` (`packages/core/src/svg/declarations.ts`, D706): the pieces of one
+/// `style` or `classDef` statement, split at every comma, with a piece that has no `:` joined
+/// back onto the one before it when that one has an open parenthesis (`rgb(255, 200, 200)`) or
+/// is a `font-family` list. A piece with a `:` always starts a declaration.
+fn join_style<'a>(pieces: impl Iterator<Item = &'a str>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for piece in pieces {
+        if let Some(prev) = out.last_mut()
+            && !piece.contains(':')
+            && !js_trim(piece).is_empty()
+            && (has_open_paren(prev) || is_font_family(prev))
+        {
+            let joined = format!("{}, {}", prev.trim_end_matches(is_js_space), js_trim(piece));
+            *prev = joined;
+        } else {
+            out.push(piece.to_owned());
+        }
+    }
+    out
+}
+
+/// Whether `text` has a `(` that no `)` after it closes.
+fn has_open_paren(text: &str) -> bool {
+    let mut depth = 0usize;
+    for c in text.chars() {
+        if c == '(' {
+            depth += 1;
+        } else if c == ')' && depth > 0 {
+            depth -= 1;
+        }
+    }
+    depth > 0
+}
+
+/// `/^\s*font-family\s*:/i`.
+fn is_font_family(text: &str) -> bool {
+    let rest = text.trim_start_matches(is_js_space);
+    rest.get(..11)
+        .is_some_and(|word| word.eq_ignore_ascii_case("font-family"))
+        && rest[11..].trim_start_matches(is_js_space).starts_with(':')
 }
