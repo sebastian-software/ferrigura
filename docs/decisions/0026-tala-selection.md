@@ -19,7 +19,8 @@ An unavailable engine or unsupported input returns a render error.
 
 With TALA enabled, automatic selection compares small, strongly connected
 flowcharts of four to eight rectangles linked by plain `-->` arrows. Groups, self-loops, labeled edges and
-more than two extra links beyond the node count rule out the extra search.
+more than two extra links beyond the node count rule out the extra search, and so
+does a pinned node, which only TALA places.
 TALA must shorten total route length compared with ELK. The main cycle
 must connect neighboring grid cells with straight routes. ELK handles ties, unsuccessful trials,
 and explicit document layouts.
@@ -35,7 +36,9 @@ For other cycles, the compact trial uses 1.75 solver units per SVG unit. This re
 solver's 60-unit clearance to about 34 SVG units before placement. Only a
 complete grid with unchanged box dimensions can use the trial. The native
 reference entry points retain D2's units. The final grid alignment uses the
-same spacing in both looks.
+same spacing in both looks. A layout with pinned nodes takes neither the
+compact trial, the folds nor the final alignment, so every node stays where
+TALA put it.
 
 The Rust library exposes a `tala` Cargo feature. It links the separately
 licensed `ferrigura-tala` crate. The CLI includes TALA in its default features,

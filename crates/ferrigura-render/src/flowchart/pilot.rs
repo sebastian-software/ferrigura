@@ -75,7 +75,7 @@ pub fn captured_geometry(input: &Flowchart<'_, '_>, capture: Value) -> Result<Va
     let capture = serde_json::from_value(capture)
         .map_err(|error| RenderError::Layout(format!("invalid pilot geometry: {error}")))?;
     let mut measured = super::measure(input)?;
-    apply(&mut measured, capture, &Config::of(input))?;
+    apply(&mut measured, capture, &Config::of(input), true)?;
     Ok(export_geometry(&measured))
 }
 
@@ -111,7 +111,7 @@ pub fn paint_captured(input: &Flowchart<'_, '_>, capture: Value) -> Result<Strin
         .map_err(|error| RenderError::Layout(format!("invalid pilot geometry: {error}")))?;
     let mut measured = super::measure(input)?;
     let config = Config::of(input);
-    apply(&mut measured, capture, &config)?;
+    apply(&mut measured, capture, &config, true)?;
     super::paint_measured(input, &measured, &config, None, &|_| false)
 }
 
@@ -171,10 +171,13 @@ impl From<Position> for Point {
     }
 }
 
+/// Applies a layout's geometry to the measured diagram; with `compact`, tightens its empty
+/// corridors afterwards, which moves the nodes.
 fn apply(
     measured: &mut Measured,
     capture: Geometry,
     config: &Config<'_>,
+    compact: bool,
 ) -> Result<bool, RenderError> {
     let node_count = capture.nodes.len();
     let edge_count = capture.edges.len();
@@ -290,7 +293,7 @@ fn apply(
             return Err(missing("edge label", &edge.id));
         }
     }
-    Ok(super::compact::compact(measured))
+    Ok(compact && super::compact::compact(measured))
 }
 
 // TALA routes against the resized box. Map the measured outline into that box and keep
@@ -434,6 +437,27 @@ pub(super) fn apply_source_native(
     layout: ferrigura_tala::source_engine::SourceLayout,
     config: &Config<'_>,
 ) -> Result<bool, RenderError> {
+    apply_source(measured, layout, config, true)
+}
+
+/// [`apply_source_native`] for a layout with pinned nodes, which keeps every node where the
+/// engine put it.
+#[cfg(feature = "tala")]
+pub(super) fn apply_source_pinned(
+    measured: &mut Measured,
+    layout: ferrigura_tala::source_engine::SourceLayout,
+    config: &Config<'_>,
+) -> Result<bool, RenderError> {
+    apply_source(measured, layout, config, false)
+}
+
+#[cfg(feature = "tala")]
+fn apply_source(
+    measured: &mut Measured,
+    layout: ferrigura_tala::source_engine::SourceLayout,
+    config: &Config<'_>,
+    compact: bool,
+) -> Result<bool, RenderError> {
     let mut candidate = measured.clone();
     // Source projection only omits validated sequence-defining edges.
     let retained: std::collections::HashSet<_> = layout
@@ -459,7 +483,7 @@ pub(super) fn apply_source_native(
         .into_iter()
         .map(|edge| Edge::native(edge.geometry, edge.is_curve))
         .collect();
-    let grid = apply(&mut candidate, Geometry { nodes, edges }, config)?;
+    let grid = apply(&mut candidate, Geometry { nodes, edges }, config, compact)?;
     *measured = candidate;
     Ok(grid)
 }

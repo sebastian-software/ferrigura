@@ -29,7 +29,7 @@ pub mod tidy_tree;
 
 use ferrigura_model::config::{
     ClassDiagramConfig, ErDiagramConfig, FlowchartDiagramConfig, MermaidConfig, MermaidConfigElk,
-    StateDiagramConfig,
+    MermaidConfigTala, StateDiagramConfig,
 };
 use ferrigura_model::theme::ThemeTokens;
 
@@ -59,6 +59,8 @@ pub struct Section<'a> {
     pub er: &'a ErDiagramConfig,
     /// The `state` section.
     pub state: &'a StateDiagramConfig,
+    /// The `tala` section.
+    pub tala: Option<&'a MermaidConfigTala>,
 }
 
 impl<'a> Section<'a> {
@@ -73,6 +75,7 @@ impl<'a> Section<'a> {
             class: &config.class,
             er: &config.er,
             state: &config.state,
+            tala: config.tala.as_ref(),
         }
     }
 }

@@ -6,6 +6,7 @@
 
 #![forbid(unsafe_code)]
 
+use std::collections::HashMap;
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
@@ -250,6 +251,31 @@ pub fn layout(graph: &Graph) -> Result<Layout, Error> {
 pub fn layout_with_presentation(graph: &Graph) -> Result<source_engine::SourceLayout, Error> {
     recover_source_invariant("layout", || {
         source_engine::layout_measured(graph, &seed_selection::LayoutRun::with_defaults())
+    })
+}
+
+/// Lays out a measured graph with the top-left corners of the nodes in `pins`, by node id, fixed
+/// where they are given: absolute for a node outside every group, relative to its group for a
+/// node inside one, as D2 reads `top` and `left`. A pin naming no node is ignored.
+///
+/// # Errors
+/// Returns an error for invalid or unsupported input or exhausted layout work.
+pub fn layout_pinned(graph: &Graph, pins: &HashMap<String, Point>) -> Result<Layout, Error> {
+    layout_pinned_with_presentation(graph, pins).map(source_engine::SourceLayout::into_geometry)
+}
+
+/// [`layout_pinned`] that retains the curve controls used by the renderer.
+#[doc(hidden)]
+pub fn layout_pinned_with_presentation(
+    graph: &Graph,
+    pins: &HashMap<String, Point>,
+) -> Result<source_engine::SourceLayout, Error> {
+    recover_source_invariant("layout", || {
+        source_engine::layout_measured_pinned(
+            graph,
+            &seed_selection::LayoutRun::with_defaults(),
+            pins,
+        )
     })
 }
 

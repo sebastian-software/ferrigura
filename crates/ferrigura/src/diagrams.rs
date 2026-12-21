@@ -463,7 +463,7 @@ fn render_quadrant_chart(
 }
 
 /// Reads the sections that the unified renderer takes (`unified::Section`): `flowchart`, `elk`,
-/// `class`, `er` and `state`.
+/// `class`, `er`, `state` and `tala`.
 fn read_unified(value: &Value, config: &mut MermaidConfig) {
     config.flowchart =
         typed_section(value, "flowchart").expect("lenient schema matches FlowchartDiagramConfig");
@@ -473,4 +473,7 @@ fn read_unified(value: &Value, config: &mut MermaidConfig) {
     config.er = typed_section(value, "er").expect("lenient schema matches ErDiagramConfig");
     config.state =
         typed_section(value, "state").expect("lenient schema matches StateDiagramConfig");
+    config.tala = value
+        .get("tala")
+        .map(|_| typed_section(value, "tala").expect("lenient schema matches MermaidConfigTala"));
 }

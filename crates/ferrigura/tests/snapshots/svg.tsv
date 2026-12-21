@@ -545,6 +545,7 @@ e2e/diagrams/flowchart/nightly-check/icon/07-should-render-registered-icons-on-t
 e2e/diagrams/flowchart/nightly-check/icon/08-should-render-icons-from-fontawesome-library-on-theme-forest.mmd	eac29dfb97afeb0a
 e2e/diagrams/flowchart/nightly-check/icon/09-should-render-icons-from-fontawesome-library-on-theme-neutral.mmd	4056cb94507700ca
 e2e/diagrams/flowchart/nightly-check/icon/10-should-render-registered-icons-on-theme-neutral.mmd	bb5bc044a7030da6
+e2e/diagrams/flowchart/nightly-check/layout-tala-pins.mmd	8566dc85aafb33cd
 e2e/diagrams/flowchart/nightly-check/recursive-flow-with-keepentrynodeontop-false-keeps-the-default-layout-7827.mmd	5497c10e7f241c87
 e2e/diagrams/flowchart/nightly-check/redux-color-subgraphs/01-should-render-subgraphs-subgraph-containers.mmd	cd3c51dd53c1df48
 e2e/diagrams/flowchart/nightly-check/redux-color-subgraphs/02-should-render-nested-subgraph-containers.mmd	60c28fb4e4cfaebe

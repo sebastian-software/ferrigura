@@ -308,6 +308,26 @@ properties:
           - type: string
             enum: ['arc', 'gap']
         default: true
+  tala:
+    type: object
+    description: Options of the TALA layout engine.
+    properties:
+      pins:
+        description: |
+          Pins nodes of a flowchart to a position, by node id: `pins: { A: { x: 40, y: 120 } }`.
+          `x` and `y` are integer pixels and may be negative. They are the top-left corner of the
+          node's box: in diagram coordinates for a node outside every group, and relative to the
+          group for a node inside one (the group's corner, plus 60 px of padding, plus the pin).
+          A node's own `A@{ x: 40, y: 120 }` wins over this key. An id that is not a node, and an
+          entry whose `x` or `y` is not an integer, are ignored. Only the TALA engine places pins.
+        type: object
+        additionalProperties:
+          type: object
+          properties:
+            x:
+              type: integer
+            y:
+              type: integer
   darkMode:
     type: boolean
     default: false

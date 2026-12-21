@@ -570,3 +570,81 @@ fn feedback_loops_follow_the_declared_reading_direction() {
         }
     }
 }
+
+/// The top-left corner of a flowchart node's box in an SVG: its translation less half the size of
+/// its first `rect`.
+#[cfg(feature = "tala")]
+fn node_corner(svg: &str, id: &str) -> (f64, f64) {
+    let document = roxmltree::Document::parse(svg).unwrap();
+    let marker = format!("-flowchart-{id}-");
+    let node = document
+        .descendants()
+        .find(|node| {
+            node.attribute("class")
+                .is_some_and(|class| class.starts_with("node"))
+                && node
+                    .attribute("id")
+                    .is_some_and(|value| value.contains(&marker))
+        })
+        .unwrap_or_else(|| panic!("node {id}"));
+    let transform = node.attribute("transform").unwrap();
+    let inner = transform
+        .strip_prefix("translate(")
+        .and_then(|rest| rest.strip_suffix(')'))
+        .unwrap();
+    let (x, y) = inner.split_once(',').unwrap();
+    let rect = node
+        .descendants()
+        .find(|child| child.has_tag_name("rect"))
+        .unwrap();
+    let size = |name| rect.attribute(name).unwrap().parse::<f64>().unwrap();
+    (
+        x.trim().parse::<f64>().unwrap() - size("width") / 2.0,
+        y.trim().parse::<f64>().unwrap() - size("height") / 2.0,
+    )
+}
+
+#[cfg(feature = "tala")]
+#[test]
+fn tala_keeps_pinned_nodes_at_their_pins() {
+    let renderer = renderer();
+    let text = include_str!("../../../e2e/diagrams/flowchart/nightly-check/layout-tala-pins.mmd");
+    let svg = renderer
+        .render_with_engine(text, &RenderOptions::default(), LayoutEngine::Tala)
+        .unwrap();
+    // A, B and G pinned in the text, D by `tala.pins`.
+    for (id, corner) in [
+        ("A", (0.0, 120.0)),
+        ("B", (200.0, 0.0)),
+        ("D", (420.0, 200.0)),
+        ("G", (-160.0, 320.0)),
+    ] {
+        assert_eq!(node_corner(&svg, id), corner, "{id}");
+    }
+    // A node's own pin wins over the configured one; a pin that is not two integers pins nothing.
+    let text = "---\nconfig:\n  tala:\n    pins:\n      A: { x: 300, y: 300 }\n      B: { x: 300, y: 0 }\n---\nflowchart LR\n  A@{ x: 0, y: 0 }\n  C@{ x: 1.5, y: 0 }\n  A --> B --> C\n";
+    let svg = renderer
+        .render_with_engine(text, &RenderOptions::default(), LayoutEngine::Tala)
+        .unwrap();
+    assert_eq!(node_corner(&svg, "A"), (0.0, 0.0));
+    assert_eq!(node_corner(&svg, "B"), (300.0, 0.0));
+    assert_ne!(node_corner(&svg, "C"), (1.5, 0.0));
+}
+
+#[cfg(feature = "tala")]
+#[test]
+fn automatic_layout_keeps_elk_for_a_diagram_with_pins() {
+    let renderer = renderer();
+    let source = include_str!("../../../tools/tala-pilot/fixtures/delivery-cycle.mmd");
+    let text = format!("{source}\n  Plan@{{ x: 0, y: 0 }}\n");
+    let options = RenderOptions {
+        id: Some("pins".into()),
+        ..Default::default()
+    };
+    assert!(
+        renderer.render_with(&text, &options).unwrap()
+            == renderer
+                .render_with_engine(&text, &options, LayoutEngine::Elk)
+                .unwrap()
+    );
+}

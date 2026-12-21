@@ -1115,7 +1115,7 @@ impl View {
 
 /// Additional configuration sections a diagram type reads beyond its own `config_key()`.
 fn extra_sections(diagram_key: &str) -> &'static [&'static str] {
-    const UNIFIED: &[&str] = &["flowchart", "elk", "class", "er", "state"];
+    const UNIFIED: &[&str] = &["flowchart", "elk", "class", "er", "state", "tala"];
     match diagram_key {
         "flowchart" | "er" | "class" | "state" | "mindmap" => UNIFIED,
         _ => &[],

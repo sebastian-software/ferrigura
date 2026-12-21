@@ -792,6 +792,10 @@ fn sanitize_directive_inner(args: &mut Value, depth: usize, parent: Option<&str>
                 let Some(value) = map.get_mut(&key) else {
                     continue;
                 };
+                if parent == Some("tala") && key == "pins" {
+                    sanitize_pins(value);
+                    continue;
+                }
                 if parent == Some("grid") && key == "placements" {
                     // The text reader reports invalid coordinates. Infallible model callers
                     // still get the filtered dictionary with any invalid fields removed.
@@ -981,6 +985,34 @@ fn is_usable_appearance(key: &str, value: &Value) -> bool {
     }
 }
 
+/// Keeps the entries of `tala.pins` that are pins: a node id that is not an object key of
+/// JavaScript's prototype chain, with integer `x` and `y` of at most 1e9 either way. An entry's
+/// other keys are dropped.
+fn sanitize_pins(pins: &mut Value) {
+    let Value::Object(entries) = pins else {
+        drop_iterative(std::mem::take(pins));
+        return;
+    };
+    let pin = |field: Option<&Value>| {
+        field
+            .and_then(Value::as_f64)
+            .is_some_and(|n| n.fract() == 0.0 && n.abs() <= 1e9)
+    };
+    entries.retain(|id, entry| {
+        let keep = !id.starts_with("__")
+            && !id.contains("proto")
+            && !id.contains("constr")
+            && pin(entry.get("x"))
+            && pin(entry.get("y"));
+        if keep && let Value::Object(fields) = entry {
+            fields.retain(|key, _| key == "x" || key == "y");
+        } else {
+            drop_iterative(std::mem::take(entry));
+        }
+        keep
+    });
+}
+
 fn dictionary_pattern(key: &str) -> Option<&'static Regex> {
     static NODE_COLORS: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
     static ICONS: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
@@ -1126,6 +1158,28 @@ mod tests {
                 "A": {"column": 1}
             }}})
         );
+    }
+
+    #[test]
+    fn tala_pins_keep_node_ids_with_integer_corners() {
+        let mut directive = json!({"tala": {"pins": {
+            "A": {"x": -40, "y": 120, "other": 1},
+            "B": {"x": 1.5, "y": 0},
+            "C": {"x": 0},
+            "D": "40,120",
+            "E": {"x": 2e9, "y": 0},
+            "__proto__": {"x": 0, "y": 0},
+            "constructor": {"x": 0, "y": 0}
+        }}});
+        sanitize_directive(&mut directive);
+        assert_eq!(
+            directive,
+            json!({"tala": {"pins": {"A": {"x": -40, "y": 120}}}})
+        );
+        // Pins that are not a map of node ids pin nothing.
+        let mut directive = json!({"tala": {"pins": "A: 10, 20"}});
+        sanitize_directive(&mut directive);
+        assert_eq!(directive, json!({"tala": {"pins": null}}));
     }
 
     #[test]
