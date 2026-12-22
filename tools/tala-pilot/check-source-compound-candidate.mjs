@@ -15,10 +15,12 @@ const scratch = await mkdtemp(join(tmpdir(), 'tala-source-compound-candidate-'))
 const opts = { encoding: 'utf8', maxBuffer: 12_000_000, timeout: 60_000 };
 const fixtures = fileURLToPath(new URL('fixtures/', import.meta.url));
 // Whether Go accepts the rigid proposal for each fixture as Ferrigura measures
-// it. The rows cover accepted, retained and skipped proposals.
+// it. The rows cover accepted, retained and skipped proposals, and each has the
+// same outcome on x86_64 and arm64: some proposals, such as seed 1 of
+// compound-grouped-112, score within rounding of their incumbent.
 const cases = [
   ['compound-grouped-010.mmd', 2, false],
-  ['compound-grouped-112.mmd', 1, true],
+  ['compound-grouped-112.mmd', 2, true],
   ['nested-clusters/with-ranked-outer-reroute.mmd', 2, true],
   ['nested-clusters/with-ranked-outer-reroute.mmd', 3, false],
   ['nested-clusters/with-rigid-two-nested-clusters.mmd', 2, false],
