@@ -96,7 +96,8 @@ pub(super) fn resolve_with_radii(name: &str, rounded: bool) -> Option<Kind> {
             }
         }
         "squareRect" | "proc" | "process" | "rectangle" => Kind::SquareRect,
-        "rounded" | "roundedRect" | "event" => Kind::RoundedRect,
+        // Mermaid 13 draws `state` as its rounded rectangle.
+        "rounded" | "roundedRect" | "event" | "state" => Kind::RoundedRect,
         "stadium" | "terminal" | "pill" => Kind::Stadium,
         "fr-rect" | "subprocess" | "subproc" | "framed-rectangle" | "subroutine" => {
             Kind::Subroutine
