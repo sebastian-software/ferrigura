@@ -91,9 +91,10 @@ fn solve(measured: &mut Measured, config: &Config<'_>, automatic: bool) -> Resul
         if automatic {
             return Ok(false);
         }
-        let layout = ferrigura_tala::layout_pinned_with_presentation(&graph, &pins)
-            .map_err(|error| RenderError::Layout(error.to_string()))?;
-        return super::pilot::apply_source_pinned(measured, layout, config);
+        let layout =
+            ferrigura_tala::layout_pinned_with_presentation(&graph, &pins).map_err(failure_of)?;
+        return super::pilot::apply_source_pinned(measured, layout, config)
+            .map_err(Failure::Failed);
     }
     if super::policy::reading_axis(&measured.data) {
         let routed = fold(measured, &graph);
@@ -120,13 +121,17 @@ fn solve(measured: &mut Measured, config: &Config<'_>, automatic: bool) -> Resul
             return Ok(false);
         }
     }
-    let layout = ferrigura_tala::layout_with_presentation(&graph).map_err(|error| match error {
+    let layout = ferrigura_tala::layout_with_presentation(&graph).map_err(failure_of)?;
+    super::pilot::apply_source_native(measured, layout, config).map_err(Failure::Failed)
+}
+
+fn failure_of(error: ferrigura_tala::Error) -> Failure {
+    match error {
         ferrigura_tala::Error::UnsupportedGraph | ferrigura_tala::Error::WorkLimit => {
             Failure::Declined(error)
         }
         _ => Failure::Failed(RenderError::Layout(error.to_string())),
-    })?;
-    super::pilot::apply_source_native(measured, layout, config).map_err(Failure::Failed)
+    }
 }
 
 /// Prefer a compact TALA grid to a longer ELK drawing with bends.
