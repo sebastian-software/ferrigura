@@ -26,6 +26,12 @@ TALA reserves more room for their connections. The measured graph can contain
 up to 10,000 nodes and 50,000 edges, subject to the host's limits and TALA's
 per-stage work budgets. [TALA crate reference](../crates/ferrigura-tala/README.md)
 
+TALA treats the flowchart's direction as a preference. It weighs the
+direction against route length and turns when it places the nodes, so some
+connections can run across the declared direction. A subgraph without a
+`direction` of its own follows its nearest enclosing direction, as it does
+with ELK.
+
 Select the engine on each render. The selected engine takes precedence over
 the Mermaid layout setting in the document. Ferrigura applies its built-in
 design automatically, using the same fonts, theme, and SVG renderer with

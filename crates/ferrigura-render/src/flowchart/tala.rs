@@ -45,6 +45,14 @@ fn solve(
     automatic: bool,
 ) -> Result<bool, RenderError> {
     let mut graph = graph_of(measured);
+    if let Ok(path) = std::env::var("TALA_DUMP") {
+        let v = serde_json::json!({
+            "direction": graph.direction,
+            "nodes": graph.nodes.iter().map(|n| serde_json::json!({"id": n.id, "parentId": n.parent_id, "direction": n.direction, "isGroup": n.is_group, "shape": n.shape, "width": n.width, "height": n.height, "label": n.label, "labelWidth": n.label_width, "labelHeight": n.label_height})).collect::<Vec<_>>(),
+            "edges": graph.edges.iter().map(|e| serde_json::json!({"id": e.id, "source": e.source, "target": e.target, "sourceArrow": e.source_arrow, "targetArrow": e.target_arrow, "label": e.label, "labelWidth": e.label_width, "labelHeight": e.label_height})).collect::<Vec<_>>(),
+        });
+        std::fs::write(path, serde_json::to_string_pretty(&v).unwrap()).unwrap();
+    }
     if super::policy::reading_axis(&measured.data) {
         let routed = fold(measured, &graph);
         if routed || automatic {
@@ -171,7 +179,7 @@ pub(super) fn graph_of(measured: &Measured) -> ferrigura_tala::Graph {
                 ferrigura_tala::Node {
                     id: node.id.clone(),
                     parent_id: node.parent_id.clone(),
-                    direction: node.dir.clone(),
+                    direction: direction_of(&measured.data, node),
                     is_group: node.is_group,
                     shape: super::pilot::tala_shape(node),
                     width: node.width.unwrap_or_default(),
@@ -198,6 +206,34 @@ pub(super) fn graph_of(measured: &Measured) -> ferrigura_tala::Graph {
             })
             .collect(),
     }
+}
+
+/// The direction of a node as TALA reads it. TALA places a subgraph without a direction of its
+/// own with no preferred direction, so a subgraph takes its nearest ancestor's direction, as it
+/// does with ELK.
+fn direction_of(
+    data: &crate::unified::data::LayoutData,
+    node: &crate::unified::data::Node,
+) -> Option<String> {
+    let own = |node: &crate::unified::data::Node| node.dir.clone().filter(|dir| !dir.is_empty());
+    if !node.is_group {
+        return own(node);
+    }
+    let mut current = node;
+    for _ in 0..data.nodes.len() {
+        if let Some(dir) = own(current) {
+            return Some(dir);
+        }
+        match current
+            .parent_id
+            .as_ref()
+            .and_then(|parent| data.nodes.iter().find(|node| &node.id == parent))
+        {
+            Some(parent) => current = parent,
+            None => break,
+        }
+    }
+    Some(data.direction.clone()).filter(|dir| !dir.is_empty())
 }
 
 /// Keep the first half on the reading axis and fold the remaining steps

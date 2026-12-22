@@ -801,3 +801,59 @@ fn feedback_loops_follow_the_declared_reading_direction() {
         }
     }
 }
+
+// TALA lays out a subgraph's members in a scope of their own. Without a direction, that scope
+// has no preferred direction, and wide shapes would stack across the declared one.
+#[cfg(feature = "tala")]
+#[test]
+fn tala_keeps_the_declared_direction_inside_subgraphs() {
+    use ferrigura::probes::with_flowchart_probe;
+    use ferrigura_render::flowchart::pilot;
+
+    let source = r#"flowchart LR
+  subgraph intake [Intake]
+    t@{ shape: tri, label: "Extract" } --> h@{ shape: hex, label: "Prepare" }
+    h --> c@{ shape: cloud, label: "Queue" }
+  end
+  subgraph outer [Outer]
+    subgraph inner [Inner]
+      a["Extract it"] --> b["Prepare it"]
+      b --> e["Queue it"]
+    end
+  end
+  c -- batches --> a"#;
+    for direction in ["LR", "RL", "TB", "BT"] {
+        let text = source.replace("flowchart LR", &format!("flowchart {direction}"));
+        let layout = with_flowchart_probe(
+            &text,
+            &Value::empty_object(),
+            &RenderOptions::default(),
+            pilot::tala_geometry,
+        )
+        .unwrap_or_else(|error| panic!("{direction}: {error}"));
+        let center = |id: &str| {
+            let node = layout["nodes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|node| node["id"] == id)
+                .unwrap_or_else(|| panic!("{direction}: no node {id}"));
+            let x = node["x"].as_f64().unwrap() + node["width"].as_f64().unwrap() / 2.;
+            let y = node["y"].as_f64().unwrap() + node["height"].as_f64().unwrap() / 2.;
+            match direction {
+                "LR" => (x, y),
+                "RL" => (-x, y),
+                "TB" => (y, x),
+                _ => (-y, x),
+            }
+        };
+        for (from, to) in [("t", "h"), ("h", "c"), ("a", "b"), ("b", "e")] {
+            let ((along_from, across_from), (along_to, across_to)) = (center(from), center(to));
+            let (along, across) = (along_to - along_from, (across_to - across_from).abs());
+            assert!(
+                along > 0. && across < along,
+                "{direction}: {to} is not past {from} ({along} along, {across} across)"
+            );
+        }
+    }
+}
