@@ -125,12 +125,26 @@ fn a_type_ferrigura_does_not_draw_gives_the_same_error_in_every_renderer() {
 }
 
 #[test]
+fn a_block_sankey_or_packet_header_with_any_suffix_names_its_type() {
+    // Mermaid 13's detectors for these three are plain prefixes.
+    let renderer = Renderer::new(&Value::empty_object());
+    for (text, name) in [
+        ("sankeyfoo\n  a,b,8", "sankey"),
+        ("packets\n  0-15: \"Header\"", "packet"),
+        ("blocks\n  A", "block"),
+    ] {
+        match renderer.render(text) {
+            Err(Error::Unsupported(message)) => assert!(message.contains(name), "{message}"),
+            other => panic!("expected an unsupported-type error for {text:?}, got {other:?}"),
+        }
+    }
+}
+
+#[test]
 fn a_header_that_only_starts_like_a_type_ferrigura_does_not_draw_is_a_parse_error() {
     let renderer = Renderer::new(&Value::empty_object());
     for text in [
-        "sankeyfoo\n  a,b,8",
-        "packets\n  0-15: \"Header\"",
-        "blocks\n  A",
+        "C4Contextual\n  title T",
         "usecase-betas\n  actor A",
         "agentflow-betaX\n  a --> b",
     ] {
