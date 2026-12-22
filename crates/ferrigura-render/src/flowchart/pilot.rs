@@ -727,6 +727,78 @@ fn missing(kind: &str, id: &str) -> RenderError {
     RenderError::Layout(format!("layout geometry is missing {kind} {id:?}"))
 }
 
+/// A node's label as a laid-out flowchart draws it, for tests.
+#[doc(hidden)]
+#[derive(Debug, Clone)]
+pub struct LabelFit {
+    /// The node's ID.
+    pub id: String,
+    /// The text of each line of the label, top to bottom.
+    pub lines: Vec<String>,
+    /// The width of the widest line.
+    pub text_width: f64,
+    /// The label's box, in the node's coordinates.
+    pub label: BBox,
+    /// The box of the shape's outline without its label, in the node's coordinates.
+    pub outline: BBox,
+}
+
+/// Lays a flowchart out with ELK, or with TALA when `tala` is set, and reports the label of every
+/// node that draws one. For tests; not part of the interface.
+///
+/// # Errors
+/// Returns measurement or layout failures.
+#[doc(hidden)]
+pub fn label_fits(input: &Flowchart<'_, '_>, tala: bool) -> Result<Vec<LabelFit>, RenderError> {
+    let config = Config::of(input);
+    let lay_out = |measured: &mut Measured| {
+        if tala {
+            #[cfg(feature = "tala")]
+            return super::tala::lay_out(measured, &config).map(|_| ());
+            #[cfg(not(feature = "tala"))]
+            return Err(RenderError::Layout("TALA is not in this build".to_owned()));
+        }
+        pipeline::lay_out_for_render(measured, &config)
+    };
+    let measured =
+        super::measure(input).and_then(|mut measured| lay_out(&mut measured).map(|()| measured));
+    measured.map(|measured| {
+        measured
+            .data
+            .nodes
+            .iter()
+            .filter(|node| !node.is_group)
+            .filter_map(|node| {
+                let shape = measured.shapes.get(&node.id);
+                shape.and_then(|shape| shape.label.as_ref().map(|label| (node, shape, label)))
+            })
+            .map(|(node, shape, label)| {
+                let offset = shape.label_offset.unwrap_or_default();
+                LabelFit {
+                    id: node.id.clone(),
+                    lines: label
+                        .lines
+                        .iter()
+                        .map(|line| line.runs.iter().map(|run| run.text.as_str()).collect())
+                        .collect(),
+                    text_width: label
+                        .lines
+                        .iter()
+                        .map(|line| line.width)
+                        .fold(0.0, f64::max),
+                    label: BBox::new(
+                        label.bbox.x + offset.x,
+                        label.bbox.y + offset.y,
+                        label.bbox.width,
+                        label.bbox.height,
+                    ),
+                    outline: shape.element,
+                }
+            })
+            .collect()
+    })
+}
+
 /// Returns the native routes used by the comparison page.
 ///
 /// # Errors
@@ -882,6 +954,14 @@ mod tests {
 
     /// Measures a flowchart and hands the measured diagram to `check` with its configuration.
     fn with_measured<R>(source: &str, check: impl FnOnce(Measured, &Config<'_>) -> R) -> R {
+        with_input(source, |input| {
+            let measured = super::super::measure(input).expect("measures");
+            check(measured, &Config::of(input))
+        })
+    }
+
+    /// Parses a flowchart and hands its rendering context to `check`.
+    fn with_input<R>(source: &str, check: impl FnOnce(&Flowchart<'_, '_>) -> R) -> R {
         let diagram = ferrigura_syntax::flowchart::parse(source).expect("parses");
         let config = MermaidConfig::default();
         let globals = Globals::of(&config);
@@ -898,8 +978,83 @@ mod tests {
             globals: &globals,
             section: &section,
         };
-        let measured = super::super::measure(&input).expect("measures");
-        check(measured, &Config::of(&input))
+        check(&input)
+    }
+
+    /// The label of node `id` as [`label_fits`] reports it after an ELK layout.
+    fn label_fit(source: &str, id: &str) -> LabelFit {
+        with_input(source, |input| label_fits(input, false))
+            .expect("lays out")
+            .into_iter()
+            .find(|fit| fit.id == id)
+            .expect("the node draws a label")
+    }
+
+    /// A flowchart from `direction` with `node` named `H` and `edges` edges out of it.
+    fn hub(direction: &str, node: &str, edges: usize) -> String {
+        let mut source = format!("flowchart {direction}\n  {node}\n");
+        for index in 0..edges {
+            source.push_str(&format!("  H --> O{index}[Out]\n"));
+        }
+        source
+    }
+
+    // A hexagon from left to right grows taller for the edges of its busiest side; its label keeps
+    // its lines, inside the outline, and no line holds a single character.
+    #[test]
+    fn a_hexagon_hub_keeps_the_lines_of_its_label() {
+        let node =
+            "H{{\"<u>under</u> <s>strike</s><br/>H<sub>2</sub>O x<sup>2</sup> <b>bold</b>\"}}";
+        let own = label_fit(&hub("LR", node, 0), "H");
+        let fit = label_fit(&hub("LR", node, 9), "H");
+        // A fork draws no label, so it reports none.
+        let fork = hub("LR", "H[Hub]\n  H --> F@{ shape: fork }", 0);
+        let fits = with_input(&fork, |input| label_fits(input, false)).expect("lays out");
+        assert!(fits.iter().all(|fit| fit.id != "F"), "{fits:?}");
+        assert_eq!(fit.lines, own.lines);
+        assert_eq!(fit.lines.len(), 2, "{:?}", fit.lines);
+        assert!((fit.text_width - own.text_width).abs() < 0.01);
+        // Nine edges: eight pitches of 20 and a margin of 24 at both ends.
+        assert!(fit.outline.height >= 208.0 - 0.5, "{:?}", fit.outline);
+        assert!(
+            fit.outline.width >= own.outline.width - 0.5,
+            "{:?}",
+            fit.outline
+        );
+        assert!(fit.label.x >= fit.outline.x && fit.label.right() <= fit.outline.right());
+    }
+
+    // A box that grows wider for its edges wraps its label at the room inside it, where that
+    // takes fewer lines, and stays as wide as it grew.
+    #[test]
+    fn a_box_grown_wider_wraps_its_label_at_its_room() {
+        // Nineteen edges: eighteen pitches of 20 and a margin of 24 at both ends.
+        let node = "H[Prepare the data for the next step]";
+        let own = label_fit(&hub("TB", node, 0), "H");
+        let fit = label_fit(&hub("TB", node, 19), "H");
+        assert!(fit.lines.len() < own.lines.len(), "{:?}", fit.lines);
+        assert!((fit.outline.width - 408.0).abs() < 0.5, "{:?}", fit.outline);
+        assert!(fit.label.x >= fit.outline.x && fit.label.right() <= fit.outline.right());
+        // A label that takes no fewer lines keeps its own.
+        let short = label_fit(&hub("TB", "H[Hub]", 19), "H");
+        assert_eq!(short.lines, ["Hub"]);
+        // A shape that takes no size of its own stays as it is, with its label.
+        let own = label_fit(
+            &hub("TB", "H([Prepare the data for the next step])", 0),
+            "H",
+        );
+        let fit = label_fit(
+            &hub("TB", "H([Prepare the data for the next step])", 19),
+            "H",
+        );
+        assert_eq!(fit.lines, own.lines);
+    }
+
+    #[cfg(not(feature = "tala"))]
+    #[test]
+    fn label_fits_need_tala_for_a_tala_layout() {
+        let source = hub("LR", "H[Hub]", 0);
+        assert!(with_input(&source, |input| label_fits(input, true)).is_err());
     }
 
     /// A layout of the measured nodes on a diagonal, so that no route is rectilinear and nothing
