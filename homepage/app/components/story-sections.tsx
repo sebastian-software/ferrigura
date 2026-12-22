@@ -1,10 +1,19 @@
 import { ArdoLink as Link } from 'ardo/runtime';
-import { MonoChapter, MonoCredit, MonoSpread } from 'ferramenta-family/monografie';
+import { MonoChapter, MonoCredit, MonoSheet, MonoSpread } from 'ferramenta-family/monografie';
 import { draft, type as lettering, light, route } from 'ferramenta-family/photography/ferrigura';
 
 import samples from '../data/diagram-samples.json';
-import { HierarchySheets } from './hierarchy-specimens';
-import { DiagramGallery, FileContents, SchemeSheets } from './homepage-specimens';
+import decision from '../data/diagrams/hierarchy-decision.svg?raw';
+import { Beside } from './beside';
+import { DiagramGallery, Drawing, FileContents, SchemeSheets } from './homepage-specimens';
+
+/** The decision sample, shown as an example of the default rendering. */
+function sampleOfDecision() {
+  const sample = samples.hierarchy.samples.find(({ id }) => id === 'decision');
+  if (sample === undefined) throw new Error('No decision sample');
+  return sample;
+}
+const decisionSample = sampleOfDecision();
 
 export function Explainer() {
   return (
@@ -50,8 +59,6 @@ export function Explainer() {
       <DiagramGallery />
       <MonoCredit>
         <Link to="/guide/getting-started/">Render your first diagram</Link>
-        {' · '}
-        <Link to="/comparisons/renderers/">Compare all ten types across six renderers</Link>
       </MonoCredit>
     </MonoChapter>
   );
@@ -76,38 +83,36 @@ export function VisualHierarchy() {
             Ferrigura&rsquo;s default rendering changes what the layout engine is given, not the
             engine itself: node sizes, spacing and padding. It aligns the boxes so the main path
             reads straight through, and gives shapes with a conventional meaning, such as decisions
-            and data stores, a color of their own. Switch the renderer beside Ferrigura below to see
-            how Mermaid 12, Mermaid 13, Pele, beautiful-mermaid and mmdr draw the same text.
+            and data stores, a color of their own.
           </p>
         </>
       }
     >
-      <MonoSpread layout="balanced">
-        <div>
-          <h3>Keep the decision in the middle</h3>
-          <p>
-            The layout engine chooses layers and ordering. Ferrigura places a decision between its
-            branches and aligns the point where they meet again. Labels sit in gaps along the
-            arrows.
-          </p>
-        </div>
-        <div>
-          <h3>Make the shapes carry meaning</h3>
-          <p>
-            Color marks a decision, a boundary or a data store. Follow the examples from a pipeline
-            to a class diagram. Classes leave out empty compartments and subclasses can share an
-            arrowhead.
-          </p>
-        </div>
-      </MonoSpread>
-      <HierarchySheets />
-      <MonoCredit>
-        <Link to="/comparisons/renderers/">Compare all ten diagram types</Link>
-        {' · '}
-        <Link to="/architecture/decisions/0023-the-default-rendering/">
-          How the default rendering works
-        </Link>
-      </MonoCredit>
+      <Beside
+        figure={
+          <MonoSheet label="A decision and its two branches" className="fgr-sheet-paper">
+            <Drawing svg={decision} label={decisionSample.description} />
+          </MonoSheet>
+        }
+      >
+        <h3>Keep the decision in the middle</h3>
+        <p>
+          The layout engine chooses layers and ordering. Ferrigura places a decision between its
+          branches and aligns the point where they meet again. Labels sit in gaps along the arrows.
+        </p>
+        <h3>Make the shapes carry meaning</h3>
+        <p>
+          Color marks a decision, a boundary or a data store. In class diagrams, empty compartments
+          are left out and subclasses can share an arrowhead.
+        </p>
+        <p>
+          <Link to="/comparisons/visual-hierarchy/">See the same text in other renderers</Link>
+          {' · '}
+          <Link to="/architecture/decisions/0023-the-default-rendering/">
+            How the default rendering works
+          </Link>
+        </p>
+      </Beside>
     </MonoChapter>
   );
 }
@@ -187,14 +192,21 @@ export function Schemes() {
         </>
       }
     >
-      <SchemeSheets />
-      <p>
-        Theme variables and class definitions override any of these colors. CSS custom properties
-        are scoped to each drawing. Put several diagrams on one page and their colors stay
-        independent. Viewers without CSS variable support can read the colors on the elements
-        themselves. An inline diagram on a page that declares no color scheme stays light.{' '}
-        <Link to="/architecture/decisions/0011-themes-as-css-variables/">How themes work</Link>
-      </p>
+      <Beside figure={<SchemeSheets />}>
+        <h3>Set your own colors</h3>
+        <p>
+          Theme variables and class definitions override any of these colors. CSS custom properties
+          are scoped to each drawing, so several diagrams on one page keep their colors apart.
+        </p>
+        <h3>Know the fallbacks</h3>
+        <p>
+          Viewers without CSS variable support can read the colors on the elements themselves. An
+          inline diagram on a page that declares no color scheme stays light.
+        </p>
+        <p>
+          <Link to="/architecture/decisions/0011-themes-as-css-variables/">How themes work</Link>
+        </p>
+      </Beside>
     </MonoChapter>
   );
 }

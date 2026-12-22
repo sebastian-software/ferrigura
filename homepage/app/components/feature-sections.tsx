@@ -2,14 +2,10 @@ import { ArdoLink as Link } from 'ardo/runtime';
 import {
   MonoAside,
   MonoAsides,
-  MonoCard,
-  MonoCards,
   MonoChapter,
   MonoCredit,
   MonoFigures,
   MonoTableView,
-  MonoVerdict,
-  MonoWide,
 } from 'ferramenta-family/monografie';
 import { check } from 'ferramenta-family/photography/ferrigura';
 import { WORKSHOP } from 'ferramenta-family/registry';
@@ -74,7 +70,7 @@ export function Checked() {
         ]}
       />
       <CoverageTable />
-      <MonoTableView summary={`Where it started: the match with Mermaid ${origin.mermaid}`}>
+      <MonoTableView summary="Where it started: matching Mermaid">
         <p>
           Before Ferrigura drew its own look, every drawing that could be compared matched Mermaid{' '}
           {origin.mermaid}. These figures are a record of that match. No check repeats them today.
@@ -113,38 +109,27 @@ export function Checked() {
   );
 }
 
+/** When another renderer fits better, each leading to its comparison page. */
 const alternatives = [
   {
-    name: 'Mermaid (12 & 13)',
-    href: 'https://mermaid.js.org/',
-    runs: 'TypeScript (browser in v12, DOM-free core in v13)',
-    fit: 'The original, and the right choice when you need every diagram type, the newest syntax first, or interactive browser diagrams with callbacks and tooltips.',
-    differs:
-      'Mermaid 12 needs a DOM and browser fonts; Mermaid 13 drops the DOM requirement and uses built-in font tables without embedding font subsets.',
+    name: 'Mermaid',
+    href: '/comparisons/mermaid/',
+    fit: 'When you need every diagram type, the newest syntax first, or interactive diagrams in the browser.',
   },
   {
     name: 'Pele',
-    href: 'https://pele.run/',
-    runs: 'TypeScript, any JavaScript runtime',
-    fit: 'An independent zero-dependency renderer by Obsidian that covers all 33 Mermaid 12 types when browser/JS speed and tiny bundle size matter most.',
-    differs:
-      'Uses its own lightweight layout and host/canvas text measurement rather than embedded font subsets.',
+    href: '/comparisons/pele/',
+    fit: 'When all 33 Mermaid types, speed in the browser and a small bundle matter most.',
   },
   {
     name: 'beautiful-mermaid',
-    href: 'https://github.com/lukilabs/beautiful-mermaid',
-    runs: 'TypeScript, zero DOM',
-    fit: 'A popular pure-TypeScript renderer with built-in Shiki themes and terminal ASCII output alongside SVG.',
-    differs:
-      'Supports six of Ferrigura’s ten types (no gantt, mindmap, pie or quadrant) and relies on external/system web fonts.',
+    href: '/comparisons/beautiful-mermaid/',
+    fit: 'When you want Shiki themes, or ASCII output for a terminal alongside SVG.',
   },
   {
     name: 'mmdr & merman',
-    href: 'https://github.com/1jehuang/mermaid-rs-renderer',
-    runs: 'Rust CLIs and libraries',
-    fit: 'Headless Rust renderers with broader diagram coverage and additional outputs such as PNG, PDF and ASCII.',
-    differs:
-      'mmdr measures machine-installed fonts; merman estimates text widths by default and leaves fonts to the viewer.',
+    href: '/comparisons/overview/',
+    fit: 'When you work in Rust and need more diagram types, or PNG as well as SVG.',
   },
 ];
 
@@ -154,42 +139,28 @@ export function Alternatives() {
       id="alternatives"
       label="Alternatives"
       bridge="How a drawing reads is one way to judge a renderer; where it runs is another."
-      align="end"
       title="Other ways to draw Mermaid diagrams."
       lead={
-        <>
-          <p>
-            Ferrigura is one of several renderers for Mermaid&rsquo;s syntax, and it is not the
-            right one for every project. Which one fits depends on where the diagrams are drawn,
-            which types you use and how close to Mermaid they must look.
-          </p>
-          <p>
-            Ferrigura draws its ten supported types to standalone SVG with embedded fonts, from
-            Rust, the command line or Node.js. It writes SVG only. Each card below says when another
-            renderer is the better choice.
-          </p>
-        </>
+        <p>
+          Ferrigura draws its ten types to standalone SVG with embedded fonts, and nothing else. It
+          is not the right renderer for every project. These are the cases where another one fits
+          better.
+        </p>
       }
     >
-      <MonoWide>
-        <MonoCards layout="two" className="fgr-cards">
-          {alternatives.map((entry) => (
-            <MonoCard key={entry.name} title={entry.name} api={entry.runs}>
-              <p className="fgr-card-text">{entry.fit}</p>
-              <MonoVerdict>{entry.differs}</MonoVerdict>
-              <p className="fgr-card-link">
-                <a href={entry.href}>{entry.href.replace(/^https:\/\//, '').replace(/\/$/, '')}</a>
-              </p>
-            </MonoCard>
+      <div className="fgr-alternatives">
+        <MonoAsides>
+          {alternatives.map(({ name, href, fit }) => (
+            <MonoAside key={name} label={name} links={<Link to={href}>How it differs</Link>}>
+              <p>{fit}</p>
+            </MonoAside>
           ))}
-        </MonoCards>
-      </MonoWide>
+        </MonoAsides>
+      </div>
       <p>
-        See every diagram type drawn side by side across all six renderers, or inspect measured
-        sizes and render times.{' '}
-        <Link to="/comparisons/renderers/">Visual comparison (10 types)</Link>
+        <Link to="/comparisons/renderers/">See all ten types across six renderers</Link>
         {' · '}
-        <Link to="/comparisons/overview/">Feature &amp; benchmark overview</Link>
+        <Link to="/comparisons/overview/">Features, sizes and render times</Link>
       </p>
     </MonoChapter>
   );
@@ -231,22 +202,13 @@ export function Family() {
       id="family"
       label="Ferramenta"
       bridge="A documentation generator is one of those places."
-      align="end"
       title="Diagrams for your documentation."
       lead={
-        <>
-          <p>
-            A Mermaid block in a Markdown guide stays text until something draws it. If the site
-            draws it in the reader&rsquo;s browser, every page with a diagram also ships a diagram
-            renderer.
-          </p>
-          <p>
-            Ardo, a documentation generator from the same family, can draw those blocks with
-            Ferrigura while it builds the site, so the published pages carry finished SVG. The
-            integration is optional. Outside Ardo, use Ferrigura on its own wherever you need an
-            SVG.
-          </p>
-        </>
+        <p>
+          Ardo, a documentation generator from the same family, can draw the Mermaid blocks in your
+          Markdown while it builds the site. Readers get finished SVG and download no diagram
+          renderer. The integration is optional.
+        </p>
       }
     >
       <MonoAsides>

@@ -8,7 +8,7 @@ import {
 } from 'ferramenta-family/monografie';
 
 import comparison from '../data/layout-comparison.json';
-import { CycleComparison } from './cycle-comparison';
+import { Beside } from './beside';
 import { Source } from './homepage-specimens';
 
 type Sample = (typeof comparison.examples)[number];
@@ -135,6 +135,22 @@ export function LayoutExample({ id }: { id: string }) {
   );
 }
 
+/** The delivery cycle as Ferrigura draws it. */
+function LoopDrawing() {
+  return (
+    <MonoSheet label="A delivery cycle, laid out with TALA" className="fgr-sheet-paper">
+      <img
+        className="fgr-compare-drawing"
+        src="/renderer-comparison/delivery-cycle-ferrigura.svg"
+        alt="Plan, Code and Build in the first row, Test and the later steps below, with two arrows back to Plan"
+        width={416}
+        height={212}
+        loading="lazy"
+      />
+    </MonoSheet>
+  );
+}
+
 export function HomepageLayouts() {
   return (
     <MonoChapter
@@ -143,36 +159,32 @@ export function HomepageLayouts() {
       bridge="The layout matters most where an arrow has to turn back."
       title="Where does the feedback go?"
       lead={
-        <>
-          <p>
-            A delivery process has a way back. A failed test returns work to planning, and so does a
-            problem in production. A layout that puts every step in one line has to draw those
-            returns as long arrows across the whole drawing.
-          </p>
-          <p>
-            For small loops of four to eight steps, Ferrigura lays the flowchart out with two
-            engines, ELK Layered and TALA, and keeps TALA when it draws a compact grid with shorter
-            routes. The comparison costs extra render time; choose an engine yourself to skip it. In
-            Rust, it needs the <code>tala</code> feature.
-          </p>
-        </>
+        <p>
+          A delivery process has a way back. A failed test returns work to planning, and so does a
+          problem in production. A layout that puts every step in one line has to draw those returns
+          as long arrows across the whole drawing.
+        </p>
       }
     >
-      <p>
-        Mermaid 12, Mermaid 13, Pele, beautiful-mermaid and mmdr all put the six steps in one row.
-        Ferrigura selects TALA and keeps Plan, Code and Build together on the first row. Follow the
-        arrows back from Test to see where the two paths diverge.
-      </p>
-      <CycleComparison id="delivery-cycle" />
-      <p>
-        <Link to="/comparisons/feedback-loops/">Compare all six renderers on feedback loops</Link>
-        {' · '}
-        <Link to="/comparisons/renderers/">Compare all ten diagram types</Link>
-        {' · '}
-        <Link to="/comparisons/elk-and-tala/">Compare ELK and TALA</Link>
-        {' · '}
-        <Link to="/guide/layout-engines/">Choose a layout engine</Link>
-      </p>
+      <Beside figure={<LoopDrawing />}>
+        <h3>Fold the loop</h3>
+        <p>
+          For small loops of four to eight steps, Ferrigura tries two layout engines, ELK Layered
+          and TALA. It keeps TALA when that draws a compact grid with shorter routes, as it does
+          here.
+        </p>
+        <p>
+          Trying both costs extra render time; choose an engine yourself to skip it. In Rust, this
+          needs the <code>tala</code> feature.
+        </p>
+        <p>
+          <Link to="/comparisons/feedback-loops/">See the loop in other renderers</Link>
+          {' · '}
+          <Link to="/comparisons/elk-and-tala/">Compare ELK and TALA</Link>
+          {' · '}
+          <Link to="/guide/layout-engines/">Choose a layout engine</Link>
+        </p>
+      </Beside>
     </MonoChapter>
   );
 }

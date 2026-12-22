@@ -55,6 +55,12 @@ const authored = [
     after: 'comparisons/overview',
   },
   {
+    path: 'comparisons/visual-hierarchy',
+    title: 'Visual hierarchy across six renderers',
+    section: 'comparisons',
+    after: 'comparisons/overview',
+  },
+  {
     path: 'comparisons/feedback-loops',
     title: 'Feedback loops across six renderers',
     section: 'comparisons',

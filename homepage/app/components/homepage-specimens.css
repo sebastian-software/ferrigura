@@ -45,13 +45,9 @@
   }
 }
 @media (min-width: 1100px) {
-  .fgr-site .mono-chapter:not(:has(.mono-photo-intro)) .mono-chapter-head,
-  .fgr-site .mono-chapter[data-align='end']:not(:has(.mono-photo-intro)) .mono-chapter-head {
+  .fgr-site .mono-chapter:not(:has(.mono-photo-intro)) .mono-chapter-head {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     column-gap: 24px;
-  }
-  .fgr-site .mono-chapter[data-align='end']:not(:has(.mono-photo-intro)) .mono-lead {
-    padding-inline-end: 24px;
   }
 }
 
@@ -83,6 +79,58 @@
 }
 .fgr-site .fgr-quick-install .mono-command [role='status'] {
   font-size: 14px;
+}
+
+/* Text on the left, a small drawing on the right; on a phone the drawing follows the text. */
+.fgr-beside {
+  display: grid;
+  gap: 24px;
+  align-items: center;
+}
+@media (min-width: 761px) {
+  .fgr-beside {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .fgr-beside > :first-child {
+    padding-inline-end: 40px;
+  }
+}
+.fgr-beside > :first-child > :first-child {
+  margin-top: 0;
+}
+.fgr-beside .fgr-pair {
+  margin: 0;
+}
+.fgr-beside .fgr-pair > .mono-facing {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.fgr-beside .mono-sheet {
+  padding: 16px 20px 20px;
+}
+.fgr-beside > .mono-sheet {
+  box-shadow:
+    0 0 0 1px var(--mono-hair-2),
+    0 18px 36px -28px rgba(38, 35, 31, 0.55),
+    0 2px 4px rgba(38, 35, 31, 0.05);
+}
+/* The loop has few, large boxes; at this height its labels match the other drawings. */
+.fgr-beside > .mono-sheet > .fgr-compare-drawing {
+  max-height: 150px;
+}
+@media (min-width: 1100px) {
+  .fgr-site .fgr-alternatives .mono-asides {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+/* Links and the footnote close the chapter as one block. */
+.fgr-notes > p {
+  max-width: 680px;
+  margin: 0;
+}
+.fgr-notes > p + p {
+  margin-top: 14px;
 }
 
 /* The chapter's grid puts one gap between all its rows. A line that belongs to the row above it
@@ -119,6 +167,10 @@
 .fgr-site .mono-chapter > .mono-edition > figure + .mono-credit {
   margin-top: calc(20px - var(--fgr-row-gap));
 }
+.fgr-site .mono-chapter > .mono-edition > .mono-figures + .mono-asides,
+.fgr-site .mono-chapter > .mono-edition > .mono-asides + .fgr-notes {
+  margin-top: calc(40px - var(--fgr-row-gap));
+}
 .fgr-site .mono-chapter > .mono-edition > .mono-wide > .mono-cards {
   margin-top: 0;
 }
@@ -147,9 +199,10 @@
 .fgr-stacked {
   --fgr-drawing-height: 260px;
 }
-.fgr-schemes,
-.fgr-gallery {
-  --fgr-drawing-height: 480px;
+/* The homepage's drawings show the look at a glance; the comparison pages give them more room. */
+.fgr-gallery,
+.fgr-beside {
+  --fgr-drawing-height: 240px;
 }
 @media (min-width: 641px) {
   .fgr-pair .mono-sheet,
@@ -182,7 +235,7 @@
   color: var(--mono-ink-2);
 }
 /* The sheet itself is the paper: white, so a renderer's own label grounds disappear into it. */
-.mono-facing > .fgr-sheet-paper {
+:is(.mono-facing, .fgr-beside) > .fgr-sheet-paper {
   display: flex;
   flex-direction: column;
   background: #ffffff;
@@ -214,7 +267,7 @@
   border-radius: 0;
   box-shadow: none;
 }
-.fgr-gallery > .mono-compare {
+.fgr-gallery > .mono-facing {
   margin: 20px 0 16px;
 }
 .fgr-gallery {
@@ -222,7 +275,7 @@
 }
 .fgr-overview {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 390px), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
   margin: 20px 0 16px;
   gap: 1px;
   background: var(--mono-hair);
@@ -230,8 +283,8 @@
 }
 .fgr-overview button {
   display: grid;
-  gap: 16px;
-  padding: clamp(16px, 2.2vw, 28px);
+  gap: 12px;
+  padding: 16px;
   text-align: left;
   border: 0;
   background: #ffffff;
@@ -253,7 +306,7 @@
 }
 .fgr-overview img {
   width: 100%;
-  height: clamp(160px, 16vw, 220px);
+  height: 96px;
   object-fit: contain;
 }
 .fgr-source code {

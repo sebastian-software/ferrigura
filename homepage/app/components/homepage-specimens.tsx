@@ -3,7 +3,6 @@ import {
   MonoCaption,
   MonoCard,
   MonoCards,
-  MonoCompare,
   MonoCredit,
   MonoFacing,
   MonoProofs,
@@ -136,30 +135,21 @@ export function DiagramGallery() {
       {selected === 'all' ? (
         <DiagramOverview choose={choose} />
       ) : (
-        <MonoCompare
-          label="Diagram view"
-          before={{
-            label: 'Source',
-            meta: `${sample.id}.mmd`,
-            content: <Source label={`${sample.label} diagram text`}>{sample.source}</Source>,
-          }}
-          after={{
-            label: 'SVG',
-            meta: sample.file,
-            content: (
-              <>
-                {svg !== undefined ? (
-                  <Drawing svg={svg} label={sample.description} />
-                ) : (
-                  <p role="status">Loading drawing…</p>
-                )}
-                <p className="fgr-open">
-                  <a href={urlOf(sample.file)}>Open the SVG file</a>
-                </p>
-              </>
-            ),
-          }}
-        />
+        <MonoFacing>
+          <MonoSheet label="Source" meta={`${sample.id}.mmd`}>
+            <Source label={`${sample.label} diagram text`}>{sample.source}</Source>
+          </MonoSheet>
+          <MonoSheet label="SVG" meta={sample.file}>
+            {svg !== undefined ? (
+              <Drawing svg={svg} label={sample.description} />
+            ) : (
+              <p role="status">Loading drawing…</p>
+            )}
+            <p className="fgr-open">
+              <a href={urlOf(sample.file)}>Open the SVG file</a>
+            </p>
+          </MonoSheet>
+        </MonoFacing>
       )}
       <MonoCaption>
         Each file comes from one call,{' '}
@@ -208,12 +198,12 @@ export function FileContents() {
 export function SchemeSheets() {
   const { schemes } = samples;
   return (
-    <figure className="mono-wide fgr-pair fgr-schemes">
+    <figure className="fgr-pair fgr-schemes">
       <MonoFacing>
-        <MonoSheet label="Light" meta="colorScheme: 'light'">
+        <MonoSheet label="Light">
           <Drawing svg={schemeLight} label={`${schemes.description} Light colors.`} />
         </MonoSheet>
-        <MonoSheet label="Dark" meta="colorScheme: 'dark'" className="fgr-dark">
+        <MonoSheet label="Dark" className="fgr-dark">
           <Drawing svg={schemeDark} label={`${schemes.description} Dark colors.`} />
         </MonoSheet>
       </MonoFacing>

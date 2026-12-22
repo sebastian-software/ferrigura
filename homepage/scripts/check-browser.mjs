@@ -67,9 +67,9 @@ try {
   }
 
   await verifyExample(page, origin);
-  await verifyHierarchyComparison(page);
   await verifyMagazine(page);
   await verifyQuickInstall(page);
+  await verifyHierarchyComparison(page, origin);
   await verifyRenderersPage(page, origin);
   await verifyLayouts(page, origin);
   await verifyNavigation(page, origin);
@@ -160,8 +160,9 @@ async function verifySourceColors(example, label) {
     .evaluateAll((spans) => new Set(spans.map((span) => getComputedStyle(span).color)).size);
   assert(colors > 1, `Missing syntax colors for ${label}`);
 }
-async function verifyHierarchyComparison(page) {
-  const section = page.locator('#visual-hierarchy');
+async function verifyHierarchyComparison(page, origin) {
+  await page.goto(new URL('/comparisons/visual-hierarchy/', origin).href, { waitUntil: 'load' });
+  const section = page.locator('.fgr-hierarchy');
   const compareChoice = section.getByRole('group', { name: 'Compare with', exact: true });
   for (const [id, label] of [
     ['mermaid13', 'Mermaid 13'],
@@ -219,12 +220,9 @@ async function verifyMagazine(page) {
   assert.equal(sources.length, 5);
   assert.equal(new Set(sources).size, 5);
   await verifyBanner(page, sources);
-  const views = page.getByRole('group', { name: 'Diagram view' });
-  for (const name of ['Source', 'SVG', 'Both']) {
-    await views.getByRole('button', { name, exact: true }).click();
-    assert.equal(await page.locator('#example .fgr-drawing').count(), name === 'Source' ? 0 : 1);
-    assert.equal(await page.locator('#example .fgr-source').count(), name === 'SVG' ? 0 : 1);
-  }
+  // The text and its drawing stand side by side, without a switch.
+  assert.equal(await page.locator('#example .fgr-drawing').count(), 1);
+  assert.equal(await page.locator('#example .fgr-source').count(), 1);
   await page.locator('#install').getByRole('button', { name: 'CLI' }).click();
   assert.equal(
     await page.locator('#install .mono-command code').textContent(),
@@ -252,8 +250,9 @@ async function verifyBanner(page, sources) {
     assert.equal(await page.locator(`.mono-chapter${href}`).count(), 1, `${href} is no chapter`);
 }
 
-async function checkCycle(homeComparison) {
-  const cycle = homeComparison.locator('.fgr-cycle');
+async function checkCycle(page, origin) {
+  await page.goto(new URL('/comparisons/feedback-loops/', origin).href, { waitUntil: 'load' });
+  const cycle = page.locator('.fgr-cycle').first();
   const pictures = cycle.locator('img');
   assert.equal(await pictures.count(), 6);
   for (const picture of await pictures.all()) {
@@ -274,10 +273,9 @@ async function checkCycle(homeComparison) {
 
 async function openLayouts(page, origin) {
   await page.setViewportSize({ width: 390, height: 844 });
+  await checkCycle(page, origin);
   await page.goto(new URL('/', origin).href, { waitUntil: 'load' });
-  const homeComparison = page.locator('#layout-engines');
-  await checkCycle(homeComparison);
-  await homeComparison.getByRole('link', { name: 'Compare ELK and TALA' }).click();
+  await page.locator('#layout-engines').getByRole('link', { name: 'Compare ELK and TALA' }).click();
   await page.waitForURL('**/comparisons/elk-and-tala/');
 }
 
