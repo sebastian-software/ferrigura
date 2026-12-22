@@ -43,6 +43,7 @@ pub fn chart_config(xy: &XYChartConfig, horizontal: bool) -> ChartConfig {
         fonts: crate::fonts::FontContext::bundled(),
         width: xy.width,
         screen_scale: screen_scale(xy.width),
+        markdown: false,
         height: xy.height,
         title_font_size: xy.title_font_size,
         title_padding: xy.title_padding,

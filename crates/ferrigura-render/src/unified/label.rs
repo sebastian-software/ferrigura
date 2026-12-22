@@ -359,94 +359,103 @@ impl LabelLayout {
                 out.push_str("</tspan>");
                 continue;
             }
-            // A line with a raised or lowered run places every run's baseline, so the run after
-            // a sub- or superscript is back on the line's.
-            let shifted = line.runs.iter().any(|run| run.rise != 0.0);
-            let mut previous: Option<&'static str> = None;
-            for run in &line.runs {
-                out.push_str(r#"<tspan font-style=""#);
-                out.push_str(run.style.css_keyword());
-                out.push_str(r#"" class="text-inner-tspan" font-weight=""#);
-                match run.weight {
-                    FontWeight::Normal => out.push_str("normal"),
-                    FontWeight::Bold => out.push_str("bold"),
-                    FontWeight::Number(weight) => {
-                        let _ = write!(out, "{weight}");
-                    }
-                }
-                out.push('"');
-                let own_family = match &run.lead {
-                    Some(lead) => lead.css_reference(),
-                    None => run.face.css_reference(),
-                };
-                if let Some(family) = own_family {
-                    out.push_str(r#" style="font-family:"#);
-                    out.push_str(&family);
-                    out.push('"');
-                }
-                if let Some(size) = run.size {
-                    out.push_str(r#" font-size=""#);
-                    push_number(out, size);
-                    out.push('"');
-                }
-                out.push_str(r#" x=""#);
-                push_number(out, run.x);
-                if shifted {
-                    out.push_str(r#"" y=""#);
-                    // To 1/1000 px, as the size and the shift are.
-                    push_number(out, ((line.baseline - run.rise) * 1000.0).round() / 1000.0);
-                }
-                out.push('"');
-                // The space before a word is drawn without the word's lines unless the word
-                // before has them too, as the tag that draws them starts at the word.
-                let decoration = run.format.decoration();
-                // A code span after text sets its space in the text face: the run names the text's
-                // family, if it has one, and the code's family on the text after the space.
-                let code_family = run.lead.as_ref().map(|_| run.face.css_reference());
-                let (lead, body) = match run.text.strip_prefix(' ') {
-                    Some(body)
-                        if code_family.is_some()
-                            || (decoration.is_some() && previous != decoration) =>
-                    {
-                        (" ", body)
-                    }
-                    _ => ("", run.text.as_str()),
-                };
-                if let Some(decoration) = decoration
-                    && (lead.is_empty() || previous == Some(decoration))
-                {
-                    out.push_str(r#" text-decoration=""#);
-                    out.push_str(decoration);
-                    out.push('"');
-                }
-                out.push('>');
-                if lead.is_empty() {
-                    label_text_into(out, body, &run.face);
-                } else {
-                    out.push_str(lead);
-                    out.push_str("<tspan");
-                    if let Some(Some(family)) = &code_family {
-                        out.push_str(r#" style="font-family:"#);
-                        out.push_str(family);
-                        out.push('"');
-                    }
-                    if let Some(decoration) = decoration
-                        && previous != Some(decoration)
-                    {
-                        out.push_str(r#" text-decoration=""#);
-                        out.push_str(decoration);
-                        out.push('"');
-                    }
-                    out.push('>');
-                    label_text_into(out, body, &run.face);
-                    out.push_str("</tspan>");
-                }
-                out.push_str("</tspan>");
-                previous = decoration;
-            }
+            write_line_runs(out, line, None);
             out.push_str("</tspan>");
         }
         out.push_str("</text>");
+    }
+}
+
+/// Appends the `tspan` of each run of `line`, with its face, format and place, moved by `offset`
+/// (none for a label laid out where it is drawn). A line with a raised or lowered run writes the
+/// baseline of every run.
+pub(crate) fn write_line_runs(out: &mut String, line: &LabelLine, offset: Option<Point>) {
+    let moved =
+        |value: f64, by: fn(Point) -> f64| offset.map_or(value, |offset| value + by(offset));
+    let shifted = line.runs.iter().any(|run| run.rise != 0.0);
+    let mut previous: Option<&'static str> = None;
+    for run in &line.runs {
+        out.push_str(r#"<tspan font-style=""#);
+        out.push_str(run.style.css_keyword());
+        out.push_str(r#"" class="text-inner-tspan" font-weight=""#);
+        match run.weight {
+            FontWeight::Normal => out.push_str("normal"),
+            FontWeight::Bold => out.push_str("bold"),
+            FontWeight::Number(weight) => {
+                let _ = write!(out, "{weight}");
+            }
+        }
+        out.push('"');
+        let own_family = match &run.lead {
+            Some(lead) => lead.css_reference(),
+            None => run.face.css_reference(),
+        };
+        if let Some(family) = own_family {
+            out.push_str(r#" style="font-family:"#);
+            out.push_str(&family);
+            out.push('"');
+        }
+        if let Some(size) = run.size {
+            out.push_str(r#" font-size=""#);
+            push_number(out, size);
+            out.push('"');
+        }
+        out.push_str(r#" x=""#);
+        push_number(out, moved(run.x, |offset| offset.x));
+        if shifted {
+            out.push_str(r#"" y=""#);
+            // To 1/1000 px, as the size and the shift are.
+            push_number(
+                out,
+                (moved(line.baseline - run.rise, |offset| offset.y) * 1000.0).round() / 1000.0,
+            );
+        }
+        out.push('"');
+        // The space before a word is drawn without the word's lines unless the word
+        // before has them too, as the tag that draws them starts at the word.
+        let decoration = run.format.decoration();
+        // A code span after text sets its space in the text face: the run names the text's
+        // family, if it has one, and the code's family on the text after the space.
+        let code_family = run.lead.as_ref().map(|_| run.face.css_reference());
+        let (lead, body) = match run.text.strip_prefix(' ') {
+            Some(body)
+                if code_family.is_some() || (decoration.is_some() && previous != decoration) =>
+            {
+                (" ", body)
+            }
+            _ => ("", run.text.as_str()),
+        };
+        if let Some(decoration) = decoration
+            && (lead.is_empty() || previous == Some(decoration))
+        {
+            out.push_str(r#" text-decoration=""#);
+            out.push_str(decoration);
+            out.push('"');
+        }
+        out.push('>');
+        if lead.is_empty() {
+            label_text_into(out, body, &run.face);
+        } else {
+            out.push_str(lead);
+            out.push_str("<tspan");
+            if let Some(Some(family)) = &code_family {
+                out.push_str(r#" style="font-family:"#);
+                out.push_str(family);
+                out.push('"');
+            }
+            if let Some(decoration) = decoration
+                && previous != Some(decoration)
+            {
+                out.push_str(r#" text-decoration=""#);
+                out.push_str(decoration);
+                out.push('"');
+            }
+            out.push('>');
+            label_text_into(out, body, &run.face);
+            out.push_str("</tspan>");
+        }
+        out.push_str("</tspan>");
+        previous = decoration;
     }
 }
 

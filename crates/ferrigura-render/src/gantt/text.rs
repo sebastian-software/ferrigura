@@ -1,9 +1,10 @@
 //! The text of labels, as the reference's SVG holds it: the entity codes of the input, the line
 //! breaks of section names, and the width of a run as `getBBox` reports it.
 
-use ferrigura_text::{Face, measure_box};
+use ferrigura_text::{Face, FontStyle, FontWeight, measure_box};
 
 use crate::RenderError;
+use crate::chart_label::ChartLabel;
 use crate::svg::escape_into;
 
 /// A label's text: what the SVG writes (`xml`, with the entity references the reference's decoding
@@ -127,6 +128,73 @@ fn laid_out(plain: &str) -> std::borrow::Cow<'_, str> {
     } else {
         std::borrow::Cow::Owned(trimmed.to_owned())
     }
+}
+
+/// A task's label when Mermaid 13 draws it on several lines or with styled runs (D803): `None`
+/// for one line of plain text, which the chart draws as 12.4.1 did. A milestone's label is
+/// italic, and a clickable task's label is bold in a registered family.
+pub(crate) fn rich_task_label(
+    fonts: &crate::fonts::FontContext,
+    raw: &str,
+    conf: &ferrigura_model::config::GanttDiagramConfig,
+    markdown: bool,
+    task: &ferrigura_model::gantt::GanttTask,
+) -> Result<Option<ChartLabel>, RenderError> {
+    let style = if task.milestone {
+        FontStyle::Italic
+    } else {
+        FontStyle::Normal
+    };
+    let clickable = task
+        .classes
+        .iter()
+        .flat_map(|class| class.split_whitespace())
+        .any(|class| class == "clickable");
+    let registered = fonts
+        .face(FontWeight::Normal, FontStyle::Normal)?
+        .css_reference()
+        .is_some();
+    let weight = (clickable && registered).then_some(FontWeight::Bold);
+    let label = ChartLabel::read(fonts, raw, conf.font_size as f64, markdown, weight, style)?;
+    Ok((!label.is_plain()).then_some(label))
+}
+
+/// A section's name when Mermaid 13 draws it differently from 12.4.1 (D803): with a written
+/// `\n`, styled runs or Markdown. `None` for a name whose lines, between its `<br>` breaks, are
+/// plain text, which the chart draws as 12.4.1 did. `</br>` breaks the line as `<br>` does.
+pub(crate) fn rich_section_label(
+    fonts: &crate::fonts::FontContext,
+    raw: &str,
+    size: f64,
+    markdown: bool,
+    weight: Option<FontWeight>,
+) -> Result<Option<ChartLabel>, RenderError> {
+    let rows = line_breaks(raw);
+    let mut plain = true;
+    for row in &rows {
+        if !ChartLabel::read(fonts, row, size, markdown, weight, FontStyle::Normal)?.is_plain() {
+            plain = false;
+            break;
+        }
+    }
+    if plain {
+        return Ok(None);
+    }
+    let label = ChartLabel::read(
+        fonts,
+        &rows.join("<br>"),
+        size,
+        markdown,
+        weight,
+        FontStyle::Normal,
+    )?;
+    Ok(Some(label))
+}
+
+/// The weight of a section's name in the lanes: the chart's emphasis
+/// ([`crate::svg::chart_emphasis`]), or the face's own weight in a registered family.
+pub(crate) fn section_weight(face: &Face) -> Option<FontWeight> {
+    (crate::svg::chart_emphasis(face) == "600").then_some(FontWeight::Number(600))
 }
 
 #[cfg(test)]

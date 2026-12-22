@@ -21,6 +21,7 @@ The chart's colors are presentation attributes, so `colorScheme: auto` draws the
 
 - `title`, `accTitle`, `accDescr`: the common DB's values.
 - `quadrant1Text` to `quadrant4Text`, `xAxisLeftText`, `xAxisRightText`, `yAxisBottomText`, `yAxisTopText`: the texts the DB holds, `""` when unset.
+- `markdownTexts`: the texts the parser read from a Markdown string (``"`…`"``), left out when there are none. The renderer reads these as Markdown.
 - `points`: each with `text`, `className` (`""` when none), `x`, `y` and the styles that were set: `radius` (a number), `color`, `strokeColor` and `strokeWidth` (as written). A style that was not set has no key.
 - `classes`: a list of `[name, styles]` pairs in the order of the first definition.
 
@@ -59,7 +60,7 @@ Texts go through the DB's `sanitizeText`; `sanitize.rs` ports the DOMPurify pass
 
 `builder.rs` is `quadrantBuilder.ts`: `calculateSpace`, the axis labels, the quadrants, the points, the borders, the title, and `build`. The arithmetic keeps the reference's operand order because the last bit of a coordinate is part of the output. A point's position is the d3 linear scale over `[0, 1]` (`common::d3::LinearScale`), which computes `a * (1 - t) + b * t`, not `a + t * (b - a)`; the two forms differ in the last bits for hundreds of values.
 
-`mod.rs` is `quadrantRenderer.ts`. It writes the root, then five groups in `g.main` in this order: `quadrants`, `border`, `data-points`, `labels` and `title`, each created even when empty. The four quadrant rectangles come in the order 1 (top right), 2 (top left), 3 (bottom left), 4 (bottom right); there are six border lines (four external, then two internal); each axis text is a `g.label`. The text is drawn with the resolved face, embedded by default ([0009](../decisions/0009-svg-text-labels.md), [0010](../decisions/0010-text-measurement-and-fonts.md)).
+`mod.rs` is `quadrantRenderer.ts`. It writes the root, then five groups in `g.main` in this order: `quadrants`, `border`, `data-points`, `labels` and `title`, each created even when empty. The four quadrant rectangles come in the order 1 (top right), 2 (top left), 3 (bottom left), 4 (bottom right); there are six border lines (four external, then two internal); each axis text is a `g.label`. The text is drawn with the resolved face, embedded by default ([0009](../decisions/0009-svg-text-labels.md), [0010](../decisions/0010-text-measurement-and-fonts.md)). The title, the quadrant and axis texts and the point labels read `<br>`, a written `\n` and tags as Mermaid 13 does, and the `markdownTexts` as Markdown ([0028](../decisions/0028-label-text-as-mermaid-13-reads-it.md)). A text of several lines grows away from the square where it hangs from an edge, and the view box grows to keep it. A text that reads as one plain line is drawn as before.
 
 ## Differences from Mermaid
 
@@ -68,6 +69,7 @@ Texts go through the DB's `sanitizeText`; `sanitize.rs` ports the DOMPurify pass
 
 ## Known gaps
 
+- Mermaid 13 wraps a quadrant or point text at 0.9 of the quadrant's half width; ferrigura breaks lines only where the text does.
 - Border colors can have different CSS spelling. The renderer converts hex and HSL colors and preserves other forms such as named colors and `rgba()` as supplied. The [color probe](../../tools/port/geometry/probes/quadrantChart/p10-theme-colours-in-css-forms.mmd) includes a named border. Geometry checks positions, not CSS serialization. The [renderer tests](../../crates/ferrigura-render/src/quadrant_chart/mod.rs) check the serialized values.
 
 ## Checking it

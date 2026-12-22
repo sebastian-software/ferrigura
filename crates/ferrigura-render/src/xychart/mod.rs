@@ -12,6 +12,7 @@ use ferrigura_text::{EmbeddedFamily, FontStyle, FontWeight, Run, embed_runs};
 
 use crate::RenderError;
 use crate::a11y;
+use crate::chart_label::{ChartLabel, TextAnchor, emphasis_face};
 use crate::common::d3::js_number;
 use crate::common::style::base_style_sheet;
 use crate::common::viewbox::configure_svg_size;
@@ -71,6 +72,7 @@ pub fn render_with_tone(
     let tokens = input.theme.light;
     let mut config = config::chart_config(input.section, diagram.orientation == "horizontal");
     config.fonts = input.text_fonts();
+    config.markdown = input.globals.markdown_always_on(None, false);
     let primary = config.fonts.face(FontWeight::Normal, FontStyle::Normal)?;
     let mut theme = config::theme_config(tokens.xy_chart.as_ref());
     if tokens
@@ -141,6 +143,10 @@ pub fn render_with_tone(
         main.push(Node::Element(grid));
     }
     let mut texts: Vec<String> = Vec::new();
+    // The labels of several lines or styled runs, and the text drawn at weight 600, which takes
+    // the bold face once a label embeds it.
+    let mut labels: Vec<ChartLabel> = Vec::new();
+    let mut emphasis: Vec<String> = Vec::new();
     for shape in &shapes {
         if shape.is_empty() {
             continue;
@@ -238,13 +244,34 @@ pub fn render_with_tone(
                 }
             }
             Drawable::Text { data: items, .. } => {
+                let title = shape.groups().first().is_some_and(|s| s == "chart-title");
+                let emphasized = crate::svg::chart_emphasis(&primary);
                 for (index, text) in items.iter().enumerate() {
-                    texts.push(decode_entities(&text.text));
-                    let mut element = text_element(text, &primary);
-                    if shape.groups().first().is_some_and(|s| s == "chart-title") {
+                    let weight = (title && emphasized == "600").then_some(FontWeight::Number(600));
+                    let rich = builder::text::label(
+                        &config.fonts,
+                        &text.text,
+                        text.font_size,
+                        config.markdown,
+                        weight,
+                    )?;
+                    let mut element = match &rich {
+                        Some(rich) => rich_text_element(text, rich, title),
+                        None => {
+                            texts.push(decode_entities(&text.text));
+                            if title {
+                                emphasis.push(decode_entities(&text.text));
+                            }
+                            text_element(text, &primary)
+                        }
+                    };
+                    if let Some(rich) = rich {
+                        labels.push(rich);
+                    }
+                    if title {
                         element.set("text-anchor", "start");
                         element.set("transform", format!("translate(6, {})", js_number(text.y)));
-                        element.set("font-weight", crate::svg::chart_emphasis(&primary));
+                        element.set("font-weight", emphasized);
                     }
                     if plot
                         && let (Some(drawing), Some(timing)) =
@@ -326,6 +353,7 @@ pub fn render_with_tone(
                                     && ty + 10.0 <= b.y + b.height
                                 {
                                     texts.push(text.clone());
+                                    emphasis.push(text.clone());
                                     marks.push_child(
                                         Element::new("text")
                                             .with("class", "point-value")
@@ -365,10 +393,18 @@ pub fn render_with_tone(
 
     // The fonts: every character the chart draws, in the sans face (regular).
     let drawn: String = texts.concat();
-    let runs = [Run {
+    let emphasized: String = emphasis.concat();
+    let mut runs = vec![Run {
         text: &drawn,
         face: &primary,
     }];
+    runs.extend(labels.iter().flat_map(ChartLabel::text_runs));
+    if let Some(face) = emphasis_face(&labels) {
+        runs.push(Run {
+            text: &emphasized,
+            face,
+        });
+    }
     let families: Vec<EmbeddedFamily> = embed_runs(&runs)?;
     let font_family = primary.css_reference().unwrap_or_else(|| {
         families.first().map_or_else(
@@ -570,6 +606,45 @@ fn text_element(text: &TextElem, face: &ferrigura_text::Face) -> Element {
             ),
         )
         .raw_text(crate::svg::label_markup(&text.text, face))
+}
+
+/// A text of several lines or styled runs ([`builder::text::label`]), placed as [`text_element`]
+/// places a line: its lines start at the edge the text's baseline names (the top, or the middle
+/// of the block) and are anchored as the text is. The chart's title starts at its `x`.
+fn rich_text_element(text: &TextElem, rich: &ChartLabel, title: bool) -> Element {
+    let rotation = if text.rotation.is_nan() || text.rotation == 0.0 {
+        0.0
+    } else {
+        text.rotation
+    };
+    let (baseline, first) = match text.vertical_pos {
+        VerticalPos::Top => ("text-before-edge", 0.0),
+        VerticalPos::Middle => ("middle", -rich.extra_height() / 2.0),
+    };
+    let anchor = match text.horizontal_pos {
+        _ if title => TextAnchor::Start,
+        HorizontalPos::Left => TextAnchor::Start,
+        HorizontalPos::Right => TextAnchor::End,
+        HorizontalPos::Center => TextAnchor::Middle,
+    };
+    let mut lines = String::new();
+    rich.write_lines(&mut lines, anchor, 0.0, first);
+    Element::new("text")
+        .with("fill", text.fill.clone())
+        .with_num("font-size", text.font_size)
+        .with("dominant-baseline", baseline)
+        .with("text-anchor", "start")
+        .with("style", "text-anchor:start")
+        .with(
+            "transform",
+            format!(
+                "translate({}, {}) rotate({})",
+                js_number(text.x),
+                js_number(text.y),
+                js_number(rotation)
+            ),
+        )
+        .raw_text(lines)
 }
 
 /// A data label of a bar: its text, its anchor, its baseline and its font size, all as the
