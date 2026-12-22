@@ -38,9 +38,9 @@ pub fn render_with_tala_overrides(
     super::paint_measured(input, &measured, &config, animation, overridden)
 }
 
-/// Draws a flowchart with TALA, or returns `None` when TALA cannot lay out its measured graph: an
-/// unsupported shape or topology, or exhausted layout work. The caller then lays it out with
-/// another engine. Other layout failures, such as a broken invariant, stay errors.
+/// Draws a flowchart with TALA, or returns `None` when TALA declines its measured graph: exhausted
+/// layout work, such as more nodes than TALA lays out, or a graph TALA reports it cannot lay out.
+/// The caller then lays it out with another engine. Other layout failures, such as a broken invariant, stay errors.
 ///
 /// # Errors
 ///
@@ -66,7 +66,7 @@ pub(super) fn lay_out(measured: &mut Measured, config: &Config<'_>) -> Result<bo
 
 /// Why TALA did not lay out a measured graph.
 enum Failure {
-    /// TALA does not lay out this graph: an unsupported shape or topology, or exhausted work.
+    /// TALA does not lay out this graph: exhausted work, or a graph it reports it cannot lay out.
     Declined(ferrigura_tala::Error),
     /// Any other failure, such as an invalid graph, a broken invariant or geometry that does not
     /// fit the measured graph.
@@ -264,9 +264,9 @@ pub(super) fn graph_of(measured: &Measured) -> ferrigura_tala::Graph {
                 ferrigura_tala::Node {
                     id: node.id.clone(),
                     parent_id: node.parent_id.clone(),
-                    direction: node.dir.clone(),
+                    direction: super::pilot::tala_direction(&measured.data, node),
                     is_group: node.is_group,
-                    shape: node.shape.clone(),
+                    shape: super::pilot::tala_shape(node),
                     width: node.width.unwrap_or_default(),
                     height: node.height.unwrap_or_default(),
                     label: node.label.clone(),

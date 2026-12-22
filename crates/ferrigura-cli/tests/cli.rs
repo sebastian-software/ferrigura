@@ -121,8 +121,17 @@ fn tala_selection_renders_flowcharts() {
 
 #[test]
 fn a_document_that_names_tala_falls_back_when_tala_declines() {
-    // TALA's measured adapter has no trapezoid outline.
-    let flow = "flowchart TB\n  A[/Slope\\] --> B\n";
+    // More nodes than TALA lays out: 10,001 ids of three letters stay within `maxTextSize`.
+    let letters = || b'a'..=b'z';
+    let flow = letters()
+        .flat_map(|a| letters().flat_map(move |b| letters().map(move |c| [a, b, c])))
+        .filter(|id| id != b"end")
+        .take(10_001)
+        .fold(String::from("flowchart TB\n"), |mut flow, id| {
+            flow.push_str(std::str::from_utf8(&id).unwrap());
+            flow.push('\n');
+            flow
+        });
     let named = |layout: &str| format!("---\nconfig:\n  layout: {layout}\n---\n{flow}");
     let tala = named("tala");
     let document = run(&["--id", "document"], &tala);
@@ -134,7 +143,7 @@ fn a_document_that_names_tala_falls_back_when_tala_declines() {
         // The render call's request keeps its error.
         let requested = run(&["--id", "document", "--layout-engine", "tala"], &tala);
         assert!(!requested.status.success());
-        assert!(stderr(&requested).contains("TALA cannot lay out this measured graph"));
+        assert!(stderr(&requested).contains("TALA input exceeds its work limit"));
     }
 }
 

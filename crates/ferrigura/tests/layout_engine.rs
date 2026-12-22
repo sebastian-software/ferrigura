@@ -170,21 +170,29 @@ fn tala_draws_resized_nonrectangular_nodes_in_a_cycle() {
             .descendants()
             .find(|node| node.has_tag_name(outline))
             .unwrap_or_else(|| panic!("missing {shape} outline"));
-        if shape == "diam" {
-            let resized = outline.parent_element().unwrap();
-            assert!(
-                resized
+        // The shape is drawn again at the size TALA returns, not scaled into it.
+        assert!(
+            outline
+                .ancestors()
+                .take_while(|node| *node != decision)
+                .all(|node| {
+                    node.attribute("transform")
+                        .is_none_or(|transform| !transform.starts_with("matrix("))
+                }),
+            "{shape}"
+        );
+        assert!(
+            decision
+                .descendants()
+                .all(|node| node.attribute("vector-effect").is_none()),
+            "{shape}"
+        );
+        assert!(decision.children().any(|label| {
+            label.attribute("class") == Some("label")
+                && label
                     .attribute("transform")
-                    .unwrap()
-                    .starts_with("matrix(")
-            );
-            assert!(resized.next_sibling_element().is_some_and(|label| {
-                label.attribute("class") == Some("label")
-                    && label
-                        .attribute("transform")
-                        .is_some_and(|transform| transform.starts_with("translate("))
-            }));
-        }
+                    .is_some_and(|transform| transform.starts_with("translate("))
+        }));
         assert!(
             decision
                 .descendants()
@@ -224,7 +232,6 @@ C0 --> A3"#;
             .unwrap_or_else(|| panic!("missing {suffix}"))
     };
     let stadium = element("-flowchart-B-0");
-    let resized = stadium.first_element_child().unwrap();
     let numbers = |value: &str| {
         value
             .split([' ', ',', '(', ')'])
@@ -232,14 +239,17 @@ C0 --> A3"#;
             .collect::<Vec<_>>()
     };
     let center = numbers(stadium.attribute("transform").unwrap());
-    let matrix = numbers(resized.attribute("transform").unwrap());
-    let outline = resized
+    let outline = stadium
         .descendants()
         .find(|node| node.has_tag_name("path"))
         .unwrap();
+    assert!(outline.ancestors().all(|node| {
+        node.attribute("transform")
+            .is_none_or(|t| !t.starts_with("matrix("))
+    }));
     let path = numbers(outline.attribute("d").unwrap().trim_start_matches('M'));
     let (left_cap, top) = (path[0], path[1]);
-    let border = center[1] + matrix[5] + top * matrix[3];
+    let border = center[1] + top;
 
     let incoming = element("-L_A3_B_0");
     assert!(incoming.attribute("marker-end").is_some());
@@ -259,12 +269,325 @@ C0 --> A3"#;
         .split_once('L')
         .unwrap()
         .0;
-    // Undo the layout transform to check the radius on the curved left end.
+    // Check the radius on the curved left end, around the node's center.
     let point = numbers(start);
-    let x = (point[0] - center[0] - matrix[4]) / matrix[0];
-    let y = (point[1] - center[1] - matrix[5]) / matrix[3];
+    let (x, y) = (point[0] - center[0], point[1] - center[1]);
     // The intersection uses chords of the sampled outline.
     assert!(x < left_cap && ((x - left_cap).hypot(y) - top.abs()).abs() < 0.05);
+}
+
+/// Every shape name a flowchart's `@{ shape: … }` accepts. The registry's other names, such as
+/// `rectWithTitle` or `erBox`, belong to other diagram types, and the flowchart parser refuses them.
+#[cfg(feature = "tala")]
+const FLOWCHART_SHAPES: &[&str] = &[
+    "state",
+    "choice",
+    "note",
+    "composite",
+    "icon",
+    "anchor",
+    "rect",
+    "proc",
+    "process",
+    "rectangle",
+    "rounded",
+    "event",
+    "stadium",
+    "terminal",
+    "pill",
+    "fr-rect",
+    "subprocess",
+    "subproc",
+    "framed-rectangle",
+    "subroutine",
+    "cyl",
+    "db",
+    "database",
+    "cylinder",
+    "datastore",
+    "data-store",
+    "folder",
+    "directory",
+    "bucket",
+    "console",
+    "browser",
+    "person",
+    "circle",
+    "circ",
+    "bang",
+    "cloud",
+    "diam",
+    "decision",
+    "diamond",
+    "question",
+    "hex",
+    "hexagon",
+    "prepare",
+    "lean-r",
+    "lean-right",
+    "in-out",
+    "lean-l",
+    "lean-left",
+    "out-in",
+    "trap-b",
+    "priority",
+    "trapezoid-bottom",
+    "trapezoid",
+    "trap-t",
+    "manual",
+    "trapezoid-top",
+    "inv-trapezoid",
+    "dbl-circ",
+    "double-circle",
+    "doublecircle",
+    "text",
+    "notch-rect",
+    "card",
+    "notched-rectangle",
+    "lin-rect",
+    "lined-rectangle",
+    "lined-process",
+    "lin-proc",
+    "shaded-process",
+    "sm-circ",
+    "start",
+    "small-circle",
+    "fr-circ",
+    "stop",
+    "framed-circle",
+    "fork",
+    "join",
+    "hourglass",
+    "collate",
+    "brace",
+    "comment",
+    "brace-l",
+    "brace-r",
+    "braces",
+    "bolt",
+    "com-link",
+    "lightning-bolt",
+    "doc",
+    "document",
+    "delay",
+    "half-rounded-rectangle",
+    "h-cyl",
+    "das",
+    "horizontal-cylinder",
+    "lin-cyl",
+    "disk",
+    "lined-cylinder",
+    "curv-trap",
+    "curved-trapezoid",
+    "display",
+    "div-rect",
+    "div-proc",
+    "divided-rectangle",
+    "divided-process",
+    "tri",
+    "extract",
+    "triangle",
+    "win-pane",
+    "internal-storage",
+    "window-pane",
+    "f-circ",
+    "junction",
+    "filled-circle",
+    "notch-pent",
+    "loop-limit",
+    "notched-pentagon",
+    "flip-tri",
+    "manual-file",
+    "flipped-triangle",
+    "sl-rect",
+    "manual-input",
+    "sloped-rectangle",
+    "docs",
+    "documents",
+    "st-doc",
+    "stacked-document",
+    "st-rect",
+    "procs",
+    "processes",
+    "stacked-rectangle",
+    "bow-rect",
+    "stored-data",
+    "bow-tie-rectangle",
+    "cross-circ",
+    "summary",
+    "crossed-circle",
+    "tag-doc",
+    "tagged-document",
+    "tag-rect",
+    "tagged-rectangle",
+    "tag-proc",
+    "tagged-process",
+    "flag",
+    "paper-tape",
+    "odd",
+    "lin-doc",
+    "lined-document",
+];
+
+/// Lays a flowchart out with TALA and returns the distance of every edge end from the drawn outline
+/// of the nodes TALA lays out as another shape.
+#[cfg(feature = "tala")]
+fn outline_gaps(text: &str) -> Vec<(String, String, f64)> {
+    ferrigura::probes::with_flowchart_probe(
+        text,
+        &Value::empty_object(),
+        &RenderOptions::default(),
+        ferrigura_render::flowchart::pilot::tala_outline_gaps,
+    )
+    .unwrap_or_else(|error| panic!("{error}\n{text}"))
+}
+
+#[cfg(feature = "tala")]
+fn assert_on_outline(text: &str, gaps: &[(String, String, f64)]) {
+    for (edge, node, gap) in gaps {
+        assert!(gap.abs() < 0.01, "{edge} ends {gap} from {node}\n{text}");
+    }
+}
+
+#[cfg(feature = "tala")]
+#[test]
+fn tala_ends_edges_on_the_outlines_of_bracket_shapes() {
+    // The bracket forms name some shapes the `@{ shape: … }` form does not;
+    // `assert_hub_shapes_fit` covers that form.
+    for node in [
+        "H[/Hub/]",
+        "H[\\Hub\\]",
+        "H[/Hub\\]",
+        "H[\\Hub/]",
+        "H>Hub]",
+        "H(((Hub)))",
+        "H(-Hub-)",
+    ] {
+        let text = format!("flowchart LR\nA --> {node}\nB --> H\nH --> C\nH --> D");
+        assert_on_outline(&text, &outline_gaps(&text));
+    }
+}
+
+// TALA grows a hub to give its edges room on each side. Every shape is drawn again inside the box
+// TALA returns, as it is drawn for a longer label, without scaling its outline.
+#[cfg(feature = "tala")]
+fn assert_hub_shapes_fit(direction: &str) {
+    for shape in FLOWCHART_SHAPES {
+        let text = format!(
+            "flowchart {direction}\nA[In] --> H@{{ shape: {shape}, label: \"Hub\" }}\n\
+             B[In] --> H\nC[In] --> H\nH --> D[Out]\nH -->|label| E[Out]\nH --> F[Out]\n\
+             H --> G[Out]\nF --> A"
+        );
+        let (svg, gaps, boxes) = ferrigura::probes::with_flowchart_probe(
+            &text,
+            &Value::empty_object(),
+            &RenderOptions::default(),
+            ferrigura_render::flowchart::pilot::tala_report,
+        )
+        .unwrap_or_else(|error| panic!("{error}\n{text}"));
+        assert!(!svg.contains("vector-effect"), "{direction} {shape}");
+        assert!(!svg.contains("matrix("), "{direction} {shape}");
+        assert_on_outline(&text, &gaps);
+        for (node, (_, _, width, height), (drawn_width, drawn_height)) in boxes {
+            assert!(
+                drawn_width <= width + 0.01 && drawn_height <= height + 0.01,
+                "{direction} {shape}: {node} draws {drawn_width}x{drawn_height} in \
+                 {width}x{height}"
+            );
+        }
+    }
+}
+
+// A pinned node keeps its box where it is pinned, whatever its shape: a shape TALA grows is drawn
+// again inside that box, a symbol keeps its size at its center, and the edges end on the drawn
+// outline.
+#[cfg(feature = "tala")]
+#[test]
+fn tala_keeps_pinned_hubs_of_every_shape_at_their_pins() {
+    for shape in FLOWCHART_SHAPES {
+        let text = format!(
+            "flowchart LR\nA[In]@{{ x: 0, y: 0 }}\nH@{{ shape: {shape}, label: \"Hub\" }}\n\
+             H@{{ x: 300, y: 40 }}\nA --> H\nB[In] --> H\nC[In] --> H\nH --> D[Out]\n\
+             H -->|label| E[Out]\nH --> F[Out]\nH --> G[Out]\nF --> A"
+        );
+        let (_, gaps, boxes) = ferrigura::probes::with_flowchart_probe(
+            &text,
+            &Value::empty_object(),
+            &RenderOptions::default(),
+            ferrigura_render::flowchart::pilot::tala_report,
+        )
+        .unwrap_or_else(|error| panic!("{error}\n{text}"));
+        assert_on_outline(&text, &gaps);
+        for (node, (x, y, width, height), (drawn_width, drawn_height)) in boxes {
+            assert!(
+                drawn_width <= width + 0.01 && drawn_height <= height + 0.01,
+                "{shape}: {node} draws {drawn_width}x{drawn_height} in {width}x{height}"
+            );
+            let pin = match node.as_str() {
+                "A" => (0.0, 0.0),
+                "H" => (300.0, 40.0),
+                _ => continue,
+            };
+            assert!(
+                (x - pin.0).abs() < 1e-9 && (y - pin.1).abs() < 1e-9,
+                "{shape}: {node} at {x},{y} instead of {pin:?}"
+            );
+        }
+    }
+}
+
+#[cfg(feature = "tala")]
+#[test]
+fn tala_draws_every_hub_shape_inside_its_box_top_to_bottom() {
+    assert_hub_shapes_fit("TB");
+}
+
+#[cfg(feature = "tala")]
+#[test]
+fn tala_draws_every_hub_shape_inside_its_box_bottom_to_top() {
+    assert_hub_shapes_fit("BT");
+}
+
+#[cfg(feature = "tala")]
+#[test]
+fn tala_draws_every_hub_shape_inside_its_box_left_to_right() {
+    assert_hub_shapes_fit("LR");
+}
+
+#[cfg(feature = "tala")]
+#[test]
+fn tala_draws_every_hub_shape_inside_its_box_right_to_left() {
+    assert_hub_shapes_fit("RL");
+}
+
+#[cfg(feature = "tala")]
+#[test]
+fn tala_ends_edges_on_outlines_in_every_direction_and_in_groups() {
+    for direction in ["TB", "BT", "LR", "RL"] {
+        let text = format!(
+            r#"flowchart {direction}
+  subgraph G[Group]
+    P[/Parallel/] -->|to tri| Q@{{ shape: tri, label: "Tri" }}
+    Q --> R@{{ shape: doc, label: "Doc" }}
+    R --> R
+  end
+  X(((Double))) --> P
+  R -->|back| X
+  R --> Y@{{ shape: fork }}
+  Y --> J@{{ shape: junction }}
+  K@{{ shape: anchor }} --> J
+  L@{{ shape: choice }} --> J
+  J --> Z@{{ shape: stop }}
+  S@{{ shape: start }} --> L
+  L --> V@{{ shape: hourglass, label: "Collate" }}
+  V --> W@{{ shape: bolt }}
+  W --> H@{{ shape: h-cyl, label: "Disk" }}
+  H --> X"#
+        );
+        let gaps = outline_gaps(&text);
+        assert!(gaps.len() >= 30, "{direction}: {}", gaps.len());
+        assert_on_outline(&text, &gaps);
+    }
 }
 
 #[cfg(feature = "tala")]
@@ -581,8 +904,18 @@ fn a_document_that_names_tala_falls_back_to_elk_when_tala_declines() {
         id: Some("document".into()),
         ..Default::default()
     };
-    // TALA's measured adapter has no trapezoid outline.
-    let body = "flowchart TB\n  A[/Slope\\] --> B\n";
+    // More nodes than TALA lays out: 10,001 ids of three letters stay within `maxTextSize`.
+    let letters = || b'a'..=b'z';
+    let ids = letters()
+        .flat_map(|a| letters().flat_map(move |b| letters().map(move |c| [a, b, c])))
+        .filter(|id| id != b"end")
+        .take(10_001);
+    let body = ids.fold(String::from("flowchart TB\n"), |mut body, id| {
+        body.push_str(std::str::from_utf8(&id).unwrap());
+        body.push('\n');
+        body
+    });
+    let body = body.as_str();
     let front_matter = format!("---\nconfig:\n  layout: tala\n---\n{body}");
     let directive = format!("%%{{init: {{\"layout\": \"tala\"}}}}%%\n{body}");
     let unnamed = format!("---\nconfig:\n  layout: elk\n---\n{body}");
@@ -593,7 +926,7 @@ fn a_document_that_names_tala_falls_back_to_elk_when_tala_declines() {
             .unwrap_err();
         assert_eq!(
             error.to_string(),
-            "layout: TALA cannot lay out this measured graph"
+            "layout: TALA input exceeds its work limit"
         );
         assert!(renderer.render_with(text, &options).unwrap() == elk);
         assert!(
@@ -712,6 +1045,62 @@ fn feedback_loops_follow_the_declared_reading_direction() {
                     .collect();
                 assert_eq!(lengths, [2, 2, 2, 2, 2, 2, 4]);
             }
+        }
+    }
+}
+
+// TALA lays out a subgraph's members in a scope of their own. Without a direction, that scope
+// has no preferred direction, and wide shapes would stack across the declared one.
+#[cfg(feature = "tala")]
+#[test]
+fn tala_keeps_the_declared_direction_inside_subgraphs() {
+    use ferrigura::probes::with_flowchart_probe;
+    use ferrigura_render::flowchart::pilot;
+
+    let source = r#"flowchart LR
+  subgraph intake [Intake]
+    t@{ shape: tri, label: "Extract" } --> h@{ shape: hex, label: "Prepare" }
+    h --> c@{ shape: cloud, label: "Queue" }
+  end
+  subgraph outer [Outer]
+    subgraph inner [Inner]
+      a["Extract it"] --> b["Prepare it"]
+      b --> e["Queue it"]
+    end
+  end
+  c -- batches --> a"#;
+    for direction in ["LR", "RL", "TB", "BT"] {
+        let text = source.replace("flowchart LR", &format!("flowchart {direction}"));
+        let layout = with_flowchart_probe(
+            &text,
+            &Value::empty_object(),
+            &RenderOptions::default(),
+            pilot::tala_geometry,
+        )
+        .unwrap_or_else(|error| panic!("{direction}: {error}"));
+        let center = |id: &str| {
+            let node = layout["nodes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|node| node["id"] == id)
+                .unwrap_or_else(|| panic!("{direction}: no node {id}"));
+            let x = node["x"].as_f64().unwrap() + node["width"].as_f64().unwrap() / 2.;
+            let y = node["y"].as_f64().unwrap() + node["height"].as_f64().unwrap() / 2.;
+            match direction {
+                "LR" => (x, y),
+                "RL" => (-x, y),
+                "TB" => (y, x),
+                _ => (-y, x),
+            }
+        };
+        for (from, to) in [("t", "h"), ("h", "c"), ("a", "b"), ("b", "e")] {
+            let ((along_from, across_from), (along_to, across_to)) = (center(from), center(to));
+            let (along, across) = (along_to - along_from, (across_to - across_from).abs());
+            assert!(
+                along > 0. && across < along,
+                "{direction}: {to} is not past {from} ({along} along, {across} across)"
+            );
         }
     }
 }

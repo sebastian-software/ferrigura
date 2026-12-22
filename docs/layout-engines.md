@@ -27,10 +27,11 @@ a flowchart's setting selects the engine:
 
 A `flowchart-elk` header draws with ELK whatever the setting says. A
 `layout: tala` from the document or the site configuration is a preference,
-since a document is often written for Mermaid: when TALA cannot lay out the
-measured graph, because of an unsupported shape or topology or exhausted
-layout work, the flowchart is drawn with ELK as if no layout were named,
-without the automatic comparison. The fallback reports no warning. Any other
+since a document is often written for Mermaid: when TALA declines the
+measured graph, because it exceeds TALA's work limits, such as 10,000 nodes,
+or TALA reports a graph it cannot lay out, the flowchart is drawn with ELK as
+if no layout were named, without the automatic comparison. The fallback
+reports no warning. Any other
 TALA failure, such as an invalid measured graph or an internal invariant,
 stays a render error. A TALA request on the render call returns every one of
 these errors. Class, state and entity relationship diagrams lay out any
@@ -42,11 +43,23 @@ name.
 
 The CLI and the npm package include TALA. Rust
 library consumers enable the `tala` Cargo feature. TALA lays out Mermaid flowcharts with nested subgraphs,
-labeled edges, parallel connections, cycles, and self-loops. The measured
-adapter supports rectangular and rounded nodes, diamonds, circles, stadiums,
-cylinders, and hexagons. The measured graph can contain up to 10,000 nodes
-and 50,000 edges, subject to the host's limits and TALA's per-stage work
-budgets. [TALA crate reference](../crates/ferrigura-tala/README.md)
+labeled edges, parallel connections, cycles, and self-loops, and with every
+node shape a flowchart can name. Rectangles, diamonds, circles, stadiums,
+cylinders, and hexagons use TALA's own connection points. TALA lays out
+ellipses as ovals and the other shapes as their bounding boxes, the round ones
+as circles. Ferrigura then
+ends each connection on the outline it draws. When TALA reserves more room for
+a node's connections, Ferrigura draws the shape larger at its own proportions.
+Small symbols, such as junctions, start and stop circles, anchors, choices, and
+fork bars, and icons and images keep their size. The measured graph can contain
+up to 10,000 nodes and 50,000 edges, subject to the host's limits and TALA's
+per-stage work budgets. [TALA crate reference](../crates/ferrigura-tala/README.md)
+
+TALA treats the flowchart's direction as a preference. It weighs the
+direction against route length and turns when it places the nodes, so some
+connections can run across the declared direction. A subgraph without a
+`direction` of its own follows its nearest enclosing direction, as it does
+with ELK.
 
 Select the engine on each render, or name it in the Mermaid document. The
 engine selected on the render call takes precedence over the document.
@@ -54,9 +67,9 @@ Ferrigura applies its built-in design automatically, using the same fonts,
 theme, and SVG renderer with either engine.
 
 A TALA request on the render call returns a render error for another diagram
-type, an unsupported measured shape, unavailable features, or
-exhausted layout work. A document's `layout: tala` draws a flowchart that
-TALA cannot lay out with ELK instead. The CLI and Node.js release builds also report an
+type, a graph TALA cannot lay out, unavailable features, or exhausted layout
+work. A document's `layout: tala` draws a flowchart that TALA cannot lay out
+with ELK instead. The CLI and Node.js release builds also report an
 internal TALA invariant failure as a render error. The caller can retry
 with a different engine.
 

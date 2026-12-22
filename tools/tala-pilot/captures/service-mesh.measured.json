@@ -324,7 +324,7 @@
   ],
   "nodes": [
     {
-      "direction": null,
+      "direction": "LR",
       "height": 0.0,
       "id": "Fulfillment",
       "isGroup": true,
@@ -336,7 +336,7 @@
       "width": 0.0
     },
     {
-      "direction": null,
+      "direction": "LR",
       "height": 0.0,
       "id": "Dispatch",
       "isGroup": true,
@@ -348,7 +348,7 @@
       "width": 0.0
     },
     {
-      "direction": null,
+      "direction": "LR",
       "height": 0.0,
       "id": "Catalog",
       "isGroup": true,
@@ -360,7 +360,7 @@
       "width": 0.0
     },
     {
-      "direction": null,
+      "direction": "LR",
       "height": 0.0,
       "id": "Intake",
       "isGroup": true,

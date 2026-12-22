@@ -161,12 +161,26 @@ A Mermaid `layout: tala` setting selects TALA in a TALA build and falls back to 
 The default CLI build and the published npm packages include TALA.
 The adapter in `flowchart/tala.rs` passes the measured graph to
 `ferrigura_tala::layout_with_presentation` for placement and routing. Both
-engines share label measurement and SVG painting. When TALA grows a node to
-make room for connectors, Ferrigura sizes its outline to the returned box and
-keeps its measured label at the original text size. Edges at a resized
-stadium meet its painted outline. A request with an unsupported shape or a build without TALA
-returns a render error; a document's `layout: tala` is laid out with ELK in that case. See the [layout engine guide](../layout-engines.md)
-for supported shapes and examples.
+engines share label measurement and SVG painting. `shapes::tala_ports` names
+the TALA shape for each node: the rectangles, the diamond, the circle, the
+cylinder and the hexagon keep TALA's own ports, the stadium and the ellipse
+become TALA's oval, the other round shapes circles, the choice a diamond, the lined cylinder a cylinder, and every other
+shape its bounding box. When TALA grows a node to make room for connectors,
+Ferrigura draws the shape again around more room for its label, so the outline
+fills the returned box with its own corners, caps and stroke, and the label
+keeps its text at the center. The symbols (the junction, the start and stop
+circles, the crossed circle, the anchor, the choice, the fork bar, the
+hourglass and the lightning bolt) and the icons and images keep their measured
+size at the center of the box. For every shape other than TALA's own, each edge end moves
+to the first crossing of the drawn outline on its last segment, extended into
+the box when the port stops short; a segment that misses a small symbol
+continues from the port to the outline. TALA places the members of each
+subgraph in a scope of its own and reads a subgraph without a direction as
+having no preferred direction, so the adapter passes such a subgraph the
+direction of its nearest ancestor that has one, or the diagram's. A request
+TALA cannot lay out or a build without TALA returns a render error; a
+document's `layout: tala` is laid out with ELK in that case. See the
+[layout engine guide](../layout-engines.md) for examples.
 
 ### The pipeline
 
@@ -340,5 +354,6 @@ Terminal labels, `slideTerminalLabelsOffFrames` and the like are in `terminal.rs
 - **`direction` on a line takes the line.** The Jison rule matches from the current position, so an edge before it on the same line disappears.
 - **Neo dotted edges lose their dots at a hop.** The reference reads the wrong group for the end gap and rebuilds the dash array as a solid one (`the_dotted_dash_array_reads_the_first_pattern_value_as_the_end` in `line_jumps.rs`).
 - **A marker shortens only for `arrow_point`.** The guard that keeps the last segment long enough assumes 12.5 for the cross and the circle, which the drawing never applies; both are ported as they are.
+- **A given size means something else to each shape.** The handlers read `node.width` and `node.height` as the reference does: most ignore them, the parallelograms add the slant to the width, the bow-tie rectangle and the document keep their own height. To draw a node into the larger box TALA returns, `flowchart/pilot.rs` (`redraw`) gives the shape more room around its label instead, as a longer label would, corrects that room until the drawn box meets TALA's, and puts the label back at the center of the room. A shape whose width follows its height, such as the stadium, grows only as far as the box allows. Some shapes draw off their own center, such as the bucket below its rim; the TALA path centers the drawing in the box.
 - **rough.js at roughness 0 is deterministic in geometry only.** See [Shapes](#shapes). A comparison must look at the geometry, not at the `d`.
 - **`ferrigura-jsmath` is needed here too.** `sin`, `cos`, `tan`, `asin` and `pow` in the rough.js port and the shape outlines are V8's, not the platform's ([0012](../decisions/0012-layout-engines-ported-exactly.md)).

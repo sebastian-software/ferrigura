@@ -74,7 +74,7 @@
   ],
   "nodes": [
     {
-      "direction": null,
+      "direction": "LR",
       "height": 0.0,
       "id": "delivery",
       "isGroup": true,
@@ -86,7 +86,7 @@
       "width": 0.0
     },
     {
-      "direction": null,
+      "direction": "LR",
       "height": 0.0,
       "id": "product",
       "isGroup": true,
@@ -98,7 +98,7 @@
       "width": 0.0
     },
     {
-      "direction": null,
+      "direction": "LR",
       "height": 0.0,
       "id": "stock",
       "isGroup": true,
@@ -110,7 +110,7 @@
       "width": 0.0
     },
     {
-      "direction": null,
+      "direction": "LR",
       "height": 0.0,
       "id": "intake",
       "isGroup": true,

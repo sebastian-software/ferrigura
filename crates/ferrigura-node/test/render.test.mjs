@@ -91,8 +91,13 @@ void test('a document that names TALA follows the addon build feature', () => {
 });
 
 void test('a document that names TALA falls back to ELK when TALA declines', () => {
-  // TALA's measured adapter has no trapezoid outline.
-  const body = 'flowchart TB\n A[/Slope\\] --> B\n';
+  // More nodes than TALA lays out: 10,001 ids of three letters stay within `maxTextSize`.
+  const letters = 'abcdefghijklmnopqrstuvwxyz';
+  const ids = [...letters]
+    .flatMap((a) => [...letters].flatMap((b) => [...letters].map((c) => a + b + c)))
+    .filter((id) => id !== 'end')
+    .slice(0, 10_001);
+  const body = `flowchart TB\n${ids.join('\n')}\n`;
   const named = (layout) => `---\nconfig:\n  layout: ${layout}\n---\n${body}`;
   const renderer = new Renderer();
   const options = { id: 'document' };
@@ -100,7 +105,7 @@ void test('a document that names TALA falls back to ELK when TALA declines', () 
   if (tala) {
     assert.throws(
       () => renderer.render(named('tala'), { ...options, layoutEngine: 'tala' }),
-      /TALA cannot lay out this measured graph/
+      /TALA input exceeds its work limit/
     );
   }
 });
