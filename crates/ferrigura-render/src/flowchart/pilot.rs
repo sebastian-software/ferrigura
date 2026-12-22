@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use crate::RenderError;
 use crate::context::Context;
 use crate::unified::geom::{BBox, Point};
-use crate::unified::label::{Anchor, LabelLayout};
+use crate::unified::label::LabelLayout;
 use crate::unified::pipeline::{self, Measured};
 use crate::unified::shapes::{self, Intersect, ShapeInput, ShapeOutput, TalaPorts};
 use crate::unified::{Config, Section};
@@ -227,21 +227,16 @@ fn apply(
             {
                 return Err(label_does_not_fit(&node.id));
             }
-            let redrawn = if symbol {
-                None
-            } else {
-                redraw(node, shape, config, geometry.width, geometry.height)?
+            // A symbol draws no label to grow and keeps its size. Every other shape grows; the
+            // rectangles TALA places its own ports on always fill the box.
+            let redrawn = match &shape.label {
+                Some(label) if !symbol => {
+                    redraw(node, shape, label, config, geometry.width, geometry.height)?
+                }
+                _ => None,
             };
-            // TALA places the ports of its own rectangles on the box, so they must fill it.
-            let fills = |drawn: &ShapeOutput| {
-                let bounds = drawn.bbox.browser();
-                (bounds.width - geometry.width).abs() <= FIT
-                    && (bounds.height - geometry.height).abs() <= FIT
-            };
-            match redrawn {
-                Some(redrawn) if ports != TalaPorts::Own || fills(&redrawn) => *shape = redrawn,
-                _ if ports == TalaPorts::Own => return Err(label_does_not_fit(&node.id)),
-                _ => {}
+            if let Some(redrawn) = redrawn {
+                *shape = redrawn;
             }
         }
         if !node.is_group
@@ -318,11 +313,12 @@ const FIT: f64 = 0.01;
 fn redraw(
     node: &crate::unified::data::Node,
     shape: &ShapeOutput,
+    label: &LabelLayout,
     config: &Config<'_>,
     width: f64,
     height: f64,
 ) -> Result<Option<ShapeOutput>, RenderError> {
-    let room = Room::new(node, shape, config);
+    let room = Room::new(node, shape, label, config);
     let wanted = (width - shape.bbox.width, height - shape.bbox.height);
     let mut given = wanted;
     let mut slope = (1.0, 1.0);
@@ -412,6 +408,7 @@ impl<'a> Room<'a> {
     fn new(
         node: &crate::unified::data::Node,
         shape: &'a ShapeOutput,
+        label: &LabelLayout,
         config: &'a Config<'a>,
     ) -> Self {
         // The node as the measure step drew it, before it took the size of its box, with the
@@ -420,10 +417,7 @@ impl<'a> Room<'a> {
         node.width = None;
         node.height = None;
         node.min_width = None;
-        let label = shape
-            .label
-            .clone()
-            .unwrap_or_else(|| LabelLayout::of_box(BBox::default()));
+        let label = label.clone();
         let text = label
             .lines
             .iter()
@@ -439,18 +433,18 @@ impl<'a> Room<'a> {
     }
 
     /// The shape drawn around its label with `room` more width and height. The room grows as the
-    /// label's own box would for more text: around its center across a centered label, from its
-    /// origin otherwise, and down from its top. The label keeps its text and moves to the center
+    /// label's own box would for more text: around its center across, as a flowchart centers
+    /// every node label, and down from its top. The label keeps its text and moves to the center
     /// of the room.
     fn draw(&self, room: (f64, f64)) -> Result<ShapeOutput, RenderError> {
         let own = self.label.bbox;
-        let x = if self.label.anchor == Anchor::Start {
-            own.x
-        } else {
-            own.x - room.0 / 2.0
-        };
         let mut grown = self.label.clone();
-        grown.bbox = BBox::new(x, own.y, own.width + room.0, own.height + room.1);
+        grown.bbox = BBox::new(
+            own.x - room.0 / 2.0,
+            own.y,
+            own.width + room.0,
+            own.height + room.1,
+        );
         let mut drawn = shapes::draw(&ShapeInput {
             node: &self.node,
             label: Some(&grown),
