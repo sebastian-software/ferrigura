@@ -462,6 +462,7 @@ e2e/diagrams/er-diagram/visual-check/simple-er-diagram-without-htmllabels-handdr
 e2e/diagrams/flowchart/baseline/edges/curve-step-after.mmd	8e8987f642ca917d
 e2e/diagrams/flowchart/baseline/edges/line-hops-off.mmd	219a5d43c07161cf
 e2e/diagrams/flowchart/baseline/edges/line-hops-on.mmd	8bd04045d18660ff
+e2e/diagrams/flowchart/baseline/shapes/bracket-ellipse.mmd	bfcc1bd792173d2d
 e2e/diagrams/flowchart/baseline/subgraphs/title-position-config.mmd	3cc8d30ef3e619af
 e2e/diagrams/flowchart/baseline/subgraphs/title-position-edge-from-above.mmd	8ffebd3f356e83b1
 e2e/diagrams/flowchart/baseline/subgraphs/title-position-elk.mmd	a7bd48f4a9cab4e3
@@ -552,6 +553,7 @@ e2e/diagrams/flowchart/nightly-check/icon/07-should-render-registered-icons-on-t
 e2e/diagrams/flowchart/nightly-check/icon/08-should-render-icons-from-fontawesome-library-on-theme-forest.mmd	eac29dfb97afeb0a
 e2e/diagrams/flowchart/nightly-check/icon/09-should-render-icons-from-fontawesome-library-on-theme-neutral.mmd	4056cb94507700ca
 e2e/diagrams/flowchart/nightly-check/icon/10-should-render-registered-icons-on-theme-neutral.mmd	bb5bc044a7030da6
+e2e/diagrams/flowchart/nightly-check/layout-tala-ellipse.mmd	4465807b960c93ff
 e2e/diagrams/flowchart/nightly-check/layout-tala-pins.mmd	8566dc85aafb33cd
 e2e/diagrams/flowchart/nightly-check/recursive-flow-with-keepentrynodeontop-false-keeps-the-default-layout-7827.mmd	5497c10e7f241c87
 e2e/diagrams/flowchart/nightly-check/redux-color-subgraphs/01-should-render-subgraphs-subgraph-containers.mmd	cd3c51dd53c1df48

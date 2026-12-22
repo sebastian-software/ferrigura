@@ -593,3 +593,66 @@ fn the_top_level_line_hops_turn_hops_off_or_give_way_to_the_engine_key() {
         arcs
     );
 }
+
+#[test]
+fn an_ellipse_is_a_terminal_and_its_edges_meet_its_outline() {
+    let svg = render(
+        "flowchart LR\n  A(-Start-) --> B[Next]\n",
+        &Value::empty_object(),
+    )
+    .expect("renders");
+    let document = roxmltree::Document::parse(&svg).expect("valid SVG");
+    let node = document
+        .descendants()
+        .find(|node| {
+            node.attribute("id")
+                .is_some_and(|id| id.ends_with("-flowchart-A-0"))
+        })
+        .expect("node A");
+    assert_eq!(node.attribute("data-role"), Some("terminal"));
+    let transform = node.attribute("transform").expect("a transform");
+    let (cx, cy) = transform
+        .strip_prefix("translate(")
+        .and_then(|rest| rest.strip_suffix(')'))
+        .and_then(|inner| inner.split_once(", "))
+        .map(|(x, y)| (x.parse::<f64>().unwrap(), y.parse::<f64>().unwrap()))
+        .expect("a translation");
+    let outline = node
+        .children()
+        .find(|child| child.has_tag_name("path"))
+        .and_then(|path| path.attribute("d"))
+        .expect("the outline");
+    // `M-rx,0A rx,ry …`
+    let radii = outline.split_once('A').expect("an arc").1;
+    let (rx, rest) = radii.split_once(',').expect("rx");
+    let ry = rest.split_once(' ').expect("ry").0;
+    let (rx, ry) = (rx.parse::<f64>().unwrap(), ry.parse::<f64>().unwrap());
+    assert!(rx > ry, "{outline}");
+    let edge = document
+        .descendants()
+        .find(|node| node.attribute("data-id") == Some("L_A_B_0"))
+        .and_then(|edge| edge.attribute("d"))
+        .expect("the edge");
+    let (x, y) = edge
+        .strip_prefix('M')
+        .and_then(|rest| rest.split_once('L'))
+        .and_then(|(start, _)| start.split_once(','))
+        .map(|(x, y)| (x.parse::<f64>().unwrap(), y.parse::<f64>().unwrap()))
+        .expect("the start");
+    let on = ((x - cx) / rx).powi(2) + ((y - cy) / ry).powi(2);
+    assert!((on - 1.0).abs() < 0.01, "{on} for {edge}");
+}
+
+#[test]
+fn the_ellipse_has_no_shape_name() {
+    // Mermaid 13 draws `(-text-)` as an ellipse but keeps `ellipse` out of the shape names.
+    let error = render(
+        "flowchart LR\n  A@{ shape: ellipse }\n",
+        &Value::empty_object(),
+    )
+    .expect_err("no such shape");
+    assert!(
+        error.to_string().contains("No such shape: ellipse"),
+        "{error}"
+    );
+}

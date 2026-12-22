@@ -329,10 +329,17 @@ fn resize_outline(shape: &mut ShapeOutput, geometry: &Node) -> Result<(), Render
         offset.x = (offset.x + center.x) * scale_x + x - center.x;
         offset.y = (offset.y + center.y) * scale_y + y - center.y;
     }
-    if let Intersect::Polygon { points } = &mut shape.intersect {
-        for point in points {
-            *point = Point::new(point.x * scale_x + x, point.y * scale_y + y);
+    match &mut shape.intersect {
+        Intersect::Polygon { points } => {
+            for point in points {
+                *point = Point::new(point.x * scale_x + x, point.y * scale_y + y);
+            }
         }
+        Intersect::Ellipse { rx, ry } => {
+            *rx *= scale_x;
+            *ry *= scale_y;
+        }
+        _ => {}
     }
     let element = shape.element;
     shape.element = BBox::new(
