@@ -251,16 +251,18 @@ impl<'a> Grammar<'a, '_> {
     }
 
     /// `text: alphaNumToken | text textNoTagsToken | STR | MD_STR`: the text, whose parts are
-    /// concatenated.
-    fn text(&mut self) -> Result<String, ParseError> {
+    /// concatenated, and whether it is Markdown: a text that starts with a markdown string
+    /// (`` "`…`" ``) has the grammar's type `markdown`.
+    fn text(&mut self) -> Result<(String, bool), ParseError> {
         if !starts_text(self.peek()) {
             return Err(self.error("expected text"));
         }
+        let markdown = self.peek() == Token::MdStr;
         let mut text = self.take().to_owned();
         while continues_text(self.peek()) {
             text.push_str(self.take());
         }
-        Ok(text)
+        Ok((text, markdown))
     }
 
     /// `classDefStatement: CLASSDEF SPACE idString SPACE stylesOpt`.
@@ -306,7 +308,7 @@ impl<'a> Grammar<'a, '_> {
     /// delimiter and no text after it gets the arrow appended, as the grammar does.
     fn axis(&mut self, is_x: bool) -> Result<(), ParseError> {
         self.pos += 1;
-        let mut first = self.text()?;
+        let (mut first, first_markdown) = self.text()?;
         let (left_or_bottom, right_or_top) = if self.accept(Token::AxisDelimiter) {
             if starts_text(self.peek()) {
                 (first, Some(self.text()?))
@@ -317,6 +319,15 @@ impl<'a> Grammar<'a, '_> {
         } else {
             (first, None)
         };
+        if first_markdown {
+            self.db.mark_markdown(&left_or_bottom);
+        }
+        let right_or_top = right_or_top.map(|(text, markdown)| {
+            if markdown {
+                self.db.mark_markdown(&text);
+            }
+            text
+        });
         match (is_x, right_or_top) {
             (true, right) => {
                 self.db.set_x_axis_left_text(&left_or_bottom);
@@ -337,7 +348,10 @@ impl<'a> Grammar<'a, '_> {
     /// `QUADRANT_n text`.
     fn quadrant_details(&mut self, quadrant: usize) -> Result<(), ParseError> {
         self.pos += 1;
-        let text = self.text()?;
+        let (text, markdown) = self.text()?;
+        if markdown {
+            self.db.mark_markdown(&text);
+        }
         self.db.set_quadrant_text(quadrant, &text);
         Ok(())
     }
@@ -345,7 +359,10 @@ impl<'a> Grammar<'a, '_> {
     /// `points`: `text point_start point_x point_y stylesOpt?`, with the class name between the text
     /// and the point's start when there is one.
     fn points(&mut self) -> Result<(), ParseError> {
-        let text = self.text()?;
+        let (text, markdown) = self.text()?;
+        if markdown {
+            self.db.mark_markdown(&text);
+        }
         let class_name = if self.peek() == Token::ClassName {
             self.take().to_owned()
         } else {
@@ -362,5 +379,38 @@ impl<'a> Grammar<'a, '_> {
         self.db
             .add_point(&text, &class_name, x, y, &styles)
             .map_err(|message| self.db_error(message))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse;
+
+    #[test]
+    fn a_text_that_starts_with_a_markdown_string_is_marked_as_markdown() {
+        // The grammar gives a text the type `markdown` when it starts with a markdown string;
+        // Mermaid 13 reads such a label as Markdown (D225).
+        let model = parse(concat!(
+            "quadrantChart\n",
+            "  x-axis \"`**Low**`\" --> \"High\"\n",
+            "  y-axis Bottom --> \"`*Top*`\"\n",
+            "  quadrant-1 \"`We **expand**`\"\n",
+            "  quadrant-2 \"Plain\"\n",
+            "  \"`**A**`\": [0.3, 0.6]\n",
+            "  B: [0.4, 0.2]\n",
+        ))
+        .expect("parses");
+        assert_eq!(
+            model.markdown_texts,
+            ["**Low**", "*Top*", "We **expand**", "**A**"]
+        );
+        assert_eq!(model.quadrant1_text, "We **expand**");
+    }
+
+    #[test]
+    fn a_chart_without_markdown_strings_marks_nothing() {
+        let model =
+            parse("quadrantChart\n  quadrant-1 \"Plain\"\n  A: [0.3, 0.6]\n").expect("parses");
+        assert!(model.markdown_texts.is_empty());
     }
 }
