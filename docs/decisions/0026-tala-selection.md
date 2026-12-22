@@ -17,12 +17,20 @@ document's layout setting. An explicit `elk` is available for the diagram
 types that use ELK. An explicit `tala` lays out flowcharts in either look.
 An unavailable engine or unsupported input returns a render error.
 
+Without a request, a flowchart's Mermaid `layout` setting, from the document
+or the site configuration, selects the engine: `tala` selects TALA, with the
+same render errors as the request, and every other name selects ELK. A build
+without TALA lays out `layout: tala` with ELK, as it does any layout name it
+does not run, so a document written for Mermaid still renders. A
+`flowchart-elk` header selects ELK. Other diagram types keep their own
+layout for `layout: tala`.
+
 With TALA enabled, automatic selection compares small, strongly connected
 flowcharts of four to eight rectangles linked by plain `-->` arrows. Groups, self-loops, labeled edges and
 more than two extra links beyond the node count rule out the extra search.
 TALA must shorten total route length compared with ELK. The main cycle
 must connect neighboring grid cells with straight routes. ELK handles ties, unsuccessful trials,
-and explicit document layouts.
+and documents that name a layout.
 
 In the default look, Ferrigura checks whether four, six or eight steps form
 a cycle in declaration order. It allows one additional return from the second

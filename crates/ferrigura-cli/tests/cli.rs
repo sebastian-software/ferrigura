@@ -119,6 +119,32 @@ fn tala_selection_renders_flowcharts() {
     assert!(stdout(&svg).contains("Output"));
 }
 
+#[test]
+fn a_document_that_names_a_layout_selects_its_engine() {
+    let flow = "flowchart LR\n  Plan --> Code --> Build --> Test --> Ship --> Watch\n  Test --> Plan\n  Watch --> Plan\n";
+    let named = |layout: &str| format!("---\nconfig:\n  layout: {layout}\n---\n{flow}");
+    let draw = |text: &str, engine: Option<&str>| {
+        let mut args = vec!["--id", "document"];
+        if let Some(engine) = engine {
+            args.extend(["--layout-engine", engine]);
+        }
+        let output = run(&args, text);
+        assert!(output.status.success(), "{}", stderr(&output));
+        stdout(&output)
+    };
+    let tala = named("tala");
+    let elk = draw(&tala, Some("elk"));
+    // The render call's engine takes precedence over the document.
+    assert_eq!(draw(&named("elk"), None), elk);
+    if cfg!(feature = "tala") {
+        assert_eq!(draw(&tala, None), draw(&tala, Some("tala")));
+        assert_ne!(draw(&tala, None), elk);
+    } else {
+        // A build without TALA lays the document out with ELK.
+        assert_eq!(draw(&tala, None), elk);
+    }
+}
+
 #[cfg(feature = "tala")]
 #[test]
 fn optimized_tala_cli_can_route_a_labeled_self_loop() {

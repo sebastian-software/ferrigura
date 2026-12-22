@@ -383,6 +383,13 @@ impl Renderer {
             ));
         }
         let prepared = self.prepare(text, source, options, plugin, max_edges, engine)?;
+        #[cfg(feature = "tala")]
+        let engine = engine.or_else(|| {
+            (kind == DiagramType::Flowchart
+                && configured_layout(Some(self.site.settings()), &prepared) == Some("tala")
+                && !ferrigura_syntax::requests_elk(&prepared.source))
+            .then_some(LayoutEngine::Tala)
+        });
         let sources = options
             .no_embed_fonts
             .then_some(options.font_sources.as_slice());
@@ -1226,6 +1233,13 @@ impl Prepared<'_> {
             },
         }
     }
+}
+
+/// The top-level `layout` the user set, in the text or the site configuration, as the merged view
+/// reads it; `None` when neither sets one, since the schema's default is not a choice.
+#[cfg(feature = "tala")]
+fn configured_layout<'a>(site: Option<&Value>, prepared: &'a Prepared<'_>) -> Option<&'a str> {
+    user_sets_layout(site, &prepared.directive).then_some(prepared.view.globals.layout.as_str())
 }
 
 /// Whether the top-level `layout` is set by the user: in the site configuration (`initialize`) or in

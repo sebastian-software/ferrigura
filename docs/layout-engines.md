@@ -6,11 +6,31 @@ Choose TALA when a group-heavy or cyclic diagram needs to fit a narrow column. I
 
 ## Automatic selection
 
-Ferrigura tries TALA when all four to eight rectangular steps can reach one another by following ordinary `-->` arrows. The flowchart must have no groups, self-loops or edge labels and at most two more links than steps. A loop with an odd number of links cannot fit this grid and skips the search. Ferrigura keeps TALA when it can draw a compact grid with shorter total routes than a bent ELK drawing. Otherwise it keeps ELK. An explicit layout or a `flowchart-elk` header skips this comparison.
+Ferrigura tries TALA when all four to eight rectangular steps can reach one another by following ordinary `-->` arrows. The flowchart must have no groups, self-loops or edge labels and at most two more links than steps. A loop with an odd number of links cannot fit this grid and skips the search. Ferrigura keeps TALA when it can draw a compact grid with shorter total routes than a bent ELK drawing. Otherwise it keeps ELK. An engine selected on the render call, a Mermaid `layout` setting or a `flowchart-elk` header skips this comparison.
 
 In the default look, a loop of four, six or eight steps can follow the order in which the source introduces them. Each step must lead to the next, and the last must lead back to the first. ELK favors a single line. Ferrigura gives TALA two rows for horizontal layouts or two columns for vertical layouts. A second arrow back to the start can turn twice between them. See [the delivery cycle](https://ferrigura.dev/comparisons/feedback-loops/).
 
 Comparing layouts costs more time than running ELK alone. Select `elk` to skip the extra work, or `tala` to use TALA beyond these small cycles.
+
+## Layout in the document
+
+Mermaid's top-level `layout` setting can come from front matter
+(`config.layout`), an init directive or the site configuration. The
+document's value overrides the site's. Without an engine on the render call,
+a flowchart's setting selects the engine:
+
+| `layout`                    | Flowchart                                                    |
+| --------------------------- | ------------------------------------------------------------ |
+| not set                     | ELK, or TALA through the automatic selection in a TALA build |
+| `tala`                      | TALA in a TALA build, ELK in a build without TALA            |
+| `elk`, `dagre` or any other | ELK Layered                                                  |
+
+A `flowchart-elk` header draws with ELK whatever the setting says. With
+`layout: tala`, TALA reports the same render errors as a TALA request on the
+render call. Class, state and entity relationship diagrams lay out any
+`layout` name, `tala` included, with ELK Layered. Mindmaps use ELK for
+`elk` and `elk.*`, the tidy tree for `tidy-tree`, and cose-bilkent for any
+other name.
 
 ## Select TALA
 
@@ -22,13 +42,13 @@ cylinders, and hexagons. The measured graph can contain up to 10,000 nodes
 and 50,000 edges, subject to the host's limits and TALA's per-stage work
 budgets. [TALA crate reference](../crates/ferrigura-tala/README.md)
 
-Select the engine on each render. The selected engine takes precedence over
-the Mermaid layout setting in the document. Ferrigura applies its built-in
-design automatically, using the same fonts, theme, and SVG renderer with
-either engine.
+Select the engine on each render, or name it in the Mermaid document. The
+engine selected on the render call takes precedence over the document.
+Ferrigura applies its built-in design automatically, using the same fonts,
+theme, and SVG renderer with either engine.
 
-A TALA request returns a render error for another diagram type, an
-unsupported measured shape, unavailable features, or
+A TALA request on the render call returns a render error for another diagram
+type, an unsupported measured shape, unavailable features, or
 exhausted layout work. The CLI and Node.js release builds also report an
 internal TALA invariant failure as a render error. The caller can retry
 with a different engine.
