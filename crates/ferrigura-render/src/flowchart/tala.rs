@@ -45,14 +45,6 @@ fn solve(
     automatic: bool,
 ) -> Result<bool, RenderError> {
     let mut graph = graph_of(measured);
-    if let Ok(path) = std::env::var("TALA_DUMP") {
-        let v = serde_json::json!({
-            "direction": graph.direction,
-            "nodes": graph.nodes.iter().map(|n| serde_json::json!({"id": n.id, "parentId": n.parent_id, "direction": n.direction, "isGroup": n.is_group, "shape": n.shape, "width": n.width, "height": n.height, "label": n.label, "labelWidth": n.label_width, "labelHeight": n.label_height})).collect::<Vec<_>>(),
-            "edges": graph.edges.iter().map(|e| serde_json::json!({"id": e.id, "source": e.source, "target": e.target, "sourceArrow": e.source_arrow, "targetArrow": e.target_arrow, "label": e.label, "labelWidth": e.label_width, "labelHeight": e.label_height})).collect::<Vec<_>>(),
-        });
-        std::fs::write(path, serde_json::to_string_pretty(&v).unwrap()).unwrap();
-    }
     if super::policy::reading_axis(&measured.data) {
         let routed = fold(measured, &graph);
         if routed || automatic {
