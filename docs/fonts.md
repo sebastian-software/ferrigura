@@ -83,6 +83,26 @@ do not share a configuration-only font cache. Low-level resolved `Arc<Face>` han
 usable after their registry is dropped. Replacing a registration leaves old handles valid, but
 embedding old and new bytes with identical family/weight/style in one SVG is rejected.
 
+## Formatted runs
+
+A run of a label carries its format beside its face (`ferrigura_text::TextFormat`). A sub- or
+superscript run (`<sub>`, `<sup>`) is measured and drawn in its face at the size and offset of the
+face's `OS/2` table (`ySubscriptYSize`, `ySubscriptYOffset`, `ySuperscriptYSize`,
+`ySuperscriptYOffset`), rounded to 1/1000 px; Lexica Ultralegible sets it at 0.699 of the size,
+0.14 em below or 0.479 em above the baseline. A face whose values are missing or outside 0.4 to 1 em
+for the size and 0 to 1 em for the offset takes Mermaid 13's: the size divided by 1.2, 0.3 em down
+and 0.4 em up. The line keeps its pitch. Underline and strike-through (`<u>`, `<s>` and their
+aliases) are the run's `text-decoration`: they change no measure, and the viewer draws them from
+the face's `post` and `OS/2` tables, which the embedded subsets keep. A formatted run falls back to
+the other designs of its family and the fallback faces as every run does.
+
+A code span is a run in the monospace family: the bundled Atkinson Hyperlegible Mono by default, or
+the family registered under the alias `monospace`, and the text face when that alias is not
+registered. Its weight and style follow the run. Its `tspan` names the family through the CSS
+variable `--fg-code`, which the embedded output binds to the embedded mono subset only when a code
+run exists, so a diagram with no code span declares nothing more. The space before a code span is
+measured and drawn in the face of the text around it.
+
 ## Renderer roles
 
 Global primary selection reaches the unified labels and titles and every custom renderer.

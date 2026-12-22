@@ -482,10 +482,7 @@ fn wrapping_handles_keep_words_trailing_spaces_empty_words_and_errors() {
         FontWeight::Normal,
         FontStyle::Normal,
     );
-    let invalid_word = Word {
-        text: "abc".into(),
-        face: invalid,
-    };
+    let invalid_word = Word::new("abc", invalid);
     assert_eq!(
         measure_words(std::slice::from_ref(&invalid_word), 16.0, str::to_owned),
         Err(TextError::InvalidFont)
@@ -501,10 +498,7 @@ fn wrapping_handles_keep_words_trailing_spaces_empty_words_and_errors() {
     let sans = reg
         .resolve("Sans", FontWeight::Normal, FontStyle::Normal)
         .unwrap();
-    let w = |text: &str| Word {
-        text: text.to_owned(),
-        face: &sans,
-    };
+    let w = |text: &str| Word::new(text.to_owned(), &sans);
 
     // fit_line_keeping_words: line that already fits stays intact.
     let short = [w("hi")];

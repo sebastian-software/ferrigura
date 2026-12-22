@@ -34,9 +34,15 @@ execFileSync(
 
 const directory = join(repositoryRoot, 'target/custom-font-renderers');
 const files: string[] = JSON.parse(await readFile(join(directory, 'fixtures.json'), 'utf8'));
-const expected = ['sequence', 'gantt', 'xychart', 'quadrant'].flatMap((kind) =>
-  ['sans', 'mono'].map((variant) => `${kind}-${variant}.svg`)
-);
+const expected = [
+  'sequence',
+  'gantt',
+  'xychart',
+  'quadrant',
+  'gantt-rich',
+  'xychart-rich',
+  'quadrant-rich',
+].flatMap((kind) => ['sans', 'mono'].map((variant) => `${kind}-${variant}.svg`));
 assert.deepEqual(
   [...files].sort(),
   expected.sort(),

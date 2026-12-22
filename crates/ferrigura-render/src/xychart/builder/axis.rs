@@ -63,6 +63,7 @@ enum Domain {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Axis {
     fonts: crate::fonts::FontContext,
+    markdown: bool,
     domain: Domain,
     screen_scale: f64,
     title: String,
@@ -90,6 +91,13 @@ impl Axis {
     /// Applies the chart's host font inputs to axis measurements.
     pub fn with_fonts(mut self, fonts: crate::fonts::FontContext) -> Self {
         self.fonts = fonts;
+        self
+    }
+
+    /// Reads every label as Markdown (`markdownAlwaysOn`).
+    #[must_use]
+    pub fn with_markdown(mut self, markdown: bool) -> Self {
+        self.markdown = markdown;
         self
     }
 
@@ -125,6 +133,7 @@ impl Axis {
         };
         Self {
             fonts: crate::fonts::FontContext::bundled(),
+            markdown: false,
             domain,
             screen_scale,
             title: title.clone(),
@@ -262,6 +271,7 @@ impl Axis {
                 categories,
                 self.config.label_font_size,
                 self.screen_scale,
+                self.markdown,
             ),
             Domain::Linear(domain) => {
                 let texts: Vec<String> = self
@@ -275,6 +285,7 @@ impl Axis {
                     &texts,
                     self.config.label_font_size,
                     self.screen_scale,
+                    self.markdown,
                 )
             }
         }
@@ -348,6 +359,7 @@ impl Axis {
                 &[self.title.as_str()],
                 config.title_font_size,
                 self.screen_scale,
+                self.markdown,
             )?;
             let height_required = space.height + config.title_padding * 2.0;
             self.title_text_height = space.height;
@@ -393,6 +405,7 @@ impl Axis {
                 &[self.title.as_str()],
                 config.title_font_size,
                 self.screen_scale,
+                self.markdown,
             )?;
             let width_required = space.height + config.title_padding * 2.0;
             self.title_text_height = space.height;

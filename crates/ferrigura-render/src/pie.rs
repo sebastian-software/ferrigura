@@ -16,12 +16,14 @@ use ferrigura_jsmath::{cos, sin};
 use ferrigura_model::config::PieDiagramConfig;
 use ferrigura_model::pie::{PieDiagram, PieSection};
 use ferrigura_model::theme::{ThemeTokens, Token};
+use ferrigura_syntax::label::quoted_markdown;
 use ferrigura_text::{
     EmbeddedFamily, FontStyle, FontWeight, Run, embed_runs, layout_width, measure, measure_box,
 };
 
 use crate::RenderError;
 use crate::a11y;
+use crate::chart_label::{ChartLabel, TextAnchor, emphasis_face};
 use crate::context::{Context, ThemeView};
 use crate::svg::{
     arc_path, escape_css_tail_in_place, escape_into, font_faces_capacity, font_faces_css_into,
@@ -121,6 +123,8 @@ pub fn render_with_ring(
     let legend_size = tokens.pie_legend_text_size.px().unwrap_or(16.0);
     let title_size = tokens.pie_title_text_size.px().unwrap_or(25.0);
 
+    let fonts = input.text_fonts();
+    let always_on = input.globals.markdown_always_on(None, false);
     let legend_labels: Vec<String> = sections
         .iter()
         .map(|section| {
@@ -132,11 +136,42 @@ pub fn render_with_ring(
             }
         })
         .collect();
+    // Mermaid 13 reads the title and the legend as it reads every label (D225, #1368): a legend
+    // label written as a markdown string is Markdown without its backticks, and the `showData`
+    // suffix is plain text after it.
+    let legend_rich: Vec<Option<ChartLabel>> = sections
+        .iter()
+        .map(|section| {
+            let marked = quoted_markdown(&format!("\"{}\"", section.label)).is_some();
+            let written = if marked {
+                &section.label[1..section.label.len() - 1]
+            } else {
+                section.label.as_str()
+            };
+            let text = if input.diagram.show_data {
+                format!("{written} [{}]", number(section.value))
+            } else {
+                written.to_owned()
+            };
+            let label = ChartLabel::read(
+                &fonts,
+                &text,
+                legend_size,
+                marked || always_on,
+                None,
+                FontStyle::Normal,
+            )?;
+            Ok((!label.is_plain()).then_some(label))
+        })
+        .collect::<Result<_, RenderError>>()?;
     // The legend's widths are the boxes its `getBoundingClientRect` gives (`pieRenderer.ts` 183-188).
     let mut longest_text_width: f64 = 0.0;
-    for label in &legend_labels {
-        longest_text_width =
-            longest_text_width.max(measure_box(&sans, label, legend_size)?.width());
+    for (label, rich) in legend_labels.iter().zip(&legend_rich) {
+        let width = match rich {
+            Some(rich) => rich.width(),
+            None => measure_box(&sans, label, legend_size)?.width(),
+        };
+        longest_text_width = longest_text_width.max(width);
     }
 
     let legend_height = if ring {
@@ -173,31 +208,37 @@ pub fn render_with_ring(
     }
     let value_x = 24.0 + longest_text_width + 32.0 + value_width;
     let percent_x = value_x + 24.0 + percent_width;
-    let total_legend_height = sections.len() as f64 * legend_height;
+    // A row is taller by the extra lines of its label, and the rows after it move down.
+    let row_extras: Vec<f64> = legend_rich
+        .iter()
+        .map(|rich| rich.as_ref().map_or(0.0, ChartLabel::extra_height))
+        .collect();
+    let mut extra_above = 0.0;
+    let row_tops: Vec<f64> = row_extras
+        .iter()
+        .enumerate()
+        .map(|(index, extra)| {
+            let top = index as f64 * legend_height + extra_above;
+            extra_above += extra;
+            top
+        })
+        .collect();
+    let total_legend_height = sections.len() as f64 * legend_height + extra_above;
     let mut chart_height = HEIGHT;
     let mut chart_width = PIE_WIDTH + MARGIN;
-    let legend_offset = legend_height * sections.len() as f64 / 2.0;
+    let legend_offset = total_legend_height / 2.0;
     let horizontal_text = -longest_text_width / 2.0 - (LEGEND_RECT_SIZE + LEGEND_SPACING);
     let mut pie_transform: Option<String> = None;
     let legend_transform = |index: usize| -> String {
         let (x, y) = match config.legend_position.as_str() {
-            "center" => (
-                horizontal_text,
-                index as f64 * legend_height - legend_offset,
-            ),
-            "top" => (horizontal_text, index as f64 * legend_height - radius),
-            "bottom" => (
-                horizontal_text,
-                index as f64 * legend_height - (-radius - legend_height),
-            ),
+            "center" => (horizontal_text, row_tops[index] - legend_offset),
+            "top" => (horizontal_text, row_tops[index] - radius),
+            "bottom" => (horizontal_text, row_tops[index] - (-radius - legend_height)),
             "left" => (
                 -radius - (LEGEND_RECT_SIZE + LEGEND_SPACING),
-                index as f64 * legend_height - legend_offset,
+                row_tops[index] - legend_offset,
             ),
-            _ => (
-                12.0 * LEGEND_RECT_SIZE,
-                index as f64 * legend_height - legend_offset,
-            ),
+            _ => (12.0 * LEGEND_RECT_SIZE, row_tops[index] - legend_offset),
         };
         format!("translate({}, {})", number(x), number(y))
     };
@@ -229,7 +270,19 @@ pub fn render_with_ring(
     } else {
         layout_width(measure(&sans, title, title_size)?)
     };
-    let title_width = if title.is_empty() {
+    let title_rich = ChartLabel::read(
+        &fonts,
+        &input.diagram.title,
+        title_size,
+        always_on,
+        None,
+        FontStyle::Normal,
+    )?;
+    let title_rich = (!title.is_empty() && !title_rich.is_plain()).then_some(title_rich);
+    let title_extra = title_rich.as_ref().map_or(0.0, ChartLabel::extra_height);
+    let title_width = if let Some(rich) = &title_rich {
+        rich.width()
+    } else if title.is_empty() {
         0.0
     } else {
         measure_box(&sans, title, title_size)?.width()
@@ -242,7 +295,7 @@ pub fn render_with_ring(
         let heading = if title.is_empty() {
             0.0
         } else {
-            title_size + 22.0
+            title_size + 22.0 + title_extra
         };
         chart_height = (radius * 2.0 + 40.0).max(total_legend_height + 36.0) + heading;
         (
@@ -251,11 +304,18 @@ pub fn render_with_ring(
             (chart_height + heading) / 2.0,
         )
     } else {
+        // The lines of a title grow up from its baseline, and the view box with them.
+        chart_height += title_extra;
         (
             view_box_x,
             layout_unit(view_box_right - view_box_x),
             HEIGHT / 2.0,
         )
+    };
+    let view_box_y = if title_extra > 0.0 && !ring {
+        -title_extra
+    } else {
+        0.0
     };
 
     let slice_labels: Vec<String> = visible
@@ -269,21 +329,36 @@ pub fn render_with_ring(
         text: title,
         face: &sans,
     });
-    for label in legend_labels.iter().chain(&slice_labels) {
+    for (label, rich) in legend_labels.iter().zip(&legend_rich) {
+        match rich {
+            Some(rich) => runs.extend(rich.text_runs()),
+            None => runs.push(Run {
+                text: label,
+                face: &sans,
+            }),
+        }
+    }
+    if let Some(rich) = &title_rich {
+        runs.extend(rich.text_runs());
+    }
+    for label in &slice_labels {
         runs.push(Run {
             text: label,
             face: &sans,
         });
     }
+    // The total and the values are drawn at weight 600: in the bold face once a label embeds it.
+    let emphasis =
+        emphasis_face(&mut legend_rich.iter().flatten().chain(&title_rich)).unwrap_or(&sans);
     if ring {
         runs.push(Run {
             text: &sum,
-            face: &sans,
+            face: emphasis,
         });
         for (v, p) in &values {
             runs.push(Run {
                 text: v,
-                face: &sans,
+                face: emphasis,
             });
             runs.push(Run {
                 text: p,
@@ -429,22 +504,31 @@ pub fn render_with_ring(
     } else {
         -title_advance / 2.0
     };
-    body.push_str("<text class=\"pieTitleText\"");
-    push_attribute(&mut body, "fill", &tokens.pie_title_text_color);
-    body.push_str(" x=\"");
-    push_number(&mut body, title_x);
-    body.push_str("\" y=\"");
-    push_number(
-        &mut body,
-        if ring {
-            title_size + 10.0 - center_y
+    let title_y = if ring {
+        title_size + 10.0 - center_y
+    } else {
+        -(HEIGHT - 50.0) / 2.0
+    };
+    if let Some(rich) = &title_rich {
+        let mut attributes = String::from(" class=\"pieTitleText\"");
+        push_attribute(&mut attributes, "fill", &tokens.pie_title_text_color);
+        let (anchor, x, y) = if ring {
+            (TextAnchor::Start, title_x, title_y)
         } else {
-            -(HEIGHT - 50.0) / 2.0
-        },
-    );
-    body.push_str("\">");
-    label_text_into(&mut body, title, &sans);
-    body.push_str("</text>");
+            (TextAnchor::Middle, 0.0, title_y - title_extra)
+        };
+        rich.write(&mut body, anchor, x, y, &attributes);
+    } else {
+        body.push_str("<text class=\"pieTitleText\"");
+        push_attribute(&mut body, "fill", &tokens.pie_title_text_color);
+        body.push_str(" x=\"");
+        push_number(&mut body, title_x);
+        body.push_str("\" y=\"");
+        push_number(&mut body, title_y);
+        body.push_str("\">");
+        label_text_into(&mut body, title, &sans);
+        body.push_str("</text>");
+    }
 
     let legend_end = sector_times
         .iter()
@@ -455,7 +539,8 @@ pub fn render_with_ring(
         let write_legend = |out: &mut String| {
             if ring {
                 let (value, percent) = &values[index];
-                let y = (index as f64 + 0.5) * legend_height - legend_offset;
+                let pitch = legend_height + row_extras[index];
+                let y = row_tops[index] + pitch / 2.0 - legend_offset;
                 out.push_str("<g class=\"legend\" transform=\"translate(");
                 push_number(out, legend_x);
                 out.push(',');
@@ -463,7 +548,7 @@ pub fn render_with_ring(
                 out.push_str(")\" dominant-baseline=\"central\">");
                 if index != 0 {
                     out.push_str("<path d=\"M0,");
-                    push_number(out, -legend_height / 2.0);
+                    push_number(out, -pitch / 2.0);
                     out.push('h');
                     push_number(out, percent_x);
                     out.push_str("\" stroke=\"var(--pieLegendTextColor)\" opacity=\".14\"/>");
@@ -472,9 +557,23 @@ pub fn render_with_ring(
                 out.push_str(slot_class(index));
                 out.push_str("\" y=\"-6\" width=\"12\" height=\"12\" rx=\"3\"");
                 push_attribute(out, "fill", slot_color(tokens, index));
-                out.push_str("/><text x=\"24\">");
-                label_text_into(out, label, &sans);
-                out.push_str("</text><text x=\"");
+                out.push_str("/>");
+                if let Some(rich) = &legend_rich[index] {
+                    // The block is centered on the row, on its own baselines.
+                    let first = rich.ascent() - rich.height() / 2.0;
+                    rich.write(
+                        out,
+                        TextAnchor::Start,
+                        24.0,
+                        first,
+                        r#" dominant-baseline="auto""#,
+                    );
+                } else {
+                    out.push_str("<text x=\"24\">");
+                    label_text_into(out, label, &sans);
+                    out.push_str("</text>");
+                }
+                out.push_str("<text x=\"");
                 push_number(out, value_x);
                 out.push_str("\" text-anchor=\"end\" font-weight=\"");
                 out.push_str(weight);
@@ -497,15 +596,29 @@ pub fn render_with_ring(
                 out.push('"');
                 push_attribute(out, "fill", slot_color(tokens, index));
                 push_attribute(out, "stroke", slot_color(tokens, index));
-                out.push_str("/><text");
-                push_attribute(out, "fill", &tokens.pie_legend_text_color);
-                out.push_str(" x=\"");
-                push_number(out, LEGEND_RECT_SIZE + LEGEND_SPACING);
-                out.push_str("\" y=\"");
-                push_number(out, LEGEND_RECT_SIZE - LEGEND_SPACING);
-                out.push_str("\">");
-                label_text_into(out, label, &sans);
-                out.push_str("</text></g>");
+                out.push_str("/>");
+                if let Some(rich) = &legend_rich[index] {
+                    let mut attributes = String::new();
+                    push_attribute(&mut attributes, "fill", &tokens.pie_legend_text_color);
+                    rich.write(
+                        out,
+                        TextAnchor::Start,
+                        LEGEND_RECT_SIZE + LEGEND_SPACING,
+                        LEGEND_RECT_SIZE - LEGEND_SPACING,
+                        &attributes,
+                    );
+                } else {
+                    out.push_str("<text");
+                    push_attribute(out, "fill", &tokens.pie_legend_text_color);
+                    out.push_str(" x=\"");
+                    push_number(out, LEGEND_RECT_SIZE + LEGEND_SPACING);
+                    out.push_str("\" y=\"");
+                    push_number(out, LEGEND_RECT_SIZE - LEGEND_SPACING);
+                    out.push_str("\">");
+                    label_text_into(out, label, &sans);
+                    out.push_str("</text>");
+                }
+                out.push_str("</g>");
             }
         };
         if let Some(drawing) = &mut drawing {
@@ -550,7 +663,9 @@ pub fn render_with_ring(
     }
     svg.push_str(" viewBox=\"");
     push_number(&mut svg, view_box_x);
-    svg.push_str(" 0 ");
+    svg.push(' ');
+    push_number(&mut svg, view_box_y);
+    svg.push(' ');
     push_number(&mut svg, total_width);
     svg.push(' ');
     push_number(&mut svg, chart_height);
