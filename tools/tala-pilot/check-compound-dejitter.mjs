@@ -14,11 +14,19 @@ let bodies = 0;
 let paths = 0;
 let rerouted = 0;
 
-for (const fixture of ['library-architecture', 'service-mesh']) {
-  const input = await readFile(
-    new URL(`captures/${fixture}.measured.json`, import.meta.url),
-    'utf8'
-  );
+// The current captures no longer move a node in Dejitter. The recorded Service
+// Mesh input keeps a seed that moves nodes and one that leaves them in place.
+const fixtures = [
+  { fixture: 'library-architecture', path: 'captures/library-architecture.measured.json' },
+  { fixture: 'service-mesh', path: 'captures/service-mesh.measured.json' },
+  {
+    fixture: 'recorded service-mesh',
+    path: 'recorded-inputs/service-mesh.measured.json',
+    moves: (seed) => seed !== 2,
+  },
+];
+for (const { fixture, path, moves } of fixtures) {
+  const input = await readFile(new URL(path, import.meta.url), 'utf8');
   const options = { input, encoding: 'utf8', maxBuffer: 8_000_000, timeout: 30_000 };
   const graph = JSON.parse(input);
   for (const seed of [1, 2, 3]) {
@@ -76,8 +84,8 @@ for (const fixture of ['library-architecture', 'service-mesh']) {
     if (!adjusted.changed) {
       assert.deepEqual(adjusted.paths, rawPaths(record(24)), `${label} unchanged paths`);
     }
-    if (fixture === 'service-mesh') {
-      assert.equal(adjusted.changed, seed !== 2, `${label} moving and stationary witnesses`);
+    if (moves) {
+      assert.equal(adjusted.changed, moves(seed), `${label} moving and stationary witnesses`);
     }
     bodies += adjusted.nodes.length;
     paths += adjusted.paths.length;

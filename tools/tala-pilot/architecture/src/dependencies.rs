@@ -54,6 +54,9 @@ fn target_owner(definition: &Definition) -> Target {
     }
     match definition.module.segments() {
         [sort, ..] if sort == "go_sort" => Target::Sort,
+        // The hasher only backs the Rust maps that stand in for Go's built-in
+        // map type, so it counts as part of the language.
+        [hash, ..] if hash == "fast_hash" => Target::Language,
         [graph, scratch, ..] if graph == "layout_graph" && scratch == "scratch" => {
             Target::TypedPool
         }

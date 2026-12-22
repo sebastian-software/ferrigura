@@ -13,8 +13,10 @@ assert(
   'usage: node check-sizeless-placement.mjs <Go> <traced Go> <Rust> [body-traced Go]'
 );
 
+// The stored stages were recorded from this input, which does not follow
+// renderer changes to the Observatory capture.
 const input = await readFile(
-  new URL('captures/observatory-services.measured.json', import.meta.url),
+  new URL('recorded-inputs/observatory-services.measured.json', import.meta.url),
   'utf8'
 );
 const measuredGraph = JSON.parse(input);

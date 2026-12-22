@@ -290,16 +290,33 @@ fn children_center(children: &[usize], bodies: &[Box]) -> Result<f64, Error> {
     Ok(total / f64::from(count))
 }
 
+/// Go's `invertOrientationToBottom`: `swapDimensions`, then `flip`.
 pub(super) fn bottom_axes(mut body: Box, direction: Direction) -> Box {
     if horizontal(direction) {
-        std::mem::swap(&mut body.x, &mut body.y);
+        let (x, y) = (body.y, body.x);
+        move_to(&mut body, x, y);
         std::mem::swap(&mut body.width, &mut body.height);
     }
     if matches!(direction, Direction::Left | Direction::Top) {
-        body.x = -body.right();
-        body.y = -body.bottom();
+        let (x, y) = (-body.right(), -body.bottom());
+        move_to(&mut body, x, y);
     }
     body
+}
+
+/// Go's `moveTreeNodeAbsWithChildren` on a leaf: a node already at the target
+/// stays, otherwise it moves by the difference. A zero target therefore ends
+/// up as `+0`, never `-0`.
+fn move_to(body: &mut Box, x: f64, y: f64) {
+    if body.x == x && body.y == y {
+        return;
+    }
+    let (dx, dy) = (x - body.x, y - body.y);
+    if dx == 0.0 && dy == 0.0 {
+        return;
+    }
+    body.x += dx;
+    body.y += dy;
 }
 
 pub(super) fn horizontal(direction: Direction) -> bool {

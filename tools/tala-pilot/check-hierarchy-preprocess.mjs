@@ -29,7 +29,7 @@ const clusterSnapshot = new URL(
   import.meta.url
 );
 const files = (await readdir(captures)).filter((file) => file.endsWith('.measured.json')).sort();
-assert.equal(files.length, 8, 'Expected all known measured fixtures.');
+assert.equal(files.length, 9, 'Expected all known measured fixtures.');
 const processOptions = { encoding: 'utf8', maxBuffer: 8_000_000, timeout: 60_000 };
 const prefix = 'tala-hierarchy-preprocess ';
 const treeSnapshots = [];
@@ -119,7 +119,7 @@ for (const file of files) {
   }
 }
 
-assert.equal(checked, 24);
+assert.equal(checked, files.length * 3);
 assert(snapshot, 'The Library Architecture snapshot was not captured.');
 assert(publishing, 'The Publishing Flow leaf cluster was not captured.');
 assert.equal(treeSnapshots.length, 3, 'Expected the three tree regression captures.');

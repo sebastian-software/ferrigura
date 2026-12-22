@@ -17,10 +17,30 @@ const overlay = join(scratch, 'overlay.json');
 const opts = { encoding: 'utf8', maxBuffer: 20_000_000, timeout: 85_000 };
 const reference = (path) => fileURLToPath(new URL(path, import.meta.url));
 try {
-  const raw = execFileSync(
-    measure,
-    ['measure', reference('fixtures/handoff-paired-panels.mmd')],
-    opts
+  // Go places paired panels with handoffs only when no subgraph has a direction
+  // of its own, but Ferrigura's adapter gives every subgraph its nearest
+  // ancestor's direction. The recorded input is the fixture's measurement with
+  // the subgraph directions left unset, and it must not differ from the
+  // current measurement in anything else.
+  const raw = await readFile(
+    reference('recorded-inputs/handoff-paired-panels.measured.json'),
+    'utf8'
+  );
+  const current = JSON.parse(
+    execFileSync(measure, ['measure', reference('fixtures/handoff-paired-panels.mmd')], opts)
+  );
+  const recorded = JSON.parse(raw);
+  assert(
+    current.nodes.some(({ isGroup, direction }) => isGroup && direction !== null),
+    'Measured subgraphs no longer take a direction.'
+  );
+  assert.deepEqual(
+    {
+      ...current,
+      nodes: current.nodes.map((node) => (node.isGroup ? { ...node, direction: null } : node)),
+    },
+    recorded,
+    'Recorded handoff input differs from the current measurement beyond subgraph directions.'
   );
   await writeFile(input, raw);
   const pinned = /^pin=([a-f0-9]{40})$/m.exec(
@@ -76,7 +96,7 @@ try {
       overlay,
       `./${stage}`,
       '-run',
-      '^(TestPilotSourceHandoff|TestHandoffs?[^\/]*)$',
+      '^(TestPilotSourceHandoff|TestHandoffs?[^/]*)$',
     ],
     { ...opts, cwd: d2, env: { ...process.env, TALA_PILOT_HANDOFF_MEASURED: input } }
   );

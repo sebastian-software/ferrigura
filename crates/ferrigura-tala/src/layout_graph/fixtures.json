@@ -77,56 +77,56 @@
       ],
       "nodes": [
         {
-          "direction": null,
+          "direction": "LR",
           "height": 0,
           "id": "delivery",
           "isGroup": true,
           "label": "Delivery",
-          "labelHeight": 17,
-          "labelWidth": 48.796875,
+          "labelHeight": 22,
+          "labelWidth": 62.734375,
           "parentId": null,
           "shape": "rect",
           "width": 0
         },
         {
-          "direction": null,
+          "direction": "LR",
           "height": 0,
           "id": "product",
           "isGroup": true,
           "label": "Library service",
-          "labelHeight": 17,
-          "labelWidth": 89.9375,
+          "labelHeight": 22,
+          "labelWidth": 115.640625,
           "parentId": null,
           "shape": "rect",
           "width": 0
         },
         {
-          "direction": null,
+          "direction": "LR",
           "height": 0,
           "id": "stock",
           "isGroup": true,
           "label": "Branch inventory",
-          "labelHeight": 17,
-          "labelWidth": 102.765625,
+          "labelHeight": 22,
+          "labelWidth": 132.109375,
           "parentId": "product",
           "shape": "rect",
           "width": 0
         },
         {
-          "direction": null,
+          "direction": "LR",
           "height": 0,
           "id": "intake",
           "isGroup": true,
           "label": "Reader requests",
-          "labelHeight": 17,
-          "labelWidth": 100.84375,
+          "labelHeight": 22,
+          "labelWidth": 129.65625,
           "parentId": "product",
           "shape": "rect",
           "width": 0
         },
         {
           "direction": null,
-          "height": 41,
+          "height": 68,
           "id": "portal",
           "isGroup": false,
           "label": "Reader portal",
@@ -146,11 +146,11 @@
           "labelWidth": 0,
           "parentId": "intake",
           "shape": "squareRect",
-          "width": 152
+          "width": 176
         },
         {
           "direction": null,
-          "height": 41,
+          "height": 68,
           "id": "queue",
           "isGroup": false,
           "label": "Transfer queue",
@@ -158,7 +158,7 @@
           "labelWidth": 0,
           "parentId": "stock",
           "shape": "squareRect",
-          "width": 152
+          "width": 176
         },
         {
           "direction": null,
@@ -170,7 +170,7 @@
           "labelWidth": 0,
           "parentId": "stock",
           "shape": "squareRect",
-          "width": 152
+          "width": 176
         },
         {
           "direction": null,
@@ -182,11 +182,11 @@
           "labelWidth": 0,
           "parentId": "delivery",
           "shape": "squareRect",
-          "width": 152
+          "width": 200
         },
         {
           "direction": null,
-          "height": 41,
+          "height": 68,
           "id": "alert",
           "isGroup": false,
           "label": "Reader notification",
@@ -194,29 +194,35 @@
           "labelWidth": 0,
           "parentId": "delivery",
           "shape": "squareRect",
-          "width": 152
+          "width": 200
         }
       ]
     },
     "translated": {
       "direction": "Right",
-      "roots": [0, 3],
+      "roots": [
+        0,
+        3
+      ],
       "nodes": [
         {
           "id": 978690777,
           "inputIndex": 0,
           "absoluteId": "n64656c6976657279",
           "parent": null,
-          "children": [1, 2],
+          "children": [
+            1,
+            2
+          ],
           "incidentEdges": [],
-          "direction": null,
+          "direction": "Right",
           "shape": "Square",
-          "width": 49,
-          "height": 17,
+          "width": 63,
+          "height": 22,
           "label": {
             "text": "Delivery",
-            "width": 49,
-            "height": 17
+            "width": 63,
+            "height": 22
           }
         },
         {
@@ -225,10 +231,14 @@
           "absoluteId": "n64656c6976657279.n7363686564756c65",
           "parent": 0,
           "children": [],
-          "incidentEdges": [4, 5, 6],
+          "incidentEdges": [
+            4,
+            5,
+            6
+          ],
           "direction": null,
           "shape": "Square",
-          "width": 152,
+          "width": 200,
           "height": 68,
           "label": {
             "text": "Delivery scheduler",
@@ -242,11 +252,13 @@
           "absoluteId": "n64656c6976657279.n616c657274",
           "parent": 0,
           "children": [],
-          "incidentEdges": [4],
+          "incidentEdges": [
+            4
+          ],
           "direction": null,
           "shape": "Square",
-          "width": 152,
-          "height": 41,
+          "width": 200,
+          "height": 68,
           "label": {
             "text": "Reader notification",
             "width": 0,
@@ -258,16 +270,19 @@
           "inputIndex": 1,
           "absoluteId": "n70726f64756374",
           "parent": null,
-          "children": [4, 7],
+          "children": [
+            4,
+            7
+          ],
           "incidentEdges": [],
-          "direction": null,
+          "direction": "Right",
           "shape": "Square",
-          "width": 90,
-          "height": 17,
+          "width": 116,
+          "height": 22,
           "label": {
             "text": "Library service",
-            "width": 90,
-            "height": 17
+            "width": 116,
+            "height": 22
           }
         },
         {
@@ -275,16 +290,19 @@
           "inputIndex": 2,
           "absoluteId": "n70726f64756374.n73746f636b",
           "parent": 3,
-          "children": [5, 6],
+          "children": [
+            5,
+            6
+          ],
           "incidentEdges": [],
-          "direction": null,
+          "direction": "Right",
           "shape": "Square",
-          "width": 103,
-          "height": 17,
+          "width": 133,
+          "height": 22,
           "label": {
             "text": "Branch inventory",
-            "width": 103,
-            "height": 17
+            "width": 133,
+            "height": 22
           }
         },
         {
@@ -293,11 +311,14 @@
           "absoluteId": "n70726f64756374.n73746f636b.n7175657565",
           "parent": 4,
           "children": [],
-          "incidentEdges": [1, 2],
+          "incidentEdges": [
+            1,
+            2
+          ],
           "direction": null,
           "shape": "Square",
-          "width": 152,
-          "height": 41,
+          "width": 176,
+          "height": 68,
           "label": {
             "text": "Transfer queue",
             "width": 0,
@@ -310,10 +331,14 @@
           "absoluteId": "n70726f64756374.n73746f636b.n7368656c66",
           "parent": 4,
           "children": [],
-          "incidentEdges": [1, 3, 5],
+          "incidentEdges": [
+            1,
+            3,
+            5
+          ],
           "direction": null,
           "shape": "Square",
-          "width": 152,
+          "width": 176,
           "height": 68,
           "label": {
             "text": "Shelf inventory",
@@ -326,16 +351,19 @@
           "inputIndex": 3,
           "absoluteId": "n70726f64756374.n696e74616b65",
           "parent": 3,
-          "children": [8, 9],
+          "children": [
+            8,
+            9
+          ],
           "incidentEdges": [],
-          "direction": null,
+          "direction": "Right",
           "shape": "Square",
-          "width": 101,
-          "height": 17,
+          "width": 130,
+          "height": 22,
           "label": {
             "text": "Reader requests",
-            "width": 101,
-            "height": 17
+            "width": 130,
+            "height": 22
           }
         },
         {
@@ -344,11 +372,14 @@
           "absoluteId": "n70726f64756374.n696e74616b65.n706f7274616c",
           "parent": 7,
           "children": [],
-          "incidentEdges": [0, 3],
+          "incidentEdges": [
+            0,
+            3
+          ],
           "direction": null,
           "shape": "Square",
           "width": 152,
-          "height": 41,
+          "height": 68,
           "label": {
             "text": "Reader portal",
             "width": 0,
@@ -361,10 +392,14 @@
           "absoluteId": "n70726f64756374.n696e74616b65.n72657365727665",
           "parent": 7,
           "children": [],
-          "incidentEdges": [0, 2, 6],
+          "incidentEdges": [
+            0,
+            2,
+            6
+          ],
           "direction": null,
           "shape": "Square",
-          "width": 152,
+          "width": 176,
           "height": 68,
           "label": {
             "text": "Reservation API",
@@ -477,16 +512,46 @@
       ]
     },
     "prescaledSizes": [
-      [49, 17],
-      [152, 68],
-      [152, 41],
-      [90, 17],
-      [103, 17],
-      [152, 41],
-      [152, 68],
-      [101, 17],
-      [152, 41],
-      [152, 68]
+      [
+        63,
+        22
+      ],
+      [
+        200,
+        68
+      ],
+      [
+        200,
+        68
+      ],
+      [
+        116,
+        22
+      ],
+      [
+        133,
+        22
+      ],
+      [
+        176,
+        68
+      ],
+      [
+        176,
+        68
+      ],
+      [
+        130,
+        22
+      ],
+      [
+        152,
+        68
+      ],
+      [
+        176,
+        68
+      ]
     ]
   },
   {
@@ -538,7 +603,7 @@
       "nodes": [
         {
           "direction": null,
-          "height": 68,
+          "height": 81,
           "id": "sensor",
           "isGroup": false,
           "label": "Temperature sensor",
@@ -546,11 +611,11 @@
           "labelWidth": 0,
           "parentId": null,
           "shape": "squareRect",
-          "width": 152
+          "width": 200
         },
         {
           "direction": null,
-          "height": 68,
+          "height": 81,
           "id": "panel",
           "isGroup": false,
           "label": "Control panel",
@@ -562,7 +627,7 @@
         },
         {
           "direction": null,
-          "height": 41,
+          "height": 46,
           "id": "checklist",
           "isGroup": false,
           "label": "Opening checklist",
@@ -570,11 +635,11 @@
           "labelWidth": 0,
           "parentId": null,
           "shape": "squareRect",
-          "width": 152
+          "width": 200
         },
         {
           "direction": null,
-          "height": 41,
+          "height": 46,
           "id": "lights",
           "isGroup": false,
           "label": "Shop lights",
@@ -586,7 +651,7 @@
         },
         {
           "direction": null,
-          "height": 41,
+          "height": 46,
           "id": "clock",
           "isGroup": false,
           "label": "Wall clock",
@@ -594,13 +659,19 @@
           "labelWidth": 0,
           "parentId": null,
           "shape": "squareRect",
-          "width": 152
+          "width": 128
         }
       ]
     },
     "translated": {
       "direction": "Right",
-      "roots": [0, 1, 2, 3, 4],
+      "roots": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
       "nodes": [
         {
           "id": 866278032,
@@ -608,11 +679,14 @@
           "absoluteId": "n73656e736f72",
           "parent": null,
           "children": [],
-          "incidentEdges": [0, 1],
+          "incidentEdges": [
+            0,
+            1
+          ],
           "direction": null,
           "shape": "Square",
-          "width": 152,
-          "height": 68,
+          "width": 200,
+          "height": 81,
           "label": {
             "text": "Temperature sensor",
             "width": 0,
@@ -625,11 +699,15 @@
           "absoluteId": "n70616e656c",
           "parent": null,
           "children": [],
-          "incidentEdges": [0, 1, 2],
+          "incidentEdges": [
+            0,
+            1,
+            2
+          ],
           "direction": null,
           "shape": "Square",
           "width": 152,
-          "height": 68,
+          "height": 81,
           "label": {
             "text": "Control panel",
             "width": 0,
@@ -642,11 +720,13 @@
           "absoluteId": "n636865636b6c697374",
           "parent": null,
           "children": [],
-          "incidentEdges": [3],
+          "incidentEdges": [
+            3
+          ],
           "direction": null,
           "shape": "Square",
-          "width": 152,
-          "height": 41,
+          "width": 200,
+          "height": 46,
           "label": {
             "text": "Opening checklist",
             "width": 0,
@@ -659,11 +739,13 @@
           "absoluteId": "n6c6967687473",
           "parent": null,
           "children": [],
-          "incidentEdges": [3],
+          "incidentEdges": [
+            3
+          ],
           "direction": null,
           "shape": "Square",
           "width": 152,
-          "height": 41,
+          "height": 46,
           "label": {
             "text": "Shop lights",
             "width": 0,
@@ -679,8 +761,8 @@
           "incidentEdges": [],
           "direction": null,
           "shape": "Square",
-          "width": 152,
-          "height": 41,
+          "width": 128,
+          "height": 46,
           "label": {
             "text": "Wall clock",
             "width": 0,
@@ -752,11 +834,26 @@
       ]
     },
     "prescaledSizes": [
-      [152, 120],
-      [152, 120],
-      [152, 41],
-      [152, 41],
-      [152, 41]
+      [
+        200,
+        120
+      ],
+      [
+        152,
+        120
+      ],
+      [
+        200,
+        46
+      ],
+      [
+        152,
+        46
+      ],
+      [
+        128,
+        46
+      ]
     ]
   }
 ]

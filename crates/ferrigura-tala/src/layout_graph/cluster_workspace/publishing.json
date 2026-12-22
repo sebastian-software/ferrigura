@@ -7,41 +7,58 @@
           "id": "3195223476",
           "parent": null,
           "position": null,
-          "width": 152,
+          "width": 128,
           "height": 68,
-          "incident": ["3170741675", "978026452", "532718626"]
+          "incident": [
+            "3170741675",
+            "978026452",
+            "532718626"
+          ]
         },
         {
           "id": "1834051269",
           "parent": null,
           "position": null,
-          "width": 152,
+          "width": 176,
           "height": 68,
-          "incident": ["1748380383", "614185942"]
+          "incident": [
+            "1748380383",
+            "614185942"
+          ]
         },
         {
           "id": "1673994394",
           "parent": null,
           "position": null,
-          "width": 152,
-          "height": 41,
-          "incident": ["532718626", "1747333303"]
+          "width": 176,
+          "height": 68,
+          "incident": [
+            "532718626",
+            "1747333303"
+          ]
         },
         {
           "id": "1838113516",
           "parent": null,
           "position": null,
-          "width": 152,
-          "height": 41,
-          "incident": ["1747333303"]
+          "width": 104,
+          "height": 68,
+          "incident": [
+            "1747333303"
+          ]
         },
         {
           "id": "5577006791947779410",
           "parent": null,
           "position": null,
-          "width": 152,
-          "height": 102,
-          "incident": ["3170741675", "1748380383", "978026452", "614185942"]
+          "width": 200,
+          "height": 112,
+          "incident": [
+            "3170741675",
+            "1748380383",
+            "978026452",
+            "614185942"
+          ]
         }
       ],
       "edges": [
@@ -100,9 +117,14 @@
             "id": "5577006791947779410",
             "parent": null,
             "position": null,
-            "width": 152,
-            "height": 102,
-            "incident": ["3170741675", "1748380383", "978026452", "614185942"]
+            "width": 200,
+            "height": 112,
+            "incident": [
+              "3170741675",
+              "1748380383",
+              "978026452",
+              "614185942"
+            ]
           },
           "container": null,
           "members": [
@@ -110,16 +132,16 @@
               "id": "1787533460",
               "parent": null,
               "position": null,
-              "width": 152,
-              "height": 41,
+              "width": 200,
+              "height": 46,
               "incident": []
             },
             {
               "id": "596663671",
               "parent": null,
               "position": null,
-              "width": 152,
-              "height": 41,
+              "width": 200,
+              "height": 46,
               "incident": []
             }
           ],
@@ -169,41 +191,58 @@
           "id": "3195223476",
           "parent": null,
           "position": null,
-          "width": 152,
+          "width": 128,
           "height": 68,
-          "incident": ["3170741675", "978026452", "532718626"]
+          "incident": [
+            "3170741675",
+            "978026452",
+            "532718626"
+          ]
         },
         {
           "id": "1834051269",
           "parent": null,
           "position": null,
-          "width": 152,
+          "width": 176,
           "height": 68,
-          "incident": ["1748380383", "614185942"]
+          "incident": [
+            "1748380383",
+            "614185942"
+          ]
         },
         {
           "id": "1673994394",
           "parent": null,
           "position": null,
-          "width": 152,
-          "height": 41,
-          "incident": ["532718626", "1747333303"]
+          "width": 176,
+          "height": 68,
+          "incident": [
+            "532718626",
+            "1747333303"
+          ]
         },
         {
           "id": "1838113516",
           "parent": null,
           "position": null,
-          "width": 152,
-          "height": 41,
-          "incident": ["1747333303"]
+          "width": 104,
+          "height": 68,
+          "incident": [
+            "1747333303"
+          ]
         },
         {
           "id": "1543039099823358511",
           "parent": null,
           "position": null,
-          "width": 152,
-          "height": 102,
-          "incident": ["3170741675", "1748380383", "978026452", "614185942"]
+          "width": 200,
+          "height": 112,
+          "incident": [
+            "3170741675",
+            "1748380383",
+            "978026452",
+            "614185942"
+          ]
         }
       ],
       "edges": [
@@ -262,9 +301,14 @@
             "id": "1543039099823358511",
             "parent": null,
             "position": null,
-            "width": 152,
-            "height": 102,
-            "incident": ["3170741675", "1748380383", "978026452", "614185942"]
+            "width": 200,
+            "height": 112,
+            "incident": [
+              "3170741675",
+              "1748380383",
+              "978026452",
+              "614185942"
+            ]
           },
           "container": null,
           "members": [
@@ -272,16 +316,16 @@
               "id": "1787533460",
               "parent": null,
               "position": null,
-              "width": 152,
-              "height": 41,
+              "width": 200,
+              "height": 46,
               "incident": []
             },
             {
               "id": "596663671",
               "parent": null,
               "position": null,
-              "width": 152,
-              "height": 41,
+              "width": 200,
+              "height": 46,
               "incident": []
             }
           ],
@@ -331,41 +375,58 @@
           "id": "3195223476",
           "parent": null,
           "position": null,
-          "width": 152,
+          "width": 128,
           "height": 68,
-          "incident": ["3170741675", "978026452", "532718626"]
+          "incident": [
+            "3170741675",
+            "978026452",
+            "532718626"
+          ]
         },
         {
           "id": "1834051269",
           "parent": null,
           "position": null,
-          "width": 152,
+          "width": 176,
           "height": 68,
-          "incident": ["1748380383", "614185942"]
+          "incident": [
+            "1748380383",
+            "614185942"
+          ]
         },
         {
           "id": "1673994394",
           "parent": null,
           "position": null,
-          "width": 152,
-          "height": 41,
-          "incident": ["532718626", "1747333303"]
+          "width": 176,
+          "height": 68,
+          "incident": [
+            "532718626",
+            "1747333303"
+          ]
         },
         {
           "id": "1838113516",
           "parent": null,
           "position": null,
-          "width": 152,
-          "height": 41,
-          "incident": ["1747333303"]
+          "width": 104,
+          "height": 68,
+          "incident": [
+            "1747333303"
+          ]
         },
         {
           "id": "6640668014774057861",
           "parent": null,
           "position": null,
-          "width": 152,
-          "height": 102,
-          "incident": ["3170741675", "1748380383", "978026452", "614185942"]
+          "width": 200,
+          "height": 112,
+          "incident": [
+            "3170741675",
+            "1748380383",
+            "978026452",
+            "614185942"
+          ]
         }
       ],
       "edges": [
@@ -424,9 +485,14 @@
             "id": "6640668014774057861",
             "parent": null,
             "position": null,
-            "width": 152,
-            "height": 102,
-            "incident": ["3170741675", "1748380383", "978026452", "614185942"]
+            "width": 200,
+            "height": 112,
+            "incident": [
+              "3170741675",
+              "1748380383",
+              "978026452",
+              "614185942"
+            ]
           },
           "container": null,
           "members": [
@@ -434,16 +500,16 @@
               "id": "1787533460",
               "parent": null,
               "position": null,
-              "width": 152,
-              "height": 41,
+              "width": 200,
+              "height": 46,
               "incident": []
             },
             {
               "id": "596663671",
               "parent": null,
               "position": null,
-              "width": 152,
-              "height": 41,
+              "width": 200,
+              "height": 46,
               "incident": []
             }
           ],

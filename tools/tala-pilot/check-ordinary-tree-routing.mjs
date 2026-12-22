@@ -50,10 +50,15 @@ for (const seed of [1, 2, 3]) {
     `Seed ${seed}: tree overlay changed the output`
   );
   const lines = traced.stderr.split('\n');
-  const plans = records(lines, 'TREE_PATH');
-  const fixed = records(lines, 'FIXED_TREE_ROUTE');
-  assert.equal(plans.length, 3);
-  assert.equal(fixed.length, 2);
+  // Go routes the trees twice in each seed: the first EdgeRouting and a later
+  // pass on moved bodies. The native probe replays the first pass; the
+  // end-to-end check compares the final routes.
+  const allPlans = records(lines, 'TREE_PATH');
+  const allFixed = records(lines, 'FIXED_TREE_ROUTE');
+  assert.equal(allPlans.length, 6, `Seed ${seed}: two passes of 3 tree plans`);
+  assert.equal(allFixed.length, 4, `Seed ${seed}: two passes of 2 fixed tree routes`);
+  const plans = allPlans.slice(0, 3);
+  const fixed = allFixed.slice(0, 2);
   const request = JSON.stringify({ graph: JSON.parse(input), seed });
   const run = (program) =>
     JSON.parse(execFileSync(resolve(values.rust), [program], { ...options, input: request }));

@@ -35,19 +35,22 @@ const expectedOrder = [
   'Normalize',
 ];
 
+// The third argument says whether Go's Dejitter stage moves a node of the
+// measured graph.
 check(
   'Publishing Flow',
-  await readFile(new URL('captures/publishing-flow.measured.json', import.meta.url), 'utf8')
+  await readFile(new URL('captures/publishing-flow.measured.json', import.meta.url), 'utf8'),
+  true
 );
 if (values.ferrigura) {
   for (const [name, file, moves] of [
     ['Billing Review', 'billing-review.mmd', false],
     ['Wide Branch', 'wide-branch.mmd', true],
-    ['Artifact Distribution', 'artifact-distribution.mmd', false],
-    ['Long Prefix', 'long-prefix.mmd', false],
+    ['Artifact Distribution', 'artifact-distribution.mmd', true],
+    ['Long Prefix', 'long-prefix.mmd', true],
     ['Vertical Cluster', 'vertical-cluster.mmd', false],
     ['Cross Review', 'cross-review.mmd', false],
-    ['Right-to-Left Cluster', 'right-to-left-cluster.mmd', false],
+    ['Right-to-Left Cluster', 'right-to-left-cluster.mmd', true],
   ]) {
     const source = fileURLToPath(new URL(`corpus/${file}`, import.meta.url));
     const measured = execFileSync(resolve(values.ferrigura), ['measure', source], options);

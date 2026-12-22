@@ -177,7 +177,9 @@ the box when the port stops short; a segment that misses a small symbol
 continues from the port to the outline. TALA places the members of each
 subgraph in a scope of its own and reads a subgraph without a direction as
 having no preferred direction, so the adapter passes such a subgraph the
-direction of its nearest ancestor that has one, or the diagram's. A request
+direction of its nearest ancestor that has one, or the diagram's. TALA places
+two facing subgraphs with handoffs only when no subgraph has a direction, so a
+flowchart never takes that placement. A request
 TALA cannot lay out or a build without TALA returns a render error; a
 document's `layout: tala` is laid out with ELK in that case. See the
 [layout engine guide](../layout-engines.md) for examples.
