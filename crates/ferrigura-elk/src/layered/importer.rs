@@ -21,7 +21,7 @@ use crate::core::math::KVector;
 use crate::error::LayoutError;
 use crate::fast_hash::FastHashMap;
 use crate::graph::{ElkEdge, ElkNode, ElkPort};
-use crate::layered::graph_util::{create_port, note_port_side};
+use crate::layered::graph_util::{create_port, create_port_merging, note_port_side};
 use crate::layered::lgraph::{
     CrossHierarchyEdge, LEdge, LGraph, LLabel, LNode, LPort, LabelId, PortType,
 };
@@ -490,19 +490,29 @@ fn import_compound_edges(
                 )));
             };
             if source_graph != parent_graph || target_graph != parent_graph {
-                if source_explicit.is_some() || target_explicit.is_some() {
-                    return Err(LayoutError::Unsupported(format!(
-                        "edge {} across levels from an explicit port",
-                        edge.id
-                    )));
-                }
-                // `transformEdge` for ends in different graphs: each end gets a port in its own
-                // graph, and the edge joins them across the hierarchy. The labels set their graph
-                // properties on the graph the edge is placed in.
-                let source_port =
-                    create_port(&mut graphs[source_graph], source_index, PortType::OUTPUT);
-                let target_port =
-                    create_port(&mut graphs[target_graph], target_index, PortType::INPUT);
+                // `transformEdge` for ends in different graphs: each end that names no port gets a
+                // port in its own graph, and the edge joins them across the hierarchy. The labels
+                // set their graph properties on the graph the edge is placed in.
+                // Java hands `createPort` the graph the edge is placed in for the source, and the
+                // target's own graph for the target.
+                let source_port = match source_explicit {
+                    Some((_, port)) => port,
+                    None => {
+                        let merge = graphs[parent_graph]
+                            .properties
+                            .bool_of(options::MERGE_EDGES);
+                        create_port_merging(
+                            &mut graphs[source_graph],
+                            source_index,
+                            PortType::OUTPUT,
+                            merge,
+                        )
+                    }
+                };
+                let target_port = match target_explicit {
+                    Some((_, port)) => port,
+                    None => create_port(&mut graphs[target_graph], target_index, PortType::INPUT),
+                };
                 let labels = edge_labels(edge, &mut graphs[parent_graph].graph_properties);
                 // `findCoordinateSystemOrigin`: unless the target is inside the source, the edge's
                 // coordinates are relative to the graph of its ELK container, which is the target
@@ -538,6 +548,11 @@ fn import_compound_edges(
                     attached: true,
                     ..CrossHierarchyEdge::default()
                 });
+                note_hyperedge(
+                    graphs,
+                    parent_graph,
+                    [(source_graph, source_port), (target_graph, target_port)],
+                );
                 continue;
             }
             add_edge(
@@ -547,6 +562,9 @@ fn import_compound_edges(
                 (target_index, target_explicit.map(|(_, port)| port)),
                 edge_model_order,
             );
+            let added = &graphs[parent_graph].edges[graphs[parent_graph].edges.len() - 1];
+            let ends = [(parent_graph, added.source), (parent_graph, added.target)];
+            note_hyperedge(graphs, parent_graph, ends);
         }
         // The children laid out in this run contain edges of their own.
         if container
@@ -569,6 +587,37 @@ fn import_compound_edges(
         }
     }
     Ok(())
+}
+
+/// `transformEdge` in a compound layout: a port with several incoming or several outgoing edges,
+/// counting the edges across levels that are not split yet, makes the graph of the edge's container
+/// one with HYPEREDGES. A collector port (`MERGE_EDGES`) or an explicit port can hold edges of both
+/// kinds.
+fn note_hyperedge(graphs: &mut [LGraph], parent_graph: usize, ends: [(usize, usize); 2]) {
+    let shared = ends.into_iter().any(|(graph, port)| {
+        let local = &graphs[graph].ports[port];
+        if local.collect.is_none() && local.designation.is_none() {
+            // Only a collector port or an explicit one takes edges across levels besides others.
+            return local.incoming.len() > 1 || local.outgoing.len() > 1;
+        }
+        let cross = &graphs[0].cross_hierarchy_edges;
+        let incoming = graphs[graph].ports[port].incoming.len()
+            + cross
+                .iter()
+                .filter(|edge| edge.target == (graph, port))
+                .count();
+        let outgoing = graphs[graph].ports[port].outgoing.len()
+            + cross
+                .iter()
+                .filter(|edge| edge.source == (graph, port))
+                .count();
+        incoming > 1 || outgoing > 1
+    });
+    if shared {
+        graphs[parent_graph]
+            .graph_properties
+            .insert(GraphProperties::HYPEREDGES);
+    }
 }
 
 /// `ElkGraphUtil.isDescendant(child, ancestor)` by paths: `child` is below `ancestor`.

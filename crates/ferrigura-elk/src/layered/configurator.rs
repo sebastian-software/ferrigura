@@ -25,13 +25,14 @@ use crate::layered::phases::{P1, P2, P3, P4, P5, PHASES, PhaseStep};
 
 /// `GraphConfigurator.prepareGraphForLayout`: sets `lgraph.processors`.
 pub fn prepare(graph: &mut LGraph) -> Result<(), LayoutError> {
-    // Centered labels, self loops, external ports, non-free ports and north and south ports are
-    // handled by their processors; other features (hyperedges, hypernodes, comments, ...) need
+    // Centered labels, self loops, external ports, non-free ports, north and south ports and
+    // hyperedges are handled by their processors; other features (hypernodes, comments, ...) need
     // processors that are not ported yet.
     if let Some(feature) = graph.graph_properties.iter().find(|feature| {
         !matches!(
             feature,
-            GraphProperties::CENTER_LABELS
+            GraphProperties::HYPEREDGES
+                | GraphProperties::CENTER_LABELS
                 | GraphProperties::END_LABELS
                 | GraphProperties::SELF_LOOPS
                 | GraphProperties::EXTERNAL_PORTS

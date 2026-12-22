@@ -368,6 +368,9 @@ fn module_name(step: &Step) -> Result<&'static str, LayoutError> {
             S::INVERTED_PORT_PROCESSOR => {
                 "org.eclipse.elk.alg.layered.intermediate.InvertedPortProcessor"
             }
+            S::HYPEREDGE_DUMMY_MERGER => {
+                "org.eclipse.elk.alg.layered.intermediate.HyperedgeDummyMerger"
+            }
             S::NORTH_SOUTH_PORT_PREPROCESSOR => {
                 "org.eclipse.elk.alg.layered.intermediate.NorthSouthPortPreprocessor"
             }

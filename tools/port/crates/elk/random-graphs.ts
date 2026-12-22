@@ -58,7 +58,7 @@ function seededRandom(seed: number): () => number {
   };
 }
 
-function makeGraph(random: () => number): Json {
+function makeGraph(random: () => number, mergeEdges: boolean): Json {
   const between = (low: number, high: number): number => low + Math.floor(random() * (high - low));
   const nodeCount = between(4, 19);
   const edgeCount = nodeCount + Math.floor(random() * nodeCount * 2);
@@ -66,12 +66,20 @@ function makeGraph(random: () => number): Json {
   const withLabels = random() < 0.5;
   const withNodeLabels = random() < 0.5;
   const pairs: [string, string][] = [];
+  const looped = new Set<number>();
   for (let index = 0; index < edgeCount; index++) {
     const from = Math.floor(random() * nodeCount);
     let to = Math.floor(random() * nodeCount);
     // Self-loops are rare; a node with two of them is a hyper loop, which the port leaves unsupported.
     if (from === to && random() >= 0.05) {
       to = (to + 1) % nodeCount;
+    }
+    // With merged edges, two self-loops of a node share its collector ports: a hyper loop too.
+    if (mergeEdges && from === to && looped.has(from)) {
+      to = (to + 1) % nodeCount;
+    }
+    if (from === to) {
+      looped.add(from);
     }
     // Mostly forward, so most graphs have few cycles, and some do not.
     pairs.push(
@@ -92,7 +100,7 @@ function makeGraph(random: () => number): Json {
       'elk.layered.unnecessaryBendpoints': true,
       'elk.layered.cycleBreaking.strategy': pick(CYCLE_BREAKERS),
       'elk.layered.layering.strategy': 'NETWORK_SIMPLEX',
-      'elk.layered.mergeEdges': false,
+      'elk.layered.mergeEdges': mergeEdges,
       'elk.randomSeed': between(1, 1000),
       'elk.layered.considerModelOrder.strategy': pick(MODEL_ORDERS),
     },
@@ -135,6 +143,8 @@ interface Options {
   count: number;
   seed: number;
   out: string;
+  /** `elk.layered.mergeEdges` for every graph (`--merge-edges true`): each node collects its edges on one port per side. */
+  mergeEdges: boolean;
 }
 
 function parseOptions(argv: string[]): Options {
@@ -142,6 +152,7 @@ function parseOptions(argv: string[]): Options {
     count: 1200,
     seed: 20261016,
     out: join(REPO_ROOT, 'target/ferrigura-random-graphs'),
+    mergeEdges: false,
   };
   for (let index = 0; index < argv.length; index += 2) {
     const value = argv[index + 1];
@@ -158,6 +169,9 @@ function parseOptions(argv: string[]): Options {
       case '--out':
         options.out = resolve(REPO_ROOT, value);
         break;
+      case '--merge-edges':
+        options.mergeEdges = value === 'true';
+        break;
       default:
         throw new Error(`unknown option ${argv[index]}`);
     }
@@ -173,7 +187,7 @@ async function main(): Promise<void> {
   const failures: string[] = [];
   for (let index = 0; index < options.count; index++) {
     const name = `random__${String(index).padStart(4, '0')}`;
-    const input = makeGraph(random);
+    const input = makeGraph(random, options.mergeEdges);
     try {
       // elkjs writes into the graph it is given, so it gets a copy.
       const result = await new ELK().layout(jsonRoundTrip(input), { logging: true });

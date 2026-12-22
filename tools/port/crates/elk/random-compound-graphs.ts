@@ -65,7 +65,7 @@ interface Built {
   nodes: { id: string; compound: boolean }[];
 }
 
-function makeGraph(random: () => number): Built {
+function makeGraph(random: () => number, mergeEdges: boolean): Built {
   const between = (low: number, high: number): number => low + Math.floor(random() * (high - low));
   const pick = <T>(values: T[]): T => values[Math.floor(random() * values.length)];
   const nodes: { id: string; compound: boolean }[] = [];
@@ -130,7 +130,7 @@ function makeGraph(random: () => number): Built {
       'elk.layered.unnecessaryBendpoints': true,
       'elk.layered.cycleBreaking.strategy': pick(CYCLE_BREAKERS),
       'elk.layered.layering.strategy': 'NETWORK_SIMPLEX',
-      'elk.layered.mergeEdges': false,
+      'elk.layered.mergeEdges': mergeEdges,
       'elk.layered.mergeHierarchyEdges': random() < 0.5,
       'elk.randomSeed': between(1, 1000),
       'elk.layered.considerModelOrder.strategy': pick(MODEL_ORDERS),
@@ -146,6 +146,8 @@ interface Options {
   count: number;
   seed: number;
   out: string;
+  /** `elk.layered.mergeEdges` for every graph (`--merge-edges true`): each node collects its edges on one port per side. */
+  mergeEdges: boolean;
 }
 
 function parseOptions(argv: string[]): Options {
@@ -153,6 +155,7 @@ function parseOptions(argv: string[]): Options {
     count: 900,
     seed: 20261017,
     out: join(REPO_ROOT, 'target/ferrigura-compound-graphs'),
+    mergeEdges: false,
   };
   for (let index = 0; index < argv.length; index += 2) {
     const value = argv[index + 1];
@@ -169,6 +172,9 @@ function parseOptions(argv: string[]): Options {
       case '--out':
         options.out = resolve(REPO_ROOT, value);
         break;
+      case '--merge-edges':
+        options.mergeEdges = value === 'true';
+        break;
       default:
         throw new Error(`unknown option ${argv[index]}`);
     }
@@ -184,7 +190,7 @@ async function main(): Promise<void> {
   const failures: string[] = [];
   for (let index = 0; index < options.count; index++) {
     const name = `compound__${String(index).padStart(4, '0')}`;
-    const { graph: input } = makeGraph(random);
+    const { graph: input } = makeGraph(random, options.mergeEdges);
     try {
       // elkjs writes into the graph it is given, so it gets a copy.
       const result = await new ELK().layout(jsonRoundTrip(input), { logging: true });

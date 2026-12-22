@@ -4,8 +4,8 @@
 //!
 //! `ElkGraphLayoutTransferrer.applyLayout`: the node positions, the sizes of nodes with size
 //! constraints or nested graphs, the inside node labels, the edges' routes and the root's size go
-//! back into the ELK graph, for the top graph and then for each nested graph. Junction points are
-//! not transferred yet.
+//! back into the ELK graph, for the top graph and then for each nested graph, with the edges'
+//! junction points.
 
 use std::collections::HashMap;
 
@@ -114,6 +114,10 @@ fn apply_cross_hierarchy_edge_layout(
     };
     if let Some(elk_edge) = find_edge(root, &edge.id) {
         elk_edge.sections = vec![section];
+        elk_edge.junction_points = edge
+            .junction_points
+            .as_ref()
+            .map(|points| points.iter().map(|&point| shift(point)).collect());
         for label in &edge.labels {
             if let Some(origin) = label.origin
                 && let Some(elk_label) = elk_edge.labels.get_mut(origin)
@@ -233,6 +237,7 @@ fn apply_graph_layout(graph: &LGraph, root: &mut ElkNode) -> Result<(), LayoutEr
         }
     }
     let mut sections = Vec::new();
+    let mut junction_points = Vec::new();
     let mut label_shapes = Vec::new();
     {
         let index_of: HashMap<&str, usize> = root
@@ -244,6 +249,19 @@ fn apply_graph_layout(graph: &LGraph, root: &mut ElkNode) -> Result<(), LayoutEr
         for edge in edge_list {
             if let Some(&index) = index_of.get(graph.edges[edge].id.as_str()) {
                 sections.push((index, edge_section(graph, edge, offset)));
+                // Copy the junction points, offset like the edge.
+                junction_points.push((
+                    index,
+                    graph.junction_points.get(&edge).map(|points| {
+                        points
+                            .iter()
+                            .map(|point| KVector {
+                                x: point.x + offset.x,
+                                y: point.y + offset.y,
+                            })
+                            .collect()
+                    }),
+                ));
                 // `applyEdgeLayout`'s labels: each one's place, offset like the edge.
                 for &id in &graph.edges[edge].labels {
                     let label = &graph.labels[id];
@@ -265,6 +283,9 @@ fn apply_graph_layout(graph: &LGraph, root: &mut ElkNode) -> Result<(), LayoutEr
     }
     for (index, section) in sections {
         root.edges[index].sections = vec![section];
+    }
+    for (index, points) in junction_points {
+        root.edges[index].junction_points = points;
     }
     for (index, origin, shape) in label_shapes {
         if let Some(label) = root.edges[index].labels.get_mut(origin) {

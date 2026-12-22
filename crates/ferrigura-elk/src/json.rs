@@ -128,6 +128,10 @@ pub struct JsonEdge {
     pub properties: Option<LayoutOptions>,
     pub labels: Vec<JsonLabel>,
     pub sections: Vec<JsonEdgeSection>,
+    /// The points where the edge meets the other edges of its hyperedge, as elkjs writes them: only
+    /// where there are any (`JsonExporter.transferEdgeLayout`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub junction_points: Option<Vec<JsonPoint>>,
 }
 
 /// One section of an edge's route.

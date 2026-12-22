@@ -1,0 +1,579 @@
+{
+ "version": 1,
+ "name": "synthetic__shared-ports-compound",
+ "fixture": null,
+ "algorithm": "elk.layered",
+ "input": {
+  "id": "root",
+  "layoutOptions": {
+   "elk.hierarchyHandling": "INCLUDE_CHILDREN",
+   "elk.algorithm": "elk.layered",
+   "elk.layered.nodePlacement.strategy": "BRANDES_KOEPF",
+   "elk.layered.nodePlacement.bk.fixedAlignment": "BALANCED",
+   "elk.direction": "DOWN",
+   "spacing.baseValue": 40,
+   "elk.layered.unnecessaryBendpoints": true,
+   "elk.layered.cycleBreaking.strategy": "DEPTH_FIRST",
+   "elk.layered.layering.strategy": "NETWORK_SIMPLEX",
+   "elk.layered.wrapping.multiEdge.improveCuts": true,
+   "elk.layered.wrapping.multiEdge.improveWrappedEdges": true,
+   "elk.layered.edgeRouting.selfLoopDistribution": "EQUALLY",
+   "elk.layered.mergeHierarchyEdges": true,
+   "elk.spacing.portsSurrounding": "[top=12,left=12,bottom=12,right=12]"
+  },
+  "children": [
+   {
+    "id": "x",
+    "width": 50,
+    "height": 40
+   },
+   {
+    "id": "g",
+    "layoutOptions": {
+     "elk.padding": "[top=24,left=24,bottom=24,right=24]"
+    },
+    "children": [
+     {
+      "id": "a",
+      "width": 50,
+      "height": 40
+     },
+     {
+      "id": "b",
+      "width": 50,
+      "height": 40
+     },
+     {
+      "id": "c",
+      "width": 50,
+      "height": 40,
+      "ports": [
+       {
+        "id": "c_in",
+        "width": 0,
+        "height": 0,
+        "layoutOptions": {
+         "elk.port.side": "NORTH"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "z",
+    "width": 50,
+    "height": 40
+   }
+  ],
+  "edges": [
+   {
+    "id": "e0",
+    "sources": [
+     "x"
+    ],
+    "targets": [
+     "a"
+    ]
+   },
+   {
+    "id": "e1",
+    "sources": [
+     "x"
+    ],
+    "targets": [
+     "b"
+    ]
+   },
+   {
+    "id": "e2",
+    "sources": [
+     "a"
+    ],
+    "targets": [
+     "c_in"
+    ]
+   },
+   {
+    "id": "e3",
+    "sources": [
+     "b"
+    ],
+    "targets": [
+     "c_in"
+    ]
+   },
+   {
+    "id": "e4",
+    "sources": [
+     "c"
+    ],
+    "targets": [
+     "z"
+    ]
+   }
+  ]
+ },
+ "output": {
+  "id": "root",
+  "layoutOptions": {
+   "elk.hierarchyHandling": "INCLUDE_CHILDREN",
+   "elk.algorithm": "elk.layered",
+   "elk.layered.nodePlacement.strategy": "BRANDES_KOEPF",
+   "elk.layered.nodePlacement.bk.fixedAlignment": "BALANCED",
+   "elk.direction": "DOWN",
+   "spacing.baseValue": 40,
+   "elk.layered.unnecessaryBendpoints": true,
+   "elk.layered.cycleBreaking.strategy": "DEPTH_FIRST",
+   "elk.layered.layering.strategy": "NETWORK_SIMPLEX",
+   "elk.layered.wrapping.multiEdge.improveCuts": true,
+   "elk.layered.wrapping.multiEdge.improveWrappedEdges": true,
+   "elk.layered.edgeRouting.selfLoopDistribution": "EQUALLY",
+   "elk.layered.mergeHierarchyEdges": true,
+   "elk.spacing.portsSurrounding": "[top=12,left=12,bottom=12,right=12]"
+  },
+  "children": [
+   {
+    "id": "x",
+    "width": 50,
+    "height": 40,
+    "x": 71,
+    "y": 12
+   },
+   {
+    "id": "g",
+    "layoutOptions": {
+     "elk.padding": "[top=24,left=24,bottom=24,right=24]"
+    },
+    "children": [
+     {
+      "id": "a",
+      "width": 50,
+      "height": 40,
+      "x": 94,
+      "y": 24
+     },
+     {
+      "id": "b",
+      "width": 50,
+      "height": 40,
+      "x": 24,
+      "y": 24
+     },
+     {
+      "id": "c",
+      "width": 50,
+      "height": 40,
+      "ports": [
+       {
+        "id": "c_in",
+        "width": 0,
+        "height": 0,
+        "layoutOptions": {
+         "elk.port.side": "NORTH"
+        },
+        "x": 25,
+        "y": 0
+       }
+      ],
+      "x": 24,
+      "y": 84
+     }
+    ],
+    "x": 12,
+    "y": 97,
+    "width": 168,
+    "height": 148
+   },
+   {
+    "id": "z",
+    "width": 50,
+    "height": 40,
+    "x": 36,
+    "y": 290
+   }
+  ],
+  "edges": [
+   {
+    "id": "e0",
+    "sources": [
+     "x"
+    ],
+    "targets": [
+     "a"
+    ],
+    "sections": [
+     {
+      "id": "e0_s0",
+      "startPoint": {
+       "x": 101,
+       "y": 52
+      },
+      "endPoint": {
+       "x": 131,
+       "y": 121
+      },
+      "bendPoints": [
+       {
+        "x": 101,
+        "y": 72
+       },
+       {
+        "x": 131,
+        "y": 72
+       },
+       {
+        "x": 131,
+        "y": 92
+       }
+      ],
+      "incomingShape": "x",
+      "outgoingShape": "a"
+     }
+    ],
+    "container": "root"
+   },
+   {
+    "id": "e1",
+    "sources": [
+     "x"
+    ],
+    "targets": [
+     "b"
+    ],
+    "sections": [
+     {
+      "id": "e1_s0",
+      "startPoint": {
+       "x": 91,
+       "y": 52
+      },
+      "endPoint": {
+       "x": 61,
+       "y": 121
+      },
+      "bendPoints": [
+       {
+        "x": 91,
+        "y": 72
+       },
+       {
+        "x": 61,
+        "y": 72
+       },
+       {
+        "x": 61,
+        "y": 92
+       }
+      ],
+      "incomingShape": "x",
+      "outgoingShape": "b"
+     }
+    ],
+    "container": "root"
+   },
+   {
+    "id": "e2",
+    "sources": [
+     "a"
+    ],
+    "targets": [
+     "c_in"
+    ],
+    "sections": [
+     {
+      "id": "e2_s0",
+      "startPoint": {
+       "x": 119,
+       "y": 64
+      },
+      "endPoint": {
+       "x": 49,
+       "y": 84
+      },
+      "bendPoints": [
+       {
+        "x": 119,
+        "y": 74
+       },
+       {
+        "x": 49,
+        "y": 74
+       }
+      ],
+      "incomingShape": "a",
+      "outgoingShape": "c_in"
+     }
+    ],
+    "junctionPoints": [
+     {
+      "x": 49,
+      "y": 74
+     }
+    ],
+    "container": "g"
+   },
+   {
+    "id": "e3",
+    "sources": [
+     "b"
+    ],
+    "targets": [
+     "c_in"
+    ],
+    "sections": [
+     {
+      "id": "e3_s0",
+      "startPoint": {
+       "x": 49,
+       "y": 64
+      },
+      "endPoint": {
+       "x": 49,
+       "y": 84
+      },
+      "incomingShape": "b",
+      "outgoingShape": "c_in"
+     }
+    ],
+    "container": "g"
+   },
+   {
+    "id": "e4",
+    "sources": [
+     "c"
+    ],
+    "targets": [
+     "z"
+    ],
+    "sections": [
+     {
+      "id": "e4_s0",
+      "startPoint": {
+       "x": 61,
+       "y": 221
+      },
+      "endPoint": {
+       "x": 61,
+       "y": 290
+      },
+      "bendPoints": [
+       {
+        "x": 61,
+        "y": 250
+       }
+      ],
+      "incomingShape": "c",
+      "outgoingShape": "z"
+     }
+    ],
+    "container": "root"
+   }
+  ],
+  "x": 0,
+  "y": 0,
+  "width": 192,
+  "height": 342
+ },
+ "trace": {
+  "name": "Recursive Graph Layout",
+  "children": [
+   {
+    "name": "Layered layout",
+    "children": [
+     {
+      "name": "Compound graph preprocessor"
+     },
+     {
+      "name": "Recursive hierarchical layout",
+      "children": [
+       {
+        "name": "Graph transformation (TO_INPUT_DIRECTION)"
+       },
+       {
+        "name": "Edge and layer constraint edge reversal"
+       },
+       {
+        "name": "Greedy cycle removal"
+       },
+       {
+        "name": "Layer constraint preprocessing"
+       },
+       {
+        "name": "Network simplex layering",
+        "children": [
+         {
+          "name": "Network simplex"
+         }
+        ]
+       },
+       {
+        "name": "Layer constraint postprocessing"
+       },
+       {
+        "name": "Hierarchical port constraint processing"
+       },
+       {
+        "name": "Edge splitting"
+       },
+       {
+        "name": "Port side processing"
+       },
+       {
+        "name": "Inverted port preprocessing"
+       },
+       {
+        "name": "Port order processing"
+       },
+       {
+        "name": "Graph transformation (TO_INPUT_DIRECTION)"
+       },
+       {
+        "name": "Edge and layer constraint edge reversal"
+       },
+       {
+        "name": "Depth-first cycle removal"
+       },
+       {
+        "name": "Layer constraint preprocessing"
+       },
+       {
+        "name": "Network simplex layering",
+        "children": [
+         {
+          "name": "Network simplex"
+         }
+        ]
+       },
+       {
+        "name": "Layer constraint postprocessing"
+       },
+       {
+        "name": "Edge splitting"
+       },
+       {
+        "name": "Port side processing"
+       },
+       {
+        "name": "Inverted port preprocessing"
+       },
+       {
+        "name": "Port order processing"
+       },
+       {
+        "name": "Minimize Crossings BARYCENTER"
+       },
+       {
+        "name": "Layer constraint edge reversal"
+       },
+       {
+        "name": "Node and Port Label Placement and Node Sizing"
+       },
+       {
+        "name": "Node margin calculation"
+       },
+       {
+        "name": "Hyperedge merging"
+       },
+       {
+        "name": "Hierarchical port dummy size processing"
+       },
+       {
+        "name": "Brandes & Koepf node placement",
+        "logs": [
+         "RIGHTDOWN size is 120",
+         "RIGHTUP size is 120",
+         "LEFTDOWN size is 120",
+         "LEFTUP size is 120",
+         "RIGHTDOWN is feasible: true",
+         "RIGHTUP is feasible: true",
+         "LEFTDOWN is feasible: true",
+         "LEFTUP is feasible: true",
+         "Chosen node placement: RIGHTDOWN",
+         "Blocks: {n(external_port)_0=[n(external_port)_0, n_root.g.b, n_root.g.c, n(external_port)_0], n(external_port)_1=[n(external_port)_1, n_root.g.a]}",
+         "Classes: {n(external_port)_0=[n(external_port)_0, n(external_port)_1]}",
+         "Marked edges: []"
+        ]
+       },
+       {
+        "name": "Layer size calculation"
+       },
+       {
+        "name": "Hierarchical port position processing"
+       },
+       {
+        "name": "Orthogonal edge routing"
+       },
+       {
+        "name": "Orthogonally routing hierarchical port edges"
+       },
+       {
+        "name": "Edge joining"
+       },
+       {
+        "name": "Sort end labels"
+       },
+       {
+        "name": "Restoring reversed edges"
+       },
+       {
+        "name": "Resize child graph to fit parent."
+       },
+       {
+        "name": "Graph transformation (TO_INTERNAL_LTR)"
+       },
+       {
+        "name": "Layer constraint edge reversal"
+       },
+       {
+        "name": "Node and Port Label Placement and Node Sizing"
+       },
+       {
+        "name": "Node margin calculation"
+       },
+       {
+        "name": "Brandes & Koepf node placement",
+        "logs": [
+         "RIGHTDOWN size is 168",
+         "RIGHTUP size is 168",
+         "LEFTDOWN size is 168",
+         "LEFTUP size is 168",
+         "BALANCED is feasible: true",
+         "Chosen node placement: BALANCED",
+         "Blocks: {null=[n_root.x, n_root.g, n_root.z]}",
+         "There are no classes in a balanced layout.",
+         "Classes: {}",
+         "Marked edges: []"
+        ]
+       },
+       {
+        "name": "Layer size calculation"
+       },
+       {
+        "name": "Orthogonal edge routing"
+       },
+       {
+        "name": "Edge joining"
+       },
+       {
+        "name": "Sort end labels"
+       },
+       {
+        "name": "Restoring reversed edges"
+       },
+       {
+        "name": "Resize child graph to fit parent."
+       },
+       {
+        "name": "Graph transformation (TO_INTERNAL_LTR)"
+       }
+      ]
+     },
+     {
+      "name": "Compound graph postprocessor"
+     }
+    ]
+   }
+  ]
+ }
+}

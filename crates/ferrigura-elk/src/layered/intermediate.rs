@@ -77,6 +77,7 @@ pub(crate) fn task_name_cow(
             "Orthogonally routing hierarchical port edges"
         }
         S::INVERTED_PORT_PROCESSOR => "Inverted port preprocessing",
+        S::HYPEREDGE_DUMMY_MERGER => "Hyperedge merging",
         S::NORTH_SOUTH_PORT_PREPROCESSOR | S::NORTH_SOUTH_PORT_POSTPROCESSOR => {
             "Odd port side processing"
         }
@@ -240,6 +241,9 @@ pub fn run(
         }
         IntermediateProcessorStrategy::INVERTED_PORT_PROCESSOR => {
             crate::layered::inverted_ports::process(graph);
+        }
+        IntermediateProcessorStrategy::HYPEREDGE_DUMMY_MERGER => {
+            crate::layered::hyperedges::merge_hyperedge_dummies(graph);
         }
         IntermediateProcessorStrategy::NORTH_SOUTH_PORT_PREPROCESSOR => {
             crate::layered::northsouth::preprocess(graph)?;

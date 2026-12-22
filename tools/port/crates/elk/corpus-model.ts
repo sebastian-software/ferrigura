@@ -427,8 +427,7 @@ export function syntheticExplicitPortGraphs(): { name: string; graph: Record<str
 
 /**
  * Explicit ports in the shapes that the port's random runs found: a port with several edges (which
- * the port refuses, as Java marks the graph with a multi-edge feature), a northern and a southern port in a
- * right-to-left layout, a marked edge that leaves an explicit port, and edge labels at the head and
+ * makes the graph one with hyperedges), a northern and a southern port in a right-to-left layout, a marked edge that leaves an explicit port, and edge labels at the head and
  * at the tail of their edges.
  */
 export function syntheticExplicitPortGuardGraphs(): {
@@ -1940,6 +1939,376 @@ function syntheticSelfLoopGraphs(): { name: string; graph: Record<string, unknow
           ),
         ],
         [edge('e0', 'p0', 'p1', ['east west']), edge('e1', 'p2', 'p3', ['north south'])]
+      ),
+    },
+  ];
+}
+
+/**
+ * Edges that share a port, laid out with ELK's hyperedge processing: with `elk.layered.mergeEdges`
+ * (each node collects its incoming and its outgoing edges on one port each, as Mermaid's ELK
+ * integration asks for with `elk.mergeEdges: true`), and with explicit ports that several edges
+ * name, as the default rendering hands its merged edges to ELK. They cover fans in and out, long
+ * edges whose dummies merge, edges reversed through collector ports, labels, all four directions
+ * and edges into, out of and across a nested graph.
+ */
+export function syntheticMergedEdgeGraphs(): { name: string; graph: Record<string, unknown> }[] {
+  const node = (id: string, width = 50, height = 40): Record<string, unknown> => ({
+    id,
+    width,
+    height,
+  });
+  const edge = (
+    id: string,
+    source: string,
+    target: string,
+    label?: string
+  ): Record<string, unknown> => ({
+    id,
+    sources: [source],
+    targets: [target],
+    ...(label
+      ? {
+          labels: [
+            {
+              id: `${id}_label`,
+              text: label,
+              width: 8 * label.length,
+              height: 18,
+              layoutOptions: { 'elk.edgeLabels.placement': 'CENTER' },
+            },
+          ],
+        }
+      : {}),
+  });
+  const merged = (
+    direction: string,
+    extra: Record<string, unknown> = {}
+  ): Record<string, unknown> => ({
+    ...rootLayoutOptionsDefault(),
+    'elk.direction': direction,
+    'elk.layered.mergeEdges': true,
+    ...extra,
+  });
+  const graph = (
+    layoutOptions: Record<string, unknown>,
+    children: Record<string, unknown>[],
+    edges: Record<string, unknown>[]
+  ): Record<string, unknown> => ({ id: 'root', layoutOptions, children, edges });
+  // A node with explicit ports, each on the side its edges meet in the layout direction. The node's
+  // port sides are free, so ELK takes them from the edges again.
+  const ported = (
+    id: string,
+    ports: [string, string][],
+    width = 50,
+    height = 40
+  ): Record<string, unknown> => ({
+    ...node(id, width, height),
+    ports: ports.map(([port, side]) => ({
+      id: port,
+      width: 0,
+      height: 0,
+      layoutOptions: { 'elk.port.side': side },
+    })),
+  });
+  return [
+    {
+      name: 'synthetic__merge-edges-fan-in-down',
+      graph: graph(
+        merged('DOWN'),
+        [node('n0'), node('n1', 70), node('n2'), node('n3', 30), node('n4', 120)],
+        [
+          edge('e0', 'n0', 'n4'),
+          edge('e1', 'n1', 'n4'),
+          edge('e2', 'n2', 'n4'),
+          edge('e3', 'n3', 'n4'),
+        ]
+      ),
+    },
+    {
+      name: 'synthetic__merge-edges-fan-out-right',
+      graph: graph(
+        merged('RIGHT'),
+        [node('n0', 60, 80), node('n1'), node('n2', 50, 30), node('n3'), node('n4')],
+        [
+          edge('e0', 'n0', 'n1'),
+          edge('e1', 'n0', 'n2'),
+          edge('e2', 'n0', 'n3'),
+          edge('e3', 'n0', 'n4'),
+        ]
+      ),
+    },
+    {
+      // Long edges from one source and into one target: their dummies merge layer by layer.
+      name: 'synthetic__merge-edges-long-edges',
+      graph: graph(
+        merged('DOWN'),
+        [node('n0'), node('n1'), node('n2'), node('n3'), node('n4')],
+        [
+          edge('e0', 'n0', 'n1'),
+          edge('e1', 'n1', 'n2'),
+          edge('e2', 'n2', 'n3'),
+          edge('e3', 'n0', 'n3'),
+          edge('e4', 'n0', 'n2'),
+          edge('e5', 'n1', 'n3'),
+          edge('e6', 'n4', 'n3'),
+          edge('e7', 'n0', 'n4'),
+        ]
+      ),
+    },
+    {
+      // A cycle: the reversed edge moves to the other collector port of each of its nodes.
+      name: 'synthetic__merge-edges-back-edge',
+      graph: graph(
+        merged('DOWN'),
+        [node('n0'), node('n1'), node('n2'), node('n3')],
+        [
+          edge('e0', 'n0', 'n1'),
+          edge('e1', 'n1', 'n2'),
+          edge('e2', 'n2', 'n0'),
+          edge('e3', 'n0', 'n2'),
+          edge('e4', 'n3', 'n1'),
+        ]
+      ),
+    },
+    {
+      name: 'synthetic__merge-edges-greedy-cycle',
+      graph: graph(
+        merged('RIGHT', { 'elk.layered.cycleBreaking.strategy': 'GREEDY' }),
+        [node('n0'), node('n1'), node('n2'), node('n3')],
+        [
+          edge('e0', 'n0', 'n1'),
+          edge('e1', 'n1', 'n2'),
+          edge('e2', 'n2', 'n0'),
+          edge('e3', 'n2', 'n3'),
+          edge('e4', 'n3', 'n1'),
+        ]
+      ),
+    },
+    {
+      // Labels make label dummies: long edges merge before or after them only.
+      name: 'synthetic__merge-edges-labels',
+      graph: graph(
+        merged('RIGHT'),
+        [node('n0'), node('n1'), node('n2'), node('n3'), node('n4')],
+        [
+          edge('e0', 'n0', 'n3', 'yes'),
+          edge('e1', 'n1', 'n3'),
+          edge('e2', 'n2', 'n3', 'no'),
+          edge('e3', 'n0', 'n4', 'long one'),
+          edge('e4', 'n0', 'n1'),
+          edge('e5', 'n1', 'n2'),
+          edge('e6', 'n3', 'n4'),
+        ]
+      ),
+    },
+    {
+      name: 'synthetic__merge-edges-up',
+      graph: graph(
+        merged('UP'),
+        [node('n0'), node('n1'), node('n2'), node('n3'), node('n4')],
+        [
+          edge('e0', 'n0', 'n1'),
+          edge('e1', 'n0', 'n2'),
+          edge('e2', 'n1', 'n3'),
+          edge('e3', 'n2', 'n3'),
+          edge('e4', 'n0', 'n3'),
+          edge('e5', 'n4', 'n3'),
+        ]
+      ),
+    },
+    {
+      name: 'synthetic__merge-edges-left',
+      graph: graph(
+        merged('LEFT'),
+        [node('n0'), node('n1'), node('n2'), node('n3'), node('n4')],
+        [
+          edge('e0', 'n0', 'n1'),
+          edge('e1', 'n0', 'n2'),
+          edge('e2', 'n1', 'n3'),
+          edge('e3', 'n2', 'n3'),
+          edge('e4', 'n0', 'n3'),
+          edge('e5', 'n4', 'n3'),
+        ]
+      ),
+    },
+    {
+      // A self loop beside merged edges: it leaves the output collector and enters the input one.
+      name: 'synthetic__merge-edges-self-loop',
+      graph: graph(
+        merged('DOWN'),
+        [node('n0'), node('n1'), node('n2')],
+        [edge('e0', 'n0', 'n2'), edge('e1', 'n1', 'n2'), edge('e2', 'n2', 'n2')]
+      ),
+    },
+    {
+      // Edges into, out of and across a nested graph, which takes the option as Mermaid gives it.
+      name: 'synthetic__merge-edges-compound',
+      graph: graph(
+        merged('DOWN'),
+        [
+          node('x'),
+          node('y'),
+          {
+            id: 'g',
+            layoutOptions: {
+              'elk.layered.mergeEdges': true,
+              'elk.padding': '[top=24,left=24,bottom=24,right=24]',
+            },
+            children: [node('a'), node('b'), node('c')],
+          },
+          node('z'),
+        ],
+        [
+          edge('e0', 'x', 'a'),
+          edge('e1', 'x', 'b'),
+          edge('e2', 'a', 'c'),
+          edge('e3', 'b', 'c'),
+          edge('e4', 'c', 'z'),
+          edge('e5', 'y', 'z'),
+          edge('e6', 'a', 'z'),
+          edge('e7', 'y', 'b'),
+        ]
+      ),
+    },
+    {
+      // Explicit ports that several edges name, without a side: a fan in beside an edge of its own.
+      name: 'synthetic__shared-ports-fan-in',
+      graph: graph(
+        { ...rootLayoutOptionsDefault(), 'elk.direction': 'DOWN' },
+        [node('n0'), node('n1'), node('n2'), node('n3'), ported('n4', [['n4_in', 'NORTH']], 140)],
+        [
+          edge('e0', 'n0', 'n4_in'),
+          edge('e1', 'n1', 'n4_in'),
+          edge('e2', 'n2', 'n4_in'),
+          edge('e3', 'n3', 'n4'),
+        ]
+      ),
+    },
+    {
+      // A shared source port whose edges end in different layers: their dummies merge.
+      name: 'synthetic__shared-ports-fan-out-long',
+      graph: graph(
+        { ...rootLayoutOptionsDefault(), 'elk.direction': 'RIGHT' },
+        [ported('n0', [['n0_out', 'EAST']]), node('n1'), node('n2'), node('n3'), node('n4')],
+        [
+          edge('e0', 'n0_out', 'n1'),
+          edge('e1', 'n0_out', 'n2'),
+          edge('e2', 'n0_out', 'n3'),
+          edge('e3', 'n1', 'n2'),
+          edge('e4', 'n2', 'n3'),
+          edge('e5', 'n0', 'n4'),
+        ]
+      ),
+    },
+    {
+      // Edges that share ports at both ends, and two groups on one node.
+      name: 'synthetic__shared-ports-both-ends',
+      graph: graph(
+        { ...rootLayoutOptionsDefault(), 'elk.direction': 'DOWN' },
+        [
+          ported('n0', [['n0_out', 'SOUTH']]),
+          node('n1'),
+          node('n2'),
+          ported(
+            'n3',
+            [
+              ['n3_in', 'NORTH'],
+              ['n3_dashed', 'NORTH'],
+            ],
+            160
+          ),
+          node('n4'),
+        ],
+        [
+          edge('e0', 'n0_out', 'n1'),
+          edge('e1', 'n0_out', 'n2'),
+          edge('e2', 'n0_out', 'n3_in'),
+          edge('e3', 'n1', 'n3_in'),
+          edge('e4', 'n2', 'n3_in'),
+          edge('e5', 'n4', 'n3_dashed'),
+          edge('e6', 'n0', 'n3_dashed'),
+        ]
+      ),
+    },
+    {
+      name: 'synthetic__shared-ports-up',
+      graph: graph(
+        { ...rootLayoutOptionsDefault(), 'elk.direction': 'UP' },
+        [node('n0'), node('n1'), node('n2'), ported('n3', [['n3_in', 'SOUTH']], 140)],
+        [
+          edge('e0', 'n0', 'n3_in'),
+          edge('e1', 'n1', 'n3_in'),
+          edge('e2', 'n2', 'n3_in'),
+          edge('e3', 'n0', 'n1'),
+        ]
+      ),
+    },
+    {
+      name: 'synthetic__shared-ports-left',
+      graph: graph(
+        { ...rootLayoutOptionsDefault(), 'elk.direction': 'LEFT' },
+        [ported('n0', [['n0_out', 'WEST']], 50, 80), node('n1'), node('n2'), node('n3')],
+        [
+          edge('e0', 'n0_out', 'n1'),
+          edge('e1', 'n0_out', 'n2'),
+          edge('e2', 'n0_out', 'n3'),
+          edge('e3', 'n1', 'n3'),
+        ]
+      ),
+    },
+    {
+      // Shared ports inside a nested graph, for edges that stay in it.
+      name: 'synthetic__shared-ports-compound',
+      graph: graph(
+        { ...rootLayoutOptionsDefault(), 'elk.direction': 'DOWN' },
+        [
+          node('x'),
+          {
+            id: 'g',
+            layoutOptions: { 'elk.padding': '[top=24,left=24,bottom=24,right=24]' },
+            children: [node('a'), node('b'), ported('c', [['c_in', 'NORTH']])],
+          },
+          node('z'),
+        ],
+        [
+          edge('e0', 'x', 'a'),
+          edge('e1', 'x', 'b'),
+          edge('e2', 'a', 'c_in'),
+          edge('e3', 'b', 'c_in'),
+          edge('e4', 'c', 'z'),
+        ]
+      ),
+    },
+    {
+      // Shared ports on edges across the frame of a nested graph: into it, out of it and through it.
+      name: 'synthetic__shared-ports-across-levels',
+      graph: graph(
+        { ...rootLayoutOptionsDefault(), 'elk.direction': 'DOWN' },
+        [
+          ported('x', [['x_out', 'SOUTH']]),
+          node('y'),
+          {
+            id: 'g',
+            layoutOptions: { 'elk.padding': '[top=24,left=24,bottom=24,right=24]' },
+            children: [
+              node('a'),
+              ported('b', [['b_out', 'SOUTH']]),
+              ported('c', [['c_in', 'NORTH']]),
+            ],
+          },
+          ported('z', [['z_in', 'NORTH']]),
+        ],
+        [
+          edge('e0', 'x_out', 'a'),
+          edge('e1', 'x_out', 'c_in'),
+          edge('e2', 'x_out', 'z_in'),
+          edge('e3', 'a', 'c_in'),
+          edge('e4', 'y', 'c_in'),
+          edge('e5', 'b_out', 'z_in'),
+          edge('e6', 'b_out', 'c_in'),
+          edge('e7', 'a', 'b'),
+        ]
       ),
     },
   ];

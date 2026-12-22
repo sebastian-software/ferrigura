@@ -2056,6 +2056,142 @@
    "edges": 17,
    "compound": true,
    "edgeLabels": true
+  },
+  {
+   "name": "synthetic__merge-edges-fan-in-down",
+   "fixture": null,
+   "nodes": 5,
+   "edges": 4,
+   "compound": false,
+   "edgeLabels": false
+  },
+  {
+   "name": "synthetic__merge-edges-fan-out-right",
+   "fixture": null,
+   "nodes": 5,
+   "edges": 4,
+   "compound": false,
+   "edgeLabels": false
+  },
+  {
+   "name": "synthetic__merge-edges-long-edges",
+   "fixture": null,
+   "nodes": 5,
+   "edges": 8,
+   "compound": false,
+   "edgeLabels": false
+  },
+  {
+   "name": "synthetic__merge-edges-back-edge",
+   "fixture": null,
+   "nodes": 4,
+   "edges": 5,
+   "compound": false,
+   "edgeLabels": false
+  },
+  {
+   "name": "synthetic__merge-edges-greedy-cycle",
+   "fixture": null,
+   "nodes": 4,
+   "edges": 5,
+   "compound": false,
+   "edgeLabels": false
+  },
+  {
+   "name": "synthetic__merge-edges-labels",
+   "fixture": null,
+   "nodes": 5,
+   "edges": 7,
+   "compound": false,
+   "edgeLabels": true
+  },
+  {
+   "name": "synthetic__merge-edges-up",
+   "fixture": null,
+   "nodes": 5,
+   "edges": 6,
+   "compound": false,
+   "edgeLabels": false
+  },
+  {
+   "name": "synthetic__merge-edges-left",
+   "fixture": null,
+   "nodes": 5,
+   "edges": 6,
+   "compound": false,
+   "edgeLabels": false
+  },
+  {
+   "name": "synthetic__merge-edges-self-loop",
+   "fixture": null,
+   "nodes": 3,
+   "edges": 3,
+   "compound": false,
+   "edgeLabels": false
+  },
+  {
+   "name": "synthetic__merge-edges-compound",
+   "fixture": null,
+   "nodes": 7,
+   "edges": 8,
+   "compound": true,
+   "edgeLabels": false
+  },
+  {
+   "name": "synthetic__shared-ports-fan-in",
+   "fixture": null,
+   "nodes": 5,
+   "edges": 4,
+   "compound": false,
+   "edgeLabels": false
+  },
+  {
+   "name": "synthetic__shared-ports-fan-out-long",
+   "fixture": null,
+   "nodes": 5,
+   "edges": 6,
+   "compound": false,
+   "edgeLabels": false
+  },
+  {
+   "name": "synthetic__shared-ports-both-ends",
+   "fixture": null,
+   "nodes": 5,
+   "edges": 7,
+   "compound": false,
+   "edgeLabels": false
+  },
+  {
+   "name": "synthetic__shared-ports-up",
+   "fixture": null,
+   "nodes": 4,
+   "edges": 4,
+   "compound": false,
+   "edgeLabels": false
+  },
+  {
+   "name": "synthetic__shared-ports-left",
+   "fixture": null,
+   "nodes": 4,
+   "edges": 4,
+   "compound": false,
+   "edgeLabels": false
+  },
+  {
+   "name": "synthetic__shared-ports-compound",
+   "fixture": null,
+   "nodes": 6,
+   "edges": 5,
+   "compound": true,
+   "edgeLabels": false
+  },
+  {
+   "name": "synthetic__shared-ports-across-levels",
+   "fixture": null,
+   "nodes": 7,
+   "edges": 8,
+   "compound": true,
+   "edgeLabels": false
   }
  ]
 }

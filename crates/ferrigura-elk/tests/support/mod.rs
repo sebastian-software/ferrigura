@@ -30,7 +30,8 @@ fn all_edges(value: &Value) -> Vec<&Value> {
 }
 
 /// Each edge's route as a flat list of numbers: the number of sections, then per section its
-/// start, the number of its bend points and the bend points, and its end.
+/// start, the number of its bend points and the bend points, and its end; then the number of its
+/// junction points and the points.
 fn edge_routes(value: &Value) -> Vec<Vec<f64>> {
     let point = |value: &Value| {
         [
@@ -57,6 +58,15 @@ fn edge_routes(value: &Value) -> Vec<Vec<f64>> {
                     route.extend(point(bend));
                 }
                 route.extend(point(&section["endPoint"]));
+            }
+            // Then the number of junction points, and the points.
+            let junctions = edge["junctionPoints"]
+                .as_array()
+                .map(Vec::as_slice)
+                .unwrap_or_default();
+            route.push(junctions.len() as f64);
+            for junction in junctions {
+                route.extend(point(junction));
             }
             route
         })
