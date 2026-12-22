@@ -18,8 +18,13 @@ types that use ELK. An explicit `tala` lays out flowcharts in either look.
 An unavailable engine or unsupported input returns a render error.
 
 Without a request, a flowchart's Mermaid `layout` setting, from the document
-or the site configuration, selects the engine: `tala` selects TALA, with the
-same render errors as the request, and every other name selects ELK. A build
+or the site configuration, selects the engine: `tala` selects TALA, and
+every other name selects ELK. The setting is a preference, as in Mermaid's
+own TALA package: when TALA reports an unsupported graph or exhausted layout
+work, the flowchart is drawn with ELK as if no layout were named, without the
+automatic comparison and without a warning, since the render call has no
+channel for one. Other TALA failures, such as an invalid measured graph or an
+internal invariant, remain render errors. A build
 without TALA lays out `layout: tala` with ELK, as it does any layout name it
 does not run, so a document written for Mermaid still renders. A
 `flowchart-elk` header selects ELK. Other diagram types keep their own

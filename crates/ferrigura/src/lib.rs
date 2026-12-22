@@ -383,13 +383,13 @@ impl Renderer {
             ));
         }
         let prepared = self.prepare(text, source, options, plugin, max_edges, engine)?;
+        // A `layout: tala` in the document or the site configuration is a preference: when TALA
+        // declines the measured graph, the flowchart draws as it would without an engine named.
         #[cfg(feature = "tala")]
-        let engine = engine.or_else(|| {
-            (kind == DiagramType::Flowchart
-                && configured_layout(Some(self.site.settings()), &prepared) == Some("tala")
-                && !ferrigura_syntax::requests_elk(&prepared.source))
-            .then_some(LayoutEngine::Tala)
-        });
+        let prefers_tala = engine.is_none()
+            && kind == DiagramType::Flowchart
+            && configured_layout(Some(self.site.settings()), &prepared) == Some("tala")
+            && !ferrigura_syntax::requests_elk(&prepared.source);
         let sources = options
             .no_embed_fonts
             .then_some(options.font_sources.as_slice());
@@ -398,6 +398,21 @@ impl Renderer {
                 !options.no_embed_fonts,
                 warnings,
                 || {
+                    #[cfg(feature = "tala")]
+                    if prefers_tala {
+                        let overrides = prepared.site.user_theme_variables(&prepared.directive);
+                        let drawn = with_flowchart(&prepared, |input| {
+                            flowchart::render_with_tala_if_supported(
+                                input,
+                                options.animation,
+                                &|name| overrides.get(name).is_some(),
+                            )
+                        })?;
+                        if let Some(svg) = drawn {
+                            return Ok(svg);
+                        }
+                        return plugin.render(&prepared, options);
+                    }
                     #[cfg(feature = "tala")]
                     if engine == Some(LayoutEngine::Tala) {
                         let overrides = prepared.site.user_theme_variables(&prepared.directive);

@@ -120,6 +120,25 @@ fn tala_selection_renders_flowcharts() {
 }
 
 #[test]
+fn a_document_that_names_tala_falls_back_when_tala_declines() {
+    // TALA's measured adapter has no trapezoid outline.
+    let flow = "flowchart TB\n  A[/Slope\\] --> B\n";
+    let named = |layout: &str| format!("---\nconfig:\n  layout: {layout}\n---\n{flow}");
+    let tala = named("tala");
+    let document = run(&["--id", "document"], &tala);
+    assert!(document.status.success(), "{}", stderr(&document));
+    assert!(stderr(&document).is_empty());
+    let elk = run(&["--id", "document"], &named("elk"));
+    assert_eq!(stdout(&document), stdout(&elk));
+    if cfg!(feature = "tala") {
+        // The render call's request keeps its error.
+        let requested = run(&["--id", "document", "--layout-engine", "tala"], &tala);
+        assert!(!requested.status.success());
+        assert!(stderr(&requested).contains("TALA cannot lay out this measured graph"));
+    }
+}
+
+#[test]
 fn a_document_that_names_a_layout_selects_its_engine() {
     let flow = "flowchart LR\n  Plan --> Code --> Build --> Test --> Ship --> Watch\n  Test --> Plan\n  Watch --> Plan\n";
     let named = |layout: &str| format!("---\nconfig:\n  layout: {layout}\n---\n{flow}");

@@ -264,7 +264,7 @@ assert!(error.to_string().starts_with("ferrigura does not draw sankey diagrams; 
 - The output is SVG only.
 - `Renderer::render_with_warnings` returns uncovered-character diagnostics with the SVG. Embedded SVG draws the primary face's missing glyph and preserves the original label in accessibility metadata. Name-only SVG leaves fallback to the viewer.
 
-Flowcharts, class, state and ER diagrams use ELK Layered by default. With the `tala` feature, small feedback loops can automatically use a shorter TALA grid, and callers can also select TALA explicitly or name it with the Mermaid setting `layout: tala`. Mindmaps use ferrigura's tree layout by default, with `layout: tidy-tree` or `layout: elk` respected when configured.
+Flowcharts, class, state and ER diagrams use ELK Layered by default. With the `tala` feature, small feedback loops can automatically use a shorter TALA grid, and callers can also select TALA explicitly or name it with the Mermaid setting `layout: tala`, which falls back to ELK when TALA cannot lay out the diagram. Mindmaps use ferrigura's tree layout by default, with `layout: tidy-tree` or `layout: elk` respected when configured.
 
 Repeatable SVG output on a given build and target depends on the same text, configuration, render options and fonts. Set `RenderOptions::now` for a gantt chart that depends on the clock. The [reproducibility checks](https://github.com/sebastian-software/ferrigura/blob/main/docs/decisions/0018-deterministic-output.md) pin whole-corpus bytes on Linux arm64 and compare a sample of SVGs across native targets.
 

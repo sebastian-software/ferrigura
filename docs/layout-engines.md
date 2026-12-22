@@ -22,15 +22,21 @@ a flowchart's setting selects the engine:
 | `layout`                    | Flowchart                                                    |
 | --------------------------- | ------------------------------------------------------------ |
 | not set                     | ELK, or TALA through the automatic selection in a TALA build |
-| `tala`                      | TALA in a TALA build, ELK in a build without TALA            |
+| `tala`                      | TALA in a TALA build, ELK when TALA declines or is absent    |
 | `elk`, `dagre` or any other | ELK Layered                                                  |
 
-A `flowchart-elk` header draws with ELK whatever the setting says. With
-`layout: tala`, TALA reports the same render errors as a TALA request on the
-render call. Class, state and entity relationship diagrams lay out any
-`layout` name, `tala` included, with ELK Layered. Mindmaps use ELK for
-`elk` and `elk.*`, the tidy tree for `tidy-tree`, and cose-bilkent for any
-other name.
+A `flowchart-elk` header draws with ELK whatever the setting says. A
+`layout: tala` from the document or the site configuration is a preference,
+since a document is often written for Mermaid: when TALA cannot lay out the
+measured graph, because of an unsupported shape or topology or exhausted
+layout work, the flowchart is drawn with ELK as if no layout were named,
+without the automatic comparison. The fallback reports no warning. Any other
+TALA failure, such as an invalid measured graph or an internal invariant,
+stays a render error. A TALA request on the render call returns every one of
+these errors. Class, state and entity relationship diagrams lay out any
+`layout` name, `tala` included, with ELK Layered. Mindmaps use ELK for `elk`
+and `elk.*`, the tidy tree for `tidy-tree`, and cose-bilkent for any other
+name.
 
 ## Select TALA
 
@@ -49,7 +55,8 @@ theme, and SVG renderer with either engine.
 
 A TALA request on the render call returns a render error for another diagram
 type, an unsupported measured shape, unavailable features, or
-exhausted layout work. The CLI and Node.js release builds also report an
+exhausted layout work. A document's `layout: tala` draws a flowchart that
+TALA cannot lay out with ELK instead. The CLI and Node.js release builds also report an
 internal TALA invariant failure as a render error. The caller can retry
 with a different engine.
 

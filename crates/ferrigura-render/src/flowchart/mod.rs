@@ -19,7 +19,8 @@ mod tala;
 pub(crate) mod turns;
 #[cfg(feature = "tala")]
 pub use tala::{
-    render_automatic, render_automatic_with_overrides, render_with_tala, render_with_tala_overrides,
+    render_automatic, render_automatic_with_overrides, render_with_tala,
+    render_with_tala_if_supported, render_with_tala_overrides,
 };
 
 use ferrigura_model::flowchart::FlowchartDiagram;

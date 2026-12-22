@@ -36,8 +36,8 @@ selection takes precedence over the document’s Mermaid layout setting.
 
 Pass `{ layoutEngine: 'tala' }` to choose TALA for supported flowcharts in
 either look. Without an explicit engine, a flowchart whose Mermaid `layout`
-setting is `tala` uses TALA, and small feedback loops can use a shorter
-TALA grid.
+setting is `tala` uses TALA, or ELK when TALA cannot lay it out, and small
+feedback loops can use a shorter TALA grid.
 Unavailable engines and unsupported explicit requests throw a render error. The package’s
 `NOTICE.md` identifies the TALA source for that release and includes the
 separate ELK and TALA notices. See the
