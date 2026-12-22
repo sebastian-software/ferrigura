@@ -74,7 +74,7 @@ pub fn render(
         face: &font_face,
     }];
     runs.extend(rich.all().flat_map(ChartLabel::text_runs));
-    if let Some(face) = emphasis_face(rich.all()) {
+    if let Some(face) = emphasis_face(&mut rich.all()) {
         runs.push(Run {
             text: &emphasized,
             face,

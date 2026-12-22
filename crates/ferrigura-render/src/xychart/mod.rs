@@ -399,7 +399,7 @@ pub fn render_with_tone(
         face: &primary,
     }];
     runs.extend(labels.iter().flat_map(ChartLabel::text_runs));
-    if let Some(face) = emphasis_face(&labels) {
+    if let Some(face) = emphasis_face(&mut labels.iter()) {
         runs.push(Run {
             text: &emphasized,
             face,

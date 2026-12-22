@@ -236,9 +236,14 @@ impl ChartLabel {
 /// the default faces takes that face once it is embedded, instead of a bolder rendering of the
 /// regular one, so the chart subsets that text in it too.
 pub(crate) fn emphasis_face<'a>(
-    labels: impl IntoIterator<Item = &'a ChartLabel>,
+    labels: &mut dyn Iterator<Item = &'a ChartLabel>,
 ) -> Option<&'a ferrigura_text::Face> {
-    labels.into_iter().find_map(ChartLabel::bold_face)
+    for label in labels {
+        if let Some(face) = label.bold_face() {
+            return Some(face);
+        }
+    }
+    None
 }
 
 /// `text` with its white space collapsed and trimmed, as a label's line is read.

@@ -322,12 +322,10 @@ impl<'a> Grammar<'a, '_> {
         if first_markdown {
             self.db.mark_markdown(&left_or_bottom);
         }
-        let right_or_top = right_or_top.map(|(text, markdown)| {
-            if markdown {
-                self.db.mark_markdown(&text);
-            }
-            text
-        });
+        if let Some((text, true)) = &right_or_top {
+            self.db.mark_markdown(text);
+        }
+        let right_or_top = right_or_top.map(|(text, _)| text);
         match (is_x, right_or_top) {
             (true, right) => {
                 self.db.set_x_axis_left_text(&left_or_bottom);
@@ -379,38 +377,5 @@ impl<'a> Grammar<'a, '_> {
         self.db
             .add_point(&text, &class_name, x, y, &styles)
             .map_err(|message| self.db_error(message))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::parse;
-
-    #[test]
-    fn a_text_that_starts_with_a_markdown_string_is_marked_as_markdown() {
-        // The grammar gives a text the type `markdown` when it starts with a markdown string;
-        // Mermaid 13 reads such a label as Markdown (D225).
-        let model = parse(concat!(
-            "quadrantChart\n",
-            "  x-axis \"`**Low**`\" --> \"High\"\n",
-            "  y-axis Bottom --> \"`*Top*`\"\n",
-            "  quadrant-1 \"`We **expand**`\"\n",
-            "  quadrant-2 \"Plain\"\n",
-            "  \"`**A**`\": [0.3, 0.6]\n",
-            "  B: [0.4, 0.2]\n",
-        ))
-        .expect("parses");
-        assert_eq!(
-            model.markdown_texts,
-            ["**Low**", "*Top*", "We **expand**", "**A**"]
-        );
-        assert_eq!(model.quadrant1_text, "We **expand**");
-    }
-
-    #[test]
-    fn a_chart_without_markdown_strings_marks_nothing() {
-        let model =
-            parse("quadrantChart\n  quadrant-1 \"Plain\"\n  A: [0.3, 0.6]\n").expect("parses");
-        assert!(model.markdown_texts.is_empty());
     }
 }

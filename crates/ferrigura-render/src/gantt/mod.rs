@@ -260,7 +260,7 @@ impl Texts {
             })
             .chain(self.labels.iter().flat_map(ChartLabel::text_runs))
             .chain(
-                emphasis_face(&self.labels)
+                emphasis_face(&mut self.labels.iter())
                     .into_iter()
                     .flat_map(|face| self.emphasis.iter().map(move |text| Run { text, face })),
             )

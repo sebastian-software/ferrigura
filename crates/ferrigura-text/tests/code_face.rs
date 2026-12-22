@@ -13,6 +13,8 @@ fn a_code_face_is_the_mono_design_and_measures_as_it() {
     load_default_fixtures();
     for (weight, style) in [
         (FontWeight::Normal, FontStyle::Normal),
+        (FontWeight::Normal, FontStyle::Italic),
+        (FontWeight::Bold, FontStyle::Normal),
         (FontWeight::Bold, FontStyle::Italic),
     ] {
         let code = code_face(weight, style);

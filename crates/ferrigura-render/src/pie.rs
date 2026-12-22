@@ -348,7 +348,8 @@ pub fn render_with_ring(
         });
     }
     // The total and the values are drawn at weight 600: in the bold face once a label embeds it.
-    let emphasis = emphasis_face(legend_rich.iter().flatten().chain(&title_rich)).unwrap_or(&sans);
+    let emphasis =
+        emphasis_face(&mut legend_rich.iter().flatten().chain(&title_rich)).unwrap_or(&sans);
     if ring {
         runs.push(Run {
             text: &sum,

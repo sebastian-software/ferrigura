@@ -160,6 +160,25 @@ mod tests {
     }
 
     #[test]
+    fn a_face_that_cannot_be_parsed_has_no_script_size_or_shift() {
+        let face = crate::fonts::face(
+            crate::FontFamily::Registered,
+            crate::FontWeight::Normal,
+            crate::FontStyle::Normal,
+        );
+        for script in [Script::Sub, Script::Super] {
+            let format = TextFormat {
+                script,
+                ..TextFormat::PLAIN
+            };
+            assert!(format.size(face, 16.0).is_err());
+            assert!(format.rise(face, 16.0).is_err());
+        }
+        assert_eq!(TextFormat::PLAIN.size(face, 16.0).unwrap(), 16.0);
+        assert_eq!(TextFormat::PLAIN.rise(face, 16.0).unwrap(), 0.0);
+    }
+
+    #[test]
     fn names_the_decorations() {
         let mut format = TextFormat::PLAIN;
         assert_eq!(format.decoration(), None);

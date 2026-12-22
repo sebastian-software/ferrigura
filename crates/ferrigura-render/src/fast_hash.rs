@@ -112,3 +112,41 @@ impl Hasher for FastHasher {
         h ^ (h >> 33)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn hash(write: impl FnOnce(&mut FastHasher)) -> u64 {
+        let mut hasher = FastBuildHasher.build_hasher();
+        write(&mut hasher);
+        hasher.finish()
+    }
+
+    #[test]
+    fn a_signed_integer_hashes_as_its_unsigned_bits() {
+        assert_eq!(hash(|h| h.write_i8(-1)), hash(|h| h.write_u8(u8::MAX)));
+        assert_eq!(hash(|h| h.write_i16(-1)), hash(|h| h.write_u16(u16::MAX)));
+        assert_eq!(hash(|h| h.write_i32(-1)), hash(|h| h.write_u32(u32::MAX)));
+        assert_eq!(hash(|h| h.write_i64(-1)), hash(|h| h.write_u64(u64::MAX)));
+        assert_eq!(
+            hash(|h| h.write_isize(-1)),
+            hash(|h| h.write_usize(usize::MAX))
+        );
+    }
+
+    #[test]
+    fn bytes_hash_in_words_of_eight_four_two_and_one() {
+        let bytes: Vec<u8> = (1..=15).collect();
+        let mut seen = FastHashSet::default();
+        for length in 0..=bytes.len() {
+            assert!(seen.insert(hash(|h| h.write(&bytes[..length]))), "{length}");
+        }
+        // A tail of fewer than eight bytes is read as one word of its own width.
+        assert_eq!(
+            hash(|h| h.write(&[1, 0, 0, 0])),
+            hash(|h| h.write_u32(u32::from_ne_bytes([1, 0, 0, 0])))
+        );
+        assert_eq!(hash(|h| h.write(&[7])), hash(|h| h.write_u8(7)));
+    }
+}

@@ -11,6 +11,7 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fmt::Write as _;
+use std::ops::Deref as _;
 
 use ferrigura_model::flowchart::LabelType;
 use ferrigura_text::{
@@ -370,8 +371,6 @@ impl LabelLayout {
 /// (none for a label laid out where it is drawn). A line with a raised or lowered run writes the
 /// baseline of every run.
 pub(crate) fn write_line_runs(out: &mut String, line: &LabelLine, offset: Option<Point>) {
-    let moved =
-        |value: f64, by: fn(Point) -> f64| offset.map_or(value, |offset| value + by(offset));
     let shifted = line.runs.iter().any(|run| run.rise != 0.0);
     let mut previous: Option<&'static str> = None;
     for run in &line.runs {
@@ -401,14 +400,19 @@ pub(crate) fn write_line_runs(out: &mut String, line: &LabelLine, offset: Option
             out.push('"');
         }
         out.push_str(r#" x=""#);
-        push_number(out, moved(run.x, |offset| offset.x));
+        let x = match offset {
+            Some(offset) => run.x + offset.x,
+            None => run.x,
+        };
+        push_number(out, x);
         if shifted {
             out.push_str(r#"" y=""#);
             // To 1/1000 px, as the size and the shift are.
-            push_number(
-                out,
-                (moved(line.baseline - run.rise, |offset| offset.y) * 1000.0).round() / 1000.0,
-            );
+            let y = match offset {
+                Some(offset) => line.baseline - run.rise + offset.y,
+                None => line.baseline - run.rise,
+            };
+            push_number(out, (y * 1000.0).round() / 1000.0);
         }
         out.push('"');
         // The space before a word is drawn without the word's lines unless the word
@@ -693,7 +697,7 @@ fn measure_label(
             word,
             leading,
             size,
-            lead_for(&word.text, word.face, leading).map(|f| &**f),
+            lead_for(&word.text, word.face, leading).map(FontFace::deref),
         )
     };
 
@@ -750,7 +754,10 @@ fn measure_label(
                 let text = rendered_word(&word.text, index != 0);
                 let size = format.size(face, wrap_size)?;
                 if same_size {
-                    match measure_line_metrics(&word_runs(&text, face, lead.map(|f| &**f)), size) {
+                    match measure_line_metrics(
+                        &word_runs(&text, face, lead.map(FontFace::deref)),
+                        size,
+                    ) {
                         Ok((advance, ink)) => {
                             first_pass.push(advance);
                             whole_width += advance;
@@ -766,7 +773,8 @@ fn measure_label(
                         Err(_) => {
                             // Fall back to advance-only measurement so outline errors on words
                             // that wrap away are deferred to placement, matching the two-pass path.
-                            let advance = word_advance(&text, face, lead.map(|f| &**f), size)?;
+                            let advance =
+                                word_advance(&text, face, lead.map(FontFace::deref), size)?;
                             first_pass.push(advance);
                             whole_width += advance;
                             line_pieces.push(Piece::Unmeasured {
@@ -778,7 +786,7 @@ fn measure_label(
                         }
                     }
                 } else {
-                    let advance = word_advance(&text, face, lead.map(|f| &**f), size)?;
+                    let advance = word_advance(&text, face, lead.map(FontFace::deref), size)?;
                     first_pass.push(advance);
                     whole_width += advance;
                     line_pieces.push(Piece::Unmeasured {
@@ -915,7 +923,7 @@ fn measure_label(
                         format,
                     } => {
                         let (run_width, ink) = measure_line_metrics(
-                            &word_runs(&text, face, lead.map(|f| &**f)),
+                            &word_runs(&text, face, lead.map(FontFace::deref)),
                             format.size(face, font_size)?,
                         )?;
                         (text, face, lead, format, run_width, ink)
