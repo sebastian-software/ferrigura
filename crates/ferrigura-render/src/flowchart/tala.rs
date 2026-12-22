@@ -38,15 +38,51 @@ pub fn render_with_tala_overrides(
     super::paint_measured(input, &measured, &config, animation, overridden)
 }
 
-pub(super) fn lay_out(measured: &mut Measured, config: &Config<'_>) -> Result<bool, RenderError> {
-    solve(measured, config, false)
+/// Draws a flowchart with TALA, or returns `None` when TALA cannot lay out its measured graph: an
+/// unsupported shape or topology, or exhausted layout work. The caller then lays it out with
+/// another engine. Other layout failures, such as a broken invariant, stay errors.
+///
+/// # Errors
+///
+/// Returns the measurement and painting errors of [`render_with_tala`], and its layout errors
+/// other than the ones that return `None`.
+pub fn render_with_tala_if_supported(
+    input: &Context<'_, FlowchartDiagram, Section<'_>>,
+    animation: Option<Animation>,
+    overridden: &dyn Fn(&str) -> bool,
+) -> Result<Option<String>, RenderError> {
+    let config = Config::of(input);
+    let mut measured = super::measure(input)?;
+    match solve(&mut measured, &config, false) {
+        Ok(_) => super::paint_measured(input, &measured, &config, animation, overridden).map(Some),
+        Err(Failure::Declined(_)) => Ok(None),
+        Err(failure) => Err(failure.into()),
+    }
 }
 
-fn solve(
-    measured: &mut Measured,
-    config: &Config<'_>,
-    automatic: bool,
-) -> Result<bool, RenderError> {
+pub(super) fn lay_out(measured: &mut Measured, config: &Config<'_>) -> Result<bool, RenderError> {
+    solve(measured, config, false).map_err(RenderError::from)
+}
+
+/// Why TALA did not lay out a measured graph.
+enum Failure {
+    /// TALA does not lay out this graph: an unsupported shape or topology, or exhausted work.
+    Declined(ferrigura_tala::Error),
+    /// Any other failure, such as an invalid graph, a broken invariant or geometry that does not
+    /// fit the measured graph.
+    Failed(RenderError),
+}
+
+impl From<Failure> for RenderError {
+    fn from(failure: Failure) -> Self {
+        match failure {
+            Failure::Declined(error) => Self::Layout(error.to_string()),
+            Failure::Failed(error) => error,
+        }
+    }
+}
+
+fn solve(measured: &mut Measured, config: &Config<'_>, automatic: bool) -> Result<bool, Failure> {
     let mut graph = graph_of(measured);
     let pins = pins(measured, config);
     if !pins.is_empty() {
@@ -84,9 +120,13 @@ fn solve(
             return Ok(false);
         }
     }
-    let layout = ferrigura_tala::layout_with_presentation(&graph)
-        .map_err(|error| RenderError::Layout(error.to_string()))?;
-    super::pilot::apply_source_native(measured, layout, config)
+    let layout = ferrigura_tala::layout_with_presentation(&graph).map_err(|error| match error {
+        ferrigura_tala::Error::UnsupportedGraph | ferrigura_tala::Error::WorkLimit => {
+            Failure::Declined(error)
+        }
+        _ => Failure::Failed(RenderError::Layout(error.to_string())),
+    })?;
+    super::pilot::apply_source_native(measured, layout, config).map_err(Failure::Failed)
 }
 
 /// Prefer a compact TALA grid to a longer ELK drawing with bends.

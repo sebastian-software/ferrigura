@@ -383,6 +383,13 @@ impl Renderer {
             ));
         }
         let prepared = self.prepare(text, source, options, plugin, max_edges, engine)?;
+        // A `layout: tala` in the document or the site configuration is a preference: when TALA
+        // declines the measured graph, the flowchart draws as it would without an engine named.
+        #[cfg(feature = "tala")]
+        let prefers_tala = engine.is_none()
+            && kind == DiagramType::Flowchart
+            && configured_layout(Some(self.site.settings()), &prepared) == Some("tala")
+            && !ferrigura_syntax::requests_elk(&prepared.source);
         let sources = options
             .no_embed_fonts
             .then_some(options.font_sources.as_slice());
@@ -391,6 +398,21 @@ impl Renderer {
                 !options.no_embed_fonts,
                 warnings,
                 || {
+                    #[cfg(feature = "tala")]
+                    if prefers_tala {
+                        let overrides = prepared.site.user_theme_variables(&prepared.directive);
+                        let drawn = with_flowchart(&prepared, |input| {
+                            flowchart::render_with_tala_if_supported(
+                                input,
+                                options.animation,
+                                &|name| overrides.get(name).is_some(),
+                            )
+                        })?;
+                        if let Some(svg) = drawn {
+                            return Ok(svg);
+                        }
+                        return plugin.render(&prepared, options);
+                    }
                     #[cfg(feature = "tala")]
                     if engine == Some(LayoutEngine::Tala) {
                         let overrides = prepared.site.user_theme_variables(&prepared.directive);
@@ -1226,6 +1248,13 @@ impl Prepared<'_> {
             },
         }
     }
+}
+
+/// The top-level `layout` the user set, in the text or the site configuration, as the merged view
+/// reads it; `None` when neither sets one, since the schema's default is not a choice.
+#[cfg(feature = "tala")]
+fn configured_layout<'a>(site: Option<&Value>, prepared: &'a Prepared<'_>) -> Option<&'a str> {
+    user_sets_layout(site, &prepared.directive).then_some(prepared.view.globals.layout.as_str())
 }
 
 /// Whether the top-level `layout` is set by the user: in the site configuration (`initialize`) or in

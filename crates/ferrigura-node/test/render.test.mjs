@@ -76,6 +76,35 @@ void test('TALA selection follows the addon build feature', () => {
   assert.notEqual(render(flow, undefined, { ...options, layoutEngine: 'elk' }), svg);
 });
 
+void test('a document that names TALA follows the addon build feature', () => {
+  const flow = '---\nconfig:\n  layout: tala\n---\nflowchart TB\n A[Worker] -->|retry| A\n';
+  const renderer = new Renderer();
+  const options = { id: 'document' };
+  const elk = renderer.render(flow, { ...options, layoutEngine: 'elk' });
+  if (!tala) {
+    assert.equal(renderer.render(flow, options), elk);
+    return;
+  }
+  const svg = renderer.render(flow, options);
+  assert.equal(svg, renderer.render(flow, { ...options, layoutEngine: 'tala' }));
+  assert.notEqual(svg, elk);
+});
+
+void test('a document that names TALA falls back to ELK when TALA declines', () => {
+  // TALA's measured adapter has no trapezoid outline.
+  const body = 'flowchart TB\n A[/Slope\\] --> B\n';
+  const named = (layout) => `---\nconfig:\n  layout: ${layout}\n---\n${body}`;
+  const renderer = new Renderer();
+  const options = { id: 'document' };
+  assert.equal(renderer.render(named('tala'), options), renderer.render(named('elk'), options));
+  if (tala) {
+    assert.throws(
+      () => renderer.render(named('tala'), { ...options, layoutEngine: 'tala' }),
+      /TALA cannot lay out this measured graph/
+    );
+  }
+});
+
 void test('automatic layout respects build features', () => {
   const flow = readFileSync(join(root, 'tools/tala-pilot/fixtures/delivery-cycle.mmd'), 'utf8');
   const renderer = new Renderer();

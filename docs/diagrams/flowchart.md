@@ -152,7 +152,7 @@ Error texts are ferrigura's own. Where a ported spec asserts Mermaid's exact tex
 ### Layout engine
 
 Flowcharts use ELK Layered by default. TALA-enabled builds also compare small feedback loops and prefer a shorter, compact TALA grid.
-The caller's choice takes precedence over the Mermaid document's `layout` setting.
+A Mermaid `layout: tala` setting selects TALA in a TALA build and falls back to ELK when TALA cannot lay out the diagram. The caller's choice takes precedence over the document's `layout` setting. See [layout in the document](../layout-engines.md#layout-in-the-document).
 
 - In the CLI, run `ferrigura --layout-engine tala diagram.mmd`.
 - In Node.js, pass `{ layoutEngine: 'tala' }` to `renderer.render` as its second argument.
@@ -165,7 +165,7 @@ engines share label measurement and SVG painting. When TALA grows a node to
 make room for connectors, Ferrigura sizes its outline to the returned box and
 keeps its measured label at the original text size. Edges at a resized
 stadium meet its painted outline. A request with an unsupported shape or a build without TALA
-returns a render error. See the [layout engine guide](../layout-engines.md)
+returns a render error; a document's `layout: tala` is laid out with ELK in that case. See the [layout engine guide](../layout-engines.md)
 for supported shapes and examples.
 
 ### The pipeline
