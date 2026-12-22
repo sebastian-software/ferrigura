@@ -624,11 +624,12 @@ pub(crate) enum TalaPorts {
     /// TALA reads the node's own rectangle and places ports on it.
     Own,
     /// TALA lays the node out with the policy of this name, its own for the diamond, the circle,
-    /// the cylinder and the hexagon. The shape fills the box TALA returns, and the edge ends move
-    /// onto the drawn outline after routing.
+    /// the cylinder and the hexagon. The shape is drawn again to fill the box TALA returns, as
+    /// far as its proportions allow, and the edge ends move onto the drawn outline after routing.
     Outline(&'static str),
-    /// A symbol of its own fixed size, such as a junction or a fork bar. It keeps that size at
-    /// the center of the box TALA returns, and the edges continue from the box to its outline.
+    /// A symbol of its own fixed size, such as a junction, a fork bar or an icon. It keeps that
+    /// size at the center of the box TALA returns, and the edges continue from the box to its
+    /// outline.
     Symbol(&'static str),
 }
 
@@ -660,6 +661,14 @@ pub(crate) fn tala_ports(node: &Node) -> TalaPorts {
             TalaPorts::Symbol("circle")
         }
         Some(Kind::Choice) => TalaPorts::Symbol("diamond"),
+        // An icon or an image takes the size of its asset.
+        Some(
+            Kind::Icon
+            | Kind::IconCircle
+            | Kind::IconRounded
+            | Kind::IconSquare
+            | Kind::ImageSquare,
+        ) => TalaPorts::Symbol("rect"),
         Some(Kind::ForkJoin | Kind::Anchor | Kind::Hourglass | Kind::LightningBolt) => {
             TalaPorts::Symbol("rect")
         }

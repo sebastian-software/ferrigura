@@ -170,21 +170,29 @@ fn tala_draws_resized_nonrectangular_nodes_in_a_cycle() {
             .descendants()
             .find(|node| node.has_tag_name(outline))
             .unwrap_or_else(|| panic!("missing {shape} outline"));
-        if shape == "diam" {
-            let resized = outline.parent_element().unwrap();
-            assert!(
-                resized
+        // The shape is drawn again at the size TALA returns, not scaled into it.
+        assert!(
+            outline
+                .ancestors()
+                .take_while(|node| *node != decision)
+                .all(|node| {
+                    node.attribute("transform")
+                        .is_none_or(|transform| !transform.starts_with("matrix("))
+                }),
+            "{shape}"
+        );
+        assert!(
+            decision
+                .descendants()
+                .all(|node| node.attribute("vector-effect").is_none()),
+            "{shape}"
+        );
+        assert!(decision.children().any(|label| {
+            label.attribute("class") == Some("label")
+                && label
                     .attribute("transform")
-                    .unwrap()
-                    .starts_with("matrix(")
-            );
-            assert!(resized.next_sibling_element().is_some_and(|label| {
-                label.attribute("class") == Some("label")
-                    && label
-                        .attribute("transform")
-                        .is_some_and(|transform| transform.starts_with("translate("))
-            }));
-        }
+                    .is_some_and(|transform| transform.starts_with("translate("))
+        }));
         assert!(
             decision
                 .descendants()
@@ -224,7 +232,6 @@ C0 --> A3"#;
             .unwrap_or_else(|| panic!("missing {suffix}"))
     };
     let stadium = element("-flowchart-B-0");
-    let resized = stadium.first_element_child().unwrap();
     let numbers = |value: &str| {
         value
             .split([' ', ',', '(', ')'])
@@ -232,14 +239,17 @@ C0 --> A3"#;
             .collect::<Vec<_>>()
     };
     let center = numbers(stadium.attribute("transform").unwrap());
-    let matrix = numbers(resized.attribute("transform").unwrap());
-    let outline = resized
+    let outline = stadium
         .descendants()
         .find(|node| node.has_tag_name("path"))
         .unwrap();
+    assert!(outline.ancestors().all(|node| {
+        node.attribute("transform")
+            .is_none_or(|t| !t.starts_with("matrix("))
+    }));
     let path = numbers(outline.attribute("d").unwrap().trim_start_matches('M'));
     let (left_cap, top) = (path[0], path[1]);
-    let border = center[1] + matrix[5] + top * matrix[3];
+    let border = center[1] + top;
 
     let incoming = element("-L_A3_B_0");
     assert!(incoming.attribute("marker-end").is_some());
@@ -259,10 +269,9 @@ C0 --> A3"#;
         .split_once('L')
         .unwrap()
         .0;
-    // Undo the layout transform to check the radius on the curved left end.
+    // Check the radius on the curved left end, around the node's center.
     let point = numbers(start);
-    let x = (point[0] - center[0] - matrix[4]) / matrix[0];
-    let y = (point[1] - center[1] - matrix[5]) / matrix[3];
+    let (x, y) = (point[0] - center[0], point[1] - center[1]);
     // The intersection uses chords of the sampled outline.
     assert!(x < left_cap && ((x - left_cap).hypot(y) - top.abs()).abs() < 0.05);
 }
@@ -442,19 +451,9 @@ fn assert_on_outline(text: &str, gaps: &[(String, String, f64)]) {
 
 #[cfg(feature = "tala")]
 #[test]
-fn tala_lays_out_every_flowchart_shape_with_edges_on_its_outline() {
-    let renderer = renderer();
-    for shape in FLOWCHART_SHAPES {
-        let text = format!(
-            "flowchart TB\nA[In] --> H@{{ shape: {shape}, label: \"Hub\" }}\nB[In] --> H\n\
-             H --> C[Out]\nH -->|label| D[Out]\nH --> E[Out]"
-        );
-        renderer
-            .render_with_engine(&text, &RenderOptions::default(), LayoutEngine::Tala)
-            .unwrap_or_else(|error| panic!("{shape}: {error}"));
-        assert_on_outline(&text, &outline_gaps(&text));
-    }
-    // The bracket forms name some shapes the `@{ shape: … }` form does not.
+fn tala_ends_edges_on_the_outlines_of_bracket_shapes() {
+    // The bracket forms name some shapes the `@{ shape: … }` form does not;
+    // `assert_hub_shapes_fit` covers that form.
     for node in [
         "H[/Hub/]",
         "H[\\Hub\\]",
@@ -466,6 +465,60 @@ fn tala_lays_out_every_flowchart_shape_with_edges_on_its_outline() {
         let text = format!("flowchart LR\nA --> {node}\nB --> H\nH --> C\nH --> D");
         assert_on_outline(&text, &outline_gaps(&text));
     }
+}
+
+// TALA grows a hub to give its edges room on each side. Every shape is drawn again inside the box
+// TALA returns, as it is drawn for a longer label, without scaling its outline.
+#[cfg(feature = "tala")]
+fn assert_hub_shapes_fit(direction: &str) {
+    for shape in FLOWCHART_SHAPES {
+        let text = format!(
+            "flowchart {direction}\nA[In] --> H@{{ shape: {shape}, label: \"Hub\" }}\n\
+             B[In] --> H\nC[In] --> H\nH --> D[Out]\nH -->|label| E[Out]\nH --> F[Out]\n\
+             H --> G[Out]\nF --> A"
+        );
+        let (svg, gaps, boxes) = ferrigura::probes::with_flowchart_probe(
+            &text,
+            &Value::empty_object(),
+            &RenderOptions::default(),
+            ferrigura_render::flowchart::pilot::tala_report,
+        )
+        .unwrap_or_else(|error| panic!("{error}\n{text}"));
+        assert!(!svg.contains("vector-effect"), "{direction} {shape}");
+        assert!(!svg.contains("matrix("), "{direction} {shape}");
+        assert_on_outline(&text, &gaps);
+        for (node, (width, height), (drawn_width, drawn_height)) in boxes {
+            assert!(
+                drawn_width <= width + 0.01 && drawn_height <= height + 0.01,
+                "{direction} {shape}: {node} draws {drawn_width}x{drawn_height} in \
+                 {width}x{height}"
+            );
+        }
+    }
+}
+
+#[cfg(feature = "tala")]
+#[test]
+fn tala_draws_every_hub_shape_inside_its_box_top_to_bottom() {
+    assert_hub_shapes_fit("TB");
+}
+
+#[cfg(feature = "tala")]
+#[test]
+fn tala_draws_every_hub_shape_inside_its_box_bottom_to_top() {
+    assert_hub_shapes_fit("BT");
+}
+
+#[cfg(feature = "tala")]
+#[test]
+fn tala_draws_every_hub_shape_inside_its_box_left_to_right() {
+    assert_hub_shapes_fit("LR");
+}
+
+#[cfg(feature = "tala")]
+#[test]
+fn tala_draws_every_hub_shape_inside_its_box_right_to_left() {
+    assert_hub_shapes_fit("RL");
 }
 
 #[cfg(feature = "tala")]

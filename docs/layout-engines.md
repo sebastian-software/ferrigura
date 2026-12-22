@@ -20,9 +20,10 @@ labeled edges, parallel connections, cycles, and self-loops, and with every
 node shape a flowchart can name. Rectangles, diamonds, circles, stadiums,
 cylinders, and hexagons use TALA's own connection points. TALA lays out the
 other shapes as their bounding boxes, the round ones as circles. Ferrigura then
-ends each connection on the outline it draws. Small symbols, such as junctions,
-start and stop circles, anchors, choices, and fork bars, keep their size when
-TALA reserves more room for their connections. The measured graph can contain
+ends each connection on the outline it draws. When TALA reserves more room for
+a node's connections, Ferrigura draws the shape larger at its own proportions.
+Small symbols, such as junctions, start and stop circles, anchors, choices, and
+fork bars, and icons and images keep their size. The measured graph can contain
 up to 10,000 nodes and 50,000 edges, subject to the host's limits and TALA's
 per-stage work budgets. [TALA crate reference](../crates/ferrigura-tala/README.md)
 

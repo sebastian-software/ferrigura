@@ -9,8 +9,8 @@ use serde_json::{Value, json};
 
 use crate::RenderError;
 use crate::context::Context;
-use crate::svg::number;
 use crate::unified::geom::{BBox, Point};
+use crate::unified::label::{Anchor, LabelLayout};
 use crate::unified::pipeline::{self, Measured};
 use crate::unified::shapes::{self, Intersect, ShapeInput, ShapeOutput, TalaPorts};
 use crate::unified::{Config, Section};
@@ -219,35 +219,46 @@ fn apply(
                 .shapes
                 .get_mut(&node.id)
                 .ok_or_else(|| missing("shape", &node.id))?;
-            if matches!(
-                node.shape.as_str(),
-                "squareRect" | "rect" | "rectangle" | "roundedRect"
-            ) {
-                let resized = shapes::draw(&ShapeInput {
-                    node,
-                    label: shape.label.as_ref(),
-                    config,
-                    dir: None,
-                })?;
-                let bounds = resized.bbox.browser();
-                if bounds.width != geometry.width || bounds.height != geometry.height {
-                    return Err(label_does_not_fit(&node.id));
-                }
-                *shape = resized;
-            } else if !keeps_size(ports, shape) {
-                resize_outline(shape, &geometry)?;
+            let measured_box = shape.bbox.browser();
+            let symbol = matches!(ports, TalaPorts::Symbol(_));
+            if !symbol
+                && (geometry.width + FIT < measured_box.width
+                    || geometry.height + FIT < measured_box.height)
+            {
+                return Err(label_does_not_fit(&node.id));
+            }
+            let redrawn = if symbol {
+                None
+            } else {
+                redraw(node, shape, config, geometry.width, geometry.height)?
+            };
+            // TALA places the ports of its own rectangles on the box, so they must fill it.
+            let fills = |drawn: &ShapeOutput| {
+                let bounds = drawn.bbox.browser();
+                (bounds.width - geometry.width).abs() <= FIT
+                    && (bounds.height - geometry.height).abs() <= FIT
+            };
+            match redrawn {
+                Some(redrawn) if ports != TalaPorts::Own || fills(&redrawn) => *shape = redrawn,
+                _ if ports == TalaPorts::Own => return Err(label_does_not_fit(&node.id)),
+                _ => {}
             }
         }
         if !node.is_group
             && matches!(ports, TalaPorts::Outline(_) | TalaPorts::Symbol(_))
             && let Some(shape) = measured.shapes.get(&node.id)
         {
-            let (x, y) = (
+            let center = Point::new(
                 geometry.x + geometry.width / 2.0,
                 geometry.y + geometry.height / 2.0,
             );
-            let outline = drawn_outline(shape, Point::new(x, y));
-            outlines.insert(node.id.as_str(), (outline, Point::new(x, y)));
+            // Some shapes draw off their own center, such as the bucket below its rim. Center the
+            // drawing in the box, where the edge ends meet its outline.
+            let drawn = shape.bbox.center();
+            node.x = Some(center.x - drawn.x);
+            node.y = Some(center.y - drawn.y);
+            let outline = drawn_outline(shape, Point::new(center.x - drawn.x, center.y - drawn.y));
+            outlines.insert(node.id.as_str(), (outline, center));
         }
     }
     for edge in &mut measured.data.edges {
@@ -292,97 +303,186 @@ fn apply(
     Ok(super::compact::compact(measured))
 }
 
-// TALA routes against the resized box. Map the measured outline into that box and keep
-// the existing text metrics, moving only the label's center with the outline.
-fn resize_outline(shape: &mut ShapeOutput, geometry: &Node) -> Result<(), RenderError> {
-    let original = shape.bbox;
-    if original.is_empty() || !shape.texts.is_empty() || !shape.after_label.is_empty() {
-        return Err(RenderError::Layout(format!(
-            "layout cannot resize the outline of node {:?}",
-            geometry.id
-        )));
-    }
-    let measured = original.browser();
-    if geometry.width < measured.width || geometry.height < measured.height {
-        return Err(label_does_not_fit(&geometry.id));
-    }
+/// The largest difference between TALA's box and the box of a shape drawn into it.
+const FIT: f64 = 0.01;
 
-    let scale_x = geometry.width / original.width;
-    let scale_y = geometry.height / original.height;
-    let center = original.center();
-    let x = -center.x * scale_x;
-    let y = -center.y * scale_y;
-    shape.svg = format!(
-        "<g transform=\"matrix({} 0 0 {} {} {})\">{}</g>",
-        number(scale_x),
-        number(scale_y),
-        number(x),
-        number(y),
-        non_scaling_strokes(&shape.svg),
-    );
-    if let (Some(offset), Some(label)) = (&mut shape.label_offset, &shape.label) {
-        let center = label.bbox.center();
-        offset.x = (offset.x + center.x) * scale_x + x - center.x;
-        offset.y = (offset.y + center.y) * scale_y + y - center.y;
-    }
-    shape.intersect = match std::mem::replace(&mut shape.intersect, Intersect::Rect) {
-        Intersect::Polygon { points } => Intersect::Polygon {
-            points: points
-                .into_iter()
-                .map(|point| Point::new(point.x * scale_x + x, point.y * scale_y + y))
-                .collect(),
-        },
-        Intersect::Circle { radius } if scale_x == scale_y => Intersect::Circle {
-            radius: radius * scale_x,
-        },
-        Intersect::Circle { radius: r } => Intersect::Ellipse {
-            rx: r * scale_x,
-            ry: r * scale_y,
-        },
-        Intersect::Ellipse { rx, ry } => Intersect::Ellipse {
-            rx: rx * scale_x,
-            ry: ry * scale_y,
-        },
-        Intersect::Cylinder { rx, ry } => Intersect::Cylinder {
-            rx: rx * scale_x,
-            ry: ry * scale_y,
-        },
-        Intersect::TiltedCylinder { rx, ry } => Intersect::TiltedCylinder {
-            rx: rx * scale_x,
-            ry: ry * scale_y,
-        },
-        Intersect::Rect => Intersect::Rect,
-    };
-    let element = shape.element;
-    shape.element = BBox::new(
-        element.x * scale_x + x,
-        element.y * scale_y + y,
-        element.width * scale_x,
-        element.height * scale_y,
-    );
-    shape.bbox = BBox::new(
-        -geometry.width / 2.0,
-        -geometry.height / 2.0,
-        geometry.width,
-        geometry.height,
-    );
-    Ok(())
-}
-
-// A symbol keeps its own size at the center of TALA's box, and so does an outline with text of
-// its own, such as an icon's.
-fn keeps_size(ports: TalaPorts, shape: &ShapeOutput) -> bool {
-    match ports {
-        TalaPorts::Symbol(_) => true,
-        TalaPorts::Outline(_) => {
-            shape.bbox.is_empty() || !shape.texts.is_empty() || !shape.after_label.is_empty()
+/// Draws a node's shape again around room for a larger label, so that its box fills the box
+/// TALA returns. The shape handlers size an outline from the label and their padding, so the
+/// outline, its corners, caps, waves and bars come out at their own proportions and stroke, as
+/// for a node with a longer label, and the label keeps its text at the center of the room.
+///
+/// Each shape adds the room in its own way (a circle by its diagonal, a parallelogram with its
+/// slant), so the room is corrected until the drawn box meets TALA's. A shape whose width follows
+/// its height, such as the stadium, cannot fill a box that is taller than its proportions allow:
+/// it grows as far as the box allows. `None` when the shape cannot grow by a pixel.
+fn redraw(
+    node: &crate::unified::data::Node,
+    shape: &ShapeOutput,
+    config: &Config<'_>,
+    width: f64,
+    height: f64,
+) -> Result<Option<ShapeOutput>, RenderError> {
+    let room = Room::new(node, shape, config);
+    let wanted = (width - shape.bbox.width, height - shape.bbox.height);
+    let mut given = wanted;
+    let mut slope = (1.0, 1.0);
+    let mut previous: Option<((f64, f64), (f64, f64))> = None;
+    let mut best: Option<(f64, ShapeOutput)> = None;
+    let keep = |drawn: ShapeOutput, best: &mut Option<(f64, ShapeOutput)>| {
+        let bounds = drawn.bbox.browser();
+        let fits = bounds.width <= width + FIT && bounds.height <= height + FIT;
+        let area = bounds.width * bounds.height;
+        if fits && best.as_ref().is_none_or(|(most, _)| area > *most) {
+            *best = Some((area, drawn));
         }
-        TalaPorts::Own => false,
+        fits
+    };
+    // Correct the room on each axis by how much the drawn box grew with it.
+    for _ in 0..8 {
+        let drawn = room.draw(given)?;
+        let bounds = drawn.bbox.browser();
+        let gap = (width - bounds.width, height - bounds.height);
+        if gap.0.abs() <= FIT && gap.1.abs() <= FIT {
+            return Ok(Some(drawn));
+        }
+        keep(drawn, &mut best);
+        if let Some((before, (drawn_x, drawn_y))) = previous {
+            let rate = |now: f64, then: f64, grown: f64, current: f64| {
+                let rate = grown / (now - then);
+                if rate.is_finite() && rate > 0.05 {
+                    rate
+                } else {
+                    current
+                }
+            };
+            slope = (
+                rate(given.0, before.0, bounds.width - drawn_x, slope.0),
+                rate(given.1, before.1, bounds.height - drawn_y, slope.1),
+            );
+        }
+        previous = Some((given, (bounds.width, bounds.height)));
+        given = (
+            (given.0 + gap.0 / slope.0).max(room.narrowest),
+            (given.1 + gap.1 / slope.1).max(0.0),
+        );
+    }
+    // The box cannot be met: grow the room in proportion, then along each axis alone, as far as
+    // the drawn box still fits.
+    let mut reached = (0.0, 0.0);
+    for direction in [
+        (wanted.0.max(0.0), wanted.1.max(0.0)),
+        (wanted.0.max(0.0), 0.0),
+        (0.0, wanted.1.max(0.0)),
+    ] {
+        let (mut low, mut high) = (0.0, 2.0);
+        for _ in 0..16 {
+            let middle = f64::midpoint(low, high);
+            let given = (
+                reached.0 + direction.0 * middle,
+                reached.1 + direction.1 * middle,
+            );
+            if keep(room.draw(given)?, &mut best) {
+                low = middle;
+            } else {
+                high = middle;
+            }
+        }
+        reached = (reached.0 + direction.0 * low, reached.1 + direction.1 * low);
+    }
+    // A shape that grows by less than a pixel keeps its measured drawing.
+    let measured = shape.bbox.browser();
+    Ok(best.map(|(_, drawn)| drawn).filter(|drawn| {
+        let bounds = drawn.bbox.browser();
+        bounds.width > measured.width + 1.0 || bounds.height > measured.height + 1.0
+    }))
+}
+
+/// A shape drawn around room for a larger label than its own.
+struct Room<'a> {
+    node: crate::unified::data::Node,
+    shape: &'a ShapeOutput,
+    label: LabelLayout,
+    config: &'a Config<'a>,
+    /// The least room across the label: a label widened to the node's minimum width can give back
+    /// what its text does not take, for a shape that grows wider with its height.
+    narrowest: f64,
+}
+
+impl<'a> Room<'a> {
+    fn new(
+        node: &crate::unified::data::Node,
+        shape: &'a ShapeOutput,
+        config: &'a Config<'a>,
+    ) -> Self {
+        // The node as the measure step drew it, before it took the size of its box, with the
+        // room in place of its minimum width.
+        let mut node = node.clone();
+        node.width = None;
+        node.height = None;
+        node.min_width = None;
+        let label = shape
+            .label
+            .clone()
+            .unwrap_or_else(|| LabelLayout::of_box(BBox::default()));
+        let text = label
+            .lines
+            .iter()
+            .map(|line| line.width)
+            .fold(0.0, f64::max);
+        Self {
+            narrowest: (text - label.bbox.width).min(0.0),
+            node,
+            shape,
+            label,
+            config,
+        }
+    }
+
+    /// The shape drawn around its label with `room` more width and height. The room grows as the
+    /// label's own box would for more text: around its center across a centered label, from its
+    /// origin otherwise, and down from its top. The label keeps its text and moves to the center
+    /// of the room.
+    fn draw(&self, room: (f64, f64)) -> Result<ShapeOutput, RenderError> {
+        let own = self.label.bbox;
+        let x = if self.label.anchor == Anchor::Start {
+            own.x
+        } else {
+            own.x - room.0 / 2.0
+        };
+        let mut grown = self.label.clone();
+        grown.bbox = BBox::new(x, own.y, own.width + room.0, own.height + room.1);
+        let mut drawn = shapes::draw(&ShapeInput {
+            node: &self.node,
+            label: Some(&grown),
+            config: self.config,
+            dir: None,
+        })?;
+        let (center, own_center) = (grown.bbox.center(), own.center());
+        drawn.label_offset = self
+            .shape
+            .label_offset
+            .and(drawn.label_offset)
+            .map(|offset| {
+                Point::new(
+                    offset.x + center.x - own_center.x,
+                    offset.y + center.y - own_center.y,
+                )
+            });
+        drawn.label.clone_from(&self.shape.label);
+        Ok(drawn)
     }
 }
 
-/// The outline edges meet, around the node's center, as the shape is drawn.
-fn drawn_outline(shape: &ShapeOutput, center: Point) -> Vec<Point> {
+/// The outline edges meet, for a node at `position`, as the shape is drawn: a circle or an
+/// ellipse around the node's origin, every other outline around the center of the shape's box.
+fn drawn_outline(shape: &ShapeOutput, position: Point) -> Vec<Point> {
+    let center = match shape.intersect {
+        Intersect::Circle { .. } | Intersect::Ellipse { .. } => position,
+        _ => {
+            let drawn = shape.bbox.center();
+            Point::new(position.x + drawn.x, position.y + drawn.y)
+        }
+    };
     outline(&shape.intersect, shape.bbox.width, shape.bbox.height)
         .into_iter()
         .map(|point| Point::new(center.x + point.x, center.y + point.y))
@@ -489,21 +589,6 @@ pub(super) fn tala_shape(node: &crate::unified::data::Node) -> String {
         TalaPorts::Own => node.shape.clone(),
         TalaPorts::Outline(name) | TalaPorts::Symbol(name) => name.to_owned(),
     }
-}
-
-// Keep the stroke width of a scaled outline: a scale with different factors would thicken the
-// sides along the larger one.
-fn non_scaling_strokes(svg: &str) -> String {
-    let mut out = svg.to_owned();
-    for tag in [
-        "path", "polygon", "polyline", "rect", "circle", "ellipse", "line",
-    ] {
-        out = out.replace(
-            &format!("<{tag} "),
-            &format!("<{tag} vector-effect=\"non-scaling-stroke\" "),
-        );
-    }
-    out
 }
 
 fn label_does_not_fit(id: &str) -> RenderError {
@@ -620,6 +705,55 @@ pub fn tala_outline_gaps(
 ) -> Result<Vec<(String, String, f64)>, RenderError> {
     let mut measured = super::measure(input)?;
     super::tala::lay_out(&mut measured, &Config::of(input))?;
+    Ok(outline_gaps(&measured))
+}
+
+/// What a TALA layout draws, for tests: the painted SVG, the gaps of
+/// [`tala_outline_gaps`], and for every node that is not a subgraph its ID, the size of the box
+/// TALA returns and the size of its drawn shape, centered in that box, both as
+/// `(width, height)`.
+#[doc(hidden)]
+#[cfg(feature = "tala")]
+pub type TalaReport = (
+    String,
+    Vec<(String, String, f64)>,
+    Vec<(String, (f64, f64), (f64, f64))>,
+);
+
+/// Lays a flowchart out with TALA once and reports what it draws. For tests; not part of the
+/// interface.
+///
+/// # Errors
+/// Returns measurement, layout or painting failures.
+#[doc(hidden)]
+#[cfg(feature = "tala")]
+pub fn tala_report(input: &Flowchart<'_, '_>) -> Result<TalaReport, RenderError> {
+    let mut measured = super::measure(input)?;
+    let config = Config::of(input);
+    super::tala::lay_out(&mut measured, &config)?;
+    let boxes = measured
+        .data
+        .nodes
+        .iter()
+        .filter(|node| !node.is_group)
+        .filter_map(|node| {
+            let shape = measured.shapes.get(&node.id)?;
+            Some((
+                node.id.clone(),
+                (
+                    node.width.unwrap_or_default(),
+                    node.height.unwrap_or_default(),
+                ),
+                (shape.bbox.width, shape.bbox.height),
+            ))
+        })
+        .collect();
+    let svg = super::paint_measured(input, &measured, &config, None, &|_| false)?;
+    Ok((svg, outline_gaps(&measured), boxes))
+}
+
+#[cfg(feature = "tala")]
+fn outline_gaps(measured: &Measured) -> Vec<(String, String, f64)> {
     let mut gaps = Vec::new();
     for edge in &measured.data.edges {
         let ends = [
@@ -652,7 +786,7 @@ pub fn tala_outline_gaps(
             gaps.push((edge.id.clone(), id.clone(), gap));
         }
     }
-    Ok(gaps)
+    gaps
 }
 
 #[cfg(any(test, feature = "tala"))]
