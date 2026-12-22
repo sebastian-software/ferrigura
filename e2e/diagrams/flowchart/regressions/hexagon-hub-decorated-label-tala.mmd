@@ -1,0 +1,17 @@
+---
+description: >-
+  The hexagon hub with a decorated label, laid out with TALA. The hexagon grows
+  for the edges of its busiest side and for TALA's box, and its label keeps the
+  lines it has without edges.
+config:
+  layout: tala
+---
+flowchart LR
+ a[In] --> h
+ b[In] --> h
+ c[In] --> h
+ h{{"<u>under</u> <s>strike</s><br/>H<sub>2</sub>O x<sup>2</sup> <b>bold</b>"}}
+ h --> d[Out]
+ h -->|label| e[Out]
+ h --> f[Out]
+ h --> g[Out]

@@ -1182,3 +1182,184 @@ fn automatic_layout_keeps_elk_for_a_diagram_with_pins() {
                 .unwrap()
     );
 }
+
+/// The shapes of every family that draws its label inside its outline: the rectangles, the round
+/// shapes, the polygons, the cylinders and the documents.
+const LABELED_SHAPES: &[&str] = &[
+    "rect",
+    "rounded",
+    "stadium",
+    "subroutine",
+    "cyl",
+    "circle",
+    "dbl-circ",
+    "diam",
+    "hex",
+    "lean-r",
+    "lean-l",
+    "trap-b",
+    "trap-t",
+    "doc",
+    "docs",
+    "lin-doc",
+    "tag-doc",
+    "notch-rect",
+    "lin-rect",
+    "div-rect",
+    "win-pane",
+    "st-rect",
+    "tag-rect",
+    "curv-trap",
+    "delay",
+    "h-cyl",
+    "lin-cyl",
+    "bow-rect",
+    "notch-pent",
+    "flag",
+];
+
+/// The shapes of [`LABELED_SHAPES`] whose outline takes the size of a node that has one, so that
+/// the default rendering gives the edges of their busiest side room.
+const SIZED_SHAPES: &[&str] = &[
+    "rect",
+    "rounded",
+    "subroutine",
+    "cyl",
+    "hex",
+    "lean-r",
+    "lean-l",
+    "trap-b",
+    "trap-t",
+    "tag-doc",
+    "notch-rect",
+    "curv-trap",
+];
+
+/// Labels with each feature a node label reads: decorations, sub- and superscripts, bold and
+/// italic, character references, written breaks, and Markdown with a code span.
+const HUB_LABELS: &[(&str, &str)] = &[
+    (
+        "",
+        "<u>under</u> <s>strike</s><br/>H<sub>2</sub>O x<sup>2</sup> <b>bold</b>",
+    ),
+    ("", "<b>bold</b> and <i>italic</i> words<br/>on two lines"),
+    ("", "AT#amp;T #lt;tag#gt;\\\\nnext line"),
+    ("", "Prepare the data for the next step"),
+    (
+        "markdownAlwaysOn: true\n",
+        "**bold** _italic_ and `code` span<br/>H<sub>2</sub>O",
+    ),
+];
+
+/// The label of every node of `text` as the engine lays it out.
+fn label_fits(text: &str, tala: bool) -> Vec<ferrigura_render::flowchart::pilot::LabelFit> {
+    ferrigura::probes::with_flowchart_probe(
+        text,
+        &Value::empty_object(),
+        &RenderOptions::default(),
+        |input| ferrigura_render::flowchart::pilot::label_fits(input, tala),
+    )
+    .unwrap_or_else(|error| panic!("{error}\n{text}"))
+}
+
+// A node grows to give the edges of its busiest side room, with ELK and with TALA. A node that
+// grows taller keeps the lines and the text width of its label without edges (the box of a label
+// in a node with a width leaves out the minimum width, as `labelHelper` does); a node that grows
+// wider may wrap its label at the room inside it into fewer lines. The outline holds the label and
+// is at least as large as without edges, a shape that takes a size is as long as its busiest side
+// needs, and no line breaks a word into single characters.
+fn assert_hub_labels_keep_their_lines(tala: bool) {
+    for (config, label) in HUB_LABELS {
+        for look in ["neo", "classic"] {
+            for direction in ["LR", "TB"] {
+                for shape in LABELED_SHAPES {
+                    let front = if config.is_empty() {
+                        format!("---\nconfig:\n  look: {look}\n---\n")
+                    } else {
+                        format!("---\nconfig:\n  look: {look}\n  flowchart:\n    {config}---\n")
+                    };
+                    let node = format!("H@{{ shape: {shape}, label: \"{label}\" }}");
+                    let alone = format!("{front}flowchart {direction}\n{node}");
+                    let mut hub = format!("{front}flowchart {direction}\n{node}\n");
+                    for index in 0..3 {
+                        hub.push_str(&format!("I{index}[In] --> H\n"));
+                    }
+                    for index in 0..9 {
+                        hub.push_str(&format!("H --> O{index}[Out]\n"));
+                    }
+                    hub.push_str("H -->|label| L[Out]\n");
+                    let find = |fits: Vec<ferrigura_render::flowchart::pilot::LabelFit>| {
+                        fits.into_iter()
+                            .find(|fit| fit.id == "H")
+                            .expect("the hub's label")
+                    };
+                    let own = find(label_fits(&alone, tala));
+                    let fit = find(label_fits(&hub, tala));
+                    let case = format!("tala {tala}, {look} {direction} {shape}: {label}");
+                    if direction == "LR" {
+                        assert_eq!(fit.lines, own.lines, "{case}");
+                        assert!(
+                            (fit.text_width - own.text_width).abs() < 0.01,
+                            "{case}: label {} wide, {} without edges",
+                            fit.text_width,
+                            own.text_width
+                        );
+                    } else {
+                        assert!(
+                            fit.lines.len() <= own.lines.len()
+                                && fit.text_width >= own.text_width - 0.01,
+                            "{case}: {:?} in place of {:?}",
+                            fit.lines,
+                            own.lines
+                        );
+                    }
+                    let (outline, inner) = (fit.outline, fit.label);
+                    assert!(
+                        inner.x >= outline.x - 0.5
+                            && inner.y >= outline.y - 0.5
+                            && inner.x + inner.width <= outline.x + outline.width + 0.5
+                            && inner.y + inner.height <= outline.y + outline.height + 0.5,
+                        "{case}: label {inner:?} outside the outline {outline:?}"
+                    );
+                    // The sides along the busiest side and across it.
+                    let sides = |width: f64, height: f64| {
+                        if direction == "LR" {
+                            (height, width)
+                        } else {
+                            (width, height)
+                        }
+                    };
+                    let (along, across) = sides(outline.width, outline.height);
+                    let (own_along, own_across) = sides(own.outline.width, own.outline.height);
+                    // Not smaller than without edges, across only where the lines stay.
+                    assert!(
+                        along >= own_along - 0.5
+                            && (fit.lines.len() < own.lines.len() || across >= own_across - 0.5),
+                        "{case}: outline {outline:?} smaller than {:?} without edges",
+                        own.outline
+                    );
+                    // Nine edges out: eight pitches of 20 and a margin of 24 at both ends, on a
+                    // shape that takes a size.
+                    assert!(
+                        along >= 208.0 - 0.5 || !SIZED_SHAPES.contains(shape),
+                        "{case}: busiest side {along} long"
+                    );
+                    for line in &fit.lines {
+                        assert!(line.trim().chars().count() > 1, "{case}: line {line:?}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn elk_hubs_keep_the_lines_of_their_labels() {
+    assert_hub_labels_keep_their_lines(false);
+}
+
+#[cfg(feature = "tala")]
+#[test]
+fn tala_hubs_keep_the_lines_of_their_labels() {
+    assert_hub_labels_keep_their_lines(true);
+}
