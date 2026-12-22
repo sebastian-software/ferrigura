@@ -100,7 +100,7 @@ void test('a document that names TALA falls back to ELK when TALA declines', () 
   if (tala) {
     assert.throws(
       () => renderer.render(named('tala'), { ...options, layoutEngine: 'tala' }),
-      /TALA cannot lay out this measured graph/,
+      /TALA cannot lay out this measured graph/
     );
   }
 });

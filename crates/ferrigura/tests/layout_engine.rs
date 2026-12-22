@@ -607,7 +607,10 @@ fn a_document_that_names_tala_falls_back_to_elk_when_tala_declines() {
     // A failure outside TALA's layout stays an error.
     let broken = "---\nconfig:\n  layout: tala\n---\nflowchart TB\n  A[Open --> B\n";
     assert_eq!(
-        renderer.render_with(broken, &options).unwrap_err().to_string(),
+        renderer
+            .render_with(broken, &options)
+            .unwrap_err()
+            .to_string(),
         renderer
             .render_with_engine(broken, &options, LayoutEngine::Tala)
             .unwrap_err()
