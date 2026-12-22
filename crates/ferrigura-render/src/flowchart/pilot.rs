@@ -17,7 +17,7 @@ use crate::unified::{Config, Section};
 
 type Flowchart<'a, 'b> = Context<'a, FlowchartDiagram, Section<'b>>;
 
-/// Exports the sizes and topology the two engines receive.
+/// Exports the sizes, directions and topology the two engines receive.
 ///
 /// # Errors
 /// Returns the flowchart's normal measurement errors.
@@ -28,7 +28,7 @@ pub fn measured_graph(input: &Flowchart<'_, '_>) -> Result<Value, RenderError> {
         json!({
             "id": node.id,
             "parentId": node.parent_id,
-            "direction": node.dir,
+            "direction": tala_direction(&data, node),
             "isGroup": node.is_group,
             "shape": node.shape,
             "width": node.width.unwrap_or_default(),
@@ -589,6 +589,34 @@ pub(super) fn tala_shape(node: &crate::unified::data::Node) -> String {
         TalaPorts::Own => node.shape.clone(),
         TalaPorts::Outline(name) | TalaPorts::Symbol(name) => name.to_owned(),
     }
+}
+
+/// The direction of a node as TALA reads it. TALA places a subgraph without a direction of its
+/// own with no preferred direction, so a subgraph takes its nearest ancestor's direction, as it
+/// does with ELK.
+pub(super) fn tala_direction(
+    data: &crate::unified::data::LayoutData,
+    node: &crate::unified::data::Node,
+) -> Option<String> {
+    let own = |node: &crate::unified::data::Node| node.dir.clone().filter(|dir| !dir.is_empty());
+    if !node.is_group {
+        return own(node);
+    }
+    let mut current = node;
+    for _ in 0..data.nodes.len() {
+        if let Some(dir) = own(current) {
+            return Some(dir);
+        }
+        match current
+            .parent_id
+            .as_ref()
+            .and_then(|parent| data.nodes.iter().find(|node| &node.id == parent))
+        {
+            Some(parent) => current = parent,
+            None => break,
+        }
+    }
+    Some(data.direction.clone()).filter(|dir| !dir.is_empty())
 }
 
 fn label_does_not_fit(id: &str) -> RenderError {

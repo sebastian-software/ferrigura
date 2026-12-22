@@ -171,7 +171,7 @@ pub(super) fn graph_of(measured: &Measured) -> ferrigura_tala::Graph {
                 ferrigura_tala::Node {
                     id: node.id.clone(),
                     parent_id: node.parent_id.clone(),
-                    direction: direction_of(&measured.data, node),
+                    direction: super::pilot::tala_direction(&measured.data, node),
                     is_group: node.is_group,
                     shape: super::pilot::tala_shape(node),
                     width: node.width.unwrap_or_default(),
@@ -198,34 +198,6 @@ pub(super) fn graph_of(measured: &Measured) -> ferrigura_tala::Graph {
             })
             .collect(),
     }
-}
-
-/// The direction of a node as TALA reads it. TALA places a subgraph without a direction of its
-/// own with no preferred direction, so a subgraph takes its nearest ancestor's direction, as it
-/// does with ELK.
-fn direction_of(
-    data: &crate::unified::data::LayoutData,
-    node: &crate::unified::data::Node,
-) -> Option<String> {
-    let own = |node: &crate::unified::data::Node| node.dir.clone().filter(|dir| !dir.is_empty());
-    if !node.is_group {
-        return own(node);
-    }
-    let mut current = node;
-    for _ in 0..data.nodes.len() {
-        if let Some(dir) = own(current) {
-            return Some(dir);
-        }
-        match current
-            .parent_id
-            .as_ref()
-            .and_then(|parent| data.nodes.iter().find(|node| &node.id == parent))
-        {
-            Some(parent) => current = parent,
-            None => break,
-        }
-    }
-    Some(data.direction.clone()).filter(|dir| !dir.is_empty())
 }
 
 /// Keep the first half on the reading axis and fold the remaining steps

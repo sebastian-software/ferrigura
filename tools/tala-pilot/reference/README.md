@@ -33,7 +33,7 @@ Go is required when generating or validating the reference data. Ferrigura can r
 
 ## Geometry contract
 
-Input has `direction`, ordered `nodes` and ordered `edges`. Each node carries its original ID, measured width and height, and may carry a parent ID, direction, shape, group flag and measured label. Each edge carries its original ID, source and target IDs, arrow flags and optional measured label. An omitted arrow flag means there is no arrow at that end.
+Input has `direction`, ordered `nodes` and ordered `edges`. Each node carries its original ID, measured width and height, and may carry a parent ID, direction, shape, group flag and measured label. A group carries the direction Ferrigura's adapter gives TALA: its own, else its nearest ancestor's, else the diagram's. Each edge carries its original ID, source and target IDs, arrow flags and optional measured label. An omitted arrow flag means there is no arrow at that end.
 
 The JSON result preserves input IDs and ordering. Node coordinates are absolute top-left positions. Edge points and label centers are absolute, with positive Y pointing down. Label centers come from D2's own route-label calculation. The result records the dimensions D2 used for each label. Input text dimensions round up to the next integer because D2 stores label dimensions as integers. The bridge fixes the D2 node font size so that the layout does not apply D2's automatic font-size scaling to Ferrigura's measured text.
 
