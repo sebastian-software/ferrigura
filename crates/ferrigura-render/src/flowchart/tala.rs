@@ -173,7 +173,7 @@ pub(super) fn graph_of(measured: &Measured) -> ferrigura_tala::Graph {
                     parent_id: node.parent_id.clone(),
                     direction: node.dir.clone(),
                     is_group: node.is_group,
-                    shape: node.shape.clone(),
+                    shape: super::pilot::tala_shape(node),
                     width: node.width.unwrap_or_default(),
                     height: node.height.unwrap_or_default(),
                     label: node.label.clone(),

@@ -267,6 +267,237 @@ C0 --> A3"#;
     assert!(x < left_cap && ((x - left_cap).hypot(y) - top.abs()).abs() < 0.05);
 }
 
+/// Every shape name a flowchart's `@{ shape: … }` accepts. The registry's other names, such as
+/// `rectWithTitle` or `erBox`, belong to other diagram types, and the flowchart parser refuses them.
+#[cfg(feature = "tala")]
+const FLOWCHART_SHAPES: &[&str] = &[
+    "state",
+    "choice",
+    "note",
+    "composite",
+    "icon",
+    "anchor",
+    "rect",
+    "proc",
+    "process",
+    "rectangle",
+    "rounded",
+    "event",
+    "stadium",
+    "terminal",
+    "pill",
+    "fr-rect",
+    "subprocess",
+    "subproc",
+    "framed-rectangle",
+    "subroutine",
+    "cyl",
+    "db",
+    "database",
+    "cylinder",
+    "datastore",
+    "data-store",
+    "folder",
+    "directory",
+    "bucket",
+    "console",
+    "browser",
+    "person",
+    "circle",
+    "circ",
+    "bang",
+    "cloud",
+    "diam",
+    "decision",
+    "diamond",
+    "question",
+    "hex",
+    "hexagon",
+    "prepare",
+    "lean-r",
+    "lean-right",
+    "in-out",
+    "lean-l",
+    "lean-left",
+    "out-in",
+    "trap-b",
+    "priority",
+    "trapezoid-bottom",
+    "trapezoid",
+    "trap-t",
+    "manual",
+    "trapezoid-top",
+    "inv-trapezoid",
+    "dbl-circ",
+    "double-circle",
+    "doublecircle",
+    "text",
+    "notch-rect",
+    "card",
+    "notched-rectangle",
+    "lin-rect",
+    "lined-rectangle",
+    "lined-process",
+    "lin-proc",
+    "shaded-process",
+    "sm-circ",
+    "start",
+    "small-circle",
+    "fr-circ",
+    "stop",
+    "framed-circle",
+    "fork",
+    "join",
+    "hourglass",
+    "collate",
+    "brace",
+    "comment",
+    "brace-l",
+    "brace-r",
+    "braces",
+    "bolt",
+    "com-link",
+    "lightning-bolt",
+    "doc",
+    "document",
+    "delay",
+    "half-rounded-rectangle",
+    "h-cyl",
+    "das",
+    "horizontal-cylinder",
+    "lin-cyl",
+    "disk",
+    "lined-cylinder",
+    "curv-trap",
+    "curved-trapezoid",
+    "display",
+    "div-rect",
+    "div-proc",
+    "divided-rectangle",
+    "divided-process",
+    "tri",
+    "extract",
+    "triangle",
+    "win-pane",
+    "internal-storage",
+    "window-pane",
+    "f-circ",
+    "junction",
+    "filled-circle",
+    "notch-pent",
+    "loop-limit",
+    "notched-pentagon",
+    "flip-tri",
+    "manual-file",
+    "flipped-triangle",
+    "sl-rect",
+    "manual-input",
+    "sloped-rectangle",
+    "docs",
+    "documents",
+    "st-doc",
+    "stacked-document",
+    "st-rect",
+    "procs",
+    "processes",
+    "stacked-rectangle",
+    "bow-rect",
+    "stored-data",
+    "bow-tie-rectangle",
+    "cross-circ",
+    "summary",
+    "crossed-circle",
+    "tag-doc",
+    "tagged-document",
+    "tag-rect",
+    "tagged-rectangle",
+    "tag-proc",
+    "tagged-process",
+    "flag",
+    "paper-tape",
+    "odd",
+    "lin-doc",
+    "lined-document",
+];
+
+/// Lays a flowchart out with TALA and returns the distance of every edge end from the drawn outline
+/// of the nodes TALA lays out as another shape.
+#[cfg(feature = "tala")]
+fn outline_gaps(text: &str) -> Vec<(String, String, f64)> {
+    ferrigura::probes::with_flowchart_probe(
+        text,
+        &Value::empty_object(),
+        &RenderOptions::default(),
+        ferrigura_render::flowchart::pilot::tala_outline_gaps,
+    )
+    .unwrap_or_else(|error| panic!("{error}\n{text}"))
+}
+
+#[cfg(feature = "tala")]
+fn assert_on_outline(text: &str, gaps: &[(String, String, f64)]) {
+    for (edge, node, gap) in gaps {
+        assert!(gap.abs() < 0.01, "{edge} ends {gap} from {node}\n{text}");
+    }
+}
+
+#[cfg(feature = "tala")]
+#[test]
+fn tala_lays_out_every_flowchart_shape_with_edges_on_its_outline() {
+    let renderer = renderer();
+    for shape in FLOWCHART_SHAPES {
+        let text = format!(
+            "flowchart TB\nA[In] --> H@{{ shape: {shape}, label: \"Hub\" }}\nB[In] --> H\n\
+             H --> C[Out]\nH -->|label| D[Out]\nH --> E[Out]"
+        );
+        renderer
+            .render_with_engine(&text, &RenderOptions::default(), LayoutEngine::Tala)
+            .unwrap_or_else(|error| panic!("{shape}: {error}"));
+        assert_on_outline(&text, &outline_gaps(&text));
+    }
+    // The bracket forms name some shapes the `@{ shape: … }` form does not.
+    for node in [
+        "H[/Hub/]",
+        "H[\\Hub\\]",
+        "H[/Hub\\]",
+        "H[\\Hub/]",
+        "H>Hub]",
+        "H(((Hub)))",
+    ] {
+        let text = format!("flowchart LR\nA --> {node}\nB --> H\nH --> C\nH --> D");
+        assert_on_outline(&text, &outline_gaps(&text));
+    }
+}
+
+#[cfg(feature = "tala")]
+#[test]
+fn tala_ends_edges_on_outlines_in_every_direction_and_in_groups() {
+    for direction in ["TB", "BT", "LR", "RL"] {
+        let text = format!(
+            r#"flowchart {direction}
+  subgraph G[Group]
+    P[/Parallel/] -->|to tri| Q@{{ shape: tri, label: "Tri" }}
+    Q --> R@{{ shape: doc, label: "Doc" }}
+    R --> R
+  end
+  X(((Double))) --> P
+  R -->|back| X
+  R --> Y@{{ shape: fork }}
+  Y --> J@{{ shape: junction }}
+  K@{{ shape: anchor }} --> J
+  L@{{ shape: choice }} --> J
+  J --> Z@{{ shape: stop }}
+  S@{{ shape: start }} --> L
+  L --> V@{{ shape: hourglass, label: "Collate" }}
+  V --> W@{{ shape: bolt }}
+  W --> H@{{ shape: h-cyl, label: "Disk" }}
+  H --> X"#
+        );
+        let gaps = outline_gaps(&text);
+        assert!(gaps.len() >= 30, "{direction}: {}", gaps.len());
+        assert_on_outline(&text, &gaps);
+    }
+}
+
 #[cfg(feature = "tala")]
 #[test]
 fn tala_renders_a_chain_past_the_probe_limits() {

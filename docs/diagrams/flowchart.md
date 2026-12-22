@@ -161,12 +161,20 @@ The caller's choice takes precedence over the Mermaid document's `layout` settin
 The default CLI build and the published npm packages include TALA.
 The adapter in `flowchart/tala.rs` passes the measured graph to
 `ferrigura_tala::layout_with_presentation` for placement and routing. Both
-engines share label measurement and SVG painting. When TALA grows a node to
-make room for connectors, Ferrigura sizes its outline to the returned box and
-keeps its measured label at the original text size. Edges at a resized
-stadium meet its painted outline. A request with an unsupported shape or a build without TALA
-returns a render error. See the [layout engine guide](../layout-engines.md)
-for supported shapes and examples.
+engines share label measurement and SVG painting. `shapes::tala_ports` names
+the TALA shape for each node: the rectangles, the diamond, the circle, the
+cylinder and the hexagon keep TALA's own ports, the other round shapes become
+circles, the choice a diamond, the lined cylinder a cylinder, and every other
+shape its bounding box. When TALA grows a node to make room for connectors,
+Ferrigura sizes its outline to the returned box with strokes that keep their
+width and keeps its measured label at the original text size. The symbols
+(the junction, the start and stop circles, the anchor, the choice and the
+fork bar) and outlines with text of their own keep their measured size at the
+center of the box. For every shape other than TALA's own, each edge end moves
+to the first crossing of the drawn outline on its last segment, extended into
+the box when the port stops short; a segment that misses a small symbol
+continues from the port to the outline. A build without TALA returns a render
+error. See the [layout engine guide](../layout-engines.md) for examples.
 
 ### The pipeline
 
@@ -337,5 +345,6 @@ Terminal labels, `slideTerminalLabelsOffFrames` and the like are in `terminal.rs
 - **`direction` on a line takes the line.** The Jison rule matches from the current position, so an edge before it on the same line disappears.
 - **Neo dotted edges lose their dots at a hop.** The reference reads the wrong group for the end gap and rebuilds the dash array as a solid one (`the_dotted_dash_array_reads_the_first_pattern_value_as_the_end` in `line_jumps.rs`).
 - **A marker shortens only for `arrow_point`.** The guard that keeps the last segment long enough assumes 12.5 for the cross and the circle, which the drawing never applies; both are ported as they are.
+- **A given size means something else to each shape.** The handlers read `node.width` and `node.height` as the reference does: the parallelograms add the slant to the width, the bow-tie rectangle and the document keep their own height. Drawing a shape again at the size TALA returns gives a box of another size, so the TALA path scales the measured outline into the box instead.
 - **rough.js at roughness 0 is deterministic in geometry only.** See [Shapes](#shapes). A comparison must look at the geometry, not at the `d`.
 - **`ferrigura-jsmath` is needed here too.** `sin`, `cos`, `tan`, `asin` and `pow` in the rough.js port and the shape outlines are V8's, not the platform's ([0012](../decisions/0012-layout-engines-ported-exactly.md)).

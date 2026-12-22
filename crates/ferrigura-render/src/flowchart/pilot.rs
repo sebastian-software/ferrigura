@@ -12,7 +12,7 @@ use crate::context::Context;
 use crate::svg::number;
 use crate::unified::geom::{BBox, Point};
 use crate::unified::pipeline::{self, Measured};
-use crate::unified::shapes::{self, Intersect, ShapeInput, ShapeOutput};
+use crate::unified::shapes::{self, Intersect, ShapeInput, ShapeOutput, TalaPorts};
 use crate::unified::{Config, Section};
 
 type Flowchart<'a, 'b> = Context<'a, FlowchartDiagram, Section<'b>>;
@@ -197,7 +197,7 @@ fn apply(
             "layout geometry has the wrong node or edge IDs".to_owned(),
         ));
     }
-    let mut stadium_outlines = HashMap::new();
+    let mut outlines = HashMap::new();
     for node in &mut measured.data.nodes {
         let geometry = nodes
             .remove(&node.id)
@@ -213,6 +213,7 @@ fn apply(
         node.y = Some(geometry.y + geometry.height / 2.0);
         node.width = Some(geometry.width);
         node.height = Some(geometry.height);
+        let ports = shapes::tala_ports(node);
         if resized && !node.is_group {
             let shape = measured
                 .shapes
@@ -233,20 +234,20 @@ fn apply(
                     return Err(label_does_not_fit(&node.id));
                 }
                 *shape = resized;
-            } else {
+            } else if !keeps_size(ports, shape) {
                 resize_outline(shape, &geometry)?;
-                if shapes::is_stadium(node)
-                    && let Intersect::Polygon { points } = &shape.intersect
-                {
-                    let x = geometry.x + geometry.width / 2.0;
-                    let y = geometry.y + geometry.height / 2.0;
-                    let outline = points
-                        .iter()
-                        .map(|point| Point::new(x + point.x, y + point.y))
-                        .collect::<Vec<_>>();
-                    stadium_outlines.insert(node.id.as_str(), outline);
-                }
             }
+        }
+        if !node.is_group
+            && matches!(ports, TalaPorts::Outline(_) | TalaPorts::Symbol(_))
+            && let Some(shape) = measured.shapes.get(&node.id)
+        {
+            let (x, y) = (
+                geometry.x + geometry.width / 2.0,
+                geometry.y + geometry.height / 2.0,
+            );
+            let outline = drawn_outline(shape, Point::new(x, y));
+            outlines.insert(node.id.as_str(), (outline, Point::new(x, y)));
         }
     }
     for edge in &mut measured.data.edges {
@@ -266,15 +267,13 @@ fn apply(
             )));
         }
         edge.points = geometry.points.into_iter().map(Point::from).collect();
-        let last = edge.points.len() - 1;
-        for (id, end, adjacent) in [
-            (edge.start.as_str(), 0, 1),
-            (edge.end.as_str(), last, last - 1),
-        ] {
-            if let Some(outline) = stadium_outlines.get(id) {
-                edge.points[end] =
-                    stadium_attachment(outline, edge.points[adjacent], edge.points[end]);
-            }
+        if let Some((outline, center)) = outlines.get(edge.end.as_str()) {
+            attach(&mut edge.points, outline, *center, geometry.is_curve);
+        }
+        if let Some((outline, center)) = outlines.get(edge.start.as_str()) {
+            edge.points.reverse();
+            attach(&mut edge.points, outline, *center, geometry.is_curve);
+            edge.points.reverse();
         }
         edge.cubic_route = geometry.is_curve;
         let curve = if edge.start == edge.end {
@@ -319,18 +318,41 @@ fn resize_outline(shape: &mut ShapeOutput, geometry: &Node) -> Result<(), Render
         number(scale_y),
         number(x),
         number(y),
-        shape.svg,
+        non_scaling_strokes(&shape.svg),
     );
     if let (Some(offset), Some(label)) = (&mut shape.label_offset, &shape.label) {
         let center = label.bbox.center();
         offset.x = (offset.x + center.x) * scale_x + x - center.x;
         offset.y = (offset.y + center.y) * scale_y + y - center.y;
     }
-    if let Intersect::Polygon { points } = &mut shape.intersect {
-        for point in points {
-            *point = Point::new(point.x * scale_x + x, point.y * scale_y + y);
-        }
-    }
+    shape.intersect = match std::mem::replace(&mut shape.intersect, Intersect::Rect) {
+        Intersect::Polygon { points } => Intersect::Polygon {
+            points: points
+                .into_iter()
+                .map(|point| Point::new(point.x * scale_x + x, point.y * scale_y + y))
+                .collect(),
+        },
+        Intersect::Circle { radius } if scale_x == scale_y => Intersect::Circle {
+            radius: radius * scale_x,
+        },
+        Intersect::Circle { radius: r } => Intersect::Ellipse {
+            rx: r * scale_x,
+            ry: r * scale_y,
+        },
+        Intersect::Ellipse { rx, ry } => Intersect::Ellipse {
+            rx: rx * scale_x,
+            ry: ry * scale_y,
+        },
+        Intersect::Cylinder { rx, ry } => Intersect::Cylinder {
+            rx: rx * scale_x,
+            ry: ry * scale_y,
+        },
+        Intersect::TiltedCylinder { rx, ry } => Intersect::TiltedCylinder {
+            rx: rx * scale_x,
+            ry: ry * scale_y,
+        },
+        Intersect::Rect => Intersect::Rect,
+    };
     let element = shape.element;
     shape.element = BBox::new(
         element.x * scale_x + x,
@@ -347,18 +369,53 @@ fn resize_outline(shape: &mut ShapeOutput, geometry: &Node) -> Result<(), Render
     Ok(())
 }
 
-// TALA traces an ellipse for an oval, so its port can be inside the straight-sided stadium.
-// Find the first crossing on the terminal segment before the painter pulls back the arrowhead.
-fn stadium_attachment(outline: &[Point], adjacent: Point, end: Point) -> Point {
+// A symbol keeps its own size at the center of TALA's box, and so does an outline with text of
+// its own, such as an icon's.
+fn keeps_size(ports: TalaPorts, shape: &ShapeOutput) -> bool {
+    match ports {
+        TalaPorts::Symbol(_) => true,
+        TalaPorts::Outline(_) => {
+            shape.bbox.is_empty() || !shape.texts.is_empty() || !shape.after_label.is_empty()
+        }
+        TalaPorts::Own => false,
+    }
+}
+
+/// The outline edges meet, around the node's center, as the shape is drawn.
+fn drawn_outline(shape: &ShapeOutput, center: Point) -> Vec<Point> {
+    outline(&shape.intersect, shape.bbox.width, shape.bbox.height)
+        .into_iter()
+        .map(|point| Point::new(center.x + point.x, center.y + point.y))
+        .collect()
+}
+
+// TALA places ports on the box or on its own outline for a shape. Move the end of the route
+// to the first crossing of the drawn outline on the terminal segment, extended into the box when
+// the port stops short of the outline, before the painter pulls back the arrowhead. When the
+// extension misses the outline, the route continues from the port to the outline towards the
+// center. A cubic route keeps its control points and only moves its end.
+fn attach(points: &mut Vec<Point>, outline: &[Point], center: Point, is_curve: bool) {
+    let last = points.len() - 1;
+    let (adjacent, end) = (points[last - 1], points[last]);
+    if let Some(attachment) = crossing(outline, adjacent, end) {
+        points[last] = attachment;
+    } else if let Some(attachment) = crossing(outline, end, center) {
+        if is_curve {
+            points[last] = attachment;
+        } else {
+            points.push(attachment);
+        }
+    }
+}
+
+fn crossing(outline: &[Point], adjacent: Point, end: Point) -> Option<Point> {
     let dx = end.x - adjacent.x;
     let dy = end.y - adjacent.y;
-    let length = ferrigura_jsmath::hypot(dx, dy);
-    if length == 0.0 {
-        return end;
+    if dx == 0.0 && dy == 0.0 {
+        return Some(end);
     }
-    // TALA rounds its traced port to whole pixels. Account for rounding just outside the outline.
-    let mut nearest = 1.0 + 1.0 / length;
-    let mut attachment = end;
+    let mut nearest = f64::INFINITY;
+    let mut attachment = None;
     for (&first, &second) in outline.iter().zip(outline.iter().cycle().skip(1)) {
         let side_x = second.x - first.x;
         let side_y = second.y - first.y;
@@ -370,12 +427,83 @@ fn stadium_attachment(outline: &[Point], adjacent: Point, end: Point) -> Point {
         let y = first.y - adjacent.y;
         let along_side = (x * dy - y * dx) / cross;
         let along_route = (x * side_y - y * side_x) / cross;
-        if (0.0..=1.0).contains(&along_side) && (0.0..=nearest).contains(&along_route) {
+        if (0.0..=1.0).contains(&along_side) && (0.0..nearest).contains(&along_route) {
             nearest = along_route;
-            attachment = Point::new(adjacent.x + along_route * dx, adjacent.y + along_route * dy);
+            attachment = Some(Point::new(
+                adjacent.x + along_route * dx,
+                adjacent.y + along_route * dy,
+            ));
         }
     }
     attachment
+}
+
+/// The drawn outline of a node's intersect as a polygon around the center of a box of this size.
+/// Polygon points move to the box as `intersect-polygon.js` moves them; curves become chords.
+fn outline(intersect: &Intersect, width: f64, height: f64) -> Vec<Point> {
+    const CHORDS: usize = 128;
+    let (w, h) = (width / 2.0, height / 2.0);
+    let arc = |cx: f64, cy: f64, rx: f64, ry: f64, from: f64, to: f64| {
+        (0..=CHORDS / 2).map(move |step| {
+            let angle = from + (to - from) * step as f64 / (CHORDS / 2) as f64;
+            let (sin, cos) = ferrigura_jsmath::sin_cos(angle);
+            Point::new(cx + rx * cos, cy + ry * sin)
+        })
+    };
+    let half = std::f64::consts::PI;
+    match intersect {
+        Intersect::Rect => vec![
+            Point::new(-w, -h),
+            Point::new(w, -h),
+            Point::new(w, h),
+            Point::new(-w, h),
+        ],
+        Intersect::Circle { radius } => arc(0.0, 0.0, *radius, *radius, 0.0, half)
+            .chain(arc(0.0, 0.0, *radius, *radius, half, 2.0 * half))
+            .collect(),
+        Intersect::Ellipse { rx, ry } => arc(0.0, 0.0, *rx, *ry, 0.0, half)
+            .chain(arc(0.0, 0.0, *rx, *ry, half, 2.0 * half))
+            .collect(),
+        Intersect::Polygon { points } => {
+            let min_x = points.iter().map(|p| p.x).fold(f64::INFINITY, f64::min);
+            let min_y = points.iter().map(|p| p.y).fold(f64::INFINITY, f64::min);
+            points
+                .iter()
+                .map(|p| Point::new(p.x - min_x - w, p.y - min_y - h))
+                .collect()
+        }
+        // The caps bulge out of the box's top and bottom, or out of its sides.
+        Intersect::Cylinder { rx, ry } => arc(0.0, -h + ry, *rx, *ry, half, 2.0 * half)
+            .chain(arc(0.0, h - ry, *rx, *ry, 0.0, half))
+            .collect(),
+        Intersect::TiltedCylinder { rx, ry } => arc(w - rx, 0.0, *rx, *ry, -half / 2.0, half / 2.0)
+            .chain(arc(-w + rx, 0.0, *rx, *ry, half / 2.0, 1.5 * half))
+            .collect(),
+    }
+}
+
+/// The shape name TALA receives for a node: its own name, or the port policy that stands for it.
+#[cfg(feature = "tala")]
+pub(super) fn tala_shape(node: &crate::unified::data::Node) -> String {
+    match shapes::tala_ports(node) {
+        TalaPorts::Own => node.shape.clone(),
+        TalaPorts::Outline(name) | TalaPorts::Symbol(name) => name.to_owned(),
+    }
+}
+
+// Keep the stroke width of a scaled outline: a scale with different factors would thicken the
+// sides along the larger one.
+fn non_scaling_strokes(svg: &str) -> String {
+    let mut out = svg.to_owned();
+    for tag in [
+        "path", "polygon", "polyline", "rect", "circle", "ellipse", "line",
+    ] {
+        out = out.replace(
+            &format!("<{tag} "),
+            &format!("<{tag} vector-effect=\"non-scaling-stroke\" "),
+        );
+    }
+    out
 }
 
 fn label_does_not_fit(id: &str) -> RenderError {
@@ -479,6 +607,66 @@ pub fn tala_geometry(input: &Flowchart<'_, '_>) -> Result<Value, RenderError> {
     Ok(export_geometry(&measured))
 }
 
+/// Lays a flowchart out with TALA and measures how far each edge end lies from the drawn outline
+/// of a node that TALA lays out as another shape, such as its bounding box: one entry per end,
+/// with the edge ID, the node ID and the distance. For tests; not part of the interface.
+///
+/// # Errors
+/// Returns measurement or layout failures.
+#[doc(hidden)]
+#[cfg(feature = "tala")]
+pub fn tala_outline_gaps(
+    input: &Flowchart<'_, '_>,
+) -> Result<Vec<(String, String, f64)>, RenderError> {
+    let mut measured = super::measure(input)?;
+    super::tala::lay_out(&mut measured, &Config::of(input))?;
+    let mut gaps = Vec::new();
+    for edge in &measured.data.edges {
+        let ends = [
+            (&edge.start, edge.points.first()),
+            (&edge.end, edge.points.last()),
+        ];
+        for (id, end) in ends {
+            let (Some(node), Some(shape), Some(&end)) = (
+                measured.data.nodes.iter().find(|node| &node.id == id),
+                measured.shapes.get(id),
+                end,
+            ) else {
+                continue;
+            };
+            if node.is_group
+                || !matches!(
+                    shapes::tala_ports(node),
+                    TalaPorts::Outline(_) | TalaPorts::Symbol(_)
+                )
+            {
+                continue;
+            }
+            let center = Point::new(node.x.unwrap_or_default(), node.y.unwrap_or_default());
+            let outline = drawn_outline(shape, center);
+            let gap = outline
+                .iter()
+                .zip(outline.iter().cycle().skip(1))
+                .map(|(&first, &second)| segment_distance(end, first, second))
+                .fold(f64::INFINITY, f64::min);
+            gaps.push((edge.id.clone(), id.clone(), gap));
+        }
+    }
+    Ok(gaps)
+}
+
+#[cfg(any(test, feature = "tala"))]
+fn segment_distance(point: Point, first: Point, second: Point) -> f64 {
+    let (dx, dy) = (second.x - first.x, second.y - first.y);
+    let length = dx * dx + dy * dy;
+    let along = if length == 0.0 {
+        0.0
+    } else {
+        (((point.x - first.x) * dx + (point.y - first.y) * dy) / length).clamp(0.0, 1.0)
+    };
+    point.distance(Point::new(first.x + along * dx, first.y + along * dy))
+}
+
 /// Checks the unconstrained native engine against the pinned Go captures.
 ///
 /// # Errors
@@ -492,4 +680,76 @@ pub fn reference_tala(input: &Flowchart<'_, '_>) -> Result<String, RenderError> 
         .map_err(|error| RenderError::Layout(error.to_string()))?;
     apply_source_native(&mut measured, layout, &config)?;
     super::paint_measured(input, &measured, &config, None, &|_| false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::unified::geom::CenterBox;
+
+    // Every point the ELK path's intersect returns lies on the polygon the TALA path attaches to.
+    #[test]
+    fn outlines_hold_the_intersections_of_the_elk_path() {
+        let polygon = Intersect::Polygon {
+            points: vec![
+                Point::new(-10.0, 0.0),
+                Point::new(80.0, 0.0),
+                Point::new(90.0, -40.0),
+                Point::new(0.0, -40.0),
+            ],
+        };
+        for (intersect, width, height) in [
+            (Intersect::Rect, 80.0, 40.0),
+            (Intersect::Circle { radius: 30.0 }, 60.0, 60.0),
+            (Intersect::Ellipse { rx: 50.0, ry: 20.0 }, 100.0, 40.0),
+            (polygon, 100.0, 40.0),
+            (Intersect::Cylinder { rx: 40.0, ry: 8.0 }, 80.0, 70.0),
+            (Intersect::TiltedCylinder { rx: 8.0, ry: 20.0 }, 120.0, 40.0),
+        ] {
+            let center = CenterBox::new(200.0, 100.0, width, height);
+            let outline = outline(&intersect, width, height)
+                .into_iter()
+                .map(|point| Point::new(point.x + 200.0, point.y + 100.0))
+                .collect::<Vec<_>>();
+            for step in 0..72 {
+                let angle = f64::from(step) * std::f64::consts::PI / 36.0 + 0.01;
+                let (sin, cos) = ferrigura_jsmath::sin_cos(angle);
+                let far = Point::new(200.0 + 500.0 * cos, 100.0 + 500.0 * sin);
+                let crossing = intersect.intersect(center, far);
+                let gap = outline
+                    .iter()
+                    .zip(outline.iter().cycle().skip(1))
+                    .map(|(&first, &second)| segment_distance(crossing, first, second))
+                    .fold(f64::INFINITY, f64::min);
+                assert!(gap < 0.02, "{intersect:?} at {angle}: {gap}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_route_ends_where_it_first_meets_the_outline() {
+        let diamond = [
+            Point::new(0.0, -20.0),
+            Point::new(30.0, 0.0),
+            Point::new(0.0, 20.0),
+            Point::new(-30.0, 0.0),
+        ];
+        let center = Point::new(0.0, 0.0);
+        // A port on the box above the diamond's right half moves down onto its side.
+        let mut points = vec![Point::new(15.0, -60.0), Point::new(15.0, -20.0)];
+        attach(&mut points, &diamond, center, false);
+        assert_eq!(points, [Point::new(15.0, -60.0), Point::new(15.0, -10.0)]);
+        // A port beside a narrow outline continues to it towards the center.
+        let dot = [
+            Point::new(0.0, -2.0),
+            Point::new(2.0, 0.0),
+            Point::new(0.0, 2.0),
+            Point::new(-2.0, 0.0),
+        ];
+        let mut points = vec![Point::new(10.0, -60.0), Point::new(10.0, -20.0)];
+        attach(&mut points, &dot, center, false);
+        assert_eq!(points.len(), 3);
+        assert_eq!(points[1], Point::new(10.0, -20.0));
+        assert!((points[2].x - 2.0 / 3.0).abs() < 1e-9 && (points[2].y + 4.0 / 3.0).abs() < 1e-9);
+    }
 }

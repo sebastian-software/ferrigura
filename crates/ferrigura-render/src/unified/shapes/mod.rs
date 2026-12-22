@@ -617,6 +617,57 @@ pub(crate) fn is_stadium(node: &Node) -> bool {
     registry::resolve_node(node) == Some(Kind::Stadium)
 }
 
+/// How the TALA layout sees a node's outline.
+#[cfg_attr(not(feature = "tala"), allow(dead_code))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TalaPorts {
+    /// TALA reads the node's own rectangle and places ports on it.
+    Own,
+    /// TALA lays the node out with the policy of this name, its own for the diamond, the circle,
+    /// the cylinder and the hexagon. The shape fills the box TALA returns, and the edge ends move
+    /// onto the drawn outline after routing.
+    Outline(&'static str),
+    /// A symbol of its own fixed size, such as a junction or a fork bar. It keeps that size at
+    /// the center of the box TALA returns, and the edges continue from the box to its outline.
+    Symbol(&'static str),
+}
+
+/// The TALA port policy for a node, by the shape names `ferrigura-tala` reads. A shape without a
+/// matching policy is laid out as its bounding box, as TALA does for D2's shapes without one.
+#[cfg_attr(not(feature = "tala"), allow(dead_code))]
+pub(crate) fn tala_ports(node: &Node) -> TalaPorts {
+    match registry::resolve_node(node) {
+        Some(Kind::SquareRect | Kind::RoundedRect)
+            if matches!(
+                node.shape.as_str(),
+                "rect" | "rectangle" | "squareRect" | "rounded" | "roundedRect"
+            ) =>
+        {
+            TalaPorts::Own
+        }
+        None => TalaPorts::Own,
+        Some(Kind::SquareRect | Kind::RoundedRect) => TalaPorts::Outline("rect"),
+        // TALA rounds its ports to whole pixels, which can leave a diamond's tip a pixel short.
+        Some(Kind::Question) => TalaPorts::Outline("diamond"),
+        Some(Kind::Circle) => TalaPorts::Outline("circle"),
+        Some(Kind::Cylinder) => TalaPorts::Outline("cylinder"),
+        Some(Kind::Hexagon) => TalaPorts::Outline("hexagon"),
+        // TALA traces an ellipse for an oval, inside the straight-sided stadium.
+        Some(Kind::Stadium) => TalaPorts::Outline("stadium"),
+        Some(Kind::DoubleCircle | Kind::MindmapCircle) => TalaPorts::Outline("circle"),
+        // The symbols draw no label: Mermaid 13 never draws them larger than measured.
+        Some(Kind::FilledCircle | Kind::StateStart | Kind::StateEnd | Kind::CrossedCircle) => {
+            TalaPorts::Symbol("circle")
+        }
+        Some(Kind::Choice) => TalaPorts::Symbol("diamond"),
+        Some(Kind::ForkJoin | Kind::Anchor | Kind::Hourglass | Kind::LightningBolt) => {
+            TalaPorts::Symbol("rect")
+        }
+        Some(Kind::LinedCylinder) => TalaPorts::Outline("cylinder"),
+        Some(_) => TalaPorts::Outline("rect"),
+    }
+}
+
 /// Whether the node draws a basic process box.
 pub(crate) fn is_process_rect(node: &Node) -> bool {
     matches!(

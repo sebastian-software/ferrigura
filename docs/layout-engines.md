@@ -16,20 +16,23 @@ Comparing layouts costs more time than running ELK alone. Select `elk` to skip t
 
 The CLI and the npm package include TALA. Rust
 library consumers enable the `tala` Cargo feature. TALA lays out Mermaid flowcharts with nested subgraphs,
-labeled edges, parallel connections, cycles, and self-loops. The measured
-adapter supports rectangular and rounded nodes, diamonds, circles, stadiums,
-cylinders, and hexagons. The measured graph can contain up to 10,000 nodes
-and 50,000 edges, subject to the host's limits and TALA's per-stage work
-budgets. [TALA crate reference](../crates/ferrigura-tala/README.md)
+labeled edges, parallel connections, cycles, and self-loops, and with every
+node shape a flowchart can name. Rectangles, diamonds, circles, stadiums,
+cylinders, and hexagons use TALA's own connection points. TALA lays out the
+other shapes as their bounding boxes, the round ones as circles. Ferrigura then
+ends each connection on the outline it draws. Small symbols, such as junctions,
+start and stop circles, anchors, choices, and fork bars, keep their size when
+TALA reserves more room for their connections. The measured graph can contain
+up to 10,000 nodes and 50,000 edges, subject to the host's limits and TALA's
+per-stage work budgets. [TALA crate reference](../crates/ferrigura-tala/README.md)
 
 Select the engine on each render. The selected engine takes precedence over
 the Mermaid layout setting in the document. Ferrigura applies its built-in
 design automatically, using the same fonts, theme, and SVG renderer with
 either engine.
 
-A TALA request returns a render error for another diagram type, an
-unsupported measured shape, unavailable features, or
-exhausted layout work. The CLI and Node.js release builds also report an
+A TALA request returns a render error for another diagram type, a graph
+TALA cannot lay out, unavailable features, or exhausted layout work. The CLI and Node.js release builds also report an
 internal TALA invariant failure as a render error. The caller can retry
 with a different engine.
 
