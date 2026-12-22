@@ -46,6 +46,11 @@ pub fn render(input: &Context<'_, ClassDiagram, Section<'_>>) -> Result<String, 
             .markdown_always_on(input.section.class.markdown_always_on, false),
         true,
     );
+    data.place_titles(
+        input
+            .globals
+            .group_title_position(input.section.class.group_title_position.as_deref(), true),
+    );
     // `classRenderer-v3-unified.ts` 59: the diagram type names the markers and their class.
     data.diagram_type = markers::CLASS.to_owned();
     let tone = input.section.tone;

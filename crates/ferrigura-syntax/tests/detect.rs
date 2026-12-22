@@ -59,6 +59,7 @@ fn names_every_header_of_the_types_that_ferrigura_does_not_draw() {
         ("C4Component\n  title T", "C4"),
         ("C4Dynamic\n  title T", "C4"),
         ("C4Deployment\n  title T", "C4"),
+        ("c4-beta\n  title T", "C4"),
         ("kanban\n  Todo", "kanban"),
         ("architecture\n  service db(database)[DB]", "architecture"),
         (
@@ -99,17 +100,8 @@ fn names_every_header_of_the_types_that_ferrigura_does_not_draw() {
 
 #[test]
 fn the_keyword_detectors_end_at_the_keyword_or_its_beta_form() {
-    // Upstream's detectors are `^\s*<keyword>(-beta)?`; ferrigura ends them at `(?![\w-])`, so a
-    // longer word is not taken (`sankeyfoo`, `packet-0-7`), a fix the reference gets as a patch.
-    for text in [
-        "sankeyfoo\n",
-        "packet0-7\n",
-        "packet-0-7\n",
-        "sankey-betax\n",
-        "blockX\n",
-        "xychartX\n",
-        "xychart-beta-x\n",
-    ] {
+    // The xychart detector ends at `(?![\w-])`, so a longer word is not taken.
+    for text in ["xychartX\n", "xychart-beta-x\n"] {
         assert_eq!(detect(text), None, "{text:?}");
         assert_eq!(detect_unsupported(text), None, "{text:?}");
     }
@@ -156,6 +148,19 @@ fn the_detectors_without_a_word_boundary_take_any_suffix() {
     // The reference's detectors for these types are plain prefixes, with no `\b`.
     assert_eq!(detect("mindmapper\n  root"), Some(DiagramType::Mindmap));
     assert_eq!(detect_unsupported("kanbanboard\n  Todo"), Some("kanban"));
+    // Mermaid 13's block, sankey and packet detectors are plain prefixes too (`blockchain`,
+    // `sankeyx` and `packetx` are detected, then rejected by their parsers).
+    for (text, name) in [
+        ("blockchain\n", "block"),
+        ("block-betax\n", "block"),
+        ("sankeyfoo\n", "sankey"),
+        ("sankey-betax\n", "sankey"),
+        ("packet0-7\n", "packet"),
+        ("packet-0-7\n", "packet"),
+    ] {
+        assert_eq!(detect(text), None, "{text:?}");
+        assert_eq!(detect_unsupported(text), Some(name), "{text:?}");
+    }
     assert_eq!(detect_unsupported("treemapX\n  \"Root\""), Some("treemap"));
     assert_eq!(detect_unsupported("radar-betaX\n"), Some("radar"));
     assert_eq!(detect_unsupported("treeView-betaX\n"), Some("tree view"));
@@ -173,6 +178,10 @@ fn the_word_boundary_headers_reject_a_word_character_after_the_keyword() {
     // after the keyword continues the word, while a hyphen or the end of the text does not.
     for text in [
         "ishikawa_x\n  Cause",
+        "C4Contextual\n  title T",
+        "C4Context_x\n  title T",
+        "c4-betax\n",
+        "c4-beta-x\n",
         "ishikawax\n  Cause",
         "agentflow-betax\n",
         "agentflow-beta_x\n",

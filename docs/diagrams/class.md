@@ -6,27 +6,27 @@ A class diagram draws classes with their attributes and methods, the relations b
 
 Ferrigura draws a class diagram in its own look ([0023](../decisions/0023-the-default-rendering.md), [flowchart](./flowchart.md#default-look)). A class diagram is laid out by the flowchart's pipeline and ELK, so the measures carry over unchanged: a class grows to give the edges of its busiest side room, the edges of a side meet it as a bundle around its middle, spacings and namespace paddings are wider, ferrigura's own node placement puts chains on one line, and a relation's label sits in a gap of its edge. The parts that only a class diagram has are drawn so:
 
-| Element                   | Default                                                                                                                                                         |
-| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Class box                 | Flat outline with a 13 px corner radius and 16 px horizontal padding                                                                                            |
-| Compartments              | Tinted header, attributes and methods. Empty compartments take no space. The rule between attributes and methods stops at the text margins.                     |
-| Name                      | Bold and centered, with 12 px above and below the header contents                                                                                               |
-| Annotation                | Centered above the name at 87.5% of the member size                                                                                                             |
-| Member                    | Left-aligned name and parameters. Prefix types and method return types align on the right in monospace at 80% of the member size. Free-form rows stay together. |
-| Visibility                | A separate column for `+`, `-`, `#` and `~`. Public members have a blue plus sign.                                                                              |
-| Static, abstract          | Underlined, set in italics                                                                                                                                      |
-| Interface, abstract class | A cool header and outline with the `interface` role                                                                                                             |
-| Enumeration               | A green header and outline with the `enumeration` role                                                                                                          |
-| Other classes             | Neutral: no palette slot, whatever the theme                                                                                                                    |
-| Inheritance, realization  | Children share a hollow triangle. Realizations use a dashed line (5 on, 4 off).                                                                                 |
-| Composition, aggregation  | Filled and hollow diamonds, respectively                                                                                                                        |
-| Association, dependency   | Open arrow on a solid or dashed line                                                                                                                            |
-| Lollipop                  | A ring of 13.5 at the end of its line                                                                                                                           |
-| Cardinality               | 11 px in `titleColor`, 4 off the outline, beside the marker and 4 clear of it, on the side away from the middle of the class's side                             |
-| Relation label            | `titleColor`, muted, in a gap of its edge                                                                                                                       |
-| Relation to itself        | The flowchart's self-loop; its cardinalities beside their ends of the loop, its label past the one at the end                                                   |
-| Namespace                 | Neutral `clusterBkg`, corner radius 12, no shadow, title at the left in its own row                                                                             |
-| Note                      | Rounded `noteBkgColor` fill with a 3 px inset rule in `noteBorderColor` and no shadow                                                                           |
+| Element                   | Default                                                                                                                                                                                                                      |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Class box                 | Flat outline with a 13 px corner radius and 16 px horizontal padding                                                                                                                                                         |
+| Compartments              | Tinted header, attributes and methods. Empty compartments take no space. The rule between attributes and methods stops at the text margins.                                                                                  |
+| Name                      | Bold and centered, with 12 px above and below the header contents                                                                                                                                                            |
+| Annotation                | Centered above the name at 87.5% of the member size                                                                                                                                                                          |
+| Member                    | Left-aligned name and parameters. Prefix types and method return types align on the right in monospace at 80% of the member size. Free-form rows stay together.                                                              |
+| Visibility                | A separate column for `+`, `-`, `#` and `~`. Public members have a blue plus sign.                                                                                                                                           |
+| Static, abstract          | Underlined, set in italics                                                                                                                                                                                                   |
+| Interface, abstract class | A cool header and outline with the `interface` role                                                                                                                                                                          |
+| Enumeration               | A green header and outline with the `enumeration` role                                                                                                                                                                       |
+| Other classes             | Neutral: no palette slot, whatever the theme                                                                                                                                                                                 |
+| Inheritance, realization  | Children share a hollow triangle. Realizations use a dashed line (5 on, 4 off).                                                                                                                                              |
+| Composition, aggregation  | Filled and hollow diamonds, respectively                                                                                                                                                                                     |
+| Association, dependency   | Open arrow on a solid or dashed line                                                                                                                                                                                         |
+| Lollipop                  | A ring of 13.5 at the end of its line                                                                                                                                                                                        |
+| Cardinality               | 11 px in `titleColor`, 4 off the outline, beside the marker and 4 clear of it, on the side away from the middle of the class's side                                                                                          |
+| Relation label            | `titleColor`, muted, in a gap of its edge                                                                                                                                                                                    |
+| Relation to itself        | The flowchart's self-loop; its cardinalities beside their ends of the loop, its label past the one at the end                                                                                                                |
+| Namespace                 | Neutral `clusterBkg`, corner radius 12, no shadow, title at the left in its own row; `groupTitlePosition` (`class.` or top level) moves it to the middle or the right, or to a row at the bottom; `auto` keeps it at the top |
+| Note                      | Rounded `noteBkgColor` fill with a 3 px inset rule in `noteBorderColor` and no shadow                                                                                                                                        |
 
 The painted path leaves 5 px between each marker and the class outline. A bare end still reaches the outline. The route used for layout and terminal labels stays in place. Hollow markers use `mainBkg` in both color schemes.
 
@@ -63,7 +63,7 @@ The text goes through the shared preparation (front matter, directives), whole-l
 
 **Grammar** (`class/grammar.rs`). Recursive descent over the tokens; each DB call is made where Jison's reduction makes it. `class/db.rs` is the DB with its setters, `class/member.rs` is `ClassMember` and `parseGenericTypes`, and `src/url.rs` is `sanitizeUrl` of `@braintree/sanitize-url` and `formatUrl`.
 
-**Sanitizing.** The class parser reads settings after the site configuration, front matter and `init` directives are merged. Top-level `htmlLabels` takes precedence over `flowchart.htmlLabels` and defaults to `true`. With it enabled, `strict`, `antiscript`, and `sandbox` run the script-removal pass before the final pass. An unrecognized `securityLevel` string uses Mermaid's escaping step before the final pass. `loose` and `htmlLabels: false` go directly to the final pass. The final pass always uses the built-in filters, which remove `style` elements. The sanitizer runs the anchor hooks in every pass so their behavior is consistent across renders.
+**Sanitizing.** The class parser reads settings after the site configuration, front matter and `init` directives are merged; `htmlLabels` comes from the site only, as diagram text cannot set it. Top-level `htmlLabels` takes precedence over `flowchart.htmlLabels` and defaults to `true`. With it enabled, `strict`, `antiscript`, and `sandbox` run the script-removal pass before the final pass. An unrecognized `securityLevel` string uses Mermaid's escaping step before the final pass. `loose` and `htmlLabels: false` go directly to the final pass. The final pass always uses the built-in filters, which remove `style` elements. The sanitizer runs the anchor hooks in every pass so their behavior is consistent across renders.
 
 Quirks of the reference's grammar that are kept on purpose, because a fix would show as a difference:
 
@@ -103,9 +103,10 @@ Quirks of the reference's grammar that are kept on purpose, because a fix would 
 ## Differences from Mermaid
 
 - **Labels are SVG text**, also with `htmlLabels: true` ([0009](../decisions/0009-svg-text-labels.md)). The row texts take the geometry of the reference's `htmlLabels: false` path whatever the setting: a text padding of 3 and a shift of 4.
-- **`layout: dagre`** is laid out with ELK ([0012](../decisions/0012-layout-engines-ported-exactly.md)); `look: handDrawn` takes the classic geometry.
+- **`layout: dagre`** is laid out with ELK ([0012](../decisions/0012-layout-engines-ported-exactly.md)); `look: handDrawn` in the site configuration takes the classic geometry.
 - **Callbacks** (`click A call f()`) set `haveCallback` and the `clickable` class, and the function is not kept ([0006](../decisions/0006-rust-only-no-browser.md)).
 - **`sanitizeUrl`** follows `@braintree/sanitize-url` 7.1.2 on the `url` crate, with three differences: it does not percent-encode a caret in the path of an `http(s)` URL, it rejects an `xn--` label whose punycode does not decode, and it bounds obfuscation decoding to 8 passes (failing closed to `about:blank` on deeply nested escapes rather than running unbounded passes). A lone surrogate that an entity could produce becomes U+FFFD, since a Rust string cannot hold it.
+- **Curves.** `class.curve` and the top-level `curve` are accepted and draw nothing differently: the default rendering draws every relation with rounded corners ([0023](../decisions/0023-the-default-rendering.md)).
 - **DOM ids** of classes are `classId-<name>` without the page-wide counter that the reference appends; names are unique in a diagram already.
 
 ## Known gaps

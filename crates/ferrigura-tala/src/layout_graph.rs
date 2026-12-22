@@ -172,7 +172,7 @@ impl Shape {
             | "roundedRect" => "Square",
             "diam" | "diamond" | "question" => "Diamond",
             "circle" | "circ" => "Circle",
-            "stadium" | "oval" | "pill" => "Oval",
+            "stadium" | "oval" | "pill" | "ellipse" => "Oval",
             "cylinder" | "cyl" | "db" => "Cylinder",
             "hexagon" | "hex" => "Hexagon",
             "sql_table" | "Table" => "Table",

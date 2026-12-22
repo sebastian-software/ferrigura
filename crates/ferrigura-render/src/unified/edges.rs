@@ -470,10 +470,15 @@ fn stroke_color(style: &str) -> Option<&str> {
     None
 }
 
-/// The line hops of the ELK layout, `elk.lineHops` (`elk/lineHops.ts`): `None` when it is `false`;
-/// otherwise the style, `gap` for `'gap'` and `arc` for anything else.
+/// The line hops (`elk/lineHops.ts`): `None` when they are off; otherwise the style, `gap` for
+/// `'gap'` and `arc` for anything else. The engine's key, `elk.lineHops`, wins when it is set, then
+/// the top-level `lineHops`, then `arc`; a top-level `false` turns them off whatever the engine's
+/// key says (Mermaid 13, D537).
 pub fn jump_style(section: &Section<'_>) -> Option<JumpStyle> {
-    match section.elk.line_hops.as_ref() {
+    if section.line_hops == Some(&Value::Bool(false)) {
+        return None;
+    }
+    match section.elk.line_hops.as_ref().or(section.line_hops) {
         Some(Value::Bool(false)) => None,
         Some(value) if value.as_str() == Some("gap") => Some(JumpStyle::Gap),
         _ => Some(JumpStyle::Arc),
@@ -1356,6 +1361,23 @@ mod tests {
         config.elk.line_hops = Some(Value::from(serde_json::json!("gap")));
         assert_eq!(jump_style(&Section::of(&config)), Some(JumpStyle::Gap));
         config.elk.line_hops = Some(Value::from(serde_json::json!(false)));
+        assert_eq!(jump_style(&Section::of(&config)), None);
+    }
+
+    #[test]
+    fn the_engine_key_wins_over_the_top_level_line_hops_unless_that_is_false() {
+        let mut config = MermaidConfig {
+            line_hops: Some(Value::from(serde_json::json!("gap"))),
+            ..MermaidConfig::default()
+        };
+        assert_eq!(jump_style(&Section::of(&config)), Some(JumpStyle::Gap));
+        config.elk.line_hops = Some(Value::from(serde_json::json!("arc")));
+        assert_eq!(jump_style(&Section::of(&config)), Some(JumpStyle::Arc));
+        config.line_hops = Some(Value::from(serde_json::json!(true)));
+        config.elk.line_hops = None;
+        assert_eq!(jump_style(&Section::of(&config)), Some(JumpStyle::Arc));
+        config.line_hops = Some(Value::from(serde_json::json!(false)));
+        config.elk.line_hops = Some(Value::from(serde_json::json!("gap")));
         assert_eq!(jump_style(&Section::of(&config)), None);
     }
 

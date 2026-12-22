@@ -47,6 +47,11 @@ fn measure(input: &Context<'_, FlowchartDiagram, Section<'_>>) -> Result<Measure
             .markdown_always_on(input.section.flowchart.markdown_always_on, false),
         false,
     );
+    // Mermaid 13 places a subgraph's title by its own `titlePosition`, then the configuration.
+    data.place_titles(input.globals.group_title_position(
+        input.section.flowchart.group_title_position.as_deref(),
+        true,
+    ));
     // `flowRenderer-v3-unified.ts` sets the diagram type on the layout data after `getData`.
     data.diagram_type = markers::FLOWCHART.to_owned();
     pipeline::measure(data, &Config::of(input))

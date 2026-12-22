@@ -1,6 +1,9 @@
 //! Adapts Ferrigura's measured flowchart data to the TALA engine.
 
+use std::collections::{BTreeMap, HashMap};
+
 use ferrigura_model::flowchart::FlowchartDiagram;
+use ferrigura_model::value::Value;
 
 use crate::RenderError;
 use crate::animation::Animation;
@@ -81,6 +84,18 @@ impl From<Failure> for RenderError {
 
 fn solve(measured: &mut Measured, config: &Config<'_>, automatic: bool) -> Result<bool, Failure> {
     let mut graph = graph_of(measured);
+    let pins = pins(measured, config);
+    if !pins.is_empty() {
+        // A pinned node stays where it is pinned: the folds and the compact cycle, which move or
+        // scale the nodes, do not apply, and the automatic choice keeps ELK, which places no pins.
+        if automatic {
+            return Ok(false);
+        }
+        let layout =
+            ferrigura_tala::layout_pinned_with_presentation(&graph, &pins).map_err(failure_of)?;
+        return super::pilot::apply_source_pinned(measured, layout, config)
+            .map_err(Failure::Failed);
+    }
     if super::policy::reading_axis(&measured.data) {
         let routed = fold(measured, &graph);
         if routed || automatic {
@@ -106,13 +121,17 @@ fn solve(measured: &mut Measured, config: &Config<'_>, automatic: bool) -> Resul
             return Ok(false);
         }
     }
-    let layout = ferrigura_tala::layout_with_presentation(&graph).map_err(|error| match error {
+    let layout = ferrigura_tala::layout_with_presentation(&graph).map_err(failure_of)?;
+    super::pilot::apply_source_native(measured, layout, config).map_err(Failure::Failed)
+}
+
+fn failure_of(error: ferrigura_tala::Error) -> Failure {
+    match error {
         ferrigura_tala::Error::UnsupportedGraph | ferrigura_tala::Error::WorkLimit => {
             Failure::Declined(error)
         }
         _ => Failure::Failed(RenderError::Layout(error.to_string())),
-    })?;
-    super::pilot::apply_source_native(measured, layout, config).map_err(Failure::Failed)
+    }
 }
 
 /// Prefer a compact TALA grid to a longer ELK drawing with bends.
@@ -197,6 +216,40 @@ fn cycle(graph: &Measured) -> bool {
         }
         seen.len() == n
     })
+}
+
+/// The pinned top-left corners of the nodes (Mermaid 13, D784), by node id: a node's own `x` and
+/// `y` from its shape data, else its entry in `tala.pins`. A pin of a group or of an id that is no
+/// node, and an entry whose `x` or `y` is not an integer of at most 1e9 either way, pin nothing.
+fn pins(measured: &Measured, config: &Config<'_>) -> HashMap<String, ferrigura_tala::Point> {
+    let point = |entry: &BTreeMap<String, Value>| {
+        let coordinate = |key| {
+            entry
+                .get(key)
+                .and_then(Value::as_f64)
+                .filter(|value| value.fract() == 0.0 && value.abs() <= 1e9)
+        };
+        Some(ferrigura_tala::Point {
+            x: coordinate("x")?,
+            y: coordinate("y")?,
+        })
+    };
+    let configured = config.section.tala.and_then(|tala| tala.pins.as_ref());
+    measured
+        .data
+        .nodes
+        .iter()
+        .filter(|node| !node.is_group)
+        .filter_map(|node| {
+            let pin = point(&node.metadata).or_else(|| {
+                configured
+                    .and_then(|pins| pins.get(&node.id))
+                    .and_then(Value::as_object)
+                    .and_then(point)
+            })?;
+            Some((node.id.clone(), pin))
+        })
+        .collect()
 }
 
 pub(super) fn graph_of(measured: &Measured) -> ferrigura_tala::Graph {

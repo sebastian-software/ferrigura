@@ -397,3 +397,60 @@ fn sanitize_grid_placements_and_sanitize_directive_cover_dictionaries_css_and_de
         &Value::Object(BTreeMap::from([("flowchart".to_owned(), deep_san)])),
     );
 }
+
+#[test]
+fn diagram_text_loses_removed_and_integrator_only_keys_and_keeps_only_whole_pins() {
+    // Mermaid 13 keeps `look`, `htmlLabels`, `themeCSS`, `sectionFills` and the integrator-only
+    // keys out of diagram text, at the top level and in the sections.
+    let mut directive = json!({
+        "look": "handDrawn",
+        "htmlLabels": false,
+        "securityLevel": "loose",
+        "imageLabels": true,
+        "theme": "forest",
+        "flowchart": { "htmlLabels": false, "look": "classic", "curve": "basis" },
+        "journey": { "sectionFills": ["#fff"], "look": "neo" },
+        "state": { "look": "classic", "groupTitlePosition": "top-right" },
+        "themeVariables": { "primaryColor": "#fff" },
+        "tala": { "pins": { "A": { "x": 10, "y": -20, "w": 3 }, "B": { "x": 0.5, "y": 0 } } }
+    });
+    sanitize_directive(&mut directive);
+    assert_eq!(directive["look"], Value::Null);
+    assert_eq!(directive["htmlLabels"], Value::Null);
+    assert_eq!(directive["securityLevel"], Value::Null);
+    assert_eq!(directive["imageLabels"], Value::Null);
+    assert_eq!(directive["theme"], json!("forest"));
+    assert_eq!(
+        directive["themeVariables"],
+        json!({ "primaryColor": "#fff" })
+    );
+    assert_eq!(directive["flowchart"], json!({ "curve": "basis" }));
+    assert_eq!(directive["journey"], json!({}));
+    assert_eq!(
+        directive["state"],
+        json!({ "groupTitlePosition": "top-right" })
+    );
+    assert_eq!(
+        directive["tala"],
+        json!({ "pins": { "A": { "x": 10, "y": -20 } } })
+    );
+
+    // Pins that are not a map of node ids pin nothing.
+    let mut directive = json!({ "tala": { "pins": "A: 10, 20" } });
+    sanitize_directive(&mut directive);
+    assert_eq!(directive["tala"]["pins"], Value::Null);
+
+    // Only the site sets the look now, and a look that is not a name falls back to the type's.
+    let site = json!({ "look": 5 });
+    let config = effective(
+        Some(&site),
+        Some("flowchart"),
+        &json!({ "look": "classic" }),
+    );
+    assert_eq!(config["look"], json!("neo"));
+
+    // A directive that is not an object stays as it is.
+    let mut directive = json!("look: classic");
+    sanitize_directive(&mut directive);
+    assert_eq!(directive, json!("look: classic"));
+}

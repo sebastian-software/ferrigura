@@ -60,6 +60,10 @@ TALA cannot lay out with ELK instead. The CLI and Node.js release builds also re
 internal TALA invariant failure as a render error. The caller can retry
 with a different engine.
 
+## Pin nodes
+
+With TALA, a flowchart node can be pinned to a position: `A@{ x: 40, y: 120 }` in the diagram, or `tala.pins` in the configuration (`pins: { A: { x: 40, y: 120 } }`). `x` and `y` are integer pixels, at most 1,000,000,000 either way, and may be negative. They name the top-left corner of the node's box: in diagram coordinates for a node outside every group, and relative to the group for a node inside one (the group's corner, plus 60 of padding, plus the pin). A node's own pin wins over the configured one. A pin of a group, of an id that is not a node, or with an `x` or `y` that is not an integer, pins nothing. TALA lays the other nodes out around the pinned ones, and Ferrigura keeps every node where TALA puts it. ELK places no pins, so automatic selection keeps ELK for a diagram with pins.
+
 ## Render time
 
 TALA evaluates three layout seeds per render. Nested subgraphs and the edges

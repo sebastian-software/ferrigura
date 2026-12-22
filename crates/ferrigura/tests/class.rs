@@ -99,12 +99,13 @@ fn class_sanitizer_resolves_html_labels_before_parsing() {
     let once = r#"<a href="https://example.org" target="_blank" rel="noopener">Label</a>"#;
     let twice = r#"<a href="https://example.org" rel="noopener" target="_blank">Label</a>"#;
 
+    // Mermaid 13 removed `htmlLabels` from diagram text: only the site decides.
     for (renderer, prefix, expected) in [
-        (&renderer, front_matter.to_owned(), once),
+        (&renderer, front_matter.to_owned(), twice),
         (&renderer, format!("{front_matter}{directive}"), twice),
         (&renderer, String::new(), twice),
         (&legacy_renderer, String::new(), once),
-        (&legacy_renderer, directive.to_owned(), twice),
+        (&legacy_renderer, directive.to_owned(), once),
     ] {
         let svg = renderer
             .render_with(

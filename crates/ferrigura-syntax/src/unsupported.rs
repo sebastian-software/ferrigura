@@ -17,8 +17,9 @@ type Header = (&'static str, fn(&str) -> bool);
 const HEADERS: &[Header] = &[
     // `requirement/requirementDetector.ts`: `/^\s*requirement(Diagram)?/`.
     ("requirement", |rest| rest.starts_with("requirement")),
-    // `block/blockDetector.ts`: `/^\s*block(-beta)?(?![\w-])/` (word boundary enforced).
-    ("block", |rest| has_keyword_alone(rest, "block")),
+    // Mermaid 13's `block`: `/^\s*block(-beta)?/`, a plain prefix (`blockchain` is a block diagram
+    // that its parser then rejects).
+    ("block", |rest| rest.starts_with("block")),
     // Mermaid 13's `usecase`: `/^\s*usecase(?:-beta)?(?:\s|$)/`.
     ("use case", |rest| {
         ["usecase", "usecase-beta"]
@@ -43,7 +44,8 @@ const HEADERS: &[Header] = &[
     ("ishikawa", is_ishikawa_header),
     // `git/gitGraphDetector.ts`: `/^\s*gitGraph/`.
     ("Git graph", |rest| rest.starts_with("gitGraph")),
-    // `c4/c4Detector.ts`: `/^\s*C4Context|C4Container|C4Component|C4Dynamic|C4Deployment/`.
+    // Mermaid 13's `c4`: `/^\s*C4(Context|Container|Component|Dynamic|Deployment)\b/`, and its
+    // `c4beta`: `/^\s*c4-beta(?![\w-])/`.
     ("C4", is_c4_header),
     // `architecture/architectureDetector.ts`: `/^\s*architecture/`.
     ("architecture", |rest| rest.starts_with("architecture")),
@@ -61,12 +63,12 @@ const HEADERS: &[Header] = &[
     ("user journey", |rest| rest.starts_with("journey")),
     // `kanban/detector.ts`: `/^\s*kanban/`.
     ("kanban", |rest| rest.starts_with("kanban")),
-    // `sankey/sankeyDetector.ts`: `/^\s*sankey(-beta)?(?![\w-])/` (word boundary enforced).
-    ("sankey", |rest| has_keyword_alone(rest, "sankey")),
+    // Mermaid 13's `sankey`: `/^\s*sankey(-beta)?/`, a plain prefix.
+    ("sankey", |rest| rest.starts_with("sankey")),
     // Mermaid 13's `radar`: `/^\s*radar(?:-beta|(?![\w-]))/`.
     ("radar", |rest| bare_or_beta(rest, "radar", false)),
-    // `packet/detector.ts`: `/^\s*packet(-beta)?(?![\w-])/` (word boundary enforced).
-    ("packet", |rest| has_keyword_alone(rest, "packet")),
+    // Mermaid 13's `packet`: `/^\s*packet(-beta)?/`, a plain prefix.
+    ("packet", |rest| rest.starts_with("packet")),
     // `treemap/detector.ts`: `/^\s*treemap/`.
     ("treemap", |rest| rest.starts_with("treemap")),
     // `info/infoDetector.ts`: `/^\s*info/`.
@@ -87,7 +89,8 @@ pub(crate) fn name(rest: &str) -> Option<&'static str> {
         .map(|(name, _)| *name)
 }
 
-/// `^\s*(?:C4Context|C4Container|C4Component|C4Dynamic|C4Deployment)`, the detector of `c4`.
+/// `^\s*C4(?:Context|Container|Component|Dynamic|Deployment)\b` and `^\s*c4-beta(?![\w-])`, the
+/// detectors of `c4` and `c4beta`.
 fn is_c4_header(text: &str) -> bool {
     [
         "C4Context",
@@ -97,7 +100,8 @@ fn is_c4_header(text: &str) -> bool {
         "C4Deployment",
     ]
     .iter()
-    .any(|header| text.starts_with(header))
+    .any(|header| has_keyword_at_word_boundary(text, header))
+        || bare(text, "c4-beta", false)
 }
 
 /// `^\s*ishikawa(-beta)?\b` with the `i` flag, the detector of `ishikawa`. The optional `-beta` does
