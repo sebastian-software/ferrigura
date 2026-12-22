@@ -258,6 +258,16 @@ A shape handler gets the node and its label laid out at their natural width. It 
 - **Attributes.** The path carries `data-points`, the base64 of the JSON points, and duplicated tokens that byte-level parity needs: the class string repeats `edge-thickness-normal edge-pattern-solid`, and a styled edge's `style` holds its styles twice.
 - **Labels.** The main label is placed at the center that ELK gives it, plus half the title margins (zero by default). Terminal labels belong to the class diagram (`terminal.rs`); a flowchart has none.
 
+### Merged edges
+
+`elk.mergeEdges: true` turns on a prototype in `flowchart/merge.rs`. The ELK port accepts the option, but nothing in it reads it: it does not port the collector ports and the hyperedge processors that upstream ELK uses for it. Instead, after the layout, a renderer step merges the edges that meet one side of a node alike. The default leaves it off, and the output is then unchanged.
+
+- **Which ends merge.** Ends at the same side of the same node merge when the edges have no label and the same stroke, classes, styles, animation and arrowhead at that end. They must run with the flow and be orthogonal and rounded. Self-loops, invisible edges and edges that end at a subgraph keep their routes. An edge merges at one end only: at its target first.
+- **The drawing.** Each route runs on past its last turn to the bus, the line where the member that turns closest to the node turns. The bus leads to the trunk: the member that runs straight into the node, or else the middle of the side or of the members' own ends. That lead member draws the trunk and keeps the arrowhead. Every other member stops where it meets a line already drawn, with a rounded corner that ends on that line (`Edge::joins`, `generate_rounded_path_joined`). So no part is stroked twice. A translucent stroke (`opacity` or `stroke-opacity` below 1) ends square at the near edge of the line instead.
+- **When a group keeps its routes.** A member stays apart when another edge meets the side between it and the trunk. A group keeps its routes when another edge runs on its bus or trunk.
+- **Per edge.** Every edge keeps its own path, id, classes, style, animation and `data-points`. Members are alike, so the shared part looks the same for each of them. The trunk belongs to the lead member's path, though, so a CSS rule or a script that targets another member's id reaches only that member's own part, and the draw animation draws the trunk with the lead. Line hops cut into each drawn part.
+- **Limits.** It covers flowcharts on the ELK path only, not TALA, class, state or ER diagrams. The step does not move nodes or add room, so a short trunk can end close to its arrowhead. Translucency set by a style sheet outside the diagram is not seen, so rounded joins then overlap the trunk. On an even fan with a translucent stroke, the second branch meets the lead's rounded corner with a small notch.
+
 ### Clusters
 
 `unified/clusters.rs` draws the `rect` cluster of `clusters.js`, the frame of a subgraph, in both looks. The frame is the laid-out box of the subgraph, widened to `title width + padding` when the title does not fit. The paint writes the frame's size back to the node, which the edge clipping reads. A subgraph with no members has a frame with no height, an unrendered rectangle that the bounding box leaves out; its title still counts.
@@ -283,7 +293,7 @@ The graph builder follows the reference first, and `flowchart/policy.rs` then gi
 - **Cyclic entry.** With `keepEntryNodeOnTop`, the first source of a cyclic container is pinned to the first layer.
 - An empty subgraph reaches ELK as a compound node with no children and no size; ELK gives it 0 by 0.
 - **ELK strategy gaps.** In both renderings, the root and its subgraphs use `DEPTH_FIRST` for `cycleBreakingStrategy: MODEL_ORDER`, `GREEDY_MODEL_ORDER` or `INTERACTIVE`. This makes `preset: modelOrder` behave like `depthFirst` unless a supported cycle breaker overrides it. `nodePlacementStrategy: SIMPLE` and `LINEAR_SEGMENTS` use `BRANDES_KOEPF`. `forceNodeModelOrder: true` falls back to `false`. Other options still apply.
-- **Root options** come from the `elk` section and the preset (`elk.preset`): layering, node placement, alignment and cycle breaking, `mergeEdges`, `considerModelOrder`, spacing 40, ports surrounding 12, subgraph padding 24.
+- **Root options** come from the `elk` section and the preset (`elk.preset`): layering, node placement, alignment and cycle breaking, `mergeEdges` (which the port does not act on; see [Merged edges](#merged-edges)), `considerModelOrder`, spacing 40, ports surrounding 12, subgraph padding 24.
 - **Algorithms.** Only `elk.layered` runs ([0012](../decisions/0012-layout-engines-ported-exactly.md)). The root always uses it, and `layout: dagre` and the other names are laid out with it as well. A root name that ELK offers but ferrigura does not run, and a container's `algorithm` other than `elk.layered`, are recorded in `ElkState::warnings`, and a container then falls back to the diagram's algorithm, as it does for an unknown name in the reference. `flowchart.nodeSpacing` and `flowchart.rankSpacing` are not read by ELK in the reference, nor here.
 
 **`elk_apply.rs`, `elk_geometry.rs` and `elk_straighten.rs`** turn the result into the data the paint reads.
@@ -319,6 +329,7 @@ Terminal labels, `slideTerminalLabelsOffFrames` and the like are in `terminal.rs
 - **Image URLs** (`imageSquare` `href`) are validated at render time against `securityLevel`: unless `securityLevel` is `loose`, permitted URI schemes, relative URLs, and embedded raster `data:image/...` URIs stay verbatim while disallowed schemes and active `data:` payloads (such as `data:image/svg+xml` and `data:text/html`) are replaced with `about:blank`.
 - **Callbacks** of `click` are not run: the SVG is static ([0006](../decisions/0006-rust-only-no-browser.md)).
 - **Curves.** `curve`, `flowchart.curve` and `linkStyle … interpolate` are accepted and draw nothing differently: the default rendering draws every routed edge with rounded corners, or straight where the layout makes it so ([0023](../decisions/0023-the-default-rendering.md)). Mermaid 13 draws them through the chosen curve.
+- **`elk.mergeEdges`** makes Mermaid's ELK share one port per side and route hyperedges. ferrigura's ELK port does not; the option turns on a renderer prototype instead ([Merged edges](#merged-edges)).
 - **`imageLabels`** is accepted and has no effect: a label's `<img>` tags are drawn as they always are.
 
 ## Known gaps

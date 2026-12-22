@@ -63,6 +63,10 @@ pub struct EdgeGeom {
     /// ([`generate_rounded_path_from_ends`](super::path::generate_rounded_path_from_ends)), as the
     /// default rendering draws its edges.
     pub from_ends: bool,
+    /// Whether the start and the end join a line that another edge draws: the path starts or stops
+    /// where the corner next to that end does
+    /// ([`generate_rounded_path_joined`](super::path::generate_rounded_path_joined)).
+    pub joins: (bool, bool),
 }
 
 /// A place where two edges cross, with the edge that gives way (`jump_edge`) and the one it hops
@@ -383,8 +387,24 @@ pub fn rewrite_edge_path(edge: &EdgeGeom, jumps: &[Crossing], config: &LineJumpC
     }
 
     let min_useful_radius = config.jump_radius * MIN_USEFUL_RADIUS_RATIO;
-    let mut parts = vec![format!("M{}", point_text(points[0]))];
+    // A joined end is drawn from or to the corner next to it; the part beyond is another edge's.
+    let joined_corner = |join: bool, index: usize| {
+        (rounded && join && index > 0 && index + 1 < points.len())
+            .then(|| rounded_corner_from_ends(&points, index, edge.corner_radius, pulled))
+            .flatten()
+    };
+    let join_start = joined_corner(edge.joins.0, 1);
+    let join_end = joined_corner(edge.joins.1, points.len().saturating_sub(2)).is_some();
+    let first = join_start.map_or(points[0], |corner| corner.start);
+    let mut parts = vec![format!("M{}", point_text(first))];
     for (i, (&(a, b), seg_jumps)) in segs.iter().zip(&mut by_segment).enumerate() {
+        let hidden = (join_start.is_some() && i == 0) || (join_end && i + 1 == segs.len());
+        if hidden {
+            seg_jumps.clear();
+        }
+        if join_end && i + 1 == segs.len() {
+            break;
+        }
         let seg_len = a.distance(b);
         let (ux, uy) = if seg_len == 0.0 {
             (0.0, 0.0)
@@ -434,11 +454,13 @@ pub fn rewrite_edge_path(edge: &EdgeGeom, jumps: &[Crossing], config: &LineJumpC
 
         match upcoming {
             Some(corner) if rounded => {
-                parts.push(format!(
-                    "L{},{}",
-                    d3_number(corner.start.x),
-                    d3_number(corner.start.y)
-                ));
+                if !hidden {
+                    parts.push(format!(
+                        "L{},{}",
+                        d3_number(corner.start.x),
+                        d3_number(corner.start.y)
+                    ));
+                }
                 parts.push(format!(
                     "Q{},{} {},{}",
                     d3_number(points[i + 1].x),
@@ -707,6 +729,7 @@ mod tests {
             style: String::new(),
             corner_radius: crate::unified::path::ROUNDED_RADIUS,
             from_ends: false,
+            joins: (false, false),
         }
     }
 
@@ -715,6 +738,32 @@ mod tests {
             jump_radius: JUMP_RADIUS,
             jump_style: style,
         }
+    }
+
+    #[test]
+    fn a_joined_end_stops_where_its_corner_ends() {
+        let mut start = edge(
+            "a",
+            vec![p(-40.0, 0.0), p(0.0, 0.0), p(0.0, 100.0)],
+            Some("rounded"),
+        );
+        let mut end = edge(
+            "b",
+            vec![p(0.0, 0.0), p(0.0, 100.0), p(40.0, 100.0)],
+            Some("rounded"),
+        );
+        let config = config(JumpStyle::Arc);
+        assert!(rewrite_edge_path(&end, &[], &config).ends_with(" L40,100"));
+        end.joins = (false, true);
+        assert_eq!(
+            rewrite_edge_path(&end, &[], &config),
+            "M0,0 L0,92.929 Q0,100 7.071,100"
+        );
+        start.joins = (true, false);
+        assert_eq!(
+            rewrite_edge_path(&start, &[], &config),
+            "M-7.071,0 Q0,0 0,7.071 L0,100"
+        );
     }
 
     #[test]

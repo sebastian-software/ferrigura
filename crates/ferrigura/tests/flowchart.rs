@@ -656,3 +656,32 @@ fn the_ellipse_has_no_shape_name() {
         "{error}"
     );
 }
+
+#[test]
+fn merged_edges_are_opt_in_and_keep_every_edge_addressable() {
+    let text = "flowchart TB\n  a[Web] --> s[Gateway]\n  b[Mobile] --> s\n  c[Partner API] --> s\n  \
+                s --> d[Orders]\n  s --> e[Billing]\n  s --> f[Search]\n  d --> g[(Database)]\n  \
+                e --> g\n  f --> g\n";
+    let render = |config: serde_json::Value| {
+        Renderer::new(&Value::from(config))
+            .render_with(text, &options())
+            .unwrap()
+    };
+    let default = render(serde_json::json!({}));
+    assert_eq!(
+        render(serde_json::json!({ "elk": { "mergeEdges": false } })),
+        default
+    );
+    let merged = render(serde_json::json!({ "elk": { "mergeEdges": true } }));
+    assert_ne!(merged, default);
+    // Every edge keeps its own path and id; the three into the gateway and the three into the
+    // database share one arrowhead each.
+    let paths = |svg: &str| svg.matches("data-et=\"edge\"").count();
+    assert_eq!(paths(&merged), 9);
+    assert_eq!(paths(&default), 9);
+    assert_eq!(default.matches("marker-end=").count(), 9);
+    assert_eq!(merged.matches("marker-end=").count(), 5);
+    for id in ["L_a_s_0", "L_b_s_0", "L_c_s_0", "L_s_d_0", "L_d_g_0"] {
+        assert!(merged.contains(&format!("id=\"routing-{id}\"")), "{id}");
+    }
+}

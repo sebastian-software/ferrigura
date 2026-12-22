@@ -408,6 +408,11 @@ pub struct Edge {
     /// clipped at the outlines (`elkPorts`). Set when a terminal label has a center.
     #[serde(skip)]
     pub ports: Option<(Point, Point)>,
+    /// Whether the start and the end of the path join a line that another edge draws, after
+    /// merged edges (`crate::flowchart::merge`): the path stops where the corner before that end
+    /// ends, and the part of the route after it is not drawn.
+    #[serde(skip)]
+    pub joins: (bool, bool),
 }
 
 impl Edge {

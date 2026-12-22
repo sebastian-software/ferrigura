@@ -857,19 +857,47 @@ pub fn generate_rounded_path_from_ends(
     radius: f64,
     pulled: (f64, f64),
 ) -> String {
+    generate_rounded_path_joined(points, radius, pulled, (false, false))
+}
+
+/// [`generate_rounded_path_from_ends`] for a path whose start or end `joins` a line that another
+/// path draws (merged edges): the path starts or stops where the corner next to that end starts
+/// or ends, so the part it shares with the other line is drawn once.
+#[must_use]
+pub fn generate_rounded_path_joined(
+    points: &[Point],
+    radius: f64,
+    pulled: (f64, f64),
+    joins: (bool, bool),
+) -> String {
     if points.len() < 2 {
         return String::new();
     }
     let size = points.len();
+    let corner_at = |i: usize| {
+        (i > 0 && i + 1 < size)
+            .then(|| rounded_corner_from_ends(points, i, radius, pulled))
+            .flatten()
+    };
+    let join_start = joins.0 && corner_at(1).is_some();
+    let join_end = joins.1 && size > 2 && corner_at(size - 2).is_some();
     let mut path = String::with_capacity(size * 48);
     for i in 0..size {
         let curr = points[i];
         if i == 0 {
+            let from = if join_start {
+                corner_at(1).map_or(curr, |corner| corner.start)
+            } else {
+                curr
+            };
             path.push('M');
-            push_number_text(&mut path, curr.x);
+            push_number_text(&mut path, from.x);
             path.push(',');
-            push_number_text(&mut path, curr.y);
+            push_number_text(&mut path, from.y);
         } else if i == size - 1 {
+            if join_end {
+                break;
+            }
             path.push('L');
             push_number_text(&mut path, curr.x);
             path.push(',');
@@ -877,10 +905,12 @@ pub fn generate_rounded_path_from_ends(
         } else {
             match rounded_corner_from_ends(points, i, radius, pulled) {
                 Some(corner) => {
-                    path.push('L');
-                    push_number_text(&mut path, corner.start.x);
-                    path.push(',');
-                    push_number_text(&mut path, corner.start.y);
+                    if !(join_start && i == 1) {
+                        path.push('L');
+                        push_number_text(&mut path, corner.start.x);
+                        path.push(',');
+                        push_number_text(&mut path, corner.start.y);
+                    }
                     path.push('Q');
                     push_number_text(&mut path, curr.x);
                     path.push(',');
@@ -1538,6 +1568,20 @@ mod tests {
 
     fn p(x: f64, y: f64) -> Point {
         Point::new(x, y)
+    }
+
+    #[test]
+    fn a_joined_path_leaves_out_the_part_beyond_its_corner() {
+        let points = [p(0.0, 0.0), p(0.0, 50.0), p(40.0, 50.0), p(40.0, 90.0)];
+        let full = generate_rounded_path(&points, 10.0);
+        let end = generate_rounded_path_joined(&points, 10.0, (0.0, 0.0), (false, true));
+        assert_eq!(end, full[..full.rfind('L').unwrap()]);
+        let start = generate_rounded_path_joined(&points, 10.0, (0.0, 0.0), (true, false));
+        assert_eq!(start, format!("M{}", &full[full.find('L').unwrap() + 1..]));
+        assert_eq!(
+            generate_rounded_path_joined(&points, 10.0, (0.0, 0.0), (false, false)),
+            full
+        );
     }
 
     #[test]

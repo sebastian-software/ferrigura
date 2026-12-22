@@ -9,6 +9,7 @@
 
 mod compact;
 pub mod data;
+pub(crate) mod merge;
 #[doc(hidden)]
 pub mod pilot;
 pub(crate) mod placement;

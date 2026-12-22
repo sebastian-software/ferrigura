@@ -887,6 +887,14 @@ fn apply_layout(
     );
     // Take the branch of a decision or a choice to a node beside it out of the side tip.
     crate::flowchart::turns::side_exits(&mut measured.data);
+    // A prototype: the edges that meet one side of a node alike run together.
+    if config.section.elk.merge_edges && measured.data.diagram_type == super::markers::FLOWCHART {
+        crate::flowchart::merge::merge_edges(
+            &mut measured.data.edges,
+            &measured.data.nodes,
+            &config.section.flowchart.curve,
+        );
+    }
     // A class relation's cardinalities stand beside its ends.
     if measured.data.diagram_type == super::markers::CLASS {
         crate::class::tree::merge_generalizations(&mut measured.data.edges, &measured.data.nodes);
