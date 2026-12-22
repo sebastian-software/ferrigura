@@ -510,6 +510,7 @@ pub fn draw(input: &ShapeInput<'_>) -> Result<ShapeOutput, RenderError> {
         Kind::LabelRect => rect::label_rect(input),
         Kind::Stadium => stadium::stadium(input),
         Kind::Circle => circle::circle(input),
+        Kind::Ellipse => circle::ellipse(input),
         Kind::MindmapCircle => circle::mindmap_circle(input),
         Kind::DoubleCircle => circle::double_circle(input),
         Kind::Question => polygon::question(input),
@@ -655,6 +656,8 @@ pub(crate) fn tala_ports(node: &Node) -> TalaPorts {
         Some(Kind::Hexagon) => TalaPorts::Outline("hexagon"),
         // TALA traces an ellipse for an oval, inside the straight-sided stadium.
         Some(Kind::Stadium) => TalaPorts::Outline("stadium"),
+        // The ellipse is the outline TALA traces for an oval.
+        Some(Kind::Ellipse) => TalaPorts::Outline("oval"),
         Some(Kind::DoubleCircle | Kind::MindmapCircle) => TalaPorts::Outline("circle"),
         // The symbols draw no label: Mermaid 13 never draws them larger than measured.
         Some(Kind::FilledCircle | Kind::StateStart | Kind::StateEnd | Kind::CrossedCircle) => {
@@ -699,7 +702,7 @@ fn role_attribute(input: &ShapeInput<'_>, kind: Kind) -> String {
         _ => {}
     }
     let role = match (input.config.section.roles, kind) {
-        (Roles::Flowchart, Kind::Stadium | Kind::Circle | Kind::DoubleCircle)
+        (Roles::Flowchart, Kind::Stadium | Kind::Circle | Kind::Ellipse | Kind::DoubleCircle)
         | (Roles::State, Kind::StateStart | Kind::StateEnd) => Role::Terminal,
         (Roles::Flowchart, Kind::Question) | (Roles::State, Kind::Choice) => Role::Decision,
         (Roles::Flowchart, Kind::Cylinder) => Role::Data,

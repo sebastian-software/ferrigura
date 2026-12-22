@@ -461,6 +461,7 @@ fn tala_ends_edges_on_the_outlines_of_bracket_shapes() {
         "H[\\Hub/]",
         "H>Hub]",
         "H(((Hub)))",
+        "H(-Hub-)",
     ] {
         let text = format!("flowchart LR\nA --> {node}\nB --> H\nH --> C\nH --> D");
         assert_on_outline(&text, &outline_gaps(&text));
@@ -487,11 +488,49 @@ fn assert_hub_shapes_fit(direction: &str) {
         assert!(!svg.contains("vector-effect"), "{direction} {shape}");
         assert!(!svg.contains("matrix("), "{direction} {shape}");
         assert_on_outline(&text, &gaps);
-        for (node, (width, height), (drawn_width, drawn_height)) in boxes {
+        for (node, (_, _, width, height), (drawn_width, drawn_height)) in boxes {
             assert!(
                 drawn_width <= width + 0.01 && drawn_height <= height + 0.01,
                 "{direction} {shape}: {node} draws {drawn_width}x{drawn_height} in \
                  {width}x{height}"
+            );
+        }
+    }
+}
+
+// A pinned node keeps its box where it is pinned, whatever its shape: a shape TALA grows is drawn
+// again inside that box, a symbol keeps its size at its center, and the edges end on the drawn
+// outline.
+#[cfg(feature = "tala")]
+#[test]
+fn tala_keeps_pinned_hubs_of_every_shape_at_their_pins() {
+    for shape in FLOWCHART_SHAPES {
+        let text = format!(
+            "flowchart LR\nA[In]@{{ x: 0, y: 0 }}\nH@{{ shape: {shape}, label: \"Hub\" }}\n\
+             H@{{ x: 300, y: 40 }}\nA --> H\nB[In] --> H\nC[In] --> H\nH --> D[Out]\n\
+             H -->|label| E[Out]\nH --> F[Out]\nH --> G[Out]\nF --> A"
+        );
+        let (_, gaps, boxes) = ferrigura::probes::with_flowchart_probe(
+            &text,
+            &Value::empty_object(),
+            &RenderOptions::default(),
+            ferrigura_render::flowchart::pilot::tala_report,
+        )
+        .unwrap_or_else(|error| panic!("{error}\n{text}"));
+        assert_on_outline(&text, &gaps);
+        for (node, (x, y, width, height), (drawn_width, drawn_height)) in boxes {
+            assert!(
+                drawn_width <= width + 0.01 && drawn_height <= height + 0.01,
+                "{shape}: {node} draws {drawn_width}x{drawn_height} in {width}x{height}"
+            );
+            let pin = match node.as_str() {
+                "A" => (0.0, 0.0),
+                "H" => (300.0, 40.0),
+                _ => continue,
+            };
+            assert!(
+                (x - pin.0).abs() < 1e-9 && (y - pin.1).abs() < 1e-9,
+                "{shape}: {node} at {x},{y} instead of {pin:?}"
             );
         }
     }
@@ -785,6 +824,161 @@ fn explicit_site_layout_wins_over_the_cycle_comparison() {
     );
 }
 
+/// A Mermaid document can name TALA: front matter, an init directive and the site configuration
+/// select it like the render call does, unless the call selects an engine or the header asks for
+/// ELK. Another diagram type keeps its own layout.
+#[cfg(feature = "tala")]
+#[test]
+fn a_document_that_names_tala_is_drawn_with_tala() {
+    let renderer = renderer();
+    let options = RenderOptions {
+        id: Some("document".into()),
+        ..Default::default()
+    };
+    let tala = |text: &str| {
+        renderer
+            .render_with_engine(text, &options, LayoutEngine::Tala)
+            .unwrap()
+    };
+    let elk = |text: &str| {
+        renderer
+            .render_with_engine(text, &options, LayoutEngine::Elk)
+            .unwrap()
+    };
+    let cycle = include_str!("../../../tools/tala-pilot/fixtures/delivery-cycle.mmd");
+    // A labeled self-loop is outside the automatic comparison, so only the setting selects TALA.
+    let self_loop = "flowchart TB\nA[Worker] -->|retry| A\n";
+    for body in [cycle, self_loop] {
+        let front_matter = format!("---\nconfig:\n  layout: tala\n---\n{body}");
+        let directive = format!("%%{{init: {{\"layout\": \"tala\"}}}}%%\n{body}");
+        for text in [&front_matter, &directive] {
+            let drawn = renderer.render_with(text, &options).unwrap();
+            assert!(drawn == tala(text), "expected TALA for {text}");
+            assert!(drawn != elk(text), "expected TALA, not ELK, for {text}");
+            assert!(
+                ferrigura::render_with(text, &Value::empty_object(), &options).unwrap() == drawn,
+                "the shared renderer reads the setting as well"
+            );
+        }
+        let elk_header = front_matter.replace("flowchart ", "flowchart-elk ");
+        assert!(renderer.render_with(&elk_header, &options).unwrap() == elk(&elk_header));
+        let named_elk = format!("---\nconfig:\n  layout: elk\n---\n{body}");
+        assert!(renderer.render_with(&named_elk, &options).unwrap() == elk(&named_elk));
+    }
+
+    let site = Value::from(serde_json::json!({"layout": "tala"}));
+    let site_renderer = Renderer::builder(&site).with_all().build();
+    assert!(
+        site_renderer.render_with(self_loop, &options).unwrap()
+            == site_renderer
+                .render_with_engine(self_loop, &options, LayoutEngine::Tala)
+                .unwrap()
+    );
+    let overridden = format!("---\nconfig:\n  layout: elk\n---\n{self_loop}");
+    assert!(
+        site_renderer.render_with(&overridden, &options).unwrap()
+            == site_renderer
+                .render_with_engine(&overridden, &options, LayoutEngine::Elk)
+                .unwrap(),
+        "the document's setting overrides the site's"
+    );
+
+    let class = "classDiagram\n  Animal <|-- Duck\n";
+    let named = format!("---\nconfig:\n  layout: tala\n---\n{class}");
+    assert_eq!(
+        renderer.render_with(&named, &options).unwrap(),
+        renderer
+            .render_with(&named.replace("layout: tala", "layout: elk"), &options)
+            .unwrap()
+    );
+}
+
+/// A document's `layout: tala` is a preference: when TALA cannot lay out the measured graph, the
+/// flowchart is drawn with ELK as if no layout were named, while the same engine on the render call
+/// still returns the render error.
+#[cfg(feature = "tala")]
+#[test]
+fn a_document_that_names_tala_falls_back_to_elk_when_tala_declines() {
+    let renderer = renderer();
+    let options = RenderOptions {
+        id: Some("document".into()),
+        ..Default::default()
+    };
+    // More nodes than TALA lays out: 10,001 ids of three letters stay within `maxTextSize`.
+    let letters = || b'a'..=b'z';
+    let ids = letters()
+        .flat_map(|a| letters().flat_map(move |b| letters().map(move |c| [a, b, c])))
+        .filter(|id| id != b"end")
+        .take(10_001);
+    let body = ids.fold(String::from("flowchart TB\n"), |mut body, id| {
+        body.push_str(std::str::from_utf8(&id).unwrap());
+        body.push('\n');
+        body
+    });
+    let body = body.as_str();
+    let front_matter = format!("---\nconfig:\n  layout: tala\n---\n{body}");
+    let directive = format!("%%{{init: {{\"layout\": \"tala\"}}}}%%\n{body}");
+    let unnamed = format!("---\nconfig:\n  layout: elk\n---\n{body}");
+    let elk = renderer.render_with(&unnamed, &options).unwrap();
+    for text in [&front_matter, &directive] {
+        let error = renderer
+            .render_with_engine(text, &options, LayoutEngine::Tala)
+            .unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "layout: TALA input exceeds its work limit"
+        );
+        assert!(renderer.render_with(text, &options).unwrap() == elk);
+        assert!(
+            ferrigura::render_with(text, &Value::empty_object(), &options).unwrap() == elk,
+            "the shared renderer falls back as well"
+        );
+        let (svg, missing) = renderer.render_with_warnings(text, &options, None).unwrap();
+        assert!(svg == elk);
+        assert!(missing.is_empty());
+    }
+    // A failure outside TALA's layout stays an error.
+    let broken = "---\nconfig:\n  layout: tala\n---\nflowchart TB\n  A[Open --> B\n";
+    assert_eq!(
+        renderer
+            .render_with(broken, &options)
+            .unwrap_err()
+            .to_string(),
+        renderer
+            .render_with_engine(broken, &options, LayoutEngine::Tala)
+            .unwrap_err()
+            .to_string()
+    );
+
+    let site = Value::from(serde_json::json!({"layout": "tala"}));
+    let site_renderer = Renderer::builder(&site).with_all().build();
+    assert!(site_renderer.render_with(body, &options).unwrap() == elk);
+    assert!(
+        site_renderer
+            .render_with_engine(body, &options, LayoutEngine::Tala)
+            .is_err()
+    );
+}
+
+/// Without the `tala` feature a document's `layout: tala` is laid out with ELK, as a name the build
+/// does not run; only the render call's selection returns an error.
+#[cfg(not(feature = "tala"))]
+#[test]
+fn a_document_that_names_tala_falls_back_to_elk_without_the_feature() {
+    let renderer = renderer();
+    let options = RenderOptions {
+        id: Some("document".into()),
+        ..Default::default()
+    };
+    let text = "---\nconfig:\n  layout: tala\n---\nflowchart TB\nA[Worker] -->|retry| A\n";
+    assert_eq!(
+        renderer.render_with(text, &options).unwrap(),
+        renderer
+            .render_with_engine(text, &options, LayoutEngine::Elk)
+            .unwrap()
+    );
+}
+
 #[cfg(feature = "tala")]
 #[test]
 fn feedback_loops_follow_the_declared_reading_direction() {
@@ -909,4 +1103,82 @@ fn tala_keeps_the_declared_direction_inside_subgraphs() {
             );
         }
     }
+}
+
+/// The top-left corner of a flowchart node's box in an SVG: its translation less half the size of
+/// its first `rect`.
+#[cfg(feature = "tala")]
+fn node_corner(svg: &str, id: &str) -> (f64, f64) {
+    let document = roxmltree::Document::parse(svg).unwrap();
+    let marker = format!("-flowchart-{id}-");
+    let node = document
+        .descendants()
+        .find(|node| {
+            node.attribute("class")
+                .is_some_and(|class| class.starts_with("node"))
+                && node
+                    .attribute("id")
+                    .is_some_and(|value| value.contains(&marker))
+        })
+        .unwrap_or_else(|| panic!("node {id}"));
+    let transform = node.attribute("transform").unwrap();
+    let inner = transform
+        .strip_prefix("translate(")
+        .and_then(|rest| rest.strip_suffix(')'))
+        .unwrap();
+    let (x, y) = inner.split_once(',').unwrap();
+    let rect = node
+        .descendants()
+        .find(|child| child.has_tag_name("rect"))
+        .unwrap();
+    let size = |name| rect.attribute(name).unwrap().parse::<f64>().unwrap();
+    (
+        x.trim().parse::<f64>().unwrap() - size("width") / 2.0,
+        y.trim().parse::<f64>().unwrap() - size("height") / 2.0,
+    )
+}
+
+#[cfg(feature = "tala")]
+#[test]
+fn tala_keeps_pinned_nodes_at_their_pins() {
+    let renderer = renderer();
+    let text = include_str!("../../../e2e/diagrams/flowchart/nightly-check/layout-tala-pins.mmd");
+    let svg = renderer
+        .render_with_engine(text, &RenderOptions::default(), LayoutEngine::Tala)
+        .unwrap();
+    // A, B and G pinned in the text, D by `tala.pins`.
+    for (id, corner) in [
+        ("A", (0.0, 120.0)),
+        ("B", (200.0, 0.0)),
+        ("D", (420.0, 200.0)),
+        ("G", (-160.0, 320.0)),
+    ] {
+        assert_eq!(node_corner(&svg, id), corner, "{id}");
+    }
+    // A node's own pin wins over the configured one; a pin that is not two integers pins nothing.
+    let text = "---\nconfig:\n  tala:\n    pins:\n      A: { x: 300, y: 300 }\n      B: { x: 300, y: 0 }\n---\nflowchart LR\n  A@{ x: 0, y: 0 }\n  C@{ x: 1.5, y: 0 }\n  A --> B --> C\n";
+    let svg = renderer
+        .render_with_engine(text, &RenderOptions::default(), LayoutEngine::Tala)
+        .unwrap();
+    assert_eq!(node_corner(&svg, "A"), (0.0, 0.0));
+    assert_eq!(node_corner(&svg, "B"), (300.0, 0.0));
+    assert_ne!(node_corner(&svg, "C"), (1.5, 0.0));
+}
+
+#[cfg(feature = "tala")]
+#[test]
+fn automatic_layout_keeps_elk_for_a_diagram_with_pins() {
+    let renderer = renderer();
+    let source = include_str!("../../../tools/tala-pilot/fixtures/delivery-cycle.mmd");
+    let text = format!("{source}\n  Plan@{{ x: 0, y: 0 }}\n");
+    let options = RenderOptions {
+        id: Some("pins".into()),
+        ..Default::default()
+    };
+    assert!(
+        renderer.render_with(&text, &options).unwrap()
+            == renderer
+                .render_with_engine(&text, &options, LayoutEngine::Elk)
+                .unwrap()
+    );
 }

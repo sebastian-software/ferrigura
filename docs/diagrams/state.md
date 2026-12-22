@@ -2,7 +2,7 @@
 
 A state diagram draws states, the transitions between them, composite states with concurrent regions, forks, joins, choices and notes. It starts with `stateDiagram` or `stateDiagram-v2`; both headers are one diagram type with one configuration section, `state`. ferrigura parses it with a hand-written scanner and recursive-descent parser in `ferrigura-syntax` (`src/state/`), draws it with the unified renderer in `ferrigura-render` (`src/state/`, with the state shapes and cluster kinds under `src/unified/`) and lays it out with ELK Layered. The shared machinery is in [flowchart.md](./flowchart.md); this page covers what is specific to states.
 
-Every label is read as Markdown, as `state.markdownAlwaysOn` is on by default, and as Mermaid 13 reads it ([0028](../decisions/0028-label-text-as-mermaid-13-reads-it.md), [flowchart labels](./flowchart.md#labels)): emphasis, code spans and list items, `<b>` and `<i>`, and a line break at `<br>` and a written `\n`; any other tag is drawn as written.
+Every label is read as Markdown, as `state.markdownAlwaysOn` is on by default, and as Mermaid 13 reads it ([0028](../decisions/0028-label-text-as-mermaid-13-reads-it.md), [flowchart labels](./flowchart.md#labels)): emphasis, code spans and list items, `<b>`, `<i>`, `<u>`, `<s>`, `<sub>` and `<sup>`, and a line break at `<br>` and a written `\n`; any other tag is drawn as written.
 
 ## Default look
 
@@ -16,7 +16,7 @@ Ferrigura draws a state diagram in its own look ([0023](../decisions/0023-the-de
 | End state            | Role `terminal`: an accent ring around an accent dot; each transition into an end state meets an end state of its own, which stands beside it                                                                                                                                                                                                                                   |
 | Choice               | Role `decision`: the warm tint and outline; it keeps its size of 28 and does not grow with its edges; a branch to a state beside it leaves from its side tip                                                                                                                                                                                                                    |
 | Fork, join           | Role `junction`: filled with the line color                                                                                                                                                                                                                                                                                                                                     |
-| Composite state      | Tinted rounded frame with the title inset by 24 in the top border, like a flowchart group                                                                                                                                                                                                                                                                                       |
+| Composite state      | Tinted rounded frame with the title inset by 24 in the top border, like a flowchart group; `groupTitlePosition` (`state.` or top level) takes only the top positions and `auto`                                                                                                                                                                                                 |
 | Concurrency region   | A dashed frame (4 on, 4 off) without a fill, corner radius 8, padded by 24 on every side; the regions of a composite stand in one row                                                                                                                                                                                                                                           |
 | Note                 | Rounded `noteBkgColor` fill with a 3 px inset rule in `noteBorderColor` and no shadow beside its state                                                                                                                                                                                                                                                                          |
 | Transition label     | `transitionLabelColor`, muted, in a gap of its edge                                                                                                                                                                                                                                                                                                                             |
@@ -94,10 +94,11 @@ Quirks of the reference that are kept on purpose:
 ## Differences from Mermaid
 
 - **Labels are SVG text**, also with `htmlLabels: true` ([0009](../decisions/0009-svg-text-labels.md)).
-- **`layout: dagre`** is laid out with ELK ([0012](../decisions/0012-layout-engines-ported-exactly.md)); `look: handDrawn` takes the classic geometry.
+- **`layout: dagre`** is laid out with ELK ([0012](../decisions/0012-layout-engines-ported-exactly.md)); `look: handDrawn` in the site configuration takes the classic geometry.
 - **One `extract`.** The reference runs `extract` at the parse and again when it draws, and `docTranslator` twice during the parse; the second runs give the same states, relations, classes and links, so the port runs it once. The exception is the trimmed-id case above, which the parse reproduces.
 - **Clicked state links.** Unless `securityLevel` is `loose`, disallowed URL schemes are replaced with `about:blank` at render time while accepted URLs stay verbatim.
 - **Callbacks** are not kept ([0006](../decisions/0006-rust-only-no-browser.md)).
+- **Curves.** `state.curve` and the top-level `curve` are accepted and draw nothing differently: ELK routes every transition, and the default rendering draws it rounded or straight ([0023](../decisions/0023-the-default-rendering.md)).
 
 ## Known gaps
 
@@ -105,9 +106,8 @@ Transitions are masked under their edge labels so labels read cleanly on any gro
 
 ## Checking it
 
-ELK sets a transition's curve to `linear` or `rounded` during routing. For an edge without an
-explicit curve, both the SVG renderer and Mermaid's `resolveEdgeCurveType` fall back to
-`flowchart.curve`. The [curve probe](../../tools/port/geometry/probes/state/p01-flowchart-curve.mmd)
+ELK sets a transition's curve to `linear` or `rounded` during routing, so no curve key reaches
+it. The [curve probe](../../tools/port/geometry/probes/state/p01-flowchart-curve.mmd)
 compares branching and returning transitions with `flowchart.curve: stepAfter` in Chromium.
 
 - The fixtures of both folders (`e2e/diagrams/state-diagram/`, `e2e/diagrams/state-diagram-v2/`) and the probes under `tools/port/geometry/probes/state/` are pinned in the snapshots (`crates/ferrigura/tests/snapshots/svg.tsv`), and the visual regression suite renders the state cases of `tools/port/visual/corpus.txt` in Chromium.

@@ -11,10 +11,10 @@
 //!   numeric reference and one of HTML's legacy names need no `;`. Any other name stays as
 //!   written, and so does a Mermaid code (`#name;`) whose name the set does not hold
 //!   ([`decode_code`]).
-//! - **Tags.** `<br>` breaks the line, `<b>`/`<strong>` draw bold and `<i>`/`<em>` italic. Any
-//!   other tag is drawn as the text it is written as. Mermaid 13 also draws `<u>`, `<ins>`, `<s>`,
-//!   `<strike>`, `<del>`, `<sub>` and `<sup>`; the labels here cannot draw a decoration or a
-//!   shifted baseline yet, so these stay as written.
+//! - **Tags.** `<br>` breaks the line, `<b>`/`<strong>` draw bold, `<i>`/`<em>` italic,
+//!   `<u>`/`<ins>` underlined, `<s>`/`<strike>`/`<del>` struck through, and `<sub>`/`<sup>` smaller
+//!   below or above the baseline (D566, D710). A tag holds until it is closed, across the lines of
+//!   the label. Any other tag is drawn as the text it is written as.
 //! - **Line breaks.** A written `\n` breaks the line in every label, as `<br>` does, except in
 //!   `$$…$$` math. Blank lines between lines and breaks at the end are dropped.
 //! - **Markdown.** A label is Markdown when it is a quoted markdown string (`` "`…`" ``), when the
@@ -456,9 +456,24 @@ pub const BOLD: u8 = 1;
 pub const ITALIC: u8 = 2;
 /// The style bit of a code span, drawn in a monospace face.
 pub const CODE: u8 = 4;
+/// The style bit of subscript text, smaller and below the baseline (`<sub>`).
+pub const SUB: u8 = 8;
+/// The style bit of superscript text, smaller and above the baseline (`<sup>`).
+pub const SUP: u8 = 16;
+/// The style bit of underlined text (`<u>`, `<ins>`).
+pub const UNDERLINE: u8 = 32;
+/// The style bit of struck-through text (`<s>`, `<strike>`, `<del>`).
+pub const STRIKE: u8 = 64;
+
+/// The bits a tag can set, in the order of [`TagDepths`].
+const TAG_BITS: [u8; 6] = [BOLD, ITALIC, SUB, SUP, UNDERLINE, STRIKE];
+
+/// How deep each tag of [`TAG_BITS`] is open: Mermaid 13's `tags`, which a label keeps from one
+/// line to the next.
+type TagDepths = [usize; 6];
 
 /// A run of a line in one style: its text, decoded, and its style bits ([`BOLD`], [`ITALIC`],
-/// [`CODE`]).
+/// [`CODE`], [`SUB`], [`SUP`], [`UNDERLINE`], [`STRIKE`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Piece {
     /// The text as it is drawn.
@@ -477,8 +492,12 @@ const BULLETS: [&str; 2] = ["\u{2022} ", "\u{25e6} "];
 pub fn label_lines(text: &str, markup: LabelMarkup) -> Vec<Vec<Piece>> {
     let markdown = markup == LabelMarkup::Markdown;
     let lines = source_lines(text);
+    let mut tags = TagDepths::default();
     if !markdown {
-        return lines.iter().map(|line| tidy(inline(line, false))).collect();
+        return lines
+            .iter()
+            .map(|line| tidy(inline(line, false, &mut tags)))
+            .collect();
     }
     let common = lines
         .iter()
@@ -495,7 +514,7 @@ pub fn label_lines(text: &str, markup: LabelMarkup) -> Vec<Vec<Piece>> {
         }
         let line = raw.get(common..).unwrap_or(raw);
         match bullet(line) {
-            None => out.push(tidy(inline(line, true))),
+            None => out.push(tidy(inline(line, true, &mut tags))),
             Some((indent, length)) => {
                 let nested = top.is_some_and(|top| indent > top);
                 if !nested {
@@ -505,7 +524,7 @@ pub fn label_lines(text: &str, markup: LabelMarkup) -> Vec<Vec<Piece>> {
                     text: BULLETS[usize::from(nested)].to_owned(),
                     style: 0,
                 }];
-                pieces.extend(tidy(inline(&line[length..], true)));
+                pieces.extend(tidy(inline(&line[length..], true, &mut tags)));
                 out.push(pieces);
             }
         }
@@ -555,12 +574,17 @@ fn bullet(line: &str) -> Option<(usize, usize)> {
     (!is_js_space(next)).then_some((indent, indent + 1 + spaces))
 }
 
-/// The tags a label draws, with the style bit each sets; `br` sets none.
+/// The tags a label draws, with the style bit each sets; `br` sets none (`TAG_STYLE` of Mermaid
+/// 13's `formatting-tag.ts`).
 fn tag_style(name: &str) -> Option<u8> {
     match name.to_ascii_lowercase().as_str() {
         "br" => Some(0),
         "b" | "strong" => Some(BOLD),
         "i" | "em" => Some(ITALIC),
+        "sub" => Some(SUB),
+        "sup" => Some(SUP),
+        "u" | "ins" => Some(UNDERLINE),
+        "s" | "strike" | "del" => Some(STRIKE),
         _ => None,
     }
 }
@@ -633,13 +657,12 @@ fn emphasis_at(source: &str, at: usize, mark: char, marked: u8) -> usize {
 }
 
 /// One line of a label as styled pieces: the drawn tags, character references, and in Markdown
-/// emphasis, code spans and backslash escapes (`inline` of Mermaid 13's `label.ts`).
-fn inline(source: &str, markdown: bool) -> Vec<Piece> {
+/// emphasis, code spans and backslash escapes (`inline` of Mermaid 13's `label.ts`). `tags` holds
+/// the tags open from the lines before, and the line leaves its own open for the next.
+fn inline(source: &str, markdown: bool, tags: &mut TagDepths) -> Vec<Piece> {
     let mut out = Vec::new();
     let mut text = String::new();
-    let mut style = 0;
     let mut marked = 0;
-    let mut tags = [0usize; 2];
     let flush = |out: &mut Vec<Piece>, text: &mut String, style: u8| {
         if !text.is_empty() {
             out.push(Piece {
@@ -648,30 +671,27 @@ fn inline(source: &str, markdown: bool) -> Vec<Piece> {
             });
         }
     };
-    let restyle = |marked: u8, tags: &[usize; 2]| -> u8 {
-        let mut next = marked;
-        if tags[0] > 0 {
-            next |= BOLD;
-        }
-        if tags[1] > 0 {
-            next |= ITALIC;
-        }
-        next
+    let restyle = |marked: u8, tags: &TagDepths| -> u8 {
+        TAG_BITS
+            .iter()
+            .zip(tags)
+            .filter(|(_, depth)| **depth > 0)
+            .fold(marked, |next, (bit, _)| next | bit)
     };
+    let mut style = restyle(0, tags);
     let mut index = 0;
     while let Some(c) = source[index..].chars().next() {
         if c == '<'
             && let Some((length, closing, bit)) = formatting_tag(&source[index..])
         {
-            if bit != 0 {
-                let slot = usize::from(bit == ITALIC);
+            if let Some(slot) = TAG_BITS.iter().position(|&known| known == bit) {
                 tags[slot] = if closing {
                     tags[slot].saturating_sub(1)
                 } else {
                     tags[slot] + 1
                 };
             }
-            let next = restyle(marked, &tags);
+            let next = restyle(marked, tags);
             if next != style {
                 flush(&mut out, &mut text, style);
                 style = next;
@@ -711,7 +731,7 @@ fn inline(source: &str, markdown: bool) -> Vec<Piece> {
                 let length = emphasis_at(source, index, c, marked);
                 if length > 0 {
                     marked ^= if length == 2 { BOLD } else { ITALIC };
-                    let next = restyle(marked, &tags);
+                    let next = restyle(marked, tags);
                     if next != style {
                         flush(&mut out, &mut text, style);
                         style = next;
@@ -728,7 +748,8 @@ fn inline(source: &str, markdown: bool) -> Vec<Piece> {
     out
 }
 
-/// White space collapsed within and across pieces (`[ \t]+` to one space), and the line trimmed.
+/// White space collapsed within and across pieces (`[ \t]+` to one space), pieces of one style
+/// next to each other joined, and the line trimmed.
 fn tidy(pieces: Vec<Piece>) -> Vec<Piece> {
     let mut out: Vec<Piece> = Vec::with_capacity(pieces.len());
     let mut space = true;
@@ -755,10 +776,14 @@ fn tidy(pieces: Vec<Piece>) -> Vec<Piece> {
             continue;
         }
         space = text.ends_with(' ');
-        out.push(Piece {
-            text,
-            style: piece.style,
-        });
+        // Pieces of one style next to each other are one run (`mergePieces`).
+        match out.last_mut() {
+            Some(last) if last.style == piece.style => last.text.push_str(&text),
+            _ => out.push(Piece {
+                text,
+                style: piece.style,
+            }),
+        }
     }
     if let Some(last) = out.last_mut()
         && last.text.ends_with(' ')
@@ -961,12 +986,64 @@ mod tests {
     #[test]
     fn draws_other_tags_as_written() {
         assert_eq!(
-            plain("<span>s</span> <u>u</u> <img src=x>"),
-            vec![line(&[("<span>s</span> <u>u</u> <img src=x>", 0)])]
+            plain("<span>s</span> <small>u</small> <img src=x>"),
+            vec![line(&[("<span>s</span> <small>u</small> <img src=x>", 0)])]
         );
         assert_eq!(
             plain("<strong>a</strong><em>b</em><B class=\"x\">c</B>"),
             vec![line(&[("a", BOLD), ("b", ITALIC), ("c", BOLD)])]
+        );
+    }
+
+    // The inputs of Mermaid 13's `label.spec.ts` (D710): the same in a plain and a Markdown label.
+    #[test]
+    fn underlines_and_strikes() {
+        let label = "<u>a</u><ins>b</ins> <s>c</s><strike>d</strike><DEL>e</DEL>";
+        let expected = vec![line(&[("ab", UNDERLINE), (" ", 0), ("cde", STRIKE)])];
+        assert_eq!(plain(label), expected);
+        assert_eq!(runs(label, false, true), expected);
+        assert_eq!(
+            plain("<u><s>x</s></u>"),
+            vec![line(&[("x", UNDERLINE | STRIKE)])]
+        );
+    }
+
+    #[test]
+    fn reads_sub_and_superscripts() {
+        let label = "H<sub>2</sub>O x<sup>2</sup>";
+        let expected = vec![line(&[("H", 0), ("2", SUB), ("O x", 0), ("2", SUP)])];
+        assert_eq!(plain(label), expected);
+        assert_eq!(runs(label, false, true), expected);
+    }
+
+    #[test]
+    fn nests_the_drawn_tags_with_emphasis() {
+        assert_eq!(
+            plain("<b><u>a</u> b</b>"),
+            vec![line(&[("a", BOLD | UNDERLINE), (" b", BOLD)])]
+        );
+        assert_eq!(
+            runs("_x<sub>i</sub>_", false, true),
+            vec![line(&[("x", ITALIC), ("i", ITALIC | SUB)])]
+        );
+        assert_eq!(
+            runs("`a` <u>`b`</u>", false, true),
+            vec![line(&[("a", CODE), (" ", 0), ("b", CODE | UNDERLINE)])]
+        );
+        // Markdown's `~~` is not read: Mermaid 13 has no strike-through mark.
+        assert_eq!(runs("~~x~~", false, true), vec![line(&[("~~x~~", 0)])]);
+    }
+
+    // `keeps an open tag across line breaks` of Mermaid 13's `label.spec.ts`.
+    #[test]
+    fn keeps_an_open_tag_across_line_breaks() {
+        assert_eq!(
+            plain("<b>a<br>b</b>c"),
+            vec![line(&[("a", BOLD)]), line(&[("b", BOLD), ("c", 0)])]
+        );
+        assert_eq!(
+            runs("<u>a\\nb</u>", false, true),
+            vec![line(&[("a", UNDERLINE)]), line(&[("b", UNDERLINE)])]
         );
     }
 

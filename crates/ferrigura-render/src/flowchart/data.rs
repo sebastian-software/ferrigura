@@ -367,6 +367,12 @@ fn subgraph_nodes(
                             .map(|value| (key.to_owned(), value.clone()))
                     })
                     .collect(),
+                // Mermaid 13's `id@{ titlePosition: … }` (D624); not part of `getData`.
+                title_position: subgraph
+                    .metadata
+                    .get("titlePosition")
+                    .and_then(Value::as_str)
+                    .and_then(crate::unified::clusters::TitlePosition::parse),
                 ..base
             }
         });

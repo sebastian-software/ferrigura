@@ -63,6 +63,8 @@ pub struct Globals {
     pub html_labels: Option<bool>,
     /// The top-level `markdownAlwaysOn`, when the configuration sets it.
     pub markdown_always_on: Option<bool>,
+    /// The top-level `groupTitlePosition`, when the configuration sets it.
+    pub group_title_position: Option<String>,
 }
 
 /// The globals of a configuration, from the whole configuration or from its top level only.
@@ -77,6 +79,7 @@ macro_rules! globals_of {
             layout: $config.layout.clone(),
             html_labels: $config.html_labels,
             markdown_always_on: $config.markdown_always_on,
+            group_title_position: $config.group_title_position.clone(),
         }
     };
 }
@@ -94,6 +97,30 @@ impl Globals {
     #[must_use]
     pub fn markdown_always_on(&self, section: Option<bool>, default: bool) -> bool {
         section.or(self.markdown_always_on).unwrap_or(default)
+    }
+
+    /// Where the titles of a diagram's groups sit (`groupTitlePosition`): the value of the diagram
+    /// type's section when it is a position the type takes, else the top level's when it is, else
+    /// none (Mermaid 13, D899). `bottom` says whether the type takes the bottom positions; a state
+    /// diagram does not.
+    #[must_use]
+    pub fn group_title_position(
+        &self,
+        section: Option<&str>,
+        bottom: bool,
+    ) -> Option<crate::unified::clusters::TitlePosition> {
+        use crate::unified::clusters::TitlePosition;
+        [section, self.group_title_position.as_deref()]
+            .into_iter()
+            .flatten()
+            .filter_map(TitlePosition::parse)
+            .find(|position| bottom || !position.is_bottom())
+            // Without the bottom border, `auto` keeps to the top border, where the default title
+            // already slides past the edges that cross it.
+            .map(|position| match position {
+                TitlePosition::Auto if !bottom => TitlePosition::TopLeft,
+                position => position,
+            })
     }
 
     /// The globals of the top level of a configuration, which is all they read.

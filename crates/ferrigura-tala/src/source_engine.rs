@@ -132,7 +132,7 @@ mod ordinary_seed;
 pub use crate::layout_graph::source_views::proof_exports::{
     CompoundRoutesScenario, source_compound_routes_checkpoints,
 };
-pub(crate) use ordinary_seed::layout_measured;
+pub(crate) use ordinary_seed::{layout_measured, layout_measured_pinned};
 mod compound_candidate;
 mod compound_selection;
 #[cfg(any(test, feature = "oracle-probes"))]

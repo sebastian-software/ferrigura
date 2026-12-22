@@ -16,6 +16,8 @@ pub(super) enum Kind {
     Stadium,
     Question,
     Circle,
+    // The ellipse of `(-text-)`, new in Mermaid 13; `@{ shape: ellipse }` stays invalid.
+    Ellipse,
     DoubleCircle,
     Hexagon,
     LeanRight,
@@ -104,6 +106,7 @@ pub(super) fn resolve_with_radii(name: &str, rounded: bool) -> Option<Kind> {
         }
         "cyl" | "db" | "database" | "cylinder" => Kind::Cylinder,
         "circle" | "circ" => Kind::Circle,
+        "ellipse" => Kind::Ellipse,
         // The mindmap's circle (`mindmapCircle.ts`), which takes the node's padding whole.
         "mindmapCircle" => Kind::MindmapCircle,
         "diam" | "decision" | "diamond" | "question" => Kind::Question,

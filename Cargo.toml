@@ -51,6 +51,10 @@ name = "html_labels"
 path = "crates/ferrigura/tests/html_labels.rs"
 
 [[test]]
+name = "chart_labels"
+path = "crates/ferrigura/tests/chart_labels.rs"
+
+[[test]]
 name = "label_text"
 path = "crates/ferrigura/tests/label_text.rs"
 

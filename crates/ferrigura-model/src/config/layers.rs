@@ -752,7 +752,54 @@ pub fn sanitize_grid_placements(dict: &mut Value) -> Result<(), String> {
 /// keys, prototype keys, `null` values, unbalanced CSS in `themeCSS` and `fontFamily`, and
 /// `themeVariables` values with characters that no color or font name uses.
 pub fn sanitize_directive(args: &mut Value) {
+    drop_text_only_keys(args);
     sanitize_directive_inner(args, 0, None);
+}
+
+/// The keys only the integrator sets: diagram text can never set them, whatever `secure` says
+/// (Mermaid 13's `INTEGRATOR_ONLY_KEYS`, of which the others are not configuration keys here).
+const INTEGRATOR_ONLY_KEYS: &[&str] = &[
+    "secure",
+    "securityLevel",
+    "startOnLoad",
+    "maxTextSize",
+    "maxEdges",
+    "suppressErrorRendering",
+    "imageLabels",
+];
+
+/// Drops from diagram text what Mermaid 13 drops from it: the integrator-only keys, the keys it
+/// removed (`htmlLabels`, also in the flowchart and class sections, `themeCSS`, and the
+/// `sectionFills` of journey and timeline diagrams), and `look`, at the top level and in every
+/// section.
+fn drop_text_only_keys(args: &mut Value) {
+    let Value::Object(map) = args else {
+        return;
+    };
+    let top = INTEGRATOR_ONLY_KEYS
+        .iter()
+        .chain(&["htmlLabels", "themeCSS", "look"]);
+    for key in top {
+        if let Some(removed) = map.remove(*key) {
+            drop_iterative(removed);
+        }
+    }
+    for (section, value) in map.iter_mut() {
+        let Value::Object(fields) = value else {
+            continue;
+        };
+        let removed: &[&str] = match section.as_str() {
+            "flowchart" | "class" => &["htmlLabels", "look"],
+            "journey" | "timeline" => &["sectionFills", "look"],
+            "themeVariables" => &[],
+            _ => &["look"],
+        };
+        for key in removed {
+            if let Some(value) = fields.remove(*key) {
+                drop_iterative(value);
+            }
+        }
+    }
 }
 
 fn sanitize_directive_inner(args: &mut Value, depth: usize, parent: Option<&str>) {
@@ -792,6 +839,10 @@ fn sanitize_directive_inner(args: &mut Value, depth: usize, parent: Option<&str>
                 let Some(value) = map.get_mut(&key) else {
                     continue;
                 };
+                if parent == Some("tala") && key == "pins" {
+                    sanitize_pins(value);
+                    continue;
+                }
                 if parent == Some("grid") && key == "placements" {
                     // The text reader reports invalid coordinates. Infallible model callers
                     // still get the filtered dictionary with any invalid fields removed.
@@ -981,6 +1032,34 @@ fn is_usable_appearance(key: &str, value: &Value) -> bool {
     }
 }
 
+/// Keeps the entries of `tala.pins` that are pins: a node id that is not an object key of
+/// JavaScript's prototype chain, with integer `x` and `y` of at most 1e9 either way. An entry's
+/// other keys are dropped.
+fn sanitize_pins(pins: &mut Value) {
+    let Value::Object(entries) = pins else {
+        drop_iterative(std::mem::take(pins));
+        return;
+    };
+    let pin = |field: Option<&Value>| {
+        field
+            .and_then(Value::as_f64)
+            .is_some_and(|n| n.fract() == 0.0 && n.abs() <= 1e9)
+    };
+    entries.retain(|id, entry| {
+        let keep = !id.starts_with("__")
+            && !id.contains("proto")
+            && !id.contains("constr")
+            && pin(entry.get("x"))
+            && pin(entry.get("y"));
+        if keep && let Value::Object(fields) = entry {
+            fields.retain(|key, _| key == "x" || key == "y");
+        } else {
+            drop_iterative(std::mem::take(entry));
+        }
+        keep
+    });
+}
+
 fn dictionary_pattern(key: &str) -> Option<&'static Regex> {
     static NODE_COLORS: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
     static ICONS: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
@@ -1129,6 +1208,28 @@ mod tests {
     }
 
     #[test]
+    fn tala_pins_keep_node_ids_with_integer_corners() {
+        let mut directive = json!({"tala": {"pins": {
+            "A": {"x": -40, "y": 120, "other": 1},
+            "B": {"x": 1.5, "y": 0},
+            "C": {"x": 0},
+            "D": "40,120",
+            "E": {"x": 2e9, "y": 0},
+            "__proto__": {"x": 0, "y": 0},
+            "constructor": {"x": 0, "y": 0}
+        }}});
+        sanitize_directive(&mut directive);
+        assert_eq!(
+            directive,
+            json!({"tala": {"pins": {"A": {"x": -40, "y": 120}}}})
+        );
+        // Pins that are not a map of node ids pin nothing.
+        let mut directive = json!({"tala": {"pins": "A: 10, 20"}});
+        sanitize_directive(&mut directive);
+        assert_eq!(directive, json!({"tala": {"pins": null}}));
+    }
+
+    #[test]
     fn directive_drops_unbalanced_css_and_odd_theme_variables() {
         let mut directive = json!({
             "fontFamily": "a { b",
@@ -1145,16 +1246,51 @@ mod tests {
 
     #[test]
     fn a_directive_cannot_set_a_secure_key() {
-        // `sanitize_directive` is the key gate only; the secure keys are removed when the directive
-        // joins the configuration, in `effective`.
+        // `sanitize_directive` drops the integrator-only keys; the site's other secure keys are
+        // removed when the directive joins the configuration, in `effective`.
         let mut directive = json!({ "securityLevel": "loose", "theme": "forest" });
+        sanitize_directive(&mut directive);
+        assert_eq!(directive, json!({ "theme": "forest" }));
+        let config = effective(None, None, &json!({ "securityLevel": "loose" }));
+        assert_eq!(config["securityLevel"], json!("strict"));
+        // A site that empties `secure` does not open the integrator-only keys to the text.
+        let site = json!({ "secure": [] });
+        let config = effective(
+            Some(&site),
+            None,
+            &json!({ "securityLevel": "loose", "imageLabels": true }),
+        );
+        assert_eq!(config["securityLevel"], json!("strict"));
+        assert_eq!(config["imageLabels"], json!(false));
+    }
+
+    #[test]
+    fn diagram_text_loses_the_keys_mermaid_13_removed_and_look() {
+        let mut directive = json!({
+            "look": "handDrawn",
+            "htmlLabels": false,
+            "themeCSS": ".node { fill: red }",
+            "theme": "forest",
+            "flowchart": { "htmlLabels": false, "look": "neo", "curve": "linear" },
+            "class": { "htmlLabels": true },
+            "journey": { "sectionFills": ["#fff"] },
+            "themeVariables": { "look": "kept" },
+        });
         sanitize_directive(&mut directive);
         assert_eq!(
             directive,
-            json!({ "securityLevel": "loose", "theme": "forest" })
+            json!({
+                "theme": "forest",
+                "flowchart": { "curve": "linear" },
+                "class": {},
+                "journey": {},
+                "themeVariables": { "look": "kept" },
+            })
         );
-        let config = effective(None, None, &json!({ "securityLevel": "loose" }));
-        assert_eq!(config["securityLevel"], json!("strict"));
+        // A directive that is not an object has no keys to lose.
+        let mut text = json!("look: classic");
+        sanitize_directive(&mut text);
+        assert_eq!(text, json!("look: classic"));
     }
 
     #[test]
@@ -1203,7 +1339,11 @@ mod tests {
         let config = effective(None, Some("flowchart"), &json!({}));
         assert_eq!(config["look"], json!("neo"));
         assert_eq!(config["theme"], json!("redux-color"));
-        let classic = effective(None, Some("flowchart"), &json!({ "look": "classic" }));
+        // Diagram text cannot change the look (Mermaid 13 removed `look`); the site can.
+        let text = effective(None, Some("flowchart"), &json!({ "look": "classic" }));
+        assert_eq!(text["look"], json!("neo"));
+        let site = json!({ "look": "classic" });
+        let classic = effective(Some(&site), Some("flowchart"), &json!({}));
         assert_eq!(classic["look"], json!("classic"));
     }
 

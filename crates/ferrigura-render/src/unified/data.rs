@@ -115,6 +115,18 @@ impl LayoutData {
     }
 }
 
+impl LayoutData {
+    /// Sets where the title of each group sits: the group's own position when it has one (a
+    /// flowchart subgraph's `id@{ titlePosition: … }`), else `configured`, the diagram's
+    /// `groupTitlePosition` (Mermaid 13, D899). A group's own value does not pass to the groups
+    /// nested in it.
+    pub fn place_titles(&mut self, configured: Option<super::clusters::TitlePosition>) {
+        for node in self.nodes.iter_mut().filter(|node| node.is_group) {
+            node.title_position = node.title_position.or(configured);
+        }
+    }
+}
+
 /// JavaScript's `\s`, which `trim` removes.
 fn is_js_space(c: char) -> bool {
     crate::common::is_js_whitespace(c)
@@ -184,6 +196,10 @@ pub struct Node {
     pub color_index: Option<u32>,
     /// The subgraph's metadata.
     pub metadata: BTreeMap<String, Value>,
+    /// Where a group's title sits ([`LayoutData::place_titles`]); `None` keeps the default
+    /// rendering's own place. Not part of `getData`.
+    #[serde(skip)]
+    pub title_position: Option<super::clusters::TitlePosition>,
     /// The alias and attributes of an ER entity; `None` for every other node.
     #[serde(flatten)]
     pub entity: Option<EntityFields>,

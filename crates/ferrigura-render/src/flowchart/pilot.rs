@@ -75,7 +75,7 @@ pub fn captured_geometry(input: &Flowchart<'_, '_>, capture: Value) -> Result<Va
     let capture = serde_json::from_value(capture)
         .map_err(|error| RenderError::Layout(format!("invalid pilot geometry: {error}")))?;
     let mut measured = super::measure(input)?;
-    apply(&mut measured, capture, &Config::of(input))?;
+    apply(&mut measured, capture, &Config::of(input), true)?;
     Ok(export_geometry(&measured))
 }
 
@@ -111,7 +111,7 @@ pub fn paint_captured(input: &Flowchart<'_, '_>, capture: Value) -> Result<Strin
         .map_err(|error| RenderError::Layout(format!("invalid pilot geometry: {error}")))?;
     let mut measured = super::measure(input)?;
     let config = Config::of(input);
-    apply(&mut measured, capture, &config)?;
+    apply(&mut measured, capture, &config, true)?;
     super::paint_measured(input, &measured, &config, None, &|_| false)
 }
 
@@ -171,10 +171,13 @@ impl From<Position> for Point {
     }
 }
 
+/// Applies a layout's geometry to the measured diagram; with `compact`, tightens its empty
+/// corridors afterwards, which moves the nodes.
 fn apply(
     measured: &mut Measured,
     capture: Geometry,
     config: &Config<'_>,
+    compact: bool,
 ) -> Result<bool, RenderError> {
     let node_count = capture.nodes.len();
     let edge_count = capture.edges.len();
@@ -295,7 +298,7 @@ fn apply(
             return Err(missing("edge label", &edge.id));
         }
     }
-    Ok(super::compact::compact(measured))
+    Ok(compact && super::compact::compact(measured))
 }
 
 /// The largest difference between TALA's box and the box of a shape drawn into it.
@@ -669,6 +672,27 @@ pub(super) fn apply_source_native(
     layout: ferrigura_tala::source_engine::SourceLayout,
     config: &Config<'_>,
 ) -> Result<bool, RenderError> {
+    apply_source(measured, layout, config, true)
+}
+
+/// [`apply_source_native`] for a layout with pinned nodes, which keeps every node where the
+/// engine put it.
+#[cfg(feature = "tala")]
+pub(super) fn apply_source_pinned(
+    measured: &mut Measured,
+    layout: ferrigura_tala::source_engine::SourceLayout,
+    config: &Config<'_>,
+) -> Result<bool, RenderError> {
+    apply_source(measured, layout, config, false)
+}
+
+#[cfg(feature = "tala")]
+fn apply_source(
+    measured: &mut Measured,
+    layout: ferrigura_tala::source_engine::SourceLayout,
+    config: &Config<'_>,
+    compact: bool,
+) -> Result<bool, RenderError> {
     let mut candidate = measured.clone();
     // Source projection only omits validated sequence-defining edges.
     let retained: std::collections::HashSet<_> = layout
@@ -694,7 +718,7 @@ pub(super) fn apply_source_native(
         .into_iter()
         .map(|edge| Edge::native(edge.geometry, edge.is_curve))
         .collect();
-    let grid = apply(&mut candidate, Geometry { nodes, edges }, config)?;
+    let grid = apply(&mut candidate, Geometry { nodes, edges }, config, compact)?;
     *measured = candidate;
     Ok(grid)
 }
@@ -731,15 +755,15 @@ pub fn tala_outline_gaps(
 }
 
 /// What a TALA layout draws, for tests: the painted SVG, the gaps of
-/// [`tala_outline_gaps`], and for every node that is not a subgraph its ID, the size of the box
-/// TALA returns and the size of its drawn shape, centered in that box, both as
-/// `(width, height)`.
+/// [`tala_outline_gaps`], and for every node that is not a subgraph its ID, the box TALA returns
+/// as `(x, y, width, height)` from its top-left corner, and the size of its drawn shape, centered
+/// in that box, as `(width, height)`.
 #[doc(hidden)]
 #[cfg(feature = "tala")]
 pub type TalaReport = (
     String,
     Vec<(String, String, f64)>,
-    Vec<(String, (f64, f64), (f64, f64))>,
+    Vec<(String, (f64, f64, f64, f64), (f64, f64))>,
 );
 
 /// Lays a flowchart out with TALA once and reports what it draws. For tests; not part of the
@@ -760,12 +784,20 @@ pub fn tala_report(input: &Flowchart<'_, '_>) -> Result<TalaReport, RenderError>
         .filter(|node| !node.is_group)
         .filter_map(|node| {
             let shape = measured.shapes.get(&node.id)?;
+            let (width, height) = (
+                node.width.unwrap_or_default(),
+                node.height.unwrap_or_default(),
+            );
+            // The drawing of an outline or a symbol is centered in the box, off the node's origin.
+            let drawn = match shapes::tala_ports(node) {
+                TalaPorts::Own => Point::new(0.0, 0.0),
+                TalaPorts::Outline(_) | TalaPorts::Symbol(_) => shape.bbox.center(),
+            };
+            let x = node.x.unwrap_or_default() + drawn.x - width / 2.0;
+            let y = node.y.unwrap_or_default() + drawn.y - height / 2.0;
             Some((
                 node.id.clone(),
-                (
-                    node.width.unwrap_or_default(),
-                    node.height.unwrap_or_default(),
-                ),
+                (x, y, width, height),
                 (shape.bbox.width, shape.bbox.height),
             ))
         })
@@ -977,7 +1009,7 @@ mod tests {
                 .iter()
                 .map(|node| (node.id.clone(), (node.width, node.height)))
                 .collect();
-            assert!(!apply(&mut measured, layout, config).expect("applies"));
+            assert!(!apply(&mut measured, layout, config, true).expect("applies"));
             for id in ["A", "H", "C", "D"] {
                 let drawn = measured.shapes[id].bbox.browser();
                 let (width, height) = boxes[id];
@@ -1025,7 +1057,7 @@ mod tests {
                 "S" => (width + 30.0, height + 60.0),
                 _ => (width, height),
             });
-            apply(&mut measured, layout, config).expect("applies");
+            apply(&mut measured, layout, config, true).expect("applies");
             let drawn = measured.shapes["S"].bbox.browser();
             assert!(
                 (drawn.width - (own.width + 30.0)).abs() <= 0.1,
@@ -1049,7 +1081,7 @@ mod tests {
                     "C" => (width + 0.5, height + 40.0),
                     _ => (width, height),
                 });
-                apply(&mut measured, layout, config).expect("applies");
+                apply(&mut measured, layout, config, true).expect("applies");
                 assert_eq!(measured.shapes["C"].svg, own.svg);
                 assert_eq!(measured.shapes["C"].bbox, own.bbox);
                 assert_ends_on_outlines(&measured, &["C"]);
@@ -1069,7 +1101,7 @@ mod tests {
                 "F" => (width / 2.0, height / 2.0),
                 _ => (width + 40.0, height + 40.0),
             });
-            apply(&mut measured, layout, config).expect("applies");
+            apply(&mut measured, layout, config, true).expect("applies");
             for id in ["J", "F", "Z"] {
                 let shape = &measured.shapes[id];
                 assert_eq!(shape.bbox, before[id].bbox, "{id}");
@@ -1098,7 +1130,7 @@ mod tests {
                 "B" => (width + 40.0, height + 24.0),
                 _ => (width, height),
             });
-            apply(&mut measured, layout, config).expect("applies");
+            apply(&mut measured, layout, config, true).expect("applies");
             let center = measured.shapes["B"].bbox.center();
             let node = vertex(&measured, "B");
             assert!(center.y > 1.0);
@@ -1115,19 +1147,19 @@ mod tests {
         with_measured(source, |measured, config| {
             let mut renamed = diagonal(&measured, |_, size| size).0;
             renamed.nodes[0].id = "X".to_owned();
-            let error = apply(&mut measured.clone(), renamed, config).unwrap_err();
+            let error = apply(&mut measured.clone(), renamed, config, true).unwrap_err();
             assert!(error.to_string().contains("missing node \"A\""), "{error}");
 
             let mut renamed = diagonal(&measured, |_, size| size).0;
             renamed.edges[0].id = "X".to_owned();
-            let error = apply(&mut measured.clone(), renamed, config).unwrap_err();
+            let error = apply(&mut measured.clone(), renamed, config, true).unwrap_err();
             assert!(error.to_string().contains("missing edge"), "{error}");
 
             // A resized node must have a measured shape to draw again.
             let mut shapeless = measured.clone();
             shapeless.shapes.remove("B");
             let grown = diagonal(&measured, |_, (width, height)| (width + 10.0, height)).0;
-            let error = apply(&mut shapeless, grown, config).unwrap_err();
+            let error = apply(&mut shapeless, grown, config, true).unwrap_err();
             assert!(error.to_string().contains("missing shape \"B\""), "{error}");
 
             // A cubic route has three points for every segment.
@@ -1136,7 +1168,7 @@ mod tests {
             cubic.edges[0]
                 .points
                 .insert(1, Position { x: 10.0, y: 10.0 });
-            let error = apply(&mut measured.clone(), cubic, config).unwrap_err();
+            let error = apply(&mut measured.clone(), cubic, config, true).unwrap_err();
             assert!(
                 error.to_string().contains("invalid cubic controls"),
                 "{error}"
@@ -1159,7 +1191,7 @@ mod tests {
                 control(end.x, end.y),
             ];
             layout.edges[0].is_curve = true;
-            apply(&mut measured, layout, config).expect("applies");
+            apply(&mut measured, layout, config, true).expect("applies");
             let edge = &measured.data.edges[0];
             assert!(edge.cubic_route);
             assert_eq!(edge.points.len(), 4);

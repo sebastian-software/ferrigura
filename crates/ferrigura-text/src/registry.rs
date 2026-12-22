@@ -250,6 +250,7 @@ impl FontRegistry {
             fallbacks: Vec::new(),
             variable: OnceLock::new(),
             data_fingerprint: Some(data_fingerprint),
+            code: false,
         };
         // Validate the shaper too, before replacing a usable face, and cache parsed table metadata.
         let meta = {
