@@ -501,6 +501,151 @@ fn explicit_site_layout_wins_over_the_cycle_comparison() {
     );
 }
 
+/// A Mermaid document can name TALA: front matter, an init directive and the site configuration
+/// select it like the render call does, unless the call selects an engine or the header asks for
+/// ELK. Another diagram type keeps its own layout.
+#[cfg(feature = "tala")]
+#[test]
+fn a_document_that_names_tala_is_drawn_with_tala() {
+    let renderer = renderer();
+    let options = RenderOptions {
+        id: Some("document".into()),
+        ..Default::default()
+    };
+    let tala = |text: &str| {
+        renderer
+            .render_with_engine(text, &options, LayoutEngine::Tala)
+            .unwrap()
+    };
+    let elk = |text: &str| {
+        renderer
+            .render_with_engine(text, &options, LayoutEngine::Elk)
+            .unwrap()
+    };
+    let cycle = include_str!("../../../tools/tala-pilot/fixtures/delivery-cycle.mmd");
+    // A labeled self-loop is outside the automatic comparison, so only the setting selects TALA.
+    let self_loop = "flowchart TB\nA[Worker] -->|retry| A\n";
+    for body in [cycle, self_loop] {
+        let front_matter = format!("---\nconfig:\n  layout: tala\n---\n{body}");
+        let directive = format!("%%{{init: {{\"layout\": \"tala\"}}}}%%\n{body}");
+        for text in [&front_matter, &directive] {
+            let drawn = renderer.render_with(text, &options).unwrap();
+            assert!(drawn == tala(text), "expected TALA for {text}");
+            assert!(drawn != elk(text), "expected TALA, not ELK, for {text}");
+            assert!(
+                ferrigura::render_with(text, &Value::empty_object(), &options).unwrap() == drawn,
+                "the shared renderer reads the setting as well"
+            );
+        }
+        let elk_header = front_matter.replace("flowchart ", "flowchart-elk ");
+        assert!(renderer.render_with(&elk_header, &options).unwrap() == elk(&elk_header));
+        let named_elk = format!("---\nconfig:\n  layout: elk\n---\n{body}");
+        assert!(renderer.render_with(&named_elk, &options).unwrap() == elk(&named_elk));
+    }
+
+    let site = Value::from(serde_json::json!({"layout": "tala"}));
+    let site_renderer = Renderer::builder(&site).with_all().build();
+    assert!(
+        site_renderer.render_with(self_loop, &options).unwrap()
+            == site_renderer
+                .render_with_engine(self_loop, &options, LayoutEngine::Tala)
+                .unwrap()
+    );
+    let overridden = format!("---\nconfig:\n  layout: elk\n---\n{self_loop}");
+    assert!(
+        site_renderer.render_with(&overridden, &options).unwrap()
+            == site_renderer
+                .render_with_engine(&overridden, &options, LayoutEngine::Elk)
+                .unwrap(),
+        "the document's setting overrides the site's"
+    );
+
+    let class = "classDiagram\n  Animal <|-- Duck\n";
+    let named = format!("---\nconfig:\n  layout: tala\n---\n{class}");
+    assert_eq!(
+        renderer.render_with(&named, &options).unwrap(),
+        renderer
+            .render_with(&named.replace("layout: tala", "layout: elk"), &options)
+            .unwrap()
+    );
+}
+
+/// A document's `layout: tala` is a preference: when TALA cannot lay out the measured graph, the
+/// flowchart is drawn with ELK as if no layout were named, while the same engine on the render call
+/// still returns the render error.
+#[cfg(feature = "tala")]
+#[test]
+fn a_document_that_names_tala_falls_back_to_elk_when_tala_declines() {
+    let renderer = renderer();
+    let options = RenderOptions {
+        id: Some("document".into()),
+        ..Default::default()
+    };
+    // TALA's measured adapter has no trapezoid outline.
+    let body = "flowchart TB\n  A[/Slope\\] --> B\n";
+    let front_matter = format!("---\nconfig:\n  layout: tala\n---\n{body}");
+    let directive = format!("%%{{init: {{\"layout\": \"tala\"}}}}%%\n{body}");
+    let unnamed = format!("---\nconfig:\n  layout: elk\n---\n{body}");
+    let elk = renderer.render_with(&unnamed, &options).unwrap();
+    for text in [&front_matter, &directive] {
+        let error = renderer
+            .render_with_engine(text, &options, LayoutEngine::Tala)
+            .unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "layout: TALA cannot lay out this measured graph"
+        );
+        assert!(renderer.render_with(text, &options).unwrap() == elk);
+        assert!(
+            ferrigura::render_with(text, &Value::empty_object(), &options).unwrap() == elk,
+            "the shared renderer falls back as well"
+        );
+        let (svg, missing) = renderer.render_with_warnings(text, &options, None).unwrap();
+        assert!(svg == elk);
+        assert!(missing.is_empty());
+    }
+    // A failure outside TALA's layout stays an error.
+    let broken = "---\nconfig:\n  layout: tala\n---\nflowchart TB\n  A[Open --> B\n";
+    assert_eq!(
+        renderer
+            .render_with(broken, &options)
+            .unwrap_err()
+            .to_string(),
+        renderer
+            .render_with_engine(broken, &options, LayoutEngine::Tala)
+            .unwrap_err()
+            .to_string()
+    );
+
+    let site = Value::from(serde_json::json!({"layout": "tala"}));
+    let site_renderer = Renderer::builder(&site).with_all().build();
+    assert!(site_renderer.render_with(body, &options).unwrap() == elk);
+    assert!(
+        site_renderer
+            .render_with_engine(body, &options, LayoutEngine::Tala)
+            .is_err()
+    );
+}
+
+/// Without the `tala` feature a document's `layout: tala` is laid out with ELK, as a name the build
+/// does not run; only the render call's selection returns an error.
+#[cfg(not(feature = "tala"))]
+#[test]
+fn a_document_that_names_tala_falls_back_to_elk_without_the_feature() {
+    let renderer = renderer();
+    let options = RenderOptions {
+        id: Some("document".into()),
+        ..Default::default()
+    };
+    let text = "---\nconfig:\n  layout: tala\n---\nflowchart TB\nA[Worker] -->|retry| A\n";
+    assert_eq!(
+        renderer.render_with(text, &options).unwrap(),
+        renderer
+            .render_with_engine(text, &options, LayoutEngine::Elk)
+            .unwrap()
+    );
+}
+
 #[cfg(feature = "tala")]
 #[test]
 fn feedback_loops_follow_the_declared_reading_direction() {
