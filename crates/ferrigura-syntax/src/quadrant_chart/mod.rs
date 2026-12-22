@@ -251,16 +251,18 @@ impl<'a> Grammar<'a, '_> {
     }
 
     /// `text: alphaNumToken | text textNoTagsToken | STR | MD_STR`: the text, whose parts are
-    /// concatenated.
-    fn text(&mut self) -> Result<String, ParseError> {
+    /// concatenated, and whether it is Markdown: a text that starts with a markdown string
+    /// (`` "`…`" ``) has the grammar's type `markdown`.
+    fn text(&mut self) -> Result<(String, bool), ParseError> {
         if !starts_text(self.peek()) {
             return Err(self.error("expected text"));
         }
+        let markdown = self.peek() == Token::MdStr;
         let mut text = self.take().to_owned();
         while continues_text(self.peek()) {
             text.push_str(self.take());
         }
-        Ok(text)
+        Ok((text, markdown))
     }
 
     /// `classDefStatement: CLASSDEF SPACE idString SPACE stylesOpt`.
@@ -306,7 +308,7 @@ impl<'a> Grammar<'a, '_> {
     /// delimiter and no text after it gets the arrow appended, as the grammar does.
     fn axis(&mut self, is_x: bool) -> Result<(), ParseError> {
         self.pos += 1;
-        let mut first = self.text()?;
+        let (mut first, first_markdown) = self.text()?;
         let (left_or_bottom, right_or_top) = if self.accept(Token::AxisDelimiter) {
             if starts_text(self.peek()) {
                 (first, Some(self.text()?))
@@ -317,6 +319,13 @@ impl<'a> Grammar<'a, '_> {
         } else {
             (first, None)
         };
+        if first_markdown {
+            self.db.mark_markdown(&left_or_bottom);
+        }
+        if let Some((text, true)) = &right_or_top {
+            self.db.mark_markdown(text);
+        }
+        let right_or_top = right_or_top.map(|(text, _)| text);
         match (is_x, right_or_top) {
             (true, right) => {
                 self.db.set_x_axis_left_text(&left_or_bottom);
@@ -337,7 +346,10 @@ impl<'a> Grammar<'a, '_> {
     /// `QUADRANT_n text`.
     fn quadrant_details(&mut self, quadrant: usize) -> Result<(), ParseError> {
         self.pos += 1;
-        let text = self.text()?;
+        let (text, markdown) = self.text()?;
+        if markdown {
+            self.db.mark_markdown(&text);
+        }
         self.db.set_quadrant_text(quadrant, &text);
         Ok(())
     }
@@ -345,7 +357,10 @@ impl<'a> Grammar<'a, '_> {
     /// `points`: `text point_start point_x point_y stylesOpt?`, with the class name between the text
     /// and the point's start when there is one.
     fn points(&mut self) -> Result<(), ParseError> {
-        let text = self.text()?;
+        let (text, markdown) = self.text()?;
+        if markdown {
+            self.db.mark_markdown(&text);
+        }
         let class_name = if self.peek() == Token::ClassName {
             self.take().to_owned()
         } else {

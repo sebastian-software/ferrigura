@@ -13,6 +13,8 @@ pub struct ChartConfig {
     pub width: f64,
     /// The scale of the SVG on the screen, at which the texts are measured (`config.rs`).
     pub screen_scale: f64,
+    /// Whether every label is Markdown (`markdownAlwaysOn`).
+    pub markdown: bool,
     pub height: f64,
     pub title_font_size: f64,
     pub title_padding: f64,

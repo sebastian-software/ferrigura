@@ -112,14 +112,16 @@ impl<'a> Orchestrator<'a> {
                 &theme.x_axis,
                 config.screen_scale,
             )
-            .with_fonts(config.fonts.clone()),
+            .with_fonts(config.fonts.clone())
+            .with_markdown(config.markdown),
             y_axis: Axis::new(
                 &data.y_axis,
                 &config.y_axis,
                 &theme.y_axis,
                 config.screen_scale,
             )
-            .with_fonts(config.fonts.clone()),
+            .with_fonts(config.fonts.clone())
+            .with_markdown(config.markdown),
         }
     }
 

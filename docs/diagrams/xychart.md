@@ -70,7 +70,7 @@ The DB keeps these behaviors of `xychartDb.ts`:
 - `axis.rs` has the band and linear axes: `scaleBand` and `scaleLinear` with their ticks and outer padding, label rotation, and the drawing of the left, bottom and top axes. `title.rs`, `legend.rs` and `plot.rs` are the title, the legend and the bar and line plots; `text.rs` measures; `interfaces.rs` holds the shared types.
 - `mod.rs` of the renderer writes the SVG: the root and the style sheet, the shapes as `rect`, `path` and `text`, and the data labels of bars. The d3 subset (number text, band and linear scales, ticks, the linear line, the ordinal scale) is in `ferrigura-render/src/common/d3/`, shared with the other renderers.
 
-The texts of the chart are written as SVG `<text>` with the resolved face, embedded by default ([0009](../decisions/0009-svg-text-labels.md), [0010](../decisions/0010-text-measurement-and-fonts.md)).
+The texts of the chart are written as SVG `<text>` with the resolved face, embedded by default ([0009](../decisions/0009-svg-text-labels.md), [0010](../decisions/0010-text-measurement-and-fonts.md)). The title, the axis titles, the category labels and the legend read `<br>`, a written `\n` and tags as Mermaid 13 does, and a text written in backticks as Markdown ([0028](../decisions/0028-label-text-as-mermaid-13-reads-it.md)); the builder measures such a text with its lines, so the space it reserves grows. A number stays plain text. A text that reads as one plain line is drawn as before.
 
 ## Differences from Mermaid
 

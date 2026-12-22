@@ -26,6 +26,8 @@ pub(crate) struct QuadrantDb {
     points: Vec<QuadrantPoint>,
     /// The classes in the order of their first definition (a `Map`, where `set` keeps the place).
     classes: Vec<(String, QuadrantStyle)>,
+    /// The texts written as markdown strings, sanitized as they are set, each once.
+    markdown_texts: Vec<String>,
 }
 
 impl QuadrantDb {
@@ -42,6 +44,16 @@ impl QuadrantDb {
             y_axis_top_text: String::new(),
             points: Vec::new(),
             classes: Vec::new(),
+            markdown_texts: Vec::new(),
+        }
+    }
+
+    /// Records `text` as written as a markdown string (`` "`…`" ``), in the form its setter
+    /// stores it.
+    pub(crate) fn mark_markdown(&mut self, text: &str) {
+        let text = Self::text_sanitizer(text);
+        if !self.markdown_texts.contains(&text) {
+            self.markdown_texts.push(text);
         }
     }
 
@@ -148,6 +160,7 @@ impl QuadrantDb {
             y_axis_top_text: self.y_axis_top_text,
             points: self.points,
             classes: self.classes,
+            markdown_texts: self.markdown_texts,
             ..QuadrantChartDiagram::new()
         }
     }

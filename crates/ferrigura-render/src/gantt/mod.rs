@@ -22,6 +22,7 @@ use ferrigura_text::{EmbeddedFamily, FontStyle, FontWeight, Run, embed_runs};
 
 use crate::RenderError;
 use crate::a11y;
+use crate::chart_label::{ChartLabel, emphasis_face};
 use crate::context::{Context, ThemeView};
 use crate::svg::{escape, number, xlink_declaration};
 
@@ -90,10 +91,26 @@ pub fn render_with_animation(
             .text_fonts()
             .face(FontWeight::Normal, FontStyle::Normal)?;
         let mut gutter = 165.0_f64;
+        let fonts = input.text_fonts();
+        let markdown = input.globals.markdown_always_on(None, false);
         for task in &input.diagram.tasks {
-            gutter = gutter.max(
-                text::width(&face, &text::label(&task.task).plain, conf.font_size as f64)? + 36.0,
-            );
+            let label = text::rich_task_label(&fonts, &task.task, &conf, markdown, task)?;
+            let width = match &label {
+                Some(label) => label.width(),
+                None => text::width(&face, &text::label(&task.task).plain, conf.font_size as f64)?,
+            };
+            gutter = gutter.max(width + 36.0);
+            let section = text::rich_section_label(
+                &fonts,
+                &task.section,
+                conf.section_font_size as f64,
+                markdown,
+                text::section_weight(&face),
+            )?;
+            if let Some(section) = section {
+                gutter = gutter.max(section.width() + 54.0);
+                continue;
+            }
             for row in text::line_breaks(&task.section) {
                 gutter = gutter.max(
                     text::width(
@@ -124,7 +141,7 @@ pub fn render_with_animation(
     chart.draw_rects(&mut body, &mut texts, drawing.as_mut(), &exclude_ids)?;
     chart.section_labels(&mut body, &mut texts)?;
     chart.today(&mut body);
-    chart.title(&mut body, &mut texts);
+    let title_extra = chart.title(&mut body, &mut texts)?;
     if let Some(drawing) = drawing {
         body.push_str(&drawing.finish());
     }
@@ -172,16 +189,25 @@ pub fn render_with_animation(
     } else {
         format!(
             " height=\"{}\" width=\"{}\"",
-            number(chart.h),
+            number(chart.h + title_extra),
             number(chart.w)
         )
     };
+    // The lines of a title grow up from its baseline, and the view box with them.
+    let view_box = if title_extra > 0.0 {
+        format!(
+            "0 {} {} {}",
+            number(-title_extra),
+            number(chart.w),
+            number(chart.h + title_extra)
+        )
+    } else {
+        format!("0 0 {} {}", number(chart.w), number(chart.h))
+    };
     let link_namespace = xlink_declaration(chart.has_links());
     Ok(format!(
-        "<svg xmlns=\"http://www.w3.org/2000/svg\" id=\"{id}\"{size}{link_namespace} viewBox=\"0 0 {w} {h}\"{roles}>{accessibility}{style}{body}</svg>",
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" id=\"{id}\"{size}{link_namespace} viewBox=\"{view_box}\"{roles}>{accessibility}{style}{body}</svg>",
         id = escape(input.id),
-        w = number(chart.w),
-        h = number(chart.h),
         roles = a11y::root_attributes(input.id, "gantt", title, description),
     ))
 }
@@ -192,12 +218,28 @@ pub fn render_with_animation(
 pub(super) struct Texts {
     runs: Vec<(String, FontStyle)>,
     custom_runs: Vec<(String, crate::fonts::FontFace)>,
+    /// The labels of several lines or styled runs, which carry their own faces.
+    labels: Vec<ChartLabel>,
+    /// The text drawn at weight 600, which takes the bold face once a label embeds it.
+    emphasis: Vec<String>,
 }
 
 impl Texts {
     /// Records a run of text in the given style.
     pub(super) fn push(&mut self, text: &str, style: FontStyle) {
         self.runs.push((text.to_owned(), style));
+    }
+
+    /// Records a run of text drawn at the chart's emphasis weight
+    /// ([`crate::svg::chart_emphasis`]).
+    pub(super) fn push_emphasis(&mut self, text: &str) {
+        self.push(text, FontStyle::Normal);
+        self.emphasis.push(text.to_owned());
+    }
+
+    /// Records a label of several lines or styled runs.
+    pub(super) fn push_label(&mut self, label: ChartLabel) {
+        self.labels.push(label);
     }
 
     /// The runs, as the font embedding takes them.
@@ -216,6 +258,12 @@ impl Texts {
                     regular
                 },
             })
+            .chain(self.labels.iter().flat_map(ChartLabel::text_runs))
+            .chain(
+                emphasis_face(&mut self.labels.iter())
+                    .into_iter()
+                    .flat_map(|face| self.emphasis.iter().map(move |text| Run { text, face })),
+            )
             .collect()
     }
 }
@@ -263,6 +311,8 @@ pub(super) struct Chart<'a> {
     /// The number of tasks that are not vertical markers (`tasksWithoutVert.length`).
     pub(super) rows: usize,
     pub(super) lanes: bool,
+    /// Whether every label is Markdown (`markdownAlwaysOn`).
+    pub(super) markdown: bool,
 }
 
 impl<'a> Chart<'a> {
@@ -373,6 +423,7 @@ impl<'a> Chart<'a> {
                 .face(FontWeight::Normal, FontStyle::Normal)?,
             id: input.id,
             loose: input.globals.security_level == "loose",
+            markdown: input.globals.markdown_always_on(None, false),
             theme: input.theme,
             now: input.section.now,
             tone: input.section.tone,

@@ -44,6 +44,7 @@ impl<'a> ChartTitle<'a> {
             &[self.data.title.as_str()],
             self.config.title_font_size,
             self.config.screen_scale,
+            self.config.markdown,
         )?;
         let width_required = title.width.max(available.width);
         let height_required = title.height + 2.0 * self.config.title_padding;

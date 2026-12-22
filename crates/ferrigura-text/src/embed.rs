@@ -471,6 +471,18 @@ pub fn embed_runs(runs: &[Run<'_, '_>]) -> Result<Vec<EmbeddedFamily>, TextError
         }
         variables.insert(variable.to_owned(), names);
     }
+    // A code span's run refers to the default mono family by a variable, since the text around it
+    // takes the diagram's text family.
+    if runs.iter().any(|run| run.face.is_code())
+        && let Some(mono) = embedded
+            .iter()
+            .find(|family| family.family == FontFamily::Mono)
+    {
+        variables.insert(
+            crate::fonts::CODE_VARIABLE.to_owned(),
+            mono.css_family.clone(),
+        );
+    }
     if let Some(first) = embedded.first_mut() {
         first.variables = variables.into_iter().collect();
     }
