@@ -73,6 +73,14 @@ using the solver's label stroke width. The overlay resumes the pinned Go layout
 with the resulting coordinates. The test compares the final JSON and SVG
 byte for byte. The executable and Go are development tools.
 
+## Recorded inputs
+
+A renderer change that moves Ferrigura's measurements re-records `captures/`.
+Some checks need a graph that stays fixed instead: a stored Rust checkpoint
+recorded from it, or a Go path that only that graph reaches. Those graphs live
+in [`recorded-inputs/`](./recorded-inputs/README.md), which names each file's
+reason and the checks that read it.
+
 ## Replay native layout fixtures
 
 The Rust crate tests compare native coordinates against the committed Go
@@ -99,6 +107,12 @@ the SVG from the public Ferrigura renderer with the same Go geometry
 painted by Ferrigura. For nested leaf clusters and disconnected compounds,
 it also compares geometry from each seed independently of default selection.
 An unsupported Rust layout fails the check.
+
+A fixture with a declared cycle that the public renderer folds into two rows
+([decision 0026](../../docs/decisions/0026-tala-selection.md)) is checked in
+two parts. The native layout without the fold must paint the same SVG as Go,
+and the public layout must place the fold's rows exactly as the check lists
+them.
 
 Build the Go bridge as above, then run from the repository root:
 

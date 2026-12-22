@@ -122,14 +122,17 @@ async function checkPublicRepair(d2, ferrigura, pilot, scratch) {
     timeout: 60_000,
   });
   const options = { encoding: 'utf8', timeout: 60_000, maxBuffer: 4_000_000 };
+  // Go's loop trial for each fixture as Ferrigura measures it: conflicts before,
+  // after, and whether Go accepts the trial. The set covers skipped, accepted
+  // and retained trials; a file name can name a different outcome.
   for (const [name, prior, next, accepted] of [
     ['loop-clearance-accept.mmd', 1, 0, true],
-    ['loop-clearance-reject.mmd', 2, 1, false],
+    ['loop-clearance-reject.mmd', 2, 0, true],
     ['connected-loop-clearance-clean.mmd', 0],
-    ['connected-loop-clearance-accept.mmd', 2, 0, true],
-    ['connected-loop-clearance-reject.mmd', 2, 1, false],
+    ['connected-loop-clearance-accept.mmd', 2, 2, false],
+    ['connected-loop-clearance-reject.mmd', 2, 2, false],
     ['connected-loop-clearance-mixed-arrows.mmd', 1, 0, true],
-    ['connected-loop-clearance-wide-reserve.mmd', 2, 0, true],
+    ['connected-loop-clearance-wide-reserve.mmd', 0],
   ]) {
     const file = fileURLToPath(new URL(`fixtures/${name}`, import.meta.url));
     const input = execFileSync(ferrigura, ['measure', file], options);

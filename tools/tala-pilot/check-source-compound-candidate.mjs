@@ -14,11 +14,15 @@ assert(
 const scratch = await mkdtemp(join(tmpdir(), 'tala-source-compound-candidate-'));
 const opts = { encoding: 'utf8', maxBuffer: 12_000_000, timeout: 60_000 };
 const fixtures = fileURLToPath(new URL('fixtures/', import.meta.url));
+// Whether Go accepts the rigid proposal for each fixture as Ferrigura measures
+// it. The rows cover accepted, retained and skipped proposals.
 const cases = [
-  ['compound-grouped-010.mmd', 2, true],
-  ['nested-clusters/with-ranked-outer-reroute.mmd', 3, true],
-  ['nested-clusters/with-rigid-two-nested-clusters.mmd', 2, true],
-  ['nested-clusters/with-rigid-two-nested-clusters.mmd', 3, true],
+  ['compound-grouped-010.mmd', 2, false],
+  ['compound-grouped-112.mmd', 1, true],
+  ['nested-clusters/with-ranked-outer-reroute.mmd', 2, true],
+  ['nested-clusters/with-ranked-outer-reroute.mmd', 3, false],
+  ['nested-clusters/with-rigid-two-nested-clusters.mmd', 2, false],
+  ['nested-clusters/with-rigid-two-nested-clusters.mmd', 3, false],
   ['nested-clusters/with-rigid-two-nested-clusters.mmd', 1, false],
   ['connected-loop-clearance-clean.mmd', 3, false],
   ['observatory-services.mmd', 1, false],

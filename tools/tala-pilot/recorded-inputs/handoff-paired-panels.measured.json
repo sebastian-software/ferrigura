@@ -1,0 +1,241 @@
+{
+  "direction": "LR",
+  "edges": [
+    {
+      "id": "L_Placed_Dispatch_0",
+      "label": "",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "source": "Placed",
+      "sourceArrow": false,
+      "target": "Dispatch",
+      "targetArrow": true
+    },
+    {
+      "id": "L_Stock_Availability_0",
+      "label": "",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "source": "Stock",
+      "sourceArrow": false,
+      "target": "Availability",
+      "targetArrow": true
+    },
+    {
+      "id": "L_Payment_Ledger_0",
+      "label": "",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "source": "Payment",
+      "sourceArrow": false,
+      "target": "Ledger",
+      "targetArrow": true
+    },
+    {
+      "id": "L_Refund_Reimbursements_0",
+      "label": "",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "source": "Refund",
+      "sourceArrow": false,
+      "target": "Reimbursements",
+      "targetArrow": true
+    },
+    {
+      "id": "L_Disputed_Risk_0",
+      "label": "",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "source": "Disputed",
+      "sourceArrow": false,
+      "target": "Risk",
+      "targetArrow": true
+    },
+    {
+      "id": "L_Placed_Availability_0",
+      "label": "",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "source": "Placed",
+      "sourceArrow": false,
+      "target": "Availability",
+      "targetArrow": true
+    },
+    {
+      "id": "L_Payment_Dispatch_0",
+      "label": "",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "source": "Payment",
+      "sourceArrow": false,
+      "target": "Dispatch",
+      "targetArrow": true
+    },
+    {
+      "id": "L_Refund_Ledger_0",
+      "label": "",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "source": "Refund",
+      "sourceArrow": false,
+      "target": "Ledger",
+      "targetArrow": true
+    },
+    {
+      "id": "L_Disputed_Reimbursements_0",
+      "label": "",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "source": "Disputed",
+      "sourceArrow": false,
+      "target": "Reimbursements",
+      "targetArrow": true
+    }
+  ],
+  "nodes": [
+    {
+      "direction": null,
+      "height": 0.0,
+      "id": "Workers",
+      "isGroup": true,
+      "label": "Subscribers",
+      "labelHeight": 22.0,
+      "labelWidth": 93.65625,
+      "parentId": null,
+      "shape": "rect",
+      "width": 0.0
+    },
+    {
+      "direction": null,
+      "height": 0.0,
+      "id": "Events",
+      "isGroup": true,
+      "label": "Published events",
+      "labelHeight": 22.0,
+      "labelWidth": 133.890625,
+      "parentId": null,
+      "shape": "rect",
+      "width": 0.0
+    },
+    {
+      "direction": null,
+      "height": 68.0,
+      "id": "Placed",
+      "isGroup": false,
+      "label": "Order placed",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "parentId": "Events",
+      "shape": "squareRect",
+      "width": 176.0
+    },
+    {
+      "direction": null,
+      "height": 46.0,
+      "id": "Stock",
+      "isGroup": false,
+      "label": "Stock changed",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "parentId": "Events",
+      "shape": "squareRect",
+      "width": 176.0
+    },
+    {
+      "direction": null,
+      "height": 68.0,
+      "id": "Payment",
+      "isGroup": false,
+      "label": "Card captured",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "parentId": "Events",
+      "shape": "squareRect",
+      "width": 176.0
+    },
+    {
+      "direction": null,
+      "height": 68.0,
+      "id": "Refund",
+      "isGroup": false,
+      "label": "Refund issued",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "parentId": "Events",
+      "shape": "squareRect",
+      "width": 176.0
+    },
+    {
+      "direction": null,
+      "height": 68.0,
+      "id": "Disputed",
+      "isGroup": false,
+      "label": "Dispute opened",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "parentId": "Events",
+      "shape": "squareRect",
+      "width": 176.0
+    },
+    {
+      "direction": null,
+      "height": 68.0,
+      "id": "Dispatch",
+      "isGroup": false,
+      "label": "Fulfillment",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "parentId": "Workers",
+      "shape": "squareRect",
+      "width": 176.0
+    },
+    {
+      "direction": null,
+      "height": 68.0,
+      "id": "Availability",
+      "isGroup": false,
+      "label": "Availability",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "parentId": "Workers",
+      "shape": "squareRect",
+      "width": 176.0
+    },
+    {
+      "direction": null,
+      "height": 68.0,
+      "id": "Ledger",
+      "isGroup": false,
+      "label": "Sales ledger",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "parentId": "Workers",
+      "shape": "squareRect",
+      "width": 176.0
+    },
+    {
+      "direction": null,
+      "height": 68.0,
+      "id": "Reimbursements",
+      "isGroup": false,
+      "label": "Reimbursements",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "parentId": "Workers",
+      "shape": "squareRect",
+      "width": 176.0
+    },
+    {
+      "direction": null,
+      "height": 46.0,
+      "id": "Risk",
+      "isGroup": false,
+      "label": "Risk review",
+      "labelHeight": 0.0,
+      "labelWidth": 0.0,
+      "parentId": "Workers",
+      "shape": "squareRect",
+      "width": 176.0
+    }
+  ]
+}

@@ -29,6 +29,21 @@ const fixtures = fileURLToPath(new URL('fixtures/', import.meta.url));
 const available = (await readdir(fixtures, { recursive: true }))
   .filter((name) => name.endsWith('.mmd'))
   .sort();
+// The public renderer folds a short cycle declared in reading order into two
+// rows of fixed positions and lets TALA route it (decision 0026). Its SVG then
+// differs from Go's on purpose. For these fixtures the check paints the native
+// layout without the fold against Go's and requires the public drawing to keep
+// exactly these rows, read along the diagram's direction.
+const folds = new Map([
+  [
+    'delivery-cycle.mmd',
+    [
+      ['Plan', 'Code', 'Build'],
+      ['Watch', 'Ship', 'Test'],
+    ],
+  ],
+]);
+for (const name of folds.keys()) assert(available.includes(name), `Unknown folded fixture ${name}`);
 const selected = values.case ?? available;
 assert(selected.length > 0, 'No flowchart fixtures');
 assert.equal(new Set(selected).size, selected.length, 'A fixture was selected more than once');
@@ -94,6 +109,10 @@ try {
       continue;
     }
     try {
+      if (!sourceTrials && folds.has(name)) {
+        results.push({ name, ...checkFold(source, expectedSvg, folds.get(name)) });
+        continue;
+      }
       const actualSvg = sourceTrials
         ? await paintSourceLayout(source, sourceLayout)
         : run(ferrigura, ['tala', source]);
@@ -157,6 +176,46 @@ function readSourceLayout(measured, seed) {
   const graph = JSON.parse(measured);
   const input = seed === undefined ? { graph } : { graph, seeds: [seed], maxConcurrency: 1 };
   return JSON.parse(run(rust, ['--source-seed-trials'], JSON.stringify(input))).layout;
+}
+
+function checkFold(source, expectedSvg, rows) {
+  if (run(ferrigura, ['reference-tala', source]) !== expectedSvg) {
+    return { status: 'svg-mismatch', fold: 'the unfolded native drawing differs from Go' };
+  }
+  if (run(ferrigura, ['tala', source]) === expectedSvg) {
+    return { status: 'fold-missing', fold: 'the public drawing equals the unfolded Go drawing' };
+  }
+  const { direction } = JSON.parse(run(ferrigura, ['measure', source]));
+  const nodes = new Map(
+    JSON.parse(run(ferrigura, ['tala-geometry', source])).nodes.map((node) => [node.id, node])
+  );
+  const sideways = ['LR', 'RL'].includes(direction);
+  const [along, across] = sideways ? ['x', 'y'] : ['y', 'x'];
+  const center = (node, axis) => node[axis] + node[axis === 'x' ? 'width' : 'height'] / 2;
+  const sign = ['RL', 'BT'].includes(direction) ? -1 : 1;
+  const placed = rows.flat();
+  if (nodes.size !== placed.length || placed.some((id) => !nodes.has(id))) {
+    return { status: 'fold-changed', fold: `expected exactly the nodes ${placed.join(', ')}` };
+  }
+  const lines = rows.map((row) => row.map((id) => nodes.get(id)));
+  for (const [index, row] of lines.entries()) {
+    const line = center(row[0], across);
+    for (const [column, node] of row.entries()) {
+      if (center(node, across) !== line) {
+        return { status: 'fold-changed', fold: `${node.id} left row ${index + 1}` };
+      }
+      if (column > 0 && sign * (center(node, along) - center(row[column - 1], along)) <= 0) {
+        return { status: 'fold-changed', fold: `${node.id} is out of order in row ${index + 1}` };
+      }
+      if (index > 0 && center(node, along) !== center(lines[0][column], along)) {
+        return { status: 'fold-changed', fold: `${node.id} left column ${column + 1}` };
+      }
+    }
+    if (index > 0 && line <= center(lines[index - 1][0], across)) {
+      return { status: 'fold-changed', fold: `row ${index + 1} is not after row ${index}` };
+    }
+  }
+  return { status: 'pass', fold: `${rows.length} rows` };
 }
 
 async function paintSourceLayout(source, layout) {

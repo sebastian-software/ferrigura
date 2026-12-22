@@ -118,7 +118,9 @@ pub fn tala_package(module: &ModulePath) -> Option<Package> {
         ["placement_cost", ..] => Some(PlacementCost),
         ["graph_bounds", ..] => Some(GraphBounds),
         ["invariant", ..] => Some(Invariant),
-        ["go_rand" | "go_sort" | "limits", ..] => Some(Utility),
+        // Runtime support with no pinned Go counterpart: a hasher for internal
+        // maps and the thread pool that evaluates seeds in parallel.
+        ["fast_hash" | "go_rand" | "go_sort" | "limits" | "worker_pool", ..] => Some(Utility),
         ["layout_graph", "scratch", ..] => Some(Utility),
         ["layout_graph"] => Some(LayoutGraph),
         ["layout_graph", "source_views"] => Some(LayoutGraph),

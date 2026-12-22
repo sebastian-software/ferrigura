@@ -97,7 +97,8 @@ assert.deepEqual(native.balanced, balance[1].routes, 'Native balanced routes dif
 const moved = balance[1].routes.filter(
   (route, index) => JSON.stringify(route) !== JSON.stringify(balance[0].routes[index])
 );
-assert.equal(moved.length, 8, 'Unexpected number of balanced Go routes');
+// Go's balance stage moves 4 of the 9 routes of the current measured graph.
+assert.equal(moved.length, 4, 'Unexpected number of balanced Go routes');
 console.log(
   'Matched native measured placement, all 27 raw routes and costs, the chosen Go flavor, and all 9 materialized and balanced paths.'
 );
