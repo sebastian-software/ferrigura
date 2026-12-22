@@ -927,4 +927,54 @@ mod tests {
             "{start_svg}"
         );
     }
+
+    // TALA places the ports of its own rectangles on the box; every other shape is laid out by
+    // the policy of its outline, and a symbol keeps its own size.
+    #[test]
+    fn tala_reads_each_shape_by_its_own_box_its_outline_or_its_symbol() {
+        let ports = |shape: &str| tala_ports(&node(shape, "classic"));
+        for shape in ["rect", "rectangle", "squareRect", "rounded", "roundedRect"] {
+            assert_eq!(ports(shape), TalaPorts::Own, "{shape}");
+        }
+        // The state diagram's rounded `rect` keeps its own box.
+        let mut rounded = node("rect", "classic");
+        (rounded.rx, rounded.ry) = (Some(5.0), Some(5.0));
+        assert_eq!(registry::resolve_node(&rounded), Some(Kind::RoundedRect));
+        assert_eq!(tala_ports(&rounded), TalaPorts::Own);
+        // A name the registry does not know is laid out as its bounding box.
+        assert_eq!(ports("no-such-shape"), TalaPorts::Own);
+        for (shape, expected) in [
+            // The aliases of the rectangles are laid out by the rectangle's policy.
+            ("proc", TalaPorts::Outline("rect")),
+            ("event", TalaPorts::Outline("rect")),
+            ("state", TalaPorts::Outline("rect")),
+            ("diamond", TalaPorts::Outline("diamond")),
+            ("circle", TalaPorts::Outline("circle")),
+            ("dbl-circ", TalaPorts::Outline("circle")),
+            ("mindmapCircle", TalaPorts::Outline("circle")),
+            ("cyl", TalaPorts::Outline("cylinder")),
+            ("lin-cyl", TalaPorts::Outline("cylinder")),
+            ("hex", TalaPorts::Outline("hexagon")),
+            ("stadium", TalaPorts::Outline("stadium")),
+            ("doc", TalaPorts::Outline("rect")),
+            ("bucket", TalaPorts::Outline("rect")),
+            ("h-cyl", TalaPorts::Outline("rect")),
+            ("f-circ", TalaPorts::Symbol("circle")),
+            ("sm-circ", TalaPorts::Symbol("circle")),
+            ("fr-circ", TalaPorts::Symbol("circle")),
+            ("cross-circ", TalaPorts::Symbol("circle")),
+            ("choice", TalaPorts::Symbol("diamond")),
+            ("icon", TalaPorts::Symbol("rect")),
+            ("iconCircle", TalaPorts::Symbol("rect")),
+            ("iconRounded", TalaPorts::Symbol("rect")),
+            ("iconSquare", TalaPorts::Symbol("rect")),
+            ("imageSquare", TalaPorts::Symbol("rect")),
+            ("fork", TalaPorts::Symbol("rect")),
+            ("anchor", TalaPorts::Symbol("rect")),
+            ("hourglass", TalaPorts::Symbol("rect")),
+            ("bolt", TalaPorts::Symbol("rect")),
+        ] {
+            assert_eq!(ports(shape), expected, "{shape}");
+        }
+    }
 }

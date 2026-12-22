@@ -840,8 +840,334 @@ pub fn reference_tala(input: &Flowchart<'_, '_>) -> Result<String, RenderError> 
 
 #[cfg(test)]
 mod tests {
+    use ferrigura_model::config::MermaidConfig;
+    use ferrigura_model::theme::{Theme, ThemeTokens};
+
     use super::*;
+    use crate::context::{Globals, ThemeView};
+    use crate::unified::data::{LayoutData, Node as Vertex};
     use crate::unified::geom::CenterBox;
+
+    /// Measures a flowchart and hands the measured diagram to `check` with its configuration.
+    fn with_measured<R>(source: &str, check: impl FnOnce(Measured, &Config<'_>) -> R) -> R {
+        let diagram = ferrigura_syntax::flowchart::parse(source).expect("parses");
+        let config = MermaidConfig::default();
+        let globals = Globals::of(&config);
+        let light = ThemeTokens::from_value(&Theme::ReduxColor.variables(None));
+        let section = Section::of(&config);
+        let input = Context {
+            fonts: None,
+            diagram: &diagram,
+            id: "pilot",
+            theme: ThemeView {
+                light: &light,
+                dark: None,
+            },
+            globals: &globals,
+            section: &section,
+        };
+        let measured = super::super::measure(&input).expect("measures");
+        check(measured, &Config::of(&input))
+    }
+
+    /// A layout of the measured nodes on a diagonal, so that no route is rectilinear and nothing
+    /// compacts: each node in the box `size` gives it from its measured size, with straight
+    /// routes between the centers. Returns the layout and the center of every box.
+    fn diagonal(
+        measured: &Measured,
+        size: impl Fn(&str, (f64, f64)) -> (f64, f64),
+    ) -> (Geometry, HashMap<String, Point>) {
+        let mut centers = HashMap::new();
+        let nodes = measured
+            .data
+            .nodes
+            .iter()
+            .enumerate()
+            .map(|(index, node)| {
+                let measured = (node.width.unwrap(), node.height.unwrap());
+                let (width, height) = size(&node.id, measured);
+                let center = Point::new(300.0 * index as f64, 200.0 * index as f64);
+                centers.insert(node.id.clone(), center);
+                Node {
+                    id: node.id.clone(),
+                    x: center.x - width / 2.0,
+                    y: center.y - height / 2.0,
+                    width,
+                    height,
+                }
+            })
+            .collect();
+        let edges = measured
+            .data
+            .edges
+            .iter()
+            .map(|edge| {
+                let (start, end) = (centers[&edge.start], centers[&edge.end]);
+                Edge {
+                    id: edge.id.clone(),
+                    points: vec![
+                        Position {
+                            x: start.x,
+                            y: start.y,
+                        },
+                        Position { x: end.x, y: end.y },
+                    ],
+                    label: Some(Position {
+                        x: f64::midpoint(start.x, end.x),
+                        y: f64::midpoint(start.y, end.y),
+                    }),
+                    is_curve: false,
+                }
+            })
+            .collect();
+        (Geometry { nodes, edges }, centers)
+    }
+
+    fn vertex<'a>(measured: &'a Measured, id: &str) -> &'a Vertex {
+        measured
+            .data
+            .nodes
+            .iter()
+            .find(|node| node.id == id)
+            .unwrap()
+    }
+
+    /// The distance of a point from the outline of a node as it is drawn.
+    fn gap(measured: &Measured, id: &str, point: Point) -> f64 {
+        let node = vertex(measured, id);
+        let position = Point::new(node.x.unwrap(), node.y.unwrap());
+        let outline = drawn_outline(&measured.shapes[id], position);
+        outline
+            .iter()
+            .zip(outline.iter().cycle().skip(1))
+            .map(|(&first, &second)| segment_distance(point, first, second))
+            .fold(f64::INFINITY, f64::min)
+    }
+
+    /// Asserts that every edge end at a node of `ids` lies on its drawn outline.
+    fn assert_ends_on_outlines(measured: &Measured, ids: &[&str]) {
+        for edge in &measured.data.edges {
+            for (id, end) in [
+                (&edge.start, edge.points[0]),
+                (&edge.end, edge.points[edge.points.len() - 1]),
+            ] {
+                if ids.contains(&id.as_str()) {
+                    let gap = gap(measured, id, end);
+                    assert!(gap < 0.01, "{} ends {gap} from {id}", edge.id);
+                }
+            }
+        }
+    }
+
+    // TALA grows a node's box to give its edges room. The shape is drawn again for that box, as
+    // for a longer label, and the edges end on the outline it draws.
+    #[test]
+    fn a_grown_box_is_filled_by_the_shape_drawn_again() {
+        let source = "flowchart LR\n  A[Start] --> H{{Hub}}\n  H --> C((Circle))\n  H --> D@{ shape: doc, label: \"Doc\" }\n  C --> D";
+        with_measured(source, |mut measured, config| {
+            let before = measured.shapes.clone();
+            let (layout, centers) = diagonal(&measured, |id, (width, height)| match id {
+                "A" => (width + 20.0, height + 10.0),
+                // A circle fills a square box.
+                "C" => (width + 30.0, height + 30.0),
+                _ => (width + 40.0, height + 24.0),
+            });
+            let boxes: HashMap<_, _> = layout
+                .nodes
+                .iter()
+                .map(|node| (node.id.clone(), (node.width, node.height)))
+                .collect();
+            assert!(!apply(&mut measured, layout, config).expect("applies"));
+            for id in ["A", "H", "C", "D"] {
+                let drawn = measured.shapes[id].bbox.browser();
+                let (width, height) = boxes[id];
+                assert!(
+                    (drawn.width - width).abs() <= FIT && (drawn.height - height).abs() <= FIT,
+                    "{id} draws {}x{} in {width}x{height}",
+                    drawn.width,
+                    drawn.height
+                );
+                // The label keeps its text, at the center of the box.
+                assert_eq!(measured.shapes[id].label, before[id].label, "{id}");
+                // The drawing is centered in the box.
+                let (node, center) = (vertex(&measured, id), measured.shapes[id].bbox.center());
+                assert!(
+                    (node.x.unwrap() + center.x - centers[id].x).abs() < 1e-9,
+                    "{id}"
+                );
+                assert!(
+                    (node.y.unwrap() + center.y - centers[id].y).abs() < 1e-9,
+                    "{id}"
+                );
+            }
+            // The rectangle keeps TALA's ports on its box; the others end on their outlines.
+            assert_eq!(measured.data.edges[0].points[0], centers["A"]);
+            assert_ends_on_outlines(&measured, &["H", "C", "D"]);
+            assert!(
+                measured
+                    .data
+                    .edges
+                    .iter()
+                    .all(|edge| edge.points.len() == 2)
+            );
+        });
+    }
+
+    // A stadium's caps follow its height, so a box taller than its proportions allow is filled
+    // across, and the stadium grows as tall as that width lets it. The label is wider than the
+    // minimum width, which leaves no room to give back.
+    #[test]
+    fn a_stadium_grows_as_far_as_its_box_allows() {
+        let source = "flowchart LR\n  S([A start that is wider than the minimum]) --> B[End]";
+        with_measured(source, |mut measured, config| {
+            let own = measured.shapes["S"].bbox.browser();
+            let (layout, _) = diagonal(&measured, |id, (width, height)| match id {
+                "S" => (width + 30.0, height + 60.0),
+                _ => (width, height),
+            });
+            apply(&mut measured, layout, config).expect("applies");
+            let drawn = measured.shapes["S"].bbox.browser();
+            assert!(
+                (drawn.width - (own.width + 30.0)).abs() <= 0.1,
+                "{own:?} {drawn:?}"
+            );
+            assert!(drawn.height > own.height + 1.0, "{own:?} {drawn:?}");
+            assert!(drawn.height < own.height + 60.0, "{own:?} {drawn:?}");
+            assert_ends_on_outlines(&measured, &["S"]);
+        });
+    }
+
+    // A circle grows with the narrower side of its box: one that gives it less than a pixel
+    // keeps the drawing of the measure step.
+    #[test]
+    fn a_shape_that_cannot_grow_keeps_its_measured_drawing() {
+        with_measured(
+            "flowchart LR\n  C((Circle)) --> B[End]",
+            |mut measured, config| {
+                let own = measured.shapes["C"].clone();
+                let (layout, _) = diagonal(&measured, |id, (width, height)| match id {
+                    "C" => (width + 0.5, height + 40.0),
+                    _ => (width, height),
+                });
+                apply(&mut measured, layout, config).expect("applies");
+                assert_eq!(measured.shapes["C"].svg, own.svg);
+                assert_eq!(measured.shapes["C"].bbox, own.bbox);
+                assert_ends_on_outlines(&measured, &["C"]);
+            },
+        );
+    }
+
+    // A symbol keeps its own size at the center of the box TALA returns, larger or smaller, and
+    // the edges continue from the box to its outline.
+    #[test]
+    fn a_symbol_keeps_its_size_at_the_center_of_its_box() {
+        let source = "flowchart LR\n  A[In] --> J@{ shape: junction }\n  J --> F@{ shape: fork }\n  F --> Z@{ shape: stop }";
+        with_measured(source, |mut measured, config| {
+            let before = measured.shapes.clone();
+            let (layout, centers) = diagonal(&measured, |id, (width, height)| match id {
+                "A" => (width, height),
+                "F" => (width / 2.0, height / 2.0),
+                _ => (width + 40.0, height + 40.0),
+            });
+            apply(&mut measured, layout, config).expect("applies");
+            for id in ["J", "F", "Z"] {
+                let shape = &measured.shapes[id];
+                assert_eq!(shape.bbox, before[id].bbox, "{id}");
+                let node = vertex(&measured, id);
+                let center = shape.bbox.center();
+                assert!(
+                    (node.x.unwrap() + center.x - centers[id].x).abs() < 1e-9,
+                    "{id}"
+                );
+                assert!(
+                    (node.y.unwrap() + center.y - centers[id].y).abs() < 1e-9,
+                    "{id}"
+                );
+            }
+            assert_ends_on_outlines(&measured, &["J", "F", "Z"]);
+        });
+    }
+
+    // The bucket draws below its rim, off its own center: the drawing is centered in the box.
+    #[test]
+    fn an_off_center_drawing_is_centered_in_its_box() {
+        let source = "flowchart LR\n  A[In] --> B@{ shape: bucket, label: \"Bucket\" }";
+        with_measured(source, |mut measured, config| {
+            assert!(measured.shapes["B"].bbox.center().y > 1.0);
+            let (layout, centers) = diagonal(&measured, |id, (width, height)| match id {
+                "B" => (width + 40.0, height + 24.0),
+                _ => (width, height),
+            });
+            apply(&mut measured, layout, config).expect("applies");
+            let center = measured.shapes["B"].bbox.center();
+            let node = vertex(&measured, "B");
+            assert!(center.y > 1.0);
+            assert!((node.x.unwrap() + center.x - centers["B"].x).abs() < 1e-9);
+            assert!((node.y.unwrap() + center.y - centers["B"].y).abs() < 1e-9);
+            assert!(node.y.unwrap() < centers["B"].y);
+            assert_ends_on_outlines(&measured, &["B"]);
+        });
+    }
+
+    #[test]
+    fn a_layout_must_name_the_measured_nodes_and_edges() {
+        let source = "flowchart LR\n  A[In] --> B[Out]";
+        with_measured(source, |measured, config| {
+            let mut renamed = diagonal(&measured, |_, size| size).0;
+            renamed.nodes[0].id = "X".to_owned();
+            let error = apply(&mut measured.clone(), renamed, config).unwrap_err();
+            assert!(error.to_string().contains("missing node \"A\""), "{error}");
+
+            let mut renamed = diagonal(&measured, |_, size| size).0;
+            renamed.edges[0].id = "X".to_owned();
+            let error = apply(&mut measured.clone(), renamed, config).unwrap_err();
+            assert!(error.to_string().contains("missing edge"), "{error}");
+
+            // A resized node must have a measured shape to draw again.
+            let mut shapeless = measured.clone();
+            shapeless.shapes.remove("B");
+            let grown = diagonal(&measured, |_, (width, height)| (width + 10.0, height)).0;
+            let error = apply(&mut shapeless, grown, config).unwrap_err();
+            assert!(error.to_string().contains("missing shape \"B\""), "{error}");
+
+            // A cubic route has three points for every segment.
+            let mut cubic = diagonal(&measured, |_, size| size).0;
+            cubic.edges[0].is_curve = true;
+            cubic.edges[0]
+                .points
+                .insert(1, Position { x: 10.0, y: 10.0 });
+            let error = apply(&mut measured.clone(), cubic, config).unwrap_err();
+            assert!(
+                error.to_string().contains("invalid cubic controls"),
+                "{error}"
+            );
+        });
+    }
+
+    // A cubic route keeps its controls: only its ends move onto the outlines.
+    #[test]
+    fn a_cubic_route_moves_only_its_ends() {
+        let source = "flowchart LR\n  A((In)) --> B((Out))";
+        with_measured(source, |mut measured, config| {
+            let (mut layout, centers) = diagonal(&measured, |_, size| size);
+            let (start, end) = (centers["A"], centers["B"]);
+            let control = |x: f64, y: f64| Position { x, y };
+            layout.edges[0].points = vec![
+                control(start.x, start.y),
+                control(start.x + 100.0, start.y),
+                control(end.x - 100.0, end.y),
+                control(end.x, end.y),
+            ];
+            layout.edges[0].is_curve = true;
+            apply(&mut measured, layout, config).expect("applies");
+            let edge = &measured.data.edges[0];
+            assert!(edge.cubic_route);
+            assert_eq!(edge.points.len(), 4);
+            assert_eq!(edge.points[1], Point::new(start.x + 100.0, start.y));
+            assert_eq!(edge.points[2], Point::new(end.x - 100.0, end.y));
+            assert_ends_on_outlines(&measured, &["A", "B"]);
+        });
+    }
 
     // Every point the ELK path's intersect returns lies on the polygon the TALA path attaches to.
     #[test]
@@ -907,5 +1233,97 @@ mod tests {
         assert_eq!(points.len(), 3);
         assert_eq!(points[1], Point::new(10.0, -20.0));
         assert!((points[2].x - 2.0 / 3.0).abs() < 1e-9 && (points[2].y + 4.0 / 3.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_route_keeps_its_end_where_no_outline_lies_ahead() {
+        let square = [
+            Point::new(-10.0, -10.0),
+            Point::new(10.0, -10.0),
+            Point::new(10.0, 10.0),
+            Point::new(-10.0, 10.0),
+        ];
+        let center = Point::new(0.0, 0.0);
+        // A route along the sides meets the side across it.
+        let mut points = vec![Point::new(5.0, -60.0), Point::new(5.0, -20.0)];
+        attach(&mut points, &square, center, false);
+        assert_eq!(points, [Point::new(5.0, -60.0), Point::new(5.0, -10.0)]);
+        // A route that meets the outline neither ahead nor on its way to a center beyond the
+        // outline keeps its end.
+        let beside = vec![Point::new(50.0, -60.0), Point::new(50.0, -20.0)];
+        let mut points = beside.clone();
+        attach(&mut points, &square, Point::new(100.0, 100.0), false);
+        assert_eq!(points, beside);
+        // A route without a last segment keeps its end.
+        let mut points = vec![Point::new(30.0, 0.0), Point::new(30.0, 0.0)];
+        attach(&mut points, &square, center, false);
+        assert_eq!(points, [Point::new(30.0, 0.0), Point::new(30.0, 0.0)]);
+    }
+
+    #[test]
+    fn a_cubic_route_beside_an_outline_ends_on_it_towards_the_center() {
+        let dot = [
+            Point::new(0.0, -2.0),
+            Point::new(2.0, 0.0),
+            Point::new(0.0, 2.0),
+            Point::new(-2.0, 0.0),
+        ];
+        let mut points = vec![
+            Point::new(10.0, -80.0),
+            Point::new(10.0, -60.0),
+            Point::new(10.0, -40.0),
+            Point::new(10.0, -20.0),
+        ];
+        attach(&mut points, &dot, Point::new(0.0, 0.0), true);
+        assert_eq!(points.len(), 4);
+        assert_eq!(points[2], Point::new(10.0, -40.0));
+        assert!((points[3].x - 2.0 / 3.0).abs() < 1e-9 && (points[3].y + 4.0 / 3.0).abs() < 1e-9);
+    }
+
+    // TALA lays a subgraph without a direction out with none, so the adapter gives it the
+    // direction of its nearest ancestor that has one, else the diagram's.
+    #[test]
+    fn a_subgraph_takes_the_direction_of_its_nearest_ancestor() {
+        let node = |id: &str, parent: Option<&str>, dir: Option<&str>, is_group: bool| Vertex {
+            id: id.to_owned(),
+            parent_id: parent.map(str::to_owned),
+            dir: dir.map(str::to_owned),
+            is_group,
+            ..Vertex::default()
+        };
+        let mut data = LayoutData {
+            nodes: vec![
+                node("outer", None, Some("LR"), true),
+                node("middle", Some("outer"), None, true),
+                node("inner", Some("middle"), Some(""), true),
+                node("loose", None, None, true),
+                node("cycle", Some("cycle"), None, true),
+                node("lost", Some("gone"), None, true),
+                node("leaf", Some("inner"), None, false),
+                node("turned", Some("inner"), Some("BT"), false),
+            ],
+            direction: "TB".to_owned(),
+            ..LayoutData::default()
+        };
+        let direction = |data: &LayoutData, id: &str| {
+            let node = data.nodes.iter().find(|node| node.id == id).unwrap();
+            tala_direction(data, node)
+        };
+        for (id, expected) in [
+            ("outer", Some("LR")),
+            ("middle", Some("LR")),
+            ("inner", Some("LR")),
+            ("loose", Some("TB")),
+            ("cycle", Some("TB")),
+            ("lost", Some("TB")),
+            // A node keeps its own direction, or none.
+            ("leaf", None),
+            ("turned", Some("BT")),
+        ] {
+            assert_eq!(direction(&data, id).as_deref(), expected, "{id}");
+        }
+        data.direction = String::new();
+        assert_eq!(direction(&data, "loose"), None);
+        assert_eq!(direction(&data, "inner").as_deref(), Some("LR"));
     }
 }
