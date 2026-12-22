@@ -74,18 +74,33 @@ pub(super) fn flat_diamond_points(width: f64, height: f64) -> [Point; 4] {
 /// `hexagon.ts`: a hexagon whose sides are `m` long, with the label in it. The neo look pads the
 /// height by 70 and the width by 32; the classic look pads both by the padding.
 ///
-/// A node that already has a width or a height (a block of a block diagram, in its placed pass) is
-/// narrowed first, and the label wraps at the narrowed width (`hexagon.ts` 40-41): the reference
+/// A node that already has a width and a height (a block of a block diagram, in its placed pass)
+/// is narrowed first, and the label wraps at the narrowed width (`hexagon.ts` 40-41): the reference
 /// writes the node's own width and height, so the label's wrap, the height and the width below all
 /// read the narrowed values.
+///
+/// A node with a size along one side only, as the default rendering gives a node room for the
+/// edges of its busiest side, takes that size as the least on that side, as the other shapes do:
+/// the label keeps its own wrap, and the other side follows from the label. The reference's
+/// arithmetic would read the missing side as zero, wrap the label at a negative width, one
+/// character to a line, and draw the hexagon as narrow as its slanted sides.
 pub(super) fn hexagon(input: &ShapeInput<'_>) -> Part {
     let node = input.node;
     let pads = HexagonPads::of(node);
-    let (preset_width, preset_height) = pads.preset(node);
     let label = label_helper(input, false);
-    let height = nonzero(preset_height).unwrap_or(label.bbox.height) + pads.height;
+    let (width, height) = if let Some((preset_width, preset_height)) = pads.preset(node) {
+        let height = nonzero(Some(preset_height)).unwrap_or(label.bbox.height) + pads.height;
+        let m = height / pads.factor;
+        let width = nonzero(Some(preset_width)).unwrap_or(label.bbox.width) + 2.0 * m + pads.width;
+        (width, height)
+    } else {
+        let height = (label.bbox.height + pads.height).max(nonzero(node.height).unwrap_or(0.0));
+        let m = height / pads.factor;
+        let width =
+            (label.bbox.width + 2.0 * m + pads.width).max(nonzero(node.width).unwrap_or(0.0));
+        (width, height)
+    };
     let m = height / pads.factor;
-    let width = nonzero(preset_width).unwrap_or(label.bbox.width) + 2.0 * m + pads.width;
     let points = [
         Point::new(m, 0.0),
         Point::new(width - m, 0.0),
@@ -97,15 +112,11 @@ pub(super) fn hexagon(input: &ShapeInput<'_>) -> Part {
     polygon_part(input, label, &points, width, height)
 }
 
-/// The width at which a hexagon's label wraps, when the node has a width or a height to narrow it
-/// (`hexagon.ts` 40-41, then `labelHelper`'s `node.width`); `None` for a node with neither.
+/// The width at which a hexagon's label wraps, when the node has a width and a height to narrow it
+/// (`hexagon.ts` 40-41, then `labelHelper`'s `node.width`); `None` for a node without both.
 #[must_use]
 pub(super) fn hexagon_wrap_width(node: &Node) -> Option<f64> {
-    let pads = HexagonPads::of(node);
-    if !has_preset(node) {
-        return None;
-    }
-    nonzero(pads.preset(node).0)
+    nonzero(Some(HexagonPads::of(node).preset(node)?.0))
 }
 
 /// The paddings of a hexagon, as `hexagon.ts` reads them: the factor of the side, the padding of
@@ -133,25 +144,14 @@ impl HexagonPads {
         }
     }
 
-    /// The width and the height the reference writes into the node before it lays out the label,
-    /// when the node has either of them; the node's own otherwise (`hexagon.ts` 40-45). The
-    /// arithmetic is in the reference's order, since the label's wrap compares against it.
-    fn preset(&self, node: &Node) -> (Option<f64>, Option<f64>) {
-        if !has_preset(node) {
-            return (node.width, node.height);
-        }
-        let original_height = node.height.unwrap_or(0.0);
-        let m = original_height / self.factor;
-        (
-            Some(node.width.unwrap_or(0.0) - 2.0 * m - self.width),
-            Some(node.height.unwrap_or(0.0) - self.height),
-        )
+    /// The width and the height the reference writes into a node that has both before it lays out
+    /// the label (`hexagon.ts` 40-45); `None` for a node without both. The arithmetic is in the
+    /// reference's order, since the label's wrap compares against it.
+    fn preset(&self, node: &Node) -> Option<(f64, f64)> {
+        let (width, height) = (nonzero(node.width)?, nonzero(node.height)?);
+        let m = height / self.factor;
+        Some((width - 2.0 * m - self.width, height - self.height))
     }
-}
-
-/// Whether the node has a width or a height that is not zero (JavaScript's truthiness, `hexagon.ts` 40).
-fn has_preset(node: &Node) -> bool {
-    nonzero(node.width).is_some() || nonzero(node.height).is_some()
 }
 
 /// The value when it is truthy in JavaScript: not zero and not NaN.
@@ -505,6 +505,48 @@ mod tests {
         let width = 120.0 + 2.0 * m + 32.0;
         assert!((shape.bbox.width - width).abs() < 1e-4, "{:?}", shape.bbox);
         assert!((shape.bbox.height - 87.0).abs() < 1e-4, "{:?}", shape.bbox);
+    }
+
+    // A hexagon with a height alone, as the default rendering gives a node for the edges of its
+    // busiest side, is that tall and as wide as its label and the sides of that height need; its
+    // label keeps its own wrap.
+    #[test]
+    fn a_hexagon_with_a_height_alone_takes_it_and_keeps_its_label() {
+        let label = LabelLayout::of_box(BBox::new(-60.0, 0.0, 120.0, 17.0));
+        let mut hexagon = node("hexagon", "neo");
+        hexagon.height = Some(208.0);
+        assert_eq!(hexagon_wrap_width(&hexagon), None);
+        let shape = draw_box(&hexagon, &label);
+        let m = 208.0 / 3.5;
+        assert!((shape.bbox.height - 208.0).abs() < 1e-4, "{:?}", shape.bbox);
+        let width = 120.0 + 2.0 * m + 32.0;
+        assert!((shape.bbox.width - width).abs() < 1e-4, "{:?}", shape.bbox);
+    }
+
+    // A hexagon with a width alone is that wide and as tall as its label needs.
+    #[test]
+    fn a_hexagon_with_a_width_alone_takes_it_and_keeps_its_label() {
+        let label = LabelLayout::of_box(BBox::new(-60.0, 0.0, 120.0, 17.0));
+        let mut hexagon = node("hexagon", "classic");
+        hexagon.width = Some(400.0);
+        assert_eq!(hexagon_wrap_width(&hexagon), None);
+        let shape = draw_box(&hexagon, &label);
+        assert!((shape.bbox.width - 400.0).abs() < 1e-4, "{:?}", shape.bbox);
+        assert!((shape.bbox.height - 32.0).abs() < 1e-4, "{:?}", shape.bbox);
+    }
+
+    // A hexagon with a width and a height is narrowed by both before its label wraps
+    // (`hexagon.ts` 40-45).
+    #[test]
+    fn a_hexagon_with_a_width_and_a_height_narrows_its_label() {
+        let mut hexagon = node("hexagon", "neo");
+        (hexagon.width, hexagon.height) = (Some(300.0), Some(140.0));
+        let m = 140.0 / 3.5;
+        assert_eq!(hexagon_wrap_width(&hexagon), Some(300.0 - 2.0 * m - 32.0));
+        let label = LabelLayout::of_box(BBox::new(-60.0, 0.0, 120.0, 17.0));
+        let shape = draw_box(&hexagon, &label);
+        assert!((shape.bbox.width - 300.0).abs() < 1e-4, "{:?}", shape.bbox);
+        assert!((shape.bbox.height - 140.0).abs() < 1e-4, "{:?}", shape.bbox);
     }
 
     /// The decision for a label box.

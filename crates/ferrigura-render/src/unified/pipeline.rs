@@ -247,8 +247,10 @@ fn label_anchor_of(node: &Node, config: &Config<'_>, anchor: Anchor) -> Anchor {
 }
 
 /// Draws a node's shape around its label, wrapped at `wrap` where given. The default rendering
-/// gives a node room for the edges of its busiest side, `busiest`: it draws the shape again with
-/// that length as its size along the side, and keeps the larger drawing.
+/// gives a node room for the edges of its busiest side, `busiest`: it draws the shape again around
+/// the same label with that length as its size along the side, and keeps the larger drawing. A node
+/// that grows wider wraps its label again at the room inside it where that takes fewer lines. Returns
+/// the drawing and the width the label wraps at, where one is set.
 fn draw_measured(
     node: &Node,
     config: &Config<'_>,
@@ -256,9 +258,9 @@ fn draw_measured(
     busiest: Option<(f64, bool)>,
     label_anchor: Anchor,
     wrap: Option<f64>,
-) -> Result<ShapeOutput, RenderError> {
+) -> Result<(ShapeOutput, Option<f64>), RenderError> {
     let label = shapes::node_label(node, config, wrap, label_anchor)?;
-    let mut shape = shapes::draw(&ShapeInput {
+    let shape = shapes::draw(&ShapeInput {
         node,
         label: label.as_ref(),
         config,
@@ -281,19 +283,44 @@ fn draw_measured(
             }
         }
     }
-    if let Some(grown) = grown {
-        let label = shapes::node_label(&grown, config, wrap, label_anchor)?;
-        let redrawn = shapes::draw(&ShapeInput {
-            node: &grown,
-            label: label.as_ref(),
-            config,
-            dir,
-        })?;
-        if redrawn.bbox.width * redrawn.bbox.height > shape.bbox.width * shape.bbox.height {
-            shape = redrawn;
+    let Some(grown) = grown else {
+        return Ok((shape, wrap));
+    };
+    // The label keeps its own wrap: the size along the side is room for the edges, which the
+    // outline takes around the same label.
+    let redrawn = shapes::draw(&ShapeInput {
+        node: &grown,
+        label: label.as_ref(),
+        config,
+        dir,
+    })?;
+    if redrawn.bbox.width * redrawn.bbox.height <= shape.bbox.width * shape.bbox.height {
+        return Ok((shape, wrap));
+    }
+    // A node that grows wider wraps its label again at the room inside it where that takes fewer
+    // lines, as a box of a wider width class does, and stays as wide as it grew.
+    if let (Some(label), Some(length)) = (label.as_ref(), grown.width) {
+        let drawn = shape
+            .label
+            .as_ref()
+            .map_or(label.bbox.width, |drawn| drawn.bbox.width);
+        let room = length - (shape.bbox.width - drawn);
+        let relaid = shapes::node_label(node, config, Some(room), label_anchor)?;
+        if let Some(relaid) = relaid.filter(|relaid| {
+            relaid.lines.len() < label.lines.len() && relaid.bbox.width <= room + 0.5
+        }) {
+            let rewrapped = shapes::draw(&ShapeInput {
+                node: &grown,
+                label: Some(&relaid),
+                config,
+                dir,
+            })?;
+            if rewrapped.bbox.width <= redrawn.bbox.width + 0.5 {
+                return Ok((rewrapped, Some(room)));
+            }
         }
     }
-    Ok(shape)
+    Ok((redrawn, wrap))
 }
 
 /// For each node, the length its busiest side needs in the default rendering
@@ -431,6 +458,9 @@ pub fn measure(mut data: LayoutData, config: &Config<'_>) -> Result<Measured, Re
         .iter()
         .map(|node| (node.width, node.height))
         .collect();
+    // The width each node's label wraps at, where the default rendering sets one: a node that grows
+    // wider for its edges or for its width class wraps its label again at its new width.
+    let mut wraps: Vec<Option<f64>> = vec![None; data.nodes.len()];
     for index in 0..data.nodes.len() {
         // Set the type size before measuring so wrapping, routing and painting use the same face.
         let node = &mut data.nodes[index];
@@ -480,7 +510,7 @@ pub fn measure(mut data: LayoutData, config: &Config<'_>) -> Result<Measured, Re
         // the left.
         let label_anchor = label_anchor_of(node, config, anchor);
         let dir = directions.get(index).and_then(Option::as_deref);
-        let shape = draw_measured(
+        let (shape, wrap) = draw_measured(
             node,
             config,
             dir,
@@ -488,6 +518,7 @@ pub fn measure(mut data: LayoutData, config: &Config<'_>) -> Result<Measured, Re
             label_anchor,
             None,
         )?;
+        wraps[index] = wrap;
         let id = node.id.clone();
         // `insertMeasuredNode` takes the node's size from the `getBBox` of its group (createGraph.ts
         // 61-71, line 67), so it is a float32 value.
@@ -515,7 +546,6 @@ pub fn measure(mut data: LayoutData, config: &Config<'_>) -> Result<Measured, Re
     // room of twins, which needs their labels' sizes: the nodes that take a larger size are drawn
     // again with it.
     // A node that grows wider wraps its label again at its new width where that takes fewer lines.
-    let mut wraps: Vec<Option<f64>> = vec![None; data.nodes.len()];
     let lines: Vec<usize> = data
         .nodes
         .iter()
@@ -541,7 +571,8 @@ pub fn measure(mut data: LayoutData, config: &Config<'_>) -> Result<Measured, Re
         probe.size_floor = Some((width, 0.0));
         let dir = directions.get(index).and_then(Option::as_deref);
         let busy = busiest.get(index).copied();
-        let redrawn = draw_measured(&probe, config, dir, busy, label_anchor, Some(wrap)).ok()?;
+        let (redrawn, _) =
+            draw_measured(&probe, config, dir, busy, label_anchor, Some(wrap)).ok()?;
         wraps[index] = Some(wrap);
         Some((redrawn.bbox.browser().height, relaid.lines.len()))
     };
@@ -581,7 +612,7 @@ pub fn measure(mut data: LayoutData, config: &Config<'_>) -> Result<Measured, Re
         let label_anchor = label_anchor_of(node, config, anchor);
         let dir = directions.get(index).and_then(Option::as_deref);
         let busy = busiest.get(index).copied();
-        let shape = draw_measured(node, config, dir, busy, label_anchor, wraps[index])?;
+        let (shape, _) = draw_measured(node, config, dir, busy, label_anchor, wraps[index])?;
         let bbox = shape.bbox.browser();
         data.nodes[index].size_floor = Some(floor);
         data.nodes[index].width = Some(bbox.width);

@@ -678,6 +678,8 @@ e2e/diagrams/flowchart/pr-check/60-handle-styling-for-all-node-shapes.mmd	899f92
 e2e/diagrams/flowchart/pr-check/7-markdown-label-html-false.mmd	d8a848e8039e21f7
 e2e/diagrams/flowchart/pr-check/8368-elk-label-parallel-edge.mmd	2f69df7017cbba8f
 e2e/diagrams/flowchart/pr-check/circle-content-sizing.mmd	7eef9efa77444b8b
+e2e/diagrams/flowchart/regressions/hexagon-hub-decorated-label-lr.mmd	6a6d094ca24e0bb3
+e2e/diagrams/flowchart/regressions/hexagon-hub-decorated-label-tala.mmd	6d7060841d9b7f97
 e2e/diagrams/flowchart/regressions/nested-subgraph-without-direction.mmd	66f0e65f4a527f23
 e2e/diagrams/flowchart/regressions/routing-long-review-label-bt.mmd	e23b6cd305b4374d
 e2e/diagrams/flowchart/regressions/routing-long-review-label-lr.mmd	f2ecb5a3f52cd0e5
@@ -802,7 +804,7 @@ e2e/diagrams/flowchart/visual-check/neutral-theme-legacy-graph.mmd	e3eea87dbcafe
 e2e/diagrams/flowchart/visual-check/neutral-theme-new-syntax.mmd	4b81f2de2e83c23c
 e2e/diagrams/flowchart/visual-check/new-line-in-node-and-formatted-edge-label-2.mmd	4f0c4122a3ad0067
 e2e/diagrams/flowchart/visual-check/new-line-in-node-and-formatted-edge-label.mmd	92e90294e3a4097f
-e2e/diagrams/flowchart/visual-check/selected-shape-wrapping.mmd	9f162da96426576f
+e2e/diagrams/flowchart/visual-check/selected-shape-wrapping.mmd	cae79f81cd934ae1
 e2e/diagrams/flowchart/visual-check/should-be-possible-to-use-syntax-to-add-labels-on-multi-nodes.mmd	c7ad9ebbcc67d3df
 e2e/diagrams/flowchart/visual-check/should-be-possible-to-use-syntax-to-add-labels-with-trail-spaces-and-edge-link.mmd	6b96b5a6a30baaf7
 e2e/diagrams/flowchart/visual-check/should-be-possible-to-use-syntax-to-add-labels-with-trail-spaces-and.mmd	23d33dee5b10dd77
@@ -1429,7 +1431,7 @@ e2e/platform/dev-diagrams/layout-tests/subgraph-labels-3.mmd	e3319cec4f83f787
 e2e/platform/dev-diagrams/layout-tests/subgraph-labels.mmd	d43b68272344768b
 e2e/platform/dev-diagrams/layout-tests/subgraph-variation-2.mmd	08c9910e9964684b
 e2e/platform/dev-diagrams/layout-tests/subgraph-variation.mmd	46ec5d517e2f6301
-e2e/platform/dev-diagrams/performance/flowcharts/huge1.mmd	ea47a239c34f8243
+e2e/platform/dev-diagrams/performance/flowcharts/huge1.mmd	c3905ec16bdd4bb3
 e2e/platform/dev-diagrams/performance/flowcharts/huge2.mmd	34816452cf8b8656
 e2e/platform/dev-diagrams/performance/flowcharts/huge3.mmd	c1d9031e79acfb11
 e2e/platform/dev-diagrams/performance/flowcharts/huge5.mmd	157a66df931d2977
@@ -1437,11 +1439,11 @@ e2e/platform/dev-diagrams/performance/flowcharts/large1.mmd	c755f29bc5a425e8
 e2e/platform/dev-diagrams/performance/flowcharts/large2.mmd	6305e8958bc34e61
 e2e/platform/dev-diagrams/performance/flowcharts/large4.mmd	4cd7db3a7190716f
 e2e/platform/dev-diagrams/performance/flowcharts/large5.mmd	2972988c1b8f17fa
-e2e/platform/dev-diagrams/performance/flowcharts/medium1.mmd	d1419f9f9d39f4fd
+e2e/platform/dev-diagrams/performance/flowcharts/medium1.mmd	c99e17e1eee0dfb9
 e2e/platform/dev-diagrams/performance/flowcharts/medium2.mmd	99a852d33dc577f3
-e2e/platform/dev-diagrams/performance/flowcharts/medium3.mmd	0dacd3fef190ef59
+e2e/platform/dev-diagrams/performance/flowcharts/medium3.mmd	2f12a1286330fddd
 e2e/platform/dev-diagrams/performance/flowcharts/medium4.mmd	3b46a49117a7e575
-e2e/platform/dev-diagrams/performance/flowcharts/medium5.mmd	6cd09be9cb5e264d
+e2e/platform/dev-diagrams/performance/flowcharts/medium5.mmd	32d6efa12b0544ed
 tools/port/geometry/probes/mindmap/p01-rounded-tree.mmd	96619a7e825b1264
 tools/port/geometry/probes/mindmap/p02-rect-tree.mmd	03af3d92cc6064da
 tools/port/geometry/probes/mindmap/p03-circle-tree.mmd	576909fc914973f0
