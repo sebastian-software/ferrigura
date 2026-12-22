@@ -9,6 +9,7 @@
 
 pub mod a11y;
 pub mod animation;
+pub(crate) mod chart_label;
 pub mod class;
 pub mod common;
 pub mod context;

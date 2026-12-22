@@ -99,6 +99,14 @@ A label `name\nvalue` in one SVG text is drawn as `name value`. A subset cut fro
 
 Chromium lays SVG text out at its font size floored to 1/100 px, and places baselines on the 1/64 px grid: `dominant-baseline: middle` is half the x-height and `hanging` is 0.8 of the rounded ascent. **Where:** `common/text.rs` (`laid_out_size`).
 
+### A decoration covers every character of its `tspan`, the leading space included
+
+A label draws every word after the first in its own `tspan` with the space before it, so `a <u>b</u>` set as `a` and ` b` would underline the space too, which Mermaid 13, whose runs hold the source's spaces, does not. The space before a decorated word sits outside a nested `tspan` that carries the `text-decoration`, unless the word before has the same lines. A nested `tspan` without `x` continues at the pen position, so the drawing keeps the measured advance. A sub- or superscript run sets its own `y`, and so does every other run of its line, since a `y` carries over to the `tspan`s after it. **Where:** `unified/label.rs` (`write_text_element_into`).
+
+### A weight of 600 picks the bold face once one is embedded
+
+The charts ask for emphasis at weight 600 and embed only the regular face, so a viewer synthesizes the bold from it. Once a rich label embeds the 700 face of the same family, the viewer picks that face for 600 too, and a character that is not in its subset falls back to another family. So every chart that embeds a bold face for a label also subsets its emphasized texts into it. An inline `style="text-anchor:start"` on a rich label beats the `text-anchor` that the chart's class rules set. **Where:** `chart_label.rs` (`emphasis_face`).
+
 ## JavaScript and browser arithmetic
 
 A layout engine amplifies the last bit of a number into positions that differ by pixels, so the numbers must match, not only the algorithm ([0012](./decisions/0012-layout-engines-ported-exactly.md)).

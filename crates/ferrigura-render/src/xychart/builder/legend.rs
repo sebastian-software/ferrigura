@@ -20,6 +20,9 @@ pub struct ChartLegend<'a> {
     theme: &'a ThemeConfig,
     bounding: Rect,
     visible: Vec<&'a PlotData>,
+    /// The height each visible name adds to its row by its extra lines, as Mermaid 13's legend
+    /// rows grow (D385).
+    extras: Vec<f64>,
 }
 
 impl<'a> ChartLegend<'a> {
@@ -32,6 +35,7 @@ impl<'a> ChartLegend<'a> {
             theme,
             bounding: Rect::default(),
             visible: Vec::new(),
+            extras: Vec::new(),
         }
     }
 
@@ -65,14 +69,37 @@ impl<'a> ChartLegend<'a> {
         let font = self.config.legend_font_size;
         let layout = Layout::of(font);
         let titles: Vec<&str> = self.visible.iter().map(|plot| plot.title()).collect();
-        let text = max_dimension(&self.config.fonts, &titles, font, self.config.screen_scale)?;
+        let text = max_dimension(
+            &self.config.fonts,
+            &titles,
+            font,
+            self.config.screen_scale,
+            self.config.markdown,
+        )?;
+        self.extras = titles
+            .iter()
+            .map(|title| {
+                let label = super::text::label(
+                    &self.config.fonts,
+                    title,
+                    font,
+                    self.config.markdown,
+                    None,
+                )?;
+                Ok(label.map_or(0.0, |label| label.extra_height()))
+            })
+            .collect::<Result<_, RenderError>>()?;
+        let extra: f64 = self.extras.iter().sum();
         let count = self.visible.len() as f64;
         let width_required = self.config.legend_padding * 2.0
             + layout.marker_size
             + layout.marker_spacing
             + text.width;
-        let height_required =
+        let mut height_required =
             self.config.legend_padding * 2.0 + count * font + (count - 1.0) * layout.item_spacing;
+        if extra > 0.0 {
+            height_required += extra;
+        }
 
         if width_required <= available.width && height_required <= available.height {
             self.bounding.width = width_required;
@@ -99,10 +126,20 @@ impl<'a> ChartLegend<'a> {
         let row_height = font + layout.item_spacing;
         let start_x = self.bounding.x + self.config.legend_padding;
         let start_y = self.bounding.y + self.config.legend_padding;
+        // The top of each row: a row is lower by the extra lines of the names above it.
+        let mut above = 0.0;
+        let rows: Vec<f64> = (0..self.visible.len())
+            .map(|index| {
+                let row = start_y + index as f64 * row_height;
+                let row = if above > 0.0 { row + above } else { row };
+                above += self.extras.get(index).copied().unwrap_or_default();
+                row
+            })
+            .collect();
         let mut bars = Vec::new();
         let mut lines = Vec::new();
         for (index, plot) in self.visible.iter().enumerate() {
-            let row = start_y + index as f64 * row_height;
+            let row = rows[index];
             match plot {
                 PlotData::Bar { fill, .. } => bars.push(RectElem {
                     x: start_x,
@@ -141,7 +178,10 @@ impl<'a> ChartLegend<'a> {
             .map(|(index, plot)| TextElem {
                 text: plot.title().to_owned(),
                 x: start_x + layout.marker_size + layout.marker_spacing,
-                y: start_y + index as f64 * row_height + layout.marker_size / 2.0,
+                // The block's first line stays beside the marker; the block is centered on `y`.
+                y: rows[index]
+                    + layout.marker_size / 2.0
+                    + self.extras.get(index).copied().unwrap_or_default() / 2.0,
                 fill: self.theme.legend_text_color.clone(),
                 vertical_pos: VerticalPos::Middle,
                 horizontal_pos: HorizontalPos::Left,

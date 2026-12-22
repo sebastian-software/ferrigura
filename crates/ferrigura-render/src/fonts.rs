@@ -37,7 +37,8 @@ impl PartialEq for FontFace {
                 && self.weight().css_value() == other.weight().css_value()
                 && self.style() == other.style()
                 && self.data() == other.data()
-                && self.css_variable() == other.css_variable())
+                && self.css_variable() == other.css_variable()
+                && self.is_code() == other.is_code())
     }
 }
 
@@ -47,6 +48,8 @@ impl FontFace {
     pub fn retain(face: &Face) -> Self {
         if face.family() == FontFamily::Registered {
             Self::Registered(Arc::new(face.clone()))
+        } else if face.is_code() {
+            Self::Bundled(ferrigura_text::code_face(face.weight(), face.style()))
         } else {
             Self::Bundled(ferrigura_text::face(
                 face.family(),
@@ -56,10 +59,13 @@ impl FontFace {
         }
     }
 
-    /// The CSS family reference for this face; custom inputs bind it after subsetting.
+    /// The CSS family reference for this face; custom inputs and the default code face bind it
+    /// after subsetting.
     #[must_use]
     pub fn css_reference(&self) -> Option<String> {
-        self.css_variable().map(|name| format!("var({name})"))
+        self.css_variable()
+            .or_else(|| self.is_code().then_some(ferrigura_text::CODE_VARIABLE))
+            .map(|name| format!("var({name})"))
     }
 }
 
@@ -117,6 +123,18 @@ impl FontContext {
     /// Reports an unregistered code family. Register `monospace` when using that default name.
     pub fn mono(&self, weight: FontWeight, style: FontStyle) -> Result<FontFace, TextError> {
         self.resolve_cached(true, "monospace", FontFamily::Mono, weight, style)
+    }
+
+    /// Resolves the face of a code span: the registered `monospace` alias with supplied fonts, or
+    /// the default mono design marked as code ([`ferrigura_text::code_face`]).
+    ///
+    /// # Errors
+    /// Reports an unregistered code family. Register `monospace` when using that default name.
+    pub fn code(&self, weight: FontWeight, style: FontStyle) -> Result<FontFace, TextError> {
+        if self.registry.is_none() {
+            return Ok(FontFace::Bundled(ferrigura_text::code_face(weight, style)));
+        }
+        self.mono(weight, style)
     }
 
     fn resolve_cached(

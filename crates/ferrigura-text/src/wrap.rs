@@ -16,9 +16,10 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use crate::error::TextError;
 use crate::fonts::Face;
+use crate::format::TextFormat;
 use crate::measure::{layout_width, measure};
 
-/// A word of a line: its text and the face it is set in.
+/// A word of a line: its text, the face it is set in, and its format.
 #[derive(Debug, Clone)]
 pub struct Word<'a> {
     /// The text of the word. Wrapping splits it into graphemes, and it is measured as the caller
@@ -26,6 +27,31 @@ pub struct Word<'a> {
     pub text: String,
     /// The face the word is set in.
     pub face: &'a Face,
+    /// The word's place on the line and its lines. A sub- or superscript word is measured at its
+    /// smaller size ([`TextFormat::size`]); the parts of a split word keep the format.
+    pub format: TextFormat,
+}
+
+impl<'a> Word<'a> {
+    /// A word on the baseline without lines.
+    #[must_use]
+    pub fn new(text: impl Into<String>, face: &'a Face) -> Self {
+        Self {
+            text: text.into(),
+            face,
+            format: TextFormat::PLAIN,
+        }
+    }
+
+    /// A word with the face and format of this one and other text.
+    #[must_use]
+    pub fn with_text(&self, text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            face: self.face,
+            format: self.format,
+        }
+    }
 }
 
 /// `splitTextToChars` in `splitText.ts`: the grapheme clusters of `text`.
@@ -41,8 +67,8 @@ pub fn split_line_to_words(text: &str) -> Vec<&str> {
     text.split_word_bounds().collect()
 }
 
-/// The width of a line of words: each word is measured in its face at `size` pixels, every word
-/// after the first with a leading space, as the reference measures its `tspan`s, and each word's
+/// The width of a line of words: each word is measured in its face at `size` pixels (a sub- or
+/// superscript word at its smaller size), every word after the first with a leading space, as the reference measures its `tspan`s, and each word's
 /// width is snapped as Chromium lays it out ([`layout_width`]), so the sum is the reference's
 /// `getComputedTextLength`. `shown` gives the
 /// text a word is drawn with, which can differ from its text (the reference decodes entities
@@ -72,7 +98,11 @@ fn measure_words_dyn(
         } else {
             format!(" {shown}")
         };
-        total += layout_width(measure(word.face, &text, size)?);
+        total += layout_width(measure(
+            word.face,
+            &text,
+            word.format.size(word.face, size)?,
+        )?);
     }
     Ok(total)
 }
@@ -100,24 +130,19 @@ fn split_word_to_fit_width_dyn<'a>(
     word: &Word<'a>,
     fits: &mut WordPredicate<'_>,
 ) -> Result<(Word<'a>, Word<'a>), TextError> {
-    let (used, _) = fit_word_prefix(&word.text, word.face, fits)?;
-    let rest = Word {
-        text: word.text[used.text.len()..].to_owned(),
-        face: word.face,
-    };
+    let (used, _) = fit_word_prefix(&word.text, word, fits)?;
+    let rest = word.with_text(&word.text[used.text.len()..]);
     Ok((used, rest))
 }
 
-/// Returns the first line of the word and whether the entire input fit.
+/// Returns the first line of the word, in the face and format of `like`, and whether the entire
+/// input fit.
 fn fit_word_prefix<'a>(
     text: &str,
-    face: &'a Face,
+    like: &Word<'a>,
     fits: &mut WordPredicate<'_>,
 ) -> Result<(Word<'a>, bool), TextError> {
-    let mut used = Word {
-        text: String::new(),
-        face,
-    };
+    let mut used = like.with_text(String::new());
     for grapheme in text.graphemes(true) {
         let prev_len = used.text.len();
         used.text.push_str(grapheme);
@@ -187,10 +212,7 @@ fn split_line_keeping_words_dyn<'a>(
     while let Some(first) = words.pop_front() {
         let is_split_joiner = std::mem::take(&mut split_joiner);
         let (joiner, next) = if first.text == " " {
-            let next = words.pop_front().unwrap_or_else(|| Word {
-                text: " ".to_owned(),
-                face: first.face,
-            });
+            let next = words.pop_front().unwrap_or_else(|| first.with_text(" "));
             (Some(first), next)
         } else {
             (None, first)
@@ -223,7 +245,7 @@ fn split_line_keeping_words_dyn<'a>(
                 lines.push(vec![next]);
                 continue;
             }
-            let (first_part, _) = fit_word_prefix(&next.text, next.face, fits)?;
+            let (first_part, _) = fit_word_prefix(&next.text, &next, fits)?;
             let mut rest = &next.text[first_part.text.len()..];
             lines.push(vec![first_part]);
 
@@ -232,14 +254,11 @@ fn split_line_keeping_words_dyn<'a>(
             while !rest.is_empty() {
                 if rest == " " {
                     // This suffix is a joiner for the next word, just like an original space.
-                    words.push_front(Word {
-                        text: " ".to_owned(),
-                        face: next.face,
-                    });
+                    words.push_front(next.with_text(" "));
                     split_joiner = true;
                     break;
                 }
-                let (part, fits_entirely) = fit_word_prefix(rest, next.face, fits)?;
+                let (part, fits_entirely) = fit_word_prefix(rest, &next, fits)?;
                 if fits_entirely {
                     // The remaining part fits, so following words can share its line.
                     new_line.push(part);
@@ -315,10 +334,7 @@ pub fn wrap_line(
     let words: Vec<Word> = text
         .split(' ')
         .filter(|word| !word.is_empty())
-        .map(|word| Word {
-            text: word.to_owned(),
-            face,
-        })
+        .map(|word| Word::new(word, face))
         .collect();
     if words.is_empty() {
         return Ok(Vec::new());
@@ -344,10 +360,10 @@ mod tests {
     use crate::fonts::{FontFamily, FontStyle, FontWeight};
 
     fn word(text: &str) -> Word<'static> {
-        Word {
-            text: text.to_owned(),
-            face: fixture_face(FontFamily::Sans, FontWeight::Normal, FontStyle::Normal),
-        }
+        Word::new(
+            text,
+            fixture_face(FontFamily::Sans, FontWeight::Normal, FontStyle::Normal),
+        )
     }
 
     #[test]

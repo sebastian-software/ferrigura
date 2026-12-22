@@ -6,9 +6,10 @@
 
 Labels are written as SVG `<text>` and `<tspan>`, never as HTML in `foreignObject`. Markdown in labels (bold, italic, code, line breaks) is read with ferrigura's port of marked's lexer, the one Mermaid reads it with, and written as styled `tspan` runs. ferrigura decides every line break. The option `htmlLabels: true` is drawn as SVG text too.
 
-In both renderings, inline HTML such as `<b>`, `<i>`, and `<sub>` can appear as literal text
-with extra spaces in flowchart nodes, edges, subgraph titles, and state descriptions. Use Markdown
-for emphasis in Markdown labels. A `<br>` inside an HTML block starts a new line.
+In both renderings, the tags that format text (`<b>`, `<i>`, `<u>`, `<s>`, `<sub>`, `<sup>`
+and their aliases, [0028](./0028-label-text-as-mermaid-13-reads-it.md)) are written as styled
+`tspan` runs, and any other inline HTML appears as literal text. A `<br>` inside an HTML block
+starts a new line.
 The renderer splits these blocks before wrapping even where Mermaid rejects the multiline word.
 When measurement fails, the Rust facade can suggest a one-based line and character column
 from a unique verbatim match outside comment lines. This is a hint because the parser can
