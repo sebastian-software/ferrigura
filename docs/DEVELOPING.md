@@ -75,6 +75,18 @@ With that toolchain it builds the facade and CLI, runs the facade doctests
 and TALA layout tests, renders a self-loop with `--layout-engine tala` and
 checks the TALA notice in `--licenses`.
 
+Two TALA checks need no Go. The first holds the port to its architecture
+rules. The second fails when a checkpoint under `crates/ferrigura-tala/src/`
+was recorded from a measured graph that `tools/tala-pilot/captures/` no longer
+holds; its message names the command that records the checkpoint again with
+the pinned Go reference. The weekly TALA parity workflow compares the
+checkpoints themselves with Go.
+
+```bash
+cargo test --locked --manifest-path tools/tala-pilot/architecture/Cargo.toml
+node tools/tala-pilot/check-recorded-inputs.mjs
+```
+
 For the TALA package check, run `cargo package --locked --all-features -p ferrigura-tala`.
 CI opens the resulting `.crate` archive in `target/package/` and checks for
 `LICENSE`, `LICENSE-GO`, `LICENSE-CSSCOLORPARSER`, `NOTICE.md`, `build.rs` and
