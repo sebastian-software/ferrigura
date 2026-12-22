@@ -752,7 +752,54 @@ pub fn sanitize_grid_placements(dict: &mut Value) -> Result<(), String> {
 /// keys, prototype keys, `null` values, unbalanced CSS in `themeCSS` and `fontFamily`, and
 /// `themeVariables` values with characters that no color or font name uses.
 pub fn sanitize_directive(args: &mut Value) {
+    drop_text_only_keys(args);
     sanitize_directive_inner(args, 0, None);
+}
+
+/// The keys only the integrator sets: diagram text can never set them, whatever `secure` says
+/// (Mermaid 13's `INTEGRATOR_ONLY_KEYS`, of which the others are not configuration keys here).
+const INTEGRATOR_ONLY_KEYS: &[&str] = &[
+    "secure",
+    "securityLevel",
+    "startOnLoad",
+    "maxTextSize",
+    "maxEdges",
+    "suppressErrorRendering",
+    "imageLabels",
+];
+
+/// Drops from diagram text what Mermaid 13 drops from it: the integrator-only keys, the keys it
+/// removed (`htmlLabels`, also in the flowchart and class sections, `themeCSS`, and the
+/// `sectionFills` of journey and timeline diagrams), and `look`, at the top level and in every
+/// section.
+fn drop_text_only_keys(args: &mut Value) {
+    let Value::Object(map) = args else {
+        return;
+    };
+    let top = INTEGRATOR_ONLY_KEYS
+        .iter()
+        .chain(&["htmlLabels", "themeCSS", "look"]);
+    for key in top {
+        if let Some(removed) = map.remove(*key) {
+            drop_iterative(removed);
+        }
+    }
+    for (section, value) in map.iter_mut() {
+        let Value::Object(fields) = value else {
+            continue;
+        };
+        let removed: &[&str] = match section.as_str() {
+            "flowchart" | "class" => &["htmlLabels", "look"],
+            "journey" | "timeline" => &["sectionFills", "look"],
+            "themeVariables" => &[],
+            _ => &["look"],
+        };
+        for key in removed {
+            if let Some(value) = fields.remove(*key) {
+                drop_iterative(value);
+            }
+        }
+    }
 }
 
 fn sanitize_directive_inner(args: &mut Value, depth: usize, parent: Option<&str>) {
@@ -1199,16 +1246,51 @@ mod tests {
 
     #[test]
     fn a_directive_cannot_set_a_secure_key() {
-        // `sanitize_directive` is the key gate only; the secure keys are removed when the directive
-        // joins the configuration, in `effective`.
+        // `sanitize_directive` drops the integrator-only keys; the site's other secure keys are
+        // removed when the directive joins the configuration, in `effective`.
         let mut directive = json!({ "securityLevel": "loose", "theme": "forest" });
+        sanitize_directive(&mut directive);
+        assert_eq!(directive, json!({ "theme": "forest" }));
+        let config = effective(None, None, &json!({ "securityLevel": "loose" }));
+        assert_eq!(config["securityLevel"], json!("strict"));
+        // A site that empties `secure` does not open the integrator-only keys to the text.
+        let site = json!({ "secure": [] });
+        let config = effective(
+            Some(&site),
+            None,
+            &json!({ "securityLevel": "loose", "imageLabels": true }),
+        );
+        assert_eq!(config["securityLevel"], json!("strict"));
+        assert_eq!(config["imageLabels"], json!(false));
+    }
+
+    #[test]
+    fn diagram_text_loses_the_keys_mermaid_13_removed_and_look() {
+        let mut directive = json!({
+            "look": "handDrawn",
+            "htmlLabels": false,
+            "themeCSS": ".node { fill: red }",
+            "theme": "forest",
+            "flowchart": { "htmlLabels": false, "look": "neo", "curve": "linear" },
+            "class": { "htmlLabels": true },
+            "journey": { "sectionFills": ["#fff"] },
+            "themeVariables": { "look": "kept" },
+        });
         sanitize_directive(&mut directive);
         assert_eq!(
             directive,
-            json!({ "securityLevel": "loose", "theme": "forest" })
+            json!({
+                "theme": "forest",
+                "flowchart": { "curve": "linear" },
+                "class": {},
+                "journey": {},
+                "themeVariables": { "look": "kept" },
+            })
         );
-        let config = effective(None, None, &json!({ "securityLevel": "loose" }));
-        assert_eq!(config["securityLevel"], json!("strict"));
+        // A directive that is not an object has no keys to lose.
+        let mut text = json!("look: classic");
+        sanitize_directive(&mut text);
+        assert_eq!(text, json!("look: classic"));
     }
 
     #[test]
@@ -1257,7 +1339,11 @@ mod tests {
         let config = effective(None, Some("flowchart"), &json!({}));
         assert_eq!(config["look"], json!("neo"));
         assert_eq!(config["theme"], json!("redux-color"));
-        let classic = effective(None, Some("flowchart"), &json!({ "look": "classic" }));
+        // Diagram text cannot change the look (Mermaid 13 removed `look`); the site can.
+        let text = effective(None, Some("flowchart"), &json!({ "look": "classic" }));
+        assert_eq!(text["look"], json!("neo"));
+        let site = json!({ "look": "classic" });
+        let classic = effective(Some(&site), Some("flowchart"), &json!({}));
         assert_eq!(classic["look"], json!("classic"));
     }
 

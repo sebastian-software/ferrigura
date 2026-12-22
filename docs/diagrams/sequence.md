@@ -119,7 +119,7 @@ The renderer ports `sequenceRenderer.ts`, `svgDraw.js`, `styles.js` and `actorBa
 
 - **Sizes are whole pixels.** `calculateTextDimensions` rounds each line's `getBBox` width and height, and wrapping compares those integers with the maximum width, so one pixel moves a line break.
 - **The configured fonts never apply.** `setConf` copies the top-level `fontFamily` and `fontSize` over the section's three font groups, so the reference draws actor and note text at 16 px with the top-level family. Following the schema's 14 px fails every fixture that has an actor.
-- **`look` and `theme` resolve section first.** `readAppearance` takes the section's value before the top-level value, layer by layer, so a diagram without an override is `neo` with `redux-color`, and `%%{init: {"look": "classic"}}%%` keeps the theme.
+- **`look` and `theme` resolve section first.** `readAppearance` takes the section's value before the top-level value, layer by layer, so a diagram without an override is `neo` with `redux-color`, and a site configuration with `look: classic` keeps the theme. Diagram text cannot set `look`.
 - **A memo key can collide.** The reference memoizes `calculateTextDimensions` and `wrapLabel` by a string built from the arguments, and two different requests can build the same key; the second then gets the first result. `TextMemo` keeps the same keys per render so that the same collisions happen.
 - **Ids depend on the page in the reference.** `actorCnt` is never reset, so a second render in one page continues at `actor3`. A comparison of ids with the reference must render each fixture in a fresh page.
 - **DOMPurify sees the output.** Every security level but `loose` and `sandbox` sanitizes the SVG string, which drops `use` elements.

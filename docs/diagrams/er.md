@@ -90,7 +90,7 @@ Quirks of the reference that are kept on purpose:
 ## Differences from Mermaid
 
 - **Labels are SVG text**, also with `htmlLabels: true` ([0009](../decisions/0009-svg-text-labels.md)). The entity box follows the setting only for the padding scale described under Learnings.
-- **`layout: dagre`** is laid out with ELK ([0012](../decisions/0012-layout-engines-ported-exactly.md)); `look: handDrawn` takes the classic geometry.
+- **`layout: dagre`** is laid out with ELK ([0012](../decisions/0012-layout-engines-ported-exactly.md)); `look: handDrawn` in the site configuration takes the classic geometry.
 - **`md_parent`** has no marker, as in the reference, which logs a warning that ferrigura does not.
 - **`er.nodeSpacing` and `rankSpacing`** are not read: the reference writes them to the flowchart section, where no ELK code reads them.
 
@@ -106,7 +106,7 @@ Quirks of the reference that are kept on purpose:
 ## Learnings
 
 - **The default look is neo**, although the top-level default is classic: the `er` section defaults it, and the scope resolution picks it up.
-- **The padding scale depends on `htmlLabels`.** `erBox` multiplies `diagramPadding` and `entityPadding` by 1.25 when `htmlLabels` is false, and only on the attribute path; an entity without attributes uses the unscaled `diagramPadding`. ferrigura follows the setting (1 by default, 1.25 for `false`), while drawing SVG text in both.
+- **The padding scale depends on `htmlLabels`.** `erBox` multiplies `diagramPadding` and `entityPadding` by 1.25 when `htmlLabels` is false, and only on the attribute path; an entity without attributes uses the unscaled `diagramPadding`. ferrigura follows the site's setting (1 by default, 1.25 for `false`), while drawing SVG text in both.
 - **`rowOdd` and `rowEven` are not set by the redux themes.** Only the base, default and dark themes define them, so with `redux-color` the reference draws the row rectangles without a fill path (the first row group has one path). ferrigura reads the tokens when a theme has them and draws no fill otherwise.
 - **A box without attributes wraps at 120**, the `flowchart.wrappingWidth`, in the declared font size; an attribute cell never wraps because its wrap width is its own width plus 100.
 - **The minimum-width test uses an integer.** `calculateTextWidth` rounds, so `calc(label) + 2·padding < 100` compares a rounded value, while the cells' boxes come from the SVG text's `getBBox`.

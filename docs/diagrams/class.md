@@ -63,7 +63,7 @@ The text goes through the shared preparation (front matter, directives), whole-l
 
 **Grammar** (`class/grammar.rs`). Recursive descent over the tokens; each DB call is made where Jison's reduction makes it. `class/db.rs` is the DB with its setters, `class/member.rs` is `ClassMember` and `parseGenericTypes`, and `src/url.rs` is `sanitizeUrl` of `@braintree/sanitize-url` and `formatUrl`.
 
-**Sanitizing.** The class parser reads settings after the site configuration, front matter and `init` directives are merged. Top-level `htmlLabels` takes precedence over `flowchart.htmlLabels` and defaults to `true`. With it enabled, `strict`, `antiscript`, and `sandbox` run the script-removal pass before the final pass. An unrecognized `securityLevel` string uses Mermaid's escaping step before the final pass. `loose` and `htmlLabels: false` go directly to the final pass. The final pass always uses the built-in filters, which remove `style` elements. The sanitizer runs the anchor hooks in every pass so their behavior is consistent across renders.
+**Sanitizing.** The class parser reads settings after the site configuration, front matter and `init` directives are merged; `htmlLabels` comes from the site only, as diagram text cannot set it. Top-level `htmlLabels` takes precedence over `flowchart.htmlLabels` and defaults to `true`. With it enabled, `strict`, `antiscript`, and `sandbox` run the script-removal pass before the final pass. An unrecognized `securityLevel` string uses Mermaid's escaping step before the final pass. `loose` and `htmlLabels: false` go directly to the final pass. The final pass always uses the built-in filters, which remove `style` elements. The sanitizer runs the anchor hooks in every pass so their behavior is consistent across renders.
 
 Quirks of the reference's grammar that are kept on purpose, because a fix would show as a difference:
 
@@ -103,7 +103,7 @@ Quirks of the reference's grammar that are kept on purpose, because a fix would 
 ## Differences from Mermaid
 
 - **Labels are SVG text**, also with `htmlLabels: true` ([0009](../decisions/0009-svg-text-labels.md)). The row texts take the geometry of the reference's `htmlLabels: false` path whatever the setting: a text padding of 3 and a shift of 4.
-- **`layout: dagre`** is laid out with ELK ([0012](../decisions/0012-layout-engines-ported-exactly.md)); `look: handDrawn` takes the classic geometry.
+- **`layout: dagre`** is laid out with ELK ([0012](../decisions/0012-layout-engines-ported-exactly.md)); `look: handDrawn` in the site configuration takes the classic geometry.
 - **Callbacks** (`click A call f()`) set `haveCallback` and the `clickable` class, and the function is not kept ([0006](../decisions/0006-rust-only-no-browser.md)).
 - **`sanitizeUrl`** follows `@braintree/sanitize-url` 7.1.2 on the `url` crate, with three differences: it does not percent-encode a caret in the path of an `http(s)` URL, it rejects an `xn--` label whose punycode does not decode, and it bounds obfuscation decoding to 8 passes (failing closed to `about:blank` on deeply nested escapes rather than running unbounded passes). A lone surrogate that an entity could produce becomes U+FFFD, since a Rust string cannot hold it.
 - **Curves.** `class.curve` and the top-level `curve` are accepted and draw nothing differently: the default rendering draws every relation with rounded corners ([0023](../decisions/0023-the-default-rendering.md)).

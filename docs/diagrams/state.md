@@ -94,7 +94,7 @@ Quirks of the reference that are kept on purpose:
 ## Differences from Mermaid
 
 - **Labels are SVG text**, also with `htmlLabels: true` ([0009](../decisions/0009-svg-text-labels.md)).
-- **`layout: dagre`** is laid out with ELK ([0012](../decisions/0012-layout-engines-ported-exactly.md)); `look: handDrawn` takes the classic geometry.
+- **`layout: dagre`** is laid out with ELK ([0012](../decisions/0012-layout-engines-ported-exactly.md)); `look: handDrawn` in the site configuration takes the classic geometry.
 - **One `extract`.** The reference runs `extract` at the parse and again when it draws, and `docTranslator` twice during the parse; the second runs give the same states, relations, classes and links, so the port runs it once. The exception is the trimmed-id case above, which the parse reproduces.
 - **Clicked state links.** Unless `securityLevel` is `loose`, disallowed URL schemes are replaced with `about:blank` at render time while accepted URLs stay verbatim.
 - **Callbacks** are not kept ([0006](../decisions/0006-rust-only-no-browser.md)).

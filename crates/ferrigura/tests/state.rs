@@ -31,11 +31,19 @@ fn a_state_diagram_is_a_statediagram_root_with_its_barb_markers() {
 
 #[test]
 fn a_classic_state_diagram_points_its_edges_at_the_plain_barb() {
-    let text = "%%{init: {\"look\":\"classic\"}}%%\nstateDiagram\n  A --> B\n";
-    let svg = render(text, &Value::empty_object()).expect("renders");
+    let site = Value::from(serde_json::json!({ "look": "classic" }));
+    let svg = render("stateDiagram\n  A --> B\n", &site).expect("renders");
     assert!(svg.contains("_stateDiagram-barbEnd\""), "{svg}");
     assert!(svg.contains("_stateDiagram-barbEnd)\""), "{svg}");
     assert!(!svg.contains("_stateDiagram-barbEnd-margin\""), "{svg}");
+}
+
+#[test]
+fn diagram_text_cannot_change_the_look() {
+    // Mermaid 13 ignores `look` in diagram text; only the site sets it.
+    let text = "%%{init: {\"look\":\"classic\"}}%%\nstateDiagram\n  A --> B\n";
+    let svg = render(text, &Value::empty_object()).expect("renders");
+    assert!(svg.contains("_stateDiagram-barbEnd-margin)\""), "{svg}");
 }
 
 #[test]

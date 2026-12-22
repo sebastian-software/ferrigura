@@ -196,7 +196,7 @@ The other unified diagrams build their own layout data and call the same `measur
 - **Layout metadata.** Vertices and expanded subgraphs pass `row`, `column`, `horizontalAlign` and `verticalAlign` to the layout data. Expanded subgraphs also pass `algorithm`. The placement fields stay out of the canonical vertex JSON. They do not enable a grid layout.
 - **Padding.** The padding is `flowchart.padding || 8`, which also replaces a configured `0`; a subgraph's padding is the constant 8.
 - **Edges.** Each edge carries `thickness` and `pattern` (there is no `stroke` field), the classes `edge-thickness-normal edge-pattern-solid flowchart-link` (repeated tokens included), its styles, and a curve from `interpolate` or `flowchart.curve`. A user class name never reaches the edge's classes; it reaches only the compiled styles.
-- **Look.** `look` is read from the globals. A flowchart that sets none is `neo` with the theme `redux-color`: these are the flowchart section's defaults, which the resolved configuration puts on the top level.
+- **Look.** `look` is read from the globals. Diagram text cannot set it, as in Mermaid 13; only the site configuration can. A flowchart that sets none is `neo` with the theme `redux-color`: these are the flowchart section's defaults, which the resolved configuration puts on the top level.
 - **Sanitization.** `getData` does not sanitize; the DB did, and `labelHelper` sanitizes a node label once more when it draws it.
 
 The `*_get_data_spec.rs` tests in `crates/ferrigura-render/tests` check the layout data against the cases of the reference's `getData` specs.
@@ -296,7 +296,7 @@ Terminal labels, `slideTerminalLabelsOffFrames` and the like are in `terminal.rs
 - **Labels are SVG text, not HTML** ([0009](../decisions/0009-svg-text-labels.md)). `htmlLabels: true` is drawn as SVG text too.
 - **Fonts are embedded by default** ([0010](../decisions/0010-text-measurement-and-fonts.md)). Every text run has an explicit `x` in both output modes.
 - **Colors are custom properties with attribute fallbacks** ([0011](../decisions/0011-themes-as-css-variables.md)), and only the themes `redux-color` and `redux-dark-color` ship.
-- **`look: handDrawn`** is drawn with the classic geometry and plain elements.
+- **`look: handDrawn`** in the site configuration is drawn with the classic geometry and plain elements.
 - **ELK algorithms.** On the ELK path, `layout: dagre`, the other `elk.*` algorithms and a container's `algorithm` other than layered are laid out with Layered, with a warning ([0012](../decisions/0012-layout-engines-ported-exactly.md)).
 - **Inherited shape names** such as `constructor` are rejected.
 - **Error messages** from the grammar are ferrigura's own ([0007](../decisions/0007-hand-written-parsers.md)).
