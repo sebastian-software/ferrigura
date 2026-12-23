@@ -8,7 +8,7 @@ import {
 } from 'ferramenta-family/monografie';
 
 import comparisons from '../data/renderer-comparison.json';
-import { Source } from './homepage-specimens';
+import { Source } from './source';
 
 type RendererId = 'beautiful-mermaid' | 'ferrigura' | 'mermaid12' | 'mermaid13' | 'mmdr' | 'pele';
 type CompetitorId = Exclude<RendererId, 'ferrigura'>;

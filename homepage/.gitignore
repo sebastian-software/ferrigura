@@ -5,6 +5,7 @@ app/routes.ts
 app/data/site.json
 app/data/navigation.json
 app/data/coverage.json
+app/data/benchmark.json
 app/routes/guide/
 app/routes/reference/
 app/routes/diagrams/
@@ -16,3 +17,4 @@ public/notices/
 public/docs-images/
 public/fonts/
 app/data/source-code.json
+app/data/source-code-foundry.json

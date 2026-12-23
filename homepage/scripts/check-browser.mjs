@@ -67,9 +67,12 @@ try {
   }
 
   await verifyExample(page, origin);
+  await verifyTypes(page, origin);
+  await verifyDialogs(page);
   await verifyHierarchyComparison(page);
   await verifyMagazine(page);
   await verifyRenderersPage(page, origin);
+  await verifyCycle(page, origin);
   await verifyLayouts(page, origin);
   await verifyNavigation(page, origin);
   await verifyHeaderMenu(page, origin);
@@ -88,68 +91,116 @@ try {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await capture(page, origin);
   console.log(
-    'Verified all pages at eight widths, diagram choices and files, ELK/TALA comparisons, both menus, search, focus return, reduced motion and runtime errors.'
+    'Verified all pages at eight widths, diagram choices and files, the color scheme switch, dialogs, renderer and ELK/TALA comparisons, both menus, search, focus return, reduced motion and runtime errors.'
   );
 } finally {
   await browser?.close();
   await previewServer?.close();
 }
 
-async function verifyOverview(page, choice, example) {
-  for (const width of [375, 1440]) {
-    await page.setViewportSize({ width, height: 900 });
-    await choice.getByRole('button', { name: 'Overview' }).click();
-    const grid = example.locator('.fgr-overview');
-    assert.equal(await grid.getByRole('button').count(), 10);
-    assert(await grid.evaluate((element) => element.scrollWidth <= element.clientWidth));
-    for (const image of await grid.locator('img').all()) {
-      await image.scrollIntoViewIfNeeded();
-      await image.evaluate((element) => element.decode());
-    }
-    await grid.getByRole('button', { name: 'Sequence' }).click();
-    await example
-      .locator('svg[id="homepage-sequence"] .frame-wash')
-      .first()
-      .waitFor({ state: 'attached' });
-    await verifySourceColors(example, 'Sequence');
+/** Every diagram type of the workbench: its choice, live text, syntax colors and file. */
+async function verifyTypes(page, origin) {
+  const types = page.locator('#types');
+  for (const [tab, group, choices] of [
+    [
+      'Graphs',
+      'Graph type',
+      [
+        ['class', 'Class'],
+        ['state', 'State'],
+        ['er', 'Entity relationship'],
+        ['flowchart', 'Flowchart'],
+      ],
+    ],
+    [
+      'Time and ideas',
+      'Time and idea type',
+      [
+        ['gantt', 'Gantt'],
+        ['mindmap', 'Mindmap'],
+        ['sequence', 'Sequence'],
+      ],
+    ],
+    [
+      'Charts',
+      'Chart type',
+      [
+        ['pie', 'Pie'],
+        ['quadrant', 'Quadrant'],
+        ['xychart', 'XY chart'],
+      ],
+    ],
+  ]) {
+    await types.getByRole('tab', { name: tab }).click();
+    const panel = types.getByRole('tabpanel');
+    const choice = panel.getByRole('group', { name: group, exact: true });
+    assert.equal(await choice.getByRole('button').count(), choices.length);
+    for (const [id, label] of choices) await verifyType({ page, origin, panel, choice, id, label });
   }
 }
 
+async function verifyType({ page, origin, panel, choice, id, label }) {
+  const button = choice.getByRole('button', { name: label, exact: true });
+  await button.click();
+  await panel.locator(`svg[id="homepage-${id}"]`).waitFor();
+  assert.equal(
+    await button.getAttribute('aria-pressed'),
+    'true',
+    `The ${label} choice is not pressed`
+  );
+  assert((await panel.locator('svg text').count()) > 0, 'Diagram labels must remain SVG text');
+  assert.equal(await panel.locator('foreignObject').count(), 0);
+  await verifySourceColors(panel, label);
+  const file = await panel.getByRole('link', { name: 'Open the SVG file' }).getAttribute('href');
+  const response = await page.request.get(new URL(file, origin).href);
+  const body = await response.text();
+  assert(
+    response.ok() && body.includes(`id="homepage-${id}"`),
+    `The ${label} file link does not lead to its SVG`
+  );
+}
+
+/** The opening switch changes only the CSS color scheme, and the drawing's colors follow. */
 async function verifyExample(page, origin) {
   await page.goto(new URL('/', origin).href, { waitUntil: 'load' });
   const example = page.locator('#example');
-  const choice = example.getByRole('group', { name: 'Diagram type', exact: true });
-  await verifyOverview(page, choice, example);
-  for (const [id, label] of [
-    ['class', 'Class'],
-    ['gantt', 'Gantt'],
-    ['pie', 'Pie'],
-    ['quadrant', 'Quadrant'],
-    ['sequence', 'Sequence'],
-    ['er', 'Entity relationship'],
-    ['state', 'State'],
-    ['mindmap', 'Mindmap'],
-    ['xychart', 'XY chart'],
-    ['flowchart', 'Flowchart'],
+  const choice = example.getByRole('group', { name: 'Page color scheme', exact: true });
+  const drawing = example.locator('svg[id="homepage-release"]');
+  const labelColor = () =>
+    drawing
+      .locator('text')
+      .first()
+      .evaluate((label) => getComputedStyle(label).fill);
+  const markup = () => drawing.evaluate((element) => element.outerHTML);
+  const dark = { color: await labelColor(), markup: await markup() };
+  await choice.getByRole('button', { name: 'On a light page', exact: true }).click();
+  assert.notEqual(await labelColor(), dark.color, 'The drawing ignores the page color scheme');
+  assert.equal(await markup(), dark.markup, 'The color scheme switch replaced the drawing');
+  await choice.getByRole('button', { name: 'On a dark page', exact: true }).click();
+  assert.equal(await labelColor(), dark.color);
+  await verifySourceColors(example, 'Release');
+}
+
+/** The dialogs take the focus, close on Escape and give the focus back. */
+async function verifyDialogs(page) {
+  for (const [opener, title] of [
+    ['Every type in milliseconds', 'Render times per type'],
+    ['How we measured', 'How we measured'],
+    ['See the checks for each type', 'Checks per diagram type'],
   ]) {
-    await choice.getByRole('button', { name: label, exact: true }).click();
-    await example.locator(`svg[id="homepage-${id}"]`).waitFor();
-    assert.equal(
-      await choice.getByRole('button', { name: label, exact: true }).getAttribute('aria-pressed'),
-      'true',
-      `The ${label} choice is not pressed`
-    );
-    assert((await example.locator('svg text').count()) > 0, 'Diagram labels must remain SVG text');
-    assert.equal(await example.locator('foreignObject').count(), 0);
-    await verifySourceColors(example, label);
-    const file = await example
-      .getByRole('link', { name: 'Open the SVG file' })
-      .getAttribute('href');
-    const response = await page.request.get(new URL(file, origin).href);
-    const body = await response.text();
+    const button = page.getByRole('button', { name: opener, exact: true });
+    await button.click();
+    const dialog = page.getByRole('dialog', { name: title, exact: true });
+    await dialog.waitFor();
     assert(
-      response.ok() && body.includes(`id="homepage-${id}"`),
-      `The ${label} file link does not lead to its SVG`
+      await dialog.evaluate((element) => element.contains(document.activeElement)),
+      `The dialog ${title} does not take the focus`
+    );
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'hidden' });
+    assert(
+      await button.evaluate((element) => element === document.activeElement),
+      `The dialog ${title} does not return the focus`
     );
   }
 }
@@ -174,6 +225,11 @@ async function verifyHierarchyComparison(page) {
     await img.waitFor();
     await img.evaluate((image) => image.decode());
   }
+  const example = section.getByRole('group', { name: 'Example', exact: true });
+  await example.getByRole('button', { name: 'Software delivery', exact: true }).click();
+  const cycle = section.locator('img[src="/renderer-comparison/delivery-cycle-ferrigura.svg"]');
+  await cycle.waitFor();
+  await cycle.evaluate((image) => image.decode());
 }
 
 async function verifyRenderersPage(page, origin) {
@@ -206,12 +262,6 @@ async function verifyMagazine(page) {
   assert.equal(sources.length, 5);
   assert.equal(new Set(sources).size, 5);
   await verifyBanner(page, sources);
-  const views = page.getByRole('group', { name: 'Diagram view' });
-  for (const name of ['Source', 'SVG', 'Both']) {
-    await views.getByRole('button', { name, exact: true }).click();
-    assert.equal(await page.locator('#example .fgr-drawing').count(), name === 'Source' ? 0 : 1);
-    assert.equal(await page.locator('#example .fgr-source').count(), name === 'SVG' ? 0 : 1);
-  }
   await page.locator('#install').getByRole('button', { name: 'CLI' }).click();
   assert.equal(
     await page.locator('#install .mono-command code').textContent(),
@@ -239,8 +289,10 @@ async function verifyBanner(page, sources) {
     assert.equal(await page.locator(`.mono-chapter${href}`).count(), 1, `${href} is no chapter`);
 }
 
-async function checkCycle(homeComparison) {
-  const cycle = homeComparison.locator('.fgr-cycle');
+async function verifyCycle(page, origin) {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(new URL('/comparisons/feedback-loops/', origin).href, { waitUntil: 'load' });
+  const cycle = page.locator('.fgr-cycle').first();
   const pictures = cycle.locator('img');
   assert.equal(await pictures.count(), 6);
   for (const picture of await pictures.all()) {
@@ -262,9 +314,10 @@ async function checkCycle(homeComparison) {
 async function openLayouts(page, origin) {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(new URL('/', origin).href, { waitUntil: 'load' });
-  const homeComparison = page.locator('#layout-engines');
-  await checkCycle(homeComparison);
-  await homeComparison.getByRole('link', { name: 'Compare ELK and TALA' }).click();
+  await page
+    .locator('#visual-hierarchy')
+    .getByRole('link', { name: 'Compare ELK and TALA' })
+    .click();
   await page.waitForURL('**/comparisons/elk-and-tala/');
 }
 

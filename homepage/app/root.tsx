@@ -62,6 +62,7 @@ export default function Root() {
       repository="https://github.com/sebastian-software/ferrigura"
       sections={sections}
       start={{ href: '#install' }}
+      homeTheme="foundry"
       homeClassName="fgr-site"
       docsClassName="fgr-docs"
       footer={

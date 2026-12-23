@@ -2,19 +2,27 @@ import type { ArdoMetaFunction } from 'ardo/runtime';
 
 import {
   MonoActions,
+  MonoHeroInstall,
   MonoProductPage,
   type MonoProductPageProps,
 } from 'ferramenta-family/monografie';
 import { banner, opening } from 'ferramenta-family/photography/ferrigura';
 import { displayName, WORKSHOP } from 'ferramenta-family/registry';
 
-import { Alternatives, Checked, Family, Runtimes } from '../components/feature-sections';
-import { Focus } from '../components/focus-section';
+import { Alternatives, Checked, Finale, Runtimes } from '../components/feature-sections';
 import { grouped, tool } from '../components/homepage-data';
-import { HomepageLayouts } from '../components/layout-comparison';
-import { Explainer, Schemes, Text, VisualHierarchy } from '../components/story-sections';
+import {
+  Explainer,
+  Overview,
+  Performance,
+  Pipeline,
+  Schemes,
+  Text,
+  Types,
+  VisualHierarchy,
+} from '../components/story-sections';
+import benchmark from '../data/benchmark.json';
 import coverage from '../data/coverage.json';
-import samples from '../data/diagram-samples.json';
 import { nodeVersion, releaseLine, rustVersion } from '../version';
 
 // oxlint-disable-next-line react/only-export-components -- Ardo reads route metadata.
@@ -31,7 +39,6 @@ export const handle = { layout: 'bare' };
 
 const install = {
   label: 'Installation',
-  bridge: 'You have seen what Ferrigura draws and where it runs; the rest takes one command.',
   title: 'Draw your first diagram.',
   lead: (
     <>
@@ -79,45 +86,49 @@ export default function HomePage() {
           instrumentLabel: opening.alt,
           kicker: `${tool.what} · ${releaseLine} · Rust, Node.js and CLI`,
           title: displayName(tool),
-          subtitle: 'A diagram you can edit in a pull request.',
+          subtitle: 'Mermaid diagrams. No browser required.',
           pitch: (
             <>
-              Change a line of Mermaid alongside the code it explains. Ferrigura draws the SVG
-              during your build, without launching a browser. The fonts travel with the diagram, and
-              readers can still select the labels.{' '}
-              <a href="#example">Explore ten diagrams&nbsp;↓</a>
+              <p>
+                Ferrigura renders ten Mermaid diagram types to standalone SVG in Rust, from Node.js,
+                Cargo or your shell. The fonts travel inside each file, so labels stay sharp and
+                selectable.
+              </p>
+              <MonoHeroInstall
+                commands={install.commands.map(({ value, label, command }) => ({
+                  id: value,
+                  label,
+                  command,
+                }))}
+              />
             </>
           ),
           figures: [
             {
               value: coverage.types.length,
-              label: 'Mermaid diagram types, drawn to SVG without a browser',
+              label: 'Mermaid diagram types, each with a parser and renderer in Rust',
               href: '#types',
             },
             {
-              value: samples.file.htmlElements,
-              label:
-                'HTML elements in the sample flowchart’s SVG: its labels stay selectable SVG text',
-              href: '#text',
+              value: `${benchmark.median.ferrigura} ms`,
+              label: `median render across ${benchmark.inputs} benchmark diagrams`,
+              href: '#performance',
             },
             {
               value: grouped(coverage.parsed),
-              label: `test inputs that Ferrigura’s parsers read exactly as Mermaid ${coverage.mermaid} reads them`,
+              label: `test inputs read exactly as Mermaid ${coverage.mermaid} reads them`,
               href: '#checked',
             },
             {
               value: install.commands.length,
-              label: 'ways to run one Rust engine: a crate, a Node.js addon and a command line',
+              label: 'ways to run one engine: Node.js addon, Rust crate and command line',
               href: '#runtimes',
             },
           ],
         }}
         guide="/guide/getting-started/"
         install={install}
-        close={{
-          line: 'Edit the Mermaid. Ship the SVG.',
-          text: 'Ferrigura draws the diagram during your build, from Rust, Node.js or the command line. The guides cover the rest: fonts for offline builds, the choice of layout engine and draw animation.',
-        }}
+        finale={<Finale />}
         links={
           <MonoActions>
             <a href="/reference/npm/">Node.js API</a>
@@ -130,15 +141,16 @@ export default function HomePage() {
         }
       >
         <Explainer />
-        <Focus />
-        <VisualHierarchy />
+        <Overview />
+        <Performance />
         <Text />
-        <HomepageLayouts />
+        <Pipeline />
+        <Types />
+        <VisualHierarchy />
         <Schemes />
         <Checked />
-        <Alternatives />
         <Runtimes />
-        <Family />
+        <Alternatives />
       </MonoProductPage>
     </div>
   );
