@@ -4,6 +4,11 @@
 //!
 //! A hop rewrites the `d` of the edge that gives way, and, for a neo edge, the dash array of its
 //! style, which the reference recomputes from the new length.
+//!
+//! Merged edges (`crate::flowchart::merge`) are ours: the reference has none. Where they are
+//! involved, two rules of our own apply on top of the port ([`apply_jumps`]): a crossing of a
+//! shared line counts once, however many edges run on it, and the corners next to a hop give way
+//! so that the hop is drawn whole on a straight run, clear of the bend.
 
 use super::geom::Point;
 use super::path::{
@@ -22,6 +27,13 @@ const MIN_USEFUL_RADIUS_RATIO: f64 = 0.6;
 
 /// `ENDPOINT_EPSILON`: crossings this close to an end of a segment are not crossings.
 const ENDPOINT_EPSILON: f64 = 1e-6;
+
+/// Ours: the straight run a hop of a merged drawing keeps from a corner that gives way for it,
+/// wider than [`CORNER_JUMP_CLEARANCE`] so that a hop next to a fork does not read as part of it.
+const FORK_JUMP_CLEARANCE: f64 = 4.0;
+
+/// Ours: how close two crossings of one segment must be to count as one.
+const SAME_CROSSING: f64 = 1e-3;
 
 /// The hop style of `elk.lineHops`: `arc` unless it is `gap`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -67,6 +79,16 @@ pub struct EdgeGeom {
     /// where the corner next to that end does
     /// ([`generate_rounded_path_joined`](super::path::generate_rounded_path_joined)).
     pub joins: (bool, bool),
+    /// Whether the edge runs on a line together with others: a merged edge, which takes the rules
+    /// of our own (see the module documentation).
+    pub merged: bool,
+}
+
+impl EdgeGeom {
+    /// Whether the hops treat this edge by the rules of merged drawings.
+    fn in_merged_drawing(&self) -> bool {
+        self.merged || self.joins.0 || self.joins.1
+    }
 }
 
 /// A place where two edges cross, with the edge that gives way (`jump_edge`) and the one it hops
@@ -360,6 +382,44 @@ fn offset_points(edge: &EdgeGeom) -> Vec<Point> {
 /// the parts are joined with spaces, unlike `generateRoundedPath`.
 #[must_use]
 pub fn rewrite_edge_path(edge: &EdgeGeom, jumps: &[Crossing], config: &LineJumpConfig) -> String {
+    rewrite_with_corner_limits(edge, jumps, config, &[])
+}
+
+/// A corner cut back to reach at most `limit` along each part from its bend: ours, for a corner
+/// that gives way to a hop. A limit of zero or less leaves a sharp bend (a corner without length).
+fn limited_corner(corner: RoundedCorner, bend: Point, limit: f64) -> RoundedCorner {
+    if limit >= corner.cut_len {
+        return corner;
+    }
+    let scale = limit.max(0.0) / corner.cut_len;
+    let toward = |p: Point| {
+        Point::new(
+            bend.x + (p.x - bend.x) * scale,
+            bend.y + (p.y - bend.y) * scale,
+        )
+    };
+    RoundedCorner {
+        start: toward(corner.start),
+        end: toward(corner.end),
+        cut_len: corner.cut_len * scale,
+    }
+}
+
+/// How far a corner may reach from its bend so that a hop of radius `r`, `along` from the bend on
+/// a straight part through it, is drawn whole and clear of the corner.
+fn room_for_hop(along: f64, r: f64) -> f64 {
+    along - r - FORK_JUMP_CLEARANCE
+}
+
+/// [`rewrite_edge_path`] with the corner at each index of the points reaching at most
+/// `limits[index]` from its bend (missing indices are not limited). The corners of a merged edge
+/// also give way to its own hops (ours).
+fn rewrite_with_corner_limits(
+    edge: &EdgeGeom,
+    jumps: &[Crossing],
+    config: &LineJumpConfig,
+    limits: &[f64],
+) -> String {
     if edge.points.len() < 2 {
         return String::new();
     }
@@ -386,11 +446,35 @@ pub fn rewrite_edge_path(edge: &EdgeGeom, jumps: &[Crossing], config: &LineJumpC
         });
     }
 
+    let mut limits: Vec<f64> = (0..points.len())
+        .map(|index| limits.get(index).copied().unwrap_or(f64::INFINITY))
+        .collect();
+    if rounded && edge.in_merged_drawing() {
+        // The bends at both ends of a segment give way to its hops; a part another edge draws
+        // takes none.
+        let last = segs.len() - 1;
+        for (index, (&(a, b), seg_jumps)) in segs.iter().zip(&by_segment).enumerate() {
+            if (edge.joins.0 && index == 0) || (edge.joins.1 && index == last) {
+                continue;
+            }
+            let seg_len = a.distance(b);
+            for jump in seg_jumps {
+                limits[index] = limits[index].min(room_for_hop(jump.d, config.jump_radius));
+                limits[index + 1] =
+                    limits[index + 1].min(room_for_hop(seg_len - jump.d, config.jump_radius));
+            }
+        }
+    }
+    let corner_at = |index: usize| {
+        rounded_corner_from_ends(&points, index, edge.corner_radius, pulled)
+            .map(|corner| limited_corner(corner, points[index], limits[index]))
+    };
+
     let min_useful_radius = config.jump_radius * MIN_USEFUL_RADIUS_RATIO;
     // A joined end is drawn from or to the corner next to it; the part beyond is another edge's.
     let joined_corner = |join: bool, index: usize| {
         (rounded && join && index > 0 && index + 1 < points.len())
-            .then(|| rounded_corner_from_ends(&points, index, edge.corner_radius, pulled))
+            .then(|| corner_at(index))
             .flatten()
     };
     let join_start = joined_corner(edge.joins.0, 1);
@@ -416,7 +500,7 @@ pub fn rewrite_edge_path(edge: &EdgeGeom, jumps: &[Crossing], config: &LineJumpC
         let mut consumed = 0.0;
         if rounded
             && i > 0
-            && let Some(corner) = rounded_corner_from_ends(&points, i, edge.corner_radius, pulled)
+            && let Some(corner) = corner_at(i)
         {
             consumed = corner.cut_len;
         }
@@ -424,7 +508,7 @@ pub fn rewrite_edge_path(edge: &EdgeGeom, jumps: &[Crossing], config: &LineJumpC
         let mut stop = seg_len;
         let mut upcoming: Option<RoundedCorner> = None;
         if rounded && i + 1 < segs.len() {
-            upcoming = rounded_corner_from_ends(&points, i + 1, edge.corner_radius, pulled);
+            upcoming = corner_at(i + 1);
             if let Some(corner) = upcoming {
                 stop = seg_len - corner.cut_len;
             }
@@ -688,13 +772,26 @@ fn apply_jumps_normalized(rendered: &[EdgeGeom], config: &LineJumpConfig) -> Vec
     if crossings.is_empty() {
         return Vec::new();
     }
+    let merged = rendered.iter().any(EdgeGeom::in_merged_drawing);
     let mut jumps_by_edge: Vec<Vec<Crossing>> = vec![Vec::new(); rendered.len()];
     for crossing in crossings {
         jumps_by_edge[crossing.jump_edge].push(crossing);
     }
+    if merged {
+        for jumps in &mut jumps_by_edge {
+            once_per_line(rendered, jumps);
+        }
+    }
+    let limits = if merged {
+        fork_limits(rendered, &jumps_by_edge, config)
+    } else {
+        vec![Vec::new(); rendered.len()]
+    };
     let mut rewrites = Vec::new();
-    for (index, (edge, jumps)) in rendered.iter().zip(&jumps_by_edge).enumerate() {
-        if jumps.is_empty() {
+    for (index, ((edge, jumps), limits)) in
+        rendered.iter().zip(&jumps_by_edge).zip(&limits).enumerate()
+    {
+        if jumps.is_empty() && limits.is_empty() {
             continue;
         }
         // The curve of an edge the layout did not route is a function in the reference, which
@@ -703,12 +800,150 @@ fn apply_jumps_normalized(rendered: &[EdgeGeom], config: &LineJumpConfig) -> Vec
             Some(curve) if curve_supports_line_hops(curve) => {}
             _ => continue,
         }
-        let d = rewrite_edge_path(edge, jumps, config);
+        let d = rewrite_with_corner_limits(edge, jumps, config, limits);
         let style =
             dash_ends(&edge.style).and_then(|_| rewrite_dash_array(&edge.style, path_length(&d)));
         rewrites.push(Rewrite { index, d, style });
     }
     rewrites
+}
+
+/// Ours: where a segment crosses a line that several merged edges run on, it crosses each of them
+/// at the same point, and the port would shrink those hops to nothing (two hops share the room
+/// between them). Of the crossings of one edge (`jumps`), one per point is kept where a merged
+/// edge is crossed.
+fn once_per_line(edges: &[EdgeGeom], jumps: &mut Vec<Crossing>) {
+    let mut seen: std::collections::HashMap<usize, Vec<usize>> = std::collections::HashMap::new();
+    let mut index = 0;
+    while index < jumps.len() {
+        let crossing = &jumps[index];
+        let on_segment = seen.entry(crossing.seg_index).or_default();
+        let again = on_segment.iter().any(|&kept| {
+            let other = &jumps[kept];
+            (edges[other.other_edge].in_merged_drawing()
+                || edges[crossing.other_edge].in_merged_drawing())
+                && other.point.distance(crossing.point) < SAME_CROSSING
+        });
+        if again {
+            jumps.remove(index);
+        } else {
+            on_segment.push(index);
+            index += 1;
+        }
+    }
+}
+
+/// A hop as the forks see it: where it is, the direction of the segment it is cut into, and the
+/// side its arc bulges to (`None` for a gap).
+struct Hop {
+    point: Point,
+    along: (f64, f64),
+    bulge: Option<(f64, f64)>,
+}
+
+impl Hop {
+    /// The hop of `jump`, a crossing of `edge`, which lies inside a segment of the edge: a segment
+    /// with length.
+    fn of(edge: &EdgeGeom, jump: &Crossing, style: JumpStyle) -> Self {
+        let (a, b) = (edge.points[jump.seg_index], edge.points[jump.seg_index + 1]);
+        let length = a.distance(b);
+        let along = ((b.x - a.x) / length, (b.y - a.y) / length);
+        // With y pointing down, the arc of `arc_sweep` 1 bulges to the left of its direction.
+        let bulge = (style == JumpStyle::Arc).then(|| {
+            if arc_sweep((a, b)) == 1 {
+                (along.1, -along.0)
+            } else {
+                (-along.1, along.0)
+            }
+        });
+        Self {
+            point: jump.point,
+            along,
+            bulge,
+        }
+    }
+}
+
+/// Ours: how far the corner at each bend of each edge may reach so that it gives way to the hops
+/// next to it. A merged edge that joins a line drawn by another turns onto it at its fork; a hop
+/// on that line, or over it, closer to the fork than its corner and a hop's room, cuts the
+/// corner back. An edge without such a corner gets no limits (an empty list).
+fn fork_limits(
+    edges: &[EdgeGeom],
+    jumps_by_edge: &[Vec<Crossing>],
+    config: &LineJumpConfig,
+) -> Vec<Vec<f64>> {
+    let mut hops: Vec<Hop> = jumps_by_edge
+        .iter()
+        .zip(edges)
+        .filter(|(_, edge)| edge.curve.as_deref().is_some_and(curve_supports_line_hops))
+        .flat_map(|(jumps, edge)| {
+            jumps
+                .iter()
+                .map(|jump| Hop::of(edge, jump, config.jump_style))
+        })
+        .collect();
+    hops.sort_by(|a, b| a.point.x.total_cmp(&b.point.x));
+    edges
+        .iter()
+        .map(|edge| {
+            let n = edge.points.len();
+            if edge.curve.as_deref() != Some("rounded") || n < 3 {
+                return Vec::new();
+            }
+            let mut limits = vec![f64::INFINITY; n];
+            let mut limited = false;
+            let offset = offset_points(edge);
+            let pulled = if edge.from_ends {
+                pulled_back(&edge.points, &offset)
+            } else {
+                (0.0, 0.0)
+            };
+            // The fork's bend and the end of the part another edge draws.
+            let forks = [(edge.joins.0, 1, 0), (edge.joins.1, n - 2, n - 1)];
+            for (joined, bend_index, end_index) in forks {
+                // A bend without a corner, where the part another edge draws has no length or
+                // runs straight on, has nothing to give.
+                let Some(corner) = joined
+                    .then(|| {
+                        rounded_corner_from_ends(&offset, bend_index, edge.corner_radius, pulled)
+                    })
+                    .flatten()
+                else {
+                    continue;
+                };
+                let bend = edge.points[bend_index];
+                let end = edge.points[end_index];
+                let length = bend.distance(end);
+                let (ux, uy) = ((end.x - bend.x) / length, (end.y - bend.y) / length);
+                // Only a hop closer to the bend than this can cut the corner back.
+                let reach = corner.cut_len + config.jump_radius + FORK_JUMP_CLEARANCE;
+                let first = hops.partition_point(|hop| hop.point.x < bend.x - reach);
+                let last = hops.partition_point(|hop| hop.point.x <= bend.x + reach);
+                for hop in &hops[first..last] {
+                    let (wx, wy) = (hop.point.x - bend.x, hop.point.y - bend.y);
+                    let along = wx * ux + wy * uy;
+                    let across = (wx * uy - wy * ux).abs();
+                    if along > 0.0 && across < SAME_CROSSING {
+                        // The hop reaches toward the fork where it runs on the forked line, or
+                        // where it bulges back over it; otherwise only its line does.
+                        let runs_on = (hop.along.0 * ux + hop.along.1 * uy).abs() > 0.5;
+                        let bulges_back =
+                            hop.bulge.is_some_and(|(bx, by)| bx * ux + by * uy < -0.5);
+                        let room = if runs_on || bulges_back {
+                            room_for_hop(along, config.jump_radius)
+                        } else {
+                            along - FORK_JUMP_CLEARANCE
+                        };
+                        limits[bend_index] = limits[bend_index].min(room);
+                        limited |= room < corner.cut_len;
+                    }
+                }
+            }
+            // A corner that keeps its whole reach needs no new path.
+            if limited { limits } else { Vec::new() }
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -730,7 +965,46 @@ mod tests {
             corner_radius: crate::unified::path::ROUNDED_RADIUS,
             from_ends: false,
             joins: (false, false),
+            merged: false,
         }
+    }
+
+    /// An edge of a merged group, rounded as the default rendering rounds, whose ends join a line
+    /// another edge draws as `joins`.
+    fn merged(id: &str, points: Vec<Point>, joins: (bool, bool)) -> EdgeGeom {
+        EdgeGeom {
+            joins,
+            merged: true,
+            corner_radius: crate::style::EDGE_RADIUS,
+            from_ends: true,
+            ..edge(id, points, Some("rounded"))
+        }
+    }
+
+    fn rewritten(rewrites: &[Rewrite], index: usize) -> Option<&str> {
+        rewrites
+            .iter()
+            .find(|rewrite| rewrite.index == index)
+            .map(|rewrite| rewrite.d.as_str())
+    }
+
+    /// A shared line down from (0, 0), a member that leaves it at (0, 60) to the right, and a
+    /// line across at `y`, which crosses the shared line and the part of the member it shares.
+    fn fork_below(y: f64, merging: bool) -> Vec<EdgeGeom> {
+        let mut lead = merged("lead", vec![p(0.0, 100.0), p(0.0, 0.0)], (false, false));
+        let mut member = merged(
+            "member",
+            vec![p(0.0, 100.0), p(0.0, 60.0), p(40.0, 60.0)],
+            (true, false),
+        );
+        if !merging {
+            for edge in [&mut lead, &mut member] {
+                edge.merged = false;
+                edge.joins = (false, false);
+            }
+        }
+        let across = edge("across", vec![p(-50.0, y), p(50.0, y)], Some("linear"));
+        vec![lead, member, across]
     }
 
     fn config(style: JumpStyle) -> LineJumpConfig {
@@ -896,5 +1170,164 @@ mod tests {
         for (i, rewrite) in rewrites.iter().enumerate() {
             assert_eq!(rewrite.index, i * 2);
         }
+    }
+
+    #[test]
+    fn a_shared_line_is_crossed_once() {
+        let rewrites = apply_jumps(&fork_below(85.0, true), &config(JumpStyle::Arc));
+        assert_eq!(
+            rewritten(&rewrites, 2),
+            Some("M-50,85 L-6,85 A6,6 0 0 1 6,85 L50,85")
+        );
+    }
+
+    #[test]
+    fn an_edge_on_a_shared_line_is_crossed_once_with_it() {
+        // An edge of its own that runs on the shared line, listed first, and the lead.
+        let mut edges = fork_below(85.0, true);
+        edges[1] = edge("on", vec![p(0.0, 100.0), p(0.0, 0.0)], Some("linear"));
+        edges.swap(0, 1);
+        let rewrites = apply_jumps(&edges, &config(JumpStyle::Arc));
+        assert_eq!(
+            rewritten(&rewrites, 2),
+            Some("M-50,85 L-6,85 A6,6 0 0 1 6,85 L50,85")
+        );
+    }
+
+    #[test]
+    fn a_join_that_runs_straight_on_has_no_corner_to_give() {
+        let mut edges = fork_below(75.0, true);
+        edges[1].points = vec![p(0.0, 100.0), p(0.0, 60.0), p(0.0, 40.0)];
+        let rewrites = apply_jumps(&edges, &config(JumpStyle::Arc));
+        assert!(rewritten(&rewrites, 2).is_some_and(|d| d.contains("A6,6")));
+        assert_eq!(rewritten(&rewrites, 1), None);
+    }
+
+    #[test]
+    fn the_port_lets_coincident_hops_cancel_out() {
+        // Without merging, two edges that overlap are crossed twice at one point, and the port
+        // shares the room between the two hops until none is left.
+        let rewrites = apply_jumps(&fork_below(85.0, false), &config(JumpStyle::Arc));
+        assert_eq!(rewritten(&rewrites, 2), Some("M-50,85 L50,85"));
+        assert_eq!(rewritten(&rewrites, 1), None);
+    }
+
+    #[test]
+    fn a_fork_gives_its_corner_to_a_hop_that_bulges_back_over_it() {
+        // The hop at y = 75 bulges up toward the fork at y = 60: its arc, 6, and the clearance,
+        // 4, leave the corner 5 of the 15 between them.
+        let rewrites = apply_jumps(&fork_below(75.0, true), &config(JumpStyle::Arc));
+        assert_eq!(
+            rewritten(&rewrites, 2),
+            Some("M-50,75 L-6,75 A6,6 0 0 1 6,75 L50,75")
+        );
+        assert_eq!(rewritten(&rewrites, 1), Some("M0,65 Q0,60 5,60 L40,60"));
+    }
+
+    #[test]
+    fn a_fork_far_from_the_hop_keeps_its_corner() {
+        let rewrites = apply_jumps(&fork_below(90.0, true), &config(JumpStyle::Arc));
+        assert!(rewritten(&rewrites, 2).is_some_and(|d| d.contains("A6,6")));
+        assert_eq!(rewritten(&rewrites, 1), None);
+    }
+
+    #[test]
+    fn a_fork_keeps_only_the_line_of_a_hop_that_bulges_away_clear() {
+        // The member comes in along y = 40 and joins the shared line there, which runs up, so the
+        // hop at y = 30 bulges away from the join: only the crossing line needs the clearance.
+        let lead = merged("lead", vec![p(0.0, 0.0), p(0.0, 100.0)], (false, false));
+        let member = merged(
+            "member",
+            vec![p(40.0, 40.0), p(0.0, 40.0), p(0.0, 0.0)],
+            (false, true),
+        );
+        let across = edge(
+            "across",
+            vec![p(-50.0, 30.0), p(50.0, 30.0)],
+            Some("linear"),
+        );
+        let rewrites = apply_jumps(&[lead, member, across], &config(JumpStyle::Arc));
+        assert_eq!(rewritten(&rewrites, 1), Some("M40,40 L6,40 Q0,40 0,34"));
+        let gap = apply_jumps(&fork_below(75.0, true), &config(JumpStyle::Gap));
+        assert_eq!(rewritten(&gap, 1), Some("M0,71 Q0,60 11,60 L40,60"));
+    }
+
+    #[test]
+    fn a_fork_gives_way_to_a_hop_on_the_line_it_shares() {
+        // The lead hops on the shared line itself, 20 from the fork.
+        let lead = merged("lead", vec![p(100.0, 0.0), p(0.0, 0.0)], (false, false));
+        let member = merged(
+            "member",
+            vec![p(100.0, 0.0), p(40.0, 0.0), p(40.0, 50.0)],
+            (true, false),
+        );
+        let down = edge("down", vec![p(60.0, -50.0), p(60.0, 50.0)], Some("linear"));
+        let rewrites = apply_jumps(&[lead, member, down], &config(JumpStyle::Arc));
+        assert_eq!(
+            rewritten(&rewrites, 0),
+            Some("M100,0 L66,0 A6,6 0 0 0 54,0 L0,0")
+        );
+        assert_eq!(rewritten(&rewrites, 1), Some("M50,0 Q40,0 40,10 L40,50"));
+    }
+
+    #[test]
+    fn a_merged_edge_gives_its_own_corner_to_a_hop() {
+        let config = config(JumpStyle::Arc);
+        let turn = vec![p(0.0, 0.0), p(100.0, 0.0), p(100.0, 100.0)];
+        let down = edge("down", vec![p(82.0, -50.0), p(82.0, 50.0)], Some("linear"));
+        // The port has no room for a hop 18 before a corner of 14.142, and drops it.
+        let plain = EdgeGeom {
+            merged: false,
+            ..merged("plain", turn.clone(), (false, false))
+        };
+        let rewrites = apply_jumps(&[plain, down.clone()], &config);
+        assert_eq!(
+            rewritten(&rewrites, 0),
+            Some("M0,0 L85.858,0 Q100,0 100,14.142 L100,100")
+        );
+        let lead = merged("lead", turn, (false, false));
+        let rewrites = apply_jumps(&[lead, down], &config);
+        assert_eq!(
+            rewritten(&rewrites, 0),
+            Some("M0,0 L76,0 A6,6 0 0 1 88,0 L92,0 Q100,0 100,8 L100,100")
+        );
+    }
+
+    #[test]
+    fn a_corner_without_room_becomes_a_sharp_bend() {
+        let corner =
+            rounded_corner(p(0.0, 0.0), p(10.0, 0.0), p(10.0, 10.0), 10.0).expect("a corner");
+        assert_eq!(limited_corner(corner, p(10.0, 0.0), 100.0), corner);
+        let sharp = limited_corner(corner, p(10.0, 0.0), -3.0);
+        assert_eq!(sharp.start, p(10.0, 0.0));
+        assert_eq!(sharp.end, p(10.0, 0.0));
+        assert_eq!(sharp.cut_len, 0.0);
+    }
+
+    #[test]
+    fn a_hop_bulges_up_or_to_the_right() {
+        let bulge = |points: Vec<Point>, style| {
+            let line = edge("line", points, Some("linear"));
+            let jump = Crossing {
+                jump_edge: 0,
+                other_edge: 1,
+                seg_index: 0,
+                t: 0.5,
+                point: p(0.0, 0.0),
+            };
+            Hop::of(&line, &jump, style).bulge
+        };
+        let up = Some((0.0, -1.0));
+        let right = Some((1.0, 0.0));
+        assert_eq!(bulge(vec![p(-1.0, 0.0), p(1.0, 0.0)], JumpStyle::Arc), up);
+        let left = bulge(vec![p(1.0, 0.0), p(-1.0, 0.0)], JumpStyle::Arc).expect("a bulge");
+        assert_eq!((left.0 + 0.0, left.1), (0.0, -1.0));
+        assert_eq!(
+            bulge(vec![p(0.0, -1.0), p(0.0, 1.0)], JumpStyle::Arc),
+            right
+        );
+        let upward = bulge(vec![p(0.0, 1.0), p(0.0, -1.0)], JumpStyle::Arc).expect("a bulge");
+        assert_eq!((upward.0, upward.1 + 0.0), (1.0, 0.0));
+        assert_eq!(bulge(vec![p(-1.0, 0.0), p(1.0, 0.0)], JumpStyle::Gap), None);
     }
 }

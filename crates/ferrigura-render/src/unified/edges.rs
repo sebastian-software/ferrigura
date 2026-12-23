@@ -582,6 +582,7 @@ pub(crate) fn prepare_paths(
                     corner_radius: radius,
                     from_ends: true,
                     joins: edges[index].joins,
+                    merged: edges[index].merged,
                 })
                 .collect();
             let config = LineJumpConfig {

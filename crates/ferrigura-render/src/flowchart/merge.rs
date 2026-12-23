@@ -696,6 +696,10 @@ fn join_group(edges: &mut [Edge], members: &[usize], incoming: bool) {
         })
         .unwrap_or(0);
     let lead = routes.remove(lead);
+    edges[lead.index].merged = true;
+    for route in &routes {
+        edges[route.index].merged = true;
+    }
     // The lead draws its route without the steps taken out of it.
     edges[lead.index].points = if incoming {
         lead.points.clone()
@@ -1015,6 +1019,7 @@ mod tests {
             edge(&[(384.0, 58.0), (384.0, 88.0), (212.0, 88.0), (212.0, 114.0)]),
         ];
         join_group(&mut edges, &[0, 1, 2], true);
+        assert!(edges.iter().all(|edge| edge.merged));
         // The straight member leads; the others turn onto its line with a rounded join.
         assert_eq!(edges[1].points.len(), 2);
         assert_eq!(edges[1].arrow_type_end, "arrow_point");
@@ -1023,6 +1028,16 @@ mod tests {
             assert_eq!(edges[turned].arrow_type_end, "none");
             assert_eq!(edges[turned].points.last(), Some(&p(212.0, 114.0)));
         }
+    }
+
+    #[test]
+    fn routes_that_end_apart_do_not_merge() {
+        let mut edges = vec![
+            edge(&[(0.0, 0.0), (0.0, 100.0)]),
+            edge(&[(50.0, 0.0), (50.0, 100.0)]),
+        ];
+        join_group(&mut edges, &[0, 1], true);
+        assert!(edges.iter().all(|edge| !edge.merged));
     }
 
     #[test]

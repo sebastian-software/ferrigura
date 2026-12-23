@@ -43,6 +43,7 @@ fn edge(id: &str, points: &[(f64, f64)]) -> EdgeGeom {
         corner_radius: ferrigura_render::unified::path::ROUNDED_RADIUS,
         from_ends: false,
         joins: (false, false),
+        merged: false,
     }
 }
 
@@ -347,6 +348,18 @@ fn prefers_data_points_the_geometry_edges_js_actually_rendered_over_edge_points(
 #[test]
 #[ignore = "port: DOM (applyLineJumpsToSvg)"]
 fn applies_marker_offsets_so_the_rewritten_endpoint_matches_edges_js() {}
+
+#[test]
+fn measures_a_hop_too_small_for_its_ends_as_the_browser_draws_it() {
+    // A hop's radius is written with three decimals and can fall a hair short of half the run it
+    // spans. SVG scales such an arc up to reach its ends (implementation notes F.6.6), and the
+    // length behind a recomputed dash array counts it the same way: here a half circle of 5.
+    let length = ferrigura_render::unified::path::path_length("M0,0 A2,2 0 0 1 10,0");
+    assert!(
+        (length - 5.0 * std::f64::consts::PI).abs() < 1e-9,
+        "{length}"
+    );
+}
 
 #[test]
 fn recomputes_stroke_dasharray_against_the_new_total_length_to_preserve_neo_look_marker_clearance()

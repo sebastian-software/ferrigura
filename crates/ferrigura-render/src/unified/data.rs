@@ -417,6 +417,10 @@ pub struct Edge {
     /// the part of the route after it is not drawn.
     #[serde(skip)]
     pub joins: (bool, bool),
+    /// Whether the edge runs on a line together with other edges of its merged group
+    /// (`crate::flowchart::merge`): the lead that draws the shared line, or a member that joins it.
+    #[serde(skip)]
+    pub merged: bool,
 }
 
 impl Edge {

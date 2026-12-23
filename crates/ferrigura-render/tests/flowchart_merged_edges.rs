@@ -377,3 +377,196 @@ fn a_small_node_keeps_its_arrowhead_on_its_border() {
     );
     assert!(to.1 < center.1, "{to:?} against {center:?}");
 }
+
+/// The radii of the hops (`A` commands) of a path.
+fn hop_radii(d: &str) -> Vec<f64> {
+    d.split('A')
+        .skip(1)
+        .map(|part| {
+            part.split(',')
+                .next()
+                .and_then(|radius| radius.trim().parse().ok())
+                .expect("a radius")
+        })
+        .collect()
+}
+
+#[test]
+fn every_hop_of_a_merged_drawing_is_whole() {
+    // The crossings of this diagram sit close to the corners and the joins of merged edges, where
+    // the port's hops shrink.
+    let text = "flowchart TD\n  A --> D\n  A --> E\n  B --> D\n  B --> F\n  C --> E\n  C --> F\n";
+    for config in [
+        serde_json::json!({ "lineHops": true }),
+        serde_json::json!({ "lineHops": true, "flowchart": { "curve": "linear" } }),
+    ] {
+        let svg = render(config, text);
+        let ids = [
+            "L_A_D_0", "L_A_E_0", "L_B_D_0", "L_B_F_0", "L_C_E_0", "L_C_F_0",
+        ];
+        let radii: Vec<f64> = ids
+            .iter()
+            .flat_map(|id| hop_radii(path_of(&svg, id)))
+            .collect();
+        assert!(!radii.is_empty());
+        assert!(radii.iter().all(|&radius| radius == 6.0), "{radii:?}");
+    }
+}
+
+mod hops {
+    //! The hops where merged edges take part, on hand-made geometry: the shared line runs down
+    //! x = 0, and the line across it runs along y.
+    use ferrigura_render::unified::geom::Point;
+    use ferrigura_render::unified::line_jumps::{
+        EdgeGeom, JumpStyle, LineJumpConfig, Rewrite, apply_jumps,
+    };
+
+    const ARC: LineJumpConfig = LineJumpConfig {
+        jump_radius: 6.0,
+        jump_style: JumpStyle::Arc,
+    };
+
+    fn line(id: &str, points: &[(f64, f64)], curve: &str) -> EdgeGeom {
+        EdgeGeom {
+            id: id.to_owned(),
+            points: points.iter().map(|&(x, y)| Point::new(x, y)).collect(),
+            curve: Some(curve.to_owned()),
+            arrow_type_start: "none".to_owned(),
+            arrow_type_end: "none".to_owned(),
+            style: String::new(),
+            corner_radius: ferrigura_render::style::EDGE_RADIUS,
+            from_ends: true,
+            joins: (false, false),
+            merged: false,
+        }
+    }
+
+    fn merged(id: &str, points: &[(f64, f64)], joins: (bool, bool)) -> EdgeGeom {
+        EdgeGeom {
+            joins,
+            merged: true,
+            ..line(id, points, "rounded")
+        }
+    }
+
+    fn rewritten(rewrites: &[Rewrite], index: usize) -> Option<&str> {
+        rewrites
+            .iter()
+            .find(|rewrite| rewrite.index == index)
+            .map(|rewrite| rewrite.d.as_str())
+    }
+
+    /// The lead down x = 0 from y = 0, a member that shares it from y = 100 and turns right at
+    /// y = 60 (into a node, so its end joins), and a line across at `y`.
+    fn fork(y: f64) -> Vec<EdgeGeom> {
+        vec![
+            merged("lead", &[(0.0, 0.0), (0.0, 100.0)], (false, false)),
+            merged(
+                "member",
+                &[(40.0, 60.0), (0.0, 60.0), (0.0, 100.0)],
+                (false, true),
+            ),
+            line("across", &[(-50.0, y), (50.0, y)], "linear"),
+        ]
+    }
+
+    #[test]
+    fn a_shared_line_is_crossed_once_whatever_runs_on_it() {
+        let whole = Some("M-50,85 L-6,85 A6,6 0 0 1 6,85 L50,85");
+        assert_eq!(rewritten(&apply_jumps(&fork(85.0), &ARC), 2), whole);
+        // An edge of its own on the shared line, first, and the lead.
+        let mut edges = fork(85.0);
+        edges[1] = line("on", &[(0.0, 0.0), (0.0, 100.0)], "linear");
+        edges.swap(0, 1);
+        assert_eq!(rewritten(&apply_jumps(&edges, &ARC), 2), whole);
+    }
+
+    #[test]
+    fn a_join_gives_its_corner_to_the_hop_beside_it() {
+        // The hop at y = 75 bulges up, back over the join at y = 60: 15 less the arc and the
+        // clearance of 4 leaves the corner 5.
+        let rewrites = apply_jumps(&fork(75.0), &ARC);
+        assert_eq!(rewritten(&rewrites, 1), Some("M40,60 L5,60 Q0,60 0,65"));
+        // A gap does not bulge: the corner keeps clear of the crossing line only.
+        let gap = LineJumpConfig {
+            jump_style: JumpStyle::Gap,
+            ..ARC
+        };
+        let rewrites = apply_jumps(&fork(75.0), &gap);
+        assert_eq!(rewritten(&rewrites, 1), Some("M40,60 L11,60 Q0,60 0,71"));
+        // Far enough away, the corner keeps its radius.
+        assert_eq!(rewritten(&apply_jumps(&fork(90.0), &ARC), 1), None);
+    }
+
+    #[test]
+    fn a_join_gives_way_to_a_hop_bulging_away_less() {
+        // The member joins at y = 40 and shares the line up to y = 0; the hop at y = 30 bulges
+        // up, away from the join.
+        let edges = vec![
+            merged("lead", &[(0.0, 0.0), (0.0, 100.0)], (false, false)),
+            merged(
+                "member",
+                &[(40.0, 40.0), (0.0, 40.0), (0.0, 0.0)],
+                (false, true),
+            ),
+            line("across", &[(-50.0, 30.0), (50.0, 30.0)], "linear"),
+        ];
+        let rewrites = apply_jumps(&edges, &ARC);
+        assert_eq!(rewritten(&rewrites, 1), Some("M40,40 L6,40 Q0,40 0,34"));
+    }
+
+    #[test]
+    fn a_fork_gives_way_to_a_hop_on_the_line_it_leaves() {
+        // The lead runs right along y = 0 and hops at x = 60. The member shares the line from
+        // `from` and leaves it down at x = 40.
+        let edges = |from: f64| {
+            vec![
+                merged("lead", &[(0.0, 0.0), (100.0, 0.0)], (false, false)),
+                merged(
+                    "member",
+                    &[(from, 0.0), (40.0, 0.0), (40.0, 50.0)],
+                    (true, false),
+                ),
+                line("down", &[(60.0, -50.0), (60.0, 50.0)], "linear"),
+            ]
+        };
+        let rewrites = apply_jumps(&edges(100.0), &ARC);
+        assert_eq!(
+            rewritten(&rewrites, 0),
+            Some("M0,0 L54,0 A6,6 0 0 1 66,0 L100,0")
+        );
+        assert_eq!(rewritten(&rewrites, 1), Some("M50,0 Q40,0 40,10 L40,50"));
+        // Past the fork, on the part the lead draws alone, the hop leaves the corner alone.
+        assert_eq!(rewritten(&apply_jumps(&edges(0.0), &ARC), 1), None);
+    }
+
+    #[test]
+    fn a_join_that_runs_straight_on_keeps_its_line() {
+        let mut edges = fork(75.0);
+        edges[1].points = vec![
+            Point::new(0.0, 40.0),
+            Point::new(0.0, 60.0),
+            Point::new(0.0, 100.0),
+        ];
+        let rewrites = apply_jumps(&edges, &ARC);
+        assert_eq!(rewritten(&rewrites, 1), None);
+    }
+
+    #[test]
+    fn a_merged_edge_gives_its_own_corner_to_its_hop() {
+        let turn = [(0.0, 0.0), (100.0, 0.0), (100.0, 100.0)];
+        let down = line("down", &[(82.0, -50.0), (82.0, 50.0)], "linear");
+        // The port has no room for a hop 18 before a corner that reaches 14.142, and drops it.
+        let plain = line("plain", &turn, "rounded");
+        let rewrites = apply_jumps(&[plain, down.clone()], &ARC);
+        assert_eq!(
+            rewritten(&rewrites, 0),
+            Some("M0,0 L85.858,0 Q100,0 100,14.142 L100,100")
+        );
+        let rewrites = apply_jumps(&[merged("lead", &turn, (false, false)), down], &ARC);
+        assert_eq!(
+            rewritten(&rewrites, 0),
+            Some("M0,0 L76,0 A6,6 0 0 1 88,0 L92,0 Q100,0 100,8 L100,100")
+        );
+    }
+}

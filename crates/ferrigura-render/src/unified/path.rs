@@ -1754,6 +1754,13 @@ mod tests {
     }
 
     #[test]
+    fn an_arc_too_small_for_its_ends_is_scaled_up_to_reach_them() {
+        // SVG implementation notes F.6.6: the radius grows to half the chord, 5.
+        let length = path_length("M0,0A2,2 0 0 1 10,0");
+        assert!((length - 5.0 * PI).abs() < 1e-9, "{length}");
+    }
+
+    #[test]
     fn the_length_of_a_half_circle_arc_is_pi_r() {
         let length = path_length("M0,0A5,5 0 0 1 10,0");
         assert!((length - 5.0 * PI).abs() < 1e-9, "{length}");
