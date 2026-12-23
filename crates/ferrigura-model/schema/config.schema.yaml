@@ -101,6 +101,22 @@ properties:
   elk:
     type: object
     properties:
+      connectors:
+        description: |
+          Cuts the longest edges of a dense flowchart into connectors. A cut edge is not drawn
+          across the drawing: it ends at a small marker with a letter near its source and starts
+          again from a marker with the same letter near its target, as the off-page connectors
+          of a classic flowchart do. Each marker links to the other one.
+
+          It applies to a flowchart of the default look that ELK lays out, and it is off unless
+          `true`. The edges to cut are chosen on the drawing as ELK lays it out whole: a diagram
+          needs at least 16 nodes and 20 edges; a target gets a connector when the route of one
+          of its edges is at least 4 times the median route and its two nodes stand apart, and
+          its other edges at least twice the median share the letter. A diagram gets at most 6
+          connectors and one for each 10 edges, and an edge whose removal would split the drawing
+          into separate parts is kept.
+        type: boolean
+        # Unset, it is off.
       mergeEdges:
         description: |
           Elk specific option that allows edges to share path where it convenient. It can make for pretty diagrams but can also make it harder to read the diagram.

@@ -8,6 +8,7 @@
 //! `docs/diagrams/flowchart.md#the-pipeline`.
 
 mod compact;
+pub(crate) mod connectors;
 pub mod data;
 pub(crate) mod merge;
 #[doc(hidden)]
@@ -38,12 +39,21 @@ use crate::unified::{Config, Section, edges, markers};
 
 pub use crate::unified::pipeline::ElkStages;
 
-/// `getData` and the measure step of the unified renderer. With `merge`, the edges that meet one
-/// side of a node alike run together where the view asks for it ([`merge`]): ELK lays such a
-/// diagram out, and TALA does not.
+/// `getData` and the measure step of the unified renderer. With `elk`, for a diagram that ELK lays
+/// out, the edges that meet one side of a node alike run together ([`merge`]) and the longest edges
+/// are cut into connectors ([`connectors`]) where the view asks for it. TALA does neither.
 fn measure(
     input: &Context<'_, FlowchartDiagram, Section<'_>>,
-    merge: bool,
+    elk: bool,
+) -> Result<Measured, RenderError> {
+    measure_cut(input, elk, &[])
+}
+
+/// [`measure`] with the edges of `cuts` cut into connectors ([`connectors::cut`]).
+fn measure_cut(
+    input: &Context<'_, FlowchartDiagram, Section<'_>>,
+    elk: bool,
+    cuts: &[String],
 ) -> Result<Measured, RenderError> {
     let mut data = data::get_data(input.diagram, input.section, input.globals);
     // Mermaid 13 reads a flowchart's labels as plain text unless they are markdown strings.
@@ -61,7 +71,10 @@ fn measure(
     // `flowRenderer-v3-unified.ts` sets the diagram type on the layout data after `getData`.
     data.diagram_type = markers::FLOWCHART.to_owned();
     let config = Config::of(input);
-    data.merge_edges = merge && merge::wanted(&config);
+    data.merge_edges = elk && merge::wanted(&config);
+    if elk && !cuts.is_empty() {
+        connectors::cut(&mut data, cuts, input.id);
+    }
     pipeline::measure(data, &config)
 }
 
@@ -112,7 +125,32 @@ pub fn render_with_overrides(
     let config = Config::of(input);
     let mut measured = measure(input, true)?;
     pipeline::lay_out_for_render(&mut measured, &config)?;
+    cut_long_edges(input, &config, &mut measured)?;
     paint_measured(input, &measured, &config, animation, overridden)
+}
+
+/// With `elk.connectors`, cuts the edges that [`connectors::select`] chooses on the diagram ELK
+/// has laid out, `measured`, and lays the diagram out again without them.
+///
+/// # Errors
+///
+/// Returns the errors of the measure and the layout.
+fn cut_long_edges(
+    input: &Context<'_, FlowchartDiagram, Section<'_>>,
+    config: &Config<'_>,
+    measured: &mut Measured,
+) -> Result<(), RenderError> {
+    if !connectors::wanted(config) {
+        return Ok(());
+    }
+    let cuts = connectors::select(&measured.data);
+    if cuts.is_empty() {
+        return Ok(());
+    }
+    let mut cut = measure_cut(input, true, &cuts)?;
+    pipeline::lay_out_for_render(&mut cut, config)?;
+    *measured = cut;
+    Ok(())
 }
 
 fn paint_measured(
@@ -195,6 +233,11 @@ fn paint_measured(
         &families,
         input.section.tone,
         overridden,
+        measured
+            .data
+            .nodes
+            .iter()
+            .any(crate::unified::shapes::is_connector),
     );
     let markers = edges::markers(id);
     let defs = style::shadow_defs(id, input.section.tone);

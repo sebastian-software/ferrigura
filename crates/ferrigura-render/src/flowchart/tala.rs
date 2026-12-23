@@ -166,6 +166,7 @@ pub fn render_automatic_with_overrides(
         Some(elk.clone())
     };
     crate::unified::pipeline::lay_out_for_render(&mut elk, &config)?;
+    super::cut_long_edges(input, &config, &mut elk)?;
     if let Some(mut tala) = candidate
         && elk.data.edges.iter().any(|e| e.points.len() > 2)
         && matches!(solve(&mut tala, &config, true), Ok(true))

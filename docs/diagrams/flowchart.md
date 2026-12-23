@@ -65,6 +65,19 @@ Every edge keeps its own path element, with its id, its classes, its `linkStyle`
 
 The draw animation draws each path as it stands: the lead draws the shared line with its own route, and every other edge draws up to its join. Mermaid's moving dashes (`animate`) run along each path the same way, and edges with different animations do not merge.
 
+### Connectors
+
+`elk.connectors: true` cuts the longest edges of a dense flowchart, as the off-page connectors of a classic flowchart do. A cut edge is not drawn across the drawing: its source leads to a small exit marker, a filled tag with a letter, and an entry marker with the same letter, an outlined tag, leads into its target. The tags point along the flow. Each marker is a link to its partner, `<a xlink:href="#…">` with the partner's id, and carries a `<title>` that names the node at the other end (`B: to Notify author`, `B: from Lint, Build`). The marker under the pointer and the marker a link has jumped to take a heavier outline. It applies to the default look on the ELK path; the classic and hand-drawn looks and TALA draw every edge.
+
+The edges to cut are chosen on the drawing ELK lays out with every edge (`flowchart/connectors.rs`), and the diagram is then laid out again with the markers in their place, so a render with connectors runs the layout twice:
+
+- A diagram with fewer than 16 nodes or 20 edges gets no connector.
+- The edges are taken by their target: the cut edges into one target that are drawn alike share one entry marker and one letter. A target gets a connector when the route of one of its edges is at least 4 times the median route of the diagram and its two nodes stand at least twice the median apart; its other edges with routes at least twice the median and nodes as far apart are cut with it. The target whose long routes add up to the most comes first.
+- A diagram gets at most 6 connectors, and one for each 10 edges. Letters run `A` to `Z`, then `AA`.
+- An edge whose removal would split the drawing into more separate parts than it has is kept, and so are invisible edges, self-loops and edges to or from a subgraph.
+
+The cut edge keeps its id, its classes, its styles and its label on the short edge to its exit marker, which ends without an arrowhead: the label of a branch reads at the step it leaves. The edge from the entry marker takes the arrowhead of the first cut edge into it. The cut edges of one source to one target share an exit marker. An exit marker follows its source in the order of the nodes and an entry marker precedes its target. ELK places a marker in the rank next to its node but may set it well to the side, so that the short edge to it can itself run far in a crowded rank.
+
 ## Draw animation
 
 `RenderOptions::animation` optionally adds a one-time draw effect ([0021](../decisions/0021-optional-svg-draw-animation.md)).
@@ -332,6 +345,7 @@ Terminal labels, `slideTerminalLabelsOffFrames` and the like are in `terminal.rs
 - **Fonts are embedded by default** ([0010](../decisions/0010-text-measurement-and-fonts.md)). Every text run has an explicit `x` in both output modes.
 - **Colors are custom properties with attribute fallbacks** ([0011](../decisions/0011-themes-as-css-variables.md)), and only the themes `redux-color` and `redux-dark-color` ship.
 - **Merged edges.** In the default look, alike edges run together unless `elk.mergeEdges` is `false` ([merged edges](#merged-edges)). Mermaid leaves `mergeEdges` off and, when it is on, merges every edge that ELK can.
+- **Connectors.** `elk.connectors` is ferrigura's own: with it, the longest edges of a dense flowchart end at lettered markers that link to each other ([connectors](#connectors)). Mermaid draws every edge whole.
 - **`look: handDrawn`** in the site configuration is drawn with the classic geometry and plain elements.
 - **ELK algorithms.** On the ELK path, `layout: dagre`, the other `elk.*` algorithms and a container's `algorithm` other than layered are laid out with Layered, with a warning ([0012](../decisions/0012-layout-engines-ported-exactly.md)).
 - **Inherited shape names** such as `constructor` are rejected.

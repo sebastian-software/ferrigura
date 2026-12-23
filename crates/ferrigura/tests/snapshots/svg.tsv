@@ -678,6 +678,8 @@ e2e/diagrams/flowchart/pr-check/60-handle-styling-for-all-node-shapes.mmd	899f92
 e2e/diagrams/flowchart/pr-check/7-markdown-label-html-false.mmd	d8a848e8039e21f7
 e2e/diagrams/flowchart/pr-check/8368-elk-label-parallel-edge.mmd	2f69df7017cbba8f
 e2e/diagrams/flowchart/pr-check/circle-content-sizing.mmd	7eef9efa77444b8b
+e2e/diagrams/flowchart/regressions/connectors-checkout-back-edges-td.mmd	9da0f114bb939c15
+e2e/diagrams/flowchart/regressions/connectors-shared-notify-lr.mmd	02caf28bcf1d31cd
 e2e/diagrams/flowchart/regressions/hexagon-hub-decorated-label-lr.mmd	1c4889febdaeeaff
 e2e/diagrams/flowchart/regressions/hexagon-hub-decorated-label-tala.mmd	6d7060841d9b7f97
 e2e/diagrams/flowchart/regressions/nested-subgraph-without-direction.mmd	66f0e65f4a527f23
