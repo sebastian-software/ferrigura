@@ -1,8 +1,7 @@
 import { useCallback, useState } from 'ardo/react';
-import { monoGhostButton } from 'ferramenta-family/monografie';
+import { monoGhostButton, MonoModal } from 'ferramenta-family/monografie';
 
 import coverage from '../data/coverage.json';
-import { Dialog } from './dialog';
 import { grouped } from './homepage-data';
 
 function CoverageTable() {
@@ -54,14 +53,14 @@ export function CoverageChecks() {
       >
         See the checks for each type
       </button>
-      <Dialog
+      <MonoModal
         open={open}
         title="Checks per diagram type"
         subtitle={`Against the syntax of Mermaid ${coverage.mermaid}, from the diagram reference`}
         onClose={close}
       >
         <CoverageTable />
-      </Dialog>
+      </MonoModal>
     </>
   );
 }

@@ -14,20 +14,6 @@
   color-scheme: dark;
 }
 
-/* The folded header menu of a phone, on the dark header's ground. */
-.fgr-site .mono-menu-button {
-  color: #f2eee6;
-}
-@media (max-width: 960px) {
-  .fgr-site .mono-header[data-open='true'] .mono-menu {
-    background: #17191d;
-  }
-  .fgr-site .mono-header .mono-menu :is(a, .mono-release) {
-    border-color: rgba(255, 255, 255, 0.12);
-    color: #d8d3c9;
-  }
-}
-
 /* ---------- Drawings on the homepage's stages ---------- */
 .fgr-opening,
 .fgr-runtimes,
