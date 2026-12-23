@@ -1,0 +1,26 @@
+---
+description: >-
+  An upload flow whose failures all go to an error handler inside a subgraph,
+  marked as an airport: the subgraph stands apart beside the flow.
+---
+flowchart TB
+  Upload([Upload file]) --> Scan[Virus scan]
+  Scan --> Parse[Parse document]
+  Parse --> Extract[Extract fields]
+  Extract --> Match{Customer known?}
+  Match -->|yes| Attach[Attach to account]
+  Match -->|no| Create[Create account]
+  Create --> Attach
+  Attach --> Notify[Notify customer]
+  Notify --> Archive([Archived])
+  subgraph Platform [Platform services]
+    direction TB
+    Errors[Error handler] --> Retry[Retry queue]
+    Retry --> DeadLetter[(Dead letters)]
+  end
+  Scan -->|infected| Errors
+  Parse -->|unreadable| Errors
+  Extract -->|missing fields| Errors
+  Create -->|duplicate| Errors
+  Notify -->|bounced| Errors
+  Errors@{ connector: name }

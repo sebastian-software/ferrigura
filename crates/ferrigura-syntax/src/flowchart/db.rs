@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use ferrigura_model::flowchart::{
     FlowClass, FlowEdge, FlowSubgraph, FlowTooltip, FlowVertex, FlowchartDiagram,
-    GRID_LAYOUT_METADATA_KEYS, LabelType,
+    GRID_LAYOUT_METADATA_KEYS, LabelType, NodeConnector,
 };
 
 use ferrigura_model::value::Value;
@@ -235,6 +235,7 @@ impl Db {
                     constraint: None,
                     asset_width: None,
                     asset_height: None,
+                    connector: None,
                     layout_metadata: BTreeMap::new(),
                     dom_counter: self.vertex_counter,
                 });
@@ -774,6 +775,20 @@ fn apply_vertex_data(vertex: &mut FlowVertex, doc: &Yaml) -> Result<(), DbError>
     }
     if let Some(height) = field(pairs, "h").filter(|value| truthy(value)) {
         vertex.asset_height = Some(js_number(height));
+    }
+    // ferrigura's own `connector`: `true` or a text makes the vertex an airport, `false` keeps the
+    // automatic choice away, null clears the mark, and any other value leaves it as it was.
+    // Mermaid 13 keeps a vertex key it does not know in the vertex's metadata without a word.
+    if let Some(value) = field(pairs, "connector") {
+        vertex.connector = match value {
+            Yaml::Bool(flag) => Some(NodeConnector::Flag(*flag)),
+            Yaml::String(text) if !js_trim(text).is_empty() => {
+                Some(NodeConnector::Text(js_trim(text).to_owned()))
+            }
+            Yaml::Number(_) => Some(NodeConnector::Text(value.js_string())),
+            Yaml::Null => None,
+            _ => vertex.connector.take(),
+        };
     }
     Ok(())
 }

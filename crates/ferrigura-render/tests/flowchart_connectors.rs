@@ -1,6 +1,6 @@
-//! Connectors (`docs/diagrams/flowchart.md#connectors`): an edge marked `connector: true`, and with
-//! `elk.connectors` the edges whose cut clearly pays, are cut into an exit and an entry marker that
-//! link to each other and stand beside their nodes.
+//! Connectors (`docs/diagrams/flowchart.md#connectors`): every edge into an airport, a node marked
+//! `connector: true`, and an edge marked so, are cut into markers that link across the drawing and
+//! stand beside their nodes. With `elk.connectors`, the automatic choice makes airports too.
 
 use ferrigura_model::config::{MermaidConfig, defaults, typed};
 use ferrigura_model::theme::{Theme, ThemeTokens};
@@ -94,7 +94,7 @@ fn on() -> serde_json::Value {
 }
 
 #[test]
-fn without_the_setting_nothing_is_cut() {
+fn without_marks_or_the_setting_nothing_is_cut() {
     let plain = render(serde_json::json!({}), PIPELINE);
     assert!(!plain.contains("connector"));
     assert_eq!(
@@ -106,16 +106,8 @@ fn without_the_setting_nothing_is_cut() {
     );
 }
 
-#[test]
-fn the_long_edges_to_one_step_share_a_connector() {
-    let svg = render(on(), PIPELINE);
-    // Every failure ends at an exit marker of the letter that names the notify step.
-    let exits = svg.matches("<title>A: to Notify author</title>").count();
-    assert!(exits >= 3, "{exits} exits to Notify author");
-    assert!(svg.contains("<title>A: from "));
-    // The setting cuts nothing else: one letter.
-    assert!(!svg.contains("connector-entry-B"));
-    // Each marker links to the other, and the target of each link is in the drawing.
+/// Asserts that the target of every link in the drawing is in it.
+fn assert_links_land(svg: &str) {
     for link in svg.split("xlink:href=\"#").skip(1) {
         let target = &link[..link.find('"').unwrap()];
         assert!(
@@ -123,21 +115,47 @@ fn the_long_edges_to_one_step_share_a_connector() {
             "no element {target}"
         );
     }
-    // The labels of the cut edges stay on the way to their exit markers.
+}
+
+#[test]
+fn every_edge_into_an_airport_flies() {
+    let svg = render(
+        serde_json::json!({}),
+        &format!("{PIPELINE}  Notify@{{ connector: true }}\n"),
+    );
+    // Seven sources, seven tags with the airport's name, each a link to the airport.
+    assert_eq!(svg.matches("<title>to Notify author</title>").count(), 7);
+    assert_eq!(svg.matches("connector-exit connector-name\"").count(), 7);
+    assert!(svg.contains("<title>Notify author: from All green?, Lint, Build, "));
+    assert!(svg.contains(" connector-airport\""));
+    assert!(!svg.contains("connector connector-entry"));
+    assert_links_land(&svg);
+    // The labels of the cut edges stay on the way to their tags; the edge out of the airport stays.
     assert!(svg.contains(">fails<"));
-    // The markers are styled, and the tags point along the flow, to the right.
-    assert!(svg.contains(".node.connector.connector-exit polygon{fill:var(--lineColor);}"));
-    assert!(!svg.contains(" title=\"A: "));
-    // Every marker stands beside its node: the stubs are short, the labelled ones as long as their
-    // labels.
+    assert!(route_length(&svg, "L_Notify_Done_0") < 100.0);
     for id in ["L_Lint_Notify_0", "L_Build_Notify_0", "L_Smoke_Notify_0"] {
         let stub = route_length(&svg, id);
         assert!(stub <= 50.0, "{id}: {stub}");
     }
-    for id in ["L_Rollback_Notify_0", "L_Gate_Notify_0-entry"] {
-        let stub = route_length(&svg, id);
-        assert!(stub <= 16.5, "{id}: {stub}");
-    }
+    assert!(svg.contains(".node.connector.connector-exit .label text,"));
+}
+
+#[test]
+fn an_airport_read_by_letters_has_one_entry_marker() {
+    let svg = render(
+        serde_json::json!({}),
+        &format!("{PIPELINE}  Notify@{{ connector: letter }}\n"),
+    );
+    assert_eq!(svg.matches("<title>A: to Notify author</title>").count(), 7);
+    assert_eq!(svg.matches("<title>A: from ").count(), 1);
+    assert!(!svg.contains(" connector-airport\""));
+    assert_links_land(&svg);
+    assert!(route_length(&svg, "L_Gate_Notify_0-entry") <= 16.5);
+    let lettered = render(
+        serde_json::json!({}),
+        &format!("{PIPELINE}  Notify@{{ connector: N }}\n"),
+    );
+    assert!(lettered.contains("<title>N: to Notify author</title>"));
 }
 
 /// The length of the route of the edge `id`, from its `data-points`.
@@ -231,12 +249,11 @@ fn a_marked_edge_is_cut_without_the_setting() {
 }
 
 #[test]
-fn a_marked_edge_shows_its_text_and_takes_the_first_letter() {
+fn a_marked_edge_shows_its_text_and_false_takes_the_mark_back() {
     let marked = SUPPORT.replace("connector: true", "connector: \"R\"");
     let svg = render(serde_json::json!({}), &marked);
     assert!(svg.contains("<title>R: to Category?</title>"));
     assert!(svg.contains("m-connector-entry-R"));
-    // `false` takes the mark back, as an unknown key would leave it.
     let unmarked = SUPPORT.replace(
         "e2@{ connector: true }",
         "e2@{ connector: true }\n  e2@{ connector: false }",
@@ -251,9 +268,39 @@ fn a_marked_edge_shows_its_text_and_takes_the_first_letter() {
 }
 
 #[test]
-fn the_classic_look_draws_a_marked_edge_whole() {
-    let svg = render(serde_json::json!({ "look": "classic" }), SUPPORT);
+fn the_classic_look_draws_marks_whole() {
+    let svg = render(
+        serde_json::json!({ "look": "classic" }),
+        &format!("{SUPPORT}  Close@{{ connector: true }}\n"),
+    );
     assert!(!svg.contains("connector"));
+}
+
+#[test]
+fn a_mark_on_a_subgraph_is_ignored() {
+    let text =
+        "flowchart TD\n  A --> G\n  B --> G\n  subgraph G\n    C\n  end\n  G@{ connector: true }\n";
+    let svg = render(serde_json::json!({}), text);
+    assert!(!svg.contains("connector"));
+}
+
+#[test]
+fn an_airport_apart_stands_in_a_corner_of_the_drawing() {
+    // The airport and the step after it stand apart from the flow, on the side its tags point to:
+    // to the right of the flow in a drawing from left to right's terms, below it.
+    let svg = render(
+        serde_json::json!({}),
+        &format!("{PIPELINE}  Notify@{{ connector: true }}\n"),
+    );
+    let (_, notify_y) = places(&svg, "flowchart-Notify")[0];
+    let (_, push_y) = places(&svg, "flowchart-Push")[0];
+    assert!(notify_y > push_y, "{notify_y} {push_y}");
+    // From top to bottom, to the right of the drawing at its top.
+    let tb = "flowchart TB\n  A --> B --> C --> D --> E\n  A --> L\n  B --> L\n  C --> L\n  D --> L\n  L@{ connector: true }\n";
+    let svg = render(serde_json::json!({}), tb);
+    let (lx, ly) = places(&svg, "flowchart-L")[0];
+    let (ax, ay) = places(&svg, "flowchart-A")[0];
+    assert!(lx > ax && ly <= ay + 1.0, "L at {lx},{ly}; A at {ax},{ay}");
 }
 
 /// A sign-up flow with short loops only: nothing to cut.
@@ -284,7 +331,7 @@ const ONBOARDING: &str = "flowchart TD
 ";
 
 #[test]
-fn a_drawing_without_a_clear_gain_keeps_every_edge() {
+fn a_drawing_without_an_airport_keeps_every_edge() {
     assert_eq!(
         render(on(), ONBOARDING),
         render(serde_json::json!({}), ONBOARDING)
@@ -293,49 +340,32 @@ fn a_drawing_without_a_clear_gain_keeps_every_edge() {
 
 #[test]
 fn connectors_animate_like_nodes_and_edges() {
-    let svg = render_animated(on(), PIPELINE, Some(Animation::new(1.0).unwrap()));
+    let svg = render_animated(
+        serde_json::json!({}),
+        &format!("{PIPELINE}  Notify@{{ connector: true }}\n"),
+        Some(Animation::new(1.0).unwrap()),
+    );
     assert!(svg.contains("connector-exit"));
 }
 
 #[test]
-fn the_classic_look_and_small_diagrams_have_no_connectors() {
+fn the_classic_look_and_small_diagrams_have_no_automatic_airports() {
     let classic = render(
         serde_json::json!({ "look": "classic", "elk": { "connectors": true } }),
         PIPELINE,
     );
     assert!(!classic.contains("connector"));
-    let small = render(on(), "flowchart TD\n  A --> B --> C\n  C --> A\n");
-    assert!(!small.contains("connector"));
+    let small = "flowchart TD\n  A --> S\n  A --> B --> C --> D\n  B --> S\n  C --> S\n  D --> S\n";
+    assert_eq!(render(on(), small), render(serde_json::json!({}), small));
 }
 
 #[test]
-fn a_marked_edge_goes_first_and_the_setting_adds_its_own() {
-    let marked = PIPELINE.replace(
-        "  Prod --> Tag[Tag release]",
-        "  Prod e1@--> Tag[Tag release]\n  e1@{ connector: true }",
+fn two_airports_read_each_their_own_way() {
+    let text = format!(
+        "{PIPELINE}  Lint --> Log[(Log)]\n  Build --> Log\n  Smoke --> Log\n  Notify@{{ connector: letter }}\n  Log@{{ connector: name }}\n"
     );
-    let svg = render(on(), &marked);
-    assert!(svg.contains("<title>A: to Tag release</title>"));
-    assert!(svg.contains("<title>B: to Notify author</title>"));
-    assert!(!svg.contains("connector-entry-C"));
-}
-
-#[test]
-fn three_marked_edges_leave_no_letter_to_the_setting() {
-    let marked = format!(
-        "{PIPELINE}  Approve e1@--> Smoke\n  Metrics e2@--> Canary\n  Tag e3@--> Prod\n  \
-         e1@{{ connector: true }}\n  e2@{{ connector: true }}\n  e3@{{ connector: true }}\n"
-    );
-    let svg = render(on(), &marked);
-    for (letter, target) in [
-        ("A", "Smoke tests"),
-        ("B", "Canary 5%"),
-        ("C", "Full rollout"),
-    ] {
-        assert!(
-            svg.contains(&format!("<title>{letter}: to {target}</title>")),
-            "{letter}: {target}"
-        );
-    }
-    assert!(!svg.contains("to Notify author</title>"));
+    let svg = render(serde_json::json!({}), &text);
+    assert_eq!(svg.matches("<title>A: to Notify author</title>").count(), 7);
+    assert_eq!(svg.matches("<title>to Log</title>").count(), 3);
+    assert_links_land(&svg);
 }

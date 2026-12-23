@@ -678,9 +678,12 @@ e2e/diagrams/flowchart/pr-check/60-handle-styling-for-all-node-shapes.mmd	899f92
 e2e/diagrams/flowchart/pr-check/7-markdown-label-html-false.mmd	d8a848e8039e21f7
 e2e/diagrams/flowchart/pr-check/8368-elk-label-parallel-edge.mmd	2f69df7017cbba8f
 e2e/diagrams/flowchart/pr-check/circle-content-sizing.mmd	7eef9efa77444b8b
-e2e/diagrams/flowchart/regressions/connectors-checkout-back-edges-td.mmd	d71859b5926d3249
-e2e/diagrams/flowchart/regressions/connectors-marked-edge-td.mmd	e895758b666fd911
-e2e/diagrams/flowchart/regressions/connectors-shared-notify-lr.mmd	c01e8f6e44153dd7
+e2e/diagrams/flowchart/regressions/connectors-airport-letter-tb.mmd	162641747d62c84d
+e2e/diagrams/flowchart/regressions/connectors-airport-name-tb.mmd	eb3329454f223bc3
+e2e/diagrams/flowchart/regressions/connectors-airport-subgraph-tb.mmd	04df6a1b568c8321
+e2e/diagrams/flowchart/regressions/connectors-checkout-back-edges-td.mmd	bb675b24447a45e9
+e2e/diagrams/flowchart/regressions/connectors-marked-edge-td.mmd	7b0999faeec2588b
+e2e/diagrams/flowchart/regressions/connectors-shared-notify-lr.mmd	0f5d6a04dd6a00cf
 e2e/diagrams/flowchart/regressions/hexagon-hub-decorated-label-lr.mmd	1c4889febdaeeaff
 e2e/diagrams/flowchart/regressions/hexagon-hub-decorated-label-tala.mmd	6d7060841d9b7f97
 e2e/diagrams/flowchart/regressions/nested-subgraph-without-direction.mmd	66f0e65f4a527f23

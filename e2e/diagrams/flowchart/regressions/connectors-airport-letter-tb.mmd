@@ -1,0 +1,33 @@
+---
+description: >-
+  An order flow with two airports read by letters (connector: letter): a
+  dotted audit log and a thick alert, each with one entry marker, and the cut
+  edges keep their style and labels on the stubs.
+---
+flowchart TB
+  Order([Order received]) --> Validate[Validate order]
+  Validate --> Fraud{Fraud check}
+  Fraud -->|clear| Reserve[Reserve stock]
+  Fraud -->|suspect| Hold[Hold order]
+  Reserve --> Charge[Charge card]
+  Charge --> Paid{Paid?}
+  Paid -->|yes| Pick[Pick items]
+  Paid -->|no| Cancel[Cancel order]
+  Pick --> Pack[Pack parcel]
+  Pack --> Ship[Hand to carrier]
+  Ship --> Done([Delivered])
+  Hold --> Review[Manual review]
+  Review -->|ok| Reserve
+  Review -->|reject| Cancel
+  Validate -.-> Audit[(Audit log)]
+  Fraud -.-> Audit
+  Charge -.-> Audit
+  Cancel -.-> Audit
+  Ship -.-> Audit
+  Review -.-> Audit
+  Charge ==>|timeout| Alert[Alert on-call]
+  Reserve ==>|no stock| Alert
+  Ship ==>|carrier down| Alert
+  Pick ==>|scanner fault| Alert
+  Audit@{ connector: letter }
+  Alert@{ connector: letter }

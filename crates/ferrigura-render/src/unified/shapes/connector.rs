@@ -1,7 +1,8 @@
 //! The markers of a cut edge (`crate::flowchart::connectors`): a small tag with the connector's
 //! letter that points along the flow. The exit marker, where the edge leaves its source, is filled;
 //! the entry marker, where it reaches its target, is an outline. Its `<title>` names the node at the
-//! other end.
+//! other end. An exit marker read by name carries the airport's name and runs as long as the name;
+//! the airport then carries a badge, a filled tag with an arrow that points into it.
 
 use super::util::{Part, centered_label_offset, label_helper, points_attribute};
 use super::{Intersect, ShapeInput};
@@ -18,22 +19,27 @@ const MIN_ACROSS: f64 = 24.0;
 /// Draws an exit marker (`filled`) or an entry marker.
 pub(super) fn connector(input: &ShapeInput<'_>, filled: bool) -> Part {
     let label = label_helper(input, true);
-    let across = (label.bbox.width + 2.0 * PAD).max(MIN_ACROSS);
-    let along = label.bbox.height + PAD;
     let dir = input.dir.unwrap_or("TB");
+    // A name stays one line: a tag that points sideways runs as long as its name.
+    let named = input.node.css_classes.contains("connector-name");
+    let (across, along) = if named && matches!(dir, "LR" | "RL") {
+        (
+            (label.bbox.height + PAD).max(MIN_ACROSS),
+            label.bbox.width + 2.0 * PAD,
+        )
+    } else {
+        (
+            (label.bbox.width + 2.0 * PAD).max(MIN_ACROSS),
+            label.bbox.height + PAD,
+        )
+    };
     let points = outline(dir, across, along);
     let class = if filled {
         "connector-exit"
     } else {
         "connector-entry"
     };
-    let title = input
-        .node
-        .tooltip
-        .as_deref()
-        .map_or_else(String::new, |title| {
-            format!("<title>{}</title>", escape(title))
-        });
+    let title = title(input);
     let svg = format!(
         "{title}<polygon class=\"label-container {class}\" points=\"{}\"/>",
         points_attribute(&points)
@@ -50,6 +56,17 @@ pub(super) fn connector(input: &ShapeInput<'_>, filled: bool) -> Part {
         label_offset: Some(Point::new(centered.x + back.x, centered.y + back.y)),
         label: Some(label),
     }
+}
+
+/// The marker's `<title>`, from its tooltip.
+fn title(input: &ShapeInput<'_>) -> String {
+    input
+        .node
+        .tooltip
+        .as_deref()
+        .map_or_else(String::new, |title| {
+            format!("<title>{}</title>", escape(title))
+        })
 }
 
 /// A point given in the frame of a flow from top to bottom (`x` across, `y` along), in the frame of

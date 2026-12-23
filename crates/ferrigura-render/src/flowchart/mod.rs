@@ -40,20 +40,20 @@ use crate::unified::{Config, Section, edges, markers};
 pub use crate::unified::pipeline::ElkStages;
 
 /// `getData` and the measure step of the unified renderer. With `elk`, for a diagram that ELK lays
-/// out, the edges that meet one side of a node alike run together ([`merge`]) and the longest edges
-/// are cut into connectors ([`connectors`]) where the view asks for it. TALA does neither.
+/// out, the edges that meet one side of a node alike run together ([`merge`]) where the view asks
+/// for it. TALA does not.
 fn measure(
     input: &Context<'_, FlowchartDiagram, Section<'_>>,
     elk: bool,
 ) -> Result<Measured, RenderError> {
-    measure_cut(input, elk, &[])
+    measure_cut(input, elk, &connectors::Plan::default())
 }
 
-/// [`measure`] with the edges of `cuts` cut into connectors ([`connectors::cut`]).
+/// [`measure`] with the edges that `plan` cuts cut into connectors ([`connectors::cut`]).
 fn measure_cut(
     input: &Context<'_, FlowchartDiagram, Section<'_>>,
     elk: bool,
-    cuts: &[String],
+    plan: &connectors::Plan,
 ) -> Result<Measured, RenderError> {
     let mut data = data::get_data(input.diagram, input.section, input.globals);
     // Mermaid 13 reads a flowchart's labels as plain text unless they are markdown strings.
@@ -72,8 +72,8 @@ fn measure_cut(
     data.diagram_type = markers::FLOWCHART.to_owned();
     let config = Config::of(input);
     data.merge_edges = elk && merge::wanted(&config);
-    if elk && !cuts.is_empty() {
-        connectors::cut(&mut data, cuts, input.id);
+    if elk && !plan.is_empty() {
+        connectors::cut(&mut data, plan, input.id);
     }
     pipeline::measure(data, &config)
 }
@@ -127,16 +127,17 @@ pub fn render_with_overrides(
     paint_measured(input, &measured, &config, animation, overridden)
 }
 
-/// Measures and lays out a flowchart for ELK, with its connectors ([`connectors`]): the edges its
-/// shape data marks are cut, and with `elk.connectors` the automatic choice cuts more where that
-/// clearly pays. Without either, this is one measure and one layout.
+/// Measures and lays out a flowchart for ELK, with its connectors ([`connectors`]): the airports
+/// and the edges its shape data marks are cut, and with `elk.connectors` the automatic choice
+/// makes more airports where that clearly pays. Without marks, and without a node the automatic
+/// choice could take, this is one measure and one layout.
 ///
 /// The automatic choice lays the diagram out whole first, reads its candidates off that drawing
 /// ([`connectors::candidates`]) and tries them one at a time, the most promising first: each try
-/// is one more layout with the candidate cut, and it stays when [`connectors::pays`] against the
-/// drawing before and its markers stand clear. At most [`connectors::MAX_LETTERS`] letters are
-/// drawn, the marked edges' first, and each try that stays takes one, so a render runs at most
-/// five layouts.
+/// is one more layout with the candidate made an airport, and it stays when [`connectors::pays`]
+/// against the drawing before and its markers stand clear. The airports, marked and automatic,
+/// are at most [`connectors::MAX_AIRPORTS`], and at most [`connectors::MAX_TRIALS`] are tried, so a
+/// render runs at most five layouts.
 ///
 /// # Errors
 ///
@@ -149,9 +150,13 @@ fn lay_out_with_connectors(
     let marked = if connectors::drawn(config) {
         connectors::marked(&measured.data)
     } else {
-        Vec::new()
+        connectors::Plan::default()
     };
-    if !connectors::automatic(config) {
+    // The automatic choice runs only where a node could be taken at all.
+    let open = connectors::automatic(config)
+        && !connectors::open_hubs(&measured.data, &marked).is_empty()
+        && marked.airports.len() < connectors::MAX_AIRPORTS;
+    if !open {
         return if marked.is_empty() {
             pipeline::lay_out_for_render(&mut measured, config).map(|()| measured)
         } else {
@@ -159,31 +164,29 @@ fn lay_out_with_connectors(
         };
     }
     pipeline::lay_out_for_render(&mut measured, config)?;
-    // Read off the whole drawing, where a cut edge still ends at its target.
+    // Read off the whole drawing, where every edge still ends at its target.
     let candidates = connectors::candidates(&measured.data, &marked);
-    let letters = connectors::letter_count(&measured.data, &marked);
-    let mut cuts = marked;
-    if !cuts.is_empty() {
-        measured = lay_out_cut(input, config, &cuts)?.0;
+    let mut plan = marked;
+    if !plan.is_empty() {
+        measured = lay_out_cut(input, config, &plan)?.0;
     }
     let mut metrics = connectors::Metrics::of(&measured.data);
-    // Each try that stays takes one more letter.
-    let tries = connectors::MAX_TRIALS.min(connectors::MAX_LETTERS.saturating_sub(letters));
+    let tries = connectors::MAX_TRIALS.min(connectors::MAX_AIRPORTS - plan.airports.len());
     for candidate in candidates.into_iter().take(tries) {
-        let trial_cuts = [cuts.as_slice(), candidate.as_slice()].concat();
-        let (trial, markers) = lay_out_cut(input, config, &trial_cuts)?;
+        let trial_plan = plan.with_airport(&candidate, connectors::DEFAULT_READING);
+        let (trial, markers) = lay_out_cut(input, config, &trial_plan)?;
         let trial_metrics = connectors::Metrics::of(&trial.data);
         if connectors::pays(&metrics, &trial_metrics) && markers.clear(&trial.data) {
             measured = trial;
             metrics = trial_metrics;
-            cuts = trial_cuts;
+            plan = trial_plan;
         }
     }
     Ok(measured)
 }
 
-/// Measures the flowchart with the edges of `cuts` cut into connectors and lays it out with the
-/// markers beside their nodes ([`connectors::Markers`]). Returns the layout and the markers.
+/// Measures the flowchart with the edges that `plan` cuts cut into connectors and lays it out with
+/// the markers beside their nodes ([`connectors::Markers`]). Returns the layout and the markers.
 ///
 /// # Errors
 ///
@@ -191,15 +194,17 @@ fn lay_out_with_connectors(
 fn lay_out_cut(
     input: &Context<'_, FlowchartDiagram, Section<'_>>,
     config: &Config<'_>,
-    cuts: &[String],
+    plan: &connectors::Plan,
 ) -> Result<(Measured, connectors::Markers), RenderError> {
-    let mut measured = measure_cut(input, true, cuts)?;
+    let mut measured = measure_cut(input, true, plan)?;
     let markers = connectors::Markers::take_out(&mut measured.data);
+    let airports: Vec<String> = plan.airports.iter().map(|(id, _)| id.clone()).collect();
     pipeline::lay_out_adjusted(
         &mut measured,
         config,
         &markers.reserved(),
         |graph, data, state| {
+            connectors::place_apart(graph, data, &airports);
             markers.put_back(graph, data, state);
             true
         },

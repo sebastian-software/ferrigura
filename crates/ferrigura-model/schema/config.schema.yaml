@@ -103,18 +103,20 @@ properties:
     properties:
       connectors:
         description: |
-          Cuts edges of a flowchart into connectors where that clearly pays. A cut edge is not
-          drawn across the drawing: it ends at a small marker with a letter right beside its
-          source and starts again from a marker with the same letter right beside its target, as
-          the on-page connectors of a classic flowchart do. Each marker links to the other one.
+          Lets ferrigura make airports of a flowchart where that clearly pays. Every edge into an
+          airport is cut: it ends at a small tag with the airport's name right beside its source,
+          and the airport stands on its own with a badge, as when a node is marked
+          `X@{ connector: true }`.
 
           It applies to a flowchart of the default look that ELK lays out, and it is off unless
-          `true`. The candidates are back edges that jump at least 4 layers and the far edges into
-          a hub, all of them together. Each of the first 3 candidates is tried with a layout of its
-          own and kept only when the drawing gets no larger, its crossings do not rise and its
+          `true`. A node qualifies when it takes in 4 to 16 edges, at least half of them side trips
+          from steps that also go on elsewhere, all of them forward, at least 3 of them far, from
+          steps at least 3 layers apart. The first 3 qualifying nodes are each tried with a layout of
+          their own and kept only when the drawing gets no larger, its crossings do not rise and its
           total edge length drops by at least 10%. A diagram needs at least 16 nodes and 20 edges
-          and shows at most 3 letters, the marked edges' first, so marked edges leave fewer tries.
-          An edge marked `e1@{ connector: true }` is cut without this setting.
+          and has at most 3 airports, those marked by hand first. A node marked
+          `X@{ connector: false }` is never made one. Marked airports and edges are cut without
+          this setting.
         type: boolean
         # Unset, it is off.
       mergeEdges:

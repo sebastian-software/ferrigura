@@ -87,6 +87,7 @@ pub(super) enum Kind {
     // The markers of a cut edge (`crate::flowchart::connectors`), ferrigura's own.
     ConnectorExit,
     ConnectorEntry,
+    ConnectorBadge,
 }
 
 /// The shape a name stands for, with `rect` taken as `roundedRect` when it has both radii
@@ -179,6 +180,7 @@ pub(super) fn resolve_with_radii(name: &str, rounded: bool) -> Option<Kind> {
         "composite" => Kind::Composite,
         "connectorExit" => Kind::ConnectorExit,
         "connectorEntry" => Kind::ConnectorEntry,
+        "connectorBadge" => Kind::ConnectorBadge,
         _ => return None,
     })
 }

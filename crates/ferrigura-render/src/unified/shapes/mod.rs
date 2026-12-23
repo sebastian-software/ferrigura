@@ -58,7 +58,7 @@ use registry::Kind;
 pub(super) fn uses_direction(node: &Node) -> bool {
     matches!(
         registry::resolve_node(node),
-        Some(Kind::ForkJoin | Kind::ConnectorExit | Kind::ConnectorEntry)
+        Some(Kind::ForkJoin | Kind::ConnectorExit | Kind::ConnectorEntry | Kind::ConnectorBadge)
     )
 }
 
@@ -67,7 +67,7 @@ pub(super) fn uses_direction(node: &Node) -> bool {
 pub(crate) fn is_connector(node: &Node) -> bool {
     matches!(
         registry::resolve_node(node),
-        Some(Kind::ConnectorExit | Kind::ConnectorEntry)
+        Some(Kind::ConnectorExit | Kind::ConnectorEntry | Kind::ConnectorBadge)
     )
 }
 
@@ -396,7 +396,10 @@ pub(crate) fn write_node_svg_with_resolved(
         out.push('"');
     };
     // A connector writes its tooltip as a `<title>` of its own.
-    let connector = matches!(kind, Some(Kind::ConnectorExit | Kind::ConnectorEntry));
+    let connector = matches!(
+        kind,
+        Some(Kind::ConnectorExit | Kind::ConnectorEntry | Kind::ConnectorBadge)
+    );
     let push_title = |out: &mut String| {
         if let Some(tooltip) = node.tooltip.as_deref().filter(|_| !connector) {
             let resolved = crate::common::resolve_entity_placeholders(tooltip);
@@ -594,6 +597,7 @@ pub fn draw(input: &ShapeInput<'_>) -> Result<ShapeOutput, RenderError> {
         Kind::Composite => composite::composite(input),
         Kind::ConnectorExit => connector::connector(input, true),
         Kind::ConnectorEntry => connector::connector(input, false),
+        Kind::ConnectorBadge => connector::connector(input, true),
         Kind::ClassBox => {
             let class_box::ClassBoxOutput { part, texts: rows } = class_box::class_box(input)?;
             texts = rows;

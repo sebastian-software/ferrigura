@@ -456,6 +456,7 @@ fn vertex_nodes(
             asset_height: vertex.asset_height,
             constraint: vertex.constraint.clone(),
             metadata: vertex.layout_metadata.clone(),
+            connector: vertex.connector.clone(),
             ..Node::default()
         };
         positions.insert(vertex.id.clone(), nodes.len());

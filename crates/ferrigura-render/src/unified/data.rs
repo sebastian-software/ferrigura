@@ -263,6 +263,10 @@ pub struct Node {
     /// is.
     #[serde(skip)]
     pub size_floor: Option<(f64, f64)>,
+    /// The vertex's `connector` mark (`crate::flowchart::connectors`): an airport, whose incoming
+    /// edges are all cut, or a node the automatic choice leaves alone.
+    #[serde(skip)]
+    pub connector: Option<ferrigura_model::flowchart::NodeConnector>,
 }
 
 /// Styling that the flowchart assigns after resolving its graph.

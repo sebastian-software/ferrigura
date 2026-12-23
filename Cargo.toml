@@ -63,6 +63,10 @@ name = "layout_engine"
 path = "crates/ferrigura/tests/layout_engine.rs"
 
 [[test]]
+name = "flowchart_airports"
+path = "crates/ferrigura/tests/flowchart_airports.rs"
+
+[[test]]
 name = "class"
 path = "crates/ferrigura/tests/class.rs"
 

@@ -271,19 +271,21 @@ fn write_role_rules(css: &mut String, id: &str) {
     }
 }
 
-/// The markers of the connectors (`super::connectors`): an exit marker filled with the line color,
-/// an entry marker outlined in it, neither with a shadow. The marker under the pointer and the
-/// marker a link has just jumped to (`:target`) take a heavier outline.
+/// The markers of the connectors (`super::connectors`): an exit marker and an airport's badge
+/// filled with the line color, an entry marker outlined in it, none with a shadow. The marker under
+/// the pointer and the marker a link has just jumped to (`:target`) take a heavier outline, and so
+/// does an airport that a tag's link has jumped to.
 fn write_connector_rules(css: &mut String, id: &str) {
     let marker = format!("{id} .node.connector");
     let _ = write!(
         css,
         "{marker} polygon{{filter:none;stroke:var(--lineColor);stroke-width:1.5px;stroke-linejoin:round;}}\
-{marker}.connector-exit polygon{{fill:var(--lineColor);}}\
-{marker}.connector-exit .label text{{fill:var(--mainBkg);color:var(--mainBkg);}}\
+{marker}.connector-exit polygon,{marker}.connector-badge polygon{{fill:var(--lineColor);}}\
+{marker}.connector-exit .label text,{marker}.connector-badge .label text{{fill:var(--mainBkg);color:var(--mainBkg);}}\
 {marker}.connector-entry polygon{{fill:var(--mainBkg);}}\
 {marker}.connector-entry .label text{{fill:var(--lineColor);color:var(--lineColor);}}\
-{id} a:hover>.node.connector polygon,{marker}:target polygon{{stroke-width:3.5px;}}"
+{id} a:hover>.node.connector polygon,{marker}:target polygon{{stroke-width:3.5px;}}\
+{id} .node.connector-airport:target .label-container{{stroke-width:3.5px;}}"
     );
 }
 

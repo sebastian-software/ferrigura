@@ -1,16 +1,19 @@
 //! Connectors: flowchart edges cut in two, as the on-page connectors of a classic flowchart. A cut
 //! edge is not drawn across the drawing. In its place, its source leads to a small exit marker
-//! right beside it, and an entry marker right beside its target leads into the target, both with
-//! the same letter. Each marker links to its partner. See `docs/diagrams/flowchart.md#connectors`.
+//! right beside it, and the edge arrives at its target from an entry marker, or from no marker at
+//! all where the target is marked as an airport. See `docs/diagrams/flowchart.md#connectors`.
 //!
-//! An edge is cut when its shape data marks it (`e1@{ connector: true }`), or, with
-//! `elk.connectors`, when the automatic choice finds that cutting it clearly pays:
+//! What is cut is the author's choice, with one opt-in helper:
 //!
-//! 1. **Candidates** ([`candidates`]) are read off the drawing ELK lays out whole: back edges that
-//!    jump far against the flow, and the far edges into a hub, all of a hub's far edges together.
-//! 2. **Proof** ([`pays`]): each candidate, the best first, is cut on trial and the diagram laid out
-//!    again; the cut stays only when the drawing gets no larger, its crossings do not rise and its
-//!    edges get clearly shorter ([`Metrics`]).
+//! - **An airport** (`Log@{ connector: true }`): every edge into the node is cut, all or none. It
+//!   reads one of two ways ([`Reading`]): each source shows a lettered exit marker and the airport
+//!   one entry marker with the same letter, or each source shows a tag with the airport's name and
+//!   the airport carries a badge.
+//! - **A single edge** (`e1@{ connector: true }`): that edge alone is cut, with a lettered pair.
+//! - **The automatic choice**, with `elk.connectors`, only picks airports ([`candidates`]): nodes
+//!   that many sources from across the drawing visit on the side. Each is tried with a layout of its
+//!   own and kept only where the drawing gets no larger, no more tangled and clearly shorter
+//!   ([`pays`]).
 //!
 //! The markers take no part in the layout ([`Markers`]): the room of a marker and its stub is kept
 //! beside its node as the room of a self-loop is (`Node::beside`), and the marker is set into it
@@ -19,6 +22,8 @@
 use std::collections::{HashMap, HashSet};
 
 use ferrigura_elk::json::{JsonEdge, JsonEdgeSection, JsonLabel, JsonNode, JsonPoint};
+use ferrigura_model::flowchart::NodeConnector;
+use ferrigura_model::value::Value;
 
 use crate::unified::Config;
 use crate::unified::data::{Edge, LayoutData, Node};
@@ -27,23 +32,28 @@ use crate::unified::geom::{BBox, Point};
 use crate::unified::loops::Reserved;
 use crate::unified::room::{absolute_boxes, clear_beside, crosses, find_mut, grown, overlaps};
 
-/// The least number of nodes of a diagram that gets automatic connectors.
+/// The least number of nodes of a diagram that the automatic choice looks at.
 pub(crate) const MIN_NODES: usize = 16;
-/// The least number of edges of a diagram that gets automatic connectors.
+/// The least number of edges of a diagram that the automatic choice looks at.
 pub(crate) const MIN_EDGES: usize = 20;
-/// The most letters of one diagram: the marked edges' first, the automatic ones fill up to it.
-pub(crate) const MAX_LETTERS: usize = 3;
-/// The most candidates tried on one diagram, each with a layout of its own.
+/// The most airports of one diagram that the automatic choice fills up to.
+pub(crate) const MAX_AIRPORTS: usize = 3;
+/// The most candidates the automatic choice tries, each with a layout of its own.
 pub(crate) const MAX_TRIALS: usize = 3;
-/// How many layers a back edge jumps at least to be a candidate.
-pub(crate) const BACK_JUMP: f64 = 4.0;
-/// How many edges a node takes in at least to be a hub.
-pub(crate) const HUB_IN: usize = 4;
-/// How many far edges a hub takes in at least to be a candidate.
-pub(crate) const HUB_FAR: usize = 3;
-/// How many times the median route an edge into a hub is at most to stay: a short one is kept.
-pub(crate) const SHORT: f64 = 1.5;
-/// The share of the total edge length a cut saves at least to stay.
+/// How many edges a node takes in at least to be an automatic airport.
+pub(crate) const AIRPORT_MIN_IN: usize = 4;
+/// How many edges a node takes in at most to be an automatic airport: a larger hub stays drawn.
+pub(crate) const AIRPORT_MAX_IN: usize = 16;
+/// How many of an automatic airport's incoming routes are far at least.
+pub(crate) const AIRPORT_FAR: usize = 3;
+/// How many layers an automatic airport's sources span at least.
+pub(crate) const AIRPORT_LAYERS: usize = 3;
+/// The share of an automatic airport's incoming edges that are side trips at least: their source
+/// also goes on elsewhere.
+pub(crate) const SIDE_TRIPS: f64 = 0.5;
+/// How many times the median route a route is at least to be far.
+pub(crate) const FAR: f64 = 1.5;
+/// The share of the total edge length an automatic airport saves at least to stay.
 pub(crate) const GAIN: f64 = 0.1;
 /// The room between a node and its marker: the length of a stub without a label.
 pub(crate) const STUB: f64 = 16.0;
@@ -51,6 +61,10 @@ pub(crate) const STUB: f64 = 16.0;
 pub(crate) const LABEL_GAP: f64 = 4.0;
 /// The room between two markers on one side of a node.
 pub(crate) const SLOT_GAP: f64 = 6.0;
+/// The most characters of an airport's name on a tag; a longer name ends in `…` there.
+pub(crate) const NAME_CHARS: usize = 16;
+/// How far an airport's badge reaches into the airport: the point of its tag.
+const BADGE_INSET: f64 = 7.0;
 /// The least room between a marker or its stub and anything it does not belong to.
 const CLEARANCE: f64 = 2.0;
 
@@ -58,6 +72,61 @@ const CLEARANCE: f64 = 2.0;
 pub(crate) const EXIT_SHAPE: &str = "connectorExit";
 /// The shape of an entry marker, where a cut edge reaches its target.
 pub(crate) const ENTRY_SHAPE: &str = "connectorEntry";
+/// The shape of an airport's badge in the name reading.
+pub(crate) const BADGE_SHAPE: &str = "connectorBadge";
+/// The text of an airport's badge.
+const BADGE_TEXT: &str = "→";
+/// The metadata key that names the node a badge stands on.
+const BADGE_HOST: &str = "connectorHost";
+
+/// How the cut edges into an airport read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Reading {
+    /// Each source shows an exit marker with a letter, and the airport one entry marker with the
+    /// same letter. The text is the letter, empty for the next free one.
+    Letter(String),
+    /// Each source shows a tag with the airport's name, and the airport carries a badge.
+    Name,
+}
+
+/// The reading of `connector: true`, and of an automatic airport.
+pub(crate) const DEFAULT_READING: Reading = Reading::Name;
+
+impl Reading {
+    /// The reading of an airport's mark, `None` for a mark that makes no airport.
+    fn of(mark: &NodeConnector) -> Option<Self> {
+        match mark {
+            NodeConnector::Flag(false) => None,
+            NodeConnector::Flag(true) => Some(DEFAULT_READING),
+            NodeConnector::Text(text) if text == "name" => Some(Self::Name),
+            NodeConnector::Text(text) if text == "letter" => Some(Self::Letter(String::new())),
+            NodeConnector::Text(text) => Some(Self::Letter(text.clone())),
+        }
+    }
+}
+
+/// What to cut: single edges by id, and airports by node id with their reading.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct Plan {
+    /// The marked edges, in the order of the edges, that no airport covers.
+    pub(crate) edges: Vec<String>,
+    /// The airports, in the order of the nodes.
+    pub(crate) airports: Vec<(String, Reading)>,
+}
+
+impl Plan {
+    /// Whether the plan cuts nothing.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.edges.is_empty() && self.airports.is_empty()
+    }
+
+    /// The plan with one more airport.
+    pub(crate) fn with_airport(&self, id: &str, reading: Reading) -> Self {
+        let mut plan = self.clone();
+        plan.airports.push((id.to_owned(), reading));
+        plan
+    }
+}
 
 /// Whether a flowchart may have connectors at all in this view: in the default look. The caller
 /// asks only on the ELK path.
@@ -65,20 +134,35 @@ pub(crate) fn drawn(config: &Config<'_>) -> bool {
     config.globals.look == "neo"
 }
 
-/// Whether the edges to cut are also chosen automatically: `elk.connectors` is `true`.
+/// Whether the automatic choice picks airports too: `elk.connectors` is `true`.
 pub(crate) fn automatic(config: &Config<'_>) -> bool {
     drawn(config) && config.section.elk.connectors == Some(true)
 }
 
-/// The ids of the edges whose shape data marks them as connectors (`connector: true` or a text),
-/// in the order of the edges, where they can be cut.
-pub(crate) fn marked(data: &LayoutData) -> Vec<String> {
+/// What the author marked: the airports, the nodes no subgraph whose mark makes them one, and the
+/// marked edges that can be cut and do not lead into an airport, which cuts them anyway.
+pub(crate) fn marked(data: &LayoutData) -> Plan {
     let leaves = leaves(data);
-    data.edges
+    let airports: Vec<(String, Reading)> = data
+        .nodes
         .iter()
-        .filter(|edge| edge.connector.is_some() && cuttable(edge, &leaves))
+        .filter(|node| !node.is_group)
+        .filter_map(|node| {
+            let reading = node.connector.as_ref().and_then(Reading::of)?;
+            Some((node.id.clone(), reading))
+        })
+        .collect();
+    let edges = data
+        .edges
+        .iter()
+        .filter(|edge| {
+            edge.connector.is_some()
+                && cuttable(edge, &leaves)
+                && !airports.iter().any(|(id, _)| *id == edge.end)
+        })
         .map(|edge| edge.id.clone())
-        .collect()
+        .collect();
+    Plan { edges, airports }
 }
 
 /// The ids of the nodes that are no subgraph.
@@ -99,27 +183,67 @@ fn cuttable(edge: &Edge, leaves: &HashSet<&str>) -> bool {
         && leaves.contains(edge.end.as_str())
 }
 
-/// The candidates to cut automatically, chosen on the laid-out diagram `data`, the most promising
-/// first; each is the ids of the edges that share one letter. The edges of `taken` are cut already.
-///
-/// A diagram with fewer than [`MIN_NODES`] nodes or [`MIN_EDGES`] edges has none. Two kinds of edge
-/// are candidates, both measured in layers, the median distance along the flow between the two
-/// nodes of a forward edge:
-///
-/// - a back edge, whose target stands before its source in the flow, that jumps at least
-///   [`BACK_JUMP`] layers;
-/// - the edges into a hub, a node that takes in at least [`HUB_IN`] edges of which at least
-///   [`HUB_FAR`] are far: their routes are longer than [`SHORT`] times the median route. A hub's far
-///   edges are cut all together, and its short ones are kept.
-///
-/// The edges into one target that are drawn alike share a letter, so a candidate is one target and
-/// look. Candidates are ordered by the length of the routes they take away. An edge whose removal
-/// would split the drawing is kept, except where only the hub itself would stand alone.
-pub(crate) fn candidates(data: &LayoutData, taken: &[String]) -> Vec<Vec<String>> {
+/// The nodes that may become automatic airports, read from the structure alone, before any layout:
+/// the nodes no subgraph, not marked either way, that take in [`AIRPORT_MIN_IN`] to
+/// [`AIRPORT_MAX_IN`] edges that can be cut, at least [`SIDE_TRIPS`] of them side trips, whose
+/// source also leads elsewhere. A diagram with fewer than [`MIN_NODES`] nodes or [`MIN_EDGES`]
+/// edges has none. Without one, the automatic choice runs no extra layout.
+pub(crate) fn open_hubs(data: &LayoutData, plan: &Plan) -> Vec<String> {
     let leaves = leaves(data);
     if leaves.len() < MIN_NODES || data.edges.len() < MIN_EDGES {
         return Vec::new();
     }
+    let mut out_to: HashMap<&str, HashSet<&str>> = HashMap::new();
+    let mut into: HashMap<&str, Vec<&Edge>> = HashMap::new();
+    for edge in &data.edges {
+        if edge.thickness != "invisible" && edge.start != edge.end {
+            out_to
+                .entry(edge.start.as_str())
+                .or_default()
+                .insert(edge.end.as_str());
+        }
+        if cuttable(edge, &leaves) {
+            into.entry(edge.end.as_str()).or_default().push(edge);
+        }
+    }
+    data.nodes
+        .iter()
+        .filter(|node| {
+            !node.is_group
+                && node.connector.is_none()
+                && !plan.airports.iter().any(|(id, _)| *id == node.id)
+        })
+        .filter(|node| {
+            let incoming = into.get(node.id.as_str()).map_or(&[][..], Vec::as_slice);
+            let side_trips = incoming
+                .iter()
+                .filter(|edge| {
+                    out_to
+                        .get(edge.start.as_str())
+                        .is_some_and(|ends| ends.iter().any(|end| *end != node.id))
+                })
+                .count();
+            (AIRPORT_MIN_IN..=AIRPORT_MAX_IN).contains(&incoming.len())
+                && side_trips as f64 >= SIDE_TRIPS * incoming.len() as f64
+        })
+        .map(|node| node.id.clone())
+        .collect()
+}
+
+/// The automatic airports to try, chosen on the laid-out diagram `data` from the [`open_hubs`], the
+/// most promising first: those whose incoming edges all run forward, at least [`AIRPORT_FAR`] of
+/// them far, with routes longer than [`FAR`] times the median route, from sources that span at
+/// least [`AIRPORT_LAYERS`] layers, the median distance along the flow between the nodes of a
+/// forward edge. A plain join of the layer before is no airport, and neither is a step that a loop
+/// of the flow returns to. Candidates are ordered by the length of the routes they take away. An
+/// airport may stand apart from the rest of the drawing, with the nodes only it leads to, but its
+/// cut must not leave any other node apart.
+pub(crate) fn candidates(data: &LayoutData, plan: &Plan) -> Vec<String> {
+    let hubs = open_hubs(data, plan);
+    if hubs.is_empty() {
+        return Vec::new();
+    }
+    let leaves = leaves(data);
     let lengths: Vec<f64> = data.edges.iter().map(|edge| length(&edge.points)).collect();
     let Some(median_route) = median(lengths.iter().copied().filter(|l| *l > 0.0).collect()) else {
         return Vec::new();
@@ -149,87 +273,68 @@ pub(crate) fn candidates(data: &LayoutData, taken: &[String]) -> Vec<Vec<String>
     ) else {
         return Vec::new();
     };
-    let open: Vec<usize> = (0..data.edges.len())
-        .filter(|&index| {
-            let edge = &data.edges[index];
-            cuttable(edge, &leaves) && !taken.contains(&edge.id) && step(edge).is_some()
-        })
-        .collect();
-
-    let back = |index: usize| step(&data.edges[index]).is_some_and(|s| -s >= BACK_JUMP * layer);
-    let mut into: HashMap<&str, Vec<usize>> = HashMap::new();
-    for &index in &open {
-        into.entry(data.edges[index].end.as_str())
-            .or_default()
-            .push(index);
-    }
-    let far = |index: usize| lengths[index] > SHORT * median_route;
-    let hubs: HashSet<&str> = into
-        .iter()
-        .filter(|(_, members)| {
-            members.len() >= HUB_IN
-                && members.iter().filter(|&&index| far(index)).count() >= HUB_FAR
-        })
-        .map(|(target, _)| *target)
-        .collect();
-
-    // The candidates by target and stroke, in the order of their first edge. The rest of the look
-    // is left out: the layout's merged edges change their arrowheads and styles, and the cut
-    // gives alike edges one letter.
-    let mut groups: Vec<((&str, &str), Vec<usize>)> = Vec::new();
-    for &index in &open {
-        let edge = &data.edges[index];
-        let wanted = back(index) || (hubs.contains(edge.end.as_str()) && far(index));
-        if !wanted {
-            continue;
-        }
-        let key = (edge.end.as_str(), edge.thickness.as_str());
-        match groups.iter_mut().find(|(other, _)| *other == key) {
-            Some((_, members)) => members.push(index),
-            None => groups.push((key, vec![index])),
-        }
-    }
-    let weight = |members: &[usize]| -> f64 { members.iter().map(|&index| lengths[index]).sum() };
-    groups.sort_by(|a, b| {
-        weight(&b.1)
-            .total_cmp(&weight(&a.1))
-            .then(a.1[0].cmp(&b.1[0]))
-    });
-
     let parts = Parts::new(data);
-    let mut cuts: HashSet<usize> = data
-        .edges
+    let index: HashMap<&str, usize> = data
+        .nodes
         .iter()
         .enumerate()
-        .filter(|(_, edge)| taken.contains(&edge.id))
-        .map(|(index, _)| index)
+        .map(|(index, node)| (node.id.as_str(), index))
         .collect();
-    let whole = parts.count(&cuts);
-    let mut out = Vec::new();
-    for (key, members) in groups {
-        let mut trial = cuts.clone();
-        trial.extend(members.iter().copied());
-        let target = key.0;
-        let hub = hubs.contains(target);
-        let parts_after = parts.count(&trial);
-        // A hub may stand alone with its entry marker; anything else keeps the drawing whole.
-        let alone = hub
-            && parts_after == whole + 1
-            && data.edges.iter().enumerate().all(|(index, edge)| {
-                trial.contains(&index) || (edge.start != target && edge.end != target)
-            });
-        if parts_after != whole && !alone {
+    let mut found: Vec<(f64, usize, String)> = Vec::new();
+    for hub in &hubs {
+        let incoming: Vec<usize> = (0..data.edges.len())
+            .filter(|&i| data.edges[i].end == *hub && cuttable(&data.edges[i], &leaves))
+            .collect();
+        let far = incoming
+            .iter()
+            .filter(|&&i| lengths[i] > FAR * median_route)
+            .count();
+        // Everyone flies forward to an airport: an edge that runs back into it is a loop of the
+        // flow, and the node a step of it.
+        if incoming
+            .iter()
+            .any(|&i| step(&data.edges[i]).is_some_and(|step| step <= 0.0))
+        {
             continue;
         }
-        cuts = trial;
-        out.push(
-            members
-                .iter()
-                .map(|&index| data.edges[index].id.clone())
-                .collect(),
-        );
+        // The layers of the sources: their places along the flow, a layer apart at least.
+        let mut at: Vec<f64> = incoming
+            .iter()
+            .filter_map(|&i| places.get(data.edges[i].start.as_str()).copied())
+            .collect();
+        at.sort_by(f64::total_cmp);
+        let spread = at
+            .windows(2)
+            .filter(|pair| pair[1] - pair[0] >= layer / 2.0)
+            .count()
+            + usize::from(!at.is_empty());
+        if far < AIRPORT_FAR || spread < AIRPORT_LAYERS {
+            continue;
+        }
+        // The cut may leave the airport apart, and nothing else: at most one part more, and then
+        // the airport's, away from all its sources.
+        let cuts: HashSet<usize> = incoming.iter().copied().collect();
+        let roots = parts.roots(&cuts);
+        let more = distinct(&roots) - distinct(&parts.roots(&HashSet::new()));
+        let hub_root = index.get(hub.as_str()).map(|&i| roots[i]);
+        let airport_apart = incoming.iter().all(|&i| {
+            index
+                .get(data.edges[i].start.as_str())
+                .is_some_and(|&source| Some(roots[source]) != hub_root)
+        });
+        if more > 1 || (more == 1 && !airport_apart) {
+            continue;
+        }
+        let weight: f64 = incoming.iter().map(|&i| lengths[i]).sum();
+        found.push((weight, incoming[0], hub.clone()));
     }
-    out
+    found.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+    found.into_iter().map(|(_, _, hub)| hub).collect()
+}
+
+/// The number of distinct values.
+fn distinct(values: &[usize]) -> usize {
+    values.iter().collect::<HashSet<_>>().len()
 }
 
 /// The median of some values.
@@ -450,8 +555,8 @@ impl Parts {
         }
     }
 
-    /// The number of separate parts when the edges of `cuts` are left out.
-    fn count(&self, cuts: &HashSet<usize>) -> usize {
+    /// The part of each node when the edges of `cuts` are left out, as one node of the part.
+    fn roots(&self, cuts: &HashSet<usize>) -> Vec<usize> {
         let mut parent: Vec<usize> = (0..self.count).collect();
         fn root(parent: &mut [usize], mut node: usize) -> usize {
             while parent[node] != node {
@@ -460,7 +565,6 @@ impl Parts {
             }
             node
         }
-        let mut parts = self.count;
         let pairs = self.members.iter().copied().chain(
             self.links
                 .iter()
@@ -472,10 +576,11 @@ impl Parts {
             let (a, b) = (root(&mut parent, a), root(&mut parent, b));
             if a != b {
                 parent[a] = b;
-                parts -= 1;
             }
         }
-        parts
+        (0..self.count)
+            .map(|node| root(&mut parent, node))
+            .collect()
     }
 }
 
@@ -493,8 +598,8 @@ pub(crate) fn letters(mut n: usize) -> String {
     String::from_utf8(out).unwrap_or_default()
 }
 
-/// What makes the cut edges into one target share an entry marker: the target and how the edge
-/// is drawn where it reaches the target.
+/// How an edge is drawn where it reaches its target: the cut edges into one target that are drawn
+/// alike share an entry marker, and the stub from an airport's entry marker takes their look.
 type EntryKey<'a> = (&'a str, &'a str, &'a str, &'a str, &'a str, &'a [String]);
 
 /// The [`EntryKey`] of an edge.
@@ -509,33 +614,49 @@ fn entry_key(edge: &Edge) -> EntryKey<'_> {
     )
 }
 
-/// The number of letters the edges with the `ids` take when cut: one for each target and look,
-/// and for each text of their marks.
-pub(crate) fn letter_count(data: &LayoutData, ids: &[String]) -> usize {
-    let mut keys: Vec<(EntryKey<'_>, &str)> = Vec::new();
-    for edge in data.edges.iter().filter(|edge| ids.contains(&edge.id)) {
-        let key = (entry_key(edge), edge.connector.as_deref().unwrap_or(""));
-        if !keys.contains(&key) {
-            keys.push(key);
-        }
-    }
-    keys.len()
+/// What a cut edge arrives at: an airport by its index in the plan, or the entry marker of the
+/// marked edges with one look and text.
+#[derive(Debug, Clone, PartialEq)]
+enum Arrival {
+    Airport(usize),
+    Marked(usize),
 }
 
-/// Replaces the edges with the `ids` by markers and the short edges to them, before the measure.
-/// The cut edges into one target that are drawn alike share one entry marker and one letter; the
-/// cut edges of one source to that marker share one exit marker. An edge marked with a text shows
-/// the text in place of a letter, and the letters of the others pass over the texts. A cut edge
-/// keeps its id, its label and its start on the edge to its exit marker, which ends without an
-/// arrowhead; the edge from the entry marker takes the first cut edge's look and its arrowhead.
-pub(crate) fn cut(data: &mut LayoutData, ids: &[String], svg_id: &str) {
-    let cuts: Vec<usize> = data
-        .edges
-        .iter()
-        .enumerate()
-        .filter(|(_, edge)| ids.contains(&edge.id))
-        .map(|(index, _)| index)
-        .collect();
+/// Replaces the edges the `plan` cuts by markers and the short edges to them, before the measure.
+///
+/// Every edge into an airport that can be cut is cut, and so is every marked edge. The cut edges
+/// into an airport share one arrival; the marked edges into one target that are drawn alike share
+/// one, with their text. An arrival read by letters gets an entry marker, with the text of its mark
+/// or the next free letter; letters pass over the texts. An airport read by name gets no entry
+/// marker: its exit markers show its name, and the airport a badge ([`BADGE_SHAPE`]). The cut edges
+/// of one source to one arrival share an exit marker. A cut edge keeps its id, its label, its look
+/// and its start on the edge to its exit marker, which ends without an arrowhead. The edge from an
+/// entry marker takes the look and the arrowhead of the first cut edge into it, or a plain solid
+/// arrow where the cut edges into an airport are drawn in more than one way.
+pub(crate) fn cut(data: &mut LayoutData, plan: &Plan, svg_id: &str) {
+    let leaves: HashSet<String> = leaves(data).into_iter().map(str::to_owned).collect();
+    let leaf_refs: HashSet<&str> = leaves.iter().map(String::as_str).collect();
+    // Each cut edge with its arrival, in the order of the edges.
+    let mut cuts: Vec<(usize, Arrival)> = Vec::new();
+    let mut marked_keys: Vec<(usize, String)> = Vec::new();
+    for (index, edge) in data.edges.iter().enumerate() {
+        if !cuttable(edge, &leaf_refs) {
+            continue;
+        }
+        if let Some(airport) = plan.airports.iter().position(|(id, _)| *id == edge.end) {
+            cuts.push((index, Arrival::Airport(airport)));
+        } else if plan.edges.contains(&edge.id) {
+            let text = edge.connector.clone().unwrap_or_default();
+            let found = marked_keys.iter().position(|(first, other)| {
+                *other == text && entry_key(&data.edges[*first]) == entry_key(edge)
+            });
+            let group = found.unwrap_or_else(|| {
+                marked_keys.push((index, text));
+                marked_keys.len() - 1
+            });
+            cuts.push((index, Arrival::Marked(group)));
+        }
+    }
     if cuts.is_empty() {
         return;
     }
@@ -554,67 +675,72 @@ pub(crate) fn cut(data: &mut LayoutData, ids: &[String], svg_id: &str) {
         }
         id
     };
-    let label_of = |id: &str| {
-        let label = data
-            .nodes
-            .iter()
-            .find(|node| node.id == id)
-            .map_or("", |node| node.label.as_str());
-        plain(label, id)
-    };
-    let parent_of = |id: &str| {
-        data.nodes
-            .iter()
-            .find(|node| node.id == id)
-            .and_then(|node| node.parent_id.clone())
-    };
+    let node_of = |id: &str| data.nodes.iter().find(|node| node.id == id);
+    let label_of = |id: &str| plain(node_of(id).map_or("", |node| node.label.as_str()), id);
     // The texts of the marks, which the letters pass over.
-    let texts: HashSet<&str> = cuts
+    let mut texts: HashSet<String> = marked_keys
         .iter()
-        .filter_map(|&index| data.edges[index].connector.as_deref())
+        .map(|(_, text)| text.clone())
         .filter(|text| !text.is_empty())
         .collect();
+    texts.extend(
+        plan.airports
+            .iter()
+            .filter_map(|(_, reading)| match reading {
+                Reading::Letter(text) if !text.is_empty() => Some(text.clone()),
+                _ => None,
+            }),
+    );
     let mut next_letter = 0;
     let mut letter = || loop {
         let candidate = letters(next_letter);
         next_letter += 1;
-        if !texts.contains(candidate.as_str()) {
+        if !texts.contains(&candidate) {
             return candidate;
         }
     };
 
-    // The entry markers, one per target, look and text, in the order of their first cut edge, the
-    // marked edges first.
+    // The arrivals, in the order of their first cut edge.
     let mut entries: Vec<Entry> = Vec::new();
     let mut exits: Vec<Exit> = Vec::new();
     let mut exit_of_cut: HashMap<usize, usize> = HashMap::with_capacity(cuts.len());
-    // The marked edges take the first letters.
-    let mut order = cuts.clone();
-    order.sort_by_key(|&index| (data.edges[index].connector.is_none(), index));
-    for &index in &order {
-        let edge = &data.edges[index];
-        let text = edge.connector.as_deref().unwrap_or("");
-        let key = (entry_key(edge), text);
-        let entry = match entries.iter().position(|entry| {
-            let first = &data.edges[entry.first];
-            (entry_key(first), first.connector.as_deref().unwrap_or("")) == key
-        }) {
+    for (index, arrival) in &cuts {
+        let edge = &data.edges[*index];
+        let entry = match entries.iter().position(|entry| entry.arrival == *arrival) {
             Some(entry) => entry,
             None => {
-                let letter = if text.is_empty() {
-                    letter()
+                let (text, name) = match arrival {
+                    Arrival::Airport(airport) => match &plan.airports[*airport].1 {
+                        Reading::Name => (short_name(&label_of(&edge.end)), true),
+                        Reading::Letter(text) if !text.is_empty() => (text.clone(), false),
+                        Reading::Letter(_) => (letter(), false),
+                    },
+                    Arrival::Marked(group) if !marked_keys[*group].1.is_empty() => {
+                        (marked_keys[*group].1.clone(), false)
+                    }
+                    Arrival::Marked(_) => (letter(), false),
+                };
+                let id = if name {
+                    fresh(format!("connector-badge-{}", id_part(&edge.end)))
                 } else {
-                    text.to_owned()
+                    fresh(format!("connector-entry-{}", id_part(&text)))
                 };
                 entries.push(Entry {
-                    id: fresh(format!("connector-entry-{}", id_part(&letter))),
-                    letter,
-                    first: index,
+                    id,
+                    text,
+                    name,
+                    arrival: arrival.clone(),
+                    first: *index,
+                    alike: true,
+                    target: edge.end.clone(),
                     sources: Vec::new(),
                 });
                 entries.len() - 1
             }
         };
+        if entry_key(&data.edges[entries[entry].first]) != entry_key(edge) {
+            entries[entry].alike = false;
+        }
         if !entries[entry].sources.contains(&edge.start) {
             entries[entry].sources.push(edge.start.clone());
         }
@@ -624,42 +750,57 @@ pub(crate) fn cut(data: &mut LayoutData, ids: &[String], svg_id: &str) {
         {
             Some(exit) => exit,
             None => {
-                let letter = id_part(&entries[entry].letter);
+                let part = if entries[entry].name {
+                    id_part(&edge.end)
+                } else {
+                    id_part(&entries[entry].text)
+                };
                 exits.push(Exit {
-                    id: fresh(format!("connector-exit-{letter}")),
+                    id: fresh(format!("connector-exit-{part}")),
                     source: edge.start.clone(),
                     entry,
                 });
                 exits.len() - 1
             }
         };
-        exit_of_cut.insert(index, exit);
+        exit_of_cut.insert(*index, exit);
     }
 
     let marker =
-        |id: &str, letter: &str, shape: &str, near: &str, partner: &str, title: String| Node {
+        |id: &str, text: &str, shape: &str, near: &str, link: Option<String>, title| Node {
             id: id.to_owned(),
             dom_id: id.to_owned(),
-            label: letter.to_owned(),
-            parent_id: parent_of(near),
+            label: text.to_owned(),
+            parent_id: node_of(near).and_then(|node| node.parent_id.clone()),
             // A marker points along its stub, across the flow at its node.
             dir: Some(across(&dir_near(data, near)).to_owned()),
             css_classes: format!("connector {}", class_of(shape)),
             look: "neo".to_owned(),
-            link: Some(format!("#{svg_id}-{partner}")),
+            link,
             tooltip: Some(title),
             shape: shape.to_owned(),
             ..Node::default()
         };
-    let targets: Vec<String> = entries
-        .iter()
-        .map(|entry| data.edges[entry.first].end.clone())
-        .collect();
+    // An entry marker, or an airport's badge, before its target.
     let entry_nodes: Vec<Node> = entries
         .iter()
         .enumerate()
         .map(|(index, entry)| {
             let sources: Vec<String> = entry.sources.iter().map(|id| label_of(id)).collect();
+            if entry.name {
+                let mut badge = marker(
+                    &entry.id,
+                    BADGE_TEXT,
+                    BADGE_SHAPE,
+                    &entry.target,
+                    None,
+                    format!("{}: from {}", label_of(&entry.target), sources.join(", ")),
+                );
+                badge
+                    .metadata
+                    .insert(BADGE_HOST.to_owned(), Value::from(entry.target.as_str()));
+                return badge;
+            }
             // An entry marker links to the exit marker of its first cut edge.
             let partner = exits
                 .iter()
@@ -667,11 +808,11 @@ pub(crate) fn cut(data: &mut LayoutData, ids: &[String], svg_id: &str) {
                 .map_or("", |exit| exit.id.as_str());
             marker(
                 &entry.id,
-                &entry.letter,
+                &entry.text,
                 ENTRY_SHAPE,
-                &targets[index],
-                partner,
-                format!("{}: from {}", entry.letter, sources.join(", ")),
+                &entry.target,
+                Some(format!("#{svg_id}-{partner}")),
+                format!("{}: from {}", entry.text, sources.join(", ")),
             )
         })
         .collect();
@@ -679,42 +820,60 @@ pub(crate) fn cut(data: &mut LayoutData, ids: &[String], svg_id: &str) {
         .iter()
         .map(|exit| {
             let entry = &entries[exit.entry];
+            let target = label_of(&entry.target);
+            if entry.name {
+                // A tag with the airport's name links to the airport.
+                let dom_id = node_of(&entry.target).map_or("", |node| node.dom_id.as_str());
+                let mut tag = marker(
+                    &exit.id,
+                    &entry.text,
+                    EXIT_SHAPE,
+                    &exit.source,
+                    Some(format!("#{svg_id}-{dom_id}")),
+                    format!("to {target}"),
+                );
+                tag.css_classes.push_str(" connector-name");
+                return tag;
+            }
             marker(
                 &exit.id,
-                &entry.letter,
+                &entry.text,
                 EXIT_SHAPE,
                 &exit.source,
-                &entry.id,
-                format!("{}: to {}", entry.letter, label_of(&targets[exit.entry])),
+                Some(format!("#{svg_id}-{}", entry.id)),
+                format!("{}: to {target}", entry.text),
             )
         })
         .collect();
 
-    // Each cut edge ends at its exit marker; the first edge into an entry marker's letter is
-    // followed by the edge from the entry marker.
+    // Each cut edge ends at its exit marker; the first edge into an entry marker is followed by the
+    // edge from the entry marker.
     let mut entry_edges: Vec<Option<Edge>> = entries
         .iter()
         .map(|entry| {
+            if entry.name {
+                return None;
+            }
             let first = &data.edges[entry.first];
-            Some(Edge {
+            let edge = Edge {
                 id: fresh(format!("{}-entry", first.id)),
                 is_user_defined_id: false,
                 start: entry.id.clone(),
                 label: String::new(),
                 arrow_type_start: "none".to_owned(),
                 ..first.clone()
-            })
+            };
+            Some(if entry.alike { edge } else { plain_edge(edge) })
         })
         .collect();
+    let cut_set: HashSet<usize> = cuts.iter().map(|(index, _)| *index).collect();
     let mut edges = Vec::with_capacity(data.edges.len() + entries.len());
-    let mut next_cut = 0;
     for (index, mut edge) in std::mem::take(&mut data.edges).into_iter().enumerate() {
-        if cuts.get(next_cut) != Some(&index) {
+        if !cut_set.contains(&index) {
             edges.push(edge);
             continue;
         }
         let exit = &exits[exit_of_cut[&index]];
-        next_cut += 1;
         edge.end.clone_from(&exit.id);
         edge.arrow_type_end = "none".to_owned();
         edges.push(edge);
@@ -724,19 +883,28 @@ pub(crate) fn cut(data: &mut LayoutData, ids: &[String], svg_id: &str) {
     }
     data.edges = edges;
 
-    // An exit marker follows its source in the order of the nodes, and an entry marker comes
-    // before its target.
+    // An exit marker follows its source in the order of the nodes, an entry marker comes before its
+    // target and a badge after its airport.
+    let airports: HashSet<&str> = entries
+        .iter()
+        .filter(|entry| entry.name)
+        .map(|entry| entry.target.as_str())
+        .collect();
     let mut nodes = Vec::with_capacity(data.nodes.len() + exit_nodes.len() + entry_nodes.len());
-    for node in std::mem::take(&mut data.nodes) {
+    for mut node in std::mem::take(&mut data.nodes) {
         let id = node.id.clone();
-        nodes.extend(
-            targets
-                .iter()
-                .zip(&entry_nodes)
-                .filter(|(target, _)| **target == id)
-                .map(|(_, marker)| marker.clone()),
-        );
+        let (badges, markers): (Vec<_>, Vec<_>) = entries
+            .iter()
+            .zip(&entry_nodes)
+            .filter(|(entry, _)| entry.target == id)
+            .partition(|(entry, _)| entry.name);
+        nodes.extend(markers.into_iter().map(|(_, marker)| marker.clone()));
+        if airports.contains(id.as_str()) {
+            node.css_classes.push_str(" connector-airport");
+        }
         nodes.push(node);
+        // A badge is drawn over its airport.
+        nodes.extend(badges.into_iter().map(|(_, marker)| marker.clone()));
         nodes.extend(
             exits
                 .iter()
@@ -746,6 +914,22 @@ pub(crate) fn cut(data: &mut LayoutData, ids: &[String], svg_id: &str) {
         );
     }
     data.nodes = nodes;
+}
+
+/// An edge drawn as a plain solid arrow, its styles and classes left out.
+fn plain_edge(edge: Edge) -> Edge {
+    Edge {
+        edge_type: "arrow_point".to_owned(),
+        thickness: "normal".to_owned(),
+        pattern: "normal".to_owned(),
+        arrow_type_end: "arrow_point".to_owned(),
+        css_compiled_styles: Vec::new(),
+        label_style: Vec::new(),
+        style: Vec::new(),
+        animate: None,
+        animation: None,
+        ..edge
+    }
 }
 
 /// The direction a marker near the node `id` takes its flow from: the nearest subgraph's, else
@@ -777,12 +961,21 @@ fn id_part(text: &str) -> String {
         .collect()
 }
 
-/// An entry marker while the cut is planned.
+/// An arrival while the cut is planned: an entry marker, or an airport read by name.
 struct Entry {
+    /// The id of its entry marker, or of the airport's badge.
     id: String,
-    letter: String,
+    /// The text its markers show: a letter, or the airport's name.
+    text: String,
+    /// Whether it is an airport read by name.
+    name: bool,
+    arrival: Arrival,
     /// The index of the first cut edge into it.
     first: usize,
+    /// Whether every cut edge into it is drawn like the first one.
+    alike: bool,
+    /// The node it leads into.
+    target: String,
     /// The sources of its cut edges, in order.
     sources: Vec<String>,
 }
@@ -791,16 +984,16 @@ struct Entry {
 struct Exit {
     id: String,
     source: String,
-    /// The index of its entry marker.
+    /// The index of its arrival.
     entry: usize,
 }
 
 /// The class of a marker's shape.
 fn class_of(shape: &str) -> &'static str {
-    if shape == EXIT_SHAPE {
-        "connector-exit"
-    } else {
-        "connector-entry"
+    match shape {
+        EXIT_SHAPE => "connector-exit",
+        BADGE_SHAPE => "connector-badge",
+        _ => "connector-entry",
     }
 }
 
@@ -823,6 +1016,268 @@ fn plain(label: &str, id: &str) -> String {
     }
     let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if text.is_empty() { id.to_owned() } else { text }
+}
+
+/// An airport's name as its tags show it: `→` and the name, cut to [`NAME_CHARS`] characters with
+/// `…` at the end.
+fn short_name(name: &str) -> String {
+    let chars: Vec<char> = name.chars().collect();
+    if chars.len() <= NAME_CHARS {
+        return format!("→ {name}");
+    }
+    let kept: String = chars[..NAME_CHARS - 1].iter().collect();
+    format!("→ {}…", kept.trim_end())
+}
+
+/// The room between the drawing and an airport that stands apart from it.
+pub(crate) const APART_GAP: f64 = 40.0;
+
+/// Moves the airports that the cut leaves apart from the rest of the drawing, each with the part
+/// of the drawing only it leads to, to a place of their own in ELK's result `graph`, before the
+/// markers go back: at the start of the flow, on the side that the exit markers point to. That is
+/// the top right corner of the drawing in a flow from top to bottom and the bottom left corner in a
+/// flow from left to right, inside the drawing where the corner is free, else beyond its side;
+/// several stand one after the other along the flow. A part is the airport with what only it leads
+/// to, its subgraphs included; an airport in a subgraph moves with the subgraph's part.
+pub(crate) fn place_apart(graph: &mut JsonNode, data: &LayoutData, airports: &[String]) {
+    let parts = Parts::new(data);
+    let roots = parts.roots(&HashSet::new());
+    let index: HashMap<&str, usize> = data
+        .nodes
+        .iter()
+        .enumerate()
+        .map(|(index, node)| (node.id.as_str(), index))
+        .collect();
+    // The biggest part is the drawing; each other part with an airport stands apart.
+    let mut sizes: HashMap<usize, usize> = HashMap::new();
+    for root in &roots {
+        *sizes.entry(*root).or_default() += 1;
+    }
+    let Some(main) = sizes
+        .iter()
+        .max_by(|a, b| a.1.cmp(b.1).then(b.0.cmp(a.0)))
+        .map(|(root, _)| *root)
+    else {
+        return;
+    };
+    let mut apart: Vec<usize> = Vec::new();
+    for airport in airports {
+        let Some(&at) = index.get(airport.as_str()) else {
+            continue;
+        };
+        if roots[at] != main && !apart.contains(&roots[at]) {
+            apart.push(roots[at]);
+        }
+    }
+    if apart.is_empty() {
+        return;
+    }
+    let part_of: HashMap<&str, usize> = data
+        .nodes
+        .iter()
+        .enumerate()
+        .filter_map(|(node, data_node)| {
+            let part = apart.iter().position(|root| *root == roots[node])?;
+            Some((data_node.id.as_str(), part))
+        })
+        .collect();
+    let parent: HashMap<&str, &str> = data
+        .nodes
+        .iter()
+        .filter_map(|node| Some((node.id.as_str(), node.parent_id.as_deref()?)))
+        .collect();
+    let ancestors = |id: &str| {
+        let mut chain = Vec::new();
+        let mut at = parent.get(id).copied();
+        while let Some(up) = at {
+            if chain.contains(&up) || chain.len() > parent.len() {
+                break;
+            }
+            chain.push(up);
+            at = parent.get(up).copied();
+        }
+        chain
+    };
+    // An edge's points count from its ends' nearest common subgraph, or from the drawing's corner.
+    let common = |edge: &JsonEdge| -> Option<String> {
+        let source = edge.sources.first()?;
+        let target = edge.targets.first()?;
+        let up = ancestors(source);
+        ancestors(target)
+            .into_iter()
+            .find(|group| up.contains(group))
+            .map(str::to_owned)
+    };
+    let mut absolute: HashMap<String, (BBox, String)> = HashMap::new();
+    absolute_boxes(graph, Point::default(), &mut absolute);
+    let origin_of = |group: Option<&String>| {
+        group
+            .and_then(|group| absolute.get(group))
+            .map_or_else(Point::default, |(bbox, _)| Point::new(bbox.x, bbox.y))
+    };
+    // What stays, as boxes and routes, and the box of each part.
+    let mut obstacles: Vec<BBox> = Vec::new();
+    let mut boxes: Vec<Option<BBox>> = vec![None; apart.len()];
+    let mut add = |bbox: BBox, owner: Option<usize>| match owner {
+        Some(part) => {
+            let slot = &mut boxes[part];
+            *slot = Some(slot.map_or(bbox, |other| other.union(bbox)));
+        }
+        None => obstacles.push(bbox),
+    };
+    let mut nodes: Vec<(&JsonNode, Point)> = Vec::new();
+    let mut stack: Vec<(&JsonNode, Point)> = vec![(&*graph, Point::default())];
+    while let Some((node, origin)) = stack.pop() {
+        for child in &node.children {
+            let at = Point::new(
+                origin.x + child.x.unwrap_or(0.0),
+                origin.y + child.y.unwrap_or(0.0),
+            );
+            nodes.push((child, at));
+            stack.push((child, at));
+        }
+    }
+    for (child, at) in &nodes {
+        let owner = part_of.get(child.id.as_str()).copied();
+        add(
+            BBox::new(
+                at.x,
+                at.y,
+                child.width.unwrap_or(0.0),
+                child.height.unwrap_or(0.0),
+            ),
+            owner,
+        );
+        for label in &child.labels {
+            add(
+                BBox::new(
+                    at.x + label.x.unwrap_or(0.0),
+                    at.y + label.y.unwrap_or(0.0),
+                    label.width.unwrap_or(0.0),
+                    label.height.unwrap_or(0.0),
+                ),
+                owner,
+            );
+        }
+    }
+    let edges: Vec<&JsonEdge> = std::iter::once(&*graph)
+        .chain(nodes.iter().map(|(node, _)| *node))
+        .flat_map(|node| &node.edges)
+        .collect();
+    for edge in &edges {
+        let owner = edge
+            .sources
+            .first()
+            .and_then(|end| part_of.get(end.as_str()).copied());
+        let origin = origin_of(common(edge).as_ref());
+        for section in &edge.sections {
+            let points: Vec<&JsonPoint> = section
+                .start_point
+                .iter()
+                .chain(&section.bend_points)
+                .chain(section.end_point.iter())
+                .collect();
+            for pair in points.windows(2) {
+                let (a, b) = (pair[0], pair[1]);
+                add(
+                    BBox::new(
+                        origin.x + a.x.min(b.x),
+                        origin.y + a.y.min(b.y),
+                        (a.x - b.x).abs(),
+                        (a.y - b.y).abs(),
+                    ),
+                    owner,
+                );
+            }
+        }
+    }
+    let Some(rest) = obstacles.iter().copied().reduce(BBox::union) else {
+        return;
+    };
+    // Each part's shift: inside the drawing's corner where it is free, else beyond the drawing.
+    let vertical = vertical(&data.direction);
+    let mut along = if vertical { rest.y } else { rest.x };
+    let mut inside = true;
+    let mut shifts: Vec<Point> = vec![Point::default(); apart.len()];
+    for (part, bbox) in boxes.iter().enumerate() {
+        let Some(bbox) = bbox else {
+            continue;
+        };
+        let corner = |inside: bool, along: f64| {
+            if vertical {
+                let x = if inside {
+                    rest.right() - bbox.width
+                } else {
+                    rest.right() + APART_GAP
+                };
+                Point::new(x, along)
+            } else {
+                let y = if inside {
+                    rest.bottom() - bbox.height
+                } else {
+                    rest.bottom() + APART_GAP
+                };
+                Point::new(along, y)
+            }
+        };
+        let free = |at: Point| {
+            let room = grown(
+                BBox::new(at.x, at.y, bbox.width, bbox.height),
+                APART_GAP / 2.0,
+            );
+            !obstacles.iter().any(|other| overlaps(room, *other))
+        };
+        if inside && !free(corner(true, along)) {
+            inside = false;
+            along = if vertical { rest.y } else { rest.x };
+        }
+        let at = corner(inside, along);
+        obstacles.push(BBox::new(at.x, at.y, bbox.width, bbox.height));
+        shifts[part] = Point::new(at.x - bbox.x, at.y - bbox.y);
+        along += if vertical { bbox.height } else { bbox.width } + APART_GAP;
+    }
+    let shifted: Vec<(String, Point)> = edges
+        .iter()
+        .filter(|edge| common(edge).is_none())
+        .filter_map(|edge| {
+            let part = edge
+                .sources
+                .first()
+                .and_then(|end| part_of.get(end.as_str()))?;
+            Some((edge.id.clone(), shifts[*part]))
+        })
+        .collect();
+    // The top-level nodes of a part move, and with them what they hold; so do the edges whose
+    // points count from the drawing's corner.
+    for child in &mut graph.children {
+        if let Some(&part) = part_of.get(child.id.as_str()) {
+            child.x = Some(child.x.unwrap_or(0.0) + shifts[part].x);
+            child.y = Some(child.y.unwrap_or(0.0) + shifts[part].y);
+        }
+    }
+    for edge in graph.edges.iter_mut() {
+        let Some((_, shift)) = shifted.iter().find(|(id, _)| *id == edge.id) else {
+            continue;
+        };
+        let (dx, dy) = (shift.x, shift.y);
+        let move_point = |point: &mut JsonPoint| {
+            point.x += dx;
+            point.y += dy;
+        };
+        for section in &mut edge.sections {
+            section.start_point.iter_mut().for_each(move_point);
+            section.end_point.iter_mut().for_each(move_point);
+            section.bend_points.iter_mut().for_each(move_point);
+        }
+        edge.junction_points
+            .iter_mut()
+            .flatten()
+            .for_each(move_point);
+        for label in &mut edge.labels {
+            label.x = label.x.map(|x| x + dx);
+            label.y = label.y.map(|y| y + dy);
+        }
+    }
 }
 
 /// The markers of a measured diagram, taken out of the layout and set beside their nodes after it.
@@ -865,7 +1320,9 @@ impl Markers {
     /// Takes the markers and their stubs out of the measured `data`, and keeps their room beside
     /// their nodes.
     pub(crate) fn take_out(data: &mut LayoutData) -> Self {
-        let is_marker = |node: &Node| node.shape == EXIT_SHAPE || node.shape == ENTRY_SHAPE;
+        let is_marker = |node: &Node| {
+            node.shape == EXIT_SHAPE || node.shape == ENTRY_SHAPE || node.shape == BADGE_SHAPE
+        };
         if !data.nodes.iter().any(is_marker) {
             return Self::default();
         }
@@ -876,15 +1333,23 @@ impl Markers {
             .filter(|(_, node)| is_marker(node))
             .filter_map(|(index, node)| {
                 let after = node.shape == EXIT_SHAPE;
-                let host = data.edges.iter().find_map(|edge| {
-                    if after && edge.end == node.id {
-                        Some(edge.start.clone())
-                    } else if !after && edge.start == node.id {
-                        Some(edge.end.clone())
-                    } else {
-                        None
-                    }
-                });
+                let badge = node.shape == BADGE_SHAPE;
+                let host = if badge {
+                    node.metadata
+                        .get(BADGE_HOST)
+                        .and_then(Value::as_str)
+                        .map(str::to_owned)
+                } else {
+                    data.edges.iter().find_map(|edge| {
+                        if after && edge.end == node.id {
+                            Some(edge.start.clone())
+                        } else if !after && edge.start == node.id {
+                            Some(edge.end.clone())
+                        } else {
+                            None
+                        }
+                    })
+                };
                 host.map(|host| Placed {
                     index,
                     node: node.clone(),
@@ -892,7 +1357,7 @@ impl Markers {
                     host,
                     after,
                     line: 0.0,
-                    stub: STUB,
+                    stub: if badge { -BADGE_INSET } else { STUB },
                 })
             })
             .collect();
@@ -949,7 +1414,11 @@ impl Markers {
                     .collect();
                 let label_out = labels.iter().map(|l| l.0).fold(0.0, f64::max);
                 let label_run: f64 = labels.iter().map(|l| l.1 + LABEL_GAP).sum();
-                let stub = STUB.max(label_out + 2.0 * LABEL_GAP);
+                let stub = if marker.node.shape == BADGE_SHAPE {
+                    -BADGE_INSET
+                } else {
+                    STUB.max(label_out + 2.0 * LABEL_GAP)
+                };
                 rows.push(((m_run / 2.0).max(label_run), m_run / 2.0, stub));
                 reach = reach.max(stub + m_out);
             }
@@ -1333,119 +1802,247 @@ mod tests {
         id
     }
 
-    #[test]
-    fn a_small_diagram_has_no_candidates() {
-        let mut data = chain(10);
-        add(&mut data, "N9", "N0");
-        assert!(candidates(&data, &[]).is_empty());
+    /// A plan that cuts the edges with the `ids`.
+    fn edge_plan(ids: &[String]) -> Plan {
+        Plan {
+            edges: ids.to_vec(),
+            airports: Vec::new(),
+        }
     }
 
-    #[test]
-    fn a_far_back_edge_is_a_candidate_and_a_near_one_is_not() {
-        let mut data = chain(24);
-        let far = add(&mut data, "N20", "N1");
-        add(&mut data, "N5", "N3");
-        // A forward edge that skips far is no candidate either.
-        add(&mut data, "N2", "N22");
-        assert_eq!(candidates(&data, &[]), vec![vec![far]]);
+    /// A plan with one airport.
+    fn airport_plan(id: &str, reading: Reading) -> Plan {
+        Plan::default().with_airport(id, reading)
     }
 
-    #[test]
-    fn the_far_edges_into_a_hub_go_together_and_the_short_ones_stay() {
-        // A hub below the end of the chain, reached from far up and from right above it.
-        let hub = |data: &mut LayoutData| {
-            data.nodes.push(Node {
-                x: Some(60.0),
-                ..node("H", 2400.0)
-            });
-            data.nodes.push(Node {
-                x: Some(120.0),
-                ..node("M", 2300.0)
-            });
-        };
-        let mut data = chain(24);
-        hub(&mut data);
-        let far: Vec<String> = ["N2", "N5", "N9"]
-            .iter()
-            .map(|source| add(&mut data, source, "H"))
-            .collect();
-        add(&mut data, "N23", "H");
-        add(&mut data, "M", "H");
-        assert_eq!(candidates(&data, &[]), vec![far]);
-        // With fewer far edges, the node is no hub.
-        let mut data = chain(24);
-        hub(&mut data);
-        add(&mut data, "N2", "H");
-        add(&mut data, "N5", "H");
-        add(&mut data, "N23", "H");
-        add(&mut data, "M", "H");
-        assert!(candidates(&data, &[]).is_empty());
-    }
-
-    #[test]
-    fn a_hub_may_stand_alone_but_nothing_else_may() {
-        let mut data = chain(24);
-        // An island hangs on one far back edge: cutting it would split the drawing.
-        data.nodes.push(Node {
-            x: Some(300.0),
-            ..node("X", 100.0)
-        });
-        add(&mut data, "N22", "X");
-        assert!(candidates(&data, &[]).is_empty());
-        // A sink fed by far edges only stands alone with its entry marker.
+    /// A chain of 24 with a sink `S` beside its end that the steps `sources` also lead to.
+    fn with_sink(sources: &[&str]) -> LayoutData {
         let mut data = chain(24);
         data.nodes.push(Node {
             x: Some(300.0),
             ..node("S", 2300.0)
         });
-        for source in ["N1", "N4", "N8", "N12"] {
+        for source in sources {
             add(&mut data, source, "S");
         }
-        assert_eq!(candidates(&data, &[]).len(), 1);
+        data
     }
 
     #[test]
-    fn edges_cut_already_and_uncuttable_edges_are_no_candidates() {
+    fn a_small_diagram_has_no_open_hub() {
+        let mut data = chain(10);
+        data.nodes.push(node("S", 1000.0));
+        for source in ["N1", "N3", "N5", "N7"] {
+            add(&mut data, source, "S");
+        }
+        assert!(open_hubs(&data, &Plan::default()).is_empty());
+        assert!(candidates(&data, &Plan::default()).is_empty());
+    }
+
+    #[test]
+    fn a_shared_side_trip_target_is_an_airport_and_a_join_is_not() {
+        // Steps from all over the chain also visit the sink.
+        let data = with_sink(&["N1", "N4", "N8", "N12"]);
+        assert_eq!(open_hubs(&data, &Plan::default()), vec!["S".to_owned()]);
+        assert_eq!(candidates(&data, &Plan::default()), vec!["S".to_owned()]);
+        // A join where the flow ends: the sources go nowhere else.
         let mut data = chain(24);
-        let far = add(&mut data, "N20", "N1");
-        assert!(candidates(&data, std::slice::from_ref(&far)).is_empty());
-        let mut data = chain(24);
-        let mut hidden = edge(&data, "N20", "N1");
-        hidden.thickness = "invisible".to_owned();
-        data.edges.push(hidden);
         data.nodes.push(Node {
-            is_group: true,
-            ..node("G", 0.0)
+            x: Some(300.0),
+            ..node("S", 2300.0)
         });
-        data.edges.push(edge(&data, "N22", "G"));
-        assert!(candidates(&data, &[]).is_empty());
+        for source in ["A", "B", "C", "D"] {
+            data.nodes.push(Node {
+                x: Some(300.0),
+                ..node(source, 400.0)
+            });
+            add(&mut data, source, "S");
+        }
+        assert!(open_hubs(&data, &Plan::default()).is_empty());
+        // More edges in than an automatic airport takes.
+        let sources: Vec<String> = (1..=17).map(|i| format!("N{i}")).collect();
+        let sources: Vec<&str> = sources.iter().map(String::as_str).collect();
+        assert!(open_hubs(&with_sink(&sources), &Plan::default()).is_empty());
+    }
+
+    #[test]
+    fn an_airport_needs_far_routes_from_layers_apart_and_no_loop_back() {
+        // Sources right above the sink: no far route.
+        let data = with_sink(&["N20", "N21", "N22", "N23"]);
+        assert_eq!(open_hubs(&data, &Plan::default()), vec!["S".to_owned()]);
+        assert!(candidates(&data, &Plan::default()).is_empty());
+        // An edge that runs back into it.
+        let mut data = with_sink(&["N1", "N4", "N8", "N12"]);
+        data.nodes.push(node("Z", 2500.0));
+        add(&mut data, "N23", "Z");
+        add(&mut data, "Z", "S");
+        assert!(candidates(&data, &Plan::default()).is_empty());
+    }
+
+    #[test]
+    fn marked_nodes_are_left_to_the_author() {
+        let mut data = with_sink(&["N1", "N4", "N8", "N12"]);
+        data.nodes.last_mut().unwrap().connector = Some(NodeConnector::Flag(false));
+        assert!(open_hubs(&data, &Plan::default()).is_empty());
+        let data = with_sink(&["N1", "N4", "N8", "N12"]);
+        assert!(candidates(&data, &airport_plan("S", Reading::Name)).is_empty());
+    }
+
+    #[test]
+    fn an_airport_may_stand_apart_but_must_not_leave_a_source_apart() {
+        // A source that only flies to the sink would stand alone.
+        let mut data = with_sink(&["N1", "N4", "N8", "N12"]);
+        data.nodes.push(Node {
+            x: Some(600.0),
+            ..node("Lone", 100.0)
+        });
+        data.nodes.push(Node {
+            x: Some(600.0),
+            ..node("Mate", 200.0)
+        });
+        add(&mut data, "Lone", "S");
+        add(&mut data, "Lone", "Mate");
+        assert!(candidates(&data, &Plan::default()).is_empty());
     }
 
     #[test]
     fn a_diagram_without_routes_or_places_has_no_candidates() {
-        let mut data = chain(24);
-        add(&mut data, "N20", "N1");
+        let mut data = with_sink(&["N1", "N4", "N8", "N12"]);
         for edge in &mut data.edges {
             edge.points.clear();
         }
-        assert!(candidates(&data, &[]).is_empty());
-        let mut data = chain(24);
-        add(&mut data, "N20", "N1");
+        assert!(candidates(&data, &Plan::default()).is_empty());
+        let mut data = with_sink(&["N1", "N4", "N8", "N12"]);
         for node in &mut data.nodes {
             node.x = None;
         }
-        assert!(candidates(&data, &[]).is_empty());
+        assert!(candidates(&data, &Plan::default()).is_empty());
     }
 
     #[test]
-    fn only_marked_edges_that_can_be_cut_count() {
+    fn marks_read_as_airports_and_edges() {
         let mut data = chain(4);
         add(&mut data, "N3", "N0");
         add(&mut data, "N2", "N2");
+        add(&mut data, "N1", "N3");
         for edge in &mut data.edges[3..] {
             edge.connector = Some(String::new());
         }
-        assert_eq!(marked(&data), vec!["L_N3_N0_0".to_owned()]);
+        data.nodes[3].connector = Some(NodeConnector::Text("letter".to_owned()));
+        data.nodes[2].connector = Some(NodeConnector::Flag(false));
+        data.nodes[1].connector = Some(NodeConnector::Text("Q".to_owned()));
+        data.nodes.push(Node {
+            is_group: true,
+            connector: Some(NodeConnector::Flag(true)),
+            ..node("G", 0.0)
+        });
+        // The marked edge into the airport `N3` is the airport's.
+        assert_eq!(
+            marked(&data),
+            Plan {
+                edges: vec!["L_N3_N0_0".to_owned()],
+                airports: vec![
+                    ("N1".to_owned(), Reading::Letter("Q".to_owned())),
+                    ("N3".to_owned(), Reading::Letter(String::new())),
+                ],
+            }
+        );
+        assert_eq!(
+            Reading::of(&NodeConnector::Flag(true)),
+            Some(DEFAULT_READING)
+        );
+        assert_eq!(
+            Reading::of(&NodeConnector::Text("name".to_owned())),
+            Some(Reading::Name)
+        );
+    }
+
+    #[test]
+    fn every_edge_into_an_airport_is_cut_and_shares_one_entry() {
+        let mut data = chain(6);
+        let a = add(&mut data, "N5", "N0");
+        let b = add(&mut data, "N4", "N0");
+        data.edges.last_mut().unwrap().thickness = "dotted".to_owned();
+        let mut hidden = edge(&data, "N3", "N0");
+        hidden.id = "hidden".to_owned();
+        hidden.thickness = "invisible".to_owned();
+        data.edges.push(hidden);
+        add(&mut data, "N0", "N0");
+        cut(
+            &mut data,
+            &airport_plan("N0", Reading::Letter(String::new())),
+            "svg",
+        );
+        let entries: Vec<&Node> = data
+            .nodes
+            .iter()
+            .filter(|n| n.shape == ENTRY_SHAPE)
+            .collect();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(
+            entries[0].tooltip.as_deref(),
+            Some("A: from Step N5, Step N4")
+        );
+        // The edge out of the airport, its self-loop and the hidden edge stay.
+        for kept in ["L_N0_N1_0", "L_N0_N0_0", "hidden"] {
+            let edge = data.edges.iter().find(|e| e.id == kept).unwrap();
+            assert!(!edge.end.starts_with("connector"), "{kept}");
+        }
+        for cut in [&a, &b] {
+            let edge = data.edges.iter().find(|e| e.id == *cut).unwrap();
+            assert!(edge.end.starts_with("connector-exit-A"), "{cut}");
+        }
+        // The stub from the entry marker is a plain arrow, as the cut edges differ in look.
+        let from = data
+            .edges
+            .iter()
+            .find(|e| e.start == entries[0].id)
+            .unwrap();
+        assert_eq!(
+            (from.thickness.as_str(), from.end.as_str()),
+            ("normal", "N0")
+        );
+    }
+
+    #[test]
+    fn an_airport_read_by_name_gets_a_badge_and_tags_with_its_name() {
+        let mut data = chain(6);
+        data.nodes[0].label = "A very long airport name".to_owned();
+        add(&mut data, "N5", "N0");
+        add(&mut data, "N4", "N0");
+        cut(&mut data, &airport_plan("N0", Reading::Name), "svg");
+        assert!(data.nodes.iter().all(|n| n.shape != ENTRY_SHAPE));
+        let tags: Vec<&Node> = data
+            .nodes
+            .iter()
+            .filter(|n| n.shape == EXIT_SHAPE)
+            .collect();
+        assert_eq!(tags.len(), 2);
+        assert_eq!(tags[0].label, "→ A very long air…");
+        assert_eq!(tags[0].link.as_deref(), Some("#svg-flowchart-N0-0"));
+        assert_eq!(
+            tags[0].tooltip.as_deref(),
+            Some("to A very long airport name")
+        );
+        assert!(tags[0].css_classes.contains("connector-name"));
+        let at = |id: &str| data.nodes.iter().position(|n| n.id == id).unwrap();
+        let badge = data.nodes.iter().find(|n| n.shape == BADGE_SHAPE).unwrap();
+        assert_eq!(badge.label, BADGE_TEXT);
+        assert_eq!(at(&badge.id), at("N0") + 1);
+        assert!(
+            data.nodes[at("N0")]
+                .css_classes
+                .contains("connector-airport")
+        );
+        // The badge stands on the airport's side before it, and leaves the other sides free.
+        let markers = Markers::take_out(&mut data);
+        let reserved = markers.reserved();
+        assert!(
+            reserved
+                .iter()
+                .any(|r| r.id == "N0" && r.before && !r.after)
+        );
+        assert_eq!(short_name("Short"), "→ Short");
     }
 
     #[test]
@@ -1489,7 +2086,7 @@ mod tests {
         let mut data = chain(4);
         let back = add(&mut data, "N3", "N0");
         data.edges.last_mut().unwrap().label = "retry".to_owned();
-        cut(&mut data, std::slice::from_ref(&back), "svg");
+        cut(&mut data, &edge_plan(std::slice::from_ref(&back)), "svg");
         let exit = data.nodes.iter().find(|n| n.shape == EXIT_SHAPE).unwrap();
         let entry = data.nodes.iter().find(|n| n.shape == ENTRY_SHAPE).unwrap();
         assert_eq!((exit.label.as_str(), entry.label.as_str()), ("A", "A"));
@@ -1507,13 +2104,6 @@ mod tests {
         assert_eq!((from.end.as_str(), from.label.as_str()), ("N0", ""));
         assert_eq!(from.id, format!("{back}-entry"));
         assert_eq!(from.arrow_type_end, "arrow_point");
-        assert_eq!(letter_count(&chain_with_cut(), &[back]), 1);
-    }
-
-    fn chain_with_cut() -> LayoutData {
-        let mut data = chain(4);
-        add(&mut data, "N3", "N0");
-        data
     }
 
     #[test]
@@ -1529,7 +2119,7 @@ mod tests {
             id: "twin".to_owned(),
             ..twin
         });
-        cut(&mut data, &[a, b, c, "twin".to_owned()], "svg");
+        cut(&mut data, &edge_plan(&[a, b, c, "twin".to_owned()]), "svg");
         let labels = |shape: &str| -> Vec<(String, String)> {
             data.nodes
                 .iter()
@@ -1562,12 +2152,12 @@ mod tests {
     #[test]
     fn a_marked_edge_takes_its_text_or_the_first_letter() {
         let mut data = chain(6);
-        let auto = add(&mut data, "N5", "N0");
+        let first = add(&mut data, "N5", "N0");
         let marked = add(&mut data, "N4", "N1");
         let texted = add(&mut data, "N3", "N2");
         data.edges[6].connector = Some(String::new());
         data.edges[7].connector = Some("A".to_owned());
-        cut(&mut data, &[auto, marked, texted], "svg");
+        cut(&mut data, &edge_plan(&[first, marked, texted]), "svg");
         let letter_of = |target: &str| {
             let entry = data
                 .edges
@@ -1581,16 +2171,16 @@ mod tests {
                 .label
                 .clone()
         };
-        // The text takes `A`; the marked edge the first free letter; the automatic one the next.
+        // The text takes `A`; the others take the free letters in the order of the edges.
         assert_eq!(letter_of("N2"), "A");
-        assert_eq!(letter_of("N1"), "B");
-        assert_eq!(letter_of("N0"), "C");
+        assert_eq!(letter_of("N0"), "B");
+        assert_eq!(letter_of("N1"), "C");
     }
 
     #[test]
     fn cutting_nothing_changes_nothing() {
         let mut data = chain(4);
-        cut(&mut data, &["no-such-edge".to_owned()], "svg");
+        cut(&mut data, &edge_plan(&["no-such-edge".to_owned()]), "svg");
         assert_eq!(data.nodes.len(), 4);
         assert_eq!(data.edges.len(), 3);
         assert!(Markers::take_out(&mut data).reserved().is_empty());
@@ -1600,7 +2190,7 @@ mod tests {
     fn markers_leave_the_layout_and_keep_their_room_beside_their_nodes() {
         let mut data = chain(4);
         let back = add(&mut data, "N3", "N0");
-        cut(&mut data, std::slice::from_ref(&back), "svg");
+        cut(&mut data, &edge_plan(std::slice::from_ref(&back)), "svg");
         for node in &mut data.nodes {
             node.width.get_or_insert(24.0);
             node.height.get_or_insert(20.0);
@@ -1698,7 +2288,7 @@ mod tests {
         });
         data.nodes[3].parent_id = Some("G".to_owned());
         let back = add(&mut data, "N3", "N0");
-        cut(&mut data, &[back], "svg");
+        cut(&mut data, &edge_plan(&[back]), "svg");
         let exit = data.nodes.iter().find(|n| n.shape == EXIT_SHAPE).unwrap();
         assert_eq!(exit.dir.as_deref(), Some("TB"));
         assert_eq!(exit.parent_id.as_deref(), Some("G"));
@@ -1710,7 +2300,7 @@ mod tests {
         data.nodes[3].parent_id = Some("N2".to_owned());
         data.nodes[2].parent_id = Some("N3".to_owned());
         let back = add(&mut data, "N3", "N0");
-        cut(&mut data, &[back], "svg");
+        cut(&mut data, &edge_plan(&[back]), "svg");
         let exit = data.nodes.iter().find(|n| n.shape == EXIT_SHAPE).unwrap();
         assert_eq!(exit.dir.as_deref(), Some("LR"));
     }
@@ -1723,33 +2313,6 @@ mod tests {
             [along("TB"), along("BT"), along("LR"), along("RL")],
             [5.0, -5.0, 3.0, -3.0]
         );
-    }
-
-    #[test]
-    fn the_longer_candidate_goes_first() {
-        let mut data = chain(24);
-        let shorter = add(&mut data, "N20", "N1");
-        let longer = add(&mut data, "N23", "N2");
-        assert_eq!(candidates(&data, &[]), vec![vec![longer], vec![shorter]]);
-    }
-
-    #[test]
-    fn members_of_a_subgraph_hang_on_its_frame() {
-        let mut data = chain(24);
-        data.nodes.push(Node {
-            is_group: true,
-            ..node("G", 0.0)
-        });
-        data.nodes[1].parent_id = Some("G".to_owned());
-        // A parent the diagram does not hold, and an edge to a node it does not hold, are left
-        // out.
-        data.nodes[2].parent_id = Some("gone".to_owned());
-        data.edges.push(Edge {
-            end: "nowhere".to_owned(),
-            ..edge(&data, "N3", "N4")
-        });
-        let far = add(&mut data, "N20", "N1");
-        assert_eq!(candidates(&data, &[]), vec![vec![far]]);
     }
 
     #[test]
@@ -1780,21 +2343,11 @@ mod tests {
     }
 
     #[test]
-    fn edges_into_one_target_with_one_look_take_one_letter() {
-        let mut data = chain(6);
-        let a = add(&mut data, "N5", "N0");
-        let b = add(&mut data, "N4", "N0");
-        assert_eq!(letter_count(&data, &[a.clone(), b.clone()]), 1);
-        data.edges.last_mut().unwrap().connector = Some("R".to_owned());
-        assert_eq!(letter_count(&data, &[a, b]), 2);
-    }
-
-    #[test]
     fn a_node_with_an_exit_and_an_entry_reserves_both_sides() {
         let mut data = chain(4);
         let back = add(&mut data, "N3", "N0");
         let ahead = add(&mut data, "N0", "N3");
-        cut(&mut data, &[back, ahead], "svg");
+        cut(&mut data, &edge_plan(&[back, ahead]), "svg");
         let markers = Markers::take_out(&mut data);
         let both = |id: &str| Reserved {
             id: id.to_owned(),
@@ -1826,7 +2379,7 @@ mod tests {
             edge.width = Some(30.0);
             edge.height = Some(14.0);
         }
-        cut(&mut data, &[back, "twin".to_owned()], "svg");
+        cut(&mut data, &edge_plan(&[back, "twin".to_owned()]), "svg");
         for node in &mut data.nodes {
             node.width.get_or_insert(24.0);
             node.height.get_or_insert(20.0);

@@ -1,11 +1,8 @@
 ---
 description: >-
-  A checkout flow with error paths back to earlier steps, with elk.connectors:
-  the back edges that cross the drawing are cut into lettered markers, and the
-  labels of the cut edges stay at their exit markers.
-config:
-  elk:
-    connectors: true
+  A checkout flow with three long back edges marked by hand (connector: true):
+  each is cut into a lettered pair of markers, and the labels of the cut edges
+  stay at their exit markers.
 ---
 flowchart TD
   Start([Visit shop]) --> Browse[Browse catalog]
@@ -28,16 +25,19 @@ flowchart TD
   Payment --> Authorize{Card authorized?}
   Authorize -->|declined| Payment
   Authorize -->|fraud suspected| Review[Manual review]
-  Review -->|rejected| Start
+  Review e1@-->|rejected| Start
   Review -->|approved| Confirm
   Authorize -->|yes| Confirm[Confirm order]
   Confirm --> Stock{In stock?}
   Stock -->|no| Backorder[Offer backorder]
-  Backorder -->|declined| Cart
+  Backorder e2@-->|declined| Cart
   Backorder -->|accepted| Receipt
   Stock -->|yes| Receipt[Send receipt]
   Receipt --> Track[Track shipment]
   Track --> Done([Done])
   Cart -->|empty| Browse
   Shipping -->|change address| Address
-  Track -->|return item| Browse
+  Track e3@-->|return item| Browse
+  e1@{ connector: true }
+  e2@{ connector: true }
+  e3@{ connector: true }
