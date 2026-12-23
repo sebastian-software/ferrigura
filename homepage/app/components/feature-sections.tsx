@@ -1,67 +1,64 @@
 import { ArdoLink as Link } from 'ardo/runtime';
 import {
-  MonoAside,
-  MonoAsides,
   MonoCard,
   MonoCards,
   MonoChapter,
-  MonoCredit,
+  MonoEcosystemFinale,
   MonoFigures,
+  MonoSpread,
   MonoVerdict,
   MonoWide,
 } from 'ferramenta-family/monografie';
 import { check } from 'ferramenta-family/photography/ferrigura';
-import { WORKSHOP } from 'ferramenta-family/registry';
 
 import coverage from '../data/coverage.json';
 import origin from '../data/origin.json';
-import { grouped, tool } from './homepage-data';
-import { CoverageProofs, StartCards } from './homepage-specimens';
+import { CoverageChecks } from './coverage-checks';
+import { grouped } from './homepage-data';
+import { RuntimeStage } from './runtime-stage';
 
 /* The homepage's later chapters: where Ferrigura started and what is checked
-   today, the alternatives, the three ways in and the family. */
+   today, the three ways in, the alternatives and the light closing band. */
 
 export function Checked() {
   return (
     <MonoChapter
       id="checked"
       label="Origin"
-      bridge="Every choice in these drawings is Ferrigura’s own. It did not start that way."
-      title="Learn the rules, then draw your own."
-      photo={{ ...check, position: 'right' }}
+      title="It learned Mermaid by matching it."
+      photo={{ ...check, position: 'left' }}
       lead={
         <>
           <p>
-            Ferrigura began as a copy. The first goal was to draw exactly what Mermaid{' '}
-            {origin.mermaid} draws: the same parse, the same layout, the same boxes, edge points and
-            text.
+            Ferrigura began as a copy of Mermaid {origin.mermaid}: the same parse, the same layout,
+            the same boxes, edge points and text.
           </p>
           <p>
-            Once every type matched, we built a look of our own on that foundation: lines with room
-            to turn, boxes that give their edges space, one palette across all ten types. Then we
-            dropped the copy. Ferrigura now draws only its own look.
+            Once every type matched, it got a look of its own and dropped the copy. The parsers
+            still hold to Mermaid&rsquo;s syntax. Only the drawing went its own way.
           </p>
         </>
       }
     >
-      <h3>Where it started</h3>
-      <p>
-        Before Ferrigura drew its own look, every drawing that could be compared matched Mermaid{' '}
-        {origin.mermaid}. These figures are a record of that match. No check repeats them today.
-      </p>
+      <div className="fgr-part">
+        <h3>Where it started</h3>
+        <p>
+          These figures are a record of the match from before the new look. No check repeats them
+          today.
+        </p>
+      </div>
       <MonoFigures
         label={`The match with Mermaid ${origin.mermaid}, before Ferrigura drew its own look`}
         items={[
           {
             value: origin.types,
             label: 'Types matched',
-            description:
-              'Every type Ferrigura draws, from the flowchart to the quadrant chart, before any of them took the new look.',
+            description: 'Every type Ferrigura draws, from the flowchart to the quadrant chart.',
           },
           {
             value: grouped(origin.agreed),
             label: `Drawings within ${origin.tolerance} pixels`,
-            description: `Of ${grouped(origin.compared)} comparable drawings. Boxes, positions, edge points and text agreed with Mermaid ${origin.mermaid} in every one.`,
+            description: `Of ${grouped(origin.compared)} comparable drawings. Boxes, positions, edge points and text agreed in every one.`,
           },
           {
             value: grouped(origin.notCompared),
@@ -71,11 +68,12 @@ export function Checked() {
           },
         ]}
       />
-      <h3>What is checked today</h3>
-      <p>
-        The parsers still read Mermaid as Mermaid {coverage.mermaid} does. The drawing is
-        Ferrigura&rsquo;s own, and every change to it shows in review.
-      </p>
+      <div className="fgr-part">
+        <h3>What is checked today</h3>
+        <p>
+          Browser font checks, layout corpora and pixel diffs of each pull request run beside these.
+        </p>
+      </div>
       <MonoFigures
         label="What is checked today"
         items={[
@@ -83,7 +81,7 @@ export function Checked() {
             value: grouped(coverage.parsed),
             label: 'Inputs read as Mermaid reads them',
             description:
-              'Mermaid’s tests, documentation examples and project fixtures, parsed into the same structure or rejected alike.',
+              'From Mermaid’s tests, documentation examples and project fixtures, parsed into the same structure or rejected alike.',
           },
           {
             value: grouped(coverage.specs),
@@ -95,18 +93,51 @@ export function Checked() {
             value: grouped(coverage.pinned),
             label: 'Drawings pinned',
             description:
-              'Snapshots fix the output of every fixture. Engine corpora, browser font checks and pixel diffs of each pull request run beside them.',
+              'Snapshots fix the output of every fixture, so a changed drawing shows in review.',
           },
         ]}
       />
-      <CoverageProofs />
-      <p>
-        Ferrigura draws differently from Mermaid on purpose: calmer type, edges that meet a node
-        around its middle, color that follows a node&rsquo;s role.{' '}
-        <Link to="/comparisons/renderers/">Compare all ten types across six renderers</Link>
-        {' · '}
-        <Link to="/diagrams/overview/">The checks for each type</Link>
-      </p>
+      <CoverageChecks />
+    </MonoChapter>
+  );
+}
+
+export function Runtimes() {
+  return (
+    <MonoChapter
+      id="runtimes"
+      label="Runtimes"
+      title="Runs where your build runs."
+      lead={
+        <p>
+          One Rust engine ships as a crate, a native Node.js addon and a command-line tool. There is
+          no browser to install in CI and no WebAssembly to load.
+        </p>
+      }
+    >
+      <RuntimeStage />
+      <MonoSpread layout="balanced">
+        <div>
+          <h3>The same bytes every time</h3>
+          <p>
+            Keep the build, target, text, options and fonts fixed, and the SVG stays the same byte
+            for byte. Build caches hit and diffs stay quiet. A gantt chart that reads the clock also
+            needs a fixed <code>now</code>.
+          </p>
+          <Link to="/architecture/decisions/0018-deterministic-output/">
+            What makes a render repeatable
+          </Link>
+        </div>
+        <div>
+          <h3>Offline when you need it</h3>
+          <p>
+            Node.js and the command line fetch the default fonts once, verify them and reuse the
+            cache. Set <code>FERRIGURA_OFFLINE=1</code> to prevent downloads. Your diagram text
+            never leaves the machine.
+          </p>
+          <Link to="/guide/fonts/">Prepare fonts for offline builds</Link>
+        </div>
+      </MonoSpread>
     </MonoChapter>
   );
 }
@@ -151,26 +182,16 @@ export function Alternatives() {
     <MonoChapter
       id="alternatives"
       label="Alternatives"
-      bridge="How a drawing reads is one way to judge a renderer; where it runs is another."
-      align="end"
-      title="Other ways to draw Mermaid diagrams."
+      title="When another renderer fits better."
       lead={
-        <>
-          <p>
-            Ferrigura is one of several renderers for Mermaid&rsquo;s syntax, and it is not the
-            right one for every project. Which one fits depends on where the diagrams are drawn,
-            which types you use and how close to Mermaid they must look.
-          </p>
-          <p>
-            Ferrigura draws its ten supported types to standalone SVG with embedded fonts, from
-            Rust, the command line or Node.js. It writes SVG only. Each card below says when another
-            renderer is the better choice.
-          </p>
-        </>
+        <p>
+          Ferrigura draws ten types and writes SVG only. If you need every Mermaid type, a browser
+          runtime or PNG output, one of these is the better choice.
+        </p>
       }
     >
-      <MonoWide>
-        <MonoCards>
+      <MonoWide className="fgr-cards">
+        <MonoCards layout="two">
           {alternatives.map((entry) => (
             <MonoCard key={entry.name} title={entry.name} api={entry.runs}>
               <p className="fgr-card-text">{entry.fit}</p>
@@ -193,73 +214,46 @@ export function Alternatives() {
   );
 }
 
-export function Runtimes() {
+export function Finale() {
   return (
-    <MonoChapter
-      id="runtimes"
-      label="Runtimes"
-      bridge="If Ferrigura is the one, the next question is where it runs."
-      title="Where will you draw?"
-      lead={
-        <>
-          <p>
-            A release script renders a directory of diagrams at once. A documentation generator asks
-            for one SVG at a time, in the middle of building a page. Neither should have to start a
-            browser to get it.
-          </p>
-          <p>
-            The same Rust engine ships as a Rust crate, a native Node.js addon and a command-line
-            tool. The library and the addon return SVG synchronously; the command line writes to a
-            file or standard output. Reuse one renderer for a batch to share its configuration.
-            There is no browser or WebAssembly build.
-          </p>
-        </>
-      }
-    >
-      <StartCards />
-    </MonoChapter>
-  );
-}
-
-export function Family() {
-  const notes = tool.editorial?.notes ?? [];
-
-  return (
-    <MonoChapter
+    <MonoEcosystemFinale
       id="family"
-      label="Ferramenta"
-      bridge="A documentation generator is one of those places."
-      align="end"
-      title="Diagrams for your documentation."
+      product="ferrigura"
+      title="Mermaid wrote the language. Ferrigura draws it."
       lead={
-        <>
-          <p>
-            A Mermaid block in a Markdown guide stays text until something draws it. If the site
-            draws it in the reader&rsquo;s browser, every page with a diagram also ships a diagram
-            renderer.
-          </p>
-          <p>
-            Ardo, a documentation generator from the same family, can draw those blocks with
-            Ferrigura while it builds the site, so the published pages carry finished SVG. The
-            integration is optional. Outside Ardo, use Ferrigura on its own wherever you need an
-            SVG.
-          </p>
-        </>
+        <p>
+          Mermaid made diagrams something you can type. Ferrigura gives that text a native home in
+          documentation builds, next to the other engines from the same workshop.
+        </p>
       }
-    >
-      <MonoAsides>
-        {notes.map((note) => (
-          <MonoAside key={note.title} label={note.title} links={<a href={note.href}>Read more</a>}>
-            <p>{note.body}</p>
-          </MonoAside>
-        ))}
-      </MonoAsides>
-      <MonoCredit>
-        {tool.proof} Mermaid was created by Knut Sveidqvist and is maintained by the Mermaid
-        contributors. Ferrigura retains their license and copyright notice. Its core is
-        MIT-licensed. The ELK port is under EPL-2.0 and the TALA port of D2’s layout engine is under
-        MPL-2.0. Made by {WORKSHOP.name} in {WORKSHOP.place}.
-      </MonoCredit>
-    </MonoChapter>
+      provenance={
+        <MonoSpread layout="balanced">
+          <div>
+            <h3>Built on Mermaid</h3>
+            <p>
+              <a href="https://github.com/mermaid-js/mermaid">Mermaid</a> was created by Knut
+              Sveidqvist and is maintained by the Mermaid contributors. Ferrigura is a port and
+              retains their license and copyright notice. Its core is MIT-licensed. The ELK port is
+              under EPL-2.0 and the TALA port of D2’s layout engine is under MPL-2.0.
+            </p>
+            <a href="https://github.com/sebastian-software/ferrigura#license-and-credits">
+              Licenses and credits
+            </a>
+          </div>
+          <div>
+            <h3>Diagrams for your documentation</h3>
+            <p>
+              <a href="https://ardo-docs.dev">Ardo</a>, our documentation framework, can draw
+              Mermaid blocks with Ferrigura while it builds a site, so the published pages carry
+              finished SVG. <a href="https://ferromark.dev">Ferromark</a>, our Markdown engine,
+              offers the same for the code blocks it parses. Both integrations are optional.
+            </p>
+            <a href="https://github.com/sebastian-software/ferromark/blob/main/docs/ferrigura.md">
+              Use Ferrigura with Ferromark
+            </a>
+          </div>
+        </MonoSpread>
+      }
+    />
   );
 }

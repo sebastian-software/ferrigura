@@ -3,7 +3,7 @@ import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { posix } from 'node:path';
 import { format } from 'oxfmt';
 
-import { highlightedSources } from './highlight-sources.mjs';
+import { foundrySources, paperSources } from './highlight-sources.mjs';
 import { documents, pages } from './site-pages.mjs';
 
 const repository = new URL('../../', import.meta.url);
@@ -53,7 +53,9 @@ const nodeVersion = /^>=\s*(\S+)$/.exec(npmManifest.engines?.node ?? '')?.[1];
 if (!nodeVersion) throw new Error('The npm package has no minimum Node.js version.');
 await writeData('site.json', { version, rustVersion, nodeVersion });
 await writeData('coverage.json', await readCoverage());
-await writeData('source-code.json', await highlightedSources());
+await writeData('benchmark.json', await readBenchmark());
+await writeData('source-code.json', await paperSources());
+await writeData('source-code-foundry.json', await foundrySources());
 const imageDirectory = new URL('../public/docs-images/', import.meta.url);
 await rm(imageDirectory, { recursive: true, force: true });
 await mkdir(imageDirectory, { recursive: true });
@@ -146,6 +148,69 @@ async function readCoverage() {
   const pinned = manifest.split('\n').filter((line) => /^\S+\t[0-9a-f]+$/.test(line)).length;
   if (pinned === 0) throw new Error('The snapshot manifest pins no drawings.');
   return { mermaid, types, specs: sum('specs'), parsed: sum('parsed'), pinned };
+}
+
+/** One row of a render time table: the medians of the three renderers the homepage shows. */
+function renderTimes(columns, name, cells) {
+  const at = (column) => {
+    const value = Number(cells[columns.indexOf(column)]);
+    if (Number.isNaN(value) || value <= 0)
+      throw new Error(`docs/comparisons/README.md: ${name} has no ${column}`);
+    return value;
+  };
+  return {
+    name,
+    ferrigura: at('ferrigura (Renderer)'),
+    pele: at('Pele (Node)'),
+    mermaid: at(columns.find((column) => column.startsWith('Mermaid'))),
+  };
+}
+
+/**
+ * The render times of docs/comparisons/README.md: the medians over all inputs, the medians per
+ * fixture folder and the conditions of the run, so the homepage's chart cannot drift from them.
+ */
+async function readBenchmark() {
+  const source = await readFile(new URL('docs/comparisons/README.md', repository), 'utf8');
+  const start = source.indexOf('## Render time');
+  const section = source.slice(start, source.indexOf('\n## ', start + 1));
+  const rows = section
+    .split('\n')
+    .filter((line) => line.startsWith('|'))
+    .map((line) =>
+      line
+        .split('|')
+        .slice(1, -1)
+        .map((cell) => cell.trim())
+    );
+  const fact = (pattern) => {
+    const value = pattern.exec(section)?.[1];
+    if (value === undefined) throw new Error(`docs/comparisons/README.md: no match for ${pattern}`);
+    return value;
+  };
+  const totals = rows.findIndex(([name]) => /^Across \d+ fixtures$/.test(name));
+  const folders = rows.findIndex(([name]) => name === 'Fixture folder');
+  if (totals === -1 || folders <= totals)
+    throw new Error('docs/comparisons/README.md: the render time tables moved.');
+  const inputs = Number(/\d+/.exec(rows[totals][0])[0]);
+  const types = rows.slice(folders + 2).map((cells) => ({
+    ...renderTimes(rows[folders], cells[0], cells),
+    inputs: Number(cells[1]),
+  }));
+  if (types.reduce((sum, type) => sum + type.inputs, 0) !== inputs)
+    throw new Error(`docs/comparisons/README.md: the folders do not add up to ${inputs} inputs.`);
+  return {
+    inputs,
+    median: renderTimes(rows[totals], 'Median', rows[totals + 2]),
+    p90: renderTimes(rows[totals], '90th percentile', rows[totals + 3]),
+    types,
+    commit: fact(/ferrigura at `([0-9a-f]+)`/),
+    pele: fact(/Pele (\d+\.\d+\.\d+) ran in Node/),
+    mermaid: fact(/Mermaid (\d+\.\d+\.\d+) in Chromium/),
+    machine: fact(/The machine was an? ([^\n]+?)\. The benchmark/),
+    renders: Number(fact(/median of (\d+) renders/)),
+    mermaidRenders: Number(fact(/\((\d+) for Mermaid\)/)),
+  };
 }
 
 async function writeData(name, value) {

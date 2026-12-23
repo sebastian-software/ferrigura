@@ -1,5 +1,5 @@
 import comparisons from '../data/renderer-comparison.json';
-import { Source } from './homepage-specimens';
+import { Source } from './source';
 
 const order = ['mermaid12', 'mermaid13', 'pele', 'beautiful-mermaid', 'mmdr', 'ferrigura'] as const;
 
