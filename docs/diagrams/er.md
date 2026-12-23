@@ -6,27 +6,27 @@ An entity relationship diagram draws entities with their attributes and the rela
 
 The renderer uses the [shared layout pipeline](./flowchart.md#default-look) and [ferrigura's rendering rules](../decisions/0023-the-default-rendering.md).
 
-| Element            | Default                                                                                              |
-| ------------------ | ---------------------------------------------------------------------------------------------------- |
-| Entity box         | Flat outline with a 13 px corner radius, 10 px horizontal padding and a minimum width of 150 px      |
-| Name               | Left-aligned on a blue header, with 12 px above and below                                            |
-| Attribute rows     | At least 32 px tall. Only the header has a dividing line.                                            |
-| Columns            | Name, type, keys and comment. Only populated columns take space.                                     |
-| Attribute name     | 87.5% of the base size                                                                               |
-| Type               | Muted monospace, with literal angle brackets around generic parameters                               |
-| Keys               | Separate right-aligned badges for PK (green), FK (blue) and UK (amber), including combined keys      |
-| Comment            | At 0.875 of the font size, muted                                                                     |
-| Text               | Markdown, as `er.markdownAlwaysOn` is on by default; a lone `*id` keeps its asterisk                 |
-| Entities           | Neutral: no role and no palette slot, whatever the theme                                             |
-| Relation           | `lineColor` at the edge's 1.5 px; identifying solid, non-identifying dashed (5 on, 4 off)            |
-| Exactly one        | Two bars 5 px apart                                                                                  |
-| Zero or one        | A bar and a ring                                                                                     |
-| One or more        | A crow's foot and a bar                                                                              |
-| Zero or more       | A crow's foot and a ring                                                                             |
-| Straight end       | ELK reserves 40 px before the first turn                                                             |
-| Relationship label | Above a straight horizontal line outside groups, otherwise in a gap in the line                      |
-| Relation to itself | A loop 40 px out from the entity                                                                     |
-| Subgraph           | Neutral `clusterBkg`, corner radius 12, no shadow, a top border legend inset by 24 as in a flowchart |
+| Element            | Default                                                                                                                                                                    |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Entity box         | Flat outline with a 13 px corner radius, 10 px horizontal padding and a minimum width of 150 px                                                                            |
+| Name               | Left-aligned on a blue header, with 12 px above and below; without attributes it wraps between words at `er.wrappingWidth` (120), and a wider word stays whole             |
+| Attribute rows     | At least 32 px tall. Only the header has a dividing line.                                                                                                                  |
+| Columns            | Name, type, keys and comment. Only populated columns take space.                                                                                                           |
+| Attribute name     | 87.5% of the base size                                                                                                                                                     |
+| Type               | Muted monospace, with literal angle brackets around generic parameters                                                                                                     |
+| Keys               | Separate right-aligned badges for PK (green), FK (blue) and UK (amber), including combined keys                                                                            |
+| Comment            | At 0.875 of the font size, muted                                                                                                                                           |
+| Text               | Markdown, as `er.markdownAlwaysOn` is on by default; a lone `*id` keeps its asterisk                                                                                       |
+| Entities           | Neutral: no role and no palette slot, whatever the theme                                                                                                                   |
+| Relation           | `lineColor` at the edge's 1.5 px; identifying solid, non-identifying dashed (5 on, 4 off)                                                                                  |
+| Exactly one        | Two bars 5 px apart                                                                                                                                                        |
+| Zero or one        | A bar and a ring                                                                                                                                                           |
+| One or more        | A crow's foot and a bar                                                                                                                                                    |
+| Zero or more       | A crow's foot and a ring                                                                                                                                                   |
+| Straight end       | ELK reserves 40 px before the first turn                                                                                                                                   |
+| Relationship label | Above a straight horizontal line outside groups, otherwise in a gap in the line                                                                                            |
+| Relation to itself | A loop 40 px out from the entity                                                                                                                                           |
+| Subgraph           | Neutral `clusterBkg`, corner radius 12, no shadow, a top border legend inset by 24 as in a flowchart; `groupTitlePosition` (`er.` or top level) moves it as in a flowchart |
 
 The line stops 4 px short of the outline. The three prongs of a crow's foot meet 13 px back from that endpoint. The ring has a radius of 4.25 px and a fill matching the page background.
 
@@ -90,7 +90,7 @@ Quirks of the reference that are kept on purpose:
 ## Differences from Mermaid
 
 - **Labels are SVG text**, also with `htmlLabels: true` ([0009](../decisions/0009-svg-text-labels.md)). The entity box follows the setting only for the padding scale described under Learnings.
-- **`layout: dagre`** is laid out with ELK ([0012](../decisions/0012-layout-engines-ported-exactly.md)); `look: handDrawn` takes the classic geometry.
+- **`layout: dagre`** is laid out with ELK ([0012](../decisions/0012-layout-engines-ported-exactly.md)); `look: handDrawn` in the site configuration takes the classic geometry.
 - **`md_parent`** has no marker, as in the reference, which logs a warning that ferrigura does not.
 - **`er.nodeSpacing` and `rankSpacing`** are not read: the reference writes them to the flowchart section, where no ELK code reads them.
 
@@ -106,7 +106,7 @@ Quirks of the reference that are kept on purpose:
 ## Learnings
 
 - **The default look is neo**, although the top-level default is classic: the `er` section defaults it, and the scope resolution picks it up.
-- **The padding scale depends on `htmlLabels`.** `erBox` multiplies `diagramPadding` and `entityPadding` by 1.25 when `htmlLabels` is false, and only on the attribute path; an entity without attributes uses the unscaled `diagramPadding`. ferrigura follows the setting (1 by default, 1.25 for `false`), while drawing SVG text in both.
+- **The padding scale depends on `htmlLabels`.** `erBox` multiplies `diagramPadding` and `entityPadding` by 1.25 when `htmlLabels` is false, and only on the attribute path; an entity without attributes uses the unscaled `diagramPadding`. ferrigura follows the site's setting (1 by default, 1.25 for `false`), while drawing SVG text in both.
 - **`rowOdd` and `rowEven` are not set by the redux themes.** Only the base, default and dark themes define them, so with `redux-color` the reference draws the row rectangles without a fill path (the first row group has one path). ferrigura reads the tokens when a theme has them and draws no fill otherwise.
 - **A box without attributes wraps at 120**, the `flowchart.wrappingWidth`, in the declared font size; an attribute cell never wraps because its wrap width is its own width plus 100.
 - **The minimum-width test uses an integer.** `calculateTextWidth` rounds, so `calc(label) + 2·padding < 100` compares a rounded value, while the cells' boxes come from the SVG text's `getBBox`.

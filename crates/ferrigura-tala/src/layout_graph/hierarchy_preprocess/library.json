@@ -75,56 +75,56 @@
     ],
     "nodes": [
       {
-        "direction": null,
+        "direction": "LR",
         "height": 0,
         "id": "delivery",
         "isGroup": true,
         "label": "Delivery",
-        "labelHeight": 17,
-        "labelWidth": 48.796875,
+        "labelHeight": 22,
+        "labelWidth": 62.734375,
         "parentId": null,
         "shape": "rect",
         "width": 0
       },
       {
-        "direction": null,
+        "direction": "LR",
         "height": 0,
         "id": "product",
         "isGroup": true,
         "label": "Library service",
-        "labelHeight": 17,
-        "labelWidth": 89.9375,
+        "labelHeight": 22,
+        "labelWidth": 115.640625,
         "parentId": null,
         "shape": "rect",
         "width": 0
       },
       {
-        "direction": null,
+        "direction": "LR",
         "height": 0,
         "id": "stock",
         "isGroup": true,
         "label": "Branch inventory",
-        "labelHeight": 17,
-        "labelWidth": 102.765625,
+        "labelHeight": 22,
+        "labelWidth": 132.109375,
         "parentId": "product",
         "shape": "rect",
         "width": 0
       },
       {
-        "direction": null,
+        "direction": "LR",
         "height": 0,
         "id": "intake",
         "isGroup": true,
         "label": "Reader requests",
-        "labelHeight": 17,
-        "labelWidth": 100.84375,
+        "labelHeight": 22,
+        "labelWidth": 129.65625,
         "parentId": "product",
         "shape": "rect",
         "width": 0
       },
       {
         "direction": null,
-        "height": 41,
+        "height": 68,
         "id": "portal",
         "isGroup": false,
         "label": "Reader portal",
@@ -144,11 +144,11 @@
         "labelWidth": 0,
         "parentId": "intake",
         "shape": "squareRect",
-        "width": 152
+        "width": 176
       },
       {
         "direction": null,
-        "height": 41,
+        "height": 68,
         "id": "queue",
         "isGroup": false,
         "label": "Transfer queue",
@@ -156,7 +156,7 @@
         "labelWidth": 0,
         "parentId": "stock",
         "shape": "squareRect",
-        "width": 152
+        "width": 176
       },
       {
         "direction": null,
@@ -168,7 +168,7 @@
         "labelWidth": 0,
         "parentId": "stock",
         "shape": "squareRect",
-        "width": 152
+        "width": 176
       },
       {
         "direction": null,
@@ -180,11 +180,11 @@
         "labelWidth": 0,
         "parentId": "delivery",
         "shape": "squareRect",
-        "width": 152
+        "width": 200
       },
       {
         "direction": null,
-        "height": 41,
+        "height": 68,
         "id": "alert",
         "isGroup": false,
         "label": "Reader notification",
@@ -192,16 +192,26 @@
         "labelWidth": 0,
         "parentId": "delivery",
         "shape": "squareRect",
-        "width": 152
+        "width": 200
       }
     ]
   },
   "expected": {
-    "candidates": [787511036, 1003761083, 1043738909, 1129762748, 1397417381, 2187326727],
+    "candidates": [
+      787511036,
+      1003761083,
+      1043738909,
+      1129762748,
+      1397417381,
+      2187326727
+    ],
     "scopes": [
       {
         "container": null,
-        "nodes": [978690777, 2681950517],
+        "nodes": [
+          978690777,
+          2681950517
+        ],
         "edges": [
           {
             "id": 3111688284,
@@ -233,7 +243,10 @@
       },
       {
         "container": 978690777,
-        "nodes": [2187326727, 787511036],
+        "nodes": [
+          2187326727,
+          787511036
+        ],
         "edges": [
           {
             "id": 2596137720,
@@ -245,7 +258,10 @@
       },
       {
         "container": 2681950517,
-        "nodes": [3643962079, 4112966650],
+        "nodes": [
+          3643962079,
+          4112966650
+        ],
         "edges": [
           {
             "id": 992662632,
@@ -277,7 +293,10 @@
       },
       {
         "container": 3643962079,
-        "nodes": [1003761083, 1043738909],
+        "nodes": [
+          1003761083,
+          1043738909
+        ],
         "edges": [
           {
             "id": 3603226058,
@@ -289,7 +308,10 @@
       },
       {
         "container": 4112966650,
-        "nodes": [1397417381, 1129762748],
+        "nodes": [
+          1397417381,
+          1129762748
+        ],
         "edges": [
           {
             "id": 3756555815,

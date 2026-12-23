@@ -696,6 +696,19 @@ fn apply_vertex_data(vertex: &mut FlowVertex, doc: &Yaml) -> Result<(), DbError>
                 .insert(key.clone(), Value::from(value));
         }
     }
+    // A pin (Mermaid 13, D784): both `x` and `y`, each an integer of at most 1e9 either way, the
+    // top-left corner of the node for the TALA engine. Anything else pins nothing.
+    if let (Some(Yaml::Number(x)), Some(Yaml::Number(y))) = (field(pairs, "x"), field(pairs, "y"))
+        && is_pin(*x)
+        && is_pin(*y)
+    {
+        vertex
+            .layout_metadata
+            .insert("x".to_owned(), Value::Number(*x));
+        vertex
+            .layout_metadata
+            .insert("y".to_owned(), Value::Number(*y));
+    }
     if let Some(shape) = field(pairs, "shape").filter(|value| truthy(value)) {
         let Yaml::String(name) = shape else {
             return Err(DbError(format!("No such shape: {}.", shape.js_string())));
@@ -750,6 +763,12 @@ fn apply_vertex_data(vertex: &mut FlowVertex, doc: &Yaml) -> Result<(), DbError>
         vertex.asset_height = Some(js_number(height));
     }
     Ok(())
+}
+
+/// Whether a coordinate of a pin is one: an integer of at most 1e9 either way, the range D2 checks
+/// `top` and `left` against (`readPin` in Mermaid 13's `shared/src/layout/pin.ts`).
+fn is_pin(value: f64) -> bool {
+    value.fract() == 0.0 && value.abs() <= 1e9
 }
 
 /// The quotes that `addVertex` and `addSingleLink` remove: one pair around the whole text.

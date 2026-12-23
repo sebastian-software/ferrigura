@@ -119,6 +119,60 @@ fn tala_selection_renders_flowcharts() {
     assert!(stdout(&svg).contains("Output"));
 }
 
+#[test]
+fn a_document_that_names_tala_falls_back_when_tala_declines() {
+    // More nodes than TALA lays out: 10,001 ids of three letters stay within `maxTextSize`.
+    let letters = || b'a'..=b'z';
+    let flow = letters()
+        .flat_map(|a| letters().flat_map(move |b| letters().map(move |c| [a, b, c])))
+        .filter(|id| id != b"end")
+        .take(10_001)
+        .fold(String::from("flowchart TB\n"), |mut flow, id| {
+            flow.push_str(std::str::from_utf8(&id).unwrap());
+            flow.push('\n');
+            flow
+        });
+    let named = |layout: &str| format!("---\nconfig:\n  layout: {layout}\n---\n{flow}");
+    let tala = named("tala");
+    let document = run(&["--id", "document"], &tala);
+    assert!(document.status.success(), "{}", stderr(&document));
+    assert!(stderr(&document).is_empty());
+    let elk = run(&["--id", "document"], &named("elk"));
+    assert_eq!(stdout(&document), stdout(&elk));
+    if cfg!(feature = "tala") {
+        // The render call's request keeps its error.
+        let requested = run(&["--id", "document", "--layout-engine", "tala"], &tala);
+        assert!(!requested.status.success());
+        assert!(stderr(&requested).contains("TALA input exceeds its work limit"));
+    }
+}
+
+#[test]
+fn a_document_that_names_a_layout_selects_its_engine() {
+    let flow = "flowchart LR\n  Plan --> Code --> Build --> Test --> Ship --> Watch\n  Test --> Plan\n  Watch --> Plan\n";
+    let named = |layout: &str| format!("---\nconfig:\n  layout: {layout}\n---\n{flow}");
+    let draw = |text: &str, engine: Option<&str>| {
+        let mut args = vec!["--id", "document"];
+        if let Some(engine) = engine {
+            args.extend(["--layout-engine", engine]);
+        }
+        let output = run(&args, text);
+        assert!(output.status.success(), "{}", stderr(&output));
+        stdout(&output)
+    };
+    let tala = named("tala");
+    let elk = draw(&tala, Some("elk"));
+    // The render call's engine takes precedence over the document.
+    assert_eq!(draw(&named("elk"), None), elk);
+    if cfg!(feature = "tala") {
+        assert_eq!(draw(&tala, None), draw(&tala, Some("tala")));
+        assert_ne!(draw(&tala, None), elk);
+    } else {
+        // A build without TALA lays the document out with ELK.
+        assert_eq!(draw(&tala, None), elk);
+    }
+}
+
 #[cfg(feature = "tala")]
 #[test]
 fn optimized_tala_cli_can_route_a_labeled_self_loop() {

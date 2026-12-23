@@ -1,5 +1,5 @@
 import { highlightCode } from 'ardo/vite';
-import { paperTheme } from 'ferramenta-family/syntax';
+import { foundryTheme, paperTheme } from 'ferramenta-family/syntax';
 
 import diagrams from '../app/data/diagram-samples.json' with { type: 'json' };
 import comparison from '../app/data/layout-comparison.json' with { type: 'json' };
@@ -7,21 +7,36 @@ import comparisons from '../app/data/renderer-comparison.json' with { type: 'jso
 import runtimes from '../app/data/runtime-examples.json' with { type: 'json' };
 import charts from '../app/data/size-charts.json' with { type: 'json' };
 
-/** Generate the gallery and runtime source once, without shipping a highlighter. */
-export async function highlightedSources() {
+/** The sources of the light documentation pages, highlighted once without shipping a highlighter. */
+export function paperSources() {
   const sources = [
+    ...comparisons.gallery,
+    ...comparisons.hierarchy,
+    ...comparisons.cycles,
+    ...comparison.examples,
+    ...charts.charts,
+  ];
+  return highlight(new Map(sources.map(({ source }) => [source, 'mermaid'])), paperTheme);
+}
+
+/** The sources of the homepage, in the palette of its dark ground. */
+export function foundrySources() {
+  const sources = [
+    diagrams.example,
     ...diagrams.samples,
     ...diagrams.hierarchy.samples,
-    ...comparison.examples,
     ...comparisons.cycles,
-    ...charts.charts,
   ];
   const inputs = new Map(sources.map(({ source }) => [source, 'mermaid']));
   inputs.set(diagrams.file.label, 'xml');
   for (const [language, text] of Object.entries(runtimes)) inputs.set(text, language);
+  return highlight(inputs, foundryTheme);
+}
+
+async function highlight(inputs, theme) {
   const output = [];
   for (const [text, language] of inputs) {
-    const rendered = await highlightCode(text, language, { theme: paperTheme });
+    const rendered = await highlightCode(text, language, { theme });
     const html = rendered.split('<code>')[1]?.split('</code>')[0];
     if (!html?.includes('color:')) throw new Error(`Missing syntax colors for ${language}`);
     output.push({ text, html });

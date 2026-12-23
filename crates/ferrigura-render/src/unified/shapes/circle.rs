@@ -1,5 +1,5 @@
-//! The circles: `circle` and `doublecircle`. Ports of `shapes/circle.ts` and `shapes/doubleCircle.ts`.
-//! Both size themselves from the label's diagonal, not from the minimum node width
+//! The round shapes: `circle` and `doublecircle`, ports of `shapes/circle.ts` and
+//! `shapes/doubleCircle.ts`, and the ellipse of Mermaid 13. The circles size themselves from the label's diagonal, not from the minimum node width
 //! (`ignoreMinWidth`). See `docs/diagrams/flowchart.md#shapes`.
 
 use ferrigura_jsmath::pow;
@@ -28,6 +28,30 @@ pub(super) fn circle(input: &ShapeInput<'_>) -> Part {
     );
     let bbox = BBox::new(-radius, -radius, 2.0 * radius, 2.0 * radius);
     Part::with_centered_label(svg, bbox, Intersect::Circle { radius }, label)
+}
+
+/// The ellipse that `(-text-)` draws, as Mermaid 13 sizes it (`shared/shapes/extended.ts`): the
+/// label's width times 1.3 and its height times 1.2, each plus twice the rectangle's padding (16 and
+/// 12 in the neo look, twice the padding and the padding in the classic look). The minimum node
+/// width does not apply. It is a path, so the neo look's outline and shadow reach it.
+pub(super) fn ellipse(input: &ShapeInput<'_>) -> Part {
+    let node = input.node;
+    let styles = styles2string(node);
+    let (pad_x, pad_y) = if node.is_neo() {
+        (16.0, 12.0)
+    } else {
+        (2.0 * node.padding, node.padding)
+    };
+    let label = label_helper(input, true);
+    let rx = (label.bbox.width * 1.3 + 2.0 * pad_x) / 2.0;
+    let ry = (label.bbox.height * 1.2 + 2.0 * pad_y) / 2.0;
+    let (x, y) = (number(rx), number(ry));
+    let svg = format!(
+        "<path class=\"basic label-container outer-path\"{} d=\"M-{x},0A{x},{y} 0 1,0 {x},0A{x},{y} 0 1,0 -{x},0Z\"/>",
+        attribute("style", &styles.node),
+    );
+    let bbox = BBox::new(-rx, -ry, 2.0 * rx, 2.0 * ry);
+    Part::with_centered_label(svg, bbox, Intersect::Ellipse { rx, ry }, label)
 }
 
 /// `mindmapCircle.ts`: the circle handler of `circle.ts` with the options `{ padding: node.padding }`.
@@ -126,6 +150,24 @@ mod tests {
 
     // util.spec.ts, "circle shapes and minNodeWidth": the label box is empty here, so only the
     // padding and the floor of the minimum width could size the circle.
+
+    #[test]
+    fn an_ellipse_is_the_label_scaled_by_1_3_and_1_2_plus_the_rectangle_padding() {
+        let shape = labeled("ellipse", "neo", 100.0, 20.0);
+        // 100 * 1.3 + 2 * 16 by 20 * 1.2 + 2 * 12.
+        assert_eq!(shape.bbox, BBox::new(-81.0, -24.0, 162.0, 48.0));
+        assert_eq!(shape.intersect, Intersect::Ellipse { rx: 81.0, ry: 24.0 });
+        assert!(
+            shape
+                .svg
+                .contains("d=\"M-81,0A81,24 0 1,0 81,0A81,24 0 1,0 -81,0Z\""),
+            "{}",
+            shape.svg
+        );
+        let classic = labeled("ellipse", "classic", 100.0, 20.0);
+        // The classic look pads by twice the padding (16) and the padding.
+        assert_eq!(classic.bbox, BBox::new(-97.0, -28.0, 194.0, 56.0));
+    }
 
     #[test]
     fn sizes_a_circle_from_its_label_not_the_minimum_node_width() {

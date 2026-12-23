@@ -8,6 +8,8 @@ and labels to the renderer.
 The measured adapter supports nested subgraphs, labeled edges, parallel
 connections, cycles, and self-loops. It accepts rectangles, rounded
 rectangles, diamonds, circles, stadiums, cylinders, hexagons, and tables.
+Ferrigura's flowchart adapter passes every other Mermaid shape as one of these,
+most as its bounding box, and ends the routes on the drawn outline.
 The measured input limits are 10,000 nodes and 50,000 edges. Individual stages
 also bound their work and output geometry.
 

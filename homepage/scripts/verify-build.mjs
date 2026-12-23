@@ -49,6 +49,7 @@ const output = new URL('../build/client/', import.meta.url);
 const readJson = async (path) => JSON.parse(await readFile(new URL(path, import.meta.url), 'utf8'));
 const site = await readJson('../app/data/site.json');
 const coverage = await readJson('../app/data/coverage.json');
+const benchmark = await readJson('../app/data/benchmark.json');
 const origin = await readJson('../app/data/origin.json');
 const samples = await readJson('../app/data/diagram-samples.json');
 const grouped = (value) => value.toLocaleString('en-US');
@@ -111,12 +112,14 @@ for (const page of expectedPages) {
 function verifyHomepage(html) {
   const required = [
     `v${site.version}`,
-    'class="mono fgr-site"',
     'data-product="ferrigura"',
-    'A diagram you can edit in a pull request.',
+    'Mermaid diagrams. No browser required.',
     // The drawings that stand on the page before any choice is made.
+    'id="homepage-release"',
     'id="homepage-flowchart"',
-    'id="homepage-hierarchy-decision"',
+    'id="homepage-sequence"',
+    'id="homepage-xychart"',
+    'src="/renderer-comparison/hierarchy-decision-ferrigura.svg"',
     'id="homepage-scheme-light"',
     'id="homepage-scheme-dark"',
     // Today's figures, recomputed from the coverage table and the snapshot manifest.
@@ -124,7 +127,22 @@ function verifyHomepage(html) {
     `<dd class="mono-figure">${grouped(coverage.parsed)}</dd>`,
     `<dd class="mono-figure">${grouped(coverage.specs)}</dd>`,
     `<dd class="mono-figure">${grouped(coverage.pinned)}</dd>`,
-    ...coverage.types.map((row) => `<td class="mono-num">${grouped(row.parsed)}</td>`),
+    ...coverage.types.map((row) => `${grouped(row.parsed)} inputs`),
+    // The render times of docs/comparisons/README.md, with every competitor and the method.
+    `${benchmark.median.ferrigura} ms`,
+    ...[benchmark.median, benchmark.p90, ...benchmark.types].flatMap((row) =>
+      [row.ferrigura, row.pele, row.mermaid].map(
+        (value) => `<td class="mono-num">${value.toFixed(2)}</td>`
+      )
+    ),
+    `${(benchmark.median.mermaid / benchmark.median.ferrigura).toFixed(2)}×`,
+    `${(benchmark.median.pele / benchmark.median.ferrigura).toFixed(2)}×`,
+    benchmark.machine,
+    // Upstream, by name and with its authors, and the licenses of the ported engines.
+    'https://github.com/mermaid-js/mermaid',
+    'Knut Sveidqvist',
+    'EPL-2.0',
+    'MPL-2.0',
     // The origin record, set apart from today's checks.
     'Where it started',
     'What is checked today',
@@ -135,6 +153,11 @@ function verifyHomepage(html) {
     ...[
       'overview',
       'example',
+      'performance',
+      'architecture',
+      'types',
+      'visual-hierarchy',
+      'layout-engines',
       'text',
       'schemes',
       'checked',
@@ -144,18 +167,24 @@ function verifyHomepage(html) {
       'start',
     ].map((id) => `id="${id}"`),
   ];
+  // The homepage alone wears the dark Foundry surface; the documentation stays on light paper.
+  assert(/class="mono \w+ fgr-site"/.test(html), 'The homepage lost its Foundry surface');
   const missing = required.filter((fragment) => !html.includes(fragment));
   assert.deepEqual(missing, [], 'The homepage is missing these fragments');
-  // The match with Mermaid is a record of the origin, folded away under its own summary,
+  // The match with Mermaid is a record of the origin, set out after its heading,
   // never a figure of the hero or of today's checks.
   const started = html.indexOf('Where it started');
-  const ended = html.indexOf('</details>', started);
-  assert(html.indexOf('What is checked today') < started, 'The origin record precedes the checks');
+  const today = html.indexOf('What is checked today');
   const pixels = [...html.matchAll(/within [\d.]+ pixels/g)].map((match) => match.index);
   assert(pixels.length > 0, 'The homepage lost its origin record');
   assert(
-    pixels.every((index) => index > started && index < ended),
+    pixels.every((index) => index > started && index < today),
     'The homepage presents pixel agreement with Mermaid outside its origin record'
+  );
+  // Installing comes before the light closing band with the family and the workshop.
+  assert(
+    html.indexOf('id="install"') < html.indexOf('id="family"'),
+    'The closing band must follow the installation'
   );
   assert.doesNotMatch(html, /<foreignObject\b/, 'Homepage drawings must keep their labels as text');
 }

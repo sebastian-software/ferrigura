@@ -19,10 +19,7 @@ fn normal() -> &'static ferrigura_text::Face {
 fn line_from_string(text: &str) -> Vec<Word<'_>> {
     split_line_to_words(text)
         .into_iter()
-        .map(|content| Word {
-            text: content.to_owned(),
-            face: normal(),
-        })
+        .map(|content| Word::new(content.to_owned(), normal()))
         .collect()
 }
 
@@ -73,27 +70,9 @@ fn should_create_valid_check_fn() {
     assert!(check5(&line_from_string("hello")[..1]).unwrap());
     assert!(!check5(&line_from_string("hello world")).unwrap());
     let mut check1 = check_fn(1);
-    assert!(
-        check1(&[Word {
-            text: "A".to_owned(),
-            face: normal(),
-        }])
-        .unwrap()
-    );
-    assert!(
-        check1(&[Word {
-            text: "🏳️‍⚧️".to_owned(),
-            face: normal(),
-        }])
-        .unwrap()
-    );
-    assert!(
-        !check1(&[Word {
-            text: "🏳️‍⚧️🏳️‍⚧️".to_owned(),
-            face: normal(),
-        }])
-        .unwrap()
-    );
+    assert!(check1(&[Word::new("A".to_owned(), normal())]).unwrap());
+    assert!(check1(&[Word::new("🏳️‍⚧️".to_owned(), normal())]).unwrap());
+    assert!(!check1(&[Word::new("🏳️‍⚧️🏳️‍⚧️".to_owned(), normal())]).unwrap());
 }
 
 #[test]

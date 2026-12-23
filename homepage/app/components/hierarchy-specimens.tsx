@@ -7,187 +7,103 @@ import {
   MonoTableView,
 } from 'ferramenta-family/monografie';
 
-import samples from '../data/diagram-samples.json';
-import firstSampleSvg from '../data/diagrams/hierarchy-pipeline.svg?raw';
 import comparisons from '../data/renderer-comparison.json';
-import { Drawing, Source } from './homepage-specimens';
+import { FoundrySource } from './foundry-source';
 
-const drawings = import.meta.glob<string>(
-  ['../data/diagrams/hierarchy-*.svg', '!../data/diagrams/hierarchy-pipeline.svg'],
-  { query: '?raw', import: 'default' }
-);
+/* Real output of six renderers, written by scripts/render-comparisons.mjs. The
+   other renderers draw for a white page, so every drawing here lies on paper. */
 
-type CompetitorId = 'beautiful-mermaid' | 'mermaid12' | 'mermaid13' | 'mmdr' | 'pele';
+type RendererId = keyof (typeof comparisons.hierarchy)[number]['results'];
+type Size = { width: number; height: number };
 
-const competitorIds = new Set<string>([
-  'mermaid12',
-  'mermaid13',
-  'pele',
-  'beautiful-mermaid',
-  'mmdr',
-]);
+const renderers = comparisons.renderers.map((entry) => ({ ...entry, id: rendererId(entry.id) }));
+const competitors = renderers.filter(({ id }) => id !== 'ferrigura');
+const examples = [
+  ...comparisons.hierarchy,
+  ...comparisons.cycles.filter(({ id }) => id === 'delivery-cycle'),
+];
 
-function isCompetitorId(value: string): value is CompetitorId {
-  return competitorIds.has(value);
-}
-
-const competitors = comparisons.renderers.filter(
-  (entry): entry is (typeof comparisons.renderers)[number] & { id: CompetitorId } =>
-    isCompetitorId(entry.id)
-);
-
-/** The first sample, the one the page is prerendered with. */
-function firstSample() {
-  const [entry] = samples.hierarchy.samples;
-  if (entry?.file !== 'hierarchy-pipeline.svg') {
-    throw new Error('The hierarchy samples start with the pipeline');
+function rendererId(value: string): RendererId {
+  switch (value) {
+    case 'beautiful-mermaid':
+    case 'ferrigura':
+    case 'mermaid12':
+    case 'mermaid13':
+    case 'mmdr':
+    case 'pele':
+      return value;
+    default:
+      throw new Error(`Unknown renderer ${value}`);
   }
-  return entry;
-}
-const first = firstSample();
-
-/** The chosen sample and its drawing, loaded when it is chosen first. */
-function useHierarchySample() {
-  const [selected, setSelected] = useState(first.id);
-  const [loaded, setLoaded] = useState<Record<string, string>>({
-    [first.file]: firstSampleSvg,
-  });
-  const sample = samples.hierarchy.samples.find(({ id }) => id === selected) ?? first;
-  const choose = (id: string) => {
-    const next = samples.hierarchy.samples.find((entry) => entry.id === id);
-    if (next === undefined) return;
-    if (loaded[next.file] !== undefined) {
-      setSelected(id);
-      return;
-    }
-    const load = drawings[`../data/diagrams/${next.file}`];
-    if (load === undefined) throw new Error(`No rendered file ${next.file}`);
-    void load().then((drawing) => {
-      setLoaded((current) => ({ ...current, [next.file]: drawing }));
-      setSelected(id);
-    });
-  };
-  return { sample, choose, svg: loaded[sample.file] ?? firstSampleSvg };
 }
 
-function HierarchyControls({
-  sampleId,
-  competitorId,
-  onSample,
-  onCompetitor,
-}: {
-  sampleId: string;
-  competitorId: CompetitorId;
-  onSample: (id: string) => void;
-  onCompetitor: (id: CompetitorId) => void;
-}) {
-  return (
-    <div className="fgr-compare-controls">
-      <div className="fgr-control-group">
-        <span className="fgr-control-label">Example</span>
-        <MonoSegmented
-          label="Example"
-          value={sampleId}
-          options={samples.hierarchy.samples.map(({ id, label }) => ({ value: id, label }))}
-          onChange={onSample}
-        />
-      </div>
-      <div className="fgr-control-group">
-        <span className="fgr-control-label">Compare with</span>
-        <MonoSegmented
-          label="Compare with"
-          value={competitorId}
-          options={competitors.map(({ id, shortName }) => ({ value: id, label: shortName }))}
-          onChange={(value) => {
-            if (isCompetitorId(value)) onCompetitor(value);
-          }}
-        />
-      </div>
-    </div>
-  );
+function rendererOf(id: RendererId) {
+  const renderer = renderers.find((entry) => entry.id === id);
+  if (renderer === undefined) throw new Error(`No renderer ${id}`);
+  return renderer;
 }
 
-function CompetitorSheet({
-  sampleLabel,
-  file,
-  competitor,
+function PaperSheet({
+  example,
+  id,
   size,
 }: {
-  sampleLabel: string;
-  file: string;
-  competitor: (typeof competitors)[number];
-  size: { width: number; height: number };
+  example: (typeof examples)[number];
+  id: RendererId;
+  size: Size;
 }) {
+  const { name, shortName } = rendererOf(id);
+  const file = `/renderer-comparison/${example.fileBase}-${id}.svg`;
   return (
     <MonoSheet
-      label={competitor.name}
-      meta={`${size.width} × ${size.height}`}
-      className="fgr-sheet-paper"
+      label={name}
+      meta={
+        <a href={file} aria-label={`${size.width} × ${size.height}, open the ${shortName} SVG`}>
+          {size.width} × {size.height} <span aria-hidden="true">↗</span>
+        </a>
+      }
+      className={id === 'ferrigura' ? 'fgr-sheet-paper fgr-sheet-featured' : 'fgr-sheet-paper'}
     >
-      <div className="fgr-compare-paper">
+      {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- A wide drawing scrolls horizontally on a phone. */}
+      <div className="fgr-compare-paper" role="region" aria-label={`${name}: drawing`} tabIndex={0}>
         <img
           className="fgr-compare-drawing"
           src={file}
-          alt={`${sampleLabel} rendered by ${competitor.name}`}
+          alt={`${example.description} Drawn by ${name}.`}
           width={size.width}
           height={size.height}
+          loading="lazy"
         />
       </div>
-      <p className="fgr-open">
-        <a href={file}>Open the {competitor.shortName} SVG</a>
-      </p>
     </MonoSheet>
   );
 }
 
-function HierarchyPair({
-  sample,
-  svg,
-  compared,
-  competitor,
+function Choice({
+  label,
+  ...choice
 }: {
-  sample: (typeof samples.hierarchy.samples)[number];
-  svg: string;
-  compared: (typeof comparisons.hierarchy)[number];
-  competitor: (typeof competitors)[number];
+  label: string;
+  value: string;
+  options: Array<{ value: string; label: string }>;
+  onChange: (value: string) => void;
 }) {
-  const ferriguraSize = compared.results.ferrigura;
-  const ferriguraFile = `/renderer-comparison/${compared.fileBase}-ferrigura.svg`;
   return (
-    <MonoFacing>
-      <CompetitorSheet
-        sampleLabel={sample.label}
-        file={`/renderer-comparison/${compared.fileBase}-${competitor.id}.svg`}
-        competitor={competitor}
-        size={compared.results[competitor.id]}
-      />
-      <MonoSheet
-        label="Ferrigura"
-        meta={`${ferriguraSize.width} × ${ferriguraSize.height}`}
-        className="fgr-sheet-paper fgr-sheet-featured"
-      >
-        <div className="fgr-compare-paper">
-          <Drawing svg={svg} label={`${sample.description} Rendered by Ferrigura.`} />
-        </div>
-        <p className="fgr-open">
-          <a href={ferriguraFile}>Open the Ferrigura SVG</a>
-        </p>
-      </MonoSheet>
-    </MonoFacing>
+    <div className="fgr-control-group">
+      <span className="fgr-control-label">{label}</span>
+      <MonoSegmented label={label} {...choice} />
+    </div>
   );
 }
 
-/** Three flowcharts, a state diagram and a class diagram compared beside other renderers. */
+/** One Mermaid text, drawn by another renderer and by Ferrigura. */
 export function HierarchySheets() {
-  const { sample, choose, svg } = useHierarchySample();
-  const [competitorId, setCompetitorId] = useState<CompetitorId>('mermaid12');
-  const compared =
-    comparisons.hierarchy.find(({ id }) => id === sample.id) ?? comparisons.hierarchy[0];
-  const competitor = competitors.find(({ id }) => id === competitorId) ?? competitors[0];
-  if (compared === undefined || competitor === undefined) {
-    throw new Error('Missing renderer comparison data');
-  }
-  const stacked = compared.results.ferrigura.width / compared.results.ferrigura.height > 2.2;
+  const [exampleId, setExampleId] = useState('pipeline');
+  const [competitor, setCompetitor] = useState<RendererId>('mermaid12');
+  const example = examples.find(({ id }) => id === exampleId) ?? examples[0];
+  if (example === undefined) throw new Error('Missing renderer comparison data');
+  const sizes = [example.results[competitor], example.results.ferrigura];
+  const stacked = sizes.some(({ width, height }) => width / height > 2.2);
 
   return (
     <figure
@@ -197,21 +113,34 @@ export function HierarchySheets() {
           : 'mono-wide fgr-pair fgr-hierarchy'
       }
     >
-      <HierarchyControls
-        sampleId={sample.id}
-        competitorId={competitor.id}
-        onSample={choose}
-        onCompetitor={setCompetitorId}
-      />
-      <HierarchyPair sample={sample} svg={svg} compared={compared} competitor={competitor} />
+      <div className="fgr-compare-controls">
+        <Choice
+          label="Example"
+          value={example.id}
+          options={examples.map(({ id, label }) => ({ value: id, label }))}
+          onChange={setExampleId}
+        />
+        <Choice
+          label="Compare with"
+          value={competitor}
+          options={competitors.map(({ id, shortName }) => ({ value: id, label: shortName }))}
+          onChange={(value) => {
+            setCompetitor(rendererId(value));
+          }}
+        />
+      </div>
+      <MonoFacing>
+        <PaperSheet example={example} id={competitor} size={example.results[competitor]} />
+        <PaperSheet example={example} id="ferrigura" size={example.results.ferrigura} />
+      </MonoFacing>
       <MonoCaption>
         Both drawings come from the same unchanged Mermaid text, with each renderer&rsquo;s defaults
         and no layout hints.
       </MonoCaption>
       <MonoTableView summary="Show the shared Mermaid source">
-        <Source label={`${sample.label}: the diagram text`}>{sample.source}</Source>
+        <FoundrySource label={`${example.label}: the diagram text`}>{example.source}</FoundrySource>
         <p className="fgr-open">
-          <a href={`/renderer-comparison/${compared.fileBase}.mmd`}>Open the Mermaid source file</a>
+          <a href={`/renderer-comparison/${example.fileBase}.mmd`}>Open the Mermaid source file</a>
         </p>
       </MonoTableView>
     </figure>

@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 
 use ferrigura_model::er::ErAttribute;
 use ferrigura_syntax::class::parse_generic_types;
-use ferrigura_text::{FontStyle, FontWeight};
+use ferrigura_text::FontStyle;
 
 use super::util::{self, attribute};
 use super::{Intersect, ShapeInput, ShapeOutput};
@@ -13,7 +13,7 @@ use crate::RenderError;
 use crate::common::decode_entities;
 use crate::svg::number;
 use crate::unified::geom::BBox;
-use crate::unified::label::{Anchor, LabelLayout, LabelSpec, layout_in_style, layout_type};
+use crate::unified::label::{Anchor, LabelLayout, LabelSpec, layout_keeping_words, layout_type};
 
 const RADIUS: f64 = 13.0;
 const PADDING_X: f64 = 10.0;
@@ -35,14 +35,15 @@ const TEXT_COLUMNS: [(usize, &str); 3] = [
     (3, "attribute-comment"),
 ];
 
-/// Measures the same plain text the card draws, including literal angle brackets in ER types.
+/// Measures the same plain text the card draws, including literal angle brackets in ER types,
+/// wrapped between words at `width`.
 fn line(
     input: &ShapeInput<'_>,
     styles: &[String],
     text: &str,
     size: f64,
-    weight: Option<FontWeight>,
     is_type: bool,
+    width: f64,
 ) -> Result<LabelLayout, RenderError> {
     let decoded = decode_entities(text)
         .replace('<', "&lt;")
@@ -52,7 +53,7 @@ fn line(
         text: &decoded,
         // Mermaid 13 reads every cell of an attribute as the entity's label is read.
         label_type: input.node.label_reading(),
-        width: f64::INFINITY,
+        width,
         is_node: true,
         anchor: Anchor::Start,
         wrap_in_style: true,
@@ -64,7 +65,8 @@ fn line(
     if is_type {
         layout_type(&spec, FontStyle::Normal)
     } else {
-        layout_in_style(&spec, weight, FontStyle::Normal)
+        // A word stays whole, as the default rendering keeps it (0023).
+        layout_keeping_words(&spec)
     }
 }
 
@@ -126,7 +128,7 @@ impl Row {
             if text.is_empty() {
                 Ok(None)
             } else {
-                line(input, styles, text, size, None, is_type).map(Some)
+                line(input, styles, text, size, is_type, f64::INFINITY).map(Some)
             }
         };
         let labels = [
@@ -144,7 +146,7 @@ impl Row {
                     "UK" => "uk",
                     _ => "other",
                 };
-                let label = line(input, styles, key, size, None, false)?;
+                let label = line(input, styles, key, size, false, f64::INFINITY)?;
                 Ok(Badge { label, kind })
             })
             .collect::<Result<Vec<_>, RenderError>>()?;
@@ -192,7 +194,15 @@ pub(super) fn er_box(input: &ShapeInput<'_>) -> Result<ShapeOutput, RenderError>
         .collect();
     let font_size =
         util::theme_number(&input.config.theme.font_size).unwrap_or(input.config.globals.font_size);
-    let name = line(input, &declarations, label, font_size, None, false)?;
+    // The name of an entity with no attributes wraps at `er.wrappingWidth` (Mermaid 13, D751);
+    // the name of a table stays on one line.
+    let bare = fields.is_none_or(|fields| fields.attributes.is_empty());
+    let name_width = if bare {
+        input.config.section.er.wrapping_width
+    } else {
+        f64::INFINITY
+    };
+    let name = line(input, &declarations, label, font_size, false, name_width)?;
     let rows = fields
         .into_iter()
         .flat_map(|fields| &fields.attributes)

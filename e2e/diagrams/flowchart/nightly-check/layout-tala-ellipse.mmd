@@ -1,0 +1,13 @@
+---
+description: >-
+  Ellipses ((-text-)) with the TALA layout. TALA lays them out as ovals; an
+  ellipse TALA grows is drawn again at its own proportions, and the edges meet
+  its drawn outline.
+config:
+  layout: tala
+---
+flowchart LR
+  A(-Start-) --> B[Process]
+  B --> C(-Done and a longer text-)
+  C --> D{Check}
+  D -->|yes| A

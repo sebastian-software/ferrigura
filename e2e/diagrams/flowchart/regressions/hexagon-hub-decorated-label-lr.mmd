@@ -1,0 +1,15 @@
+---
+description: >-
+  A hexagon with several edges on each side and a label with decorations, sub-
+  and superscripts. The hexagon grows to give the edges of its busiest side
+  room, and its label keeps the lines it has without edges.
+---
+flowchart LR
+ a[In] --> h
+ b[In] --> h
+ c[In] --> h
+ h{{"<u>under</u> <s>strike</s><br/>H<sub>2</sub>O x<sup>2</sup> <b>bold</b>"}}
+ h --> d[Out]
+ h -->|label| e[Out]
+ h --> f[Out]
+ h --> g[Out]

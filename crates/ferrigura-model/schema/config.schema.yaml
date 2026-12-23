@@ -70,6 +70,12 @@ properties:
     default: 'classic'
   markdownAlwaysOn:
     $ref: '#/$defs/BaseDiagramConfig/properties/markdownAlwaysOn'
+  groupTitlePosition:
+    $ref: '#/$defs/GroupTitlePosition'
+    description: |
+      Where the title of every group sits in its frame, for the flowchart, class,
+      ER and state diagrams that do not set their own `groupTitlePosition`
+      (Mermaid 13). Unset by default.
   handDrawnSeed:
     description: |
       Defines the seed to be used when using handDrawn look. This is important for the automated tests as they will always find differences without the seed. The default value is 0 which gives a random seed.
@@ -184,12 +190,12 @@ properties:
           The edge that gives way loses its corner rounding for the segment
           carrying the hop, which is the trade for a readable crossing. Curved
           edges are skipped rather than rewritten, to avoid corrupting their
-          geometry. Set to `false` to draw plain crossings.
+          geometry. Set to `false` to draw plain crossings. Unset, it draws arcs, unless the
+          top-level `lineHops` is set.
         oneOf:
           - type: boolean
           - type: string
             enum: ['arc', 'gap']
-        default: true
       layeringStrategy:
         description: |
           Elk specific option deciding which layer each node is assigned to — the
@@ -302,6 +308,26 @@ properties:
           - type: string
             enum: ['arc', 'gap']
         default: true
+  tala:
+    type: object
+    description: Options of the TALA layout engine.
+    properties:
+      pins:
+        description: |
+          Pins nodes of a flowchart to a position, by node id: `pins: { A: { x: 40, y: 120 } }`.
+          `x` and `y` are integer pixels and may be negative. They are the top-left corner of the
+          node's box: in diagram coordinates for a node outside every group, and relative to the
+          group for a node inside one (the group's corner, plus 60 px of padding, plus the pin).
+          A node's own `A@{ x: 40, y: 120 }` wins over this key. An id that is not a node, and an
+          entry whose `x` or `y` is not an integer, are ignored. Only the TALA engine places pins.
+        type: object
+        additionalProperties:
+          type: object
+          properties:
+            x:
+              type: integer
+            y:
+              type: integer
   darkMode:
     type: boolean
     default: false
@@ -309,6 +335,27 @@ properties:
     description: |
       Flag for setting whether or not a html tag should be used for rendering labels on nodes and edges.
     type: boolean
+  curve:
+    $ref: '#/$defs/Curve'
+    description: |
+      How the edges of every diagram type with a curve key of its own are drawn between their
+      route points, under that key: a per-edge curve, then `flowchart.curve`, `class.curve` or
+      `state.curve`, then this key. Unset by default. The default rendering draws every routed
+      edge with rounded corners, whatever the curve says.
+  lineHops:
+    description: |
+      Draws edge crossings as small arcs ("hops") or breaks in the line, for every diagram that
+      draws edges. `true` and `arc` draw an arc, `gap` breaks the line. The layout engine's own
+      key (`elk.lineHops`) wins when it is set; `false` here turns hops off everywhere, the
+      engine's key included. Unset by default, which leaves the engine's own default.
+    type: [boolean, string]
+    enum: [false, true, 'arc', 'gap']
+  imageLabels:
+    description: |
+      Draws HTML `<img>` tags in labels as SVG images. Integrator-only: diagram text cannot set
+      it. Ferrigura draws the tags of a label as it always does, whatever the key says.
+    type: boolean
+    default: false
   fontFamily:
     description: |
       Specifies the font to be used in the rendered diagrams.
@@ -552,6 +599,43 @@ $defs: # JSON Schema definition (maybe we should move these to a separate file)
           value applies, and unset there as well, the diagram type's default: on
           for state, ER and mindmap diagrams, off for every other type.
         type: boolean
+  Curve:
+    description: A curve that draws an edge between its route points.
+    type: string
+    enum:
+      [
+        'basis',
+        'bumpX',
+        'bumpY',
+        'cardinal',
+        'catmullRom',
+        'linear',
+        'monotoneX',
+        'monotoneY',
+        'natural',
+        'step',
+        'stepAfter',
+        'stepBefore',
+        'rounded',
+      ]
+  GroupTitlePosition:
+    description: |
+      Where the title of a group sits in its frame (Mermaid 13): at the top or the
+      bottom, and at the left, the middle or the right. `auto` takes the first
+      place along the top border that no edge crosses, then the bottom border.
+      Precedence, strongest first: a flowchart subgraph's own
+      `id@{ titlePosition: … }`, the diagram type's key, the top-level key. A value
+      that is not one of these is ignored. A state diagram takes the top positions
+      and `auto` only.
+    type: string
+    enum:
+      - top-left
+      - top-center
+      - top-right
+      - bottom-left
+      - bottom-center
+      - bottom-right
+      - auto
   GridHorizontalAlign:
     description: Horizontal alignment for items within a grid cell.
     type: string
@@ -1748,6 +1832,8 @@ $defs: # JSON Schema definition (maybe we should move these to a separate file)
       # TODO: fontSize is the only property that is not required, is this correct?
       - useMaxWidth
     properties:
+      groupTitlePosition:
+        $ref: '#/$defs/GroupTitlePosition'
       theme:
         $ref: '#/$defs/BaseDiagramConfig/properties/theme'
         default: 'redux-color'
@@ -1786,6 +1872,14 @@ $defs: # JSON Schema definition (maybe we should move these to a separate file)
         type: integer
         default: 15
         minimum: 0
+      wrappingWidth:
+        description: |
+          Width, in pixels, at which the name of an entity with no attributes wraps, between
+          words; a word wider than this stays whole. An entity with attributes keeps its name on
+          one line.
+        type: number
+        default: 120
+        minimum: 0
       nodeSpacing:
         type: integer
         default: 140
@@ -1820,6 +1914,13 @@ $defs: # JSON Schema definition (maybe we should move these to a separate file)
       - wrappingWidth
       - minNodeWidth
     properties:
+      groupTitlePosition:
+        $ref: '#/$defs/GroupTitlePosition'
+      curve:
+        $ref: '#/$defs/Curve'
+        description: |
+          How transitions are drawn between their route points: this key, then the top-level
+          `curve`, then `rounded`. `flowchart.curve` does not apply to state diagrams.
       theme:
         $ref: '#/$defs/BaseDiagramConfig/properties/theme'
         default: 'redux-color'
@@ -1886,6 +1987,13 @@ $defs: # JSON Schema definition (maybe we should move these to a separate file)
       - titleTopMargin
       - useMaxWidth
     properties:
+      groupTitlePosition:
+        $ref: '#/$defs/GroupTitlePosition'
+      curve:
+        $ref: '#/$defs/Curve'
+        description: |
+          How class edges are drawn between their route points: this key, then the top-level
+          `curve`, then `rounded`. `flowchart.curve` does not apply to class diagrams.
       theme:
         $ref: '#/$defs/BaseDiagramConfig/properties/theme'
         default: 'redux-color'
@@ -2622,6 +2730,8 @@ $defs: # JSON Schema definition (maybe we should move these to a separate file)
       - wrappingWidth
       - minNodeWidth
     properties:
+      groupTitlePosition:
+        $ref: '#/$defs/GroupTitlePosition'
       theme:
         $ref: '#/$defs/BaseDiagramConfig/properties/theme'
         default: 'redux-color'

@@ -57,13 +57,13 @@
         "engine": "tala",
         "name": "TALA in Rust",
         "crossings": 0,
-        "bends": 2,
-        "length": 1943,
+        "bends": 3,
+        "length": 3150,
         "nodeOverlaps": 0,
         "labelOverlaps": 0,
         "resizedNodes": 0,
-        "width": 708,
-        "height": 1104
+        "width": 1808,
+        "height": 605
       }
     },
     {
@@ -282,12 +282,12 @@
         "name": "TALA in Rust",
         "crossings": 8,
         "bends": 17,
-        "length": 22488,
+        "length": 18434,
         "nodeOverlaps": 0,
         "labelOverlaps": 0,
         "resizedNodes": 0,
-        "width": 2085,
-        "height": 2094
+        "width": 1301,
+        "height": 2893
       }
     }
   ]

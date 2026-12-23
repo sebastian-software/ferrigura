@@ -75,6 +75,18 @@ With that toolchain it builds the facade and CLI, runs the facade doctests
 and TALA layout tests, renders a self-loop with `--layout-engine tala` and
 checks the TALA notice in `--licenses`.
 
+Two TALA checks need no Go. The first holds the port to its architecture
+rules. The second fails when a checkpoint under `crates/ferrigura-tala/src/`
+was recorded from a measured graph that `tools/tala-pilot/captures/` no longer
+holds; its message names the command that records the checkpoint again with
+the pinned Go reference. The weekly TALA parity workflow compares the
+checkpoints themselves with Go.
+
+```bash
+cargo test --locked --manifest-path tools/tala-pilot/architecture/Cargo.toml
+node tools/tala-pilot/check-recorded-inputs.mjs
+```
+
 For the TALA package check, run `cargo package --locked --all-features -p ferrigura-tala`.
 CI opens the resulting `.crate` archive in `target/package/` and checks for
 `LICENSE`, `LICENSE-GO`, `LICENSE-CSSCOLORPARSER`, `NOTICE.md`, `build.rs` and
@@ -229,16 +241,17 @@ exports the resulting SVG unchanged.
 See [the preview's README](../tools/animation/README.md) for its playback and
 ordering rules.
 
-The Ardo site in `homepage/` uses the shared Ferramenta page systems: Monografie
-for the homepage, with the Monografie header and footer on every page, and the
-Ferra reading layout for the documentation. Its only local stylesheet holds the
-homepage's specimens, the column lines and row spacing of its chapters and the
-largest height of a drawing, every rule under an `fgr-` class.
+The Ardo site in `homepage/` uses the shared Ferramenta page systems from
+`ferramenta-family`: the dark Foundry edition of Monografie for the homepage, the
+light Monografie header and footer on every other page, and the Ferra reading
+layout for the documentation. Its only local stylesheet holds the homepage's
+specimens and the largest height of a drawing, every rule under an `fgr-` class.
 Its documentation routes are generated from the repository's canonical Markdown;
 edit those source files rather than the ignored generated routes. The authored
 entry guide lives in `homepage/content/`. The figures of the homepage's
 checks come from the coverage table of `docs/diagrams/README.md` and the
-snapshot manifest; the figures of the match with Mermaid 12.4.1 that
+snapshot manifest, and its render times from the render time section of
+`docs/comparisons/README.md`; the figures of the match with Mermaid 12.4.1 that
 ferrigura started from are a fixed record in `homepage/app/data/origin.json`.
 Register a new top-level documentation page in the `featured` map of
 `homepage/scripts/site-pages.mjs` under its navigation section, such as `guide/`.
@@ -246,9 +259,12 @@ Register a new top-level documentation page in the `featured` map of
 From `homepage/`, run `pnpm install`, then `pnpm dev` for a local server.
 Every Ferrigura drawing is generated from the current Rust source through
 `homepage/scripts/source-renderer.mjs`. Run `pnpm sample:write` to refresh the
-homepage specimens. A diagram in the
-README or under `docs/` is an image, never a `mermaid` block: write its text to
-`docs/images/<name>.mmd`, link `<name>.svg`, and run `pnpm docs-diagrams:write`,
+homepage specimens. They use the `auto` color scheme, except for the XY and
+quadrant charts, which take one palette per render and are drawn `dark`.
+`pnpm typecheck` sets aside the `exactOptionalPropertyTypes` diagnostics in the
+sources of `ferramenta-family`, which ships TypeScript, and reports every other one.
+A diagram in the README or under `docs/` is an image, never a `mermaid` block:
+write its text to `docs/images/<name>.mmd`, link `<name>.svg`, and run `pnpm docs-diagrams:write`,
 which renders it in both color schemes. Commit generated
 files with changes that move the output. `pnpm verify` checks the drawings
 against the source, website code, rendered links and browser behavior. No

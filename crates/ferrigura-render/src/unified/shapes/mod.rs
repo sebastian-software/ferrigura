@@ -510,6 +510,7 @@ pub fn draw(input: &ShapeInput<'_>) -> Result<ShapeOutput, RenderError> {
         Kind::LabelRect => rect::label_rect(input),
         Kind::Stadium => stadium::stadium(input),
         Kind::Circle => circle::circle(input),
+        Kind::Ellipse => circle::ellipse(input),
         Kind::MindmapCircle => circle::mindmap_circle(input),
         Kind::DoubleCircle => circle::double_circle(input),
         Kind::Question => polygon::question(input),
@@ -617,6 +618,68 @@ pub(crate) fn is_stadium(node: &Node) -> bool {
     registry::resolve_node(node) == Some(Kind::Stadium)
 }
 
+/// How the TALA layout sees a node's outline.
+#[cfg_attr(not(feature = "tala"), allow(dead_code))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TalaPorts {
+    /// TALA reads the node's own rectangle and places ports on it.
+    Own,
+    /// TALA lays the node out with the policy of this name, its own for the diamond, the circle,
+    /// the cylinder and the hexagon. The shape is drawn again to fill the box TALA returns, as
+    /// far as its proportions allow, and the edge ends move onto the drawn outline after routing.
+    Outline(&'static str),
+    /// A symbol of its own fixed size, such as a junction, a fork bar or an icon. It keeps that
+    /// size at the center of the box TALA returns, and the edges continue from the box to its
+    /// outline.
+    Symbol(&'static str),
+}
+
+/// The TALA port policy for a node, by the shape names `ferrigura-tala` reads. A shape without a
+/// matching policy is laid out as its bounding box, as TALA does for D2's shapes without one.
+#[cfg_attr(not(feature = "tala"), allow(dead_code))]
+pub(crate) fn tala_ports(node: &Node) -> TalaPorts {
+    match registry::resolve_node(node) {
+        Some(Kind::SquareRect | Kind::RoundedRect)
+            if matches!(
+                node.shape.as_str(),
+                "rect" | "rectangle" | "squareRect" | "rounded" | "roundedRect"
+            ) =>
+        {
+            TalaPorts::Own
+        }
+        None => TalaPorts::Own,
+        Some(Kind::SquareRect | Kind::RoundedRect) => TalaPorts::Outline("rect"),
+        // TALA rounds its ports to whole pixels, which can leave a diamond's tip a pixel short.
+        Some(Kind::Question) => TalaPorts::Outline("diamond"),
+        Some(Kind::Circle) => TalaPorts::Outline("circle"),
+        Some(Kind::Cylinder) => TalaPorts::Outline("cylinder"),
+        Some(Kind::Hexagon) => TalaPorts::Outline("hexagon"),
+        // TALA traces an ellipse for an oval, inside the straight-sided stadium.
+        Some(Kind::Stadium) => TalaPorts::Outline("stadium"),
+        // The ellipse is the outline TALA traces for an oval.
+        Some(Kind::Ellipse) => TalaPorts::Outline("oval"),
+        Some(Kind::DoubleCircle | Kind::MindmapCircle) => TalaPorts::Outline("circle"),
+        // The symbols draw no label: Mermaid 13 never draws them larger than measured.
+        Some(Kind::FilledCircle | Kind::StateStart | Kind::StateEnd | Kind::CrossedCircle) => {
+            TalaPorts::Symbol("circle")
+        }
+        Some(Kind::Choice) => TalaPorts::Symbol("diamond"),
+        // An icon or an image takes the size of its asset.
+        Some(
+            Kind::Icon
+            | Kind::IconCircle
+            | Kind::IconRounded
+            | Kind::IconSquare
+            | Kind::ImageSquare,
+        ) => TalaPorts::Symbol("rect"),
+        Some(Kind::ForkJoin | Kind::Anchor | Kind::Hourglass | Kind::LightningBolt) => {
+            TalaPorts::Symbol("rect")
+        }
+        Some(Kind::LinedCylinder) => TalaPorts::Outline("cylinder"),
+        Some(_) => TalaPorts::Outline("rect"),
+    }
+}
+
 /// Whether the node draws a basic process box.
 pub(crate) fn is_process_rect(node: &Node) -> bool {
     matches!(
@@ -639,7 +702,7 @@ fn role_attribute(input: &ShapeInput<'_>, kind: Kind) -> String {
         _ => {}
     }
     let role = match (input.config.section.roles, kind) {
-        (Roles::Flowchart, Kind::Stadium | Kind::Circle | Kind::DoubleCircle)
+        (Roles::Flowchart, Kind::Stadium | Kind::Circle | Kind::Ellipse | Kind::DoubleCircle)
         | (Roles::State, Kind::StateStart | Kind::StateEnd) => Role::Terminal,
         (Roles::Flowchart, Kind::Question) | (Roles::State, Kind::Choice) => Role::Decision,
         (Roles::Flowchart, Kind::Cylinder) => Role::Data,
@@ -866,5 +929,55 @@ mod tests {
             start_svg.contains("filter:url(#a&quot;&amp;&lt;&gt;-drop-shadow-small)"),
             "{start_svg}"
         );
+    }
+
+    // TALA places the ports of its own rectangles on the box; every other shape is laid out by
+    // the policy of its outline, and a symbol keeps its own size.
+    #[test]
+    fn tala_reads_each_shape_by_its_own_box_its_outline_or_its_symbol() {
+        let ports = |shape: &str| tala_ports(&node(shape, "classic"));
+        for shape in ["rect", "rectangle", "squareRect", "rounded", "roundedRect"] {
+            assert_eq!(ports(shape), TalaPorts::Own, "{shape}");
+        }
+        // The state diagram's rounded `rect` keeps its own box.
+        let mut rounded = node("rect", "classic");
+        (rounded.rx, rounded.ry) = (Some(5.0), Some(5.0));
+        assert_eq!(registry::resolve_node(&rounded), Some(Kind::RoundedRect));
+        assert_eq!(tala_ports(&rounded), TalaPorts::Own);
+        // A name the registry does not know is laid out as its bounding box.
+        assert_eq!(ports("no-such-shape"), TalaPorts::Own);
+        for (shape, expected) in [
+            // The aliases of the rectangles are laid out by the rectangle's policy.
+            ("proc", TalaPorts::Outline("rect")),
+            ("event", TalaPorts::Outline("rect")),
+            ("state", TalaPorts::Outline("rect")),
+            ("diamond", TalaPorts::Outline("diamond")),
+            ("circle", TalaPorts::Outline("circle")),
+            ("dbl-circ", TalaPorts::Outline("circle")),
+            ("mindmapCircle", TalaPorts::Outline("circle")),
+            ("cyl", TalaPorts::Outline("cylinder")),
+            ("lin-cyl", TalaPorts::Outline("cylinder")),
+            ("hex", TalaPorts::Outline("hexagon")),
+            ("stadium", TalaPorts::Outline("stadium")),
+            ("doc", TalaPorts::Outline("rect")),
+            ("bucket", TalaPorts::Outline("rect")),
+            ("h-cyl", TalaPorts::Outline("rect")),
+            ("f-circ", TalaPorts::Symbol("circle")),
+            ("sm-circ", TalaPorts::Symbol("circle")),
+            ("fr-circ", TalaPorts::Symbol("circle")),
+            ("cross-circ", TalaPorts::Symbol("circle")),
+            ("choice", TalaPorts::Symbol("diamond")),
+            ("icon", TalaPorts::Symbol("rect")),
+            ("iconCircle", TalaPorts::Symbol("rect")),
+            ("iconRounded", TalaPorts::Symbol("rect")),
+            ("iconSquare", TalaPorts::Symbol("rect")),
+            ("imageSquare", TalaPorts::Symbol("rect")),
+            ("fork", TalaPorts::Symbol("rect")),
+            ("anchor", TalaPorts::Symbol("rect")),
+            ("hourglass", TalaPorts::Symbol("rect")),
+            ("bolt", TalaPorts::Symbol("rect")),
+        ] {
+            assert_eq!(ports(shape), expected, "{shape}");
+        }
     }
 }

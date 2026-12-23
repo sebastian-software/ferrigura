@@ -51,11 +51,12 @@ for (const id of cases) {
     const name = `${id} node ${inputNode.id}`;
     assert([goNode.x, goNode.y, goNode.width, goNode.height].every(Number.isFinite), name);
     if (!inputNode.isGroup) {
-      // These horizontal pairs reserve (two edges + one) × 40 px at both TALA endpoints.
+      // These horizontal pairs reserve (two edges + one) × 40 px at both TALA endpoints, and
+      // TALA grows each axis of such an endpoint to at least that size.
       const resized = parallelEndpoints.get(id)?.includes(inputNode.id);
-      const expectedHeight = resized ? 120 : inputNode.height;
+      const grown = (size) => (resized ? Math.max(size, 120) : size);
       assert(
-        near(goNode.width, inputNode.width) && near(goNode.height, expectedHeight),
+        near(goNode.width, grown(inputNode.width)) && near(goNode.height, grown(inputNode.height)),
         `${name} unexpected TALA leaf dimensions`
       );
       assert(

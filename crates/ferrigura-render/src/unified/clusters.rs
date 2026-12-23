@@ -41,6 +41,82 @@ fn legend_style(config: &Config<'_>) -> &'static str {
     }
 }
 
+/// Where a group's title sits in its frame (`groupTitlePosition`, `id@{ titlePosition: … }`;
+/// Mermaid 13, D624 and D899): along the top or the bottom border, from the left, the middle or
+/// the right, or `auto`. In the default rendering a title always slides along its border past the
+/// edges that cross it; the position names the border and the place it starts from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TitlePosition {
+    /// `top-left`: the default rendering's own place.
+    TopLeft,
+    /// `top-center`.
+    TopCenter,
+    /// `top-right`.
+    TopRight,
+    /// `bottom-left`.
+    BottomLeft,
+    /// `bottom-center`.
+    BottomCenter,
+    /// `bottom-right`.
+    BottomRight,
+    /// `auto`: the first place along the top border that no edge crosses, else along the bottom
+    /// border from its middle, else the top-left place.
+    Auto,
+}
+
+impl TitlePosition {
+    /// The position a value names, or `None` for any other value.
+    #[must_use]
+    pub fn parse(value: &str) -> Option<Self> {
+        Some(match value {
+            "top-left" => Self::TopLeft,
+            "top-center" => Self::TopCenter,
+            "top-right" => Self::TopRight,
+            "bottom-left" => Self::BottomLeft,
+            "bottom-center" => Self::BottomCenter,
+            "bottom-right" => Self::BottomRight,
+            "auto" => Self::Auto,
+            _ => return None,
+        })
+    }
+
+    /// Whether the title sits on the bottom border.
+    #[must_use]
+    pub const fn is_bottom(self) -> bool {
+        matches!(
+            self,
+            Self::BottomLeft | Self::BottomCenter | Self::BottomRight
+        )
+    }
+
+    /// The border and the place along it, for a position other than `auto`.
+    const fn place(self) -> (Border, Align) {
+        match self {
+            Self::TopLeft | Self::Auto => (Border::Top, Align::Left),
+            Self::TopCenter => (Border::Top, Align::Center),
+            Self::TopRight => (Border::Top, Align::Right),
+            Self::BottomLeft => (Border::Bottom, Align::Left),
+            Self::BottomCenter => (Border::Bottom, Align::Center),
+            Self::BottomRight => (Border::Bottom, Align::Right),
+        }
+    }
+}
+
+/// The border of a frame that holds its title.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Border {
+    Top,
+    Bottom,
+}
+
+/// The place along its border that a title starts from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Align {
+    Left,
+    Center,
+    Right,
+}
+
 /// A painted subgraph.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Cluster {
@@ -119,13 +195,16 @@ fn rect(node: &Node, config: &Config<'_>, edges: &[Edge]) -> Result<Cluster, Ren
         title: false,
     })?;
     let mut frame = frame(node, title.bbox, title_top_margin(config))?;
+    let position = node.title_position;
+    let bottom = position.is_some_and(TitlePosition::is_bottom);
     let gap = if config.section.roles == crate::style::Roles::Flowchart
-        && title_top_margin(config) == 0.0
+        && (title_top_margin(config) == 0.0 || bottom)
     {
-        legend(&mut frame, title.bbox, edges)
+        legend(&mut frame, title.bbox, edges, position)
     } else {
-        frame.title.y += crate::style::GROUP_TITLE_TOP;
-        frame.title.x = title_x(&frame, title.bbox, edges);
+        // A class namespace keeps its title in a row of its own inside the frame.
+        let (border, align) = position.map_or((Border::Top, Align::Left), TitlePosition::place);
+        inner_row(&mut frame, title.bbox, edges, border, align);
         String::new()
     };
 
@@ -217,7 +296,7 @@ fn rounded_with_title(
         bbox: outer,
         title: Point::new(0.0, outer_y + crate::style::GROUP_TITLE_TOP),
     };
-    let gap = legend(&mut frame, title.bbox, edges);
+    let gap = legend(&mut frame, title.bbox, edges, node.title_position);
     let (label_x, label_y) = (frame.title.x, frame.title.y);
     let svg = format!(
         "<g class=\"{classes}\" id=\"{id}\" data-id=\"{node_id}\" data-look=\"{look}\">\
@@ -333,14 +412,52 @@ fn frame(node: &Node, title: BBox, title_top_margin: f64) -> Result<Frame, Rende
 /// Open the rounded rectangle's stroke around the measured ink, leaving its fill intact.
 /// SVG starts a rounded rect at the top left tangent. The final dash covers the rest of the
 /// perimeter. No page-colored mask is needed, even inside another tinted group.
-fn legend(frame: &mut Frame, title: BBox, edges: &[Edge]) -> String {
+///
+/// Without a position, and at `top-left`, the title starts at the left of the top border; the other
+/// positions name the border and the place along it ([`TitlePosition`]). `auto` takes the first free
+/// place along the top border, then along the bottom border from its middle.
+fn legend(
+    frame: &mut Frame,
+    title: BBox,
+    edges: &[Edge],
+    position: Option<TitlePosition>,
+) -> String {
+    let (border, align) = match position {
+        Some(TitlePosition::Auto) => {
+            let top = border_frame(frame, title, Border::Top);
+            if free_title_x(&top, title, edges, crate::style::GROUP_SIDE_PADDING).is_some() {
+                (Border::Top, Align::Left)
+            } else {
+                let bottom = border_frame(frame, title, Border::Bottom);
+                let preferred = start_x(&bottom, title, Align::Center, LEGEND_INSET);
+                if free_title_x_near(&bottom, title, edges, preferred, LEGEND_INSET).is_some() {
+                    (Border::Bottom, Align::Center)
+                } else {
+                    (Border::Top, Align::Left)
+                }
+            }
+        }
+        Some(position) => position.place(),
+        None => (Border::Top, Align::Left),
+    };
     let b = frame.bbox;
     let radius = crate::style::GROUP_RADIUS
         .min(b.width / 2.0)
         .min(b.height / 2.0);
-    frame.title.y = b.y - title.height / 2.0;
+    *frame = border_frame(frame, title, border);
     let inset = crate::style::GROUP_SIDE_PADDING;
-    let x = free_title_x(frame, title, edges, inset).or_else(|| {
+    let edge_y = match border {
+        Border::Top => b.y,
+        Border::Bottom => b.bottom(),
+    };
+    let x = match align {
+        Align::Left => free_title_x(frame, title, edges, inset),
+        _ => {
+            let preferred = start_x(frame, title, align, inset);
+            free_title_x_near(frame, title, edges, preferred, inset)
+        }
+    }
+    .or_else(|| {
         // Preserve the arrowhead of a transition ending at the frame. A through edge,
         // however, can leave a gap behind the title just as it does for an edge label.
         let ends_here = edges.iter().any(|edge| {
@@ -348,24 +465,88 @@ fn legend(frame: &mut Frame, title: BBox, edges: &[Edge]) -> String {
                 .into_iter()
                 .flatten()
                 .any(|p| {
-                    p.x >= b.x && p.x <= b.right() && (p.y - b.y).abs() <= title.height / 2.0 + 4.0
+                    p.x >= b.x
+                        && p.x <= b.right()
+                        && (p.y - edge_y).abs() <= title.height / 2.0 + 4.0
                 })
         });
-        (!ends_here && b.width >= title.width + 2.0 * inset).then_some(b.x + inset)
+        (!ends_here && b.width >= title.width + 2.0 * inset).then_some(match align {
+            Align::Left => b.x + inset,
+            Align::Center => b.x + (b.width - title.width) / 2.0,
+            Align::Right => b.right() - inset - title.width,
+        })
     });
-    if let Some(x) = x.filter(|x| title.width > 0.0 && *x - b.x >= radius + 6.0 && b.height > 0.0) {
+    let clear_of_corners = |x: f64| {
+        x - b.x >= radius + 6.0
+            && (align == Align::Left || b.right() - (x + title.width) >= radius + 6.0)
+    };
+    if let Some(x) = x.filter(|x| title.width > 0.0 && clear_of_corners(*x) && b.height > 0.0) {
         frame.title = Point::new(x - title.x, frame.title.y - title.y);
+        // The stroke runs clockwise from the top left tangent: along the top, down the right
+        // side and back along the bottom, so a gap in the bottom border starts at the title's
+        // right end.
+        let arc = std::f64::consts::FRAC_PI_2 * radius;
+        let start = match border {
+            Border::Top => x - b.x - radius - 6.0,
+            Border::Bottom => {
+                (b.width - 2.0 * radius)
+                    + (b.height - 2.0 * radius)
+                    + 2.0 * arc
+                    + (b.right() - radius - (x + title.width + 6.0))
+            }
+        };
         return format!(
             " stroke-dasharray=\"{} {} {} 0\"",
-            NumberText(x - b.x - radius - 6.0),
+            NumberText(start),
             NumberText(title.width + 12.0),
             NumberText(2.0 * (b.width + b.height)),
         );
     }
     // A very narrow frame or an occupied border still has its reserved inner title row.
-    frame.title.y = b.y + crate::style::GROUP_TITLE_TOP;
-    frame.title.x = title_x(frame, title, edges);
+    inner_row(frame, title, edges, border, align);
     String::new()
+}
+
+/// The frame with its title's top on the line of a border, so that the border runs through the
+/// middle of the title.
+fn border_frame(frame: &Frame, title: BBox, border: Border) -> Frame {
+    let b = frame.bbox;
+    let y = match border {
+        Border::Top => b.y,
+        Border::Bottom => b.bottom(),
+    };
+    Frame {
+        bbox: b,
+        title: Point::new(frame.title.x, y - title.height / 2.0),
+    }
+}
+
+/// Puts a title in the row inside its frame along a border, [`crate::style::GROUP_TITLE_TOP`] from
+/// it, moved past the edges that cross the row.
+fn inner_row(frame: &mut Frame, title: BBox, edges: &[Edge], border: Border, align: Align) {
+    frame.title.y = match border {
+        Border::Top => frame.title.y.max(frame.bbox.y) + crate::style::GROUP_TITLE_TOP,
+        Border::Bottom => frame.bbox.bottom() - crate::style::GROUP_TITLE_TOP - title.height,
+    };
+    frame.title.x = match align {
+        Align::Left => title_x(frame, title, edges),
+        _ => {
+            let preferred = start_x(frame, title, align, TITLE_INSET);
+            free_title_x_near(frame, title, edges, preferred, TITLE_INSET).unwrap_or(preferred)
+        }
+    };
+}
+
+/// The left edge of a title that starts from `align`: `inset` from the left or the right
+/// side, or in the middle, and within the frame.
+fn start_x(frame: &Frame, title: BBox, align: Align, inset: f64) -> f64 {
+    let b = frame.bbox;
+    let inset = inset.min((b.width - title.width) / 2.0).max(0.0);
+    match align {
+        Align::Left => b.x + inset,
+        Align::Center => b.x + (b.width - title.width) / 2.0,
+        Align::Right => b.right() - inset - title.width,
+    }
 }
 
 /// Only interrupt edges if a segment crosses the title. A clear frame needs no SVG mask.
@@ -388,6 +569,9 @@ pub(super) fn title_gap(title: BBox, edges: &[Edge]) -> Option<BBox> {
         })
         .then_some(area)
 }
+
+/// The distance of a title in a border from the side of its frame.
+const LEGEND_INSET: f64 = crate::style::GROUP_SIDE_PADDING;
 
 /// The distance of a title from the left edge of its frame in the default rendering.
 const TITLE_INSET: f64 = 16.0;
@@ -435,6 +619,58 @@ fn free_title_x(frame: &Frame, title: BBox, edges: &[Edge], inset: f64) -> Optio
         }
     }
     (x <= last).then_some(x)
+}
+
+/// The left edge of a title nearest `preferred` in its row where no edge crosses it, each edge with
+/// its clearance, and `inset` from the sides of the frame; `None` when the row has no such
+/// place.
+fn free_title_x_near(
+    frame: &Frame,
+    title: BBox,
+    edges: &[Edge],
+    preferred: f64,
+    inset: f64,
+) -> Option<f64> {
+    let left = frame.bbox.x;
+    let right = left + frame.bbox.width;
+    let inset = inset.min((frame.bbox.width - title.width) / 2.0).max(0.0);
+    let (start, last) = (left + inset, right - inset - title.width);
+    let (top, bottom) = (frame.title.y, frame.title.y + title.height);
+    let covered: Vec<(f64, f64)> = edges
+        .iter()
+        .flat_map(|edge| edge.points.windows(2))
+        .filter(|pair| {
+            let (a, b) = (pair[0], pair[1]);
+            a.y.min(b.y) < bottom
+                && a.y.max(b.y) > top
+                && a.x.min(b.x) < right
+                && a.x.max(b.x) > left
+        })
+        .map(|pair| {
+            let (low, high) = (pair[0].x.min(pair[1].x), pair[0].x.max(pair[1].x));
+            (low - TITLE_CLEARANCE, high + TITLE_CLEARANCE)
+        })
+        .collect();
+    let free = |x: f64| {
+        x >= start - 1e-9
+            && x <= last + 1e-9
+            && covered
+                .iter()
+                .all(|&(low, high)| x >= high || x + title.width <= low)
+    };
+    std::iter::once(preferred.clamp(start, last.max(start)))
+        .chain(
+            covered
+                .iter()
+                .flat_map(|&(low, high)| [high, low - title.width]),
+        )
+        .filter(|&x| free(x))
+        .min_by(|a, b| {
+            (a - preferred)
+                .abs()
+                .total_cmp(&(b - preferred).abs())
+                .then(a.total_cmp(b))
+        })
 }
 
 /// The top margin of a subgraph title (`getSubGraphTitleMargins`): zero unless the configuration sets it.
@@ -570,5 +806,57 @@ mod tests {
         // A title as wide as its frame has no inset.
         let wide = BBox::new(0.0, 0.0, 200.0, 20.0);
         assert_eq!(title_x(&frame, wide, &[]), 0.0);
+    }
+
+    #[test]
+    fn a_title_position_names_its_border_and_its_place() {
+        assert_eq!(
+            TitlePosition::parse("bottom-center"),
+            Some(TitlePosition::BottomCenter)
+        );
+        assert_eq!(TitlePosition::parse("auto"), Some(TitlePosition::Auto));
+        for value in ["", "center", "Top-Left", "top-middle"] {
+            assert_eq!(TitlePosition::parse(value), None, "{value}");
+        }
+        assert!(TitlePosition::BottomLeft.is_bottom());
+        assert!(!TitlePosition::Auto.is_bottom());
+        assert_eq!(TitlePosition::TopRight.place(), (Border::Top, Align::Right));
+        assert_eq!(TitlePosition::Auto.place(), (Border::Top, Align::Left));
+    }
+
+    #[test]
+    fn a_title_starts_from_the_side_or_the_middle_it_names() {
+        let (frame, title) = sample_frame();
+        assert_eq!(start_x(&frame, title, Align::Left, 16.0), 16.0);
+        assert_eq!(start_x(&frame, title, Align::Center, 16.0), 75.0);
+        assert_eq!(start_x(&frame, title, Align::Right, 16.0), 134.0);
+    }
+
+    #[test]
+    fn a_centered_title_moves_to_the_nearest_free_place() {
+        let (frame, title) = sample_frame();
+        assert_eq!(
+            free_title_x_near(&frame, title, &[], 75.0, 16.0),
+            Some(75.0)
+        );
+        // An edge through the middle pushes the title to the nearer side of it.
+        let middle = [edge_through(&[(110.0, -40.0), (110.0, 50.0)])];
+        assert_eq!(
+            free_title_x_near(&frame, title, &middle, 75.0, 16.0),
+            Some(52.0)
+        );
+        let crowded = [
+            edge_through(&[(40.0, -40.0), (40.0, 50.0)]),
+            edge_through(&[(100.0, -40.0), (100.0, 50.0)]),
+            edge_through(&[(160.0, -40.0), (160.0, 50.0)]),
+        ];
+        assert_eq!(free_title_x_near(&frame, title, &crowded, 75.0, 16.0), None);
+    }
+
+    #[test]
+    fn a_bottom_row_sits_above_the_bottom_border() {
+        let (mut frame, title) = sample_frame();
+        inner_row(&mut frame, title, &[], Border::Bottom, Align::Right);
+        assert_eq!(frame.title, Point::new(134.0, 100.0 - 12.0 - 20.0));
     }
 }

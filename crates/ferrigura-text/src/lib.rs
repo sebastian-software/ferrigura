@@ -26,6 +26,7 @@ pub mod embed;
 mod error;
 pub(crate) mod fast_hash;
 pub mod fonts;
+pub mod format;
 mod kern;
 pub mod measure;
 pub mod metrics;
@@ -38,7 +39,8 @@ pub use embed::{
     EmbeddedFamily, FontSource, SubsetCache, cut_font, embed_runs, subset_face, with_subset_cache,
 };
 pub use error::TextError;
-pub use fonts::{Face, FontFamily, FontStyle, FontWeight, face};
+pub use fonts::{CODE_VARIABLE, Face, FontFamily, FontStyle, FontWeight, code_face, face};
+pub use format::{Script, ScriptMetrics, TextFormat, script_metrics};
 pub use measure::{
     Run, fallback_faces, fallback_runs, layout_width, measure, measure_data, measure_line,
 };

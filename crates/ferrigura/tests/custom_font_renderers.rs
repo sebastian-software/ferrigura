@@ -31,6 +31,23 @@ const CASES: [(&str, &str); 4] = [
     ),
 ];
 
+/// Chart labels drawn with styled runs, as Mermaid 13 reads them: bold, italic, decorated
+/// and shifted runs over several lines, so each run's design is checked in the browser.
+const RICH_CASES: [(&str, &str); 3] = [
+    (
+        "gantt-rich",
+        "gantt\n dateFormat YYYY-MM-DD\n todayMarker off\n title AVATAR <b>width</b><br><i>AV</i>\n section A<br><u>width</u>\n AVATAR <b>width</b><br>H<sub>2</sub>O :a, 2026-01-01, 2d",
+    ),
+    (
+        "xychart-rich",
+        "xychart\n title \"`**AVATAR** *width*`\"\n x-axis [\"AV<br><s>width</s>\", b]\n y-axis 0 --> 10\n line [3,7]",
+    ),
+    (
+        "quadrant-rich",
+        "quadrantChart\n title \"AVATAR <b>width</b><br><i>x</i><sup>2</sup>\"\n x-axis AVATAR --> width\n y-axis AVATAR --> width\n quadrant-1 \"`**AV** *width*`\"\n \"A<br><b>V</b>\": [0.3, 0.6]",
+    ),
+];
+
 fn config() -> Value {
     Value::from(serde_json::json!({
         "fontFamily":"Fixture"
@@ -146,7 +163,7 @@ fn export_custom_renderer_browser_fixtures() {
             .font("monospace", bytes.to_vec())
             .unwrap()
             .build();
-        for (kind, text) in CASES {
+        for (kind, text) in CASES.into_iter().chain(RICH_CASES) {
             let svg = renderer
                 .render_with(
                     text,

@@ -14,7 +14,11 @@ use super::text::label;
 use super::time::{Base, Interval, TickCount};
 use super::{Chart, Texts, dayjs};
 use crate::RenderError;
+use crate::chart_label::{ChartLabel, TextAnchor};
 use crate::svg::{escape, escape_into, label_text_into, number, push_number};
+
+/// The size of the title, which the stylesheet's `.titleText` sets.
+const TITLE_SIZE: f64 = 18.0;
 
 /// The units of the custom tick interval, as the reference's regular expression names them.
 const TICK_UNITS: [&str; 7] = [
@@ -321,7 +325,7 @@ impl Chart<'_> {
             if month {
                 let weight = crate::svg::chart_emphasis(&self.regular);
                 let name = utc_format("%B %Y", bottom_values[0]);
-                texts.push(&name, FontStyle::Normal);
+                texts.push_emphasis(&name);
                 out.push_str(r#"<text x="10" y=""#);
                 push_number(out, y - 13.0);
                 out.push_str(r#"" font-weight=""#);
@@ -488,7 +492,7 @@ impl Chart<'_> {
                     let weight = crate::svg::chart_emphasis(&self.regular);
                     let duration = format!("{}d", number(days));
                     if self.label_width(&duration)? + 20.0 <= bounds.width {
-                        texts.push(&duration, FontStyle::Normal);
+                        texts.push_emphasis(&duration);
                         text.push_str(
                             r#"<text class="duration" fill="var(--textColor)" font-weight=""#,
                         );
@@ -902,7 +906,12 @@ impl Chart<'_> {
         let font = conf.font_size as f64;
         let w = self.w;
         let text = label(&task.task);
-        let text_width = self.label_width(&text.plain)?;
+        let rich =
+            super::text::rich_task_label(&self.fonts, &task.task, conf, self.markdown, task)?;
+        let text_width = match &rich {
+            Some(rich) => rich.width(),
+            None => self.label_width(&text.plain)?,
+        };
         let (start, end) = (
             scale.apply(self.starts[index]),
             scale.apply(self.ends[index]),
@@ -945,6 +954,39 @@ impl Chart<'_> {
         let fill = style::text_token(self.tokens(), &class_tokens)
             .map(|token| self.colour("fill", token))
             .unwrap_or_default();
+        if let Some(rich) = rich {
+            // The block is centered on the bar, as Mermaid 13 centers it (D803): its first
+            // baseline is lifted by half the lines it adds. A vertical marker's label grows down.
+            let first = if task.vert {
+                y
+            } else {
+                y - rich.extra_height() / 2.0
+            };
+            let anchor = if class_tokens.contains(&"lane-label")
+                || class_tokens.contains(&"taskTextOutsideRight")
+            {
+                TextAnchor::Start
+            } else if class_tokens.contains(&"taskTextOutsideLeft") {
+                TextAnchor::End
+            } else {
+                TextAnchor::Middle
+            };
+            let mut attributes = String::with_capacity(96 + class.len() + fill.len());
+            attributes.push_str(" id=\"");
+            escape_into(&mut attributes, self.id);
+            attributes.push('-');
+            escape_into(&mut attributes, dom_id);
+            attributes.push_str("-text\" font-size=\"");
+            push_number(&mut attributes, font);
+            attributes.push_str("\" class=\"");
+            escape_into(&mut attributes, &class);
+            attributes.push('"');
+            attributes.push_str(&fill);
+            let mut svg = String::new();
+            rich.write(&mut svg, anchor, x, first, &attributes);
+            texts.push_label(rich);
+            return Ok(svg);
+        }
         let style = if task.milestone {
             FontStyle::Italic
         } else {
@@ -1080,10 +1122,32 @@ impl Chart<'_> {
                     r#"<circle cx="14" cy="{}" r="4.5" fill="{color}"/>"#,
                     number(y + gap / 2.0)
                 ));
+                let weight = crate::svg::chart_emphasis(&self.regular);
+                if let Some(mut rich) = super::text::rich_section_label(
+                    &self.fonts,
+                    name,
+                    font,
+                    self.markdown,
+                    super::text::section_weight(&self.regular),
+                )? {
+                    // Each line takes a row, as the lines between `<br>` breaks do.
+                    rich.set_pitch(gap);
+                    rich.write(
+                        out,
+                        TextAnchor::Start,
+                        27.0,
+                        y + 0.5 * gap,
+                        &format!(
+                            r#" class="sectionTitle" fill="var(--textColor)" dominant-baseline="central" font-size="{}" font-weight="{weight}""#,
+                            number(font)
+                        ),
+                    );
+                    texts.push_label(rich);
+                    continue;
+                }
                 for (line, row) in super::text::line_breaks(name).iter().enumerate() {
-                    let weight = crate::svg::chart_emphasis(&self.regular);
                     let caption = label(row);
-                    texts.push(&caption.plain, FontStyle::Normal);
+                    texts.push_emphasis(&caption.plain);
                     out.push_str(&format!(r#"<text class="sectionTitle" fill="var(--textColor)" x="27" y="{}" dominant-baseline="central" font-size="{}" font-weight="{weight}">{}</text>"#,number(y+(line as f64+0.5)*gap),number(font),crate::missing_glyphs::label_markup(&caption.plain,&self.regular,||caption.xml)));
                 }
             }
@@ -1095,6 +1159,8 @@ impl Chart<'_> {
             let rows = super::text::line_breaks(name);
             let dy = -((rows.len() - 1) as f64) / 2.0;
             let y = count * gap / 2.0 + before * gap + tp;
+            let rich =
+                super::text::rich_section_label(&self.fonts, name, font, self.markdown, None)?;
             let class = match self.section_index(name) {
                 Some(category) => format!("sectionTitle sectionTitle{}", category % styles),
                 None => "sectionTitle".to_owned(),
@@ -1106,6 +1172,25 @@ impl Chart<'_> {
                 }
                 _ => String::new(),
             };
+            if let Some(mut rich) = rich {
+                // The lines are 1em apart and centered on the section's rows.
+                rich.set_pitch(font);
+                let first = y - rich.extra_height() / 2.0;
+                rich.write(
+                    &mut group,
+                    TextAnchor::Start,
+                    10.0,
+                    first,
+                    &format!(
+                        r#" font-size="{}" class="{}" dominant-baseline="central"{fill}"#,
+                        number(font),
+                        escape(&class),
+                    ),
+                );
+                texts.push_label(rich);
+                before += count;
+                continue;
+            }
             let mut spans = String::new();
             for (row_index, row) in rows.iter().enumerate() {
                 let row_label = label(row);
@@ -1161,16 +1246,40 @@ impl Chart<'_> {
 
     /// The title of the diagram, centered at the top (`ganttRenderer.js:190-195`). It is written
     /// even when the diagram has none.
-    pub(super) fn title(&self, out: &mut String, texts: &mut Texts) {
+    ///
+    /// A title of several lines grows up from the baseline, as Mermaid 13's does (D803): the
+    /// height it adds is returned, for the view box to grow by.
+    pub(super) fn title(&self, out: &mut String, texts: &mut Texts) -> Result<f64, RenderError> {
+        let fill = self.colour("fill", style::title_token(self.tokens()));
+        let rich = ChartLabel::read(
+            &self.fonts,
+            &self.model.title,
+            TITLE_SIZE,
+            self.markdown,
+            None,
+            FontStyle::Normal,
+        )?;
+        if !rich.is_plain() {
+            let extra = rich.extra_height();
+            rich.write(
+                out,
+                TextAnchor::Middle,
+                self.w / 2.0,
+                self.conf.title_top_margin as f64 - extra,
+                &format!(" class=\"titleText\"{fill}"),
+            );
+            texts.push_label(rich);
+            return Ok(extra);
+        }
         let title = label(&self.model.title);
         texts.push(&title.plain, FontStyle::Normal);
-        let fill = self.colour("fill", style::title_token(self.tokens()));
         out.push_str(&format!(
             "<text x=\"{}\" y=\"{}\" class=\"titleText\"{fill}>{}</text>",
             number(self.w / 2.0),
             number(self.conf.title_top_margin as f64),
             crate::missing_glyphs::label_markup(&title.plain, &self.regular, || title.xml),
         ));
+        Ok(0.0)
     }
 }
 

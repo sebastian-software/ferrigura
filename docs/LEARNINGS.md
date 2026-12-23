@@ -24,7 +24,7 @@ Jison, Chevrotain and Langium lexers try their rules in the written order and ta
 
 ### Detectors are stricter than lexers
 
-The detectors are regular expressions on the start of the text, case-sensitive (`^\s*erDiagram`), and skip only directives and `%%` lines, while several lexers are case-insensitive: `erdiagram` never reaches the ER parser. A type with several keywords (`stateDiagram` and `stateDiagram-v2`) shares one model and renderer, and the SVG's `aria-roledescription` is the detector's id, not the keyword. The headers of the types that ferrigura does not draw are detected with the reference's rules too, so that such a text gets an error that names its type; they follow Mermaid 13, which takes the bare keywords of the former `-beta` types (`radar`, `venn`, `railroad-ebnf`) and adds `json`, `yaml` and `zenuml`. **Where:** `crates/ferrigura-syntax/src/lib.rs` (`skip_hidden_prefix`, the detectors), `unsupported.rs`, `crates/ferrigura/src/lib.rs`.
+The detectors are regular expressions on the start of the text, case-sensitive (`^\s*erDiagram`), and skip only directives and `%%` lines, while several lexers are case-insensitive: `erdiagram` never reaches the ER parser. A type with several keywords (`stateDiagram` and `stateDiagram-v2`) shares one model and renderer, and the SVG's `aria-roledescription` is the detector's id, not the keyword. The headers of the types that ferrigura does not draw are detected with the reference's rules too, so that such a text gets an error that names its type; they follow Mermaid 13, which takes the bare keywords of the former `-beta` types (`radar`, `venn`, `railroad-ebnf`) and adds `json`, `yaml` and `zenuml`. Mermaid 13's `block`, `sankey` and `packet` detectors are plain prefixes with no word boundary, so `blockchain` names the block type; its C4 headers end at a word boundary and add `c4-beta`. **Where:** `crates/ferrigura-syntax/src/lib.rs` (`skip_hidden_prefix`, the detectors), `unsupported.rs`, `crates/ferrigura/src/lib.rs`.
 
 ## Text measurement and fonts
 
@@ -98,6 +98,14 @@ A label `name\nvalue` in one SVG text is drawn as `name value`. A subset cut fro
 ### Chromium lays text out at a floored size and on a baseline grid
 
 Chromium lays SVG text out at its font size floored to 1/100 px, and places baselines on the 1/64 px grid: `dominant-baseline: middle` is half the x-height and `hanging` is 0.8 of the rounded ascent. **Where:** `common/text.rs` (`laid_out_size`).
+
+### A decoration covers every character of its `tspan`, the leading space included
+
+A label draws every word after the first in its own `tspan` with the space before it, so `a <u>b</u>` set as `a` and ` b` would underline the space too, which Mermaid 13, whose runs hold the source's spaces, does not. The space before a decorated word sits outside a nested `tspan` that carries the `text-decoration`, unless the word before has the same lines. A nested `tspan` without `x` continues at the pen position, so the drawing keeps the measured advance. A sub- or superscript run sets its own `y`, and so does every other run of its line, since a `y` carries over to the `tspan`s after it. **Where:** `unified/label.rs` (`write_text_element_into`).
+
+### A weight of 600 picks the bold face once one is embedded
+
+The charts ask for emphasis at weight 600 and embed only the regular face, so a viewer synthesizes the bold from it. Once a rich label embeds the 700 face of the same family, the viewer picks that face for 600 too, and a character that is not in its subset falls back to another family. So every chart that embeds a bold face for a label also subsets its emphasized texts into it. An inline `style="text-anchor:start"` on a rich label beats the `text-anchor` that the chart's class rules set. **Where:** `chart_label.rs` (`emphasis_face`).
 
 ## JavaScript and browser arithmetic
 
@@ -291,6 +299,10 @@ At every security level but `loose` and `sandbox`, the reference runs DOMPurify 
 ### Configuration is read as the reference reads it, not as the schema says
 
 `defaultConfig.ts` builds some sections from scratch, so schema defaults such as `class.padding` do not exist in the reference; the generated configuration leaves them without a default (`CLASS_KEYS_WITHOUT_DEFAULT` in `crates/ferrigura-model/build.rs`, and `RAILROAD_KEYS_WITHOUT_DEFAULT`, since the configuration covers every section of the schema). Some renderers read another type's section (class reads `state.titleTopMargin`, `useMaxWidth` and spacing), some read their style options from `themeVariables.<type>` rather than their section (`xyChart`), and the theme's variables are merged over the default theme's, so an unset variable takes the default theme's value. The resolved result is the typed view of [0008](./decisions/0008-canonical-model-and-typed-views.md).
+
+### A shape handler reads a given size as a floor, or as an exact size it narrows first
+
+Most of the reference's shape handlers take `node.width` and `node.height` as the least size of each side (`Math.max(label + padding, node.width)`). A few, the hexagon and the cylinder, read them as the exact size the node must have and narrow them by their padding before they lay out the label, which then wraps at the narrowed width. The reference only gives a node both sides at once (a block diagram's placed pass), so `hexagon.ts` reads a missing side as zero. ferrigura's default look gives a node one side alone, for the edges of its busiest side; read the reference's way, the hexagon's label wrapped at a negative width and its outline collapsed. The redraw for the busiest side therefore keeps the label it laid out, and the hexagon takes a single side as a floor, as the other shapes do. **Where:** `unified/pipeline.rs` (`draw_measured`), `unified/shapes/polygon.rs` (`hexagon`); `crates/ferrigura/tests/layout_engine.rs` checks every shape family with both engines.
 
 ### The reference keeps state between renders, ferrigura does not
 

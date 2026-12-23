@@ -40,6 +40,10 @@ jobs:
           node-version-file: tools/port/.node-version
       - run: pnpm -C tools/port install --frozen-lockfile
       - run: pnpm -C tools/port run lint
+      # The TALA parity workflow compares the checkpoints with Go weekly; this catches, without Go, a
+      # checkpoint left on a measurement that the captures no longer hold.
+      - name: TALA checkpoints recorded from the current measurements
+        run: node tools/tala-pilot/check-recorded-inputs.mjs
 
   # README.md against what mdtheme generates from README.md.src and the pinned theme.
   readme:
@@ -106,6 +110,8 @@ jobs:
       - name: Run the Rust consumer example
         run: cargo run --locked -p ferrigura --example public-api
       - run: cargo test --workspace --no-fail-fast
+      - name: Architecture rules of the TALA port
+        run: cargo test --locked --manifest-path tools/tala-pilot/architecture/Cargo.toml
       # Test the facade alone so the CLI's default features cannot enable TALA.
       - run: cargo clippy --locked -p ferrigura --all-targets -- -D warnings
       - run: cargo test --locked -p ferrigura

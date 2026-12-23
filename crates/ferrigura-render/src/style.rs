@@ -127,6 +127,10 @@ pub const GROUP_SIDE_PADDING: f64 = 24.0;
 /// Class namespaces keep a separate title row above the members.
 pub const GROUP_PADDING: &str = "[top=40,left=28,bottom=28,right=28]";
 
+/// The padding of a class namespace whose title row is at the bottom (`groupTitlePosition:
+/// bottom-…`): [`GROUP_PADDING`] with its top and bottom swapped.
+pub const GROUP_PADDING_TITLE_BELOW: &str = "[top=28,left=28,bottom=40,right=28]";
+
 /// The padding of a group that draws no title, as the layout's option: [`GROUP_SIDE_PADDING`] on
 /// every side. A concurrency region of a state diagram has it.
 pub const REGION_PADDING: &str = "[top=24,left=24,bottom=24,right=24]";

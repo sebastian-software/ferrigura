@@ -2,16 +2,25 @@
   "clusters": [
     {
       "container": null,
-      "nodes": [1787533460, 596663671],
+      "nodes": [
+        1787533460,
+        596663671
+      ],
       "fixedSize": false,
       "geometry": {
         "arrangement": "Column",
         "padding": 20,
-        "width": 152,
-        "height": 102,
+        "width": 200,
+        "height": 112,
         "memberSizes": [
-          [152, 41],
-          [152, 41]
+          [
+            200,
+            46
+          ],
+          [
+            200,
+            46
+          ]
         ]
       },
       "edges": [

@@ -668,7 +668,10 @@ fn grouped_visibility(
     }
     let bounds = rectangle_bounds(nodes)?;
     let mut seed = visibility_seed(nodes, &bounds, nearby, None, None, shapes);
-    edge_points::add(&mut seed, &bounds, nearby, edges, None);
+    // Go's halfway points measure a leaf-cluster member by its cluster's
+    // tight bounding box, which stays unrounded.
+    let grouped = member_cluster_bounds(&bounds, clusters)?;
+    edge_points::add_with_cluster_bounds(&mut seed, &bounds, nearby, edges, None, &grouped);
     let (tree_plans, extra_ports) = if trees.is_empty() {
         (Vec::new(), Vec::new())
     } else {
@@ -697,6 +700,40 @@ fn grouped_visibility(
     let tunnel_edges = filtered_edges.as_deref().unwrap_or(edges);
     let graph = tunnels::add_with_shapes(seed, &bounds, nearby, tunnel_edges, &extra_ports, shapes);
     Ok((links::connect(graph, &bounds, nodes), tree_plans))
+}
+
+fn member_cluster_bounds(
+    bounds: &[Bounds],
+    clusters: &[Vec<usize>],
+) -> Result<Vec<Option<Bounds>>, Error> {
+    let clusters: Vec<_> = clusters
+        .iter()
+        .filter(|members| members.len() > 1)
+        .collect();
+    if clusters.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut grouped = vec![None; bounds.len()];
+    for members in clusters {
+        let hull = members.iter().try_fold(None::<Bounds>, |hull, &member| {
+            let member = *bounds.get(member).ok_or(Error::InvalidGraph)?;
+            Ok::<_, Error>(Some(hull.map_or(member, |hull| Bounds {
+                left: hull.left.min(member.left),
+                right: hull.right.max(member.right),
+                top: hull.top.min(member.top),
+                bottom: hull.bottom.max(member.bottom),
+            })))
+        })?;
+        for &member in members {
+            if grouped[member]
+                .replace(hull.ok_or(Error::InvalidGraph)?)
+                .is_some()
+            {
+                return Err(Error::InvalidGraph);
+            }
+        }
+    }
+    Ok(grouped)
 }
 
 fn append_unowned(vertices: &mut Vec<Vertex>, occupied: &mut HashSet<(u64, u64)>, point: Point) {

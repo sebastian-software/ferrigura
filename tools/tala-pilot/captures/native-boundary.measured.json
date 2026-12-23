@@ -14,7 +14,7 @@
   ],
   "nodes": [
     {
-      "direction": null,
+      "direction": "LR",
       "height": 0.0,
       "id": "Service",
       "isGroup": true,

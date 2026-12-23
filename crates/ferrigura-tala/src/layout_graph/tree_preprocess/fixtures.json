@@ -77,56 +77,56 @@
       ],
       "nodes": [
         {
-          "direction": null,
+          "direction": "LR",
           "height": 0,
           "id": "delivery",
           "isGroup": true,
           "label": "Delivery",
-          "labelHeight": 17,
-          "labelWidth": 48.796875,
+          "labelHeight": 22,
+          "labelWidth": 62.734375,
           "parentId": null,
           "shape": "rect",
           "width": 0
         },
         {
-          "direction": null,
+          "direction": "LR",
           "height": 0,
           "id": "product",
           "isGroup": true,
           "label": "Library service",
-          "labelHeight": 17,
-          "labelWidth": 89.9375,
+          "labelHeight": 22,
+          "labelWidth": 115.640625,
           "parentId": null,
           "shape": "rect",
           "width": 0
         },
         {
-          "direction": null,
+          "direction": "LR",
           "height": 0,
           "id": "stock",
           "isGroup": true,
           "label": "Branch inventory",
-          "labelHeight": 17,
-          "labelWidth": 102.765625,
+          "labelHeight": 22,
+          "labelWidth": 132.109375,
           "parentId": "product",
           "shape": "rect",
           "width": 0
         },
         {
-          "direction": null,
+          "direction": "LR",
           "height": 0,
           "id": "intake",
           "isGroup": true,
           "label": "Reader requests",
-          "labelHeight": 17,
-          "labelWidth": 100.84375,
+          "labelHeight": 22,
+          "labelWidth": 129.65625,
           "parentId": "product",
           "shape": "rect",
           "width": 0
         },
         {
           "direction": null,
-          "height": 41,
+          "height": 68,
           "id": "portal",
           "isGroup": false,
           "label": "Reader portal",
@@ -146,11 +146,11 @@
           "labelWidth": 0,
           "parentId": "intake",
           "shape": "squareRect",
-          "width": 152
+          "width": 176
         },
         {
           "direction": null,
-          "height": 41,
+          "height": 68,
           "id": "queue",
           "isGroup": false,
           "label": "Transfer queue",
@@ -158,7 +158,7 @@
           "labelWidth": 0,
           "parentId": "stock",
           "shape": "squareRect",
-          "width": 152
+          "width": 176
         },
         {
           "direction": null,
@@ -170,7 +170,7 @@
           "labelWidth": 0,
           "parentId": "stock",
           "shape": "squareRect",
-          "width": 152
+          "width": 176
         },
         {
           "direction": null,
@@ -182,11 +182,11 @@
           "labelWidth": 0,
           "parentId": "delivery",
           "shape": "squareRect",
-          "width": 152
+          "width": 200
         },
         {
           "direction": null,
-          "height": 41,
+          "height": 68,
           "id": "alert",
           "isGroup": false,
           "label": "Reader notification",
@@ -194,49 +194,88 @@
           "labelWidth": 0,
           "parentId": "delivery",
           "shape": "squareRect",
-          "width": 152
+          "width": 200
         }
       ]
     },
     "expected": {
       "tree": {
         "nodes": [
-          978690777, 2187326727, 2681950517, 3643962079, 1003761083, 1043738909, 4112966650,
-          1397417381, 1129762748, 787511036
+          978690777,
+          2187326727,
+          2681950517,
+          3643962079,
+          1003761083,
+          1043738909,
+          4112966650,
+          1397417381,
+          1129762748,
+          787511036
         ],
         "edges": [
-          3756555815, 3603226058, 992662632, 3163498756, 3111688284, 3158127466, 2596137720
+          3756555815,
+          3603226058,
+          992662632,
+          3163498756,
+          3111688284,
+          3158127466,
+          2596137720
         ],
         "containers": [
           {
             "container": null,
-            "nodes": [978690777, 2681950517]
+            "nodes": [
+              978690777,
+              2681950517
+            ]
           },
           {
             "container": 978690777,
-            "nodes": [2187326727, 787511036]
+            "nodes": [
+              2187326727,
+              787511036
+            ]
           },
           {
             "container": 2681950517,
-            "nodes": [3643962079, 4112966650]
+            "nodes": [
+              3643962079,
+              4112966650
+            ]
           },
           {
             "container": 3643962079,
-            "nodes": [1003761083, 1043738909]
+            "nodes": [
+              1003761083,
+              1043738909
+            ]
           },
           {
             "container": 4112966650,
-            "nodes": [1397417381, 1129762748]
+            "nodes": [
+              1397417381,
+              1129762748
+            ]
           }
         ],
         "trees": []
       },
       "hierarchy": {
-        "candidates": [787511036, 1003761083, 1043738909, 1129762748, 1397417381, 2187326727],
+        "candidates": [
+          787511036,
+          1003761083,
+          1043738909,
+          1129762748,
+          1397417381,
+          2187326727
+        ],
         "scopes": [
           {
             "container": null,
-            "nodes": [978690777, 2681950517],
+            "nodes": [
+              978690777,
+              2681950517
+            ],
             "edges": [
               {
                 "id": 3111688284,
@@ -268,7 +307,10 @@
           },
           {
             "container": 978690777,
-            "nodes": [2187326727, 787511036],
+            "nodes": [
+              2187326727,
+              787511036
+            ],
             "edges": [
               {
                 "id": 2596137720,
@@ -280,7 +322,10 @@
           },
           {
             "container": 2681950517,
-            "nodes": [3643962079, 4112966650],
+            "nodes": [
+              3643962079,
+              4112966650
+            ],
             "edges": [
               {
                 "id": 992662632,
@@ -312,7 +357,10 @@
           },
           {
             "container": 3643962079,
-            "nodes": [1003761083, 1043738909],
+            "nodes": [
+              1003761083,
+              1043738909
+            ],
             "edges": [
               {
                 "id": 3603226058,
@@ -324,7 +372,10 @@
           },
           {
             "container": 4112966650,
-            "nodes": [1397417381, 1129762748],
+            "nodes": [
+              1397417381,
+              1129762748
+            ],
             "edges": [
               {
                 "id": 3756555815,
@@ -437,7 +488,7 @@
       "nodes": [
         {
           "direction": null,
-          "height": 41,
+          "height": 68,
           "id": "draft",
           "isGroup": false,
           "label": "Draft",
@@ -445,11 +496,11 @@
           "labelWidth": 0,
           "parentId": null,
           "shape": "squareRect",
-          "width": 152
+          "width": 104
         },
         {
           "direction": null,
-          "height": 41,
+          "height": 68,
           "id": "read",
           "isGroup": false,
           "label": "Editorial review",
@@ -457,7 +508,7 @@
           "labelWidth": 0,
           "parentId": null,
           "shape": "squareRect",
-          "width": 152
+          "width": 176
         },
         {
           "direction": null,
@@ -469,11 +520,11 @@
           "labelWidth": 0,
           "parentId": null,
           "shape": "squareRect",
-          "width": 152
+          "width": 128
         },
         {
           "direction": null,
-          "height": 41,
+          "height": 46,
           "id": "typeset",
           "isGroup": false,
           "label": "Typesetting",
@@ -481,7 +532,7 @@
           "labelWidth": 0,
           "parentId": null,
           "shape": "squareRect",
-          "width": 152
+          "width": 200
         },
         {
           "direction": null,
@@ -493,7 +544,7 @@
           "labelWidth": 0,
           "parentId": null,
           "shape": "squareRect",
-          "width": 152
+          "width": 176
         },
         {
           "direction": null,
@@ -509,7 +560,7 @@
         },
         {
           "direction": null,
-          "height": 41,
+          "height": 46,
           "id": "publish",
           "isGroup": false,
           "label": "Publish",
@@ -517,11 +568,11 @@
           "labelWidth": 0,
           "parentId": null,
           "shape": "squareRect",
-          "width": 152
+          "width": 176
         },
         {
           "direction": null,
-          "height": 41,
+          "height": 46,
           "id": "permissions",
           "isGroup": false,
           "label": "Check image rights",
@@ -529,11 +580,11 @@
           "labelWidth": 0,
           "parentId": null,
           "shape": "squareRect",
-          "width": 152
+          "width": 200
         },
         {
           "direction": null,
-          "height": 41,
+          "height": 46,
           "id": "archive",
           "isGroup": false,
           "label": "Archive originals",
@@ -541,29 +592,55 @@
           "labelWidth": 0,
           "parentId": null,
           "shape": "squareRect",
-          "width": 152
+          "width": 176
         }
       ]
     },
     "expected": {
       "tree": {
-        "nodes": [3195223476, 1787533460, 1834051269, 596663671, 1673994394, 1838113516],
-        "edges": [3170741675, 1748380383, 978026452, 614185942, 532718626, 1747333303],
+        "nodes": [
+          3195223476,
+          1787533460,
+          1834051269,
+          596663671,
+          1673994394,
+          1838113516
+        ],
+        "edges": [
+          3170741675,
+          1748380383,
+          978026452,
+          614185942,
+          532718626,
+          1747333303
+        ],
         "containers": [
           {
             "container": null,
-            "nodes": [3195223476, 1787533460, 1834051269, 596663671, 1673994394, 1838113516]
+            "nodes": [
+              3195223476,
+              1787533460,
+              1834051269,
+              596663671,
+              1673994394,
+              1838113516
+            ]
           }
         ],
         "trees": [
           {
             "sentinel": 1834051269,
-            "roots": [1507877909],
+            "roots": [
+              1507877909
+            ],
             "members": [
               {
                 "id": 1507877909,
                 "edge": 1265949895,
-                "children": [2568417244, 1421265581]
+                "children": [
+                  2568417244,
+                  1421265581
+                ]
               },
               {
                 "id": 2568417244,
@@ -580,11 +657,24 @@
         ]
       },
       "hierarchy": {
-        "candidates": [596663671, 1673994394, 1787533460, 1838113516, 3195223476],
+        "candidates": [
+          596663671,
+          1673994394,
+          1787533460,
+          1838113516,
+          3195223476
+        ],
         "scopes": [
           {
             "container": null,
-            "nodes": [3195223476, 1787533460, 1834051269, 596663671, 1673994394, 1838113516],
+            "nodes": [
+              3195223476,
+              1787533460,
+              1834051269,
+              596663671,
+              1673994394,
+              1838113516
+            ],
             "edges": [
               {
                 "id": 3170741675,
@@ -672,7 +762,7 @@
       "nodes": [
         {
           "direction": null,
-          "height": 68,
+          "height": 81,
           "id": "sensor",
           "isGroup": false,
           "label": "Temperature sensor",
@@ -680,11 +770,11 @@
           "labelWidth": 0,
           "parentId": null,
           "shape": "squareRect",
-          "width": 152
+          "width": 200
         },
         {
           "direction": null,
-          "height": 68,
+          "height": 81,
           "id": "panel",
           "isGroup": false,
           "label": "Control panel",
@@ -696,7 +786,7 @@
         },
         {
           "direction": null,
-          "height": 41,
+          "height": 46,
           "id": "checklist",
           "isGroup": false,
           "label": "Opening checklist",
@@ -704,11 +794,11 @@
           "labelWidth": 0,
           "parentId": null,
           "shape": "squareRect",
-          "width": 152
+          "width": 200
         },
         {
           "direction": null,
-          "height": 41,
+          "height": 46,
           "id": "lights",
           "isGroup": false,
           "label": "Shop lights",
@@ -720,7 +810,7 @@
         },
         {
           "direction": null,
-          "height": 41,
+          "height": 46,
           "id": "clock",
           "isGroup": false,
           "label": "Wall clock",
@@ -728,28 +818,57 @@
           "labelWidth": 0,
           "parentId": null,
           "shape": "squareRect",
-          "width": 152
+          "width": 128
         }
       ]
     },
     "expected": {
       "tree": {
-        "nodes": [866278032, 3507090496, 429363857, 299861918, 4203394475],
-        "edges": [626400829, 3780637128, 628605419, 24942614],
+        "nodes": [
+          866278032,
+          3507090496,
+          429363857,
+          299861918,
+          4203394475
+        ],
+        "edges": [
+          626400829,
+          3780637128,
+          628605419,
+          24942614
+        ],
         "containers": [
           {
             "container": null,
-            "nodes": [866278032, 3507090496, 429363857, 299861918, 4203394475]
+            "nodes": [
+              866278032,
+              3507090496,
+              429363857,
+              299861918,
+              4203394475
+            ]
           }
         ],
         "trees": []
       },
       "hierarchy": {
-        "candidates": [299861918, 429363857, 866278032, 3507090496, 4203394475],
+        "candidates": [
+          299861918,
+          429363857,
+          866278032,
+          3507090496,
+          4203394475
+        ],
         "scopes": [
           {
             "container": null,
-            "nodes": [866278032, 3507090496, 429363857, 299861918, 4203394475],
+            "nodes": [
+              866278032,
+              3507090496,
+              429363857,
+              299861918,
+              4203394475
+            ],
             "edges": [
               {
                 "id": 626400829,

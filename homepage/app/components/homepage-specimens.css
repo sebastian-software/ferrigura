@@ -1,197 +1,55 @@
 /*
- * Ferrigura's own specimens on the Monografie homepage and documentation pages:
- * the diagram text and its drawing on facing sheets, the file's contents, the
- * per-type checks, the cards and the layout comparison figures. It also sets the
- * column lines and row spacing of the homepage's chapters (`fgr-site`) and a few
- * spacing fixes on the documentation pages (`fgr-docs`).
- * Everything is scoped to `fgr-` classes and takes the package's `--mono-*`
- * tokens; the page system itself lives in ferramenta-family.
- * scripts/verify-build.mjs fails on a selector without an `fgr-` class.
+ * Ferrigura's own specimens: on the Foundry homepage the drawings on their
+ * stages, the paper the other renderers' drawings lie on and the file's
+ * contents; on the light documentation pages the renderer and layout
+ * comparisons and the size charts. Everything is scoped to `fgr-` classes and
+ * takes the package's `--mono-*` tokens; the page system itself lives in
+ * ferramenta-family. scripts/verify-build.mjs fails on a selector without an
+ * `fgr-` class.
  */
 
+/* The homepage is dark, and an SVG rendered with `colorScheme: 'auto'` follows it. */
 .fgr-site {
   min-height: 100vh;
+  color-scheme: dark;
 }
 
-/* ---------- One grid for the homepage's chapters ---------- */
-/* Every row of columns shares one 24px gutter, so sheets, cards, figures and text start on the
-   same lines. Text keeps its distance with padding inside its column. */
-.fgr-site .mono-hero-figures {
-  column-gap: 24px;
-}
-.fgr-site .mono-hero-figures a {
-  padding-inline: 0 12px;
-}
-/* Four figures stand four or two in a row, never three and one. */
-@media (min-width: 761px) and (max-width: 960px) {
-  .fgr-site .mono-hero-figures {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-.fgr-site .mono-chapter :is(.mono-asides, .mono-figures, .mono-cards) {
-  column-gap: 24px;
-}
-.fgr-site .mono-chapter .mono-asides > *,
-.fgr-site .mono-chapter .mono-figures > div {
-  padding-inline-end: 24px;
-}
-.fgr-site .mono-chapter .mono-spread[data-layout='balanced'] {
-  align-items: start;
-  column-gap: 24px;
-}
-@media (min-width: 761px) {
-  .fgr-site .mono-chapter .mono-spread[data-layout='balanced'] > * {
-    padding-inline-end: 40px;
-  }
-}
-@media (min-width: 1100px) {
-  .fgr-site .mono-chapter:not(:has(.mono-photo-intro)) .mono-chapter-head {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    column-gap: 24px;
-  }
-}
-
-/* The first command stands in one row under the banner, small enough to leave the figures in
-   the opening screen; the installation chapter keeps the large plate. */
-.fgr-site .fgr-quick-install .mono-install {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: stretch;
-  gap: 12px;
-  margin-block: 0 12px;
-}
-.fgr-site .fgr-quick-install .mono-seg {
-  align-items: center;
-}
-.fgr-site .fgr-quick-install .mono-command {
-  flex: 1 1 420px;
-  gap: 8px 16px;
-  margin-top: 0;
-  padding: 6px 6px 6px 18px;
-}
-.fgr-site .fgr-quick-install .mono-command code {
-  flex-basis: 14em;
-  font-size: 16px;
-}
-.fgr-site .fgr-quick-install .mono-command button {
-  padding: 10px 16px;
-  font-size: 14px;
-}
-.fgr-site .fgr-quick-install .mono-command [role='status'] {
-  font-size: 14px;
-}
-
-/* Text on the left, a small drawing on the right; on a phone the drawing follows the text. */
-.fgr-beside {
+/* ---------- Drawings on the homepage's stages ---------- */
+.fgr-opening,
+.fgr-runtimes,
+.fgr-family {
   display: grid;
-  gap: 24px;
-  align-items: center;
+  gap: 16px;
 }
-@media (min-width: 761px) {
-  .fgr-beside {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+.fgr-opening,
+.fgr-runtimes {
+  margin-top: clamp(28px, 4vw, 44px);
+}
+/* The drawing gets the larger share; its labels need the width more than the text does. */
+@media (min-width: 961px) {
+  .fgr-stage [aria-live='polite'] {
+    grid-template-columns: minmax(0, 5fr) auto minmax(0, 7fr);
   }
-  .fgr-beside > :first-child {
-    padding-inline-end: 40px;
+  .fgr-stage-wide [aria-live='polite'] {
+    grid-template-columns: minmax(0, 1fr);
   }
-}
-.fgr-beside > :first-child > :first-child {
-  margin-top: 0;
-}
-.fgr-beside .fgr-pair {
-  margin: 0;
-}
-.fgr-beside .fgr-pair > .mono-facing {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-}
-.fgr-beside .mono-sheet {
-  padding: 16px 20px 20px;
-}
-.fgr-beside > .mono-sheet {
-  box-shadow:
-    0 0 0 1px var(--mono-hair-2),
-    0 18px 36px -28px rgba(38, 35, 31, 0.55),
-    0 2px 4px rgba(38, 35, 31, 0.05);
-}
-/* The loop has few, large boxes; at this height its labels match the other drawings. */
-.fgr-beside > .mono-sheet > .fgr-compare-drawing {
-  max-height: 150px;
-}
-@media (min-width: 1100px) {
-  .fgr-site .fgr-alternatives .mono-asides {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+  .fgr-stage-wide [aria-live='polite'] > [aria-hidden='true'] {
+    justify-self: center;
+    transform: rotate(90deg);
   }
 }
-
-/* Links and the footnote close the chapter as one block. */
-.fgr-notes > p {
-  max-width: 680px;
-  margin: 0;
+/* A ground the drawing's own light and dark colors resolve against. */
+.fgr-ground {
+  color-scheme: dark;
+  border-radius: 5px;
+  padding: clamp(8px, 1.4vw, 18px);
 }
-.fgr-notes > p + p {
-  margin-top: 14px;
-}
-
-/* The chapter's grid puts one gap between all its rows. A line that belongs to the row above it
-   takes most of that gap back; the gap itself is the package's row-gap. */
-/* Folded rows follow each other closely. */
-.fgr-site .mono-chapter > .mono-edition > details + details {
-  margin-top: calc(8px - clamp(36px, 4.2cqi, 64px));
-}
-.fgr-site .mono-chapter > .mono-edition > details > p {
-  max-width: 680px;
-  margin: 12px 0 0;
-}
-.fgr-site .mono-chapter > .mono-edition > details .mono-figures {
-  margin-top: 24px;
-}
-.fgr-site .mono-chapter > .mono-edition > * {
-  --fgr-row-gap: clamp(36px, 4.2cqi, 64px);
-}
-.fgr-site .mono-chapter > .mono-edition > p {
-  max-width: 680px;
-}
-.fgr-site .mono-chapter > .mono-edition > h3 + p {
-  margin-top: calc(0px - var(--fgr-row-gap));
-}
-.fgr-site .mono-chapter > .mono-edition > p + p {
-  margin-top: calc(16px - var(--fgr-row-gap));
-}
-.fgr-site .mono-chapter > .mono-edition > p + :is(figure, .mono-figures) {
-  margin-top: calc(28px - var(--fgr-row-gap));
-}
-.fgr-site .mono-chapter > .mono-edition > :is(figure, .mono-wide) + p {
-  margin-top: calc(32px - var(--fgr-row-gap));
-}
-.fgr-site .mono-chapter > .mono-edition > figure + .mono-credit {
-  margin-top: calc(20px - var(--fgr-row-gap));
-}
-.fgr-site .mono-chapter > .mono-edition > .mono-figures + .mono-asides,
-.fgr-site .mono-chapter > .mono-edition > .mono-asides + .fgr-notes {
-  margin-top: calc(40px - var(--fgr-row-gap));
-}
-.fgr-site .mono-chapter > .mono-edition > .mono-wide > .mono-cards {
-  margin-top: 0;
+.fgr-ground-light {
+  color-scheme: light;
+  background: #ffffff;
 }
 
-/* ---------- Diagram text and drawings on facing sheets ---------- */
-/* On the homepage the chapter's grid spaces the specimens; elsewhere a pair keeps its own room. */
-.fgr-pair {
-  margin-top: 56px;
-  margin-bottom: 44px;
-}
-/* The type choices wrap on a phone instead of widening the page. */
-.fgr-gallery .mono-seg,
-.fgr-hierarchy .mono-seg,
-.fgr-renderers-page .mono-seg {
-  flex-wrap: wrap;
-  max-width: 100%;
-}
-.fgr-hierarchy > .mono-facing {
-  margin-top: 20px;
-}
-/* A drawing stays within one desktop screen, together with its heading and controls. */
+/* The homepage's drawings show the look at a glance; the comparison pages give them more room. */
 .fgr-site,
 .fgr-docs {
   --fgr-drawing-height: 400px;
@@ -199,17 +57,65 @@
 .fgr-stacked {
   --fgr-drawing-height: 260px;
 }
-/* The homepage's drawings show the look at a glance; the comparison pages give them more room. */
-.fgr-gallery,
-.fgr-beside {
-  --fgr-drawing-height: 240px;
-}
 @media (min-width: 641px) {
-  .fgr-pair .mono-sheet,
-  .fgr-file .mono-sheet,
-  .fgr-gallery .mono-sheet {
-    padding: 24px 28px 28px;
+  .fgr-site {
+    --fgr-drawing-height: 240px;
   }
+  .fgr-site .fgr-drawing svg {
+    width: auto;
+    max-height: var(--fgr-drawing-height);
+  }
+}
+.fgr-scroll {
+  overflow-x: auto;
+}
+.fgr-scroll:focus-visible,
+.fgr-site .fgr-compare-paper:focus-visible {
+  outline: 2px solid var(--mono-oxide-2);
+  outline-offset: 4px;
+}
+/* On a phone a wide drawing keeps its lettering readable and scrolls within its pane. */
+@media (max-width: 640px) {
+  .fgr-scroll .fgr-drawing {
+    width: 640px;
+  }
+  .fgr-stacked .fgr-compare-paper {
+    justify-content: flex-start;
+    overflow-x: auto;
+  }
+  .fgr-stacked .fgr-compare-drawing {
+    flex: none;
+    width: 760px;
+    max-width: none;
+  }
+}
+/* Two paragraphs beside each other start on one line. */
+.fgr-site .mono-spread[data-layout='balanced'] {
+  align-items: start;
+}
+/* A heading and its sentence stand together; the chapter's gap follows them. */
+.fgr-part p {
+  margin: 10px 0 0;
+}
+.fgr-cards .mono-cards {
+  margin-top: 0;
+}
+
+/* ---------- Drawings side by side ---------- */
+/* On the homepage the chapter's grid spaces the specimens; elsewhere a pair keeps its own room. */
+.fgr-pair {
+  margin-top: 56px;
+  margin-bottom: 44px;
+}
+/* The type choices wrap on a phone instead of widening the page. */
+.fgr-site .mono-wide .mono-seg,
+.fgr-compare-controls .mono-seg,
+.fgr-renderers-page .mono-seg {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+.fgr-hierarchy > .mono-facing {
+  margin-top: 20px;
 }
 .fgr-stacked > .mono-facing {
   grid-template-columns: minmax(0, 1fr);
@@ -234,11 +140,9 @@
   text-transform: uppercase;
   color: var(--mono-ink-2);
 }
-/* The sheet itself is the paper: white, so a renderer's own label grounds disappear into it. */
-:is(.mono-facing, .fgr-beside) > .fgr-sheet-paper {
+.fgr-sheet-paper {
   display: flex;
   flex-direction: column;
-  background: #ffffff;
 }
 .fgr-sheet-featured {
   box-shadow:
@@ -254,7 +158,11 @@
   align-items: center;
   justify-content: center;
   flex: 1;
-  min-width: 0;
+  min-height: 160px;
+  padding: clamp(14px, 2vw, 24px);
+  background: #ffffff;
+  border: 1px solid rgba(38, 35, 31, 0.06);
+  border-radius: 6px;
 }
 .fgr-compare-drawing {
   display: block;
@@ -267,61 +175,14 @@
   border-radius: 0;
   box-shadow: none;
 }
-.fgr-gallery > .mono-facing {
-  margin: 20px 0 16px;
-}
-.fgr-gallery {
-  scroll-margin-top: 5rem;
-}
-.fgr-overview {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
-  margin: 20px 0 16px;
-  gap: 1px;
-  background: var(--mono-hair);
-  border: 1px solid var(--mono-hair);
-}
-.fgr-overview button {
-  display: grid;
-  gap: 12px;
-  padding: 16px;
-  text-align: left;
-  border: 0;
-  background: #ffffff;
-  color: var(--mono-ink);
-  font: 500 15px/1.4 var(--mono-sans);
-  cursor: pointer;
-  transition: background-color 140ms ease;
-}
-.fgr-overview button:hover {
-  background: var(--mono-sheet);
-}
-.fgr-overview button:hover span,
-.fgr-overview button:focus-visible span {
-  text-decoration: underline;
-}
-.fgr-overview button:focus-visible {
-  outline: 2px solid var(--mono-ink);
-  outline-offset: -3px;
-}
-.fgr-overview img {
-  width: 100%;
-  height: 96px;
-  object-fit: contain;
-}
 .fgr-source code {
   font: inherit;
   background: transparent;
   padding: 0;
 }
 
-.fgr-file > .mono-facing,
 .fgr-pair > .mono-facing {
-  margin: 20px 0 16px;
-}
-.fgr-file > .mono-facing,
-.fgr-pair > .mono-facing {
-  margin-top: 0;
+  margin: 0 0 16px;
 }
 .fgr-source {
   margin: 0;
@@ -347,47 +208,39 @@
   display: block;
   max-width: 100%;
   height: auto;
-  max-height: var(--fgr-drawing-height);
 }
 .fgr-open {
   margin: 16px 0 0;
   font: 400 13.5px/1.4 var(--mono-sans);
 }
-/* The dark scheme stands on the page's darkest ink; the drawing brings no ground.
-   Its ring keeps the hairline and shadow but drops the paper's light top edge. */
-.fgr-pair .fgr-dark {
-  background: var(--mono-ink);
-  box-shadow:
-    0 0 0 1px var(--mono-hair-2),
-    0 18px 36px -28px rgba(38, 35, 31, 0.55),
-    0 2px 4px rgba(38, 35, 31, 0.05);
-}
-.fgr-pair .fgr-dark .mono-sheet-head {
-  color: var(--mono-steel);
-  border-bottom-color: rgba(255, 255, 255, 0.14);
-}
+
 .fgr-pair .mono-table-view .fgr-source {
   margin-top: 12px;
 }
 
-/* One sheet alone, at the wide measure: a label's markup needs the width. */
-.fgr-single {
-  background: var(--mono-sheet);
-  box-shadow:
-    0 0 0 1px var(--mono-hair-2),
-    0 18px 36px -28px rgba(38, 35, 31, 0.55),
-    0 2px 4px rgba(38, 35, 31, 0.05);
+/* On the dark page Ferrigura's own drawing is marked in the page's accent. */
+.fgr-site .fgr-sheet-featured {
+  border-color: var(--mono-oxide);
+  box-shadow: 0 18px 44px -24px rgba(228, 87, 36, 0.6);
 }
-.fgr-file .fgr-proofs.mono-proofs {
-  columns: 2;
-  column-gap: 24px;
-  margin: 28px 0 16px;
+.fgr-site .fgr-sheet-featured .mono-sheet-head {
+  color: var(--mono-oxide-2);
 }
-.fgr-file .fgr-proofs.mono-proofs li {
-  break-inside: avoid;
+/* The paper reaches the sheet's edges: one frame per drawing, not three. */
+.fgr-site .fgr-sheet-paper .fgr-compare-paper {
+  border: 0;
+  border-radius: 0;
 }
 
-/* ---------- Proofs per type ---------- */
+/* One sheet alone, at the wide measure: a label's markup needs the width. */
+.fgr-single {
+  margin-block: 8px 0;
+}
+
+/* ---------- Counts and tables ---------- */
+.fgr-proofs.mono-proofs {
+  margin: 0;
+}
 .fgr-proofs.mono-proofs li {
   font-size: 15px;
   padding: 10px 0;
@@ -400,7 +253,12 @@
   outline-offset: 4px;
 }
 .fgr-table .mono-table {
-  min-width: 640px;
+  min-width: 560px;
+}
+.fgr-method p {
+  margin: 0 0 14px;
+  font: 400 15px/1.6 var(--mono-sans);
+  color: var(--mono-ink-2);
 }
 
 /* ---------- Footnote ---------- */
@@ -415,25 +273,13 @@
   font: 400 14.5px/1.5 var(--mono-sans);
   color: var(--mono-ink-2);
 }
-/* The cards of a row end on one line: their links stand at the bottom. */
-.fgr-cards .mono-card {
-  display: flex;
-  flex-direction: column;
-}
 .fgr-card-link {
-  margin: auto 0 0;
-  padding-top: 12px;
+  margin: 10px 0 0;
   font: 400 13.5px/1.4 var(--mono-mono);
   overflow-wrap: anywhere;
 }
-.fgr-start .mono-card .fgr-source {
-  font-size: 12px;
-}
 
 @media (max-width: 640px) {
-  .fgr-file .fgr-proofs.mono-proofs {
-    columns: 1;
-  }
   .fgr-pair {
     margin-top: 40px;
   }

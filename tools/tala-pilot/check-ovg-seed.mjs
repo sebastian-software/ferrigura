@@ -10,8 +10,10 @@ assert(
   'usage: node check-ovg-seed.mjs <Go> <traced Go> <Rust>'
 );
 
+// The stored visibility graphs were recorded from this input, which does not
+// follow renderer changes to the Observatory capture.
 const input = await readFile(
-  new URL('./captures/observatory-services.measured.json', import.meta.url),
+  new URL('./recorded-inputs/observatory-services.measured.json', import.meta.url),
   'utf8'
 );
 const fixturePath = '../../crates/ferrigura-tala/src/ovg_seed/vertices.json';
@@ -180,7 +182,7 @@ const nativeLinked = JSON.parse(
 );
 const normalizeLinks = (graph) => {
   const centers = new Map(graph.centersByNode.map((vertex, owner) => [vertex, owner]));
-  const ordered = Array.from(graph.vertices.keys()).sort((a, b) => {
+  const ordered = [...graph.vertices.keys()].sort((a, b) => {
     const first = graph.vertices[a].point;
     const second = graph.vertices[b].point;
     return (

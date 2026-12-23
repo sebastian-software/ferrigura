@@ -506,3 +506,153 @@ fn flowchart_click_and_image_urls_are_sanitized_under_default_security_level() {
         "{space_and_img_ref}"
     );
 }
+
+/// The frame of the first group in an SVG and the place of its title, as `[x, y, width, height]`
+/// and `(x, y)`.
+fn group_title(svg: &str) -> ([f64; 4], (f64, f64)) {
+    let number = |text: &str, key: &str| -> f64 {
+        let start = text.find(key).expect(key) + key.len();
+        let end = text[start..].find('"').expect("the value closes") + start;
+        text[start..end].parse().expect("a number")
+    };
+    let cluster = &svg[svg.find("<g class=\"cluster ").expect("a group")..];
+    let frame = [
+        number(cluster, " x=\""),
+        number(cluster, " y=\""),
+        number(cluster, " width=\""),
+        number(cluster, " height=\""),
+    ];
+    let start = cluster.find("cluster-label").expect("a title");
+    let start = cluster[start..].find("translate(").expect("a place") + start + "translate(".len();
+    let end = cluster[start..].find(')').expect("the place closes") + start;
+    let (x, y) = cluster[start..end].split_once(',').expect("two numbers");
+    (
+        frame,
+        (x.trim().parse().unwrap(), y.trim().parse().unwrap()),
+    )
+}
+
+#[test]
+fn a_subgraphs_own_title_position_beats_the_configured_one() {
+    let body = "\n  subgraph G [Group]\n    A --> B\n  end\n";
+    let render = |config: serde_json::Value, extra: &str| {
+        let renderer = Renderer::new(&Value::from(config));
+        let text = format!("flowchart TB{body}{extra}");
+        group_title(&renderer.render_with(&text, &options()).unwrap())
+    };
+    let bottom = |(frame, (_, y)): ([f64; 4], (f64, f64))| y > frame[1] + frame[3] / 2.0;
+    let right = |(frame, (x, _)): ([f64; 4], (f64, f64))| x > frame[0] + frame[2] / 2.0;
+
+    let default = render(serde_json::json!({}), "");
+    assert!(!bottom(default) && !right(default));
+    // The top-level key, then the flowchart key, then the subgraph's own shape data.
+    let top_level = render(
+        serde_json::json!({ "groupTitlePosition": "bottom-left" }),
+        "",
+    );
+    assert!(bottom(top_level) && !right(top_level));
+    let section = serde_json::json!({
+        "groupTitlePosition": "bottom-left",
+        "flowchart": { "groupTitlePosition": "top-right" }
+    });
+    let typed = render(section.clone(), "");
+    assert!(!bottom(typed) && right(typed));
+    let own = render(section, "  G@{ titlePosition: bottom-right }\n");
+    assert!(bottom(own) && right(own));
+    // A value that names no position is ignored.
+    let unknown = render(
+        serde_json::json!({ "groupTitlePosition": "bottom-left" }),
+        "  G@{ titlePosition: middle }\n",
+    );
+    assert!(bottom(unknown) && !right(unknown));
+}
+
+#[test]
+fn the_top_level_line_hops_turn_hops_off_or_give_way_to_the_engine_key() {
+    let crossing =
+        "flowchart TD\n  A --> D\n  A --> E\n  B --> D\n  B --> F\n  C --> E\n  C --> F\n";
+    let hops = |config: serde_json::Value| {
+        let svg = Renderer::new(&Value::from(config))
+            .render_with(crossing, &options())
+            .unwrap();
+        (svg.matches(" A6,6 ").count(), svg.matches(" M").count())
+    };
+    let (arcs, _) = hops(serde_json::json!({}));
+    assert!(arcs > 0, "the default draws arcs");
+    assert_eq!(hops(serde_json::json!({ "lineHops": false })).0, 0);
+    assert_eq!(
+        hops(serde_json::json!({ "lineHops": false, "elk": { "lineHops": "arc" } })).0,
+        0
+    );
+    // `gap` breaks the line instead of drawing an arc; the engine's key wins over it.
+    let (gap_arcs, gap_moves) = hops(serde_json::json!({ "lineHops": "gap" }));
+    assert_eq!(gap_arcs, 0);
+    assert!(gap_moves > 0);
+    assert_eq!(
+        hops(serde_json::json!({ "lineHops": "gap", "elk": { "lineHops": true } })).0,
+        arcs
+    );
+}
+
+#[test]
+fn an_ellipse_is_a_terminal_and_its_edges_meet_its_outline() {
+    let svg = render(
+        "flowchart LR\n  A(-Start-) --> B[Next]\n",
+        &Value::empty_object(),
+    )
+    .expect("renders");
+    let document = roxmltree::Document::parse(&svg).expect("valid SVG");
+    let node = document
+        .descendants()
+        .find(|node| {
+            node.attribute("id")
+                .is_some_and(|id| id.ends_with("-flowchart-A-0"))
+        })
+        .expect("node A");
+    assert_eq!(node.attribute("data-role"), Some("terminal"));
+    let transform = node.attribute("transform").expect("a transform");
+    let (cx, cy) = transform
+        .strip_prefix("translate(")
+        .and_then(|rest| rest.strip_suffix(')'))
+        .and_then(|inner| inner.split_once(", "))
+        .map(|(x, y)| (x.parse::<f64>().unwrap(), y.parse::<f64>().unwrap()))
+        .expect("a translation");
+    let outline = node
+        .children()
+        .find(|child| child.has_tag_name("path"))
+        .and_then(|path| path.attribute("d"))
+        .expect("the outline");
+    // `M-rx,0A rx,ry …`
+    let radii = outline.split_once('A').expect("an arc").1;
+    let (rx, rest) = radii.split_once(',').expect("rx");
+    let ry = rest.split_once(' ').expect("ry").0;
+    let (rx, ry) = (rx.parse::<f64>().unwrap(), ry.parse::<f64>().unwrap());
+    assert!(rx > ry, "{outline}");
+    let edge = document
+        .descendants()
+        .find(|node| node.attribute("data-id") == Some("L_A_B_0"))
+        .and_then(|edge| edge.attribute("d"))
+        .expect("the edge");
+    let (x, y) = edge
+        .strip_prefix('M')
+        .and_then(|rest| rest.split_once('L'))
+        .and_then(|(start, _)| start.split_once(','))
+        .map(|(x, y)| (x.parse::<f64>().unwrap(), y.parse::<f64>().unwrap()))
+        .expect("the start");
+    let on = ((x - cx) / rx).powi(2) + ((y - cy) / ry).powi(2);
+    assert!((on - 1.0).abs() < 0.01, "{on} for {edge}");
+}
+
+#[test]
+fn the_ellipse_has_no_shape_name() {
+    // Mermaid 13 draws `(-text-)` as an ellipse but keeps `ellipse` out of the shape names.
+    let error = render(
+        "flowchart LR\n  A@{ shape: ellipse }\n",
+        &Value::empty_object(),
+    )
+    .expect_err("no such shape");
+    assert!(
+        error.to_string().contains("No such shape: ellipse"),
+        "{error}"
+    );
+}

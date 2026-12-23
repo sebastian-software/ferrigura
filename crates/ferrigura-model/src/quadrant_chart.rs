@@ -44,6 +44,10 @@ pub struct QuadrantChartDiagram {
     /// The classes, each with its name and styles, in the order of their first definition. A
     /// later definition of a name replaces its styles in place.
     pub classes: Vec<(String, QuadrantStyle)>,
+    /// The texts written as markdown strings (`` "`…`" ``), as the model holds them: Mermaid 13
+    /// reads them as Markdown.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub markdown_texts: Vec<String>,
 }
 
 /// A point of the chart.
@@ -102,6 +106,7 @@ impl QuadrantChartDiagram {
             y_axis_top_text: String::new(),
             points: Vec::new(),
             classes: Vec::new(),
+            markdown_texts: Vec::new(),
         }
     }
 }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, d2talalayout/{layout,seedgraph,result}.go.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
@@ -288,9 +288,23 @@ fn seed_checkpoint(
 }
 
 pub(crate) fn layout_measured(graph: &Graph, run: &LayoutRun<'_>) -> Result<SourceLayout, Error> {
+    layout_measured_pinned(graph, run, &HashMap::new())
+}
+
+/// [`layout_measured`] with the top-left corners of the nodes in `pins`, by input id, fixed as D2's
+/// `top` and `left` fix them: absolute for a node outside every group, relative to its group for a
+/// node inside one.
+pub(crate) fn layout_measured_pinned(
+    graph: &Graph,
+    run: &LayoutRun<'_>,
+    pins: &HashMap<String, crate::Point>,
+) -> Result<SourceLayout, Error> {
     let poll = || (run.cancelled)().then_some(CancelReason::Cancelled);
     let cancellation = Cancellation::Signal(&poll);
-    let translated = LayoutGraph::translate_with_cancellation(graph, cancellation)?;
+    let mut translated = LayoutGraph::translate_with_cancellation(graph, cancellation)?;
+    for node in &mut translated.nodes {
+        node.fixed_top_left = pins.get(&graph.nodes[node.input_index].id).copied();
+    }
     let bindings = SourceLayoutBindings::new(graph, &translated)?;
     let arena = Arc::new(GraphArena::from_layout_graph(translated));
     let selected = run_local_seeds_pooled(Arc::clone(&arena), &run.plan, run.cancelled)?;

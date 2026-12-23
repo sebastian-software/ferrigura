@@ -98,7 +98,8 @@ pub struct FlowVertex {
     pub asset_width: Option<f64>,
     /// Asset height from the shape data (`h`).
     pub asset_height: Option<f64>,
-    /// Placement metadata for `getData`, omitted from the canonical vertex JSON.
+    /// Placement metadata for `getData`, and the pin of the TALA engine (`x` and `y`), omitted from
+    /// the canonical vertex JSON.
     #[serde(skip)]
     pub layout_metadata: BTreeMap<String, Value>,
     /// The DB's `vertexCounter` when the vertex was created: the `<n>` of its DOM id

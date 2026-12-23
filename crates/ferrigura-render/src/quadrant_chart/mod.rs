@@ -21,6 +21,7 @@ use ferrigura_text::{EmbeddedFamily, FontStyle, FontWeight, Run, embed_runs};
 
 use crate::RenderError;
 use crate::a11y;
+use crate::chart_label::{ChartLabel, TextAnchor, emphasis_face};
 use crate::common::d3::js_number;
 use crate::common::style::base_style_sheet;
 use crate::common::viewbox::calculate_svg_size_attrs;
@@ -47,21 +48,38 @@ pub fn render(
     let tokens = input.theme.light;
     let theme = Theme::new(tokens);
     let mut chart = builder::build(config, input.diagram, &theme);
-    place_labels(&mut chart, &font_face)?;
+    let rich = Rich::read(&input.text_fonts(), &chart, input, &font_face)?;
+    place_labels(&mut chart, &font_face, &rich.points)?;
 
     // The groups of `g.main` (`quadrantRenderer.ts` 64-68), filled in the reference's order.
-    let quadrants = quadrants_group(&chart.quadrants, &font_face);
+    let quadrants = quadrants_group(&chart.quadrants, &font_face, &rich.quadrants);
     let border = border_group(&chart.borders);
-    let data_points = data_points_group(&chart.points, &font_face);
-    let labels = labels_group(&chart.axis_labels, &font_face);
-    let title = title_group(chart.title.as_ref(), &font_face);
+    let data_points = data_points_group(&chart.points, &font_face, &rich.points);
+    let labels = labels_group(&chart.axis_labels, &font_face, &rich.axis, &chart);
+    let title = title_group(chart.title.as_ref(), &font_face, rich.title.as_ref());
 
-    // The fonts: every character the chart shows, in the sans face (regular).
-    let drawn = drawn_text(&chart);
-    let runs = [Run {
+    // The fonts: every character the chart shows, in the sans face (regular); the labels of
+    // several lines or styled runs in their own faces, and the quadrants' names, drawn at weight
+    // 600, in the bold face once a label embeds it.
+    let drawn = drawn_text(&chart, &rich);
+    let emphasized: String = chart
+        .quadrants
+        .iter()
+        .zip(&rich.quadrants)
+        .filter(|(_, rich)| rich.is_none())
+        .map(|(quadrant, _)| shown_text(&quadrant.text.text))
+        .collect();
+    let mut runs = vec![Run {
         text: &drawn,
         face: &font_face,
     }];
+    runs.extend(rich.all().flat_map(ChartLabel::text_runs));
+    if let Some(face) = emphasis_face(&mut rich.all()) {
+        runs.push(Run {
+            text: &emphasized,
+            face,
+        });
+    }
     let families: Vec<EmbeddedFamily> = embed_runs(&runs)?;
     let font_family = font_face.css_reference().unwrap_or_else(|| {
         families.first().map_or_else(
@@ -103,13 +121,26 @@ pub fn render(
     for (name, value) in sizes.into_iter().filter(|(name, _)| *name != "width") {
         root.set(name, value);
     }
+    // The quadrants keep their size; the view box grows by what the lines of a label add
+    // past its edges (D225).
+    let (left, top, right, bottom) = rich.bounds(&chart, config.chart_width, config.chart_height);
     root.set(
         "viewBox",
-        format!(
-            "0 0 {} {}",
-            js_number(config.chart_width),
-            js_number(config.chart_height)
-        ),
+        if (left, top, right, bottom) == (0.0, 0.0, config.chart_width, config.chart_height) {
+            format!(
+                "0 0 {} {}",
+                js_number(config.chart_width),
+                js_number(config.chart_height)
+            )
+        } else {
+            format!(
+                "{} {} {} {}",
+                js_number(left),
+                js_number(top),
+                js_number(right - left),
+                js_number(bottom - top)
+            )
+        },
     );
     root.set("role", a11y::SVG_ROLE);
     root.set("aria-roledescription", "quadrantChart");
@@ -148,21 +179,186 @@ pub fn render(
 
 /// The characters every element of the chart shows, for the font subset. The subset takes the
 /// characters the reader sees (`'` and `"` among them), not the markup they are written as.
-fn drawn_text(chart: &Chart) -> String {
+fn drawn_text(chart: &Chart, rich: &Rich) -> String {
     let mut texts: Vec<&str> = Vec::new();
-    for quadrant in &chart.quadrants {
-        texts.push(&quadrant.text.text);
+    for (quadrant, rich) in chart.quadrants.iter().zip(&rich.quadrants) {
+        if rich.is_none() {
+            texts.push(&quadrant.text.text);
+        }
     }
-    for label in &chart.axis_labels {
-        texts.push(&label.text);
+    for (label, rich) in chart.axis_labels.iter().zip(&rich.axis) {
+        if rich.is_none() {
+            texts.push(&label.text);
+        }
     }
-    for point in &chart.points {
-        texts.push(&point.text.text);
+    for (point, rich) in chart.points.iter().zip(&rich.points) {
+        if rich.is_none() {
+            texts.push(&point.text.text);
+        }
     }
-    if let Some(title) = &chart.title {
+    if let Some(title) = &chart.title
+        && rich.title.is_none()
+    {
         texts.push(&title.text);
     }
     texts.iter().map(|text| shown_text(text)).collect()
+}
+
+/// The labels Mermaid 13 draws on several lines or with styled runs (D225): a written `\n` or
+/// `<br>` breaks the line, the drawn tags style their runs, and a text written as a markdown
+/// string, or any text under `markdownAlwaysOn`, is Markdown. `None` for a label of one plain
+/// line, which the chart draws as 12.4.1 did. No label wraps.
+struct Rich {
+    title: Option<ChartLabel>,
+    quadrants: Vec<Option<ChartLabel>>,
+    axis: Vec<Option<ChartLabel>>,
+    points: Vec<Option<ChartLabel>>,
+}
+
+impl Rich {
+    fn read(
+        fonts: &crate::fonts::FontContext,
+        chart: &Chart,
+        input: &Context<'_, QuadrantChartDiagram, QuadrantChartConfig>,
+        face: &ferrigura_text::Face,
+    ) -> Result<Self, RenderError> {
+        let always_on = input.globals.markdown_always_on(None, false);
+        let marked = &input.diagram.markdown_texts;
+        let emphasis =
+            (crate::svg::chart_emphasis(face) == "600").then_some(FontWeight::Number(600));
+        let read =
+            |text: &Text, weight: Option<FontWeight>| -> Result<Option<ChartLabel>, RenderError> {
+                if text.text.is_empty() {
+                    return Ok(None);
+                }
+                let markdown = always_on || marked.contains(&text.text);
+                let label = ChartLabel::read(
+                    fonts,
+                    &text.text,
+                    text.font_size,
+                    markdown,
+                    weight,
+                    FontStyle::Normal,
+                )?;
+                Ok((!label.is_plain()).then_some(label))
+            };
+        Ok(Self {
+            title: match &chart.title {
+                Some(title) => read(title, None)?,
+                None => None,
+            },
+            quadrants: chart
+                .quadrants
+                .iter()
+                .map(|quadrant| read(&quadrant.text, emphasis))
+                .collect::<Result<_, _>>()?,
+            axis: chart
+                .axis_labels
+                .iter()
+                .map(|label| read(label, None))
+                .collect::<Result<_, _>>()?,
+            points: chart
+                .points
+                .iter()
+                .map(|point| read(&point.text, None))
+                .collect::<Result<_, _>>()?,
+        })
+    }
+
+    fn all(&self) -> impl Iterator<Item = &ChartLabel> {
+        self.title
+            .iter()
+            .chain(self.quadrants.iter().flatten())
+            .chain(self.axis.iter().flatten())
+            .chain(self.points.iter().flatten())
+    }
+
+    /// The left, top, right and bottom of the view box: the chart, and every label of several
+    /// lines where its lines reach past the chart.
+    fn bounds(&self, chart: &Chart, width: f64, height: f64) -> (f64, f64, f64, f64) {
+        let (mut left, mut top, mut right, mut bottom) = (0.0_f64, 0.0_f64, width, height);
+        let texts =
+            chart
+                .title
+                .iter()
+                .zip(self.title.iter())
+                .chain(
+                    chart
+                        .axis_labels
+                        .iter()
+                        .zip(&self.axis)
+                        .filter_map(|(text, rich)| rich.as_ref().map(|rich| (text, rich))),
+                )
+                .chain(chart.quadrants.iter().zip(&self.quadrants).filter_map(
+                    |(quadrant, rich)| rich.as_ref().map(|rich| (&quadrant.text, rich)),
+                ))
+                .chain(
+                    chart
+                        .points
+                        .iter()
+                        .zip(&self.points)
+                        .filter_map(|(point, rich)| rich.as_ref().map(|rich| (&point.text, rich))),
+                );
+        for (text, rich) in texts {
+            let (Some(x), Some(y)) = (text.x, text.y) else {
+                continue;
+            };
+            let (from, to) = across(text, rich, grows_up(text, chart));
+            if text.rotation == 0.0 {
+                top = top.min(y + from);
+                bottom = bottom.max(y + to);
+            } else {
+                // Turned a quarter to the left, the text's down is the page's right.
+                left = left.min(x + from);
+                right = right.max(x + to);
+            }
+        }
+        (left, top, right, bottom)
+    }
+}
+
+/// Whether a label's lines grow up from its first line, away from the quadrants: the title, the
+/// x-axis labels above the quadrants, and the y-axis labels left of them (up in their turned
+/// frame), as Mermaid 13 grows them. Any other label grows down, or about its middle.
+fn grows_up(text: &Text, chart: &Chart) -> bool {
+    let square_left = chart
+        .quadrants
+        .iter()
+        .map(|quadrant| quadrant.x)
+        .fold(f64::INFINITY, f64::min);
+    let square_top = chart
+        .quadrants
+        .iter()
+        .map(|quadrant| quadrant.y)
+        .fold(f64::INFINITY, f64::min);
+    if text.horizontal_pos != HorizontalPos::Top {
+        return false;
+    }
+    if text.rotation == 0.0 {
+        text.y.is_some_and(|y| y < square_top)
+    } else {
+        text.x.is_some_and(|x| x < square_left)
+    }
+}
+
+/// Where the first line of a label sits from its point, across the text: the label's lines grow
+/// up from it, down from it, or about it.
+fn first_line(text: &Text, rich: &ChartLabel, up: bool) -> f64 {
+    match text.horizontal_pos {
+        HorizontalPos::Top if up => -rich.extra_height(),
+        HorizontalPos::Top => 0.0,
+        HorizontalPos::Middle => -rich.extra_height() / 2.0,
+    }
+}
+
+/// How far a label reaches across its text from its point, above and below.
+fn across(text: &Text, rich: &ChartLabel, up: bool) -> (f64, f64) {
+    let first = first_line(text, rich, up);
+    let block = rich.height();
+    match text.horizontal_pos {
+        HorizontalPos::Top => (first, first + block),
+        HorizontalPos::Middle => (-block / 2.0, block / 2.0),
+    }
 }
 
 /// The markup of a text, as the reference's whole-SVG pass leaves it: the characters escaped as the
@@ -173,7 +369,11 @@ fn markup(text: &str) -> String {
 
 /// Keep the data coordinates fixed. Prefer a label below the mark, then above
 /// or beside it when the label would run into the panel edge.
-fn place_labels(chart: &mut Chart, face: &ferrigura_text::Face) -> Result<(), RenderError> {
+fn place_labels(
+    chart: &mut Chart,
+    face: &ferrigura_text::Face,
+    rich: &[Option<ChartLabel>],
+) -> Result<(), RenderError> {
     if let Some(title) = &mut chart.title {
         title.x = Some(8.0);
         title.vertical_pos = VerticalPos::Left;
@@ -198,7 +398,7 @@ fn place_labels(chart: &mut Chart, face: &ferrigura_text::Face) -> Result<(), Re
             }
         }
     }
-    for point in &mut chart.points {
+    for (point, rich) in chart.points.iter_mut().zip(rich) {
         let (Some(x), Some(y)) = (point.x, point.y) else {
             continue;
         };
@@ -211,10 +411,18 @@ fn place_labels(chart: &mut Chart, face: &ferrigura_text::Face) -> Result<(), Re
             continue;
         };
         let label = &mut point.text;
-        let half = ferrigura_text::measure_box(face, &shown_text(&label.text), label.font_size)?
-            .width()
-            / 2.0;
-        let h = label.font_size / 2.0;
+        let half = match rich {
+            Some(rich) => rich.width() / 2.0,
+            None => {
+                ferrigura_text::measure_box(face, &shown_text(&label.text), label.font_size)?
+                    .width()
+                    / 2.0
+            }
+        };
+        let h = match rich {
+            Some(rich) => (label.font_size + rich.extra_height()) / 2.0,
+            None => label.font_size / 2.0,
+        };
         let margin = point.radius + 10.0 + h;
         let left = q.x + half + 6.0;
         let right = q.x + q.width - half - 6.0;
@@ -268,9 +476,13 @@ fn place_labels(chart: &mut Chart, face: &ferrigura_text::Face) -> Result<(), Re
 }
 
 /// `g.quadrants`: one `g.quadrant` per quadrant, with its rectangle and its label.
-fn quadrants_group(quadrants: &[Quadrant], face: &ferrigura_text::Face) -> Element {
+fn quadrants_group(
+    quadrants: &[Quadrant],
+    face: &ferrigura_text::Face,
+    rich: &[Option<ChartLabel>],
+) -> Element {
     let mut group = Element::new("g").with("class", "quadrants");
-    for quadrant in quadrants {
+    for (quadrant, rich) in quadrants.iter().zip(rich) {
         group.push_child(
             Element::new("g")
                 .with("class", "quadrant")
@@ -285,7 +497,7 @@ fn quadrants_group(quadrants: &[Quadrant], face: &ferrigura_text::Face) -> Eleme
                         .with_optional("fill", quadrant.fill.as_deref()),
                 )
                 .child(
-                    text_element(&quadrant.text, face)
+                    text_element(&quadrant.text, face, rich.as_ref(), false)
                         .with("font-weight", crate::svg::chart_emphasis(face)),
                 ),
         );
@@ -416,9 +628,13 @@ fn channel(value: f32) -> u32 {
 }
 
 /// `g.data-points`: one `g.data-point` per point, with its circle and its label.
-fn data_points_group(points: &[Point], face: &ferrigura_text::Face) -> Element {
+fn data_points_group(
+    points: &[Point],
+    face: &ferrigura_text::Face,
+    rich: &[Option<ChartLabel>],
+) -> Element {
     let mut group = Element::new("g").with("class", "data-points");
-    for point in points {
+    for (point, rich) in points.iter().zip(rich) {
         let mut circle = Element::new("circle");
         // A coordinate the scale cannot read is `undefined`, and d3 removes the attribute.
         if let Some(x) = point.x {
@@ -442,37 +658,54 @@ fn data_points_group(points: &[Point], face: &ferrigura_text::Face) -> Element {
             Element::new("g")
                 .with("class", "data-point")
                 .child(circle)
-                .child(text_element(&point.text, face)),
+                .child(text_element(&point.text, face, rich.as_ref(), false)),
         );
     }
     group
 }
 
 /// `g.labels`: one `g.label` per axis text.
-fn labels_group(labels: &[Text], face: &ferrigura_text::Face) -> Element {
+fn labels_group(
+    labels: &[Text],
+    face: &ferrigura_text::Face,
+    rich: &[Option<ChartLabel>],
+    chart: &Chart,
+) -> Element {
     let mut group = Element::new("g").with("class", "labels");
-    for label in labels {
-        group.push_child(
-            Element::new("g")
-                .with("class", "label")
-                .child(text_element(label, face)),
-        );
+    for (label, rich) in labels.iter().zip(rich) {
+        group.push_child(Element::new("g").with("class", "label").child(text_element(
+            label,
+            face,
+            rich.as_ref(),
+            grows_up(label, chart),
+        )));
     }
     group
 }
 
 /// `g.title`: the title's text, when the chart has a title.
-fn title_group(title: Option<&Text>, face: &ferrigura_text::Face) -> Element {
+fn title_group(
+    title: Option<&Text>,
+    face: &ferrigura_text::Face,
+    rich: Option<&ChartLabel>,
+) -> Element {
     let mut group = Element::new("g").with("class", "title");
     if let Some(title) = title {
-        group.push_child(text_element(title, face));
+        group.push_child(text_element(title, face, rich, true));
     }
     group
 }
 
 /// A text as `quadrantRenderer.ts` writes it: `x` and `y` at 0, then the fill, the font size, the
-/// baseline, the anchor, and the transform, which places it (`getTransformation`).
-fn text_element(text: &Text, face: &ferrigura_text::Face) -> Element {
+/// baseline, the anchor, and the transform, which places it (`getTransformation`). A label of
+/// several lines or styled runs keeps the baseline and places its lines from the first, which
+/// grows `up` or down from the text's point, or about it.
+fn text_element(
+    text: &Text,
+    face: &ferrigura_text::Face,
+    rich: Option<&ChartLabel>,
+    up: bool,
+) -> Element {
     let anchor = match text.vertical_pos {
         VerticalPos::Left => "start",
         VerticalPos::Center => "middle",
@@ -488,6 +721,22 @@ fn text_element(text: &Text, face: &ferrigura_text::Face) -> Element {
         optional_number(text.y),
         js_number(text.rotation)
     );
+    if let Some(rich) = rich {
+        let lines_anchor = match text.vertical_pos {
+            VerticalPos::Left => TextAnchor::Start,
+            VerticalPos::Center => TextAnchor::Middle,
+        };
+        let mut lines = String::new();
+        rich.write_lines(&mut lines, lines_anchor, 0.0, first_line(text, rich, up));
+        return Element::new("text")
+            .with_optional("fill", text.fill.as_deref())
+            .with_num("font-size", text.font_size)
+            .with("dominant-baseline", baseline)
+            .with("text-anchor", "start")
+            .with("style", "text-anchor:start")
+            .with("transform", transform)
+            .raw_text(lines);
+    }
     Element::new("text")
         .with("x", "0")
         .with("y", "0")

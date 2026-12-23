@@ -66,6 +66,11 @@ fn measure(
             .markdown_always_on(input.section.er.markdown_always_on, true),
         true,
     );
+    data.place_titles(
+        input
+            .globals
+            .group_title_position(input.section.er.group_title_position.as_deref(), true),
+    );
     // `erRenderer-unified.ts` 22: the diagram type of the layout data, which names the markers.
     data.diagram_type = markers::ER.to_owned();
     pipeline::measure(data, config)
