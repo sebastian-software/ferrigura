@@ -1,9 +1,13 @@
 import { useCallback, useState } from 'ardo/react';
 import { ArdoLink as Link } from 'ardo/runtime';
-import { monoGhostButton, MonoRaceChart, MonoSegmented } from 'ferramenta-family/monografie';
+import {
+  monoGhostButton,
+  MonoModal,
+  MonoRaceChart,
+  MonoSegmented,
+} from 'ferramenta-family/monografie';
 
 import benchmark from '../data/benchmark.json';
-import { Dialog } from './dialog';
 
 /* Every figure comes from the render time section of docs/comparisons/README.md,
    read by scripts/write-site-data.mjs. */
@@ -122,22 +126,22 @@ type DialogName = 'method' | 'table';
 function Dialogs({ open, close }: { open: DialogName | undefined; close: () => void }) {
   return (
     <>
-      <Dialog
+      <MonoModal
         open={open === 'table'}
         title="Render times per type"
         subtitle="Median milliseconds per diagram, after warm-up"
         onClose={close}
       >
         <TimesTable />
-      </Dialog>
-      <Dialog
+      </MonoModal>
+      <MonoModal
         open={open === 'method'}
         title="How we measured"
         subtitle="Inputs, builds and limits of the comparison"
         onClose={close}
       >
         <Method />
-      </Dialog>
+      </MonoModal>
     </>
   );
 }

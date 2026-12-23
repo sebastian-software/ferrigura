@@ -10,7 +10,7 @@
     "lint": "node scripts/write-site-data.mjs && oxlint -c oxlint.config.ts && eslint . --max-warnings=0",
     "format": "oxfmt --write .",
     "format:check": "oxfmt --check .",
-    "typecheck": "node scripts/write-site-data.mjs && node scripts/typecheck.mjs",
+    "typecheck": "node scripts/write-site-data.mjs && tsc --noEmit",
     "sample:write": "node scripts/render-diagram-samples.mjs",
     "sample:check": "node scripts/render-diagram-samples.mjs --check",
     "layouts:write": "node scripts/render-layout-comparison.mjs",
@@ -27,7 +27,7 @@
   },
   "dependencies": {
     "ardo": "^6.9.0",
-    "ferramenta-family": "github:sebastian-software/ferramenta#fda269ea0d1c904b9a7c1914774b4a411ff2d5a3&path:/packages/family"
+    "ferramenta-family": "github:sebastian-software/ferramenta#ddf9da4e56e718fcb0f444c401c884c2b6c1d56d&path:/packages/family"
   },
   "devDependencies": {
     "@typescript/native": "npm:typescript@^7.1.2",
