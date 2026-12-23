@@ -77,6 +77,10 @@ pub struct LayoutData {
     /// the id of the edge it goes before.
     #[serde(skip)]
     pub side_order: Vec<(String, String)>,
+    /// Whether the edges that meet one side of a node alike run together
+    /// (`crate::flowchart::merge`): set for a flowchart of the default rendering that ELK lays out.
+    #[serde(skip)]
+    pub merge_edges: bool,
 }
 
 impl LayoutData {
@@ -408,6 +412,11 @@ pub struct Edge {
     /// clipped at the outlines (`elkPorts`). Set when a terminal label has a center.
     #[serde(skip)]
     pub ports: Option<(Point, Point)>,
+    /// Whether the start and the end of the path join a line that another edge of its merged group
+    /// draws (`crate::flowchart::merge`): the path stops where the corner before that end ends, and
+    /// the part of the route after it is not drawn.
+    #[serde(skip)]
+    pub joins: (bool, bool),
 }
 
 impl Edge {

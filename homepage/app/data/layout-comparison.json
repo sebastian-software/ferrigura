@@ -78,11 +78,11 @@
         "name": "ELK Layered",
         "crossings": 0,
         "bends": 12,
-        "length": 702,
+        "length": 769,
         "nodeOverlaps": 0,
         "labelOverlaps": 0,
-        "resizedNodes": 0,
-        "width": 1440,
+        "resizedNodes": 5,
+        "width": 1452,
         "height": 152
       },
       "tala": {

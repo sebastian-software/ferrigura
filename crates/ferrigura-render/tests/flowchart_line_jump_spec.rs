@@ -42,6 +42,7 @@ fn edge(id: &str, points: &[(f64, f64)]) -> EdgeGeom {
         style: String::new(),
         corner_radius: ferrigura_render::unified::path::ROUNDED_RADIUS,
         from_ends: false,
+        joins: (false, false),
     }
 }
 

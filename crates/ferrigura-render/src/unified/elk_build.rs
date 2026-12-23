@@ -68,7 +68,20 @@ pub struct ElkInput {
 
 /// Keep the reference graph builder exact. At the renderer boundary only, replace
 /// unavailable phases before building both root and nested layout options.
+///
+/// The merged edges of the default rendering share explicit ports (`crate::flowchart::merge`), and
+/// ELK's own `mergeEdges` is then off.
 pub(super) fn build_for_layout(data: &LayoutData, config: &Config<'_>) -> ElkInput {
+    let mut input = build_supported(data, config);
+    if data.merge_edges {
+        let groups = crate::flowchart::merge::groups(data);
+        crate::flowchart::merge::share_ports(&mut input.graph, data, &groups);
+    }
+    input
+}
+
+/// [`build`] with the options that ELK's port runs: see [`build_for_layout`].
+fn build_supported(data: &LayoutData, config: &Config<'_>) -> ElkInput {
     let elk = config.section.elk;
     let cycle = elk
         .cycle_breaking_strategy
@@ -79,7 +92,8 @@ pub(super) fn build_for_layout(data: &LayoutData, config: &Config<'_>) -> ElkInp
         elk.node_placement_strategy.as_deref(),
         Some("SIMPLE" | "LINEAR_SEGMENTS")
     );
-    if !fallback_cycle && !fallback_placement && !elk.force_node_model_order {
+    let own_merge = data.merge_edges && elk.merge_edges.is_some();
+    if !fallback_cycle && !fallback_placement && !elk.force_node_model_order && !own_merge {
         return build(data, config);
     }
 
@@ -91,6 +105,9 @@ pub(super) fn build_for_layout(data: &LayoutData, config: &Config<'_>) -> ElkInp
         supported.node_placement_strategy = Some(DEFAULT_PRESET.placement.to_owned());
     }
     supported.force_node_model_order = false;
+    if own_merge {
+        supported.merge_edges = None;
+    }
     let mut config = config.clone();
     config.section.elk = &supported;
     build(data, &config)
@@ -582,7 +599,7 @@ pub fn build_subgraph_layout_options(
         set(
             &mut options,
             "elk.layered.mergeEdges",
-            Json::Bool(elk.merge_edges),
+            Json::Bool(elk.merge_edges.unwrap_or(false)),
         );
     }
     set(
@@ -879,7 +896,7 @@ fn root_layout_options(elk: &MermaidConfigElk, algorithm: &str) -> LayoutOptions
     set(
         &mut options,
         "elk.layered.mergeEdges",
-        Json::Bool(elk.merge_edges),
+        Json::Bool(elk.merge_edges.unwrap_or(false)),
     );
     set(&mut options, "elk.direction", text("DOWN"));
     set(&mut options, "spacing.baseValue", number(40.0));
@@ -1410,7 +1427,7 @@ mod tests {
     /// An `elk` configuration with only `mergeEdges` set, as the reference's specs pass it.
     fn elk_merge(merge_edges: bool) -> MermaidConfigElk {
         MermaidConfigElk {
-            merge_edges,
+            merge_edges: Some(merge_edges),
             ..MermaidConfigElk::default()
         }
     }
@@ -2148,7 +2165,7 @@ mod tests {
 
         #[test]
         fn builds_an_elk_graph_from_measured_layout_data_without_dom_handles() {
-            let graph = build(&directional(), &config(|elk| elk.merge_edges = true)).graph;
+            let graph = build(&directional(), &config(|elk| elk.merge_edges = Some(true))).graph;
             let root = graph.layout_options.as_ref().expect("root options");
             assert_eq!(text_of(root, "elk.direction").as_deref(), Some("RIGHT"));
             assert_eq!(
@@ -2353,7 +2370,7 @@ mod tests {
                     ..SubgraphNode::default()
                 },
                 Some(&MermaidConfigElk {
-                    merge_edges: true,
+                    merge_edges: Some(true),
                     node_placement_strategy: Some("BRANDES_KOEPF".to_owned()),
                     ..MermaidConfigElk::default()
                 }),

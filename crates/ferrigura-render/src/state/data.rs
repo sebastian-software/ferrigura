@@ -143,6 +143,7 @@ pub fn get_data(diagram: &StateDiagram, section: &Section<'_>, globals: &Globals
         default_interpolate: None,
         diagram_type: String::new(),
         side_order: Vec::new(),
+        merge_edges: false,
     }
 }
 

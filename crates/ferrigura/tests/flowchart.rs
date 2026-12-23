@@ -569,8 +569,8 @@ fn a_subgraphs_own_title_position_beats_the_configured_one() {
 
 #[test]
 fn the_top_level_line_hops_turn_hops_off_or_give_way_to_the_engine_key() {
-    let crossing =
-        "flowchart TD\n  A --> D\n  A --> E\n  B --> D\n  B --> F\n  C --> E\n  C --> F\n";
+    // Labeled edges keep their own routes, so the crossings stay when edges merge.
+    let crossing = "flowchart TD\n  A -->|1| D\n  A -->|2| E\n  B -->|3| D\n  B -->|4| F\n  C -->|5| E\n  C -->|6| F\n";
     let hops = |config: serde_json::Value| {
         let svg = Renderer::new(&Value::from(config))
             .render_with(crossing, &options())
