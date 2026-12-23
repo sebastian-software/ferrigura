@@ -202,6 +202,8 @@ fn the_line_hops_match_the_reference() {
                 style: String::new(),
                 corner_radius: ferrigura_render::unified::path::ROUNDED_RADIUS,
                 from_ends: false,
+                joins: (false, false),
+                merged: false,
             })
             .collect();
         let expected = group["expected"].as_object().expect("expected");

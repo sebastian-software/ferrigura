@@ -58,6 +58,13 @@ fn style_sheet(svg: &str) -> &str {
     &svg[start..end]
 }
 
+/// A renderer that gives each edge its own port: what every edge that doesn't merge gets.
+fn separate() -> Renderer {
+    Renderer::new(&Value::from(
+        serde_json::json!({ "elk": { "mergeEdges": false } }),
+    ))
+}
+
 /// The size of the outline of the node with the given id: the `rect` of its group.
 fn node_size(svg: &str, id: &str) -> (f64, f64) {
     let group = &svg[svg
@@ -73,7 +80,8 @@ fn node_size(svg: &str, id: &str) -> (f64, f64) {
 
 #[test]
 fn a_node_gives_the_edges_of_its_busiest_side_room() {
-    let renderer = Renderer::new(&Value::empty_object());
+    // Each edge keeps its own port here; merged edges share one.
+    let renderer = separate();
     // Four edges meet `E` on one side, three leave `A`, one meets `F`.
     let across = "flowchart LR\n  A[Alpha] --> E[Echo]\n  B[Beta] --> E\n  C[Gamma] --> E\n  D[Delta] --> E\n  A --> F[Foxtrot]\n  A --> G[Golf]\n";
     let svg = renderer.render_with(across, &default(None)).unwrap();
@@ -91,11 +99,21 @@ fn a_node_gives_the_edges_of_its_busiest_side_room() {
     let svg = renderer.render_with(many, &default(None)).unwrap();
     // 208 for nine edges, in the class of 224.
     assert_eq!(node_size(&svg, "Z"), (224.0, 46.0));
+
+    // By default the alike edges of a side run together, and a group needs the room of one edge.
+    let svg = Renderer::new(&Value::empty_object())
+        .render_with(across, &default(None))
+        .unwrap();
+    assert_eq!(node_size(&svg, "E"), (104.0, 46.0));
+    // `A → E` joins the larger group into `E`, so `A` has two ports: that edge and the line to
+    // `F` and `G`.
+    assert_eq!(node_size(&svg, "A"), (104.0, 68.0));
 }
 
 #[test]
 fn the_edges_of_a_side_meet_the_node_around_its_middle() {
-    let renderer = Renderer::new(&Value::empty_object());
+    // Each edge keeps its own port here; merged edges share one.
+    let renderer = separate();
     // Three edges leave `A`, and four meet `E`.
     let across = "flowchart LR\n  A[Alpha] --> E[Echo]\n  B[Beta] --> E\n  C[Gamma] --> E\n  D[Delta] --> E\n  A --> F[Foxtrot]\n  A --> G[Golf]\n";
     let svg = renderer.render_with(across, &default(None)).unwrap();
@@ -178,7 +196,6 @@ fn base64_decode(text: &str) -> Vec<u8> {
 
 #[test]
 fn the_mode_places_nodes_so_that_edges_run_straight() {
-    let renderer = Renderer::new(&Value::empty_object());
     // Two sources, two middle nodes and a sink: Brandes & Koepf leaves steps that a placement by
     // network simplex does not.
     let text = "flowchart LR\n  A[Alpha] --> D[Delta]\n  B[Beta] --> C[Gamma]\n  A --> C\n  B --> D\n  A -- sync --> E[Echo]\n  B == bulk ==> E\n  C <--> E\n  D --o E\n  D --x F[Foxtrot]\n";
@@ -188,14 +205,14 @@ fn the_mode_places_nodes_so_that_edges_run_straight() {
             .iter()
             .all(|point| (point.1 - points[0].1).abs() < 1e-6)
     };
-    let svg = renderer.render_with(text, &default(None)).unwrap();
+    let svg = separate().render_with(text, &default(None)).unwrap();
     let edges = ["L_A_C_0", "L_B_D_0", "L_C_E_0"];
     for edge in edges {
         assert!(straight(&svg, edge), "{edge} bends");
     }
     // A placement strategy the configuration names is the user's: the default keeps it.
     let config = Value::from(serde_json::json!({
-        "elk": { "nodePlacementStrategy": "BRANDES_KOEPF" }
+        "elk": { "nodePlacementStrategy": "BRANDES_KOEPF", "mergeEdges": false }
     }));
     let kept = Renderer::new(&config)
         .render_with(text, &default(None))
@@ -293,7 +310,8 @@ fn an_even_bundle_moves_so_that_its_straight_edge_leaves_from_the_middle() {
 
 #[test]
 fn a_node_stands_in_the_middle_of_an_even_fan_of_equals() {
-    let renderer = Renderer::new(&Value::empty_object());
+    // Each edge keeps its own port here; merged edges share one.
+    let renderer = separate();
     // `B` has a child of its own and `A` none: the two are still equals under `P`.
     let text = "flowchart TD\n  P --> A\n  P --> B\n  B --> C\n  Q --> R\n  R --> S\n  R --> T\n  S --> U\n";
     let svg = renderer.render_with(text, &default(None)).unwrap();

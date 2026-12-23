@@ -159,6 +159,19 @@ fn write_edges(output: &mut json::JsonNode, edges: &HashMap<&str, &graph::ElkEdg
                 ..json::JsonEdgeSection::default()
             })
             .collect();
+        json.junction_points = edge
+            .junction_points
+            .as_ref()
+            .filter(|points| !points.is_empty())
+            .map(|points| {
+                points
+                    .iter()
+                    .map(|point| json::JsonPoint {
+                        x: point.x,
+                        y: point.y,
+                    })
+                    .collect()
+            });
         // The labels with text are laid out; the others keep what the input gave them.
         for (json_label, label) in json.labels.iter_mut().zip(edge.labels.iter()) {
             if label.text.as_deref().is_some_and(|text| !text.is_empty()) {

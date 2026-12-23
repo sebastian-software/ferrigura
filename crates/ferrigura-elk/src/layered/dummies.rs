@@ -89,7 +89,7 @@ pub fn join_long_edges(graph: &mut LGraph) {
 /// `LongEdgeJoiner.joinAt`: the edges that enter a dummy's west port continue to the targets of
 /// the edges that leave its east port. Each surviving edge takes the dropped edge's place in
 /// its target's incoming list, and gets the bend points and labels of the dropped one (and,
-/// when asked, a bend point at the dummy's first port). Junction points are not ported yet.
+/// when asked, a bend point at the dummy's first port), and its junction points.
 pub fn join_at(graph: &mut LGraph, dummy: usize, add_unnecessary_bendpoints: bool) {
     let (Some(input_port), Some(output_port)) = (
         first_port_on(graph, dummy, PortSide::WEST),
@@ -129,6 +129,14 @@ pub fn join_at(graph: &mut LGraph, dummy: usize, add_unnecessary_bendpoints: boo
         // lets go of them.
         let dropped_labels = std::mem::take(&mut graph.edges[dropped].labels);
         graph.edges[surviving].labels.extend(dropped_labels);
+        // The junction points of the dropped edge join the surviving edge's.
+        if let Some(points) = graph.junction_points.get(&dropped).cloned() {
+            graph
+                .junction_points
+                .entry(surviving)
+                .or_default()
+                .extend(points);
+        }
     }
 }
 

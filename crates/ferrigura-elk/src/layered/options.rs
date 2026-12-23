@@ -116,6 +116,7 @@ pub const INSIDE_SELF_LOOPS_ACTIVATE: OptionId =
 pub const INSIDE_SELF_LOOPS_YO: OptionId = OptionId::of("org.eclipse.elk.insideSelfLoops.yo");
 pub const CROSSING_MINIMIZATION_HIERARCHICAL_SWEEPINESS: OptionId =
     OptionId::of("org.eclipse.elk.layered.crossingMinimization.hierarchicalSweepiness");
+pub const MERGE_EDGES: OptionId = OptionId::of("org.eclipse.elk.layered.mergeEdges");
 pub const MERGE_HIERARCHY_EDGES: OptionId =
     OptionId::of("org.eclipse.elk.layered.mergeHierarchyEdges");
 pub const PORT_LABELS_PLACEMENT: OptionId = OptionId::of("org.eclipse.elk.portLabels.placement");
@@ -187,6 +188,7 @@ mod tests {
             INSIDE_SELF_LOOPS_ACTIVATE,
             INSIDE_SELF_LOOPS_YO,
             CROSSING_MINIMIZATION_HIERARCHICAL_SWEEPINESS,
+            MERGE_EDGES,
             MERGE_HIERARCHY_EDGES,
             PORT_LABELS_PLACEMENT,
             PORT_BORDER_OFFSET,

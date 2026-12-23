@@ -298,7 +298,8 @@ impl Preprocessor<'_> {
     }
 
     /// `processOuterHierarchicalEdgeSegments`: the original edges at the ports of this graph's
-    /// children that leave the parent node get an external port each.
+    /// children that leave the parent node get an external port, which the edges of one port share
+    /// when hierarchy edges are merged.
     fn process_outer_hierarchical_edge_segments(
         &mut self,
         graph: usize,
@@ -308,8 +309,11 @@ impl Preprocessor<'_> {
         let mut created = Vec::new();
         for child in self.graphs[graph].layerless_nodes.clone() {
             for port in self.graphs[graph].nodes[child].ports.clone() {
-                // The ports of this model hold one edge each, so `currentExternalOutputPort` and
-                // `currentExternalInputPort` only matter for that one edge.
+                // `currentExternalOutputPort` and `currentExternalInputPort`: the edges that leave
+                // or enter one port, such as a collector port (`MERGE_EDGES`), may share an
+                // external port.
+                let (mut current_output, mut current_input): (Option<usize>, Option<usize>) =
+                    (None, None);
                 for (orig, outgoing) in self.attached_edges_at((graph, port)) {
                     let other = if outgoing {
                         self.edges[orig].target
@@ -325,15 +329,31 @@ impl Preprocessor<'_> {
                     } else {
                         PortType::INPUT
                     };
+                    let current = if outgoing {
+                        &mut current_output
+                    } else {
+                        &mut current_input
+                    };
+                    let default = *current;
                     let new_external = self.introduce_hierarchical_edge_segment(
                         graph,
                         parent_node,
                         orig,
                         port,
                         port_type,
-                        None,
+                        default,
                     )?;
-                    created.push(new_external);
+                    if Some(new_external) != default {
+                        created.push(new_external);
+                    }
+                    if self.external_ports[new_external].exported {
+                        let current = if outgoing {
+                            &mut current_output
+                        } else {
+                            &mut current_input
+                        };
+                        *current = Some(new_external);
+                    }
                 }
             }
         }
@@ -1126,6 +1146,11 @@ pub fn postprocess(graphs: &mut [LGraph]) -> Result<(), LayoutError> {
                 dummy_edges.push((segment.graph, segment.edge));
             }
         }
+        // `origEdge.setSource(sourcePort)` and `setTarget(targetPort)`: the ports the segments
+        // reach, which differ from the ports the edge was made with where a reversed segment moved
+        // to the other collector port of its node (`MERGE_EDGES`).
+        orig.source = source_port;
+        orig.target = target_port;
         orig.attached = true;
     }
     for (graph, edge) in dummy_edges {

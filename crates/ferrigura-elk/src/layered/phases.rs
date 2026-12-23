@@ -187,7 +187,16 @@ impl PhaseStep {
             }
             PhaseStep::EdgeRouting(_) => {
                 // `OrthogonalEdgeRouter.getLayoutProcessorConfiguration`. Its additions for labels
-                // are made by `GraphConfigurator`; hyperedges and hypernodes are refused there.
+                // are made by `GraphConfigurator`; hypernodes are refused there.
+                if graph
+                    .graph_properties
+                    .contains(&GraphProperties::HYPEREDGES)
+                {
+                    // `HYPEREDGE_PROCESSING_ADDITIONS` and `INVERTED_PORT_PROCESSING_ADDITIONS`.
+                    config
+                        .add_before(P4, S::HYPEREDGE_DUMMY_MERGER)
+                        .add_before(P3, S::INVERTED_PORT_PROCESSOR);
+                }
                 if graph
                     .graph_properties
                     .contains(&GraphProperties::NON_FREE_PORTS)

@@ -151,7 +151,7 @@ impl Placement for Axes {
 // Keep the through port centered when it shares a short side with a return.
 // Twelve units separate the two tips and eight keep them clear of the corner.
 fn forward_axis(layers: &mut Layers, moved: &mut BTreeSet<(usize, Side)>) -> Vec<bool> {
-    let axis: Vec<_> = layers
+    let mut axis: Vec<_> = layers
         .edges
         .iter()
         .enumerate()
@@ -162,6 +162,7 @@ fn forward_axis(layers: &mut Layers, moved: &mut BTreeSet<(usize, Side)>) -> Vec
                 && layers.nodes[to].kind == Kind::Node
         })
         .collect();
+    shared_axes(layers, &mut axis);
     for (node, item) in layers.nodes.iter().enumerate() {
         if item.kind != Kind::Node || item.size < 40. || item.size >= 2. * (END_ROOM + PORT_GAP) {
             continue;
@@ -675,11 +676,41 @@ fn axis_edges(
             middle[index] = true;
         }
     }
-    layers
+    let mut axis: Vec<bool> = layers
         .edges
         .iter()
         .map(|edge| middle[edge.source] && middle[edge.target])
-        .collect()
+        .collect();
+    shared_axes(layers, &mut axis);
+    axis
+}
+
+/// Keeps one axis edge at most per port that several edges share (merged edges,
+/// `crate::flowchart::merge`): such a port is a fan of its own, whose middle edge, by the places
+/// of their other ends, is the axis where their number is odd. An even fan has none, so its node
+/// moves into its middle.
+fn shared_axes(layers: &Layers, axis: &mut [bool]) {
+    for (index, port) in layers.ports.iter().enumerate() {
+        if port.edges.len() < 2 {
+            continue;
+        }
+        let mut ends: Vec<(f64, usize)> = port
+            .edges
+            .iter()
+            .map(|&edge| {
+                let (source, target) = (layers.edges[edge].source, layers.edges[edge].target);
+                let other = &layers.ports[if source == index { target } else { source }];
+                (layers.nodes[other.node].place + other.at, edge)
+            })
+            .collect();
+        ends.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        let keep = (ends.len() % 2 == 1).then(|| ends[ends.len() / 2].1);
+        for (_, edge) in ends {
+            if Some(edge) != keep {
+                axis[edge] = false;
+            }
+        }
+    }
 }
 
 /// Moves the bundle of every side whose middle is not the middle of its node there: the ports of

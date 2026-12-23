@@ -21,6 +21,7 @@ pub mod endlabels;
 pub mod graph_transformer;
 pub mod graph_util;
 pub mod hierarchical_ports;
+pub mod hyperedges;
 pub mod importer;
 pub mod intermediate;
 pub mod inverted_ports;

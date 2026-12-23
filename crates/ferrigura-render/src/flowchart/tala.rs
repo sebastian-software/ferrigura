@@ -33,7 +33,7 @@ pub fn render_with_tala_overrides(
     overridden: &dyn Fn(&str) -> bool,
 ) -> Result<String, RenderError> {
     let config = Config::of(input);
-    let mut measured = super::measure(input)?;
+    let mut measured = super::measure(input, false)?;
     lay_out(&mut measured, &config)?;
     super::paint_measured(input, &measured, &config, animation, overridden)
 }
@@ -52,7 +52,7 @@ pub fn render_with_tala_if_supported(
     overridden: &dyn Fn(&str) -> bool,
 ) -> Result<Option<String>, RenderError> {
     let config = Config::of(input);
-    let mut measured = super::measure(input)?;
+    let mut measured = super::measure(input, false)?;
     match solve(&mut measured, &config, false) {
         Ok(_) => super::paint_measured(input, &measured, &config, animation, overridden).map(Some),
         Err(Failure::Declined(_)) => Ok(None),
@@ -156,8 +156,15 @@ pub fn render_automatic_with_overrides(
     overridden: &dyn Fn(&str) -> bool,
 ) -> Result<String, RenderError> {
     let config = Config::of(input);
-    let mut elk = super::measure(input)?;
-    let candidate = cycle(&elk).then(|| elk.clone());
+    let mut elk = super::measure(input, true)?;
+    // TALA lays out the edges each on its own.
+    let candidate = if !cycle(&elk) {
+        None
+    } else if elk.data.merge_edges {
+        Some(super::measure(input, false)?)
+    } else {
+        Some(elk.clone())
+    };
     crate::unified::pipeline::lay_out_for_render(&mut elk, &config)?;
     if let Some(mut tala) = candidate
         && elk.data.edges.iter().any(|e| e.points.len() > 2)

@@ -172,6 +172,9 @@ pub struct LPort {
     /// `LGraphElement.getDesignation()` of a port the importer read: the identifier of its ELK port
     /// (`ElkGraphTransformer.getOriginIdentifier`). Other ports have none and go by their index.
     pub designation: Option<String>,
+    /// `InternalProperties.INPUT_COLLECT` and `OUTPUT_COLLECT`: the port collects the incoming or
+    /// the outgoing edges of its node that have no port of their own (`LayeredOptions.MERGE_EDGES`).
+    pub collect: Option<PortType>,
 }
 
 impl LPort {
@@ -193,6 +196,7 @@ impl LPort {
             north_south_dummy: None,
             origin_port: None,
             designation: None,
+            collect: None,
         }
     }
 }

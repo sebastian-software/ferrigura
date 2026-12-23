@@ -4,14 +4,29 @@
 //!
 //! The helpers of `LGraphUtil` that the layered processors share.
 
-use crate::core::data::enums::{Alignment, Direction, GraphProperties, PortSide};
+use crate::core::data::enums::{Alignment, Direction, GraphProperties, PortConstraints, PortSide};
+use crate::core::math::KVector;
 use crate::layered::lgraph::{LGraph, LPort, PortType};
 use crate::layered::options;
 
-/// `LGraphUtil.createPort(node, null, type, graph)` for a port of its own: it sits on the side
-/// that edges of its type leave or enter by, in the layout direction. Returns its index in
-/// `LGraph::ports`; merged ports are not ported yet.
+/// `LGraphUtil.createPort(node, null, type, graph)`: the port of an edge that names no port. With
+/// `MERGE_EDGES` set on `graph`, and the node's port sides free, the edges of a type share the
+/// node's collector port of that type (`provideCollectorPort`); otherwise the edge gets a port of its
+/// own on the side that edges of its type leave or enter by, in the layout direction. Hypernodes,
+/// which also take the collector port, are not ported. Returns its index in `LGraph::ports`.
 pub fn create_port(graph: &mut LGraph, node: usize, port_type: PortType) -> usize {
+    let merge = graph.properties.bool_of(options::MERGE_EDGES);
+    create_port_merging(graph, node, port_type, merge)
+}
+
+/// [`create_port`] for a node of `graph` when `createPort` is handed another graph: the graph an edge
+/// across levels is placed in, for its source. `merge` is that graph's `MERGE_EDGES`.
+pub fn create_port_merging(
+    graph: &mut LGraph,
+    node: usize,
+    port_type: PortType,
+    merge: bool,
+) -> usize {
     let direction = graph
         .properties
         .enum_with_default::<Direction>(options::DIRECTION);
@@ -20,8 +35,61 @@ pub fn create_port(graph: &mut LGraph, node: usize, port_type: PortType) -> usiz
         PortType::OUTPUT => default_side,
         PortType::INPUT => opposed(default_side),
     };
+    let side_fixed = crate::layered::ports::is_side_fixed(
+        graph.nodes[node]
+            .properties
+            .enum_with_default::<PortConstraints>(options::PORT_CONSTRAINTS),
+    );
+    if merge && !side_fixed {
+        return provide_collector_port(graph, node, port_type, side);
+    }
     note_port_side(graph, side);
     graph.ports.push(LPort::new(node, side));
+    let index = graph.ports.len() - 1;
+    graph.nodes[node].ports.push(index);
+    index
+}
+
+/// `LGraphUtil.provideCollectorPort`: the node's port that collects the edges of `port_type`, made
+/// on `side` at the middle of that side (`centerPoint`) if the node has none yet.
+pub fn provide_collector_port(
+    graph: &mut LGraph,
+    node: usize,
+    port_type: PortType,
+    side: PortSide,
+) -> usize {
+    if let Some(&port) = graph.nodes[node]
+        .ports
+        .iter()
+        .find(|&&port| graph.ports[port].collect == Some(port_type))
+    {
+        return port;
+    }
+    let size = graph.nodes[node].size;
+    let position = match side {
+        PortSide::NORTH => KVector {
+            x: size.x / 2.0,
+            y: 0.0,
+        },
+        PortSide::EAST => KVector {
+            x: size.x,
+            y: size.y / 2.0,
+        },
+        PortSide::SOUTH => KVector {
+            x: size.x / 2.0,
+            y: size.y,
+        },
+        PortSide::WEST => KVector {
+            x: 0.0,
+            y: size.y / 2.0,
+        },
+        PortSide::UNDEFINED => KVector::default(),
+    };
+    graph.ports.push(LPort {
+        position,
+        collect: Some(port_type),
+        ..LPort::new(node, side)
+    });
     let index = graph.ports.len() - 1;
     graph.nodes[node].ports.push(index);
     index
@@ -186,5 +254,45 @@ mod tests {
         let mut right = one_node_layer(Some("RIGHT"));
         place_nodes_horizontally(&mut right, 0, 100.0);
         assert_eq!(right.nodes[0].position.x, 120.0);
+    }
+
+    #[test]
+    fn merged_edges_share_a_collector_port_per_type() {
+        let mut graph = LGraph::default();
+        graph
+            .properties
+            .set(options::MERGE_EDGES, Some(OptionValue::Boolean(true)));
+        graph.properties.set(
+            options::DIRECTION,
+            Some(OptionValue::Enum {
+                class: "Direction",
+                name: "RIGHT",
+            }),
+        );
+        graph.nodes.push(LNode {
+            size: KVector { x: 40.0, y: 20.0 },
+            ..LNode::default()
+        });
+        let input = create_port(&mut graph, 0, PortType::INPUT);
+        assert_eq!(create_port(&mut graph, 0, PortType::INPUT), input);
+        let output = create_port(&mut graph, 0, PortType::OUTPUT);
+        assert_ne!(output, input);
+        assert_eq!(create_port(&mut graph, 0, PortType::OUTPUT), output);
+        // From left to right, edges enter on the west side and leave on the east side, each at
+        // the middle of its side.
+        assert_eq!(graph.ports[input].side, PortSide::WEST);
+        assert_eq!(graph.ports[input].position, KVector { x: 0.0, y: 10.0 });
+        assert_eq!(graph.ports[output].side, PortSide::EAST);
+        assert_eq!(graph.ports[output].position, KVector { x: 40.0, y: 10.0 });
+        assert_eq!(graph.nodes[0].ports, vec![input, output]);
+    }
+
+    #[test]
+    fn edges_without_merging_get_a_port_each() {
+        let mut graph = LGraph::default();
+        graph.nodes.push(LNode::default());
+        let first = create_port(&mut graph, 0, PortType::INPUT);
+        assert_ne!(create_port(&mut graph, 0, PortType::INPUT), first);
+        assert_eq!(graph.ports[first].collect, None);
     }
 }

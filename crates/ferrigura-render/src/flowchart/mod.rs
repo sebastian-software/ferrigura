@@ -9,6 +9,7 @@
 
 mod compact;
 pub mod data;
+pub(crate) mod merge;
 #[doc(hidden)]
 pub mod pilot;
 pub(crate) mod placement;
@@ -37,8 +38,13 @@ use crate::unified::{Config, Section, edges, markers};
 
 pub use crate::unified::pipeline::ElkStages;
 
-/// `getData` and the measure step of the unified renderer.
-fn measure(input: &Context<'_, FlowchartDiagram, Section<'_>>) -> Result<Measured, RenderError> {
+/// `getData` and the measure step of the unified renderer. With `merge`, the edges that meet one
+/// side of a node alike run together where the view asks for it ([`merge`]): ELK lays such a
+/// diagram out, and TALA does not.
+fn measure(
+    input: &Context<'_, FlowchartDiagram, Section<'_>>,
+    merge: bool,
+) -> Result<Measured, RenderError> {
     let mut data = data::get_data(input.diagram, input.section, input.globals);
     // Mermaid 13 reads a flowchart's labels as plain text unless they are markdown strings.
     data.read_labels(
@@ -54,7 +60,9 @@ fn measure(input: &Context<'_, FlowchartDiagram, Section<'_>>) -> Result<Measure
     ));
     // `flowRenderer-v3-unified.ts` sets the diagram type on the layout data after `getData`.
     data.diagram_type = markers::FLOWCHART.to_owned();
-    pipeline::measure(data, &Config::of(input))
+    let config = Config::of(input);
+    data.merge_edges = merge && merge::wanted(&config);
+    pipeline::measure(data, &config)
 }
 
 /// The graphs of the layout step, for tests and development probes.
@@ -65,7 +73,7 @@ fn measure(input: &Context<'_, FlowchartDiagram, Section<'_>>) -> Result<Measure
 pub fn elk_stages(
     input: &Context<'_, FlowchartDiagram, Section<'_>>,
 ) -> Result<ElkStages, RenderError> {
-    let mut measured = measure(input)?;
+    let mut measured = measure(input, true)?;
     pipeline::lay_out(&mut measured, &Config::of(input))
 }
 
@@ -102,7 +110,7 @@ pub fn render_with_overrides(
     overridden: &dyn Fn(&str) -> bool,
 ) -> Result<String, RenderError> {
     let config = Config::of(input);
-    let mut measured = measure(input)?;
+    let mut measured = measure(input, true)?;
     pipeline::lay_out_for_render(&mut measured, &config)?;
     paint_measured(input, &measured, &config, animation, overridden)
 }

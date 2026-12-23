@@ -154,6 +154,7 @@ pub fn get_data(diagram: &ErDiagram, globals: &Globals) -> LayoutData {
         default_interpolate: None,
         diagram_type: String::new(),
         side_order: Vec::new(),
+        merge_edges: false,
     }
 }
 

@@ -104,8 +104,14 @@ properties:
       mergeEdges:
         description: |
           Elk specific option that allows edges to share path where it convenient. It can make for pretty diagrams but can also make it harder to read the diagram.
+
+          In a flowchart of the default look, edges without a label that meet one side of a node
+          alike run together unless this is `false`: the edges into a side join into one line with
+          one arrowhead, and the edges out of a side leave as one line and split later. In the
+          classic and hand-drawn looks and in the other diagram types, it is off unless `true`,
+          and then ELK merges every edge of a node, as Mermaid does.
         type: boolean
-        default: false
+        # Unset, it depends on the look and the diagram type.
       nodePlacementStrategy:
         description: |
           Elk specific option affecting how nodes are placed.

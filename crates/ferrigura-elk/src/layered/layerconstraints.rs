@@ -152,14 +152,14 @@ fn reverse_node_edges(
         if reversal.outgoing {
             for edge in graph.ports[port].outgoing.clone() {
                 if can_reverse_outgoing(graph, layer_constraint, edge) {
-                    reverse_edge(graph, edge);
+                    reverse_edge(graph, edge, true);
                 }
             }
         }
         if reversal.incoming {
             for edge in graph.ports[port].incoming.clone() {
                 if can_reverse_incoming(graph, layer_constraint, edge) {
-                    reverse_edge(graph, edge);
+                    reverse_edge(graph, edge, true);
                 }
             }
         }

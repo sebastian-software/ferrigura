@@ -1273,10 +1273,15 @@ fn assert_hub_labels_keep_their_lines(tala: bool) {
         for look in ["neo", "classic"] {
             for direction in ["LR", "TB"] {
                 for shape in LABELED_SHAPES {
+                    // The hub's edges keep their own ports, so that it grows for them.
                     let front = if config.is_empty() {
-                        format!("---\nconfig:\n  look: {look}\n---\n")
+                        format!(
+                            "---\nconfig:\n  look: {look}\n  elk:\n    mergeEdges: false\n---\n"
+                        )
                     } else {
-                        format!("---\nconfig:\n  look: {look}\n  flowchart:\n    {config}---\n")
+                        format!(
+                            "---\nconfig:\n  look: {look}\n  elk:\n    mergeEdges: false\n  flowchart:\n    {config}---\n"
+                        )
                     };
                     let node = format!("H@{{ shape: {shape}, label: \"{label}\" }}");
                     let alone = format!("{front}flowchart {direction}\n{node}");

@@ -389,8 +389,8 @@ fn path_data(edge: &Edge, curve_name: &str, radius: f64) -> Option<String> {
         let line_data = without_points_on_a_line(&line_data);
         let offset = apply_marker_offsets(&line_data, start, end);
         let pulled = super::path::pulled_back(&line_data, &offset);
-        return Some(super::path::generate_rounded_path_from_ends(
-            &offset, radius, pulled,
+        return Some(super::path::generate_rounded_path_joined(
+            &offset, radius, pulled, edge.joins,
         ));
     }
     let fixed = fix_corners(&line_data);
@@ -581,6 +581,8 @@ pub(crate) fn prepare_paths(
                     style: painted[index].style.clone(),
                     corner_radius: radius,
                     from_ends: true,
+                    joins: edges[index].joins,
+                    merged: edges[index].merged,
                 })
                 .collect();
             let config = LineJumpConfig {

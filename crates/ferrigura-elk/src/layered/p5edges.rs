@@ -179,13 +179,11 @@ fn check_supported(graph: &LGraph) -> Result<(), LayoutError> {
     let unsupported =
         |feature: &str| LayoutError::Unsupported(format!("edge routing with {feature}"));
 
-    for (property, feature) in [
-        (GraphProperties::HYPEREDGES, "hyperedges"),
-        (GraphProperties::HYPERNODES, "hypernodes"),
-    ] {
-        if graph.graph_properties.contains(&property) {
-            return Err(unsupported(feature));
-        }
+    if graph
+        .graph_properties
+        .contains(&GraphProperties::HYPERNODES)
+    {
+        return Err(unsupported("hypernodes"));
     }
 
     // Only ports with edges matter to the routing; a port without edges is not routed.

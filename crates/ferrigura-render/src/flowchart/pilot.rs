@@ -22,7 +22,7 @@ type Flowchart<'a, 'b> = Context<'a, FlowchartDiagram, Section<'b>>;
 /// # Errors
 /// Returns the flowchart's normal measurement errors.
 pub fn measured_graph(input: &Flowchart<'_, '_>) -> Result<Value, RenderError> {
-    let data = super::measure(input)?.data;
+    let data = super::measure(input, false)?.data;
     let nodes = data.nodes.iter().map(|node| {
         let (label_width, label_height) = node.label_bbox.unwrap_or_default();
         json!({
@@ -62,7 +62,7 @@ pub fn measured_graph(input: &Flowchart<'_, '_>) -> Result<Value, RenderError> {
 /// # Errors
 /// Returns the flowchart's normal measurement or layout errors.
 pub fn elk_geometry(input: &Flowchart<'_, '_>) -> Result<Value, RenderError> {
-    let mut measured = super::measure(input)?;
+    let mut measured = super::measure(input, true)?;
     pipeline::lay_out_for_render(&mut measured, &Config::of(input))?;
     Ok(export_geometry(&measured))
 }
@@ -74,7 +74,7 @@ pub fn elk_geometry(input: &Flowchart<'_, '_>) -> Result<Value, RenderError> {
 pub fn captured_geometry(input: &Flowchart<'_, '_>, capture: Value) -> Result<Value, RenderError> {
     let capture = serde_json::from_value(capture)
         .map_err(|error| RenderError::Layout(format!("invalid pilot geometry: {error}")))?;
-    let mut measured = super::measure(input)?;
+    let mut measured = super::measure(input, false)?;
     apply(&mut measured, capture, &Config::of(input), true)?;
     Ok(export_geometry(&measured))
 }
@@ -109,7 +109,7 @@ fn export_geometry(measured: &Measured) -> Value {
 pub fn paint_captured(input: &Flowchart<'_, '_>, capture: Value) -> Result<String, RenderError> {
     let capture: Geometry = serde_json::from_value(capture)
         .map_err(|error| RenderError::Layout(format!("invalid pilot geometry: {error}")))?;
-    let mut measured = super::measure(input)?;
+    let mut measured = super::measure(input, false)?;
     let config = Config::of(input);
     apply(&mut measured, capture, &config, true)?;
     super::paint_measured(input, &measured, &config, None, &|_| false)
@@ -121,7 +121,7 @@ pub fn paint_captured(input: &Flowchart<'_, '_>, capture: Value) -> Result<Strin
 /// # Errors
 /// Returns the flowchart's normal measurement and layout errors.
 pub fn layout_time_ns(input: &Flowchart<'_, '_>, tala: bool) -> Result<u128, RenderError> {
-    let mut measured = super::measure(input)?;
+    let mut measured = super::measure(input, !tala)?;
     let config = Config::of(input);
     let start = Instant::now();
     if tala {
@@ -660,7 +660,7 @@ pub fn paint_source_layout(
     input: &Flowchart<'_, '_>,
     layout: ferrigura_tala::source_engine::SourceLayout,
 ) -> Result<String, RenderError> {
-    let mut measured = super::measure(input)?;
+    let mut measured = super::measure(input, false)?;
     let config = Config::of(input);
     apply_source_native(&mut measured, layout, &config)?;
     super::paint_measured(input, &measured, &config, None, &|_| false)
@@ -760,8 +760,8 @@ pub fn label_fits(input: &Flowchart<'_, '_>, tala: bool) -> Result<Vec<LabelFit>
         }
         pipeline::lay_out_for_render(measured, &config)
     };
-    let measured =
-        super::measure(input).and_then(|mut measured| lay_out(&mut measured).map(|()| measured));
+    let measured = super::measure(input, !tala)
+        .and_then(|mut measured| lay_out(&mut measured).map(|()| measured));
     measured.map(|measured| {
         measured
             .data
@@ -805,7 +805,7 @@ pub fn label_fits(input: &Flowchart<'_, '_>, tala: bool) -> Result<Vec<LabelFit>
 /// Returns measurement or layout failures.
 #[cfg(feature = "tala")]
 pub fn tala_geometry(input: &Flowchart<'_, '_>) -> Result<Value, RenderError> {
-    let mut measured = super::measure(input)?;
+    let mut measured = super::measure(input, false)?;
     super::tala::lay_out(&mut measured, &Config::of(input))?;
     Ok(export_geometry(&measured))
 }
@@ -821,7 +821,7 @@ pub fn tala_geometry(input: &Flowchart<'_, '_>) -> Result<Value, RenderError> {
 pub fn tala_outline_gaps(
     input: &Flowchart<'_, '_>,
 ) -> Result<Vec<(String, String, f64)>, RenderError> {
-    let mut measured = super::measure(input)?;
+    let mut measured = super::measure(input, false)?;
     super::tala::lay_out(&mut measured, &Config::of(input))?;
     Ok(outline_gaps(&measured))
 }
@@ -846,7 +846,7 @@ pub type TalaReport = (
 #[doc(hidden)]
 #[cfg(feature = "tala")]
 pub fn tala_report(input: &Flowchart<'_, '_>) -> Result<TalaReport, RenderError> {
-    let mut measured = super::measure(input)?;
+    let mut measured = super::measure(input, false)?;
     let config = Config::of(input);
     super::tala::lay_out(&mut measured, &config)?;
     let boxes = measured
@@ -933,7 +933,7 @@ fn segment_distance(point: Point, first: Point, second: Point) -> f64 {
 /// Returns measurement, layout or painting failures.
 #[cfg(feature = "tala")]
 pub fn reference_tala(input: &Flowchart<'_, '_>) -> Result<String, RenderError> {
-    let mut measured = super::measure(input)?;
+    let mut measured = super::measure(input, false)?;
     let config = Config::of(input);
     let graph = super::tala::graph_of(&measured);
     let layout = ferrigura_tala::layout_with_presentation(&graph)
@@ -955,7 +955,7 @@ mod tests {
     /// Measures a flowchart and hands the measured diagram to `check` with its configuration.
     fn with_measured<R>(source: &str, check: impl FnOnce(Measured, &Config<'_>) -> R) -> R {
         with_input(source, |input| {
-            let measured = super::super::measure(input).expect("measures");
+            let measured = super::super::measure(input, false).expect("measures");
             check(measured, &Config::of(input))
         })
     }

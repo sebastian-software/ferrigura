@@ -62,6 +62,9 @@ pub struct ElkEdge {
     pub labels: Vec<ElkLabel>,
     /// The route of the edge, as the layout sets it: `ElkEdge.getSections()`.
     pub sections: Vec<ElkEdgeSection>,
+    /// `CoreOptions.JUNCTION_POINTS` as the layout sets it: where the edge meets the other edges of
+    /// its hyperedge.
+    pub junction_points: Option<Vec<KVector>>,
 }
 
 /// A section of an edge's route: its end points and the bend points between them.

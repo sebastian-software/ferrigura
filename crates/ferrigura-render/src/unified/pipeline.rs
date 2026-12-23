@@ -328,7 +328,8 @@ fn draw_measured(
 /// a layout from left to right, where edges meet the left and the right side, and it runs along
 /// the width in a layout from top to bottom. The edges into a node meet one side and the edges out
 /// of it the other; a self-loop is left out, and so is the edge `aside`, which meets its nodes on
-/// another side (the edge back from a single retry, `flowchart::turns::retry_return`).
+/// another side (the edge back from a single retry, `flowchart::turns::retry_return`). The
+/// edges of a merged group meet their side as one (`crate::flowchart::merge`).
 fn busiest_sides(data: &LayoutData, aside: Option<usize>) -> Vec<(f64, bool)> {
     let by_id: HashMap<&str, &Node> = data
         .nodes
@@ -353,6 +354,22 @@ fn busiest_sides(data: &LayoutData, aside: Option<usize>) -> Vec<(f64, bool)> {
         }
         degrees.entry(edge.start.as_str()).or_default().1 += 1;
         degrees.entry(edge.end.as_str()).or_default().0 += 1;
+    }
+    let groups = if data.merge_edges {
+        crate::flowchart::merge::groups(data)
+    } else {
+        Vec::new()
+    };
+    for group in &groups {
+        let Some(degree) = degrees.get_mut(group.node.as_str()) else {
+            continue;
+        };
+        let side = if group.incoming {
+            &mut degree.0
+        } else {
+            &mut degree.1
+        };
+        *side -= group.edges.len() - 1;
     }
     data.nodes
         .iter()
@@ -651,6 +668,10 @@ pub fn lay_out(measured: &mut Measured, config: &Config<'_>) -> Result<ElkStages
         ferrigura_elk::elkjs_0_12::layout(&elk.graph, false)
     }
     .map_err(|error| RenderError::Layout(error.to_string()))?;
+    let mut layout = layout;
+    if measured.data.merge_edges {
+        crate::flowchart::merge::restore_ends(&mut layout.graph, &measured.data);
+    }
     apply_layout(measured, config, &layout.graph, &elk.state);
     Ok(ElkStages {
         input: elk.graph,
@@ -850,6 +871,9 @@ fn lay_out_once(
         ferrigura_elk::elkjs_0_12::layout_graph_owned(elk.graph)
     }
     .map_err(|error| RenderError::Layout(error.to_string()))?;
+    if measured.data.merge_edges {
+        crate::flowchart::merge::restore_ends(&mut graph, &measured.data);
+    }
     let mut state = elk.state;
     if !adjust(&mut graph, &mut measured.data, &mut state) {
         return Ok(false);
@@ -887,6 +911,11 @@ fn apply_layout(
     );
     // Take the branch of a decision or a choice to a node beside it out of the side tip.
     crate::flowchart::turns::side_exits(&mut measured.data);
+    // The edges of a merged group draw the line they share once.
+    if measured.data.merge_edges {
+        let groups = crate::flowchart::merge::groups(&measured.data);
+        crate::flowchart::merge::join(&mut measured.data.edges, &groups);
+    }
     // A class relation's cardinalities stand beside its ends.
     if measured.data.diagram_type == super::markers::CLASS {
         crate::class::tree::merge_generalizations(&mut measured.data.edges, &measured.data.nodes);

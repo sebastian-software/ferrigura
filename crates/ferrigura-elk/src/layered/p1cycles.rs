@@ -8,11 +8,12 @@
 
 use crate::core::data::JavaEnum;
 use crate::core::data::OptionValue;
-use crate::core::data::enums::EdgeLabelPlacement;
+use crate::core::data::enums::{EdgeLabelPlacement, PortSide};
 use std::collections::VecDeque;
 
 use crate::java::random::Random;
-use crate::layered::lgraph::LGraph;
+use crate::layered::graph_util::provide_collector_port;
+use crate::layered::lgraph::{LGraph, PortType};
 use crate::layered::options;
 
 /// `DepthFirstCycleBreaker.process`: reverses the edges that close a cycle. The edges are
@@ -47,7 +48,7 @@ pub fn break_cycles(graph: &mut LGraph) {
         search.to_reverse
     };
     for edge in to_reverse {
-        reverse_edge(graph, edge);
+        reverse_edge(graph, edge, true);
         graph.cyclic = true;
     }
 }
@@ -116,7 +117,7 @@ pub fn break_cycles_greedy(graph: &mut LGraph, random: &mut Random) {
             for edge in graph.ports[port].outgoing.clone() {
                 let target = graph.ports[graph.edges[edge].target].node;
                 if flow.mark[flow.id[node]] > flow.mark[flow.id[target]] {
-                    reverse_edge(graph, edge);
+                    reverse_edge(graph, edge, true);
                     graph.cyclic = true;
                 }
             }
@@ -330,19 +331,33 @@ fn is_self_loop(graph: &LGraph, edge: usize) -> bool {
     graph.ports[edge.source].node == graph.ports[edge.target].node
 }
 
-/// `LEdge.reverse(graph, true)` for an edge without collector ports: the ends swap, the edge
-/// moves to the other ports' lists, head and tail labels swap, and the bend points reverse.
-pub fn reverse_edge(graph: &mut LGraph, edge: usize) {
+/// `LEdge.reverse(graph, adaptPorts)`: the ends swap, the edge moves to the other ports' lists,
+/// head and tail labels swap, and the bend points reverse. With `adapt_ports`, an end at a collector
+/// port moves to the node's collector port of the other type instead, an output one on the east
+/// side or an input one on the west side.
+pub fn reverse_edge(graph: &mut LGraph, edge: usize, adapt_ports: bool) {
     let old_source = graph.edges[edge].source;
     let old_target = graph.edges[edge].target;
     remove_edge(&mut graph.ports[old_source].outgoing, edge);
     remove_edge(&mut graph.ports[old_target].incoming, edge);
-    graph.ports[old_target].outgoing.push(edge);
-    graph.ports[old_source].incoming.push(edge);
+    let new_source = if adapt_ports && graph.ports[old_target].collect == Some(PortType::INPUT) {
+        let node = graph.ports[old_target].node;
+        provide_collector_port(graph, node, PortType::OUTPUT, PortSide::EAST)
+    } else {
+        old_target
+    };
+    graph.ports[new_source].outgoing.push(edge);
+    let new_target = if adapt_ports && graph.ports[old_source].collect == Some(PortType::OUTPUT) {
+        let node = graph.ports[old_source].node;
+        provide_collector_port(graph, node, PortType::INPUT, PortSide::WEST)
+    } else {
+        old_source
+    };
+    graph.ports[new_target].incoming.push(edge);
     let label_ids = graph.edges[edge].labels.clone();
     let edge = &mut graph.edges[edge];
-    edge.source = old_target;
-    edge.target = old_source;
+    edge.source = new_source;
+    edge.target = new_target;
     for id in label_ids {
         let label = &mut graph.labels[id];
         let placement = label
@@ -376,7 +391,7 @@ pub fn restore_reversed_edges(graph: &mut LGraph) {
             for port in graph.nodes[node].ports.clone() {
                 for edge in graph.ports[port].outgoing.clone() {
                     if graph.edges[edge].reversed {
-                        reverse_edge(graph, edge);
+                        reverse_edge(graph, edge, false);
                     }
                 }
             }
