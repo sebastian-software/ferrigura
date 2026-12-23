@@ -65,6 +65,15 @@ Every edge keeps its own path element, with its id, its classes, its `linkStyle`
 
 The draw animation draws each path as it stands: the lead draws the shared line with its own route, and every other edge draws up to its join. Mermaid's moving dashes (`animate`) run along each path the same way, and edges with different animations do not merge.
 
+### Routing slots
+
+Between two layers, ELK runs the segments across the layer direction in slots, one beside the other, in an order that keeps crossings few. It counts a crossing per pair of edges and knows nothing of merged edges: a line that crosses a shared line counts once for each edge on it, and a crossing beside the fork of a shared line weighs no more than one on a free stretch. Where edges merge, the renderer then swaps the slots of two segments of one channel where that lowers the cost of the drawing:
+
+- each crossing counts once, however many merged edges run where it lies;
+- a crossing within 14 of a fork or a join, along the stretch of the shared line where the leaving line turns off it, weighs two crossings more.
+
+A swap that only shortens lines is not taken, and no swap adds a crossing. Only the moved segments change their coordinate, so the nodes, the ends of every edge and the drawing's size stay. A swap is refused where a moved segment would pass a node, a subgraph's border or a label it did not pass before, come within 10 (ELK's spacing between edges) of another line, or shorten a segment leading into it below the room of a rounded turn. Segments that would come too close to a moved one in its new slot move with it, up to 24 segments. The passes, the slots a segment may swap with and the pairs of segments the step looks at are bounded, the last in step with the size of the drawing. The step runs before the members of a merged group are cut back to the line they join (`flowchart/slots.rs`). With `elk.mergeEdges: false`, and in the classic and the hand-drawn look, the routes are ELK's.
+
 ## Draw animation
 
 `RenderOptions::animation` optionally adds a one-time draw effect ([0021](../decisions/0021-optional-svg-draw-animation.md)).

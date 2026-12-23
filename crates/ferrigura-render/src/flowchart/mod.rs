@@ -14,6 +14,7 @@ pub(crate) mod merge;
 pub mod pilot;
 pub(crate) mod placement;
 pub mod policy;
+pub(crate) mod slots;
 pub mod style;
 #[cfg(feature = "tala")]
 mod tala;

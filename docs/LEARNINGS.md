@@ -341,6 +341,10 @@ only TALA's optimization level and uses 15 render samples per fixture after
 5 warmups. Every fixture produces the same SVG bytes under both profiles.
 [TALA benchmark harness](../tools/tala-pilot/README.md#benchmark-a-release-build)
 
+### The snapshot manifest is written with TALA built in
+
+The facade's `tala` feature is off by default, but `ferrigura-cli` turns it on, so a Cargo run over the workspace builds the facade with TALA. `cargo test --release --test snapshots` does, and the manifest holds the TALA layouts of the fixtures that ask for `layout: tala`. With `-p ferrigura` the facade builds without TALA, those fixtures fall back to ELK, and `UPDATE_SNAPSHOTS=1` writes their ELK hashes. **Where:** `Cargo.toml`, `crates/ferrigura-cli/Cargo.toml` (`[features]`), `crates/ferrigura/tests/snapshots/svg.tsv`.
+
 ### TypeScript 7 ships a compiler, not the compiler API
 
 The `typescript` package from 7.0 on runs the native compiler. It exports neither the JavaScript compiler API nor its `bin` scripts. A script that needs `tsc` reads the path from `bin.tsc` in `typescript/package.json`. A tool that imports `typescript` for its API fails under 7. typescript-eslint accepts only `typescript` below 6.1 and crashes on 7 with `Cannot read properties of undefined (reading 'Intrinsic')`. The homepage therefore installs TypeScript 7 as `@typescript/native` (`npm:typescript@…`), which provides `tsc` for `pnpm typecheck`. Its `typescript` dependency is Microsoft's `@typescript/typescript6`, which reexports the TypeScript 6 API for the ESLint plugins and installs its compiler only as `tsc6`. `@typescript/native` is also the name under which typescript-eslint and ardo look for the native API. `@napi-rs/cli` brings its own TypeScript 6 for the same reason. **Where:** `homepage/package.json`, `node/scripts/verify-consumer.mjs`.

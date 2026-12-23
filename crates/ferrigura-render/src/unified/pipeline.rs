@@ -914,6 +914,8 @@ fn apply_layout(
     // The edges of a merged group draw the line they share once.
     if measured.data.merge_edges {
         let groups = crate::flowchart::merge::groups(&measured.data);
+        // ELK's routing slots in a better order where a shared line runs.
+        crate::flowchart::slots::reorder(&mut measured.data, &groups);
         crate::flowchart::merge::join(&mut measured.data.edges, &groups);
     }
     // A class relation's cardinalities stand beside its ends.
