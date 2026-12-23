@@ -241,15 +241,17 @@ exports the resulting SVG unchanged.
 See [the preview's README](../tools/animation/README.md) for its playback and
 ordering rules.
 
-The Ardo site in `homepage/` uses the shared Ferramenta page systems: Monografie
-for the homepage, with the Monografie header and footer on every page, and the
-Ferra reading layout for the documentation. Its only local stylesheet holds the
-homepage's specimens, every rule under an `fgr-` class.
+The Ardo site in `homepage/` uses the shared Ferramenta page systems from
+`ferramenta-family`: the dark Foundry edition of Monografie for the homepage, the
+light Monografie header and footer on every other page, and the Ferra reading
+layout for the documentation. Its only local stylesheet holds the homepage's
+specimens, every rule under an `fgr-` class.
 Its documentation routes are generated from the repository's canonical Markdown;
 edit those source files rather than the ignored generated routes. The authored
 entry guide lives in `homepage/content/`. The figures of the homepage's
 checks come from the coverage table of `docs/diagrams/README.md` and the
-snapshot manifest; the figures of the match with Mermaid 12.4.1 that
+snapshot manifest, and its render times from the render time section of
+`docs/comparisons/README.md`; the figures of the match with Mermaid 12.4.1 that
 ferrigura started from are a fixed record in `homepage/app/data/origin.json`.
 Register a new top-level documentation page in the `featured` map of
 `homepage/scripts/site-pages.mjs` under its navigation section, such as `guide/`.
@@ -257,9 +259,12 @@ Register a new top-level documentation page in the `featured` map of
 From `homepage/`, run `pnpm install`, then `pnpm dev` for a local server.
 Every Ferrigura drawing is generated from the current Rust source through
 `homepage/scripts/source-renderer.mjs`. Run `pnpm sample:write` to refresh the
-homepage specimens. A diagram in the
-README or under `docs/` is an image, never a `mermaid` block: write its text to
-`docs/images/<name>.mmd`, link `<name>.svg`, and run `pnpm docs-diagrams:write`,
+homepage specimens. They use the `auto` color scheme, except for the XY and
+quadrant charts, which take one palette per render and are drawn `dark`.
+`pnpm typecheck` sets aside the `exactOptionalPropertyTypes` diagnostics in the
+sources of `ferramenta-family`, which ships TypeScript, and reports every other one.
+A diagram in the README or under `docs/` is an image, never a `mermaid` block:
+write its text to `docs/images/<name>.mmd`, link `<name>.svg`, and run `pnpm docs-diagrams:write`,
 which renders it in both color schemes. Commit generated
 files with changes that move the output. `pnpm verify` checks the drawings
 against the source, website code, rendered links and browser behavior. No

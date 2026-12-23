@@ -16,7 +16,28 @@ const svgDirectory = new URL('../app/data/diagrams/', import.meta.url);
 const recorded = check ? JSON.parse(await readFile(target, 'utf8')) : undefined;
 const platform = `${process.platform}-${process.arch}`;
 
-/** The gallery: one everyday diagram of each of the ten types, each with a plain description. */
+/** The drawing beside its text at the top of the page. */
+const opening = {
+  id: 'release',
+  label: 'Release',
+  description:
+    'A push builds the docs and draws the diagrams. If every link resolves, the site is published. Otherwise the author fixes the page and the docs build again.',
+  source: `flowchart TD
+  push([Push to main]) --> build[Build the docs]
+  build --> draw[Draw the diagrams]
+  draw --> links{Links resolve?}
+  links -->|yes| store[(Static site)]
+  links -->|no| fix[Fix the page]
+  fix --> build
+  store --> live([Docs are live])
+`,
+};
+
+/**
+ * The gallery: one everyday diagram of each of the ten types, each with a plain description.
+ * The quadrant and XY charts write their colors as attributes, so `auto` draws only their light
+ * set (docs/diagrams/quadrant.md, docs/diagrams/xychart.md); they name the page's dark scheme.
+ */
 const gallery = [
   {
     id: 'flowchart',
@@ -174,6 +195,7 @@ const gallery = [
   {
     id: 'quadrant',
     label: 'Quadrant',
+    scheme: 'dark',
     description:
       'Four pages of a guide placed by how often they are read and how out of date they are; the setup page is read most and needs an update.',
     source: `quadrantChart
@@ -193,6 +215,7 @@ const gallery = [
   {
     id: 'xychart',
     label: 'XY chart',
+    scheme: 'dark',
     description:
       'Diagrams rendered per month in a documentation build, from January to June, as bars with a line over them; the number grows every month.',
     source: `xychart-beta
@@ -310,17 +333,12 @@ const renderer = await createSourceRenderer();
 try {
   const svgs = new Map();
   /** Renders twice, checks the contract the page describes, and keeps the file. */
-  const render = (file, source, options) => {
-    const svg = renderer.render(source, {
-      colorScheme: 'light',
-      ...options,
-      id: `homepage-${file}`,
-    });
-    assert.equal(
-      svg,
-      renderer.render(source, { colorScheme: 'light', ...options, id: `homepage-${file}` }),
-      `${file} must render the same twice`
-    );
+  const render = (file, source, colorScheme) => {
+    const options = { colorScheme, id: `homepage-${file}` };
+    const svg = renderer.render(source, options);
+    assert.equal(svg, renderer.render(source, options), `${file} must render the same twice`);
+    if (colorScheme === 'auto')
+      assert.match(svg, /light-dark\(/, `${file} does not carry both palettes`);
     assert.match(svg, /<text\b/, `${file} has no SVG text`);
     assert.match(svg, /@font-face/, `${file} embeds no font`);
     assert.doesNotMatch(svg, /<foreignObject\b|<script\b/, `${file} contains HTML or script`);
@@ -328,38 +346,33 @@ try {
     return `${file}.svg`;
   };
 
-  const samples = gallery.map((sample) => ({ ...sample, file: render(sample.id, sample.source) }));
-  const hierarchy = {
-    samples: hierarchySamples.map((sample) => ({
-      ...sample,
-      file: render(`hierarchy-${sample.id}`, sample.source),
-    })),
-    // The second sample again, on a dark ground.
-    dark: render(`hierarchy-${hierarchySamples[1].id}-dark`, hierarchySamples[1].source, {
-      colorScheme: 'dark',
-    }),
-  };
-  for (const sample of hierarchy.samples) {
-    assert.match(svgs.get(sample.file), /data-role="/, `${sample.id} carries no role`);
-  }
+  // The page's own drawings carry both palettes and take the one of the pane they stand on.
+  const example = { ...opening, file: render(opening.id, opening.source, 'auto') };
+  const samples = gallery.map(({ scheme = 'auto', ...sample }) => {
+    const file = render(sample.id, sample.source, scheme);
+    const [width, height] = /viewBox="\S+ \S+ (\S+) (\S+)"/.exec(svgs.get(file)).slice(1);
+    // A drawing far wider than tall stands below its text, not beside it.
+    return { ...sample, scheme, wide: width / height > 2.2, file };
+  });
+  // render-comparisons.mjs draws these beside the other renderers.
+  const hierarchy = { samples: hierarchySamples };
   const sequence = gallery.find(({ id }) => id === 'sequence');
   const schemes = {
     source: sequence.source,
     description: sequence.description,
-    light: render('scheme-light', sequence.source, { colorScheme: 'light' }),
-    dark: render('scheme-dark', sequence.source, { colorScheme: 'dark' }),
+    light: render('scheme-light', sequence.source, 'light'),
+    dark: render('scheme-dark', sequence.source, 'dark'),
   };
 
-  // What one file carries, counted in the first gallery diagram.
-  const first = samples[0];
-  const svg = svgs.get(first.file);
+  // What one file carries, counted in the drawing at the top of the page.
+  const svg = svgs.get(example.file);
   const fonts = [...svg.matchAll(/url\(data:font\/[a-z0-9]+;base64,([A-Za-z0-9+/=]+)\)/g)];
   // The decision node's label: each word placed at the width the default font gives it.
-  const node = svg.slice(svg.indexOf('-flowchart-decision-'));
+  const node = svg.slice(svg.indexOf('-flowchart-links-'));
   const label = /<g class="label"[^>]*>[\s\S]*?<\/text><\/g><\/g>/.exec(node)?.[0];
-  assert(label, 'The flowchart has no label for its decision node');
+  assert(label, 'The drawing has no label for its decision node');
   const file = {
-    sample: first.id,
+    sample: example.id,
     bytes: Buffer.byteLength(svg),
     fontFaces: fonts.length,
     fontBytes: fonts.reduce((total, [, data]) => total + Buffer.from(data, 'base64').length, 0),
@@ -369,7 +382,7 @@ try {
     // One label as it stands in the file, indented at each tag for reading.
     label: indent(label),
   };
-  assert(file.fontFaces > 0 && file.fontBytes > 0, 'The flowchart embeds no font data');
+  assert(file.fontFaces > 0 && file.fontBytes > 0, 'The drawing embeds no font data');
 
   const exact = !check || recorded.platform === platform;
   // Elsewhere the check compares against the recording; a digit more or less in
@@ -378,6 +391,7 @@ try {
   const data = {
     renderedWith: { ferrigura: 'repository source' },
     platform: check ? recorded.platform : platform,
+    example,
     samples,
     hierarchy,
     schemes,
