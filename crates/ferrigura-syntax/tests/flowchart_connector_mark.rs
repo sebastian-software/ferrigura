@@ -6,7 +6,7 @@ use ferrigura_syntax::flowchart::parse;
 #[test]
 fn an_edge_is_marked_with_true_or_a_text_and_unmarked_with_false() {
     let diagram = parse(
-        "flowchart TD\n  A e1@--> B\n  C e2@--> D\n  E e3@--> F\n  G e4@--> H\n  e1@{ connector: true }\n  e2@{ connector: \" R \" }\n  e3@{ connector: true }\n  e3@{ connector: false }\n  e4@{ connector: [1] }\n",
+        "flowchart TD\n  A e1@--> B\n  C e2@--> D\n  E e3@--> F\n  G e4@--> H\n  I e5@--> J\n  e1@{ connector: true }\n  e2@{ connector: \" R \" }\n  e3@{ connector: true }\n  e3@{ connector: false }\n  e4@{ connector: [1] }\n  e5@{ connector: 7 }\n",
     )
     .expect("parses");
     let marks: Vec<Option<&str>> = diagram
@@ -14,7 +14,7 @@ fn an_edge_is_marked_with_true_or_a_text_and_unmarked_with_false() {
         .iter()
         .map(|edge| edge.connector.as_deref())
         .collect();
-    assert_eq!(marks, [Some(""), Some("R"), None, None]);
+    assert_eq!(marks, [Some(""), Some("R"), None, None, Some("7")]);
 }
 
 #[test]
