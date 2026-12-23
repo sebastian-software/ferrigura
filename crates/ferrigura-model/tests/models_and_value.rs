@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use ferrigura_model::CANONICAL_VERSION;
 use ferrigura_model::class::{ClassDiagram, ClassNamespace, ClassNode};
 use ferrigura_model::er::ErDiagram;
-use ferrigura_model::flowchart::FlowchartDiagram;
+use ferrigura_model::flowchart::{FlowchartDiagram, NodeConnector};
 use ferrigura_model::gantt::GanttDiagram;
 use ferrigura_model::js_object::JsObject;
 use ferrigura_model::mindmap::MindmapDiagram;
@@ -454,4 +454,11 @@ fn value_serde_covers_bounds_options_ignored_values_and_early_drop() {
         ("b".to_owned(), Value::Number(2.0)),
     ]));
     let _ = EarlyStopMap::deserialize(multi_entry).expect("early stop map");
+}
+
+#[test]
+fn node_connector_marks_an_airport_unless_it_is_false() {
+    assert!(NodeConnector::Flag(true).is_airport());
+    assert!(!NodeConnector::Flag(false).is_airport());
+    assert!(NodeConnector::Text("letter".to_owned()).is_airport());
 }

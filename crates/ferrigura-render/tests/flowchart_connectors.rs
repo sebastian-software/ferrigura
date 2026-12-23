@@ -369,3 +369,85 @@ fn two_airports_read_each_their_own_way() {
     assert_eq!(svg.matches("<title>to Log</title>").count(), 3);
     assert_links_land(&svg);
 }
+
+/// Services that all report to one metrics store, from every layer of the drawing.
+const METRICS: &str = "flowchart LR
+  Edge[Edge proxy] --> Auth[Auth]
+  Edge --> Users[Users]
+  Edge --> Cart[Cart]
+  Edge --> Search[Search]
+  Auth --> Tokens[Tokens]
+  Users --> Profiles[Profiles]
+  Users --> Prefs[Preferences]
+  Cart --> Pricing[Pricing]
+  Cart --> Stock[Stock]
+  Pricing --> Tax[Tax]
+  Pricing --> Promo[Promotions]
+  Search --> Ranker[Ranker]
+  Ranker --> Index[Index]
+  Stock --> Supplier[Supplier API]
+  Auth -.-> M[(Metrics)]
+  Users -.-> M
+  Cart -.-> M
+  Search -.-> M
+  Tokens -.-> M
+  Profiles -.-> M
+  Prefs -.-> M
+  Pricing -.-> M
+  Stock -.-> M
+  Tax -.-> M
+  Promo -.-> M
+  Ranker -.-> M
+  Index -.-> M
+  Supplier -.-> M
+  M --> Dash[Dashboards]
+";
+
+#[test]
+fn the_automatic_choice_tries_its_candidates_and_keeps_its_links() {
+    // Whatever the choice keeps, every marker links to one in the drawing.
+    for text in [PIPELINE, METRICS] {
+        let svg = render(on(), text);
+        assert_links_land(&svg);
+    }
+    // A hand airport is cut first, and stays whatever the choice adds.
+    let text = format!(
+        "{PIPELINE}  Lint --> Log[(Log)]\n  Build --> Log\n  Smoke --> Log\n  Log@{{ connector: true }}\n"
+    );
+    let svg = render(on(), &text);
+    assert_eq!(svg.matches("<title>to Log</title>").count(), 3);
+    assert_links_land(&svg);
+}
+
+#[test]
+fn an_airport_in_a_subgraph_moves_with_it() {
+    let text = "flowchart TB
+  Upload([Upload file]) --> Scan[Virus scan]
+  Scan --> Parse[Parse document]
+  Parse --> Extract[Extract fields]
+  Extract --> Match{Customer known?}
+  Match -->|yes| Attach[Attach to account]
+  Match -->|no| Create[Create account]
+  Create --> Attach
+  Attach --> Notify[Notify customer]
+  Notify --> Archive([Archived])
+  subgraph Platform [Platform services]
+    direction TB
+    Errors[Error handler] --> Retry[Retry queue]
+    Retry --> DeadLetter[(Dead letters)]
+  end
+  Scan -->|infected| Errors
+  Parse -->|unreadable| Errors
+  Extract -->|missing fields| Errors
+  Create -->|duplicate| Errors
+  Notify -->|bounced| Errors
+  Errors@{ connector: name }
+";
+    let svg = render(serde_json::json!({}), text);
+    assert_eq!(svg.matches("<title>to Error handler</title>").count(), 5);
+    assert_links_land(&svg);
+    // The subgraph stands beside the flow, to the right of its first step.
+    let (ex, _) = places(&svg, "flowchart-Errors")[0];
+    let (ux, _) = places(&svg, "flowchart-Upload")[0];
+    assert!(ex > ux, "Errors at {ex}; Upload at {ux}");
+}
