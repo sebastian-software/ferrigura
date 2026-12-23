@@ -591,6 +591,7 @@ fn edges(
             look: globals.look.clone(),
             animate: raw.animate,
             animation: raw.animation.clone(),
+            connector: raw.connector.clone(),
             curve,
             ..Edge::default()
         });

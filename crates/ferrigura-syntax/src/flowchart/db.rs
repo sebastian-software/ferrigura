@@ -315,6 +315,7 @@ impl Db {
             interpolate: self.default_interpolate.clone(),
             animate: None,
             animation: None,
+            connector: None,
         };
         if let Some(text) = &link.text {
             // `sanitizeText(linkTextObj.text.trim())`, then one pair of surrounding quotes is removed.
@@ -666,7 +667,10 @@ fn label_kind(value: Option<&Yaml>) -> LabelType {
     }
 }
 
-/// The edge fields of shape data: `animate`, `animation` and `curve` (the interpolation).
+/// The edge fields of shape data: `animate`, `animation` and `curve` (the interpolation), and
+/// ferrigura's own `connector`: `true` marks the edge to be cut into connectors, a non-empty
+/// string marks it with that text on its markers, and `false` or null clears the mark. Mermaid 13
+/// drops an edge key it does not know without a word.
 fn apply_edge_data(edge: &mut FlowEdge, pairs: &[(String, Yaml)]) {
     if let Some(value) = field(pairs, "animate") {
         match value {
@@ -680,6 +684,15 @@ fn apply_edge_data(edge: &mut FlowEdge, pairs: &[(String, Yaml)]) {
     }
     if let Some(value) = field(pairs, "curve") {
         edge.interpolate = (!matches!(value, Yaml::Null)).then(|| value.js_string());
+    }
+    if let Some(value) = field(pairs, "connector") {
+        edge.connector = match value {
+            Yaml::Bool(true) => Some(String::new()),
+            Yaml::String(text) if !js_trim(text).is_empty() => Some(js_trim(text).to_owned()),
+            Yaml::Number(_) => Some(value.js_string()),
+            Yaml::Bool(false) | Yaml::Null => None,
+            _ => edge.connector.take(),
+        };
     }
 }
 

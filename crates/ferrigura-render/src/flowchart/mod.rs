@@ -123,34 +123,88 @@ pub fn render_with_overrides(
     overridden: &dyn Fn(&str) -> bool,
 ) -> Result<String, RenderError> {
     let config = Config::of(input);
-    let mut measured = measure(input, true)?;
-    pipeline::lay_out_for_render(&mut measured, &config)?;
-    cut_long_edges(input, &config, &mut measured)?;
+    let measured = lay_out_with_connectors(input, &config)?;
     paint_measured(input, &measured, &config, animation, overridden)
 }
 
-/// With `elk.connectors`, cuts the edges that [`connectors::select`] chooses on the diagram ELK
-/// has laid out, `measured`, and lays the diagram out again without them.
+/// Measures and lays out a flowchart for ELK, with its connectors ([`connectors`]): the edges its
+/// shape data marks are cut, and with `elk.connectors` the automatic choice cuts more where that
+/// clearly pays. Without either, this is one measure and one layout.
+///
+/// The automatic choice lays the diagram out whole first, reads its candidates off that drawing
+/// ([`connectors::candidates`]) and tries them one at a time, the most promising first: each try
+/// is one more layout with the candidate cut, and it stays when [`connectors::pays`] against the
+/// drawing before and its markers stand clear. At most [`connectors::MAX_LETTERS`] letters are
+/// drawn, the marked edges' first, and each try that stays takes one, so a render runs at most
+/// five layouts.
 ///
 /// # Errors
 ///
 /// Returns the errors of the measure and the layout.
-fn cut_long_edges(
+fn lay_out_with_connectors(
     input: &Context<'_, FlowchartDiagram, Section<'_>>,
     config: &Config<'_>,
-    measured: &mut Measured,
-) -> Result<(), RenderError> {
-    if !connectors::wanted(config) {
-        return Ok(());
+) -> Result<Measured, RenderError> {
+    let mut measured = measure(input, true)?;
+    let marked = if connectors::drawn(config) {
+        connectors::marked(&measured.data)
+    } else {
+        Vec::new()
+    };
+    if !connectors::automatic(config) {
+        return if marked.is_empty() {
+            pipeline::lay_out_for_render(&mut measured, config).map(|()| measured)
+        } else {
+            lay_out_cut(input, config, &marked).map(|(cut, _)| cut)
+        };
     }
-    let cuts = connectors::select(&measured.data);
-    if cuts.is_empty() {
-        return Ok(());
+    pipeline::lay_out_for_render(&mut measured, config)?;
+    // Read off the whole drawing, where a cut edge still ends at its target.
+    let candidates = connectors::candidates(&measured.data, &marked);
+    let letters = connectors::letter_count(&measured.data, &marked);
+    let mut cuts = marked;
+    if !cuts.is_empty() {
+        measured = lay_out_cut(input, config, &cuts)?.0;
     }
-    let mut cut = measure_cut(input, true, &cuts)?;
-    pipeline::lay_out_for_render(&mut cut, config)?;
-    *measured = cut;
-    Ok(())
+    let mut metrics = connectors::Metrics::of(&measured.data);
+    // Each try that stays takes one more letter.
+    let tries = connectors::MAX_TRIALS.min(connectors::MAX_LETTERS.saturating_sub(letters));
+    for candidate in candidates.into_iter().take(tries) {
+        let trial_cuts = [cuts.as_slice(), candidate.as_slice()].concat();
+        let (trial, markers) = lay_out_cut(input, config, &trial_cuts)?;
+        let trial_metrics = connectors::Metrics::of(&trial.data);
+        if connectors::pays(&metrics, &trial_metrics) && markers.clear(&trial.data) {
+            measured = trial;
+            metrics = trial_metrics;
+            cuts = trial_cuts;
+        }
+    }
+    Ok(measured)
+}
+
+/// Measures the flowchart with the edges of `cuts` cut into connectors and lays it out with the
+/// markers beside their nodes ([`connectors::Markers`]). Returns the layout and the markers.
+///
+/// # Errors
+///
+/// Returns the errors of the measure and the layout.
+fn lay_out_cut(
+    input: &Context<'_, FlowchartDiagram, Section<'_>>,
+    config: &Config<'_>,
+    cuts: &[String],
+) -> Result<(Measured, connectors::Markers), RenderError> {
+    let mut measured = measure_cut(input, true, cuts)?;
+    let markers = connectors::Markers::take_out(&mut measured.data);
+    pipeline::lay_out_adjusted(
+        &mut measured,
+        config,
+        &markers.reserved(),
+        |graph, data, state| {
+            markers.put_back(graph, data, state);
+            true
+        },
+    )?;
+    Ok((measured, markers))
 }
 
 fn paint_measured(

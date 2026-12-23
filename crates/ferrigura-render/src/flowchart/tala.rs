@@ -157,6 +157,15 @@ pub fn render_automatic_with_overrides(
 ) -> Result<String, RenderError> {
     let config = Config::of(input);
     let mut elk = super::measure(input, true)?;
+    // A diagram with connectors stays with ELK, which draws them. The small cycles TALA may take
+    // are too small for automatic ones.
+    if super::connectors::drawn(&config)
+        && (!super::connectors::marked(&elk.data).is_empty()
+            || (super::connectors::automatic(&config) && !cycle(&elk)))
+    {
+        let elk = super::lay_out_with_connectors(input, &config)?;
+        return super::paint_measured(input, &elk, &config, animation, overridden);
+    }
     // TALA lays out the edges each on its own.
     let candidate = if !cycle(&elk) {
         None
@@ -166,7 +175,6 @@ pub fn render_automatic_with_overrides(
         Some(elk.clone())
     };
     crate::unified::pipeline::lay_out_for_render(&mut elk, &config)?;
-    super::cut_long_edges(input, &config, &mut elk)?;
     if let Some(mut tala) = candidate
         && elk.data.edges.iter().any(|e| e.points.len() > 2)
         && matches!(solve(&mut tala, &config, true), Ok(true))

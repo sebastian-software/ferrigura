@@ -1,0 +1,32 @@
+---
+description: >-
+  A support flow whose survey leads back to the triage, with that edge marked
+  by hand (connector: true) and elk.connectors off: only the marked edge is cut,
+  into markers beside the survey and the triage, and its label stays on the
+  stub to its exit marker.
+---
+flowchart TD
+  New([Ticket opened]) --> Triage{Category?}
+  Triage -->|billing| Billing[Billing queue]
+  Triage -->|bug| Repro[Reproduce bug]
+  Triage -->|question| FAQ[Suggest FAQ article]
+  FAQ --> Solved{Solved?}
+  Solved -->|yes| Close
+  Solved -->|no| Agent[Assign agent]
+  Billing --> Refund{Refund due?}
+  Refund -->|yes| Pay[Issue refund]
+  Refund -->|no| Explain[Explain charges]
+  Pay --> Close
+  Explain --> Close
+  Repro --> Found{Reproduced?}
+  Found -->|no| AskInfo[Ask for details]
+  AskInfo --> Repro
+  Found -->|yes| Fix[Fix in next release]
+  Fix --> Release[Ship release]
+  Release --> Notify[Notify customer]
+  Agent --> Answer[Answer customer]
+  Answer --> Notify
+  Notify --> Close([Ticket closed])
+  Close e1@--> Survey[Send survey]
+  Survey e2@-->|unhappy| Triage
+  e2@{ connector: true }

@@ -143,6 +143,11 @@ pub struct FlowEdge {
     pub animate: Option<bool>,
     /// `animation` from the edge's shape data.
     pub animation: Option<String>,
+    /// `connector` from the edge's shape data, ferrigura's own: `Some` cuts the edge into two
+    /// markers (`docs/diagrams/flowchart.md#connectors`), with the text the markers show, empty
+    /// for the next free letter. Left out of the canonical JSON when `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connector: Option<String>,
 }
 
 /// A subgraph.

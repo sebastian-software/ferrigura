@@ -67,16 +67,25 @@ The draw animation draws each path as it stands: the lead draws the shared line 
 
 ### Connectors
 
-`elk.connectors: true` cuts the longest edges of a dense flowchart, as the off-page connectors of a classic flowchart do. A cut edge is not drawn across the drawing: its source leads to a small exit marker, a filled tag with a letter, and an entry marker with the same letter, an outlined tag, leads into its target. The tags point along the flow. Each marker is a link to its partner, `<a xlink:href="#…">` with the partner's id, and carries a `<title>` that names the node at the other end (`B: to Notify author`, `B: from Lint, Build`). The marker under the pointer and the marker a link has jumped to take a heavier outline. It applies to the default look on the ELK path; the classic and hand-drawn looks and TALA draw every edge.
+A connector cuts an edge in two, as the on-page connectors of a classic flowchart do. A cut edge is not drawn across the drawing: its source leads to a small exit marker, a filled tag with a letter, and an entry marker with the same letter, an outlined tag, leads into its target. Each marker is a link to its partner, `<a xlink:href="#…">` with the partner's id, and carries a `<title>` that names the node at the other end (`A: to Notify author`, `A: from Lint, Build`). The marker under the pointer and the marker a link has jumped to take a heavier outline. Connectors apply to the default look on the ELK path; the classic and hand-drawn looks and TALA draw every edge, and a diagram with connectors stays with ELK when the engine is chosen automatically.
 
-The edges to cut are chosen on the drawing ELK lays out with every edge (`flowchart/connectors.rs`), and the diagram is then laid out again with the markers in their place, so a render with connectors runs the layout twice:
+An edge is cut in two ways (`flowchart/connectors.rs`):
 
-- A diagram with fewer than 16 nodes or 20 edges gets no connector.
-- The edges are taken by their target: the cut edges into one target that are drawn alike share one entry marker and one letter. A target gets a connector when the route of one of its edges is at least 4 times the median route of the diagram and its two nodes stand at least twice the median apart; its other edges with routes at least twice the median and nodes as far apart are cut with it. The target whose long routes add up to the most comes first.
-- A diagram gets at most 6 connectors, and one for each 10 edges. Letters run `A` to `Z`, then `AA`.
-- An edge whose removal would split the drawing into more separate parts than it has is kept, and so are invisible edges, self-loops and edges to or from a subgraph.
+- **By hand.** The edge's shape data marks it: `A e1@--> B` with `e1@{ connector: true }`, as `animate` is set. `connector: "R"` shows `R` on its markers in place of a letter; `false` or `null` takes the mark back. A mark needs no setting, since it is its own opt-in. A marked edge is always cut, unless it is a self-loop, invisible, or meets a subgraph. Mermaid 13 drops an edge key it does not know without a warning, so a marked diagram renders there with the edge whole.
+- **Automatically**, with `elk.connectors: true`, where cutting clearly pays. The diagram is laid out whole first, and its candidates are read off that drawing, measured in layers, the median distance along the flow between the nodes of a forward edge:
+  - a back edge, whose target stands before its source in the flow, that jumps at least 4 layers;
+  - the edges into a hub, a node that takes in at least 4 edges of which at least 3 are far, with routes longer than 1.5 times the median route. A hub's far edges are cut together and its short ones are kept.
 
-The cut edge keeps its id, its classes, its styles and its label on the short edge to its exit marker, which ends without an arrowhead: the label of a branch reads at the step it leaves. The edge from the entry marker takes the arrowhead of the first cut edge into it. The cut edges of one source to one target share an exit marker. An exit marker follows its source in the order of the nodes and an entry marker precedes its target. ELK places a marker in the rank next to its node but may set it well to the side, so that the short edge to it can itself run far in a crowded rank.
+  A candidate is one target and stroke, and so one letter. Candidates are ordered by the length of the routes they take away, and the first are tried, one at a time, each with a layout of its own. A try stays when the drawing it gives against the drawing before it is no larger in area, has no more crossings, and has a total edge length at least 10% shorter, and when its markers stand clear of every other node and route. Otherwise the drawing stays as it was. A diagram with fewer than 16 nodes or 20 edges gets no automatic connector, and an edge whose cut would split the drawing is kept, except where a hub alone would stand apart with its entry marker.
+
+A diagram shows at most 3 letters: the marked edges take the first letters and the automatic choice fills up to 3, so it tries at most 3 candidates, fewer by the letters of the marked edges. A render runs one layout without connectors, two with marked edges only, and at most five with the setting: the whole drawing, the marked edges, and the tries.
+
+The cut edges into one target that are drawn alike share one entry marker and one letter; the cut edges of one source to one target share an exit marker. Letters run `A` to `Z`, then `AA`, and pass over the texts of marked edges. The cut edge keeps its id, its classes, its styles and its label on the stub to its exit marker, which ends without an arrowhead: the label of a branch reads at the step it leaves. The stub from the entry marker takes the look and the arrowhead of the first cut edge into it.
+
+The markers take no part in the layout. Their room is kept beside their node as a self-loop's is (`Node::beside`), and they are set into it after the layout:
+
+- An exit marker stands on the side of its source after it across the flow, the right in a flow from top to bottom and the bottom in a flow from left to right; an entry marker stands on the side of its target before it, the left or the top. Those sides are free of the node's other edges, and its self-loops take the sides that are left. The tags point along their stubs.
+- A stub runs straight out of the node's side, 16 units long, or as long as its label with 4 units at both ends. The label stands beside the stub, before it along the side. Several markers on one side stand one after the other along it, 6 units apart, centered on the node.
 
 ## Draw animation
 
@@ -345,7 +354,7 @@ Terminal labels, `slideTerminalLabelsOffFrames` and the like are in `terminal.rs
 - **Fonts are embedded by default** ([0010](../decisions/0010-text-measurement-and-fonts.md)). Every text run has an explicit `x` in both output modes.
 - **Colors are custom properties with attribute fallbacks** ([0011](../decisions/0011-themes-as-css-variables.md)), and only the themes `redux-color` and `redux-dark-color` ship.
 - **Merged edges.** In the default look, alike edges run together unless `elk.mergeEdges` is `false` ([merged edges](#merged-edges)). Mermaid leaves `mergeEdges` off and, when it is on, merges every edge that ELK can.
-- **Connectors.** `elk.connectors` is ferrigura's own: with it, the longest edges of a dense flowchart end at lettered markers that link to each other ([connectors](#connectors)). Mermaid draws every edge whole.
+- **Connectors.** The edge key `connector` and `elk.connectors` are ferrigura's own: a marked edge, and with the setting an edge whose cut clearly pays, ends at lettered markers beside its nodes that link to each other ([connectors](#connectors)). Mermaid draws every edge whole.
 - **`look: handDrawn`** in the site configuration is drawn with the classic geometry and plain elements.
 - **ELK algorithms.** On the ELK path, `layout: dagre`, the other `elk.*` algorithms and a container's `algorithm` other than layered are laid out with Layered, with a warning ([0012](../decisions/0012-layout-engines-ported-exactly.md)).
 - **Inherited shape names** such as `constructor` are rejected.
