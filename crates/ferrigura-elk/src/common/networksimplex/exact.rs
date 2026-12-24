@@ -61,6 +61,7 @@ struct Tree {
     negative: BinaryHeap<Reverse<(u64, u32)>>,
     /// The nodes of the smaller component of the current exchange.
     small: Vec<u32>,
+    /// The number of the current exchange. The iteration limit is an `i32`, so it cannot overflow.
     epoch: u32,
     /// How far Java's layers are past the layers here, where an exchange moved the head component
     /// instead of the tail.
@@ -252,13 +253,7 @@ impl Tree {
     /// Lists the nodes of the subtree of `start` in [`Self::small`], without the subtree of
     /// `except`, and marks them.
     fn collect(&mut self, start: u32, except: u32) {
-        self.epoch = self.epoch.wrapping_add(1);
-        if self.epoch == 0 {
-            for node in &mut self.nodes {
-                node.mark = 0;
-            }
-            self.epoch = 1;
-        }
+        self.epoch += 1;
         self.small.clear();
         self.small.push(start);
         let mut next = 0;
