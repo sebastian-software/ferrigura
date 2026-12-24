@@ -844,13 +844,32 @@ struct MultilineScanState {
 /// `encodeEntities`: the semicolon that ends a `style` or `classDef` line with a color is dropped,
 /// and `#name;` or `#123;` become placeholders that the renderer decodes.
 pub(crate) fn encode_entities(text: &str) -> String {
-    if !text.contains('#') {
+    if !has_hash_before_semicolon(text) {
         return text.to_owned();
     }
     let dialects = EncodeDialects::of(text);
-    let text = drop_color_semicolons(text, "style", dialects);
-    let text = drop_color_semicolons(&text, "classDef", dialects);
+    let mut text = Cow::Borrowed(text);
+    for word in ["style", "classDef"] {
+        if text.contains(word) {
+            text = Cow::Owned(drop_color_semicolons(&text, word, dialects));
+        }
+    }
     encode_hash_entities(&text, dialects)
+}
+
+/// Whether a line has a `;` after a `#`, as every text that [`encode_entities`] changes has: the
+/// semicolon after a color, or the end of an entity.
+fn has_hash_before_semicolon(text: &str) -> bool {
+    let mut rest = text;
+    while let Some(at) = rest.find('#') {
+        let after = &rest[at + 1..];
+        let line = after.find(JS_LINE_TERMINATORS).unwrap_or(after.len());
+        if after[..line].contains(';') {
+            return true;
+        }
+        rest = &after[line..];
+    }
+    false
 }
 
 /// Maps a [`ParseError`](crate::error::ParseError) produced on `encode_entities(cleaned)` back to
