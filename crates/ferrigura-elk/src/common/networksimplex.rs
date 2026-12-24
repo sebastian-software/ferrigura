@@ -21,7 +21,7 @@
 //! search on from the edges a move made tight (`grow_tight_tree`), and an
 //! exchange updates the cut values on the cycle that the entering edge closes, as Gansner et al.
 //! describe, searches the entering edge among the edges of the smaller component, and moves that
-//! component ([`exact`]). The choices are Java's: the same tree edges in the same order, the
+//! component (`exact`). The choices are Java's: the same tree edges in the same order, the
 //! first negative tree edge in insertion order leaves, the first edge of least slack in edge order
 //! enters, and the layers come out to the bit. Other weights take Java's way.
 //!
