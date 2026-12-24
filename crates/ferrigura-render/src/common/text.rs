@@ -326,7 +326,11 @@ impl TextMemo {
     /// An empty cache, for one render.
     #[must_use]
     pub fn new() -> Self {
-        Self::default()
+        Self {
+            // A sequence diagram measures some dozens of texts. Growing would hash them again.
+            dimensions: HashMap::with_capacity(100),
+            ..Self::default()
+        }
     }
 
     /// `calculateTextDimensions(text, style)`, memoized by `${text}${fontSize}${fontWeight}${fontFamily}`.
