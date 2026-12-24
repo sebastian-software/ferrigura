@@ -107,15 +107,14 @@ pub(crate) fn label(
     } else {
         text
     };
-    let label = ChartLabel::read(
+    ChartLabel::read(
         fonts,
         written,
         font_size,
         marked || markdown,
         weight,
         FontStyle::Normal,
-    )?;
-    Ok((!label.is_plain()).then_some(label))
+    )
 }
 
 /// `/^[-+]?(?:\d+(?:\.\d*)?|\.\d+)$/`: a number, which is a value and never Markdown.

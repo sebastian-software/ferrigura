@@ -1261,7 +1261,7 @@ impl Chart<'_> {
             None,
             FontStyle::Normal,
         )?;
-        if !rich.is_plain() {
+        if let Some(rich) = rich {
             let extra = rich.extra_height();
             rich.write(
                 out,

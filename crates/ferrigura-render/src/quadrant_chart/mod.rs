@@ -233,15 +233,14 @@ impl Rich {
                     return Ok(None);
                 }
                 let markdown = always_on || marked.contains(&text.text);
-                let label = ChartLabel::read(
+                ChartLabel::read(
                     fonts,
                     &text.text,
                     text.font_size,
                     markdown,
                     weight,
                     FontStyle::Normal,
-                )?;
-                Ok((!label.is_plain()).then_some(label))
+                )
             };
         Ok(Self {
             title: match &chart.title {

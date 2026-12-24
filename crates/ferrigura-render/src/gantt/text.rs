@@ -155,8 +155,7 @@ pub(crate) fn rich_task_label(
         .css_reference()
         .is_some();
     let weight = (clickable && registered).then_some(FontWeight::Bold);
-    let label = ChartLabel::read(fonts, raw, conf.font_size as f64, markdown, weight, style)?;
-    Ok((!label.is_plain()).then_some(label))
+    ChartLabel::read(fonts, raw, conf.font_size as f64, markdown, weight, style)
 }
 
 /// A section's name when Mermaid 13 draws it differently from 12.4.1 (D803): with a written
@@ -172,7 +171,7 @@ pub(crate) fn rich_section_label(
     let rows = line_breaks(raw);
     let mut plain = true;
     for row in &rows {
-        if !ChartLabel::read(fonts, row, size, markdown, weight, FontStyle::Normal)?.is_plain() {
+        if ChartLabel::read(fonts, row, size, markdown, weight, FontStyle::Normal)?.is_some() {
             plain = false;
             break;
         }
@@ -180,15 +179,14 @@ pub(crate) fn rich_section_label(
     if plain {
         return Ok(None);
     }
-    let label = ChartLabel::read(
+    ChartLabel::read(
         fonts,
         &rows.join("<br>"),
         size,
         markdown,
         weight,
         FontStyle::Normal,
-    )?;
-    Ok(Some(label))
+    )
 }
 
 /// The weight of a section's name in the lanes: the chart's emphasis
