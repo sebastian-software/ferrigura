@@ -327,16 +327,17 @@ impl SiteConfig {
     }
 
     /// Like [`Self::effective`], but populates only the top-level configuration keys (excluding
-    /// `themeVariables`) and the requested diagram `sections` (plus `diagram_key`), returning the
-    /// resolved `themeVariables` separately without cloning unused diagram sections or the
-    /// site-level `themeVariables` map.
+    /// `themeVariables`) and the requested diagram `sections` (plus `diagram_key`), without cloning
+    /// unused diagram sections or the site-level `themeVariables` map. The second value is the
+    /// sanitized layer of the directive: [`Self::resolve_theme_variables`] resolves the
+    /// `themeVariables` from the two for a caller that reads them.
     #[must_use]
     pub fn effective_for(
         &self,
         diagram_key: Option<&str>,
         sections: &[&str],
         directive: &Value,
-    ) -> (Value, ResolvedThemeVariables) {
+    ) -> (Value, Value) {
         let defaults = cached_defaults();
         let include_key = |key: &str| -> bool {
             key != "themeVariables"
@@ -373,13 +374,7 @@ impl SiteConfig {
         };
         if is_empty_object(directive) {
             resolve_appearance(&mut config, &[&self.settings, defaults], diagram_key);
-            let theme = Theme::from_name(
-                config
-                    .get("theme")
-                    .and_then(Value::as_str)
-                    .unwrap_or(&self.site_theme),
-            );
-            return (config, ResolvedThemeVariables::Site(theme));
+            return (config, Value::empty_object());
         }
         let (directive, sum) = self.prepare_directive(directive);
         assign_selected_with_depth(&mut config, &sum, 2, include_key);
@@ -388,8 +383,7 @@ impl SiteConfig {
             &[&sum, &directive, &self.settings, defaults],
             diagram_key,
         );
-        let resolved = self.resolve_theme_variables(&sum, &config);
-        (config, resolved)
+        (config, sum)
     }
 
     /// The user's theme overrides of a diagram with the directive given, as
@@ -426,10 +420,12 @@ impl SiteConfig {
         (directive, sum)
     }
 
-    /// Resolves the `themeVariables` of the configuration, as `updateCurrentConfig` computes them.
+    /// Resolves the `themeVariables` of a diagram's `config`, as `updateCurrentConfig` computes them;
+    /// `sum` is the sanitized layer of its directive, as [`Self::effective_for`] gives the two.
     /// When the directive leaves `themeVariables` empty or absent, returns
     /// [`ResolvedThemeVariables::Site`] so callers can borrow the cached site-level variables.
-    fn resolve_theme_variables(&self, sum: &Value, config: &Value) -> ResolvedThemeVariables {
+    #[must_use]
+    pub fn resolve_theme_variables(&self, sum: &Value, config: &Value) -> ResolvedThemeVariables {
         let directive_overrides = sum.get("themeVariables");
         let resolved_theme_name = config
             .get("theme")
@@ -1418,8 +1414,8 @@ mod tests {
             ] {
                 for directive in &directives {
                     let full = resolved.effective(diagram_key, directive);
-                    let (scoped, theme_vars) =
-                        resolved.effective_for(diagram_key, sections, directive);
+                    let (scoped, sum) = resolved.effective_for(diagram_key, sections, directive);
+                    let theme_vars = resolved.resolve_theme_variables(&sum, &scoped);
                     let scoped_map = scoped.as_object().expect("scoped config is an object");
                     assert!(!scoped_map.contains_key("themeVariables"));
                     for (key, value) in scoped_map {
