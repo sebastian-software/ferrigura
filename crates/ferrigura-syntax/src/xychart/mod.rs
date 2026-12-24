@@ -10,6 +10,8 @@
 mod db;
 mod scanner;
 
+use std::borrow::Cow;
+
 use ferrigura_model::config::effective;
 use ferrigura_model::value::Value;
 use ferrigura_model::xychart::XyChartDiagram;
@@ -94,25 +96,25 @@ pub fn parse_prepared_with_config(
 /// The statements of `xychart.jison`, read from the tokens. Each reduction that calls the DB does
 /// so at the point where the Jison parser would, so the DB sees the same calls in the same order.
 struct Grammar<'a, 'b> {
-    tokens: &'a [Spanned],
+    tokens: &'b [Spanned<'a>],
     pos: usize,
     source: Source<'a>,
     db: &'b mut XyChartDb,
 }
 
 /// The token that ends the input when the scan has run out of tokens.
-static END: Token = Token::RawEof;
+const END: Token<'static> = Token::RawEof;
 
 impl<'a> Grammar<'a, '_> {
-    /// The token at the position, with the input's lifetime so that it can be read while the DB
-    /// is changed.
-    fn peek(&self) -> &'a Token {
-        let tokens: &'a [Spanned] = self.tokens;
-        tokens.get(self.pos).map_or(&END, |spanned| &spanned.token)
+    /// The token at the position.
+    fn peek(&self) -> Token<'a> {
+        self.tokens
+            .get(self.pos)
+            .map_or(END, |spanned| spanned.token)
     }
 
     /// Takes the token at the position.
-    fn advance(&mut self) -> &'a Token {
+    fn advance(&mut self) -> Token<'a> {
         let token = self.peek();
         self.pos += 1;
         token
@@ -195,24 +197,24 @@ impl<'a> Grammar<'a, '_> {
     /// words of `alphaNum` join with one space where blanks separated them and with none where
     /// they touched, so `title Sales Report` reads `Sales Report` and `R&D-2024` stays as written.
     /// Markdown never occurs.
-    fn text(&mut self) -> Option<String> {
+    fn text(&mut self) -> Option<Cow<'a, str>> {
         match self.peek() {
             Token::Str(text) => {
                 self.pos += 1;
-                Some(text.clone())
+                Some(Cow::Borrowed(text))
             }
             Token::AlphaNum(_) => {
-                let mut joined = String::new();
+                let mut joined = Cow::Borrowed("");
                 let mut end: Option<usize> = None;
-                while let Some(Spanned {
+                while let Some(&Spanned {
                     token: Token::AlphaNum(word),
                     start,
                 }) = self.tokens.get(self.pos)
                 {
-                    if end.is_some_and(|end| *start > end) {
-                        joined.push(' ');
+                    if end.is_some_and(|end| start > end) {
+                        joined.to_mut().push(' ');
                     }
-                    joined.push_str(word);
+                    joined += word;
                     end = Some(start + word.len());
                     self.pos += 1;
                 }
@@ -281,7 +283,7 @@ impl<'a> Grammar<'a, '_> {
     }
 
     /// `bandData: [ commaSeparatedTexts ]`, the categories in order.
-    fn band_data(&mut self) -> Result<Vec<String>, ParseError> {
+    fn band_data(&mut self) -> Result<Vec<Cow<'a, str>>, ParseError> {
         if !matches!(self.advance(), Token::SquareBracesStart) {
             return Err(self.error("expected '['"));
         }
@@ -304,7 +306,7 @@ impl<'a> Grammar<'a, '_> {
 
     /// `plotData: [ dataPoints ]`: each point is a number with an optional label. The points are
     /// returned as their values and labels, the labels raw.
-    fn plot_data(&mut self) -> Result<Vec<(f64, String)>, ParseError> {
+    fn plot_data(&mut self) -> Result<Vec<(f64, &'a str)>, ParseError> {
         if !matches!(self.advance(), Token::SquareBracesStart) {
             return Err(self.error("expected '['"));
         }
@@ -314,9 +316,9 @@ impl<'a> Grammar<'a, '_> {
             let label = match self.peek() {
                 Token::Str(label) => {
                     self.pos += 1;
-                    label.clone()
+                    label
                 }
-                _ => String::new(),
+                _ => "",
             };
             points.push((value, label));
             if !matches!(self.peek(), Token::Comma) {

@@ -26,15 +26,15 @@ enum State {
 }
 
 /// The tokens of the grammar. Each keyword that carries no value is a unit variant; a value is the
-/// text the rule matched (`yytext`), which the grammar may read.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Token {
+/// text the rule matched (`yytext`), which the grammar may read, borrowed from the scanned text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Token<'a> {
     /// `title`.
     Title,
     /// `xychart`.
     XyChart,
     /// `vertical` or `horizontal`, as typed (the grammar compares the text case-sensitively).
-    ChartOrientation(String),
+    ChartOrientation(&'a str),
     /// `x-axis`.
     XAxis,
     /// `y-axis`.
@@ -50,9 +50,9 @@ pub(crate) enum Token {
     /// `]`.
     SquareBracesEnd,
     /// A number with an optional sign and a fraction, as the axis and plot rules read it.
-    NumberWithDecimal(String),
+    NumberWithDecimal(&'a str),
     /// A string between quotes, which may span lines.
-    Str(String),
+    Str(&'a str),
     /// `,`.
     Comma,
     /// `:` on its own.
@@ -64,15 +64,15 @@ pub(crate) enum Token {
     /// `accTitle:`, followed by its value.
     AccTitle,
     /// The rest of the line after `accTitle:`.
-    AccTitleValue(String),
+    AccTitleValue(&'a str),
     /// `accDescr:`, followed by its value.
     AccDescr,
     /// The rest of the line after `accDescr:`.
-    AccDescrValue(String),
+    AccDescrValue(&'a str),
     /// The text of an `accDescr { … }` block, up to its `}`.
-    AccDescrMultiValue(String),
+    AccDescrMultiValue(&'a str),
     /// A word of plain text: `ALPHA`, `NUM`, `&`, `+`, `=`, `*`, `.`, `#`, `-` or `_`.
-    AlphaNum(String),
+    AlphaNum(&'a str),
     /// The end of the input, as the grammar's `EOF` terminal.
     Eof,
     /// Jison's raw end symbol, returned once the input is done. The grammar does not accept it.
@@ -82,9 +82,9 @@ pub(crate) enum Token {
 }
 
 /// A token with the byte offset where it starts in the scanned text.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Spanned {
-    pub(crate) token: Token,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Spanned<'a> {
+    pub(crate) token: Token<'a>,
     pub(crate) start: usize,
 }
 
@@ -120,7 +120,7 @@ fn rules_of(state: State) -> &'static [u8] {
 }
 
 /// Reads the whole text. The result ends with the first `RawEof`, or with the first `Invalid`.
-pub(crate) fn scan(text: &str) -> Vec<Spanned> {
+pub(crate) fn scan(text: &str) -> Vec<Spanned<'_>> {
     let mut scanner = Scanner {
         text,
         pos: 0,
@@ -147,19 +147,23 @@ struct Scanner<'a> {
 }
 
 /// What a matching rule does: a token and the bytes it consumes, or the bytes it skips.
-enum Matched {
-    Token(Token, usize),
+enum Matched<'a> {
+    Token(Token<'a>, usize),
     Skip(usize),
 }
 
-/// Whether `rest` starts with `word`, ignoring ASCII case.
+/// Whether `rest` starts with `word`, ignoring ASCII case. Most positions fail at the first byte.
+#[inline]
 fn starts_with_ci(rest: &str, word: &str) -> bool {
-    rest.as_bytes()
-        .get(..word.len())
-        .is_some_and(|head| head.eq_ignore_ascii_case(word.as_bytes()))
+    let (rest, word) = (rest.as_bytes(), word.as_bytes());
+    matches!((rest.first(), word.first()), (Some(a), Some(b)) if a.eq_ignore_ascii_case(b))
+        && rest
+            .get(..word.len())
+            .is_some_and(|head| head.eq_ignore_ascii_case(word))
 }
 
 /// The keyword `word` (case-insensitive) with `\b` after it: a word character must not follow.
+#[inline]
 fn keyword_len(rest: &str, word: &str) -> Option<usize> {
     if !starts_with_ci(rest, word) {
         return None;
@@ -221,8 +225,8 @@ fn number_len(rest: &str) -> Option<usize> {
     }
 }
 
-impl Scanner<'_> {
-    fn rest(&self) -> &str {
+impl<'a> Scanner<'a> {
+    fn rest(&self) -> &'a str {
         &self.text[self.pos..]
     }
 
@@ -242,7 +246,7 @@ impl Scanner<'_> {
     }
 
     /// The next token: Jison's `next()` called until it returns a token, or the raw end once done.
-    fn next_token(&mut self) -> Spanned {
+    fn next_token(&mut self) -> Spanned<'a> {
         loop {
             if self.done {
                 return Spanned {
@@ -273,7 +277,7 @@ impl Scanner<'_> {
     }
 
     /// The first rule of the current state that matches at the position.
-    fn match_rules(&mut self) -> Option<Matched> {
+    fn match_rules(&mut self) -> Option<Matched<'a>> {
         let state = self.state();
         for &index in rules_of(state) {
             if let Some(matched) = self.rule(index) {
@@ -285,7 +289,7 @@ impl Scanner<'_> {
 
     /// Rule `index` of the generated table. The side effects of the action (the condition stack)
     /// happen only when the rule matches.
-    fn rule(&mut self, index: u8) -> Option<Matched> {
+    fn rule(&mut self, index: u8) -> Option<Matched<'a>> {
         let text = self.text;
         let rest = &text[self.pos..];
         let first = rest.chars().next();
@@ -336,10 +340,7 @@ impl Scanner<'_> {
             8 => {
                 let len = line_len(rest);
                 self.pop();
-                Some(Matched::Token(
-                    Token::AccTitleValue(rest[..len].to_owned()),
-                    len,
-                ))
+                Some(Matched::Token(Token::AccTitleValue(&rest[..len]), len))
             }
             // `accDescr\s*:\s*`: enters acc_descr.
             9 => {
@@ -351,10 +352,7 @@ impl Scanner<'_> {
             10 => {
                 let len = line_len(rest);
                 self.pop();
-                Some(Matched::Token(
-                    Token::AccDescrValue(rest[..len].to_owned()),
-                    len,
-                ))
+                Some(Matched::Token(Token::AccDescrValue(&rest[..len]), len))
             }
             // `accDescr\s*\{\s*`: enters acc_descr_multiline, without a token.
             11 => {
@@ -370,10 +368,7 @@ impl Scanner<'_> {
             // `[^\}]*` in acc_descr_multiline: the text up to `}`, possibly empty.
             13 => {
                 let len = run_until(rest, &['}']);
-                Some(Matched::Token(
-                    Token::AccDescrMultiValue(rest[..len].to_owned()),
-                    len,
-                ))
+                Some(Matched::Token(Token::AccDescrMultiValue(&rest[..len]), len))
             }
             // `xychart-beta\b`, then `xychart\b`.
             14 => keyword_len(rest, "xychart-beta")
@@ -384,10 +379,7 @@ impl Scanner<'_> {
                 .into_iter()
                 .find(|word| starts_with_ci(rest, word))
                 .map(|word| {
-                    Matched::Token(
-                        Token::ChartOrientation(rest[..word.len()].to_owned()),
-                        word.len(),
-                    )
+                    Matched::Token(Token::ChartOrientation(&rest[..word.len()]), word.len())
                 }),
             // `x-axis\b`: enters axis_data.
             16 => {
@@ -436,10 +428,7 @@ impl Scanner<'_> {
             // The number rule, in axis_data and data_inner only.
             23 => {
                 let len = number_len(rest)?;
-                Some(Matched::Token(
-                    Token::NumberWithDecimal(rest[..len].to_owned()),
-                    len,
-                ))
+                Some(Matched::Token(Token::NumberWithDecimal(&rest[..len]), len))
             }
             // `\]` in axis_band_data and data_inner: leaves the state.
             24 => rest.starts_with(']').then(|| {
@@ -468,7 +457,7 @@ impl Scanner<'_> {
             // `[^"]*` in string: the text up to the next quote, possibly empty.
             28 => {
                 let len = run_until(rest, &['"']);
-                Some(Matched::Token(Token::Str(rest[..len].to_owned()), len))
+                Some(Matched::Token(Token::Str(&rest[..len]), len))
             }
             // `\[`: SQUARE_BRACES_START, without a state change.
             29 => rest
@@ -483,7 +472,7 @@ impl Scanner<'_> {
                 let len = rest
                     .find(|c: char| !c.is_ascii_alphabetic())
                     .unwrap_or(rest.len());
-                (len > 0).then(|| Matched::Token(Token::AlphaNum(rest[..len].to_owned()), len))
+                (len > 0).then(|| Matched::Token(Token::AlphaNum(&rest[..len]), len))
             }
             // `:`.
             32 => rest
@@ -502,7 +491,7 @@ impl Scanner<'_> {
                     40 => c == '&',
                     _ => c == '-',
                 };
-                accepted.then(|| Matched::Token(Token::AlphaNum(c.to_string()), 1))
+                accepted.then(|| Matched::Token(Token::AlphaNum(&rest[..1]), 1))
             }
             // `,`.
             34 => rest
@@ -511,7 +500,7 @@ impl Scanner<'_> {
             // `[0-9]+`.
             42 => {
                 let len = digits_run(rest);
-                (len > 0).then(|| Matched::Token(Token::AlphaNum(rest[..len].to_owned()), len))
+                (len > 0).then(|| Matched::Token(Token::AlphaNum(&rest[..len]), len))
             }
             // `\s+`: white space, which runs over line breaks.
             43 => {
