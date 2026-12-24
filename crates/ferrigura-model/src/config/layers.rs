@@ -61,36 +61,26 @@ pub enum ResolvedThemeVariables {
     Custom(Value),
 }
 
+/// What a site configuration without settings reads from the defaults. Its first layer is the
+/// defaults themselves: they hold no null and no list with an item twice, so merging them onto an
+/// empty object copies them.
 struct DefaultSiteBase {
-    merged: Value,
-    first_layer: Arc<Value>,
     secure: Arc<[String]>,
     site_theme: String,
 }
 
 static DEFAULT_SITE_BASE: LazyLock<DefaultSiteBase> = LazyLock::new(|| {
-    let mut merged = Value::empty_object();
-    assign_with_depth(&mut merged, cached_defaults(), 2);
-    let secure: Arc<[String]> = Arc::from(secure_keys(&merged));
-    let site_theme = theme_name(&merged, "default");
-    let mut first_layer = Value::empty_object();
-    assign_with_depth(&mut first_layer, &merged, 2);
+    let defaults = cached_defaults();
     DefaultSiteBase {
-        merged,
-        first_layer: Arc::new(first_layer),
-        secure,
-        site_theme,
+        secure: Arc::from(secure_keys(defaults)),
+        site_theme: theme_name(defaults, "default"),
     }
 });
 
 #[derive(Debug, Clone)]
 enum FirstLayer {
-    /// Process-wide default `first_layer` paired with per-top-level-key deltas for an object
-    /// `settings` configuration.
-    Shared {
-        base: Arc<Value>,
-        overrides: Map<String, Value>,
-    },
+    /// The defaults with per-top-level-key deltas for an object `settings` configuration.
+    Shared { overrides: Map<String, Value> },
     /// Full computed `first_layer` for non-object `settings` values (such as arrays).
     Full(Arc<Value>),
 }
@@ -126,7 +116,7 @@ impl Drop for SiteConfig {
     fn drop(&mut self) {
         drop_iterative(std::mem::take(&mut self.settings));
         match &mut self.first_layer {
-            FirstLayer::Shared { overrides, .. } => {
+            FirstLayer::Shared { overrides } => {
                 for (_, value) in std::mem::take(overrides) {
                     drop_iterative(value);
                 }
@@ -166,7 +156,6 @@ impl SiteConfig {
                 return Self {
                     settings,
                     first_layer: FirstLayer::Shared {
-                        base: Arc::clone(&base.first_layer),
                         overrides: Map::new(),
                     },
                     secure: Arc::clone(&base.secure),
@@ -183,7 +172,7 @@ impl SiteConfig {
                     continue;
                 }
                 let mut single_merged = Map::new();
-                if let Some(base_val) = base.merged.get(key) {
+                if let Some(base_val) = cached_defaults().get(key) {
                     single_merged.insert(key.clone(), base_val.clone());
                 }
                 let mut single_merged_val = Value::Object(single_merged);
@@ -205,17 +194,14 @@ impl SiteConfig {
             }
             return Self {
                 settings,
-                first_layer: FirstLayer::Shared {
-                    base: Arc::clone(&base.first_layer),
-                    overrides,
-                },
+                first_layer: FirstLayer::Shared { overrides },
                 secure: secure.unwrap_or_else(|| Arc::clone(&base.secure)),
                 site_theme: site_theme.unwrap_or_else(|| base.site_theme.clone()),
                 light_theme_variables: OnceLock::new(),
                 dark_theme_variables: OnceLock::new(),
             };
         }
-        let mut merged = base.merged.clone();
+        let mut merged = cached_defaults().clone();
         assign_with_depth(&mut merged, &settings, 2);
         let secure: Arc<[String]> = Arc::from(secure_keys(&merged));
         let site_theme = theme_name(&merged, "default");
@@ -239,8 +225,8 @@ impl SiteConfig {
 
     fn clone_first_layer(&self) -> Value {
         match &self.first_layer {
-            FirstLayer::Shared { base, overrides } => {
-                let mut value = (**base).clone();
+            FirstLayer::Shared { overrides } => {
+                let mut value = cached_defaults().clone();
                 if !overrides.is_empty()
                     && let Value::Object(map) = &mut value
                 {
@@ -344,7 +330,7 @@ impl SiteConfig {
                 && (Some(key) == diagram_key || sections.contains(&key) || is_top_key(key))
         };
         let mut config = match &self.first_layer {
-            FirstLayer::Shared { base, overrides } => match base.as_ref() {
+            FirstLayer::Shared { overrides } => match defaults {
                 Value::Object(map) => {
                     let mut selected = Map::new();
                     for (key, value) in map {
