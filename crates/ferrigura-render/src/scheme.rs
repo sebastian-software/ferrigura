@@ -74,30 +74,39 @@ pub fn both(light: &str, dark: &str) -> String {
         });
         kept.clear();
         dark_only.clear();
-        if let Some(dark_rule) = dark_rule {
-            dark_values.clear();
-            for &(property, value) in &dark_rule.declarations {
-                dark_values.insert(property, value);
+        let merge = |kept: &mut String, dark_only: &mut String, property, light, dark| {
+            if dark == light {
+                push_decl(kept, property, dark);
+            } else if !push_light_dark_decl(kept, property, light, dark) {
+                push_decl(dark_only, property, dark);
+                push_decl(kept, property, light);
             }
+        };
+        if let Some(dark_rule) = dark_rule {
             light_props.clear();
-            for &(property, light_value) in &light_rule.declarations {
-                light_props.insert(property);
-                match dark_values.get(property).copied() {
-                    None => push_decl(&mut kept, property, light_value),
-                    Some(dark_value) if dark_value == light_value => {
-                        push_decl(&mut kept, property, dark_value);
-                    }
-                    Some(dark_value) => {
-                        if !push_light_dark_decl(&mut kept, property, light_value, dark_value) {
-                            push_decl(&mut dark_only, property, dark_value);
-                            push_decl(&mut kept, property, light_value);
+            if same_properties(light_rule, dark_rule, &mut light_props) {
+                for (&(property, light_value), &(_, dark_value)) in
+                    light_rule.declarations.iter().zip(&dark_rule.declarations)
+                {
+                    merge(&mut kept, &mut dark_only, property, light_value, dark_value);
+                }
+            } else {
+                dark_values.clear();
+                dark_values.extend(dark_rule.declarations.iter().copied());
+                light_props.clear();
+                for &(property, light_value) in &light_rule.declarations {
+                    light_props.insert(property);
+                    match dark_values.get(property) {
+                        None => push_decl(&mut kept, property, light_value),
+                        Some(dark_value) => {
+                            merge(&mut kept, &mut dark_only, property, light_value, dark_value)
                         }
                     }
                 }
-            }
-            for &(property, dark_value) in &dark_rule.declarations {
-                if !light_props.contains(property) {
-                    push_decl(&mut dark_only, property, dark_value);
+                for &(property, dark_value) in &dark_rule.declarations {
+                    if !light_props.contains(property) {
+                        push_decl(&mut dark_only, property, dark_value);
+                    }
                 }
             }
         } else {
@@ -130,6 +139,17 @@ pub fn both(light: &str, dark: &str) -> String {
 
 /// A rule's selector and how many rules with that selector come before it.
 type Key<'a> = (&'a str, usize);
+
+/// Whether the two rules declare the same properties in the same order, each once, so that the
+/// declarations pair up by position. `seen` is an empty set to work in.
+fn same_properties<'a>(light: &Rule<'a>, dark: &Rule<'a>, seen: &mut FastHashSet<&'a str>) -> bool {
+    light.declarations.len() == dark.declarations.len()
+        && light
+            .declarations
+            .iter()
+            .zip(&dark.declarations)
+            .all(|((light, _), (dark, _))| light == dark && seen.insert(light))
+}
 
 /// The sheets as they are, with the dark one under the media query.
 fn separate(light: &str, dark: &str) -> String {
@@ -176,7 +196,7 @@ fn is_color(value: &str) -> bool {
             .is_some_and(|prefix| prefix.eq_ignore_ascii_case(b"light-dark("))
         || value.eq_ignore_ascii_case("transparent")
         || value.eq_ignore_ascii_case("currentcolor")
-        || khroma::luminance(value).is_ok()
+        || khroma::is_color(value)
 }
 
 struct Rule<'a> {
@@ -194,57 +214,44 @@ fn rules(css: &str) -> Option<Vec<Rule<'_>>> {
         if selector.is_empty() || selector.starts_with('@') {
             return None;
         }
-        let body_start = open + 1;
-        let close = closing_brace(rest, body_start)?;
-        let body = &rest[body_start..close];
+        let (declarations, close) = block(rest, open + 1)?;
         rules.push(Rule {
             selector,
-            declarations: declarations(body)?,
+            declarations,
         });
         rest = rest[close + 1..].trim_start();
     }
     Some(rules)
 }
 
-/// The index of the `}` that ends a block starting at `from`, or `None` when the block nests one.
-fn closing_brace(css: &str, from: usize) -> Option<usize> {
-    let mut quote = None;
-    for (index, character) in css[from..].char_indices() {
-        match (quote, character) {
-            (Some(open), _) if character == open => quote = None,
-            (Some(_), _) => {}
-            (None, '"' | '\'') => quote = Some(character),
-            (None, '{') => return None,
-            (None, '}') => return Some(from + index),
-            _ => {}
-        }
-    }
-    None
-}
-
-/// The `property:value` pairs of a block body, split at the semicolons outside parentheses and
-/// strings.
-fn declarations(body: &str) -> Option<Vec<(&str, &str)>> {
+/// The `property:value` pairs of the block whose body starts at `from`, split at the semicolons
+/// outside parentheses and strings, and the index of the `}` that ends it, or `None` when the block
+/// nests one, does not end or holds text that is not a declaration.
+fn block(css: &str, from: usize) -> Option<(Vec<(&str, &str)>, usize)> {
     let mut declarations = Vec::new();
     let mut depth = 0_usize;
     let mut quote = None;
-    let mut start = 0;
-    for (index, character) in body.char_indices() {
-        match (quote, character) {
-            (Some(open), _) if character == open => quote = None,
+    let mut start = from;
+    for (index, &byte) in css.as_bytes().iter().enumerate().skip(from) {
+        match (quote, byte) {
+            (Some(open), _) if byte == open => quote = None,
             (Some(_), _) => {}
-            (None, '"' | '\'') => quote = Some(character),
-            (None, '(') => depth += 1,
-            (None, ')') => depth = depth.checked_sub(1)?,
-            (None, ';') if depth == 0 => {
-                push_declaration(&mut declarations, &body[start..index])?;
+            (None, b'"' | b'\'') => quote = Some(byte),
+            (None, b'{') => return None,
+            (None, b'}') => {
+                push_declaration(&mut declarations, &css[start..index])?;
+                return Some((declarations, index));
+            }
+            (None, b'(') => depth += 1,
+            (None, b')') => depth = depth.checked_sub(1)?,
+            (None, b';') if depth == 0 => {
+                push_declaration(&mut declarations, &css[start..index])?;
                 start = index + 1;
             }
             _ => {}
         }
     }
-    push_declaration(&mut declarations, &body[start..])?;
-    Some(declarations)
+    None
 }
 
 fn push_declaration<'a>(declarations: &mut Vec<(&'a str, &'a str)>, text: &'a str) -> Option<()> {

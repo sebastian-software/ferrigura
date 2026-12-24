@@ -330,13 +330,20 @@ fn js_round(number: f64) -> f64 {
 /// `Number.prototype.toString` of JavaScript, which writes the channels of a color.
 pub use crate::value::number_text as js_number;
 
+/// Whether `color` is a `#` and 3, 4, 6 or 8 hexadecimal digits.
+fn is_hex(color: &str) -> bool {
+    color.strip_prefix('#').is_some_and(|hex| {
+        matches!(hex.len(), 3 | 4 | 6 | 8) && hex.bytes().all(|byte| byte.is_ascii_hexdigit())
+    })
+}
+
 /// `hex` of `color/hex.ts`: `#rgb`, `#rgba`, `#rrggbb` and `#rrggbbaa`.
 fn parse_hex(color: &str) -> Option<Channels> {
-    let hex = color.strip_prefix('#')?;
-    let length = hex.len();
-    if !matches!(length, 3 | 4 | 6 | 8) || !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+    if !is_hex(color) {
         return None;
     }
+    let hex = &color[1..];
+    let length = hex.len();
     let dec = u32::from_str_radix(hex, 16).ok()?;
 
     let has_alpha = length % 4 == 0;
@@ -1077,6 +1084,12 @@ pub fn luminance(color: &str) -> Result<f64, ThemeError> {
     let b = parsed.get(Channel::B);
     let value = 0.2126 * to_linear(r) + 0.7152 * to_linear(g) + 0.0722 * to_linear(b);
     Ok(lang_round(value))
+}
+
+/// Whether khroma reads `color`: the colors whose [`luminance`] is not an error.
+#[must_use]
+pub fn is_color(color: &str) -> bool {
+    is_hex(color) || parse(color).is_ok()
 }
 
 /// `isLight` of `methods/is_light.ts`: a luminance of at least one half.
