@@ -6,7 +6,7 @@ use std::thread::LocalKey;
 
 use super::{GraphArena, ViewId};
 use crate::fast_hash::FastHashSet;
-use crate::layout_graph::scratch::{MAX_RETAINED_ENTRIES, Scratch, ScratchLease};
+use crate::layout_graph::scratch::{MAX_RETAINED_ENTRIES, Pool, Scratch, ScratchLease};
 use crate::limits::{WorkError, WorkGuard};
 
 #[derive(Default)]
@@ -19,7 +19,7 @@ pub(super) struct DescendantScratch {
 }
 
 thread_local! {
-    static DESCENDANT_SCRATCH: Cell<Option<DescendantScratch>> = const { Cell::new(None) };
+    static DESCENDANT_SCRATCH: Pool<DescendantScratch> = const { Cell::new(None) };
 }
 
 impl DescendantScratch {
@@ -37,7 +37,7 @@ impl DescendantScratch {
 }
 
 impl Scratch for DescendantScratch {
-    fn pool() -> &'static LocalKey<Cell<Option<Self>>> {
+    fn pool() -> &'static LocalKey<Pool<Self>> {
         &DESCENDANT_SCRATCH
     }
 

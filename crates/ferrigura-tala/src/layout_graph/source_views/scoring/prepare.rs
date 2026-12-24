@@ -2,7 +2,7 @@
 // Source: D2 b463ea5, internal/placementcost/edge_length.go.
 
 use crate::fast_hash::{FastBuildHasher, FastHashMap};
-use crate::layout_graph::scratch::{MAX_RETAINED_ENTRIES, Scratch, ScratchLease};
+use crate::layout_graph::scratch::{MAX_RETAINED_ENTRIES, Pool, Scratch, ScratchLease};
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::thread::LocalKey;
@@ -43,11 +43,11 @@ pub(super) struct EdgeScratch {
 }
 
 thread_local! {
-    static EDGE_SCRATCH: Cell<Option<EdgeScratch>> = const { Cell::new(None) };
+    static EDGE_SCRATCH: Pool<EdgeScratch> = const { Cell::new(None) };
 }
 
 impl Scratch for EdgeScratch {
-    fn pool() -> &'static LocalKey<Cell<Option<Self>>> {
+    fn pool() -> &'static LocalKey<Pool<Self>> {
         &EDGE_SCRATCH
     }
 

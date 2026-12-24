@@ -11,7 +11,7 @@ use std::thread::LocalKey;
 use super::{GraphArena, SlotHint, SourceAbductionId, SourceEdgeAbduction, ViewId};
 use crate::layout_graph::{
     MAX_EDGES, MAX_NODES,
-    scratch::{MAX_RETAINED_ENTRIES, Scratch, ScratchLease},
+    scratch::{MAX_RETAINED_ENTRIES, Pool, Scratch, ScratchLease},
 };
 use crate::limits::{
     Cancellation, MAX_ENGINE_WORK_UNITS, MAX_POSITIONED_ROUTE_POINTS, MAX_TOPOLOGY_DEPTH,
@@ -139,12 +139,12 @@ struct ParentRelationScratch {
 }
 
 thread_local! {
-    static PREFLIGHT_SCRATCH: Cell<Option<PreflightScratch>> = const { Cell::new(None) };
-    static PARENT_SCRATCH: Cell<Option<ParentRelationScratch>> = const { Cell::new(None) };
+    static PREFLIGHT_SCRATCH: Pool<PreflightScratch> = const { Cell::new(None) };
+    static PARENT_SCRATCH: Pool<ParentRelationScratch> = const { Cell::new(None) };
 }
 
 impl Scratch for PreflightScratch {
-    fn pool() -> &'static LocalKey<Cell<Option<Self>>> {
+    fn pool() -> &'static LocalKey<Pool<Self>> {
         &PREFLIGHT_SCRATCH
     }
 
@@ -180,7 +180,7 @@ impl Scratch for PreflightScratch {
 }
 
 impl Scratch for ParentRelationScratch {
-    fn pool() -> &'static LocalKey<Cell<Option<Self>>> {
+    fn pool() -> &'static LocalKey<Pool<Self>> {
         &PARENT_SCRATCH
     }
 

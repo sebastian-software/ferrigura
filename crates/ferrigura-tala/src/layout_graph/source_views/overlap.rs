@@ -14,7 +14,7 @@ use crate::{
     layout_graph::{
         Shape,
         geometry::{boxes_overlap, go_max, segment_intersects_box},
-        scratch::{MAX_RETAINED_ENTRIES, Scratch, ScratchLease},
+        scratch::{MAX_RETAINED_ENTRIES, Pool, Scratch, ScratchLease},
     },
     limits::{WorkError, WorkGuard},
     ovg_seed::D2ShapeKind,
@@ -32,11 +32,11 @@ struct OverlapExceptions {
 }
 
 thread_local! {
-    static OVERLAP_EXCEPTIONS: Cell<Option<OverlapExceptions>> = const { Cell::new(None) };
+    static OVERLAP_EXCEPTIONS: Pool<OverlapExceptions> = const { Cell::new(None) };
 }
 
 impl Scratch for OverlapExceptions {
-    fn pool() -> &'static LocalKey<Cell<Option<Self>>> {
+    fn pool() -> &'static LocalKey<Pool<Self>> {
         &OVERLAP_EXCEPTIONS
     }
 

@@ -12,7 +12,7 @@ use crate::geometry::Box;
 use crate::layout_graph::source_views::{GraphArena, ViewId};
 use crate::layout_graph::{
     geometry::{boxes_overlap, finite_positioned_box, go_max},
-    scratch::{MAX_RETAINED_ENTRIES, Scratch, ScratchLease},
+    scratch::{MAX_RETAINED_ENTRIES, Pool, Scratch, ScratchLease},
 };
 use crate::limits::{WorkError, WorkGuard};
 
@@ -369,11 +369,11 @@ struct TransactionEdgeSet {
 }
 
 thread_local! {
-    static SWEEP_EDGE_SET: Cell<Option<TransactionEdgeSet>> = const { Cell::new(None) };
+    static SWEEP_EDGE_SET: Pool<TransactionEdgeSet> = const { Cell::new(None) };
 }
 
 impl Scratch for TransactionEdgeSet {
-    fn pool() -> &'static LocalKey<Cell<Option<Self>>> {
+    fn pool() -> &'static LocalKey<Pool<Self>> {
         &SWEEP_EDGE_SET
     }
 

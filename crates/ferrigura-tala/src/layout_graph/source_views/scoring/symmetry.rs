@@ -2,7 +2,7 @@
 // Source: D2 b463ea5, internal/placementcost/symmetry.go.
 
 use crate::fast_hash::{FastBuildHasher, FastHashMap, FastHashSet};
-use crate::layout_graph::scratch::{MAX_RETAINED_ENTRIES, Scratch, ScratchLease};
+use crate::layout_graph::scratch::{MAX_RETAINED_ENTRIES, Pool, Scratch, ScratchLease};
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::thread::LocalKey;
@@ -202,11 +202,11 @@ struct SymmetryBuffers {
 }
 
 thread_local! {
-    static SYMMETRY_SCRATCH: Cell<Option<SymmetryBuffers>> = const { Cell::new(None) };
+    static SYMMETRY_SCRATCH: Pool<SymmetryBuffers> = const { Cell::new(None) };
 }
 
 impl Scratch for SymmetryBuffers {
-    fn pool() -> &'static LocalKey<Cell<Option<Self>>> {
+    fn pool() -> &'static LocalKey<Pool<Self>> {
         &SYMMETRY_SCRATCH
     }
 

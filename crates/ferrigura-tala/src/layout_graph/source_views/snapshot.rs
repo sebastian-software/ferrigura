@@ -9,7 +9,7 @@ use super::{ClusterId, GraphArena, HierarchyId, SequenceId, SourceEdgeAbduction,
 use crate::fast_hash::FastHashSet;
 use crate::layout_graph::{
     MAX_EDGES, MAX_NODES,
-    scratch::{MAX_RETAINED_ENTRIES, Scratch, ScratchLease},
+    scratch::{MAX_RETAINED_ENTRIES, Pool, Scratch, ScratchLease},
 };
 use crate::limits::{WorkError, WorkGuard};
 
@@ -32,11 +32,11 @@ struct GeometryRecordStack {
 }
 
 thread_local! {
-    static GEOMETRY_RECORD_STACK: Cell<Option<GeometryRecordStack>> = const { Cell::new(None) };
+    static GEOMETRY_RECORD_STACK: Pool<GeometryRecordStack> = const { Cell::new(None) };
 }
 
 impl Scratch for GeometryRecordStack {
-    fn pool() -> &'static LocalKey<Cell<Option<Self>>> {
+    fn pool() -> &'static LocalKey<Pool<Self>> {
         &GEOMETRY_RECORD_STACK
     }
 
