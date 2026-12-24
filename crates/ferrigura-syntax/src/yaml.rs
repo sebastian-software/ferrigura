@@ -31,11 +31,11 @@
 //! surrogate (a `\u` escape of one) is not a character, and a Rust string cannot hold it: it is read
 //! as U+FFFD, which is what the reference's output (UTF-8) writes for it.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fmt;
 
 use ferrigura_model::value::Value;
-use ferroni::Regex;
 
 /// A YAML value as `js-yaml` with `JSON_SCHEMA` reads it.
 #[derive(Debug, Clone, PartialEq)]
@@ -438,7 +438,7 @@ struct State {
     mapping_spans: Vec<Span>,
     remaining_key_bytes: usize,
     documents: Vec<Node>,
-    tag: Option<String>,
+    tag: Option<Cow<'static, str>>,
     anchor: Option<String>,
     kind: Option<Kind>,
     result: Node,
@@ -455,7 +455,7 @@ struct Snapshot {
     line_start: usize,
     line_indent: isize,
     first_tab_in_line: Option<usize>,
-    tag: Option<String>,
+    tag: Option<Cow<'static, str>>,
     anchor: Option<String>,
     kind: Option<Kind>,
     result: Node,
@@ -691,7 +691,12 @@ impl State {
     /// The string of captured code units. A lone surrogate becomes U+FFFD, as the output of the
     /// reference writes it.
     fn text(&self, units: &[u16]) -> String {
-        String::from_utf16_lossy(units)
+        let mut out = String::with_capacity(units.len());
+        out.extend(
+            char::decode_utf16(units.iter().copied())
+                .map(|unit| unit.unwrap_or(char::REPLACEMENT_CHARACTER)),
+        );
+        out
     }
 
     fn snapshot(&self) -> Snapshot {
@@ -845,10 +850,14 @@ impl State {
     /// `captureSegment`: appends the code units `start..end`. A quoted scalar may hold any character
     /// from a space on; a plain or block scalar may not hold a non-printable one.
     fn capture(&self, out: &mut Vec<u16>, start: usize, end: usize, check_json: bool) -> Res<()> {
-        if start >= end {
-            return Ok(());
-        }
-        let segment = &self.input[start..end];
+        out.extend_from_slice(self.segment(start, end, check_json)?);
+        Ok(())
+    }
+
+    /// The code units `start..end`, checked as [`State::capture`] says. An `end` before `start` is
+    /// an empty segment.
+    fn segment(&self, start: usize, end: usize, check_json: bool) -> Res<&[u16]> {
+        let segment = self.input.get(start..end).unwrap_or_default();
         if check_json {
             if segment.iter().any(|&c| c != TAB && c < 0x20) {
                 return Err(self.error("expected valid JSON character"));
@@ -856,8 +865,7 @@ impl State {
         } else if has_non_printable(segment) {
             return Err(self.error("the stream contains non-printable characters"));
         }
-        out.extend_from_slice(segment);
-        Ok(())
+        Ok(segment)
     }
 
     /// `readDocument`: the directives, the document's node, and the end of the document.
@@ -1100,10 +1108,10 @@ impl State {
                         if self.tag.is_none() {
                             if let Some((t, value)) = Self::resolve_plain_text(&text) {
                                 self.result = value;
-                                self.tag = Some(t.tag().to_owned());
+                                self.tag = Some(Cow::Borrowed(t.tag()));
                             } else {
                                 self.result = self.intern_string(text);
-                                self.tag = Some("?".to_owned());
+                                self.tag = Some(Cow::Borrowed("?"));
                             }
                             plain_resolved = true;
                         } else {
@@ -1130,7 +1138,7 @@ impl State {
                     }
                     if let Some((t, value)) = self.implicit_resolve(self.result) {
                         self.result = value;
-                        self.tag = Some(t.tag().to_owned());
+                        self.tag = Some(Cow::Borrowed(t.tag()));
                         self.store_current_anchor();
                     }
                 }
@@ -1273,7 +1281,7 @@ impl State {
             ))
         })?;
         let handle = String::from_utf16_lossy(&tag_handle);
-        self.tag = Some(if is_verbatim {
+        self.tag = Some(Cow::Owned(if is_verbatim {
             name
         } else if let Some(prefix) = self.tag_map.get(&handle) {
             format!("{prefix}{name}")
@@ -1283,7 +1291,7 @@ impl State {
             format!("tag:yaml.org,2002:{name}")
         } else {
             return Err(self.error(&format!("undeclared tag handle \"{handle}\"")));
-        });
+        }));
         Ok(true)
     }
 
@@ -2089,7 +2097,11 @@ impl State {
             ch = self.ch();
         }
 
-        self.capture(&mut out, capture_start, capture_end, false)?;
+        let last = self.segment(capture_start, capture_end, false)?;
+        if out.is_empty() && !last.is_empty() {
+            return Ok(Some(self.text(last)));
+        }
+        out.extend_from_slice(last);
         if !out.is_empty() {
             return Ok(Some(self.text(&out)));
         }
@@ -2409,41 +2421,45 @@ fn resolve_integer(text: &str) -> Option<f64> {
 }
 
 /// The schema's float pattern, including `.inf` and `.nan`. A decimal that overflows to infinity is
-/// not a float, as in `js-yaml`.
+/// not a float, as in `js-yaml`:
+/// `[-+]?[0-9]+(\.[0-9]*)?([eE][-+]?[0-9]+)?|\.[0-9]+([eE][-+]?[0-9]+)?|[-+]?\.(inf|Inf|INF)|\.(nan|NaN|NAN)`.
 fn resolve_float(text: &str) -> Option<f64> {
-    static FLOAT: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
-    static SPECIAL: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
-    let float = FLOAT.get_or_init(|| {
-        Regex::new(
-            r"\A(?:[-+]?[0-9]+(?:\.[0-9]*)?(?:[eE][-+]?[0-9]+)?|\.[0-9]+(?:[eE][-+]?[0-9]+)?|[-+]?\.(?:inf|Inf|INF)|\.(?:nan|NaN|NAN))\z",
-        )
-        .unwrap_or_else(|_| unreachable!("a fixed pattern"))
-    });
-    let special = SPECIAL.get_or_init(|| {
-        Regex::new(r"\A(?:[-+]?\.(?:inf|Inf|INF)|\.(?:nan|NaN|NAN))\z")
-            .unwrap_or_else(|_| unreachable!("a fixed pattern"))
-    });
-    if !float.is_match(text) {
+    let body = text.strip_prefix(['-', '+']).unwrap_or(text);
+    let signed = body.len() < text.len();
+    let special = match body {
+        ".inf" | ".Inf" | ".INF" if text.starts_with('-') => Some(f64::NEG_INFINITY),
+        ".inf" | ".Inf" | ".INF" => Some(f64::INFINITY),
+        ".nan" | ".NaN" | ".NAN" if !signed => Some(f64::NAN),
+        _ => None,
+    };
+    if special.is_some() {
+        return special;
+    }
+    let digits_len = |text: &str| -> usize {
+        text.bytes()
+            .take_while(|byte| byte.is_ascii_digit())
+            .count()
+    };
+    let whole = digits_len(body);
+    let mut rest = &body[whole..];
+    if let Some(fraction) = rest.strip_prefix('.') {
+        let digits = digits_len(fraction);
+        if whole == 0 && (signed || digits == 0) {
+            return None;
+        }
+        rest = &fraction[digits..];
+    } else if whole == 0 {
         return None;
     }
-    if let Ok(value) = text.parse::<f64>()
-        && value.is_finite()
-    {
-        return Some(value);
-    }
-    if !special.is_match(text) {
+    if let Some(exponent) = rest.strip_prefix(['e', 'E']) {
+        let exponent = exponent.strip_prefix(['-', '+']).unwrap_or(exponent);
+        if exponent.is_empty() || digits_len(exponent) < exponent.len() {
+            return None;
+        }
+    } else if !rest.is_empty() {
         return None;
     }
-    let lower = text.to_ascii_lowercase();
-    let negative = lower.starts_with('-');
-    let name = lower.trim_start_matches(['-', '+']);
-    if name == ".nan" {
-        Some(f64::NAN)
-    } else if negative {
-        Some(f64::NEG_INFINITY)
-    } else {
-        Some(f64::INFINITY)
-    }
+    text.parse::<f64>().ok().filter(|value| value.is_finite())
 }
 
 /// `Number.prototype.toString` as ECMAScript defines it for the shortest round-trip digits.
