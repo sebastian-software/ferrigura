@@ -1363,7 +1363,7 @@ pub(crate) struct QuadraticLengths(Vec<([u64; 4], f64)>);
 
 impl QuadraticLengths {
     /// The most lengths kept, so that looking one up stays cheap beside integrating it.
-    const LIMIT: usize = 64;
+    const LIMIT: usize = 256;
 
     /// [`ferrigura_path::quadratic_length`] of the derivatives `(ax, ay)` and `(bx, by)`.
     fn length(&mut self, ax: f64, ay: f64, bx: f64, by: f64) -> f64 {
