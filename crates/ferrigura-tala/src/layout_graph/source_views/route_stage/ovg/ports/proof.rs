@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use std::collections::HashMap;
-
 use serde::{Deserialize, Serialize};
 
 use super::{D2ShapeKind, SourceOvg, SourceOvgBuild, SourceRouteGuard};
+use crate::fast_hash::FastHashMap;
 use crate::layout_graph::source_trees::{TreePreprocessInput, source_fixture};
 use crate::layout_graph::source_views::route_stage::ovg::OvgBuildLimits;
 use crate::limits::Cancellation;
@@ -101,7 +100,7 @@ fn observe(input: SourceOvgPortsScenario) -> Result<Observation, Error> {
             ovg.merge_non_ports(&other, &mut work, &mut stage)?;
         }
         if input.edge_fill {
-            ovg.add_edge_nodes(&arena, root, &HashMap::new(), &mut work, &mut stage)?;
+            ovg.add_edge_nodes(&arena, root, &FastHashMap::default(), &mut work, &mut stage)?;
         }
         if input.boundary {
             let corners = ovg.bounds(&arena, &mut work, &mut stage)?;

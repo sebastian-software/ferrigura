@@ -7,8 +7,8 @@
 //! call reads the rules of the current state at the end of the input, and after that every call
 //! returns Jison's raw end symbol, which the grammar does not accept (section 3 of the plan).
 
-use crate::scan::line_len;
-use crate::text::{is_js_space, is_word};
+use crate::scan::{delimited_form_len_ci, line_len, starts_with_ci, word_len_ci};
+use crate::text::is_js_space;
 
 /// The start conditions: the initial state, the exclusive states of the accessibility rules and of
 /// the quoted strings, and the inclusive states of the axis and plot statements.
@@ -26,15 +26,15 @@ enum State {
 }
 
 /// The tokens of the grammar. Each keyword that carries no value is a unit variant; a value is the
-/// text the rule matched (`yytext`), which the grammar may read.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Token {
+/// text the rule matched (`yytext`), which the grammar may read, borrowed from the scanned text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Token<'a> {
     /// `title`.
     Title,
     /// `xychart`.
     XyChart,
     /// `vertical` or `horizontal`, as typed (the grammar compares the text case-sensitively).
-    ChartOrientation(String),
+    ChartOrientation(&'a str),
     /// `x-axis`.
     XAxis,
     /// `y-axis`.
@@ -50,9 +50,9 @@ pub(crate) enum Token {
     /// `]`.
     SquareBracesEnd,
     /// A number with an optional sign and a fraction, as the axis and plot rules read it.
-    NumberWithDecimal(String),
+    NumberWithDecimal(&'a str),
     /// A string between quotes, which may span lines.
-    Str(String),
+    Str(&'a str),
     /// `,`.
     Comma,
     /// `:` on its own.
@@ -64,15 +64,15 @@ pub(crate) enum Token {
     /// `accTitle:`, followed by its value.
     AccTitle,
     /// The rest of the line after `accTitle:`.
-    AccTitleValue(String),
+    AccTitleValue(&'a str),
     /// `accDescr:`, followed by its value.
     AccDescr,
     /// The rest of the line after `accDescr:`.
-    AccDescrValue(String),
+    AccDescrValue(&'a str),
     /// The text of an `accDescr { … }` block, up to its `}`.
-    AccDescrMultiValue(String),
+    AccDescrMultiValue(&'a str),
     /// A word of plain text: `ALPHA`, `NUM`, `&`, `+`, `=`, `*`, `.`, `#`, `-` or `_`.
-    AlphaNum(String),
+    AlphaNum(&'a str),
     /// The end of the input, as the grammar's `EOF` terminal.
     Eof,
     /// Jison's raw end symbol, returned once the input is done. The grammar does not accept it.
@@ -82,9 +82,9 @@ pub(crate) enum Token {
 }
 
 /// A token with the byte offset where it starts in the scanned text.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Spanned {
-    pub(crate) token: Token,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Spanned<'a> {
+    pub(crate) token: Token<'a>,
     pub(crate) start: usize,
 }
 
@@ -120,7 +120,7 @@ fn rules_of(state: State) -> &'static [u8] {
 }
 
 /// Reads the whole text. The result ends with the first `RawEof`, or with the first `Invalid`.
-pub(crate) fn scan(text: &str) -> Vec<Spanned> {
+pub(crate) fn scan(text: &str) -> Vec<Spanned<'_>> {
     let mut scanner = Scanner {
         text,
         pos: 0,
@@ -147,28 +147,9 @@ struct Scanner<'a> {
 }
 
 /// What a matching rule does: a token and the bytes it consumes, or the bytes it skips.
-enum Matched {
-    Token(Token, usize),
+enum Matched<'a> {
+    Token(Token<'a>, usize),
     Skip(usize),
-}
-
-/// Whether `rest` starts with `word`, ignoring ASCII case.
-fn starts_with_ci(rest: &str, word: &str) -> bool {
-    rest.as_bytes()
-        .get(..word.len())
-        .is_some_and(|head| head.eq_ignore_ascii_case(word.as_bytes()))
-}
-
-/// The keyword `word` (case-insensitive) with `\b` after it: a word character must not follow.
-fn keyword_len(rest: &str, word: &str) -> Option<usize> {
-    if !starts_with_ci(rest, word) {
-        return None;
-    }
-    let after = &rest[word.len()..];
-    match after.chars().next() {
-        Some(next) if is_word(next) => None,
-        _ => Some(word.len()),
-    }
 }
 
 /// Byte length of the run of JavaScript white space at the start of `text`, line breaks included.
@@ -185,18 +166,6 @@ fn digits_run(text: &str) -> usize {
 fn run_until(text: &str, stops: &[char]) -> usize {
     text.find(|c: char| stops.contains(&c))
         .unwrap_or(text.len())
-}
-
-/// `word` (case-insensitive), optional white space, `delimiter`, optional white space: the
-/// `accTitle\s*:\s*` and `accDescr\s*:\s*` rules, and the `accDescr\s*\{\s*` rule.
-fn delimited_len(rest: &str, word: &str, delimiter: char) -> Option<usize> {
-    if !starts_with_ci(rest, word) {
-        return None;
-    }
-    let after_word = &rest[word.len()..];
-    let spaces = space_run(after_word);
-    let after_delimiter = after_word[spaces..].strip_prefix(delimiter)?;
-    Some(word.len() + spaces + delimiter.len_utf8() + space_run(after_delimiter))
 }
 
 /// The number of `[+-]?(?:\d+(?:\.\d+)?|\.\d+)` at the start of `rest`, or `None`.
@@ -221,8 +190,8 @@ fn number_len(rest: &str) -> Option<usize> {
     }
 }
 
-impl Scanner<'_> {
-    fn rest(&self) -> &str {
+impl<'a> Scanner<'a> {
+    fn rest(&self) -> &'a str {
         &self.text[self.pos..]
     }
 
@@ -242,7 +211,7 @@ impl Scanner<'_> {
     }
 
     /// The next token: Jison's `next()` called until it returns a token, or the raw end once done.
-    fn next_token(&mut self) -> Spanned {
+    fn next_token(&mut self) -> Spanned<'a> {
         loop {
             if self.done {
                 return Spanned {
@@ -273,7 +242,7 @@ impl Scanner<'_> {
     }
 
     /// The first rule of the current state that matches at the position.
-    fn match_rules(&mut self) -> Option<Matched> {
+    fn match_rules(&mut self) -> Option<Matched<'a>> {
         let state = self.state();
         for &index in rules_of(state) {
             if let Some(matched) = self.rule(index) {
@@ -285,7 +254,7 @@ impl Scanner<'_> {
 
     /// Rule `index` of the generated table. The side effects of the action (the condition stack)
     /// happen only when the rule matches.
-    fn rule(&mut self, index: u8) -> Option<Matched> {
+    fn rule(&mut self, index: u8) -> Option<Matched<'a>> {
         let text = self.text;
         let rest = &text[self.pos..];
         let first = rest.chars().next();
@@ -325,10 +294,10 @@ impl Scanner<'_> {
                 Some(Matched::Skip(2 + line_len(after)))
             }
             // `title\b`.
-            6 => keyword_len(rest, "title").map(|len| Matched::Token(Token::Title, len)),
+            6 => word_len_ci(rest, "title").map(|len| Matched::Token(Token::Title, len)),
             // `accTitle\s*:\s*`: enters acc_title.
             7 => {
-                let len = delimited_len(rest, "accTitle", ':')?;
+                let len = delimited_form_len_ci(rest, "accTitle", ':')?;
                 self.push(State::AccTitle);
                 Some(Matched::Token(Token::AccTitle, len))
             }
@@ -336,14 +305,11 @@ impl Scanner<'_> {
             8 => {
                 let len = line_len(rest);
                 self.pop();
-                Some(Matched::Token(
-                    Token::AccTitleValue(rest[..len].to_owned()),
-                    len,
-                ))
+                Some(Matched::Token(Token::AccTitleValue(&rest[..len]), len))
             }
             // `accDescr\s*:\s*`: enters acc_descr.
             9 => {
-                let len = delimited_len(rest, "accDescr", ':')?;
+                let len = delimited_form_len_ci(rest, "accDescr", ':')?;
                 self.push(State::AccDescr);
                 Some(Matched::Token(Token::AccDescr, len))
             }
@@ -351,14 +317,11 @@ impl Scanner<'_> {
             10 => {
                 let len = line_len(rest);
                 self.pop();
-                Some(Matched::Token(
-                    Token::AccDescrValue(rest[..len].to_owned()),
-                    len,
-                ))
+                Some(Matched::Token(Token::AccDescrValue(&rest[..len]), len))
             }
             // `accDescr\s*\{\s*`: enters acc_descr_multiline, without a token.
             11 => {
-                let len = delimited_len(rest, "accDescr", '{')?;
+                let len = delimited_form_len_ci(rest, "accDescr", '{')?;
                 self.push(State::AccDescrMulti);
                 Some(Matched::Skip(len))
             }
@@ -370,34 +333,28 @@ impl Scanner<'_> {
             // `[^\}]*` in acc_descr_multiline: the text up to `}`, possibly empty.
             13 => {
                 let len = run_until(rest, &['}']);
-                Some(Matched::Token(
-                    Token::AccDescrMultiValue(rest[..len].to_owned()),
-                    len,
-                ))
+                Some(Matched::Token(Token::AccDescrMultiValue(&rest[..len]), len))
             }
             // `xychart-beta\b`, then `xychart\b`.
-            14 => keyword_len(rest, "xychart-beta")
-                .or_else(|| keyword_len(rest, "xychart"))
+            14 => word_len_ci(rest, "xychart-beta")
+                .or_else(|| word_len_ci(rest, "xychart"))
                 .map(|len| Matched::Token(Token::XyChart, len)),
             // `(?:vertical|horizontal)`: no word boundary after it.
             15 => ["vertical", "horizontal"]
                 .into_iter()
                 .find(|word| starts_with_ci(rest, word))
                 .map(|word| {
-                    Matched::Token(
-                        Token::ChartOrientation(rest[..word.len()].to_owned()),
-                        word.len(),
-                    )
+                    Matched::Token(Token::ChartOrientation(&rest[..word.len()]), word.len())
                 }),
             // `x-axis\b`: enters axis_data.
             16 => {
-                let len = keyword_len(rest, "x-axis")?;
+                let len = word_len_ci(rest, "x-axis")?;
                 self.push(State::AxisData);
                 Some(Matched::Token(Token::XAxis, len))
             }
             // `y-axis\b`: enters axis_data.
             17 => {
-                let len = keyword_len(rest, "y-axis")?;
+                let len = word_len_ci(rest, "y-axis")?;
                 self.push(State::AxisData);
                 Some(Matched::Token(Token::YAxis, len))
             }
@@ -415,13 +372,13 @@ impl Scanner<'_> {
                 .then_some(Matched::Token(Token::ArrowDelimiter, 3)),
             // `line\b`: enters data.
             20 => {
-                let len = keyword_len(rest, "line")?;
+                let len = word_len_ci(rest, "line")?;
                 self.push(State::Data);
                 Some(Matched::Token(Token::Line, len))
             }
             // `bar\b`: enters data.
             21 => {
-                let len = keyword_len(rest, "bar")?;
+                let len = word_len_ci(rest, "bar")?;
                 self.push(State::Data);
                 Some(Matched::Token(Token::Bar, len))
             }
@@ -436,10 +393,7 @@ impl Scanner<'_> {
             // The number rule, in axis_data and data_inner only.
             23 => {
                 let len = number_len(rest)?;
-                Some(Matched::Token(
-                    Token::NumberWithDecimal(rest[..len].to_owned()),
-                    len,
-                ))
+                Some(Matched::Token(Token::NumberWithDecimal(&rest[..len]), len))
             }
             // `\]` in axis_band_data and data_inner: leaves the state.
             24 => rest.starts_with(']').then(|| {
@@ -468,7 +422,7 @@ impl Scanner<'_> {
             // `[^"]*` in string: the text up to the next quote, possibly empty.
             28 => {
                 let len = run_until(rest, &['"']);
-                Some(Matched::Token(Token::Str(rest[..len].to_owned()), len))
+                Some(Matched::Token(Token::Str(&rest[..len]), len))
             }
             // `\[`: SQUARE_BRACES_START, without a state change.
             29 => rest
@@ -483,7 +437,7 @@ impl Scanner<'_> {
                 let len = rest
                     .find(|c: char| !c.is_ascii_alphabetic())
                     .unwrap_or(rest.len());
-                (len > 0).then(|| Matched::Token(Token::AlphaNum(rest[..len].to_owned()), len))
+                (len > 0).then(|| Matched::Token(Token::AlphaNum(&rest[..len]), len))
             }
             // `:`.
             32 => rest
@@ -502,7 +456,7 @@ impl Scanner<'_> {
                     40 => c == '&',
                     _ => c == '-',
                 };
-                accepted.then(|| Matched::Token(Token::AlphaNum(c.to_string()), 1))
+                accepted.then(|| Matched::Token(Token::AlphaNum(&rest[..1]), 1))
             }
             // `,`.
             34 => rest
@@ -511,7 +465,7 @@ impl Scanner<'_> {
             // `[0-9]+`.
             42 => {
                 let len = digits_run(rest);
-                (len > 0).then(|| Matched::Token(Token::AlphaNum(rest[..len].to_owned()), len))
+                (len > 0).then(|| Matched::Token(Token::AlphaNum(&rest[..len]), len))
             }
             // `\s+`: white space, which runs over line breaks.
             43 => {

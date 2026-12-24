@@ -269,7 +269,8 @@ fn raw_boxes_match_the_reference_drawn_by_draw_simple_text() {
         };
         let sans = face(FontFamily::Sans, bold, FontStyle::Normal);
         // drawSimpleText replaces the breaks with spaces, and a line with no glyph has an empty box.
-        let shown = collapse_white_space(&split_line_breaks(text).join(" "));
+        let joined = split_line_breaks(text).join(" ");
+        let shown = collapse_white_space(&joined);
         let want = &entry["box"];
         let computed = number(&want["computedLength"]);
         if shown.is_empty() {

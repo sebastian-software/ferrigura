@@ -127,8 +127,9 @@ fn site_config_accessors_full_layer_and_effective_for_cover_all_variants() {
         "secure": ["ignored"],
         "journey": { "actorColours": ["#123456"] }
     });
-    let (selected, resolved) =
+    let (selected, layer) =
         site.effective_for(Some("customSection"), &["flowchart", "journey"], &directive);
+    let resolved = site.resolve_theme_variables(&layer, &selected);
     assert_eq!(
         selected.get("customSection").and_then(|v| v.get("flag")),
         Some(&Value::Bool(true))

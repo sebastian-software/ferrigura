@@ -52,7 +52,7 @@ const MAX_DEPTH: usize = 128;
 /// The recursive-descent parser over the tokens of one diagram.
 pub(crate) struct Parser<'a> {
     source: Source<'a>,
-    tokens: Vec<Token>,
+    tokens: Vec<Token<'a>>,
     pos: usize,
     depth: usize,
     divider_count: usize,
@@ -61,7 +61,7 @@ pub(crate) struct Parser<'a> {
 }
 
 impl<'a> Parser<'a> {
-    pub(crate) fn new(source: Source<'a>, tokens: Vec<Token>) -> Self {
+    pub(crate) fn new(source: Source<'a>, tokens: Vec<Token<'a>>) -> Self {
         Self {
             source,
             tokens,
@@ -102,10 +102,10 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn token(&self) -> &Token {
+    fn token(&self) -> Token<'a> {
         // The scanner always ends with EOF, and the parser never reads past it.
         let last = self.tokens.len().saturating_sub(1);
-        &self.tokens[self.pos.min(last)]
+        self.tokens[self.pos.min(last)]
     }
 
     fn kind(&self) -> Kind {
@@ -113,8 +113,8 @@ impl<'a> Parser<'a> {
     }
 
     /// Consumes the next token and returns it.
-    fn bump(&mut self) -> Token {
-        let token = self.token().clone();
+    fn bump(&mut self) -> Token<'a> {
+        let token = self.token();
         if token.kind != Kind::Eof {
             self.pos += 1;
         }
@@ -131,7 +131,7 @@ impl<'a> Parser<'a> {
             .error(token.start, format!("expected {expected}, found {found}"))
     }
 
-    fn expect(&mut self, kind: Kind, expected: &str) -> Result<Token, ParseError> {
+    fn expect(&mut self, kind: Kind, expected: &str) -> Result<Token<'a>, ParseError> {
         if self.kind() == kind {
             Ok(self.bump())
         } else {
@@ -170,7 +170,7 @@ impl<'a> Parser<'a> {
                 Kind::Eof if !in_composite => return Ok(document),
                 _ => {
                     let statement = self.statement()?;
-                    if statement != Statement::Text("nl".to_owned()) {
+                    if !matches!(&statement, Statement::Text(text) if text == "nl") {
                         document.push(statement);
                     }
                 }
@@ -205,20 +205,20 @@ impl<'a> Parser<'a> {
             Kind::AccTitle => {
                 self.bump();
                 let value = self.expect(Kind::AccTitleValue, "the title text")?;
-                let value = js_trim(&value.value).to_owned();
+                let value = js_trim(value.value).to_owned();
                 self.acc_title = strip_leading_space(&sanitize_text(&value)).to_owned();
                 Ok(Statement::Text(value))
             }
             Kind::AccDescr => {
                 self.bump();
                 let value = self.expect(Kind::AccDescrValue, "the description text")?;
-                self.set_acc_descr(&value.value);
-                Ok(Statement::Text(js_trim(&value.value).to_owned()))
+                self.set_acc_descr(value.value);
+                Ok(Statement::Text(js_trim(value.value).to_owned()))
             }
             Kind::AccDescrMultiValue => {
                 let value = self.bump();
-                self.set_acc_descr(&value.value);
-                Ok(Statement::Text(js_trim(&value.value).to_owned()))
+                self.set_acc_descr(value.value);
+                Ok(Statement::Text(js_trim(value.value).to_owned()))
             }
             Kind::Click => self.click(),
             Kind::HideEmpty | Kind::Scale => self.keyword_line(),
@@ -239,8 +239,8 @@ impl<'a> Parser<'a> {
         let classes = self.expect(Kind::ClassDefStyleOpts, "the class styles")?;
         Ok(Statement::ClassDef(ClassDefStmt {
             stmt: "classDef".to_owned(),
-            id: js_trim(&id.value).to_owned(),
-            classes: js_trim(&classes.value).to_owned(),
+            id: js_trim(id.value).to_owned(),
+            classes: js_trim(classes.value).to_owned(),
         }))
     }
 
@@ -251,8 +251,8 @@ impl<'a> Parser<'a> {
         let styles = self.expect(Kind::StyleDefStyleOpts, "the style list")?;
         Ok(Statement::Style(StyleStmt {
             stmt: "style".to_owned(),
-            id: js_trim(&ids.value).to_owned(),
-            style_class: js_trim(&styles.value).to_owned(),
+            id: js_trim(ids.value).to_owned(),
+            style_class: js_trim(styles.value).to_owned(),
         }))
     }
 
@@ -263,8 +263,8 @@ impl<'a> Parser<'a> {
         let classes = self.expect(Kind::StyleClass, "the class names")?;
         Ok(Statement::ApplyClass(ApplyClassStmt {
             stmt: "applyClass".to_owned(),
-            id: js_trim(&ids.value).to_owned(),
-            style_class: js_trim(&classes.value).to_owned(),
+            id: js_trim(ids.value).to_owned(),
+            style_class: js_trim(classes.value).to_owned(),
         }))
     }
 
@@ -275,14 +275,14 @@ impl<'a> Parser<'a> {
             Kind::Descr => {
                 let description = self.bump();
                 let mut state = state;
-                state.description = Some(Description::Text(trim_colon(&description.value)));
+                state.description = Some(Description::Text(trim_colon(description.value)));
                 Ok(Statement::State(state))
             }
             Kind::Arrow => {
                 self.bump();
                 let target = self.id_statement()?;
                 let description = if self.kind() == Kind::Descr {
-                    Some(trim_colon(&self.bump().value))
+                    Some(trim_colon(self.bump().value))
                 } else {
                     None
                 };
@@ -303,12 +303,12 @@ impl<'a> Parser<'a> {
         if !matches!(head.kind, Kind::Id | Kind::EdgeState) {
             return Err(self.source.error(head.start, "expected a state id"));
         }
-        let mut state = StateStmt::new(js_trim(&head.value), Some("default"));
+        let mut state = StateStmt::new(js_trim(head.value), Some("default"));
         state.description = Some(Description::Text(String::new()));
         if self.kind() == Kind::StyleSeparator {
             self.bump();
             let class = self.expect(Kind::Id, "a class name after ':::'")?;
-            state.classes = Some(vec![js_trim(&class.value).to_owned()]);
+            state.classes = Some(vec![js_trim(class.value).to_owned()]);
         }
         Ok(state)
     }
@@ -317,7 +317,7 @@ impl<'a> Parser<'a> {
     fn composite(&mut self) -> Result<Statement, ParseError> {
         let name = self.bump();
         if self.kind() != Kind::StructStart {
-            return Ok(Statement::Text(name.value));
+            return Ok(Statement::Text(name.value.to_owned()));
         }
         self.bump();
         let document = self.descend(|parser| parser.document(true))?;
@@ -339,16 +339,16 @@ impl<'a> Parser<'a> {
             let document = self.descend(|parser| parser.document(true))?;
             self.expect(Kind::StructStop, "'}' to end the composite state")?;
             let mut state = StateStmt::new(id.value, Some("default"));
-            state.description = Some(Description::Text(description.value));
+            state.description = Some(Description::Text(description.value.to_owned()));
             state.doc = Some(document);
             return Ok(Statement::State(state));
         }
-        let mut text = js_trim(&description.value).to_owned();
-        let mut state_id = id.value.clone();
+        let mut text = js_trim(description.value).to_owned();
+        let mut state_id = id.value;
         let mut state_description = None;
         if id.value.contains(':') {
             let mut parts = id.value.split(':');
-            state_id = parts.next().unwrap_or_default().to_owned();
+            state_id = parts.next().unwrap_or_default();
             let second = parts.next().unwrap_or_default().to_owned();
             state_description = Some(Description::List(vec![text, second]));
             text = String::new();
@@ -373,10 +373,10 @@ impl<'a> Parser<'a> {
                 let position = self.bump();
                 let id = self.expect(Kind::Id, "the state id of the note")?;
                 let text = self.expect(Kind::NoteText, "the note text")?;
-                let mut state = StateStmt::new(js_trim(&id.value), None);
+                let mut state = StateStmt::new(js_trim(id.value), None);
                 state.note = Some(Note {
-                    position: js_trim(&position.value).to_owned(),
-                    text: js_trim(&text.value).to_owned(),
+                    position: js_trim(position.value).to_owned(),
+                    text: js_trim(text.value).to_owned(),
                 });
                 Ok(Statement::State(state))
             }
@@ -384,7 +384,7 @@ impl<'a> Parser<'a> {
                 self.bump();
                 self.expect(Kind::As, "'as' in a floating note")?;
                 self.expect(Kind::Id, "the state id of the note")?;
-                Ok(Statement::Text(keyword.value))
+                Ok(Statement::Text(keyword.value.to_owned()))
             }
             _ => Err(self.error_here("'left of', 'right of' or the note text")),
         }
@@ -407,7 +407,7 @@ impl<'a> Parser<'a> {
             Kind::Href => {
                 self.bump();
                 let url = self.expect(Kind::Str, "the address")?;
-                (url.value, String::new())
+                (url.value, "")
             }
             Kind::Str => {
                 let url = self.bump();
@@ -420,8 +420,8 @@ impl<'a> Parser<'a> {
         Ok(Statement::Click(ClickStmt {
             stmt: "click".to_owned(),
             id,
-            url,
-            tooltip,
+            url: url.to_owned(),
+            tooltip: tooltip.to_owned(),
         }))
     }
 
@@ -431,6 +431,6 @@ impl<'a> Parser<'a> {
         if keyword.kind == Kind::Scale {
             self.expect(Kind::Width, "the width after 'scale'")?;
         }
-        Ok(Statement::Text(keyword.value))
+        Ok(Statement::Text(keyword.value.to_owned()))
     }
 }

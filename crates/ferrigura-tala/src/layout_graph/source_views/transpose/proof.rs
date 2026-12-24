@@ -86,7 +86,7 @@ impl TransposeScenario {
             arena.trees_mut(view).insert(Some(slot), Default::default());
         }
         if let Some(slot) = self.tree_member {
-            arena.replace_node_to_tree(view, [(slot, TreeId(0))].into());
+            arena.replace_node_to_tree(view, [(slot, TreeId(0))].into_iter().collect());
         }
         if let Some(cluster) = &self.cluster {
             let id = ClusterId(arena.cluster_records.len());

@@ -305,46 +305,38 @@ impl Fetcher<'_> {
         let class_str = db_state
             .map(|state| state.classes.join(" "))
             .unwrap_or_default();
-        let style = db_state
-            .map(|state| state.styles.clone())
-            .unwrap_or_default();
+        let style = db_state.map_or(&[][..], |state| &state.styles);
         // A styled container opts out of the palette (`dataFetcher.ts` 253-262).
         let user_styled = !class_str.trim().is_empty() || !style.is_empty();
 
         if item_id != ROOT {
             // The shape of a first visit: a start or an end, then the statement's type, which
             // replaces the shape even when it is missing (`dataFetcher.ts` 272-281).
-            let mut shape = Some(SHAPE_STATE.to_owned());
-            match item.start {
-                Some(true) => shape = Some("stateStart".to_owned()),
-                Some(false) => shape = Some("stateEnd".to_owned()),
-                None => {}
-            }
-            if item.kind.as_deref() != Some("default") {
-                shape = item.kind.clone();
-            }
-
-            if !self.node_db.contains_key(item_id) {
-                self.node_db.insert(
-                    item_id.to_owned(),
-                    Entry {
-                        shape,
-                        description: Label::Text(sanitize_state_id(item_id)),
-                        css_classes: format!("{class_str} statediagram-state"),
-                        css_styles: style.clone(),
-                        kind: None,
-                        dir: None,
-                        color_index: None,
-                    },
-                );
-            }
+            let (id, mut entry) = self.node_db.remove_entry(item_id).unwrap_or_else(|| {
+                let shape = if item.kind.as_deref() == Some("default") {
+                    let shape = match item.start {
+                        Some(true) => "stateStart",
+                        Some(false) => "stateEnd",
+                        None => SHAPE_STATE,
+                    };
+                    Some(shape.to_owned())
+                } else {
+                    item.kind.clone()
+                };
+                let entry = Entry {
+                    shape,
+                    description: Label::Text(sanitize_state_id(item_id)),
+                    css_classes: format!("{class_str} statediagram-state"),
+                    css_styles: style.to_vec(),
+                    kind: None,
+                    dir: None,
+                    color_index: None,
+                };
+                (item_id.to_owned(), entry)
+            });
 
             // The description is taken from the statement, and the shape follows the number of
             // descriptions (`dataFetcher.ts` 299-330).
-            let mut entry = self
-                .node_db
-                .remove(item_id)
-                .expect("the entry was inserted above");
             if let Some(description) = item
                 .description
                 .as_ref()
@@ -486,7 +478,7 @@ impl Fetcher<'_> {
             } else {
                 self.insert_or_update(node_data);
             }
-            self.node_db.insert(item_id.to_owned(), entry);
+            self.node_db.insert(id, entry);
         }
     }
 

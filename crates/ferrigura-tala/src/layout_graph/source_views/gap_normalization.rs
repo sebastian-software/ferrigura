@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/placement/gapreduction.go.
 
-use std::collections::HashSet;
-
 use super::{
     GraphArena, PlacementCandidate, PlacementCostRollback, PlacementTransaction,
     PlacementTransactionOptions, ViewId, compaction::CompactionAxis,

@@ -1093,10 +1093,11 @@ impl View {
     fn resolve(site: &SiteConfig, plugin: Plugin, directive: &Value, supplied_fonts: bool) -> Self {
         let kind = plugin.kind();
         let diagram_key = kind.config_key();
-        let (mut effective, resolved_theme) =
+        let (mut effective, layer) =
             site.effective_for(Some(diagram_key), extra_sections(diagram_key), directive);
         if supplied_fonts {
-            let theme_variables = match &resolved_theme {
+            let resolved = site.resolve_theme_variables(&layer, &effective);
+            let theme_variables = match &resolved {
                 ResolvedThemeVariables::Site(theme) => site.site_theme_variables(*theme),
                 ResolvedThemeVariables::Custom(variables) => variables,
             };

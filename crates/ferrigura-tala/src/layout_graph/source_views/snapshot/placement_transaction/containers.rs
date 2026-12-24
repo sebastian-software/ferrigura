@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/layoutgraph/{transaction,transaction_marks,node}.go.
 
+use crate::fast_hash::{FastHashMap, FastHashSet};
 use crate::layout_graph::{scratch::ScratchLease, source_views::ancestry::DescendantScratch};
 use std::cmp::Ordering;
-use std::collections::{HashMap, HashSet};
 
 use super::commit::{Batch, ContextPoll, ancestors, may_interact};
 use super::{
@@ -136,7 +136,7 @@ impl PlacementTransaction {
         Ok(false)
     }
 
-    pub(super) fn extend_existing_near(&self, node: usize, exceptions: &mut HashSet<usize>) {
+    pub(super) fn extend_existing_near(&self, node: usize, exceptions: &mut FastHashSet<usize>) {
         if let Some(&row) = self.existing.index.get(&node) {
             exceptions.extend(
                 self.existing.near[row]
@@ -151,7 +151,7 @@ impl PlacementTransaction {
         arena: &GraphArena,
         node: usize,
         work: &mut WorkGuard<'_>,
-    ) -> Result<(HashSet<usize>, usize), Error> {
+    ) -> Result<(FastHashSet<usize>, usize), Error> {
         let state = &arena.node_state[node];
         let mut scratch = ScratchLease::<DescendantScratch>::new();
         if state.is_container
@@ -254,14 +254,14 @@ impl GraphArena {
 
 #[derive(Default)]
 pub(super) struct FixedOrigins {
-    scopes: HashMap<ViewId, HashMap<Option<usize>, Point>>,
+    scopes: FastHashMap<ViewId, FastHashMap<Option<usize>, Point>>,
 }
 
 impl FixedOrigins {
     pub(super) fn get(&mut self, arena: &GraphArena, node: usize) -> Option<Point> {
         let owner = arena.node_state[node].graph?;
         let scope = self.scopes.entry(owner).or_insert_with(|| {
-            let mut values = HashMap::new();
+            let mut values = FastHashMap::default();
             for &candidate in &arena.view(owner).nodes {
                 if let Some((position, fixed)) = arena.node_state[candidate]
                     .top_left

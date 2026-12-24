@@ -4,6 +4,8 @@
 //! The reference formats in local time; in the port's UTC zone the local getters are the UTC
 //! getters, so the UTC table gives the same text.
 
+use std::fmt::Write as _;
+
 use super::time::{Base, DAY, civil_from_days, ms_of_day, year_of};
 
 const DAYS: [&str; 7] = [
@@ -40,98 +42,109 @@ const TIME: &str = "%-I:%M:%S %p";
 
 /// `timeFormat(specifier)` in UTC: the text of a time in the specifier's directives.
 pub(crate) fn utc_format(specifier: &str, time: f64) -> String {
-    let mut out = String::new();
-    let chars: Vec<char> = specifier.chars().collect();
-    let mut i = 0;
-    while i < chars.len() {
-        if chars[i] != '%' {
-            out.push(chars[i]);
-            i += 1;
-            continue;
-        }
-        i += 1;
-        let Some(&first) = chars.get(i) else {
-            // A lone `%` at the end: the reference writes nothing for it.
-            break;
-        };
-        // The padding modifier: `-` pads with nothing, `_` with spaces, `0` with zeros.
-        let (fill, directive) = match first {
-            '-' => (Some(""), chars.get(i + 1).copied()),
-            '_' => (Some(" "), chars.get(i + 1).copied()),
-            '0' => (Some("0"), chars.get(i + 1).copied()),
-            other => (None, Some(other)),
-        };
-        if fill.is_some() {
-            i += 1;
-        }
-        let Some(directive) = directive else {
-            break;
-        };
-        i += 1;
-        // `e` pads with spaces by default, every other directive with zeros.
-        let fill = fill.unwrap_or(if directive == 'e' { " " } else { "0" });
-        match directive_text(directive, time, fill) {
-            Some(text) => out.push_str(&text),
-            // An unknown directive writes its letter, and the `%` is dropped (`newFormat`).
-            None => out.push(directive),
-        }
-    }
+    let mut out = String::with_capacity(specifier.len() + 8);
+    write_format(&mut out, specifier, time, &Fields::of(time));
     out
 }
 
-/// The text of one directive, or `None` when the directive is not one of the table's.
-fn directive_text(directive: char, time: f64, fill: &str) -> Option<String> {
-    let f = Fields::of(time);
-    let text = match directive {
-        'a' => SHORT_DAYS[f.weekday].to_owned(),
-        'A' => DAYS[f.weekday].to_owned(),
-        'b' => SHORT_MONTHS[f.month].to_owned(),
-        'B' => MONTHS[f.month].to_owned(),
-        'c' => utc_format(DATE_TIME, time),
-        'd' | 'e' => pad(f.day, fill, 2),
-        'f' => format!("{}000", pad(f.millisecond, fill, 3)),
-        'g' => pad(iso_year(time) % 100, fill, 2),
-        'G' => pad(iso_year(time) % 10_000, fill, 4),
-        'H' => pad(f.hour, fill, 2),
+fn write_format(out: &mut String, specifier: &str, time: f64, fields: &Fields) {
+    let mut rest = specifier;
+    while let Some(at) = rest.find('%') {
+        out.push_str(&rest[..at]);
+        let mut chars = rest[at + 1..].chars();
+        // A lone `%` at the end: the reference writes nothing for it.
+        let Some(first) = chars.next() else {
+            return;
+        };
+        // The padding modifier: `-` pads with nothing, `_` with spaces, `0` with zeros.
+        let fill = match first {
+            '-' => Some(None),
+            '_' => Some(Some(' ')),
+            '0' => Some(Some('0')),
+            _ => None,
+        };
+        let directive = if fill.is_some() {
+            chars.next()
+        } else {
+            Some(first)
+        };
+        let Some(directive) = directive else {
+            return;
+        };
+        // `e` pads with spaces by default, every other directive with zeros.
+        let fill = fill.unwrap_or(Some(if directive == 'e' { ' ' } else { '0' }));
+        write_directive(out, directive, time, fields, fill);
+        rest = chars.as_str();
+    }
+    out.push_str(rest);
+}
+
+/// Appends the text of one directive. An unknown directive writes its letter: the `%` is dropped
+/// (`newFormat`).
+fn write_directive(out: &mut String, directive: char, time: f64, f: &Fields, fill: Option<char>) {
+    match directive {
+        'a' => out.push_str(SHORT_DAYS[f.weekday]),
+        'A' => out.push_str(DAYS[f.weekday]),
+        'b' => out.push_str(SHORT_MONTHS[f.month]),
+        'B' => out.push_str(MONTHS[f.month]),
+        'c' => write_format(out, DATE_TIME, time, f),
+        'd' | 'e' => pad(out, f.day, fill, 2),
+        'f' => {
+            pad(out, f.millisecond, fill, 3);
+            out.push_str("000");
+        }
+        'g' => pad(out, iso_year(time) % 100, fill, 2),
+        'G' => pad(out, iso_year(time) % 10_000, fill, 4),
+        'H' => pad(out, f.hour, fill, 2),
         'I' => {
             let hour12 = f.hour % 12;
-            pad(if hour12 == 0 { 12 } else { hour12 }, fill, 2)
+            pad(out, if hour12 == 0 { 12 } else { hour12 }, fill, 2);
         }
         'j' => pad(
+            out,
             1 + Base::Day.count(Base::Year.floor(time), time) as i64,
             fill,
             3,
         ),
-        'L' => pad(f.millisecond, fill, 3),
-        'm' => pad(f.month as i64 + 1, fill, 2),
-        'M' => pad(f.minute, fill, 2),
-        'p' => if f.hour >= 12 { "PM" } else { "AM" }.to_owned(),
-        'q' => (1 + f.month / 3).to_string(),
-        'Q' => format!("{}", time),
-        's' => format!("{}", (time / 1_000.0).floor()),
-        'S' => pad(f.second, fill, 2),
-        'u' => (if f.weekday == 0 { 7 } else { f.weekday }).to_string(),
+        'L' => pad(out, f.millisecond, fill, 3),
+        'm' => pad(out, f.month as i64 + 1, fill, 2),
+        'M' => pad(out, f.minute, fill, 2),
+        'p' => out.push_str(if f.hour >= 12 { "PM" } else { "AM" }),
+        'q' => pad(out, 1 + f.month as i64 / 3, None, 0),
+        'Q' => {
+            let _ = write!(out, "{time}");
+        }
+        's' => {
+            let _ = write!(out, "{}", (time / 1_000.0).floor());
+        }
+        'S' => pad(out, f.second, fill, 2),
+        'u' => pad(
+            out,
+            if f.weekday == 0 { 7 } else { f.weekday as i64 },
+            None,
+            0,
+        ),
         'U' => pad(
+            out,
             Base::Week(0).count(Base::Year.floor(time) - 1.0, time) as i64,
             fill,
             2,
         ),
-        'V' => pad(iso_week(time), fill, 2),
-        'w' => f.weekday.to_string(),
+        'V' => pad(out, iso_week(time), fill, 2),
+        'w' => pad(out, f.weekday as i64, None, 0),
         'W' => pad(
+            out,
             Base::Week(1).count(Base::Year.floor(time) - 1.0, time) as i64,
             fill,
             2,
         ),
-        'x' => utc_format(DATE, time),
-        'X' => utc_format(TIME, time),
-        'y' => pad(f.year % 100, fill, 2),
-        'Y' => pad(f.year % 10_000, fill, 4),
-        'Z' => "+0000".to_owned(),
-        '%' => "%".to_owned(),
-        _ => return None,
-    };
-    Some(text)
+        'x' => write_format(out, DATE, time, f),
+        'X' => write_format(out, TIME, time, f),
+        'y' => pad(out, f.year % 100, fill, 2),
+        'Y' => pad(out, f.year % 10_000, fill, 4),
+        'Z' => out.push_str("+0000"),
+        other => out.push(other),
+    }
 }
 
 /// The fields of a time that the directives read.
@@ -165,12 +178,17 @@ impl Fields {
 }
 
 /// `pad(value, fill, width)` of d3-time-format: the number with its sign, filled to `width`
-/// characters with `fill` repeated (nothing for the `-` modifier).
-fn pad(value: i64, fill: &str, width: usize) -> String {
-    let sign = if value < 0 { "-" } else { "" };
-    let digits = value.unsigned_abs().to_string();
-    let missing = width.saturating_sub(digits.len());
-    format!("{sign}{}{digits}", fill.repeat(missing))
+/// digits with `fill` (nothing for the `-` modifier).
+fn pad(out: &mut String, value: i64, fill: Option<char>, width: usize) {
+    if value < 0 {
+        out.push('-');
+    }
+    let digits = value.unsigned_abs();
+    if let Some(fill) = fill {
+        let length = digits.checked_ilog10().unwrap_or(0) as usize + 1;
+        out.extend(std::iter::repeat_n(fill, width.saturating_sub(length)));
+    }
+    let _ = write!(out, "{digits}");
 }
 
 /// `dISO(d)`: the Thursday of the ISO week of a time (the week's Thursday, or the next Thursday for a

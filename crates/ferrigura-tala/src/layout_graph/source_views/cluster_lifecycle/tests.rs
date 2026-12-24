@@ -64,9 +64,12 @@ fn cleanup_restores_visible_members_and_keeps_inactive_group_metadata() {
             .collect::<Vec<_>>(),
         [1, 5]
     );
-    assert_eq!(graph.node_state[6].nears, [1, 2, 4, 5].into());
+    assert_eq!(
+        graph.node_state[6].nears,
+        [1, 2, 4, 5].into_iter().collect()
+    );
     for node in [1, 2, 4, 5] {
-        assert_eq!(graph.node_state[node].nears, [6].into());
+        assert_eq!(graph.node_state[node].nears, [6].into_iter().collect());
         assert_eq!(graph.node_state[node].graph, Some(root));
         assert_eq!(graph.node_state[node].herd, None);
     }

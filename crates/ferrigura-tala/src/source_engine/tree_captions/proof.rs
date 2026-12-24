@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use std::collections::HashMap;
-
 use serde::{Deserialize, Serialize, Serializer};
 
 use super::{
     Authored, TreeCaptionSource, competing_captions, refine_competing_captions,
     refine_competing_captions_observed,
 };
+use crate::fast_hash::FastHashMap;
 use crate::layout_graph::Appearance;
 use crate::layout_graph::{
     Direction, LayoutGraph,
@@ -155,7 +154,7 @@ impl Replay {
                 );
             }
         }
-        let mut trees = HashMap::new();
+        let mut trees = FastHashMap::default();
         for record in self.trees {
             trees.insert(record.node, TreeId(arena.tree_records.len()));
             arena.tree_records.push(TreeView {

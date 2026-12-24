@@ -2,15 +2,14 @@
 // Source: D2 b463ea5, internal/placement/{candidate_movement,optimizer_move_scratch}.go.
 
 use super::*;
-use crate::fast_hash::FastHashSet;
-use std::collections::HashMap;
+use crate::fast_hash::{FastHashMap, FastHashSet};
 
 type NullableChildRows = [Option<Vec<Option<usize>>>; 3];
 
 /// Nullable source child rows are projected only at the descendant scan.
 /// Ordinary arena views keep ordered, nonnullable node handles.
 #[derive(Default)]
-pub(super) struct MovementChildRows(HashMap<(ViewId, usize), NullableChildRows>);
+pub(super) struct MovementChildRows(FastHashMap<(ViewId, usize), NullableChildRows>);
 
 impl MovementChildRows {
     pub(super) fn insert_container(
@@ -274,7 +273,7 @@ impl OptimizerCandidateMovement {
 #[derive(Default)]
 pub(in crate::layout_graph::source_views) struct OptimizerMoveScratch {
     descendants: DescendantScratch,
-    capture_seen: HashSet<usize>,
+    capture_seen: FastHashSet<usize>,
     moved: Vec<PositionSnapshot>,
     swapped: Vec<PositionSnapshot>,
 }

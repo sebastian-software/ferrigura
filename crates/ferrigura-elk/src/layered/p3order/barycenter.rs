@@ -181,10 +181,13 @@ impl BarycenterHeuristic {
         if self.states[node].visited {
             return;
         }
-        self.states[node].visited = true;
-        self.states[node].degree = 0;
-        self.states[node].summed_weight = 0.0;
-        self.states[node].barycenter = None;
+        self.states[node] = BarycenterState {
+            summed_weight: 0.0,
+            degree: 0,
+            barycenter: None,
+            visited: true,
+        };
+        let node_layer = net.layer(node);
 
         for &free_port in &node_ports[node] {
             // A forward sweep looks at the predecessors (the sources of the incoming edges), a
@@ -201,7 +204,7 @@ impl BarycenterHeuristic {
                     net.target(edge)
                 };
                 let fixed_node = net.node_of(fixed_port);
-                if net.layer(fixed_node) == net.layer(node) {
+                if net.layer(fixed_node) == node_layer {
                     // An in-layer edge uses the other node's barycenter; a self-loop is ignored.
                     if fixed_node != node {
                         self.calculate_barycenter(net, node_ports, random, fixed_node, forward);
@@ -213,15 +216,16 @@ impl BarycenterHeuristic {
                 } else {
                     // `summedWeight += portRanks[fixedPort.id]`: a float, widened to a double.
                     let rank = self.ports.port_ranks[fixed_port];
-                    self.states[node].summed_weight += f64::from(rank);
-                    self.states[node].degree += 1;
+                    let state = &mut self.states[node];
+                    state.summed_weight += f64::from(rank);
+                    state.degree += 1;
                 }
             }
         }
 
         if let Some(associates) = &net.graph().nodes[node].barycenter_associates {
             for &associate in associates.iter() {
-                if net.layer(node) == net.layer(associate) {
+                if node_layer == net.layer(associate) {
                     self.calculate_barycenter(net, node_ports, random, associate, forward);
                     let degree = self.states[associate].degree;
                     let summed = self.states[associate].summed_weight;

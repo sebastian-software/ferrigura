@@ -6,6 +6,7 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 
 use super::*;
+use crate::fast_hash::FastHashMap;
 use crate::layout_graph::source_views::{
     EdgeLabelState, HerdId, LongDistanceNeighborRequirements, SourceEdgeStyle, SourceStyleScalar,
     herds::HerdAssignment,
@@ -230,7 +231,7 @@ fn layout_state() -> GraphArena {
     graph.node_state[5].nears.insert(7);
     graph.node_state[7].nears.insert(5);
     graph.hierarchy_records.push(HierarchyView {
-        levels: HashMap::from([(0, 0), (1, 1), (4, 2)]),
+        levels: FastHashMap::from_iter([(0, 0), (1, 1), (4, 2)]),
         level_count: 3,
     });
     for slot in [0, 1, 4] {
@@ -246,7 +247,7 @@ fn layout_state() -> GraphArena {
     let derived = graph
         .tables
         .common_uncle_siblings
-        .insert(HashMap::from([(1, Arc::new(vec![4].into()))]));
+        .insert(FastHashMap::from_iter([(1, Arc::new(vec![4].into()))]));
     graph.view_mut(root).entities.common_uncle_siblings = Some(derived);
     graph
 }

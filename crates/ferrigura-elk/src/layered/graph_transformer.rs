@@ -252,19 +252,19 @@ fn mirror_node_label_placement(properties: &mut PropertyHolder, axis: Axis) {
     else {
         return;
     };
-    let (from, to) = if names.iter().any(|name| name == first.java_name()) {
+    let (from, to) = if names.contains(&first.java_name()) {
         (first, second)
-    } else if names.iter().any(|name| name == second.java_name()) {
+    } else if names.contains(&second.java_name()) {
         (second, first)
     } else {
         return;
     };
-    let mut mirrored: Vec<String> = names
+    let mut mirrored: Vec<&'static str> = names
         .into_iter()
-        .filter(|name| name != from.java_name())
+        .filter(|&name| name != from.java_name())
         .collect();
-    if !mirrored.iter().any(|name| name == to.java_name()) {
-        mirrored.push(to.java_name().to_string());
+    if !mirrored.contains(&to.java_name()) {
+        mirrored.push(to.java_name());
     }
     properties.set(
         options::NODE_LABELS_PLACEMENT,
@@ -482,10 +482,7 @@ pub(crate) fn transpose_node_label_placement(properties: &mut PropertyHolder) {
         options::NODE_LABELS_PLACEMENT,
         Some(OptionValue::EnumSet {
             class: "NodeLabelPlacement",
-            names: new
-                .iter()
-                .map(|placement| placement.java_name().to_string())
-                .collect(),
+            names: new.iter().map(|placement| placement.java_name()).collect(),
         }),
     );
 }

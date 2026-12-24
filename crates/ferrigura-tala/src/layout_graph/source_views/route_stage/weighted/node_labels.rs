@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/routing/route_label_boxes.go.
 
-use std::collections::HashMap;
-
+use crate::fast_hash::FastHashMap;
 use crate::layout_graph::geometry::{Bounds, segment_intersects_box};
 use crate::ovg_seed::{RouteScan, point_key};
 use crate::{Error, Point};
@@ -19,7 +18,7 @@ pub(super) struct NodeLabelBoxes {
     nodes: Vec<(usize, Bounds)>,
     spans: Vec<Option<LabelHitSpan>>,
     hits: Vec<usize>,
-    detached: HashMap<[(u64, u64); 2], Vec<usize>>,
+    detached: FastHashMap<[(u64, u64); 2], Vec<usize>>,
 }
 
 impl NodeLabelBoxes {
@@ -48,7 +47,7 @@ impl NodeLabelBoxes {
             nodes,
             spans: vec![None; edge_count],
             hits: Vec::new(),
-            detached: HashMap::new(),
+            detached: FastHashMap::default(),
         }
     }
 

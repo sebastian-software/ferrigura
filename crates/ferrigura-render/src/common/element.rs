@@ -242,10 +242,9 @@ impl Element {
         self
     }
 
-    /// The children of the element, in order.
-    #[must_use]
-    pub fn children(&self) -> &[Element] {
-        &self.children
+    /// The first child of the element, to change after it was placed.
+    pub(crate) fn first_child_mut(&mut self) -> Option<&mut Element> {
+        self.children.first_mut()
     }
 
     /// Appends a child to an element that is already built, as d3's `append` does to a selection.
@@ -262,25 +261,6 @@ impl Element {
         }
         for child in &self.children {
             child.collect_text(out);
-        }
-    }
-
-    /// Whether this element or one below it has an `xlink:` attribute, so that the root declares
-    /// the prefix. Raw text is not read.
-    #[must_use]
-    pub fn uses_xlink(&self) -> bool {
-        self.attributes
-            .iter()
-            .any(|(name, _)| name.starts_with("xlink:"))
-            || self.children.iter().any(Element::uses_xlink)
-    }
-
-    /// Visits this element and every element below it, parents first. Used to set an attribute on
-    /// an element that was built earlier, as the reference's `select('#id').attr(...)` does.
-    pub fn visit_mut(&mut self, visit: &mut dyn FnMut(&mut Element)) {
-        visit(self);
-        for child in &mut self.children {
-            child.visit_mut(visit);
         }
     }
 
@@ -345,8 +325,7 @@ impl Element {
                 // `decode_references(&entity_markup(text))` equals `text` and we avoid 4-5 String
                 // allocations per label.
                 let plain_fast = !text.contains('&')
-                    && !text.contains("ﬂ°")
-                    && !text.contains("¶ß")
+                    && !ferrigura_syntax::has_entity_placeholders(text)
                     && !text
                         .bytes()
                         .any(|b| (b < 0x20 && !matches!(b, b'\t' | b'\n' | b'\r')) || b == 0xef);

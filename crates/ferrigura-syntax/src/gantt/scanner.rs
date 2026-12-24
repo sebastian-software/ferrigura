@@ -7,8 +7,11 @@
 //! the lexer does not fail; a character no rule starts with is an `Invalid` token, which the grammar
 //! rejects.
 
-use crate::scan::{StateStack, line_len, space_len};
-use crate::text::{is_js_space, is_word};
+use crate::scan::{
+    StateStack, delimited_form_len_ci as delimited_len, line_len, space_len, starts_with_ci,
+    word_len_ci as keyword,
+};
+use crate::text::is_js_space;
 
 /// The start conditions of the gantt lexer (the `%x` states of `gantt.jison`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -25,8 +28,8 @@ pub(crate) enum State {
 
 /// The tokens of the gantt grammar. Tokens without a production are kept, so that the grammar
 /// rejects them where Jison does.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Token {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Token<'a> {
     /// The end of the text (`<<EOF>>`).
     Eof,
     /// A run of line breaks (`NL`).
@@ -36,39 +39,39 @@ pub(crate) enum Token {
     /// `accTitle:` with the blanks after it.
     AccTitle,
     /// The rest of the line after `accTitle:`.
-    AccTitleValue(String),
+    AccTitleValue(&'a str),
     /// `accDescr:` with the blanks after it.
     AccDescr,
     /// The rest of the line after `accDescr:`.
-    AccDescrValue(String),
+    AccDescrValue(&'a str),
     /// The text of a block `accDescr { … }`, up to the closing brace; may be empty at the end.
-    AccDescrMultiValue(String),
+    AccDescrMultiValue(&'a str),
     /// The address of a `click … href "…"`, without its quotes.
-    Href(String),
+    Href(&'a str),
     /// The name of a `click … call name(…)`.
-    CallbackName(String),
+    CallbackName(&'a str),
     /// The arguments of a `call` between the parentheses.
-    CallbackArgs(String),
+    CallbackArgs(&'a str),
     /// The task id of a `click` line.
-    ClickId(String),
+    ClickId(&'a str),
     /// The `gantt` keyword.
     Gantt,
     /// `dateFormat` and the rest of its line (the keyword and one blank are included).
-    DateFormat(String),
+    DateFormat(&'a str),
     /// `inclusiveEndDates`.
     InclusiveEndDates,
     /// `topAxis`.
     TopAxis,
     /// `axisFormat` and the rest of its value.
-    AxisFormat(String),
+    AxisFormat(&'a str),
     /// `tickInterval` and the rest of its value.
-    TickInterval(String),
+    TickInterval(&'a str),
     /// `includes` and the rest of its value.
-    Includes(String),
+    Includes(&'a str),
     /// `excludes` and the rest of its value.
-    Excludes(String),
+    Excludes(&'a str),
     /// `todayMarker` and the rest of its value.
-    TodayMarker(String),
+    TodayMarker(&'a str),
     /// `weekday` and a day name, with the name in lower case.
     Weekday(&'static str),
     /// `weekend` and `friday` or `saturday`.
@@ -76,15 +79,15 @@ pub(crate) enum Token {
     /// A `YYYY-MM-DD` at the start of a statement: no production.
     Date,
     /// `title` and the rest of its line (the keyword and one whitespace character are included).
-    Title(String),
+    Title(&'a str),
     /// `accDescription`: no production.
     AccDescription,
     /// `section` and the rest of its line (the keyword and one whitespace character are included).
-    Section(String),
+    Section(&'a str),
     /// The text of a task, up to its colon, untrimmed.
-    TaskTxt(String),
+    TaskTxt(&'a str),
     /// The data of a task, from its colon to the end of the line.
-    TaskData(String),
+    TaskData(&'a str),
     /// A colon that starts no data: no production.
     Colon,
     /// A character that no rule matches: no production.
@@ -92,28 +95,28 @@ pub(crate) enum Token {
 }
 
 /// A token with the byte offset where it starts in the lexed text.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Spanned {
-    pub token: Token,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Spanned<'a> {
+    pub token: Token<'a>,
     pub start: usize,
 }
 
 /// What a rule does with the text it matched.
-enum Action {
+enum Action<'a> {
     /// Nothing is returned (comments, blanks and the closing quotes of the states).
     Skip,
     /// The token is returned.
-    Emit(Token),
+    Emit(Token<'a>),
     /// A state is entered, and the token (if any) is returned.
-    Begin(State, Option<Token>),
+    Begin(State, Option<Token<'a>>),
     /// The state is left, and the token (if any) is returned.
-    End(Option<Token>),
+    End(Option<Token<'a>>),
     /// The state is left and another one entered (`popState` then `begin`).
     Replace(State),
 }
 
 /// Lexes the whole text. The list ends with the first `Eof` token.
-pub(crate) fn tokenize(text: &str) -> Vec<Spanned> {
+pub(crate) fn tokenize(text: &str) -> Vec<Spanned<'_>> {
     let mut lexer = Lexer {
         text,
         pos: 0,
@@ -139,9 +142,9 @@ struct Lexer<'a> {
     done: bool,
 }
 
-impl Lexer<'_> {
+impl<'a> Lexer<'a> {
     /// The next token that a rule returns, with the offset where its match starts.
-    fn next_token(&mut self) -> Spanned {
+    fn next_token(&mut self) -> Spanned<'a> {
         loop {
             let start = self.pos;
             if self.pos == self.text.len() {
@@ -200,31 +203,9 @@ impl Lexer<'_> {
     }
 }
 
-/// Byte length of `word` at the start of `rest`, ignoring ASCII case, and with the word boundary
-/// that Jison adds after a quoted literal that ends in a word character.
-fn keyword(rest: &str, word: &str) -> Option<usize> {
-    let head = rest.get(..word.len())?;
-    if !head.eq_ignore_ascii_case(word) {
-        return None;
-    }
-    let next = rest[word.len()..].chars().next();
-    (!next.is_some_and(is_word)).then_some(word.len())
-}
-
-/// Byte length of `word` at the start of `rest`, ignoring ASCII case, without a boundary (an
-/// unquoted rule such as `weekday\s+monday`).
-fn plain_word(rest: &str, word: &str) -> Option<usize> {
-    let head = rest.get(..word.len())?;
-    head.eq_ignore_ascii_case(word).then_some(word.len())
-}
-
 /// Byte length of the characters at the start of `rest` that are not in `excluded`, at least one.
 fn run_outside(rest: &str, excluded: &[char]) -> Option<usize> {
-    let len: usize = rest
-        .chars()
-        .take_while(|c| !excluded.contains(c))
-        .map(char::len_utf8)
-        .sum();
+    let len = rest.find(excluded).unwrap_or(rest.len());
     (len > 0).then_some(len)
 }
 
@@ -246,14 +227,6 @@ fn keyword_then_spaces(rest: &str, word: &str) -> Option<usize> {
     (spaces > 0).then_some(head + spaces)
 }
 
-/// `"accTitle"\s*":"\s*` and its relatives: the word, blanks, a colon, blanks (line breaks too).
-fn keyword_colon(rest: &str, word: &str) -> Option<usize> {
-    let head = plain_word(rest, word)?;
-    let after_word = head + space_len(&rest[head..]);
-    let after_colon = rest[after_word..].strip_prefix(':')?;
-    Some(after_word + 1 + space_len(after_colon))
-}
-
 /// `\d\d\d\d-\d\d-\d\d`.
 fn date_len(rest: &str) -> Option<usize> {
     let bytes = rest.as_bytes();
@@ -269,21 +242,21 @@ fn date_len(rest: &str) -> Option<usize> {
 }
 
 /// The rules that apply in the initial state, in the order of `gantt.jison` (lines 18-97).
-fn initial_rule(rest: &str) -> Option<(usize, Action)> {
+fn initial_rule(rest: &str) -> Option<(usize, Action<'_>)> {
     // `\%\%\{` (line 18).
     if rest.starts_with("%%{") {
         return Some((3, Action::Emit(Token::OpenDirective)));
     }
     // `accTitle\s*":"\s*` (line 20).
-    if let Some(len) = keyword_colon(rest, "accTitle") {
+    if let Some(len) = delimited_len(rest, "accTitle", ':') {
         return Some((len, Action::Begin(State::AccTitle, Some(Token::AccTitle))));
     }
     // `accDescr\s*":"\s*` (line 22).
-    if let Some(len) = keyword_colon(rest, "accDescr") {
+    if let Some(len) = delimited_len(rest, "accDescr", ':') {
         return Some((len, Action::Begin(State::AccDescr, Some(Token::AccDescr))));
     }
     // `accDescr\s*"{"\s*` (line 24): the block form, which returns no token.
-    if let Some(len) = block_open(rest) {
+    if let Some(len) = delimited_len(rest, "accDescr", '{') {
         return Some((len, Action::Begin(State::AccDescrMulti, None)));
     }
     // `\%\%(?!\{)*[^\n]*` (line 28): a comment. The lookahead is zero-width, so it is `%%` and the
@@ -335,7 +308,7 @@ fn initial_rule(rest: &str) -> Option<(usize, Action)> {
         return Some((len, Action::Emit(Token::Gantt)));
     }
     if let Some(len) = keyword_value(rest, "dateFormat", &['#', '\n', ';']) {
-        return Some((len, Action::Emit(Token::DateFormat(text_of(rest, len)))));
+        return Some((len, Action::Emit(Token::DateFormat(&rest[..len]))));
     }
     if let Some(len) = keyword(rest, "inclusiveEndDates") {
         return Some((len, Action::Emit(Token::InclusiveEndDates)));
@@ -344,19 +317,19 @@ fn initial_rule(rest: &str) -> Option<(usize, Action)> {
         return Some((len, Action::Emit(Token::TopAxis)));
     }
     if let Some(len) = keyword_value(rest, "axisFormat", &['#', '\n', ';']) {
-        return Some((len, Action::Emit(Token::AxisFormat(text_of(rest, len)))));
+        return Some((len, Action::Emit(Token::AxisFormat(&rest[..len]))));
     }
     if let Some(len) = keyword_value(rest, "tickInterval", &['#', '\n', ';']) {
-        return Some((len, Action::Emit(Token::TickInterval(text_of(rest, len)))));
+        return Some((len, Action::Emit(Token::TickInterval(&rest[..len]))));
     }
     if let Some(len) = keyword_value(rest, "includes", &['#', '\n', ';']) {
-        return Some((len, Action::Emit(Token::Includes(text_of(rest, len)))));
+        return Some((len, Action::Emit(Token::Includes(&rest[..len]))));
     }
     if let Some(len) = keyword_value(rest, "excludes", &['#', '\n', ';']) {
-        return Some((len, Action::Emit(Token::Excludes(text_of(rest, len)))));
+        return Some((len, Action::Emit(Token::Excludes(&rest[..len]))));
     }
     if let Some(len) = keyword_value(rest, "todayMarker", &['\n', ';']) {
-        return Some((len, Action::Emit(Token::TodayMarker(text_of(rest, len)))));
+        return Some((len, Action::Emit(Token::TodayMarker(&rest[..len]))));
     }
     // `weekday\s+monday` … `weekday\s+sunday` (lines 80-86) and `weekend\s+friday`,
     // `weekend\s+saturday` (lines 87-88). The names are matched in the order written.
@@ -384,7 +357,7 @@ fn initial_rule(rest: &str) -> Option<(usize, Action)> {
     }
     // `"title"\s[^\n]+` (line 90).
     if let Some(len) = keyword_value(rest, "title", &['\n']) {
-        return Some((len, Action::Emit(Token::Title(text_of(rest, len)))));
+        return Some((len, Action::Emit(Token::Title(&rest[..len]))));
     }
     // `"accDescription"\s[^#\n;]+` (line 91).
     if let Some(len) = keyword_value(rest, "accDescription", &['#', '\n', ';']) {
@@ -392,19 +365,16 @@ fn initial_rule(rest: &str) -> Option<(usize, Action)> {
     }
     // `"section"\s[^\n]+` (line 92).
     if let Some(len) = keyword_value(rest, "section", &['\n']) {
-        return Some((len, Action::Emit(Token::Section(text_of(rest, len)))));
+        return Some((len, Action::Emit(Token::Section(&rest[..len]))));
     }
     // `[^:\n]+` (line 93): the task text.
     if let Some(len) = run_outside(rest, &[':', '\n']) {
-        return Some((len, Action::Emit(Token::TaskTxt(text_of(rest, len)))));
+        return Some((len, Action::Emit(Token::TaskTxt(&rest[..len]))));
     }
     // `":"[^#\n;]+` (line 94): the task data, with its colon.
     if let Some(after) = rest.strip_prefix(':') {
         if let Some(len) = run_outside(after, &['#', '\n', ';']) {
-            return Some((
-                1 + len,
-                Action::Emit(Token::TaskData(text_of(rest, 1 + len))),
-            ));
+            return Some((1 + len, Action::Emit(Token::TaskData(&rest[..1 + len]))));
         }
         // `":"` (line 95).
         return Some((1, Action::Emit(Token::Colon)));
@@ -412,44 +382,27 @@ fn initial_rule(rest: &str) -> Option<(usize, Action)> {
     None
 }
 
-/// `accDescr\s*"{"\s*` (line 24), as a length.
-fn block_open(rest: &str) -> Option<usize> {
-    let head = plain_word(rest, "accDescr")?;
-    let after_word = head + space_len(&rest[head..]);
-    let after_brace = rest[after_word..].strip_prefix('{')?;
-    Some(after_word + 1 + space_len(after_brace))
-}
-
-/// The text of the first `len` bytes of `rest`.
-fn text_of(rest: &str, len: usize) -> String {
-    rest[..len].to_owned()
-}
-
 /// `keyword\s+day` without a boundary (an unquoted rule), as a length.
 fn day_statement(rest: &str, keyword: &str, day: &str) -> Option<usize> {
-    let head = plain_word(rest, keyword)?;
-    let spaces = space_len(&rest[head..]);
-    let name_at = head + spaces;
-    (spaces > 0 && plain_word(&rest[name_at..], day).is_some()).then_some(name_at + day.len())
+    if !starts_with_ci(rest, keyword) {
+        return None;
+    }
+    let spaces = space_len(&rest[keyword.len()..]);
+    let name_at = keyword.len() + spaces;
+    (spaces > 0 && starts_with_ci(&rest[name_at..], day)).then_some(name_at + day.len())
 }
 
 /// The rules of the start conditions, in the order they are written in `gantt.jison`.
-fn state_rule(state: State, rest: &str) -> Option<(usize, Action)> {
+fn state_rule(state: State, rest: &str) -> Option<(usize, Action<'_>)> {
     match state {
         // `(?!\n|;|#)*[^\n]*` (line 21): the rest of the line.
         State::AccTitle => {
             let len = line_len(rest);
-            Some((
-                len,
-                Action::End(Some(Token::AccTitleValue(text_of(rest, len)))),
-            ))
+            Some((len, Action::End(Some(Token::AccTitleValue(&rest[..len])))))
         }
         State::AccDescr => {
             let len = line_len(rest);
-            Some((
-                len,
-                Action::End(Some(Token::AccDescrValue(text_of(rest, len)))),
-            ))
+            Some((len, Action::End(Some(Token::AccDescrValue(&rest[..len])))))
         }
         // `[\}]` (line 25) and `[^\}]*` (line 26).
         State::AccDescrMulti => {
@@ -457,10 +410,7 @@ fn state_rule(state: State, rest: &str) -> Option<(usize, Action)> {
                 return Some((1, Action::End(None)));
             }
             let len = rest.find('}').unwrap_or(rest.len());
-            Some((
-                len,
-                Action::Emit(Token::AccDescrMultiValue(text_of(rest, len))),
-            ))
+            Some((len, Action::Emit(Token::AccDescrMultiValue(&rest[..len]))))
         }
         // `["]` (line 43) and `[^"]*` (line 44).
         State::Href => {
@@ -468,7 +418,7 @@ fn state_rule(state: State, rest: &str) -> Option<(usize, Action)> {
                 return Some((1, Action::End(None)));
             }
             let len = rest.find('"').unwrap_or(rest.len());
-            Some((len, Action::Emit(Token::Href(text_of(rest, len)))))
+            Some((len, Action::Emit(Token::Href(&rest[..len]))))
         }
         // `\([\s]*\)` (line 55), `\(` (line 56) and `[^(]*` (line 57).
         State::CallbackName => {
@@ -480,7 +430,7 @@ fn state_rule(state: State, rest: &str) -> Option<(usize, Action)> {
                 return Some((1, Action::Replace(State::CallbackArgs)));
             }
             let len = rest.find('(').unwrap_or(rest.len());
-            Some((len, Action::Emit(Token::CallbackName(text_of(rest, len)))))
+            Some((len, Action::Emit(Token::CallbackName(&rest[..len]))))
         }
         // `\)` (line 58) and `[^)]*` (line 59).
         State::CallbackArgs => {
@@ -488,7 +438,7 @@ fn state_rule(state: State, rest: &str) -> Option<(usize, Action)> {
                 return Some((1, Action::End(None)));
             }
             let len = rest.find(')').unwrap_or(rest.len());
-            Some((len, Action::Emit(Token::CallbackArgs(text_of(rest, len)))))
+            Some((len, Action::Emit(Token::CallbackArgs(&rest[..len]))))
         }
         // `[\s\n]` (line 68) and `[^\s\n]*` (line 69).
         State::Click => {
@@ -500,7 +450,7 @@ fn state_rule(state: State, rest: &str) -> Option<(usize, Action)> {
                 .take_while(|&c| !is_js_space(c))
                 .map(char::len_utf8)
                 .sum();
-            Some((len, Action::Emit(Token::ClickId(text_of(rest, len)))))
+            Some((len, Action::Emit(Token::ClickId(&rest[..len]))))
         }
         State::Initial => initial_rule(rest),
     }
@@ -510,17 +460,14 @@ fn state_rule(state: State, rest: &str) -> Option<(usize, Action)> {
 mod tests {
     use super::*;
 
-    fn tokens(text: &str) -> Vec<Token> {
+    fn tokens(text: &str) -> Vec<Token<'_>> {
         tokenize(text).into_iter().map(|s| s.token).collect()
     }
 
     #[test]
     fn keywords_match_case_insensitively_with_a_boundary() {
         assert_eq!(tokens("GANTT\n")[0], Token::Gantt);
-        assert_eq!(
-            tokens("ganttX :1d\n")[0],
-            Token::TaskTxt("ganttX ".to_owned())
-        );
+        assert_eq!(tokens("ganttX :1d\n")[0], Token::TaskTxt("ganttX "));
     }
 
     #[test]
@@ -534,7 +481,7 @@ mod tests {
         // `\s` matches the line break.
         assert_eq!(
             tokens("section\nA :a1, 2014-01-01, 1d\n")[0],
-            Token::Section("section\nA :a1, 2014-01-01, 1d".to_owned())
+            Token::Section("section\nA :a1, 2014-01-01, 1d")
         );
     }
 
@@ -545,7 +492,7 @@ mod tests {
             tokens("accTitle:\nsection X\n"),
             vec![
                 Token::AccTitle,
-                Token::AccTitleValue("section X".to_owned()),
+                Token::AccTitleValue("section X"),
                 Token::Newline,
                 Token::Eof
             ]
@@ -556,7 +503,7 @@ mod tests {
     fn the_block_of_acc_descr_runs_to_the_closing_brace() {
         assert_eq!(
             tokens("accDescr {\n  one\n}\n")[0],
-            Token::AccDescrMultiValue("one\n".to_owned())
+            Token::AccDescrMultiValue("one\n")
         );
     }
 
@@ -564,7 +511,7 @@ mod tests {
     fn an_unclosed_block_ends_in_an_invalid_token() {
         // The reference rejects an unclosed block.
         let stream = tokens("accDescr {\nhello\n");
-        assert_eq!(stream[0], Token::AccDescrMultiValue("hello\n".to_owned()));
+        assert_eq!(stream[0], Token::AccDescrMultiValue("hello\n"));
         assert_eq!(stream[1], Token::Invalid);
         assert_eq!(stream[2], Token::Eof);
     }
@@ -573,10 +520,7 @@ mod tests {
     fn a_colon_starts_task_data_up_to_a_hash_or_semicolon() {
         assert_eq!(
             tokens("A :a1, 2014-01-01, 1d\n")[..2],
-            [
-                Token::TaskTxt("A ".to_owned()),
-                Token::TaskData(":a1, 2014-01-01, 1d".to_owned())
-            ]
+            [Token::TaskTxt("A "), Token::TaskData(":a1, 2014-01-01, 1d")]
         );
     }
 
@@ -595,10 +539,7 @@ mod tests {
     fn a_call_without_parentheses_runs_to_the_next_parenthesis() {
         // `[^(]*` takes line breaks.
         let stream = tokens("click A call f\nB :b, 2014-01-01, 1d\n(x)\n");
-        assert_eq!(stream[0], Token::ClickId("A".to_owned()));
-        assert_eq!(
-            stream[1],
-            Token::CallbackName("f\nB :b, 2014-01-01, 1d\n".to_owned())
-        );
+        assert_eq!(stream[0], Token::ClickId("A"));
+        assert_eq!(stream[1], Token::CallbackName("f\nB :b, 2014-01-01, 1d\n"));
     }
 }

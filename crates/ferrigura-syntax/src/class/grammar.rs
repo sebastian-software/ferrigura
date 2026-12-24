@@ -6,6 +6,8 @@
 //! token after the name decides the statement: a label is a member, a relation token or a quoted
 //! string starts a relation, and anything else is a name with no effect.
 
+use std::borrow::Cow;
+
 use ferrigura_model::class::{ClassDiagram, LineType, RelationEnd};
 
 use super::db::{ClassDb, DbError, RawRelation};
@@ -38,13 +40,13 @@ pub(crate) fn parse(
 /// The state of the recursive descent: the tokens, the position, and the DB the actions update.
 struct Parser<'a> {
     source: Source<'a>,
-    tokens: Vec<Token>,
+    tokens: Vec<Token<'a>>,
     pos: usize,
     depth: usize,
     db: ClassDb,
 }
 
-impl Parser<'_> {
+impl<'a> Parser<'a> {
     fn kind(&self) -> Kind {
         self.tokens
             .get(self.pos)
@@ -59,14 +61,14 @@ impl Parser<'_> {
 
     /// Consumes the next token and returns it. The lexer ends the list with `Eof` and nothing
     /// reads past it, so the fallback is never used.
-    fn advance(&mut self) -> Token {
-        let token = self.tokens.get(self.pos).cloned();
+    fn advance(&mut self) -> Token<'a> {
+        let token = self.tokens.get(self.pos).copied();
         if self.pos + 1 < self.tokens.len() {
             self.pos += 1;
         }
         token.unwrap_or(Token {
             kind: Kind::Eof,
-            text: String::new(),
+            text: "",
             start: self.source.text().len(),
         })
     }
@@ -95,7 +97,7 @@ impl Parser<'_> {
     }
 
     /// Consumes a token of `kind` or fails.
-    fn expect(&mut self, kind: Kind, what: &str) -> Result<Token, ParseError> {
+    fn expect(&mut self, kind: Kind, what: &str) -> Result<Token<'a>, ParseError> {
         if self.kind() == kind {
             Ok(self.advance())
         } else {
@@ -156,18 +158,18 @@ impl Parser<'_> {
             Kind::AccTitle => {
                 self.advance();
                 let value = self.expect(Kind::AccTitleValue, "the title")?;
-                self.db.set_acc_title(js_trim(&value.text));
+                self.db.set_acc_title(js_trim(value.text));
                 Ok(())
             }
             Kind::AccDescr => {
                 self.advance();
                 let value = self.expect(Kind::AccDescrValue, "the description")?;
-                self.db.set_acc_descr(js_trim(&value.text));
+                self.db.set_acc_descr(js_trim(value.text));
                 Ok(())
             }
             Kind::AccDescrMultiValue => {
                 let value = self.advance();
-                self.db.set_acc_descr(js_trim(&value.text));
+                self.db.set_acc_descr(js_trim(value.text));
                 Ok(())
             }
             Kind::Alpha | Kind::UnicodeText | Kind::Minus | Kind::BqStr => self.name_statement(),
@@ -181,7 +183,7 @@ impl Parser<'_> {
         match self.kind() {
             Kind::Label => {
                 let label = self.advance();
-                let cleaned = self.db.clean_up_label(&label.text);
+                let cleaned = self.db.clean_up_label(label.text);
                 self.db
                     .add_member(&name, &cleaned)
                     .map_err(|error| self.db_error(error))
@@ -199,14 +201,14 @@ impl Parser<'_> {
     }
 
     /// `relationStatement` with the `LABEL` of the statement that follows it.
-    fn relation_statement(&mut self, id1: String) -> Result<(), ParseError> {
-        let title1 = self.optional_string().unwrap_or_else(|| "none".to_owned());
+    fn relation_statement(&mut self, id1: Cow<'a, str>) -> Result<(), ParseError> {
+        let title1 = self.optional_string().unwrap_or("none");
         let (type1, line_type, type2) = self.relation()?;
-        let title2 = self.optional_string().unwrap_or_else(|| "none".to_owned());
+        let title2 = self.optional_string().unwrap_or("none");
         let id2 = self.class_name()?;
         let title = if self.kind() == Kind::Label {
             let label = self.advance();
-            Some(self.db.clean_up_label(&label.text))
+            Some(self.db.clean_up_label(label.text).into_owned())
         } else {
             None
         };
@@ -251,29 +253,36 @@ impl Parser<'_> {
     }
 
     /// A quoted string, if the next token is one.
-    fn optional_string(&mut self) -> Option<String> {
+    fn optional_string(&mut self) -> Option<&'a str> {
         (self.kind() == Kind::Str).then(|| self.advance().text)
     }
 
     /// `className` (with generics) and `namespaceName` (without): a chain of names joined by
-    /// dots, with the generic type of the last piece.
-    fn class_name(&mut self) -> Result<String, ParseError> {
+    /// dots, with the generic type of the last piece. A name of one token is borrowed.
+    fn class_name(&mut self) -> Result<Cow<'a, str>, ParseError> {
         self.name_chain(true)
     }
 
-    fn name_chain(&mut self, generics: bool) -> Result<String, ParseError> {
-        let mut name = String::new();
+    fn name_chain(&mut self, generics: bool) -> Result<Cow<'a, str>, ParseError> {
+        let mut name = Cow::Borrowed("");
+        let push = |name: &mut Cow<'a, str>, text: &'a str| {
+            if name.is_empty() {
+                *name = Cow::Borrowed(text);
+            } else {
+                name.to_mut().push_str(text);
+            }
+        };
         loop {
             match self.kind() {
                 Kind::Alpha | Kind::UnicodeText | Kind::Minus => {
-                    name.push_str(&self.advance().text);
+                    push(&mut name, self.advance().text);
                     match self.kind() {
                         Kind::Dot => {
                             self.advance();
-                            name.push('.');
+                            name.to_mut().push('.');
                         }
                         Kind::GenericType if generics => {
-                            self.push_generic(&mut name);
+                            self.push_generic(name.to_mut());
                             return Ok(name);
                         }
                         Kind::Alpha | Kind::UnicodeText | Kind::Minus | Kind::BqStr => {}
@@ -281,9 +290,9 @@ impl Parser<'_> {
                     }
                 }
                 Kind::BqStr => {
-                    name.push_str(&self.advance().text);
+                    push(&mut name, self.advance().text);
                     if generics && self.kind() == Kind::GenericType {
-                        self.push_generic(&mut name);
+                        self.push_generic(name.to_mut());
                     }
                     return Ok(name);
                 }
@@ -296,12 +305,12 @@ impl Parser<'_> {
     fn push_generic(&mut self, name: &mut String) {
         let generic = self.advance().text;
         name.push('~');
-        name.push_str(&generic);
+        name.push_str(generic);
         name.push('~');
     }
 
     /// `alphaNumToken`: a single word, unicode letters or a minus sign.
-    fn alpha_num(&mut self) -> Result<String, ParseError> {
+    fn alpha_num(&mut self) -> Result<&'a str, ParseError> {
         match self.kind() {
             Kind::Alpha | Kind::UnicodeText | Kind::Minus => Ok(self.advance().text),
             _ => Err(self.error("expected a name")),
@@ -324,7 +333,7 @@ impl Parser<'_> {
         } else {
             None
         };
-        let namespace = self.db.add_namespace(&name, label.as_deref());
+        let namespace = self.db.add_namespace(&name, label);
         self.expect(Kind::StructStart, "'{'")?;
         if self.kind() == Kind::Newline {
             self.advance();
@@ -340,7 +349,7 @@ impl Parser<'_> {
 
     /// `classStatements`: classes, notes and nested namespaces, separated by line breaks. The
     /// result lists the classes and the notes of this namespace; a nested namespace keeps its own.
-    fn class_statements(&mut self) -> Result<(Vec<String>, Vec<String>), ParseError> {
+    fn class_statements(&mut self) -> Result<(Vec<Cow<'a, str>>, Vec<String>), ParseError> {
         let mut classes = Vec::new();
         let mut notes = Vec::new();
         loop {
@@ -365,7 +374,7 @@ impl Parser<'_> {
 
     /// `classStatement`: the identifier with its optional label, and the css class, the members or
     /// the annotation that may follow it. Returns the name of the class.
-    fn class_statement(&mut self) -> Result<String, ParseError> {
+    fn class_statement(&mut self) -> Result<Cow<'a, str>, ParseError> {
         self.advance();
         let name = self.class_name()?;
         let label = if self.kind() == Kind::Sqs {
@@ -379,7 +388,7 @@ impl Parser<'_> {
         self.db.add_class(&name);
         if let Some(label) = label {
             self.db
-                .set_class_label(&name, &label)
+                .set_class_label(&name, label)
                 .map_err(|error| self.db_error(error))?;
         }
         match self.kind() {
@@ -388,10 +397,10 @@ impl Parser<'_> {
                 let css = self.alpha_num()?;
                 if self.kind() == Kind::StructStart {
                     let members = self.struct_members(true)?;
-                    self.db.set_css_class(&name, &css);
+                    self.db.set_css_class(&name, css);
                     self.add_members(&name, &members)?;
                 } else {
-                    self.db.set_css_class(&name, &css);
+                    self.db.set_css_class(&name, css);
                 }
             }
             Kind::StructStart => {
@@ -403,7 +412,7 @@ impl Parser<'_> {
                 let annotation = self.alpha_num()?;
                 self.expect(Kind::AnnotationEnd, "'>>'")?;
                 self.db
-                    .add_annotation(&name, &annotation)
+                    .add_annotation(&name, annotation)
                     .map_err(|error| self.db_error(error))?;
                 if self.kind() == Kind::StructStart {
                     let members = self.struct_members(false)?;
@@ -415,7 +424,7 @@ impl Parser<'_> {
         Ok(name)
     }
 
-    fn add_members(&mut self, name: &str, members: &[String]) -> Result<(), ParseError> {
+    fn add_members(&mut self, name: &str, members: &[&str]) -> Result<(), ParseError> {
         self.db
             .add_members(name, members)
             .map_err(|error| self.db_error(error))
@@ -423,7 +432,7 @@ impl Parser<'_> {
 
     /// `{ members }`: the member lines of a class body. `require_one` is set after `:::`, where
     /// the grammar has no empty body.
-    fn struct_members(&mut self, require_one: bool) -> Result<Vec<String>, ParseError> {
+    fn struct_members(&mut self, require_one: bool) -> Result<Vec<&'a str>, ParseError> {
         self.expect(Kind::StructStart, "'{'")?;
         let mut members = Vec::new();
         while self.kind() == Kind::Member {
@@ -443,7 +452,7 @@ impl Parser<'_> {
         self.expect(Kind::AnnotationEnd, "'>>'")?;
         let name = self.class_name()?;
         self.db
-            .add_annotation(&name, &annotation)
+            .add_annotation(&name, annotation)
             .map_err(|error| self.db_error(error))
     }
 
@@ -457,13 +466,13 @@ impl Parser<'_> {
                 self.expect(Kind::Str, "a callback")?;
                 self.db.set_click_event(&id);
                 if let Some(tooltip) = self.optional_string() {
-                    self.db.set_tooltip(&id, &tooltip);
+                    self.db.set_tooltip(&id, tooltip);
                 }
                 Ok(())
             }
             Kind::Link => {
                 let url = self.expect(Kind::Str, "a link")?.text;
-                self.link_tail(&id, &url)
+                self.link_tail(&id, url)
             }
             _ => match self.kind() {
                 Kind::CallbackName => {
@@ -473,14 +482,14 @@ impl Parser<'_> {
                         self.advance();
                     }
                     if let Some(tooltip) = self.optional_string() {
-                        self.db.set_tooltip(&id, &tooltip);
+                        self.db.set_tooltip(&id, tooltip);
                     }
                     Ok(())
                 }
                 Kind::Href => {
                     self.advance();
                     let url = self.expect(Kind::Str, "a link")?.text;
-                    self.link_tail(&id, &url)
+                    self.link_tail(&id, url)
                 }
                 _ => Err(self.error("expected a callback or a link")),
             },
@@ -496,9 +505,9 @@ impl Parser<'_> {
         } else {
             None
         };
-        self.db.set_link(id, url, target.as_deref());
+        self.db.set_link(id, url, target);
         if let Some(tooltip) = tooltip {
-            self.db.set_tooltip(id, &tooltip);
+            self.db.set_tooltip(id, tooltip);
         }
         Ok(())
     }
@@ -508,7 +517,7 @@ impl Parser<'_> {
         self.advance();
         let id = self.expect(Kind::Alpha, "a class name")?.text;
         let styles = self.styles_opt()?;
-        self.db.set_css_style(&id, &styles);
+        self.db.set_css_style(id, &styles);
         Ok(())
     }
 
@@ -517,7 +526,7 @@ impl Parser<'_> {
         self.advance();
         let ids = self.expect(Kind::Str, "a quoted list of classes")?.text;
         let css = self.expect(Kind::Alpha, "a css class")?.text;
-        self.db.set_css_class(&ids, &css);
+        self.db.set_css_class(ids, css);
         Ok(())
     }
 
@@ -527,10 +536,10 @@ impl Parser<'_> {
         if keyword == Kind::NoteFor {
             let class = self.class_name()?;
             let text = self.expect(Kind::Str, "the text of the note")?.text;
-            Ok(self.db.add_note(&text, Some(&class)))
+            Ok(self.db.add_note(text, Some(&class)))
         } else {
             let text = self.expect(Kind::Str, "the text of the note")?.text;
-            Ok(self.db.add_note(&text, None))
+            Ok(self.db.add_note(text, None))
         }
     }
 
@@ -570,7 +579,7 @@ impl Parser<'_> {
                 | Kind::Pct
                 | Kind::Label
         ) {
-            out.push_str(&self.advance().text);
+            out.push_str(self.advance().text);
         }
         if out.is_empty() {
             return Err(self.error("expected a style"));

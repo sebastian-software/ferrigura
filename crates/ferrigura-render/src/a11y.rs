@@ -2,6 +2,8 @@
 //! `accessibility.ts` writes them. The title and the description are the first children of the root
 //! element, the title first, and the root refers to them by id.
 
+use ferrigura_syntax::has_entity_placeholders;
+
 use crate::svg::escape_into;
 
 /// The role of every diagram's SVG: `graphics-document` per the SVG standard, and `document` for the
@@ -124,7 +126,7 @@ pub(crate) fn push_children_into(out: &mut String, base_id: &str, title: &str, d
         out.push_str("<title id=\"chart-title-");
         escape_into(out, base_id);
         out.push_str("\">");
-        if title.contains("ﬂ°") || title.contains("¶ß") {
+        if has_entity_placeholders(title) {
             let resolved = crate::common::shown_text(title);
             escape_into(out, &resolved);
         } else {
@@ -136,7 +138,7 @@ pub(crate) fn push_children_into(out: &mut String, base_id: &str, title: &str, d
         out.push_str("<desc id=\"chart-desc-");
         escape_into(out, base_id);
         out.push_str("\">");
-        if description.contains("ﬂ°") || description.contains("¶ß") {
+        if has_entity_placeholders(description) {
             let resolved = crate::common::shown_text(description);
             escape_into(out, &resolved);
         } else {

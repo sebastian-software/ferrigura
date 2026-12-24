@@ -8,7 +8,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
 use super::optimizer_geometry::{GuardedOptimizerError, OptimizerCandidateMovement};
 use super::optimizer_snapshot::OptimizerMutationSnapshot;
-use super::scoring::SourceEdgeLengthOptions;
+use super::scoring::SizelessScoreSweep;
 use super::{GraphArena, ViewId};
 use crate::go_rand::GoRand;
 use crate::layout_graph::{MAX_NODES, geometry::go_max};
@@ -155,6 +155,8 @@ impl SourceSizelessOptimizer {
             indices.push(index);
         }
         rng.shuffle(&mut indices, || work.step())?;
+        let mut scorer = SizelessScoreSweep::default();
+        let mut peer_scorer = SizelessScoreSweep::default();
         for index in indices {
             work.step()?;
             let node = self.nodes[index];
@@ -164,8 +166,17 @@ impl SourceSizelessOptimizer {
             let distance = self.nearest_distance(arena, node, median, work)?;
             self.placement_points(arena, node, median, distance, work)?;
             rng.shuffle(&mut self.points, || work.step())?;
-            let moved = self.move_node_to_best(arena, node, cancellation, work)?;
-            if !moved && let Some(peer) = self.best_swap(arena, node, rng, cancellation, work)? {
+            scorer.turn_to(node);
+            let moved = self.move_node_to_best(arena, &mut scorer, cancellation, work)?;
+            if !moved
+                && let Some(peer) = self.best_swap(
+                    arena,
+                    [&mut scorer, &mut peer_scorer],
+                    rng,
+                    cancellation,
+                    work,
+                )?
+            {
                 arena.optimizer_swap_positions([node, peer], work, false, |_, _| Ok(()))?;
                 self.occupied.insert(
                     arena.node_state[peer].top_left.ok_or(Error::InvalidGraph)?,
@@ -270,10 +281,11 @@ impl SourceSizelessOptimizer {
     fn move_node_to_best(
         &mut self,
         arena: &mut GraphArena,
-        node: usize,
+        scorer: &mut SizelessScoreSweep,
         cancellation: Cancellation<'_>,
         work: &mut OptimizationWorkGuard<'_>,
     ) -> Result<bool, GuardedOptimizerError> {
+        let node = scorer.node();
         let original = arena.node_state[node].top_left.ok_or(Error::InvalidGraph)?;
         let mut best = original;
         let mut least = f64::INFINITY;
@@ -286,7 +298,7 @@ impl SourceSizelessOptimizer {
                 {
                     self.trial_changed |= arena.node_state[node].top_left != Some(original);
                 }
-                let score = score(arena, node, cancellation, work)?;
+                let score = score(arena, scorer, cancellation, work)?;
                 match precision_compare(score, least) {
                     Ordering::Less => {
                         best = point;
@@ -315,24 +327,26 @@ impl SourceSizelessOptimizer {
     fn best_swap(
         &self,
         arena: &mut GraphArena,
-        node: usize,
+        [scorer, peer_scorer]: [&mut SizelessScoreSweep; 2],
         rng: &mut GoRand,
         cancellation: Cancellation<'_>,
         work: &mut OptimizationWorkGuard<'_>,
     ) -> Result<Option<usize>, GuardedOptimizerError> {
-        let mut least = score(arena, node, cancellation, work)?;
+        let node = scorer.node();
+        let mut least = score(arena, scorer, cancellation, work)?;
         let mut best = None;
         let mut candidates = self.swap_candidates(arena, node, work)?;
         rng.shuffle(&mut candidates, || work.step())?;
         for peer in candidates {
             work.step()?;
-            let current = score(arena, peer, cancellation, work)?;
+            peer_scorer.turn_to(peer);
+            let current = score(arena, peer_scorer, cancellation, work)?;
             let mut own = 0.0;
             let mut other = 0.0;
             arena.optimizer_swap_positions([node, peer], work, true, |arena, work| {
-                own = score(arena, node, cancellation, work)?;
+                own = score(arena, scorer, cancellation, work)?;
                 if precision_compare(own, least) == Ordering::Less {
-                    other = score(arena, peer, cancellation, work)?;
+                    other = score(arena, peer_scorer, cancellation, work)?;
                 }
                 Ok(())
             })?;
@@ -421,13 +435,13 @@ fn rounded_floor(
 }
 
 fn score(
-    arena: &mut GraphArena,
-    node: usize,
+    arena: &GraphArena,
+    scorer: &mut SizelessScoreSweep,
     cancellation: Cancellation<'_>,
     work: &mut OptimizationWorkGuard<'_>,
 ) -> Result<f64, GuardedOptimizerError> {
-    arena.charge_optimizer_scoring(node, 0, false, work)?;
-    Ok(arena.source_node_edge_length(node, SourceEdgeLengthOptions::SIZELESS, cancellation)?)
+    arena.charge_optimizer_scoring(scorer.node(), 0, false, work)?;
+    Ok(scorer.score(arena, cancellation)?)
 }
 
 fn check_scoring(cancellation: Cancellation<'_>) -> Result<(), GuardedOptimizerError> {

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/layoutgraph/{graph,node,subgraph_access}.go.
 
-use std::collections::{HashMap, HashSet};
 use std::sync::{
     Arc,
     atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering},
@@ -12,7 +11,7 @@ use serde::Deserialize;
 use super::Arrangement;
 use super::StepPaint;
 use super::{Direction, LayoutEdge, LayoutGraph};
-use crate::fast_hash::{FastBuildHasher, FastHashMap};
+use crate::fast_hash::{FastHashMap, FastHashSet};
 use crate::{Point, layout_graph::Appearance, ovg_seed::D2ShapeKind, route_output::Anchor};
 
 mod abduction;
@@ -118,17 +117,17 @@ pub(crate) struct GraphArena {
     pub(crate) ordered_graph: LayoutGraph,
     pub(crate) node_state: Vec<NodeState>,
     pub(crate) edge_routes: edge_routes::EdgeRoutes,
-    pub(crate) edge_labels: HashMap<usize, EdgeLabelState>,
-    pub(crate) edge_endpoint_labels: HashMap<usize, EdgeEndpointLabels>,
+    pub(crate) edge_labels: FastHashMap<usize, EdgeLabelState>,
+    pub(crate) edge_endpoint_labels: FastHashMap<usize, EdgeEndpointLabels>,
     pub(crate) cluster_records: Vec<ClusterView>,
     pub(crate) sequence_records: Vec<SequenceView>,
     pub(crate) tree_records: Vec<TreeView>,
     pub(crate) hierarchy_records: Vec<HierarchyView>,
-    pub(crate) edge_columns: HashMap<usize, [Option<usize>; 2]>,
-    pub(crate) edge_arrowheads: HashMap<usize, [String; 2]>,
-    pub(crate) edge_route_metadata: HashMap<usize, EdgeRouteMetadata>,
+    pub(crate) edge_columns: FastHashMap<usize, [Option<usize>; 2]>,
+    pub(crate) edge_arrowheads: FastHashMap<usize, [String; 2]>,
+    pub(crate) edge_route_metadata: FastHashMap<usize, EdgeRouteMetadata>,
     pub(crate) herd_records: Vec<HerdAssignment>,
-    pub(crate) sequence_edge_facts: HashMap<usize, SequenceEdgeFacts>,
+    pub(crate) sequence_edge_facts: FastHashMap<usize, SequenceEdgeFacts>,
     graph_json_metadata: record_metadata::RecordMetadata,
     preflight_hint_access: AtomicBool,
     edge_preflight_slots: Vec<SlotHint>,
@@ -170,8 +169,8 @@ pub(crate) struct NodeState {
     pub(crate) raw_loop_offsets: Option<Box<[Option<f64>; 9]>>,
     pub(crate) separate_loop_corners: bool,
     pub(crate) font_size: Option<i32>,
-    pub(crate) nears: HashSet<usize>,
-    pub(crate) long_distance_neighbors: HashMap<usize, LongDistanceNeighborRequirements>,
+    pub(crate) nears: FastHashSet<usize>,
+    pub(crate) long_distance_neighbors: FastHashMap<usize, LongDistanceNeighborRequirements>,
     pub(crate) cluster: Option<ClusterId>,
     pub(crate) sequence: Option<SequenceId>,
     pub(crate) hierarchy: Option<HierarchyId>,
@@ -292,16 +291,16 @@ type ContainerMap = FastHashMap<Option<usize>, Vec<usize>>;
 type ClusterMap = FastHashMap<usize, ClusterId>;
 type SequenceMap = FastHashMap<usize, SequenceId>;
 type DirectionMap = FastHashMap<Option<usize>, Direction>;
-type CommonUncleSiblings = HashMap<usize, Arc<TopologySlice<usize>>>;
-type TreeMap = HashMap<Option<usize>, TopologySlice<TreeId>>;
-type HubMap = HashMap<usize, TopologySlice<usize>>;
+type CommonUncleSiblings = FastHashMap<usize, Arc<TopologySlice<usize>>>;
+type TreeMap = FastHashMap<Option<usize>, TopologySlice<TreeId>>;
+type HubMap = FastHashMap<usize, TopologySlice<usize>>;
 
 #[derive(Default)]
 struct GraphTables {
     containers: Tables<ContainerMap>,
     clusters: Tables<ClusterMap>,
     trees: Tables<TreeMap>,
-    node_to_tree: Tables<HashMap<usize, TreeId>>,
+    node_to_tree: Tables<FastHashMap<usize, TreeId>>,
     sequences: Tables<SequenceMap>,
     hubs: Tables<HubMap>,
     directions: Tables<DirectionMap>,
@@ -335,16 +334,12 @@ impl<T> Tables<T> {
 impl GraphTables {
     fn empty_entities(&mut self) -> GraphEntities {
         GraphEntities {
-            containers: self
-                .containers
-                .insert(HashMap::with_hasher(FastBuildHasher)),
-            clusters: self.clusters.insert(HashMap::with_hasher(FastBuildHasher)),
-            trees: self.trees.insert(HashMap::new()),
-            sequences: self.sequences.insert(HashMap::with_hasher(FastBuildHasher)),
-            hubs: self.hubs.insert(HashMap::new()),
-            directions: self
-                .directions
-                .insert(HashMap::with_hasher(FastBuildHasher)),
+            containers: self.containers.insert(FastHashMap::default()),
+            clusters: self.clusters.insert(FastHashMap::default()),
+            trees: self.trees.insert(FastHashMap::default()),
+            sequences: self.sequences.insert(FastHashMap::default()),
+            hubs: self.hubs.insert(FastHashMap::default()),
+            directions: self.directions.insert(FastHashMap::default()),
             // NewGraph leaves these two map references nil.
             node_to_tree: None,
             common_uncle_siblings: None,
@@ -443,7 +438,7 @@ pub(crate) struct HierarchyId(pub(crate) usize);
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct HierarchyView {
-    pub(crate) levels: HashMap<usize, usize>,
+    pub(crate) levels: FastHashMap<usize, usize>,
     pub(crate) level_count: usize,
 }
 
@@ -480,17 +475,17 @@ impl GraphArena {
                 .collect(),
             ordered_graph,
             edge_routes: edge_routes::EdgeRoutes::default(),
-            edge_labels: HashMap::new(),
-            edge_endpoint_labels: HashMap::new(),
+            edge_labels: FastHashMap::default(),
+            edge_endpoint_labels: FastHashMap::default(),
             cluster_records: Vec::new(),
             sequence_records: Vec::new(),
             tree_records: Vec::new(),
             hierarchy_records: Vec::new(),
             herd_records: Vec::new(),
-            sequence_edge_facts: HashMap::new(),
-            edge_columns: HashMap::new(),
-            edge_arrowheads: HashMap::new(),
-            edge_route_metadata: HashMap::new(),
+            sequence_edge_facts: FastHashMap::default(),
+            edge_columns: FastHashMap::default(),
+            edge_arrowheads: FastHashMap::default(),
+            edge_route_metadata: FastHashMap::default(),
             graph_json_metadata: record_metadata::RecordMetadata::default(),
             preflight_hint_access: AtomicBool::new(false),
             views: Vec::new(),
@@ -660,7 +655,7 @@ impl GraphArena {
         self.tables.trees.get_mut(self.views[view.0].entities.trees)
     }
 
-    pub(crate) fn replace_trees(&mut self, view: ViewId, entries: HashMap<usize, Vec<TreeId>>) {
+    pub(crate) fn replace_trees(&mut self, view: ViewId, entries: FastHashMap<usize, Vec<TreeId>>) {
         let entries = entries
             .into_iter()
             .map(|(node, roots)| (Some(node), roots.into()))
@@ -668,14 +663,18 @@ impl GraphArena {
         self.views[view.0].entities.trees = self.tables.trees.insert(entries);
     }
 
-    pub(crate) fn node_to_tree(&self, view: ViewId) -> Option<&HashMap<usize, TreeId>> {
+    pub(crate) fn node_to_tree(&self, view: ViewId) -> Option<&FastHashMap<usize, TreeId>> {
         self.view(view)
             .entities
             .node_to_tree
             .map(|table| self.tables.node_to_tree.get(table))
     }
 
-    pub(crate) fn replace_node_to_tree(&mut self, view: ViewId, entries: HashMap<usize, TreeId>) {
+    pub(crate) fn replace_node_to_tree(
+        &mut self,
+        view: ViewId,
+        entries: FastHashMap<usize, TreeId>,
+    ) {
         self.views[view.0].entities.node_to_tree = Some(self.tables.node_to_tree.insert(entries));
     }
 

@@ -596,13 +596,19 @@ fn collect_face_buckets<'f>(
                 &mut buckets[last]
             };
             if collect_chars {
-                for ch in stretch.text.chars() {
-                    if ch.is_ascii() {
-                        let b = ch as u8;
-                        bucket.ascii_mask[(b >> 6) as usize] |= 1u64 << (b & 63);
+                let mut ascii = true;
+                for b in stretch.text.bytes() {
+                    if b.is_ascii() {
+                        bucket.ascii_mask[usize::from(b >> 6)] |= 1u64 << (b & 63);
                     } else {
-                        bucket.non_ascii.push(ch);
+                        ascii = false;
                     }
+                }
+                if !ascii {
+                    let characters = stretch.text.chars();
+                    bucket
+                        .non_ascii
+                        .extend(characters.filter(|ch| !ch.is_ascii()));
                 }
             }
             Ok(())
@@ -744,10 +750,11 @@ fn matches_embedded(face: &Face, family: &EmbeddedFamily) -> bool {
 }
 
 fn same_face(a: &Face, b: &Face) -> bool {
-    same_family(a, b)
-        && a.weight().css_value() == b.weight().css_value()
-        && a.style() == b.style()
-        && (std::ptr::eq(a.data(), b.data()) || a.data() == b.data())
+    std::ptr::eq(a, b)
+        || (same_family(a, b)
+            && a.weight().css_value() == b.weight().css_value()
+            && a.style() == b.style()
+            && (std::ptr::eq(a.data(), b.data()) || a.data() == b.data()))
 }
 
 fn same_family(a: &Face, b: &Face) -> bool {
@@ -795,13 +802,7 @@ fn cached_subset_parts(
     let Some(cache) = cache else {
         return subset_character_parts(face, ascii_mask, non_ascii).map(SubsetData::Uncached);
     };
-    let (data_address, data_owner) = match &face.data {
-        crate::fonts::FontData::Default(_) => (face.data().as_ptr() as usize, None),
-        crate::fonts::FontData::Registered(data) => {
-            (Arc::as_ptr(data) as usize, Some(Arc::downgrade(data)))
-        }
-    };
-    let data_len = face.data().len();
+    let (data_address, data_len) = face.data.identity();
     let lookup = LookupKey {
         data_address,
         data_len,
@@ -853,7 +854,7 @@ fn cached_subset_parts(
         state.insert(
             key,
             CacheEntry {
-                _data: data_owner,
+                _data: face.data.owner(),
                 subset: Arc::clone(&subset),
                 charge,
                 used: 0,

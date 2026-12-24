@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/proximity/hubs.go.
 
-use std::collections::HashMap;
-
 use super::{GraphArena, ViewId, preflight::PreflightError};
+use crate::fast_hash::FastHashMap;
 use crate::limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkError, WorkGuard};
 
 #[derive(Debug, PartialEq, Eq)]
@@ -40,7 +39,7 @@ impl GraphArena {
         view: ViewId,
         guard: &mut WorkGuard<'_>,
     ) -> Result<(), WorkError> {
-        let mut hubs = HashMap::new();
+        let mut hubs = FastHashMap::default();
         for &node in &self.view(view).nodes {
             guard.step()?;
             let mut has_connected = false;

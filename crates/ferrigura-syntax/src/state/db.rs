@@ -6,7 +6,8 @@
 //! The reference runs `extract` twice (at the parse and at the draw), and the second run gives the
 //! same states, relations, classes and links; the port runs it once.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use ferrigura_model::state::{
     ClassDef, Description, Link, Note, Relation, StateEntry, StateStmt, Statement, StyleStmt,
@@ -49,12 +50,12 @@ pub fn sanitize_state_id(id: &str) -> String {
 
 enum TranslateTask<'a> {
     Statement {
-        parent: String,
+        parent: Rc<str>,
         node: &'a mut Statement,
         first: bool,
     },
     State {
-        parent: String,
+        parent: Rc<str>,
         state: &'a mut StateStmt,
         first: bool,
     },
@@ -63,11 +64,12 @@ enum TranslateTask<'a> {
 /// `docTranslator` for the root document, whose parent is `root`. `regions` counts the trailing
 /// regions the translation has created, over both passes of the parse.
 pub(crate) fn translate_root(document: &mut [Statement], regions: &mut usize) {
+    let root: Rc<str> = Rc::from("root");
     let mut stack: Vec<TranslateTask<'_>> = document
         .iter_mut()
         .rev()
         .map(|node| TranslateTask::Statement {
-            parent: "root".to_owned(),
+            parent: root.clone(),
             node,
             first: true,
         })
@@ -109,7 +111,10 @@ pub(crate) fn translate_root(document: &mut [Statement], regions: &mut usize) {
                     state.id = format!("{parent}{}", if first { "_start" } else { "_end" });
                     state.start = Some(first);
                 } else {
-                    state.id = js_trim(&state.id).to_owned();
+                    let trimmed = js_trim(&state.id);
+                    if trimmed.len() < state.id.len() {
+                        state.id = trimmed.to_owned();
+                    }
                 }
                 let Some(document) = state.doc.take() else {
                     continue;
@@ -120,40 +125,14 @@ pub(crate) fn translate_root(document: &mut [Statement], regions: &mut usize) {
                 // document the first pass already split into regions. With an empty trailing list
                 // Mermaid 13 drops the `--` dividers and draws the composite without regions
                 // (D115); Mermaid 12 kept them and could not draw them.
-                let mut split = Vec::new();
-                let mut current = Vec::new();
-                for statement in &document {
-                    match statement {
-                        Statement::State(divider) if divider.kind.as_deref() == Some("divider") => {
-                            let mut split_divider = divider.clone();
-                            split_divider.doc = Some(current.clone());
-                            split.push(Statement::State(split_divider));
-                            current.clear();
-                        }
-                        other => current.push(other.clone()),
-                    }
-                }
-                let document = if !split.is_empty() && !current.is_empty() {
-                    let mut trailing = StateStmt::new(generated_id(*regions + 1), Some("divider"));
-                    *regions += 1;
-                    trailing.doc = Some(current);
-                    split.push(Statement::State(trailing));
-                    split
-                } else if split.is_empty() {
-                    document
+                let document = if document.iter().any(is_divider) {
+                    split_regions(document, regions)
                 } else {
                     document
-                        .into_iter()
-                        .filter(|statement| {
-                            !matches!(statement, Statement::State(divider)
-                                if divider.kind.as_deref() == Some("divider")
-                                    && divider.doc.is_none())
-                        })
-                        .collect()
                 };
 
                 state.doc = Some(document);
-                let id = state.id.clone();
+                let id: Rc<str> = Rc::from(state.id.as_str());
                 if let Some(children) = &mut state.doc {
                     for child in children.iter_mut().rev() {
                         stack.push(TranslateTask::Statement {
@@ -165,6 +144,43 @@ pub(crate) fn translate_root(document: &mut [Statement], regions: &mut usize) {
                 }
             }
         }
+    }
+}
+
+/// Whether a statement is a `--` divider.
+fn is_divider(statement: &Statement) -> bool {
+    matches!(statement, Statement::State(state) if state.kind.as_deref() == Some("divider"))
+}
+
+/// The statements of a composite with a divider, split into its regions. `regions` counts the
+/// trailing regions.
+fn split_regions(document: Vec<Statement>, regions: &mut usize) -> Vec<Statement> {
+    let mut split = Vec::new();
+    let mut current = Vec::new();
+    for statement in &document {
+        match statement {
+            Statement::State(divider) if is_divider(statement) => {
+                let mut split_divider = divider.clone();
+                split_divider.doc = Some(std::mem::take(&mut current));
+                split.push(Statement::State(split_divider));
+            }
+            other => current.push(other.clone()),
+        }
+    }
+    if current.is_empty() {
+        document
+            .into_iter()
+            .filter(|statement| {
+                !matches!(statement, Statement::State(divider)
+                    if is_divider(statement) && divider.doc.is_none())
+            })
+            .collect()
+    } else {
+        *regions += 1;
+        let mut trailing = StateStmt::new(generated_id(*regions), Some("divider"));
+        trailing.doc = Some(current);
+        split.push(Statement::State(trailing));
+        split
     }
 }
 
@@ -201,16 +217,11 @@ pub(crate) fn extract(document: &mut [Statement], ids: &[Option<String>]) -> Db 
                 if let Some(note) = state.note.as_mut() {
                     note.text = sanitize_text(&note.text);
                 }
-                let id = js_trim(
+                db.add_state(
                     ids.get(index)
                         .and_then(Option::as_deref)
                         .unwrap_or(&state.id),
-                )
-                .to_owned();
-                let kind = state.kind.clone().unwrap_or_else(|| "default".to_owned());
-                db.add_state(
-                    &id,
-                    &kind,
+                    state.kind.as_deref().unwrap_or("default"),
                     state.doc.as_deref(),
                     state.description.as_ref(),
                     state.note.as_ref(),
@@ -258,57 +269,51 @@ impl Db {
         note: Option<&Note>,
         classes: Option<&[String]>,
     ) {
-        let id = js_trim(id).to_owned();
-        if let Some(state) = self.state_mut(&id) {
-            if state.doc.is_none() {
-                state.doc = document.map(<[Statement]>::to_vec);
+        let id = js_trim(id);
+        let index = match self.state_index.get(id) {
+            Some(&index) => {
+                let state = &mut self.states[index];
+                if state.doc.is_none() {
+                    state.doc = document.map(<[Statement]>::to_vec);
+                }
+                index
             }
-        } else {
-            self.state_index.insert(id.clone(), self.states.len());
-            self.states.push(StateEntry {
-                id: id.clone(),
-                kind: kind.to_owned(),
-                descriptions: Vec::new(),
-                doc: document.map(<[Statement]>::to_vec),
-                note: None,
-                classes: Vec::new(),
-                styles: Vec::new(),
-                text_styles: Vec::new(),
-            });
-        }
+            None => {
+                let index = self.states.len();
+                self.state_index.insert(id.to_owned(), index);
+                self.states.push(StateEntry {
+                    id: id.to_owned(),
+                    kind: kind.to_owned(),
+                    descriptions: Vec::new(),
+                    doc: document.map(<[Statement]>::to_vec),
+                    note: None,
+                    classes: Vec::new(),
+                    styles: Vec::new(),
+                    text_styles: Vec::new(),
+                });
+                index
+            }
+        };
 
+        let state = &mut self.states[index];
         match description {
             Some(Description::Text(text)) if !text.is_empty() => {
-                self.add_description(&id, js_trim(text));
+                add_description(state, js_trim(text));
             }
             Some(Description::List(parts)) => {
                 for part in parts {
-                    self.add_description(&id, js_trim(part));
+                    add_description(state, js_trim(part));
                 }
             }
             _ => {}
         }
 
-        if let Some(note) = note
-            && let Some(state) = self.state_mut(&id)
-        {
+        if let Some(note) = note {
             state.note = Some(note.clone());
         }
 
         for class in classes.unwrap_or_default() {
-            self.set_css_class(&id, js_trim(class));
-        }
-    }
-
-    /// `addDescription`: a leading colon goes, the rest is trimmed, and the text is sanitized.
-    fn add_description(&mut self, id: &str, text: &str) {
-        let text = match text.strip_prefix(':') {
-            Some(rest) => js_trim(rest),
-            None => text,
-        };
-        let sanitized = sanitize_text(text);
-        if let Some(state) = self.state_mut(id) {
-            state.descriptions.push(sanitized);
+            self.set_css_class(id, js_trim(class));
         }
     }
 
@@ -408,6 +413,15 @@ impl Db {
     }
 }
 
+/// `addDescription`: a leading colon goes, the rest is trimmed, and the text is sanitized.
+fn add_description(state: &mut StateEntry, text: &str) {
+    let text = match text.strip_prefix(':') {
+        Some(rest) => js_trim(rest),
+        None => text,
+    };
+    state.descriptions.push(sanitize_text(text));
+}
+
 /// `attrib.replace(/([^;]*);/, '$1')`: the first semicolon is removed, and no other.
 fn remove_first_semicolon(text: &str) -> String {
     match text.find(';') {
@@ -421,9 +435,25 @@ fn remove_first_semicolon(text: &str) -> String {
 /// (`dataFetcher.ts` 241-370): the first description turns the id into a list, the later ones are
 /// appended, and a group (a state with a document) that ends with two or more descriptions makes
 /// `extract` throw. Returns the message of that error.
+///
+/// Only a group can fail, and no node depends on another, so the ids of the groups are collected
+/// first and only their descriptions are followed.
 pub(crate) fn group_label_error(document: &[Statement]) -> Option<String> {
+    let mut groups = HashSet::new();
+    visit_states(document, |state| {
+        if state.doc.is_some() {
+            groups.insert(state.id.as_str());
+        }
+    });
+    if groups.is_empty() {
+        return None;
+    }
     let mut fetch = Fetch::default();
-    fetch.visit_document(document);
+    visit_states(document, |state| {
+        if groups.contains(state.id.as_str()) {
+            fetch.visit_node(state);
+        }
+    });
     fetch.order.iter().find_map(|id| {
         let node = fetch.nodes.get(id)?;
         match &node.description {
@@ -448,52 +478,47 @@ struct Node {
     group: bool,
 }
 
-#[derive(Debug, Default)]
-struct Fetch {
-    nodes: HashMap<String, Node>,
-    /// The ids in the order `insertOrUpdateNode` first inserts them.
-    order: Vec<String>,
-}
+/// The states of a document in the order `dataFetcher` visits them. A state named `root` is not a
+/// node, but its document is still visited.
+fn visit_states<'a>(document: &'a [Statement], mut visit: impl FnMut(&'a StateStmt)) {
+    enum VisitTask<'a> {
+        Statement(&'a Statement),
+        State(&'a StateStmt),
+    }
 
-impl Fetch {
-    fn visit_document(&mut self, document: &[Statement]) {
-        enum VisitTask<'a> {
-            Statement(&'a Statement),
-            State(&'a StateStmt),
-        }
-
-        let mut stack: Vec<VisitTask<'_>> =
-            document.iter().rev().map(VisitTask::Statement).collect();
-        while let Some(task) = stack.pop() {
-            match task {
-                VisitTask::Statement(Statement::State(state)) => {
-                    stack.push(VisitTask::State(state));
+    let mut stack: Vec<VisitTask<'_>> = document.iter().rev().map(VisitTask::Statement).collect();
+    while let Some(task) = stack.pop() {
+        match task {
+            VisitTask::Statement(Statement::State(state)) => stack.push(VisitTask::State(state)),
+            VisitTask::Statement(Statement::Relation(relation)) => {
+                stack.push(VisitTask::State(&relation.state2));
+                stack.push(VisitTask::State(&relation.state1));
+            }
+            VisitTask::Statement(_) => {}
+            VisitTask::State(state) => {
+                if state.id != "root" {
+                    visit(state);
                 }
-                VisitTask::Statement(Statement::Relation(relation)) => {
-                    stack.push(VisitTask::State(&relation.state2));
-                    stack.push(VisitTask::State(&relation.state1));
-                }
-                VisitTask::Statement(_) => {}
-                VisitTask::State(state) => {
-                    // `dataFetcher`: a state named `root` is not a node, but its document is still
-                    // visited.
-                    if state.id != "root" {
-                        self.visit_node(state);
-                    }
-                    if let Some(document) = &state.doc {
-                        for item in document.iter().rev() {
-                            stack.push(VisitTask::Statement(item));
-                        }
-                    }
+                if let Some(document) = &state.doc {
+                    stack.extend(document.iter().rev().map(VisitTask::Statement));
                 }
             }
         }
     }
+}
 
-    fn visit_node(&mut self, state: &StateStmt) {
+#[derive(Debug, Default)]
+struct Fetch<'a> {
+    nodes: HashMap<&'a str, Node>,
+    /// The ids in the order `insertOrUpdateNode` first inserts them.
+    order: Vec<&'a str>,
+}
+
+impl<'a> Fetch<'a> {
+    fn visit_node(&mut self, state: &'a StateStmt) {
         let id = state.id.as_str();
         let is_new = !self.nodes.contains_key(id);
-        let node = self.nodes.entry(id.to_owned()).or_insert_with(|| Node {
+        let node = self.nodes.entry(id).or_insert_with(|| Node {
             description: NodeText::Text(sanitize_text(id)),
             group: false,
         });
@@ -507,7 +532,7 @@ impl Fetch {
         }
         let is_node = !id.is_empty() && !matches!(id, "</join></fork>" | "</choice>");
         if is_new && is_node {
-            self.order.push(id.to_owned());
+            self.order.push(id);
         }
     }
 }

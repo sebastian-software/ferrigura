@@ -5,6 +5,7 @@
 use std::fmt::Write as _;
 
 use ferrigura_model::theme::{ThemeTokens, Token};
+use ferrigura_model::value::NumberText;
 use ferrigura_text::FontStyle;
 
 use super::axis::{Axis, Orient};
@@ -374,8 +375,8 @@ impl Chart<'_> {
         };
         out.push_str(&bottom.group(&format!(
             "translate({}, {})",
-            number(sp),
-            number(self.h - 50.0)
+            NumberText(sp),
+            NumberText(self.h - 50.0)
         )));
         for &value in &bottom.values {
             texts.push(&utc_format(axis_format, value), FontStyle::Normal);
@@ -393,7 +394,11 @@ impl Chart<'_> {
                 text_fill: &text_fill,
                 face: &self.regular,
             };
-            out.push_str(&top.group(&format!("translate({}, {})", number(sp), number(tp))));
+            out.push_str(&top.group(&format!(
+                "translate({}, {})",
+                NumberText(sp),
+                NumberText(tp)
+            )));
             for &value in &top.values {
                 texts.push(&utc_format(axis_format, value), FontStyle::Normal);
             }
@@ -490,7 +495,7 @@ impl Chart<'_> {
                 let days = (self.ends[index] - self.starts[index]) / 86_400_000.0;
                 if !task.milestone && days > 0.0 && days.fract() == 0.0 {
                     let weight = crate::svg::chart_emphasis(&self.regular);
-                    let duration = format!("{}d", number(days));
+                    let duration = format!("{}d", NumberText(days));
                     if self.label_width(&duration)? + 20.0 <= bounds.width {
                         texts.push_emphasis(&duration);
                         text.push_str(
@@ -808,13 +813,10 @@ impl Chart<'_> {
         let state = bar_state(task.active, task.done, task.crit);
         let (fill, stroke) = style::bar_tokens(self.tokens(), state, section, task.vert);
         // Each section's bars use its series color unless task colors were overridden.
-        let series = (matches!(state, Bar::Task | Bar::Active)
-            && !task.vert
-            && section < 4
-            && style::series_by_section(self.tokens(), self.tone))
-        .then(|| style::section_series(self.tone, section));
-        let critical =
-            state == Bar::ActiveCrit && style::series_by_section(self.tokens(), self.tone);
+        let series =
+            (matches!(state, Bar::Task | Bar::Active) && !task.vert && section < 4 && self.series)
+                .then(|| style::section_series(self.tone, section));
+        let critical = state == Bar::ActiveCrit && self.series;
         let class = bar_class(task, section, state_classes(task));
         let accented = self.lanes && series.is_some() && !task.active;
         let radius = if accented && !task.milestone {
@@ -1109,18 +1111,18 @@ impl Chart<'_> {
                 if *row > 0.0 {
                     out.push_str(&format!(
                         r#"<path d="M0,{}H{}" stroke="var(--gridColor)"/>"#,
-                        number(y),
-                        number(self.w)
+                        NumberText(y),
+                        NumberText(self.w)
                     ));
                 }
-                let color = if section < 4 && style::series_by_section(self.tokens(), self.tone) {
+                let color = if section < 4 && self.series {
                     format!("var(--series{section})")
                 } else {
                     "var(--textColor)".to_owned()
                 };
                 out.push_str(&format!(
                     r#"<circle cx="14" cy="{}" r="4.5" fill="{color}"/>"#,
-                    number(y + gap / 2.0)
+                    NumberText(y + gap / 2.0)
                 ));
                 let weight = crate::svg::chart_emphasis(&self.regular);
                 if let Some(mut rich) = super::text::rich_section_label(
@@ -1139,7 +1141,7 @@ impl Chart<'_> {
                         y + 0.5 * gap,
                         &format!(
                             r#" class="sectionTitle" fill="var(--textColor)" dominant-baseline="central" font-size="{}" font-weight="{weight}""#,
-                            number(font)
+                            NumberText(font)
                         ),
                     );
                     texts.push_label(rich);
@@ -1148,7 +1150,7 @@ impl Chart<'_> {
                 for (line, row) in super::text::line_breaks(name).iter().enumerate() {
                     let caption = label(row);
                     texts.push_emphasis(&caption.plain);
-                    out.push_str(&format!(r#"<text class="sectionTitle" fill="var(--textColor)" x="27" y="{}" dominant-baseline="central" font-size="{}" font-weight="{weight}">{}</text>"#,number(y+(line as f64+0.5)*gap),number(font),crate::missing_glyphs::label_markup(&caption.plain,&self.regular,||caption.xml)));
+                    out.push_str(&format!(r#"<text class="sectionTitle" fill="var(--textColor)" x="27" y="{}" dominant-baseline="central" font-size="{}" font-weight="{weight}">{}</text>"#,NumberText(y+(line as f64+0.5)*gap),NumberText(font),crate::missing_glyphs::label_markup(&caption.plain,&self.regular,||caption.xml)));
                 }
             }
             return Ok(());
@@ -1183,7 +1185,7 @@ impl Chart<'_> {
                     first,
                     &format!(
                         r#" font-size="{}" class="{}" dominant-baseline="central"{fill}"#,
-                        number(font),
+                        NumberText(font),
                         escape(&class),
                     ),
                 );
@@ -1205,9 +1207,9 @@ impl Chart<'_> {
             }
             group.push_str(&format!(
                 "<text dy=\"{}em\" x=\"10\" y=\"{}\" font-size=\"{}\" class=\"{}\"{fill}>{spans}</text>",
-                number(dy),
-                number(y),
-                number(font),
+                NumberText(dy),
+                NumberText(y),
+                NumberText(font),
                 escape(&class),
             ));
             before += count;
@@ -1237,10 +1239,10 @@ impl Chart<'_> {
         };
         out.push_str(&format!(
             "<g class=\"today\"><line x1=\"{x}\" x2=\"{x}\" y1=\"{}\" y2=\"{}\" class=\"today\"{}{style}></line></g>",
-            number(title_top),
-            number(self.h - title_top),
+            NumberText(title_top),
+            NumberText(self.h - title_top),
             self.colour("stroke", &self.tokens().today_line_color),
-            x = number(x),
+            x = NumberText(x),
         ));
     }
 
@@ -1259,7 +1261,7 @@ impl Chart<'_> {
             None,
             FontStyle::Normal,
         )?;
-        if !rich.is_plain() {
+        if let Some(rich) = rich {
             let extra = rich.extra_height();
             rich.write(
                 out,
@@ -1275,8 +1277,8 @@ impl Chart<'_> {
         texts.push(&title.plain, FontStyle::Normal);
         out.push_str(&format!(
             "<text x=\"{}\" y=\"{}\" class=\"titleText\"{fill}>{}</text>",
-            number(self.w / 2.0),
-            number(self.conf.title_top_margin as f64),
+            NumberText(self.w / 2.0),
+            NumberText(self.conf.title_top_margin as f64),
             crate::missing_glyphs::label_markup(&title.plain, &self.regular, || title.xml),
         ));
         Ok(0.0)

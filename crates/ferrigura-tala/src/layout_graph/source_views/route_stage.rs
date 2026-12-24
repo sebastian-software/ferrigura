@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/routing/{route_stage_guard,work}.go.
 
-use std::collections::HashSet;
-
 use super::{GraphArena, ViewId};
 use crate::Error;
+use crate::fast_hash::FastHashSet;
 use crate::limits::{Cancellation, MAX_POSITIONED_ROUTE_POINTS};
 
 mod balance_segments;
@@ -231,12 +230,12 @@ impl GraphArena {
             return Err(Error::WorkLimit);
         }
         let view = self.view(view);
-        let mut nodes = HashSet::new();
+        let mut nodes = FastHashSet::default();
         for &node in &view.nodes {
             validate_node(self, node, &mut nodes, guard)?;
         }
         let graph_nodes = nodes.clone();
-        let mut seen = HashSet::new();
+        let mut seen = FastHashSet::default();
         let mut route_capacity = 0_usize;
         let mut visit = |edge: usize, require_graph_endpoints: bool| {
             guard.step()?;
@@ -332,7 +331,7 @@ impl GraphArena {
 fn validate_node(
     arena: &GraphArena,
     slot: usize,
-    seen: &mut HashSet<usize>,
+    seen: &mut FastHashSet<usize>,
     guard: &mut SourceRouteGuard<'_>,
 ) -> Result<(), Error> {
     guard.step()?;

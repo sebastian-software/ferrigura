@@ -862,7 +862,7 @@ mod tests {
         arena.view_mut(prior).nodes.push(3);
         arena.node_state[3].graph = Some(prior);
         arena.hierarchy_records.push(HierarchyView {
-            levels: [(0, 0), (1, 1)].into(),
+            levels: [(0, 0), (1, 1)].into_iter().collect(),
             level_count: 2,
         });
         arena.node_state[0].hierarchy = Some(HierarchyId(0));

@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/layoutgraph/clone.go.
 
-use std::collections::{HashMap, HashSet};
-
 use super::preflight::PreflightError;
 use super::{
     ClusterId, ClusterView, GraphArena, GraphEntities, HierarchyId, HierarchyView, LayoutGraph,
     SequenceId, SequenceView, SourceEdgeAbduction, TreeId, TreeView, ViewId,
 };
+use crate::fast_hash::{FastBuildHasher, FastHashMap, FastHashSet};
 use crate::limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkError, WorkGuard};
 
 const STAGE: &str = "CloneGraph";
@@ -130,12 +129,12 @@ impl GraphArena {
                 nodes: Vec::new(),
                 edges: Vec::new(),
             }),
-            nodes: HashMap::new(),
+            nodes: FastHashMap::default(),
             top_level: Vec::new(),
-            top_level_ids: HashSet::new(),
+            top_level_ids: FastHashSet::default(),
             detached_trees: Vec::new(),
-            edges: HashMap::new(),
-            edge_slots_by_id: HashMap::new(),
+            edges: FastHashMap::default(),
+            edge_slots_by_id: FastHashMap::default(),
         }
         .copy(work)
     }
@@ -146,12 +145,12 @@ struct CloneProjection<'a> {
     view: ViewId,
     target: GraphArena,
     /// Entity ID resolution records the exact owning source slot as well.
-    nodes: HashMap<i64, (usize, usize)>,
+    nodes: FastHashMap<i64, (usize, usize)>,
     top_level: Vec<usize>,
-    top_level_ids: HashSet<i64>,
+    top_level_ids: FastHashSet<i64>,
     detached_trees: Vec<usize>,
-    edges: HashMap<usize, usize>,
-    edge_slots_by_id: HashMap<i64, usize>,
+    edges: FastHashMap<usize, usize>,
+    edge_slots_by_id: FastHashMap<i64, usize>,
 }
 
 impl CloneProjection<'_> {
@@ -159,7 +158,7 @@ impl CloneProjection<'_> {
         let source = self.source.view(self.view);
         let source_entities = source.entities;
         let target = self.target.view(self.target.root()).entities;
-        let mut serialized = HashSet::new();
+        let mut serialized = FastHashSet::default();
         for &node in &source.nodes {
             self.add_node(node, work)?;
             serialized.insert(node);
@@ -400,7 +399,7 @@ impl CloneProjection<'_> {
     }
 
     fn copy_hierarchies(&mut self, work: &mut WorkGuard<'_>) -> Result<(), CloneError> {
-        let mut seen = HashSet::new();
+        let mut seen = FastHashSet::default();
         for &node in &self.source.view(self.view).nodes {
             work.step()?;
             let Some(id) = self.source.node_state[node].hierarchy else {
@@ -411,7 +410,8 @@ impl CloneProjection<'_> {
             }
             let hierarchy = HierarchyId(self.target.hierarchy_records.len());
             let source = &self.source.hierarchy_records[id.0];
-            let mut levels = HashMap::with_capacity(source.levels.len());
+            let mut levels =
+                FastHashMap::with_capacity_and_hasher(source.levels.len(), FastBuildHasher);
             for (&member, &level) in &source.levels {
                 let copied = self.resolve(member, work)?;
                 levels.insert(copied, level);
@@ -651,8 +651,8 @@ impl CloneProjection<'_> {
         work: &mut WorkGuard<'_>,
     ) -> Result<(), CloneError> {
         let roots = self.source.tables.trees.get(source.trees);
-        let mut owned = HashSet::new();
-        let mut index = HashMap::new();
+        let mut owned = FastHashSet::default();
+        let mut index = FastHashMap::default();
         for sentinel in self.order(roots.keys().copied()) {
             let cloned = sentinel.map(|node| self.resolve(node, work)).transpose()?;
             let mut copied = Vec::new();
@@ -676,8 +676,8 @@ impl CloneProjection<'_> {
         &mut self,
         source: TreeId,
         parent: Option<TreeId>,
-        owned: &mut HashSet<i64>,
-        index: &mut HashMap<usize, TreeId>,
+        owned: &mut FastHashSet<i64>,
+        index: &mut FastHashMap<usize, TreeId>,
         work: &mut WorkGuard<'_>,
     ) -> Result<TreeId, CloneError> {
         work.step()?;

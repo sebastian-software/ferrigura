@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/layoutgraph/transaction_prefilter.go.
 
-use std::collections::HashMap;
-
 use super::{Box, GraphArena, PlacementTransaction, commit::may_interact};
 use crate::Point;
+use crate::fast_hash::{FastBuildHasher, FastHashMap};
 use crate::layout_graph::geometry::boxes_overlap;
 use crate::limits::MAX_TOPOLOGY_DEPTH;
 
@@ -25,7 +24,7 @@ impl PlacementTransaction {
         {
             return false;
         }
-        let mut movers = HashMap::with_capacity(moving.len());
+        let mut movers = FastHashMap::with_capacity_and_hasher(moving.len(), FastBuildHasher);
         for (&node, &point) in moving.iter().zip(positions) {
             if self.geometry.body(arena, node).is_none() || movers.insert(node, point).is_some() {
                 return false;

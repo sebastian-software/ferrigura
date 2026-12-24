@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use std::cell::Cell;
-use std::collections::HashMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use serde::{Deserialize, Serialize};
 
 use super::{Cancellation, Error, GraphArena, Point, STAGE, ViewId, WorkError, WorkGuard};
+use crate::fast_hash::FastHashMap;
 use crate::layout_graph::Arrangement;
 use crate::layout_graph::source_views::{
     ClusterId, ClusterView, RoutingCosts, SequenceId, SequenceView, TreeId, TreeView,
@@ -134,7 +134,7 @@ impl SourceDejitterScenario {
             arena.sequences_mut(view).insert(*vessel, id);
         }
         if !self.tree_nodes.is_empty() {
-            let mut trees = HashMap::new();
+            let mut trees = FastHashMap::default();
             for &node in &self.tree_nodes {
                 let id = TreeId(arena.tree_records.len());
                 arena.tree_records.push(TreeView {

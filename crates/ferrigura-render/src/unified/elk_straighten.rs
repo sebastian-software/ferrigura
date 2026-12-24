@@ -150,12 +150,8 @@ pub fn straighten_terminal_jogs(points: &[Point]) -> Vec<Point> {
 /// Whether two axis-aligned segments cross at a point interior to both (`segmentsCrossStrict`).
 fn segments_cross_strict(a1: Point, a2: Point, b1: Point, b2: Point) -> bool {
     let side = |o: Point, p: Point, q: Point| (p.x - o.x) * (q.y - o.y) - (p.y - o.y) * (q.x - o.x);
-    let d1 = side(b1, b2, a1);
-    let d2 = side(b1, b2, a2);
-    let d3 = side(a1, a2, b1);
-    let d4 = side(a1, a2, b2);
-    ((d1 > 0.0 && d2 < 0.0) || (d1 < 0.0 && d2 > 0.0))
-        && ((d3 > 0.0 && d4 < 0.0) || (d3 < 0.0 && d4 > 0.0))
+    let apart = |d: f64, e: f64| (d > 0.0 && e < 0.0) || (d < 0.0 && e > 0.0);
+    apart(side(b1, b2, a1), side(b1, b2, a2)) && apart(side(a1, a2, b1), side(a1, a2, b2))
 }
 
 /// How many times one polyline crosses another (`crossingCount`).
@@ -169,6 +165,17 @@ fn crossing_count(a: &[Point], b: &[Point]) -> usize {
         }
     }
     n
+}
+
+/// The two polylines without the segments they share at either end, which cross any third polyline
+/// equally often.
+fn without_shared_ends<'a>(a: &'a [Point], b: &'a [Point]) -> (&'a [Point], &'a [Point]) {
+    let shared = a.iter().zip(b).take_while(|(p, q)| p == q).count();
+    let first = shared.saturating_sub(1);
+    let (a, b) = (&a[first..], &b[first..]);
+    let shared = a.iter().rev().zip(b.iter().rev());
+    let last = shared.take_while(|(p, q)| p == q).count().saturating_sub(1);
+    (&a[..a.len() - last], &b[..b.len() - last])
 }
 
 /// Where the projection of `p` onto the line through `a` and `b` falls, clamped to the segment
@@ -316,6 +323,7 @@ pub fn straighten_edge_terminals(edges: &mut [Edge]) -> Vec<(usize, Vec<Straight
                 },
             );
 
+        let (removed, added) = without_shared_ends(&original, &candidate);
         let mut before = 0;
         let mut after = 0;
         // Net counts, as for crossings: label-over-edge pairs in either direction.
@@ -327,8 +335,8 @@ pub fn straighten_edge_terminals(edges: &mut [Edge]) -> Vec<(usize, Vec<Straight
                 continue;
             }
             collides |= overlaps(candidate_label, labels[other]) && !overlaps(label, labels[other]);
-            before += crossing_count(&original, &routes[other]);
-            after += crossing_count(&candidate, &routes[other]);
+            before += crossing_count(removed, &routes[other]);
+            after += crossing_count(added, &routes[other]);
             covered_before += usize::from(covers(&routes[other], label))
                 + usize::from(covers(&original, labels[other]));
             covered_after += usize::from(covers(&routes[other], candidate_label))
@@ -364,6 +372,19 @@ mod tests {
 
     // geometry.spec.ts: "geometry helpers" > "straightenTerminalJogs". Every case keeps both ports
     // where they are.
+
+    #[test]
+    fn segments_shared_at_either_end_do_not_count() {
+        let points =
+            |xs: &[f64]| -> Vec<Point> { xs.iter().map(|&x| Point::new(x, 0.0)).collect() };
+        let a = points(&[0.0, 1.0, 2.0, 5.0, 6.0, 7.0]);
+        let b = points(&[0.0, 1.0, 3.0, 6.0, 7.0]);
+        let (removed, added) = without_shared_ends(&a, &b);
+        assert_eq!(removed, points(&[1.0, 2.0, 5.0, 6.0]));
+        assert_eq!(added, points(&[1.0, 3.0, 6.0]));
+        let (removed, added) = without_shared_ends(&a, &a);
+        assert_eq!((removed.len(), added.len()), (1, 1));
+    }
 
     #[test]
     fn moves_the_channel_onto_the_port_row_leaving_the_port_alone() {

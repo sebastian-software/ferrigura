@@ -47,6 +47,8 @@ pub(crate) struct OptimizerSpatialIndex {
     candidates: Vec<usize>,
     occupied: Vec<Option<OccupancySlot>>,
     scan_table: ScanTable,
+    /// The view and the node whose obstacles `scan_table` holds as they stand.
+    scan_table_for: Option<(ViewId, usize)>,
     signal_poll: bool,
     polls: u32,
 }
@@ -70,16 +72,40 @@ impl OptimizerSpatialIndex {
                 .all(|&node| node < arena.node_state.len())
     }
 
+    /// Whether the last [`Self::closest_unoccupied`] left a table of the obstacles around `node`
+    /// for the moves that follow it. The table holds while nothing else in the view moves.
+    pub(super) fn take_obstacles(&mut self, arena: &GraphArena, view: ViewId, node: usize) -> bool {
+        let state = &arena.node_state[node];
+        self.scan_table_for.take() == Some((view, node))
+            && !state.is_container
+            && !state.is_cluster_vessel
+            && !arena.sequences(view).contains_key(&node)
+    }
+
     pub(super) fn count_movement_check(
         &mut self,
         arena: &GraphArena,
         view: ViewId,
         node: usize,
         point: Point,
+        obstacles_known: bool,
         location: &'static str,
     ) -> Option<(bool, u64)> {
         if !finite(point) {
             return None;
+        }
+        if obstacles_known {
+            if arena.node_state[node].top_left == Some(point) {
+                return Some((true, 0));
+            }
+            // The step that `is_occupied` charges.
+            if self.lookup(point).is_some() {
+                return Some((false, 1));
+            }
+            let scan = self.scan_table.scan(arena, point);
+            if scan.complete {
+                return Some((!scan.overlaps, 1 + scan.units));
+            }
         }
         let mut counted = OptimizationWorkGuard::uncancellable(location, u64::MAX);
         let old_polls = self.polls;
@@ -98,6 +124,7 @@ impl OptimizerSpatialIndex {
         if nodes.len() > MAX_NODES {
             return Err(Error::WorkLimit.into());
         }
+        self.scan_table_for = None;
         self.view = Some(view);
         self.node_count = nodes.len();
         self.occupancy_usable = true;

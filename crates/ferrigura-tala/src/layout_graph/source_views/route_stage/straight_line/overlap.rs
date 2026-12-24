@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/routing/{coordinator,standalone_route_guard}.go.
 
-use std::collections::{HashMap, HashSet};
-
 use super::{Error, GraphArena, LineSelector, RouteEndpoint, SourceRouteWork};
+use crate::fast_hash::{FastHashMap, FastHashSet};
 use crate::{Point, layout_graph::geometry::source_segments_intersect};
 
 impl LineSelector<'_> {
@@ -42,7 +41,7 @@ impl GraphArena {
         &self,
         edge: usize,
         other_edges: &[usize],
-        clusters: &[HashSet<usize>; 2],
+        clusters: &[FastHashSet<usize>; 2],
         work: &mut impl SourceRouteWork,
     ) -> Result<bool, Error> {
         let arrows = self.source_line_arrowheads(edge);
@@ -86,7 +85,7 @@ impl GraphArena {
         edge: usize,
         arrows: [&str; 2],
         other_edges: &[usize],
-        clusters: &[HashSet<usize>; 2],
+        clusters: &[FastHashSet<usize>; 2],
     ) -> bool {
         if self.source_has_route_captions(edge)
             || other_edges.iter().any(|&other| {
@@ -124,7 +123,7 @@ impl GraphArena {
             return true;
         }
 
-        let mut counts = HashMap::<usize, usize>::new();
+        let mut counts = FastHashMap::<usize, usize>::default();
         for index in std::iter::once(edge).chain(other_edges.iter().copied()) {
             let record = &self.ordered_graph.edges[index];
             *counts.entry(record.from).or_default() += 1;

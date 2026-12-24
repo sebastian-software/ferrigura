@@ -7,12 +7,14 @@
 //! `basis` through the points after `fixCorners` (`edges.js` 729-738), with no clipping. See
 //! `docs/diagrams/mindmap.md#layout-and-rendering` for the reference's path attributes.
 
-use crate::svg::escape;
+use std::fmt::Write as _;
+
+use crate::svg::{escape, push_number};
 use crate::unified::data::{Edge, LayoutData};
 use crate::unified::edges;
 use crate::unified::geom::{BBox, Point};
 use crate::unified::markers;
-use crate::unified::path::{Curve, curve_path, fix_corners, js_number, path_bounds, path_length};
+use crate::unified::path::{Curve, curve_path, fix_corners, path_bounds, path_length};
 use crate::unified::pipeline::{Measured, cover};
 use crate::unified::shapes::{LinkForm, node_svg};
 
@@ -66,6 +68,7 @@ pub fn paint(
 
     let mut edge_paths = String::new();
     let mut edge_labels = String::new();
+    let escaped_id = escape(id);
     for (index, (edge, path)) in data.edges.iter().zip(&paths).enumerate() {
         if edge.points.is_empty() {
             continue;
@@ -73,12 +76,16 @@ pub fn paint(
         if let Some(bbox) = path_bounds(&path.d) {
             cover(&mut bounds, bbox);
         }
-        let svg = edge_path(edge, path, id);
+        let edge_id = escape(&edge.id);
         match &mut animator {
-            Some(animator) => edge_paths.push_str(&animator.edge(index, &svg, path.reveal())),
-            None => edge_paths.push_str(&svg),
+            Some(animator) => {
+                let mut svg = String::new();
+                write_edge_path(&mut svg, edge, path, &escaped_id, &edge_id);
+                edge_paths.push_str(&animator.edge(index, &svg, path.reveal()));
+            }
+            None => write_edge_path(&mut edge_paths, edge, path, &escaped_id, &edge_id),
         }
-        edge_labels.push_str(&empty_edge_label(edge));
+        write_empty_edge_label(&mut edge_labels, &edge_id);
     }
 
     let animation = animator
@@ -108,7 +115,8 @@ fn route_path(edge: &Edge, first_level: bool) -> Route {
     if edge.cubic_route
         && let Ok(points) = <[Point; 4]>::try_from(edge.points.as_slice())
     {
-        let centerline = cubic_path(points);
+        let mut centerline = String::new();
+        write_cubic(&mut centerline, points);
         return if first_level {
             Route {
                 d: stem_path(points),
@@ -131,18 +139,26 @@ fn route_path(edge: &Edge, first_level: bool) -> Route {
     }
 }
 
-fn coordinates(point: Point) -> String {
-    format!("{},{}", js_number(point.x), js_number(point.y))
+/// Appends the cubic curve through its four control points, after `M`.
+fn write_cubic(out: &mut String, [start, first, second, end]: [Point; 4]) {
+    out.push('M');
+    write_coordinates(out, start);
+    write_curve(out, first, second, end);
 }
 
-fn cubic_path([start, first, second, end]: [Point; 4]) -> String {
-    format!(
-        "M{}C{} {} {}",
-        coordinates(start),
-        coordinates(first),
-        coordinates(second),
-        coordinates(end),
-    )
+fn write_curve(out: &mut String, first: Point, second: Point, end: Point) {
+    out.push('C');
+    write_coordinates(out, first);
+    out.push(' ');
+    write_coordinates(out, second);
+    out.push(' ');
+    write_coordinates(out, end);
+}
+
+fn write_coordinates(out: &mut String, point: Point) {
+    push_number(out, point.x);
+    out.push(',');
+    push_number(out, point.y);
 }
 
 /// Offsets both sides of the common centerline, reducing the stem from 9.6 to 3.2 pixels.
@@ -150,39 +166,38 @@ fn stem_path(points: [Point; 4]) -> String {
     let offsets = [4.8, 4.8, 1.6, 1.6];
     let side =
         |sign| std::array::from_fn(|i| Point::new(points[i].x, points[i].y + sign * offsets[i]));
-    let top = cubic_path(side(-1.0));
+    let mut path = String::new();
+    write_cubic(&mut path, side(-1.0));
     let [start, first, second, end] = side(1.0);
-    format!(
-        "{top}L{}C{} {} {}Z",
-        coordinates(end),
-        coordinates(second),
-        coordinates(first),
-        coordinates(start),
-    )
+    path.push('L');
+    write_coordinates(&mut path, end);
+    write_curve(&mut path, second, first, start);
+    path.push('Z');
+    path
 }
 
 /// The `path` of an edge (`insertEdge`, `edges.js` 857-901): its id is the diagram's id and the edge's,
 /// its classes are the thickness and the pattern before the edge's own, and `style` is the reference's
-/// `undefined;;;undefined`, since an edge of the mindmap has no `style`.
-fn edge_path(edge: &Edge, path: &Route, id: &str) -> String {
+/// `undefined;;;undefined`, since an edge of the mindmap has no `style`. The two ids are escaped.
+fn write_edge_path(out: &mut String, edge: &Edge, path: &Route, id: &str, edge_id: &str) {
     let encoded = edges::data_points(&edge.points);
-    format!(
+    let _ = write!(
+        out,
         "<path d=\"{d}\" id=\"{id}-{edge_id}\" class=\" edge-thickness-{thickness} edge-pattern-solid {classes}{route_class}\" style=\"undefined;;;undefined\" data-edge=\"true\" data-et=\"edge\" data-id=\"{edge_id}\" data-look=\"{look}\" data-points=\"{encoded}\"></path>",
         d = path.d,
-        id = escape(id),
-        edge_id = escape(&edge.id),
         thickness = escape(&edge.thickness),
         classes = escape(&edge.classes),
         route_class = path.class,
         look = escape(&edge.look),
-    )
+    );
 }
 
 /// The label of an edge with no text (`insertEdgeLabel`, `edges.js` 84-101 and 119-126): its group,
 /// with an empty `text` and `tspan`, and the background rectangle the reference leaves beside it.
-fn empty_edge_label(edge: &Edge) -> String {
-    format!(
-        "<g class=\"edgeLabel\"><g class=\"label\" data-id=\"{}\" transform=\"translate(0, 0)\"><text y=\"-10.1\" text-anchor=\"middle\"><tspan class=\"text-outer-tspan row\" x=\"0\" y=\"-0.1em\" dy=\"1.1em\" text-anchor=\"middle\"></tspan></text></g></g><g><rect class=\"background\" style=\"stroke: none\"></rect></g>",
-        escape(&edge.id),
-    )
+/// The edge's id is escaped.
+fn write_empty_edge_label(out: &mut String, edge_id: &str) {
+    let _ = write!(
+        out,
+        "<g class=\"edgeLabel\"><g class=\"label\" data-id=\"{edge_id}\" transform=\"translate(0, 0)\"><text y=\"-10.1\" text-anchor=\"middle\"><tspan class=\"text-outer-tspan row\" x=\"0\" y=\"-0.1em\" dy=\"1.1em\" text-anchor=\"middle\"></tspan></text></g></g><g><rect class=\"background\" style=\"stroke: none\"></rect></g>",
+    );
 }

@@ -2,11 +2,11 @@
 // Observer: tools/tala-pilot/trace-source-detach-nears-test.go.txt.
 
 use std::cell::Cell;
-use std::collections::HashSet;
 
 use super::super::tests::arena;
 use super::super::{ClusterId, ClusterView, HierarchyId, HierarchyView, SequenceId, SequenceView};
 use super::*;
+use crate::fast_hash::FastHashSet;
 use crate::limits::{CancelReason, WorkErrorKind};
 
 fn fixture() -> (GraphArena, ViewId) {
@@ -159,11 +159,11 @@ fn detach_placement_nears_charges_nodes_members_and_directed_references() {
             let mut restore = actual.unwrap();
             assert_eq!(guard.used(), 13);
             assert_eq!(rows(&arena), detached());
-            arena.node_state[2].nears = HashSet::from([6]);
+            arena.node_state[2].nears = FastHashSet::from_iter([6]);
             restore.restore(&mut arena);
-            assert_eq!(arena.node_state[2].nears, HashSet::from([4, 5, 6]));
+            assert_eq!(arena.node_state[2].nears, FastHashSet::from_iter([4, 5, 6]));
             restore.restore(&mut arena);
-            assert_eq!(arena.node_state[2].nears, HashSet::from([4, 5, 6]));
+            assert_eq!(arena.node_state[2].nears, FastHashSet::from_iter([4, 5, 6]));
         }
     }
 }
@@ -176,11 +176,11 @@ fn detach_placement_nears_keeps_the_split_local_and_restores_for_packing() {
     let root = graph.root();
     graph.hierarchy_records.extend([
         HierarchyView {
-            levels: [(0, 0), (1, 1)].into(),
+            levels: [(0, 0), (1, 1)].into_iter().collect(),
             level_count: 2,
         },
         HierarchyView {
-            levels: [(2, 0)].into(),
+            levels: [(2, 0)].into_iter().collect(),
             level_count: 1,
         },
     ]);

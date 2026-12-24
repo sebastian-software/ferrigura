@@ -51,7 +51,7 @@ mod tests;
 
 #[derive(Default)]
 struct TreeMaps {
-    roots: HashMap<usize, Vec<TreeId>>,
+    roots: crate::fast_hash::FastHashMap<usize, Vec<TreeId>>,
     arrowheads: HashMap<usize, HashSet<String>>,
 }
 

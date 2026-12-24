@@ -157,6 +157,40 @@ fn fit_word_prefix<'a>(
     Ok((used, true))
 }
 
+/// The parts a word too wide for a line is split into, by the rule of [`split_line_to_fit_width`]:
+/// each the longest one `fits` accepts, in whole graphemes and at least one. Tells whether `fits`
+/// accepts the last part, which following words can then share a line with; it is measured last.
+///
+/// # Errors
+///
+/// Returns the first error `fits` reports.
+pub fn split_wide_word<'t>(
+    text: &'t str,
+    fits: &mut dyn FnMut(&str) -> Result<bool, TextError>,
+) -> Result<(Vec<&'t str>, bool), TextError> {
+    let mut parts = Vec::new();
+    let mut rest = text;
+    let mut last_fits = false;
+    while !rest.is_empty() {
+        let mut end = 0;
+        last_fits = true;
+        for grapheme in rest.graphemes(true) {
+            let next = end + grapheme.len();
+            last_fits = fits(&rest[..next])?;
+            if !last_fits {
+                if end == 0 {
+                    end = next;
+                }
+                break;
+            }
+            end = next;
+        }
+        parts.push(&rest[..end]);
+        rest = &rest[end..];
+    }
+    Ok((parts, last_fits))
+}
+
 /// `splitLineToFitWidth` in `splitText.ts`: packs the words of a line greedily into lines that
 /// `fits` accepts. A word that does not fit on a line of its own is split by
 /// [`split_word_to_fit_width`]. A joiner word that is a single space is taken as the space between
@@ -223,10 +257,8 @@ fn split_line_keeping_words_dyn<'a>(
             new_line.push(joiner);
         }
         new_line.push(next);
-        if fits(&new_line)? {
-            continue;
-        }
-        let Some(next) = new_line.pop() else {
+        let line_fits = fits(&new_line)?;
+        let Some(next) = new_line.pop_if(|_| !line_fits) else {
             continue;
         };
         if has_joiner {
@@ -391,6 +423,32 @@ mod tests {
         assert_eq!(
             (first.text.as_str(), rest.text.as_str()),
             ("👍🏽e\u{301}", "z")
+        );
+    }
+
+    #[test]
+    fn a_wide_word_is_split_into_the_parts_that_fit() {
+        let mut fits_three = |text: &str| Ok(text.graphemes(true).count() <= 3);
+        assert_eq!(
+            split_wide_word("abcdefgh", &mut fits_three).unwrap(),
+            (vec!["abc", "def", "gh"], true)
+        );
+        // A grapheme that does not fit is a part of its own.
+        assert_eq!(
+            split_wide_word("a\u{301}b", &mut |_| Ok(false)).unwrap(),
+            (vec!["a\u{301}", "b"], false)
+        );
+        assert_eq!(
+            split_wide_word("", &mut fits_three).unwrap(),
+            (vec![], false)
+        );
+        // An error of the measurement ends the split.
+        assert_eq!(
+            split_wide_word("abcd", &mut |text| match text {
+                "abc" => Err(TextError::InvalidFont),
+                _ => Ok(true),
+            }),
+            Err(TextError::InvalidFont)
         );
     }
 

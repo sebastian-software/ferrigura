@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/routing/coordinator.go (routeAdditionalEdgesWithResourceLimits).
 
-use std::collections::{HashMap, HashSet};
-
 use super::{
     GraphArena, SourceRouteGuard, ViewId,
     ovg::{OvgBuildLimits, SourceOvgBuild, ports::SourceOvg},
     routing_history::RoutedPath,
 };
+use crate::fast_hash::{FastBuildHasher, FastHashMap, FastHashSet};
 use crate::{
     Error, Point,
     limits::Cancellation,
@@ -61,8 +60,9 @@ impl GraphArena {
         if graph.nodes.is_empty() || selected.len() > graph.edges.len() {
             return Err(Error::InvalidGraph);
         }
-        let inventory: HashSet<_> = graph.edges.iter().copied().collect();
-        let mut selected_set = HashSet::with_capacity(selected.len());
+        let inventory: FastHashSet<_> = graph.edges.iter().copied().collect();
+        let mut selected_set =
+            FastHashSet::with_capacity_and_hasher(selected.len(), FastBuildHasher);
         for &edge in selected {
             if !inventory.contains(&edge) || !selected_set.insert(edge) {
                 return Err(Error::InvalidGraph);
@@ -149,7 +149,7 @@ impl GraphArena {
     pub(super) fn seed_source_selected_loops(
         &mut self,
         selected: &[usize],
-        new_edges: &HashSet<usize>,
+        new_edges: &FastHashSet<usize>,
         ovg: &SourceOvg,
         work: &mut SourceOvgBuild<'_>,
         stage: &mut SourceRouteGuard<'_>,
@@ -163,8 +163,8 @@ impl GraphArena {
         }
         let mut search = Vec::with_capacity(selected.len());
         let mut existing = Vec::new();
-        let mut planned = HashSet::new();
-        let mut routes = HashMap::new();
+        let mut planned = FastHashSet::default();
+        let mut routes = FastHashMap::default();
         for &edge in selected {
             work.step(stage)?;
             if !is_loop(self, edge) {

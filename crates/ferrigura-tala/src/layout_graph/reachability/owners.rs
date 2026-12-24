@@ -10,7 +10,7 @@ use std::thread::LocalKey;
 use crate::fast_hash::{FastHashMap, FastHashSet};
 use crate::layout_graph::{
     ancestry::{Ownership, is_descendant_of},
-    scratch::{MAX_RETAINED_ENTRIES, Scratch, ScratchLease},
+    scratch::{MAX_RETAINED_ENTRIES, Pool, Scratch, ScratchLease},
 };
 
 #[cfg(test)]
@@ -49,11 +49,11 @@ impl<Node> Default for ConnectedScratch<Node> {
 }
 
 thread_local! {
-    static CONNECTED_SCRATCH: Cell<Option<ConnectedScratch<usize>>> = const { Cell::new(None) };
+    static CONNECTED_SCRATCH: Pool<ConnectedScratch<usize>> = const { Cell::new(None) };
 }
 
 impl Scratch for ConnectedScratch<usize> {
-    fn pool() -> &'static LocalKey<Cell<Option<Self>>> {
+    fn pool() -> &'static LocalKey<Pool<Self>> {
         &CONNECTED_SCRATCH
     }
 

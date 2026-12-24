@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/routing/coordinator.go (routeAdditionalEdgesWithResourceLimits).
 
-use std::collections::HashSet;
-
 use super::super::{routing_history::RoutedPath, tree_lane::TreeVisibility};
 use super::{SourceOvgBuild, SourceRouteGuard, ports::SourceOvg, source_mul_add};
+use crate::fast_hash::FastHashSet;
 use crate::layout_graph::source_views::{GraphArena, ViewId};
 use crate::{Error, Point};
 
@@ -14,7 +13,7 @@ impl GraphArena {
     pub(in crate::layout_graph::source_views::route_stage) fn add_source_authoritative_routes(
         &self,
         view: ViewId,
-        selected: &HashSet<usize>,
+        selected: &FastHashSet<usize>,
         ovg: &mut SourceOvg,
         routes: &mut Vec<RoutedPath>,
         work: &mut SourceOvgBuild<'_>,

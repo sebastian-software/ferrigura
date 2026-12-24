@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/routing/{coordinator,standalone_route_guard}.go.
 
-use std::collections::{HashMap, HashSet};
 use std::f64::consts::PI;
 
 use super::super::shape_fit::source_atan2;
 use super::{Error, GraphArena, SourceRouteWork, ViewId, cost::estimate_route_cost};
 use crate::Point;
+use crate::fast_hash::{FastHashMap, FastHashSet};
 use crate::geometry::Box;
 use crate::layout_graph::{
     geometry::RouteEndpoint,
@@ -29,7 +29,7 @@ pub(crate) struct SourceStraightLine {
     pub(crate) cost: f64,
 }
 
-type PortEdges = HashMap<(u64, u64), Vec<usize>>;
+type PortEdges = FastHashMap<(u64, u64), Vec<usize>>;
 
 impl GraphArena {
     /// Searches the literal source-facing snap-port product. Separate paths
@@ -154,7 +154,7 @@ impl GraphArena {
             0
         };
         let (groups, centers) = kind.source_snap_ports(body.width, body.height, columns);
-        let mut centered = HashSet::new();
+        let mut centered = FastHashSet::default();
         let mut slots = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
         let mut port_index = 0;
         for (group, slots) in groups.into_iter().zip(&mut slots) {
@@ -194,7 +194,7 @@ impl GraphArena {
         peers: &LinePeers<'_>,
         work: &mut impl SourceRouteWork,
     ) -> Result<PortEdges, Error> {
-        let mut ports = PortEdges::new();
+        let mut ports = PortEdges::default();
         for &index in peers.slots {
             work.step()?;
             let edge = &self.ordered_graph.edges[index];
@@ -218,8 +218,8 @@ impl GraphArena {
         view: ViewId,
         owners: [usize; 2],
         work: &mut impl SourceRouteWork,
-    ) -> Result<[HashSet<usize>; 2], Error> {
-        let mut peers = [HashSet::new(), HashSet::new()];
+    ) -> Result<[FastHashSet<usize>; 2], Error> {
+        let mut peers = [FastHashSet::default(), FastHashSet::default()];
         for &cluster in self.clusters(view).values() {
             work.step()?;
             let members = &self.cluster_records[cluster.0].nodes;
@@ -247,12 +247,12 @@ impl GraphArena {
 
 struct LinePorts {
     facing: Vec<Point>,
-    centered: HashSet<(u64, u64)>,
+    centered: FastHashSet<(u64, u64)>,
 }
 
 struct LinePeers<'a> {
     slots: &'a [usize],
-    geometry: Option<HashMap<usize, &'a [Point]>>,
+    geometry: Option<FastHashMap<usize, &'a [Point]>>,
     label_paths: Option<&'a [&'a [Point]]>,
 }
 
@@ -281,7 +281,7 @@ struct LineSelector<'a> {
     peers: LinePeers<'a>,
     costs: &'a mut LineCosts,
     occupants: [PortEdges; 2],
-    cluster_members: [HashSet<usize>; 2],
+    cluster_members: [FastHashSet<usize>; 2],
     label_nodes: Vec<usize>,
     positioned_labels: Vec<super::route_caption_cost::SourceRouteCaption>,
 }

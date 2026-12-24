@@ -2,6 +2,7 @@
 // Source: D2 b463ea5, internal/placement/{optimization_guard,sizeless_optimizer}.go.
 
 use super::*;
+use crate::fast_hash::FastHashSet;
 use crate::layout_graph::MAX_EDGES;
 use crate::limits::{Cancellation, MAX_OPTIMIZATION_WORK_UNITS};
 
@@ -71,7 +72,7 @@ impl GraphArena {
         ancestor: Option<usize>,
         work: &mut OptimizationWorkGuard<'_>,
     ) -> Result<bool, GuardedOptimizerError> {
-        let mut seen = HashSet::new();
+        let mut seen = FastHashSet::default();
         loop {
             work.step()?;
             if current == ancestor {

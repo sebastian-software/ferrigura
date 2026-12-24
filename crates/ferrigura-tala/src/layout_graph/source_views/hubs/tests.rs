@@ -6,6 +6,7 @@ use std::cell::Cell;
 use super::super::tests::arena;
 use super::super::{ClusterId, ClusterView, SequenceId, SequenceView};
 use super::*;
+use crate::fast_hash::FastHashMap;
 use crate::limits::{CancelReason, WorkErrorKind};
 
 #[test]
@@ -46,7 +47,10 @@ fn add_hubs_cancellation_leaves_the_original_shared_map() {
     );
     assert_eq!(polls.get(), 2);
     assert_eq!(graph.view(root).entities.hubs, before);
-    assert_eq!(graph.hubs(root), &HashMap::from([(0, vec![1].into())]));
+    assert_eq!(
+        graph.hubs(root),
+        &FastHashMap::from_iter([(0, vec![1].into())])
+    );
 }
 
 #[test]
@@ -60,9 +64,12 @@ fn add_hubs_preserves_incidence_order_and_rebinds_just_the_receiving_view() {
     graph.add_hubs(root, Cancellation::None).unwrap();
     assert_eq!(
         graph.hubs(root),
-        &HashMap::from([(0, vec![2, 1].into()), (3, vec![4].into())])
+        &FastHashMap::from_iter([(0, vec![2, 1].into()), (3, vec![4].into())])
     );
-    assert_eq!(graph.hubs(peer), &HashMap::from([(2, vec![1].into())]));
+    assert_eq!(
+        graph.hubs(peer),
+        &FastHashMap::from_iter([(2, vec![1].into())])
+    );
     assert_ne!(graph.view(root).entities.hubs, before);
     assert_eq!(graph.view(peer).entities.hubs, before);
 }
@@ -121,7 +128,7 @@ fn add_hubs_resolves_active_group_containers_before_the_raw_parent() {
             graph.node_state[vessel].graph = active.then_some(root);
         }
         graph.add_hubs(root, Cancellation::None).unwrap();
-        let mut expected = HashMap::from([(4, vec![5].into())]);
+        let mut expected = FastHashMap::from_iter([(4, vec![5].into())]);
         if expected_hub {
             expected.insert(2, vec![3].into());
         }
@@ -172,7 +179,10 @@ fn add_hubs_preserves_map_through_every_stage_poll_and_exact_work_ceiling() {
                 }))
             );
             assert_eq!(graph.view(root).entities.hubs, before);
-            assert_eq!(graph.hubs(root), &HashMap::from([(0, vec![1].into())]));
+            assert_eq!(
+                graph.hubs(root),
+                &FastHashMap::from_iter([(0, vec![1].into())])
+            );
         }
     }
 

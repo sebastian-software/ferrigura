@@ -470,7 +470,7 @@ fn resize_graph_to(graph: &mut LGraph, old: KVector, new: KVector) {
         Some(OptionValue::EnumSet { names, .. }) => names.clone(),
         _ => Vec::new(),
     };
-    let aligned = |name: &str| alignment.iter().any(|found| found == name);
+    let aligned = |name: &str| alignment.contains(&name);
     if new.x > old.x {
         if aligned("H_CENTER") {
             graph.offset.x += (new.x - old.x) / 2.0;

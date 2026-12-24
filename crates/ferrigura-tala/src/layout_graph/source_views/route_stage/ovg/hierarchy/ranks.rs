@@ -2,9 +2,9 @@
 // Source: D2 b463ea5, internal/routing/{ovg_hierarchy,ovg_resource}.go.
 
 use std::cmp::Ordering;
-use std::collections::HashMap;
 
 use super::{GraphArena, OVG_PADDING, SourceOvg, SourceOvgBuild, SourceRouteGuard};
+use crate::fast_hash::FastHashMap;
 use crate::layout_graph::geometry::{Bounds, go_max, go_min};
 use crate::ovg_seed::point_key;
 use crate::{Error, Point};
@@ -15,20 +15,20 @@ const BOTTOM: u8 = 4;
 const RIGHT: u8 = 8;
 
 pub(crate) struct HierarchyAxes {
-    pub(crate) xs: HashMap<u64, f64>,
-    pub(crate) ys: HashMap<u64, f64>,
+    pub(crate) xs: FastHashMap<u64, f64>,
+    pub(crate) ys: FastHashMap<u64, f64>,
 }
 
 impl SourceOvg {
     pub(crate) fn add_source_hierarchy_ranks(
         &mut self,
         arena: &GraphArena,
-        membership: &HashMap<usize, usize>,
+        membership: &FastHashMap<usize, usize>,
         work: &mut SourceOvgBuild<'_>,
         stage: &mut SourceRouteGuard<'_>,
     ) -> Result<HierarchyAxes, Error> {
         work.check()?;
-        let mut nodes_by_level = HashMap::<usize, Vec<usize>>::new();
+        let mut nodes_by_level = FastHashMap::<usize, Vec<usize>>::default();
         for (&node, &level) in membership {
             work.step(stage)?;
             nodes_by_level.entry(level).or_default().push(node);
@@ -62,7 +62,7 @@ impl SourceOvg {
         let left_x = ((min_x - OVG_PADDING) / OVG_PADDING).floor() * OVG_PADDING;
         let width = ((max_x - left_x) / OVG_PADDING).ceil() * OVG_PADDING;
         let right_x = left_x + width + OVG_PADDING;
-        let mut ys = HashMap::new();
+        let mut ys = FastHashMap::default();
         for adjacent in rows.windows(2) {
             work.step(stage)?;
             let [above, below] = [&adjacent[0][..], &adjacent[1][..]];
@@ -108,7 +108,7 @@ impl SourceOvg {
         &mut self,
         arena: &GraphArena,
         [above, below]: [&[usize]; 2],
-        levels: &HashMap<usize, usize>,
+        levels: &FastHashMap<usize, usize>,
         [left_x, right_x]: [f64; 2],
         work: &mut SourceOvgBuild<'_>,
         stage: &mut SourceRouteGuard<'_>,
@@ -190,9 +190,9 @@ impl SourceOvg {
         [min_x, max_x]: [f64; 2],
         work: &mut SourceOvgBuild<'_>,
         stage: &mut SourceRouteGuard<'_>,
-    ) -> Result<HashMap<u64, f64>, Error> {
+    ) -> Result<FastHashMap<u64, f64>, Error> {
         work.check()?;
-        let mut xs = HashMap::new();
+        let mut xs = FastHashMap::default();
         for row in rows {
             work.step(stage)?;
             let mut last = false;

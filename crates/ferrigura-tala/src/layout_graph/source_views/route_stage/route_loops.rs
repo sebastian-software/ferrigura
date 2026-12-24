@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/{loops/loops,routing/loop_router}.go.
 
-use std::collections::{HashMap, HashSet};
-
 use super::{
     GraphArena,
     ovg::{ports::SourceOvg, source_ovg_distance},
     tree_lane::TreeVisibility,
 };
+use crate::fast_hash::{FastHashMap, FastHashSet};
 use crate::go_sort::{sort, stable_sort_by};
 use crate::layout_graph::{
     LayoutEdge,
@@ -46,7 +45,7 @@ impl GraphArena {
         &mut self,
         node: usize,
         ovg: &SourceOvg,
-        selected: &HashSet<usize>,
+        selected: &FastHashSet<usize>,
     ) -> Result<Vec<NativeLoopRoute>, Error> {
         self.route_source_chosen_loops(node, ovg, Some(selected))
     }
@@ -55,7 +54,7 @@ impl GraphArena {
         &mut self,
         node: usize,
         ovg: &SourceOvg,
-        selected: Option<&HashSet<usize>>,
+        selected: Option<&FastHashSet<usize>>,
     ) -> Result<Vec<NativeLoopRoute>, Error> {
         let top_left = self.node_state.get(node).and_then(|state| state.top_left);
         self.route_source_loop_paths(node, top_left, selected)?
@@ -119,7 +118,7 @@ impl GraphArena {
         &mut self,
         node: usize,
         top_left: Option<Point>,
-        selected: Option<&HashSet<usize>>,
+        selected: Option<&FastHashSet<usize>>,
     ) -> Result<Vec<usize>, Error> {
         let body = self
             .ordered_graph
@@ -157,7 +156,7 @@ impl GraphArena {
 
         let chosen = |&edge: &usize| selected.is_none_or(|selected| selected.contains(&edge));
         let mut row_routes = if columns == 0 {
-            HashMap::new()
+            FastHashMap::default()
         } else {
             self.route_loop_rows(&body, columns, &ordered, selected)?
         };
@@ -202,8 +201,8 @@ impl GraphArena {
         node: &NodeGeometry,
         columns: u16,
         ordered: &[usize],
-        selected: Option<&HashSet<usize>>,
-    ) -> Result<HashMap<usize, Vec<Point>>, Error> {
+        selected: Option<&FastHashSet<usize>>,
+    ) -> Result<FastHashMap<usize, Vec<Point>>, Error> {
         let mut occupied = Vec::new();
         let lane_width = |edge: usize| {
             LOOP_GAP
@@ -241,7 +240,7 @@ impl GraphArena {
         let mut band_order: Vec<_> = (0..occupied.len()).collect();
         sort(&mut band_order, |a, b| occupied[a][0] < occupied[b][0]);
         let mut occupied = band_order.into_iter().map(|slot| occupied[slot]).peekable();
-        let mut routes = HashMap::new();
+        let mut routes = FastHashMap::default();
         let mut depth = LOOP_GAP;
         let mut next_free = LOOP_GAP;
         for &edge in ordered {
@@ -274,7 +273,7 @@ impl GraphArena {
         &self,
         ports: &mut [LoopPorts<'_>; 4],
         ordered: &[usize],
-        selected: &HashSet<usize>,
+        selected: &FastHashSet<usize>,
     ) -> Result<(), Error> {
         for &edge in ordered {
             if selected.contains(&edge) || self.port_path(edge).len() < 2 {
@@ -311,7 +310,7 @@ impl GraphArena {
 fn edges_in_order(
     incident: &[usize],
     edges: &[LayoutEdge],
-    raw_arrows: &HashMap<usize, [String; 2]>,
+    raw_arrows: &FastHashMap<usize, [String; 2]>,
 ) -> Vec<usize> {
     let mut ordered = incident.to_vec();
     // Go sorts the whole incidence row before filtering self-edges. The
@@ -335,7 +334,7 @@ fn edges_in_order(
 }
 
 fn arrowheads<'a>(
-    raw: &'a HashMap<usize, [String; 2]>,
+    raw: &'a FastHashMap<usize, [String; 2]>,
     edge: &LayoutEdge,
     slot: usize,
 ) -> [&'a str; 2] {

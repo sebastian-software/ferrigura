@@ -109,25 +109,33 @@ struct DbNode {
     height: f64,
 }
 
+/// A node at one end of an edge: its id, and its position in [`Layout::nodes`].
+#[derive(Clone, Copy)]
+struct End<'a> {
+    id: &'a str,
+    position: usize,
+}
+
 /// The outline of a leaf: the crossing function, applied at the node's box as it is now. A leaf
 /// without a shape gives no crossing, which is what a missing `node.intersect` does in the
 /// reference: every use then falls through to the same path.
 struct LeafOutline<'a> {
     source: Crossing<'a>,
-    id: String,
+    id: &'a str,
     node: CenterBox,
 }
 
 impl NodeOutline for LeafOutline<'_> {
     fn crossing(&self, probe: Point) -> Option<Point> {
-        (self.source)(&self.id, self.node, probe)
+        (self.source)(self.id, self.node, probe)
     }
 }
 
 /// The state of one application: the copies of the nodes, and the links the post-processing reads.
 struct Layout<'a> {
-    nodes: HashMap<String, DbNode>,
-    /// The position of each node in `LayoutData::nodes`, to write the layout node back.
+    /// The nodes of `LayoutData::nodes` at their position there, then those only ELK's result has.
+    nodes: Vec<DbNode>,
+    /// The position of each node in `nodes`. A repeated id stands for its last node.
     index: HashMap<String, usize>,
     state: &'a ElkState,
     crossing: Crossing<'a>,
@@ -136,8 +144,8 @@ struct Layout<'a> {
 impl<'a> Layout<'a> {
     /// Copies the layout nodes into the node table.
     fn new(data: &LayoutData, state: &'a ElkState, crossing: Crossing<'a>) -> Self {
-        let mut nodes = HashMap::new();
-        let mut index = HashMap::new();
+        let mut nodes = Vec::with_capacity(data.nodes.len());
+        let mut index = HashMap::with_capacity(data.nodes.len());
         for (position, node) in data.nodes.iter().enumerate() {
             let label_width = state
                 .label_data
@@ -149,17 +157,14 @@ impl<'a> Layout<'a> {
             } else {
                 0.0
             };
-            nodes.insert(
-                node.id.clone(),
-                DbNode {
-                    is_group: node.is_group,
-                    label_width,
-                    title_width,
-                    width: node.width.unwrap_or(0.0),
-                    height: node.height.unwrap_or(0.0),
-                    ..DbNode::default()
-                },
-            );
+            nodes.push(DbNode {
+                is_group: node.is_group,
+                label_width,
+                title_width,
+                width: node.width.unwrap_or(0.0),
+                height: node.height.unwrap_or(0.0),
+                ..DbNode::default()
+            });
             index.insert(node.id.clone(), position);
         }
         Self {
@@ -170,9 +175,31 @@ impl<'a> Layout<'a> {
         }
     }
 
+    /// The node with this id, if the table has one.
+    fn get(&self, id: &str) -> Option<&DbNode> {
+        self.index.get(id).map(|&position| &self.nodes[position])
+    }
+
+    /// The end of an edge at the node with this id, if the table has one.
+    fn end<'e>(&self, id: &'e str) -> Option<End<'e>> {
+        let position = *self.index.get(id)?;
+        Some(End { id, position })
+    }
+
     /// Whether the node is a subgraph in the table (`isGroup`).
     fn is_group(&self, id: &str) -> bool {
-        self.nodes.get(id).is_some_and(|node| node.is_group)
+        self.get(id).is_some_and(|node| node.is_group)
+    }
+
+    /// The position of the node with this id, which the table gets if it has none.
+    fn position_or_insert(&mut self, id: &str) -> usize {
+        if let Some(&position) = self.index.get(id) {
+            return position;
+        }
+        let position = self.nodes.len();
+        self.nodes.push(DbNode::default());
+        self.index.insert(id.to_owned(), position);
+        position
     }
 
     /// `applyElkNodePositions`: absolute top-left corners, centers, and the ELK sizes, depth first.
@@ -189,9 +216,9 @@ impl<'a> Layout<'a> {
             );
             let width = child.width.unwrap_or(0.0);
             let height = child.height.unwrap_or(0.0);
-            let is_group = self.is_group(&child.id);
-
-            let node = self.nodes.entry(child.id.clone()).or_default();
+            let position = self.position_or_insert(&child.id);
+            let node = &mut self.nodes[position];
+            let is_group = node.is_group;
             node.pos = pos;
             node.positioned = true;
             node.centre = Point::new(pos.x + width / 2.0, pos.y + height / 2.0);
@@ -199,8 +226,7 @@ impl<'a> Layout<'a> {
             node.height = height;
             let (centre, label_width) = (node.centre, node.label_width);
 
-            if let Some(&position) = self.index.get(&child.id) {
-                let layout = &mut data.nodes[position];
+            if let Some(layout) = data.nodes.get_mut(position) {
                 layout.x = Some(centre.x);
                 layout.y = Some(centre.y);
                 layout.width = Some(if is_group {
@@ -261,7 +287,7 @@ impl<'a> Layout<'a> {
         let include_labels = self.state.group_padding.is_some();
 
         for edge in &graph.edges {
-            let (source, target) = elk_ends_ref(edge);
+            let (source, target) = elk_ends(edge);
             let attaches_start = self.is_group(source);
             let attaches_end = self.is_group(target);
 
@@ -358,7 +384,10 @@ impl<'a> Layout<'a> {
     ) -> LaneBounds {
         let mut combined_internal = LaneBounds::default();
         for elk_node in children {
-            if !self.is_group(&elk_node.id) {
+            let Some(&position) = self.index.get(&elk_node.id) else {
+                continue;
+            };
+            if !self.nodes[position].is_group {
                 continue;
             }
             let child_internal = self.even_group_frames_rec(data, &elk_node.children, group_edges);
@@ -376,7 +405,7 @@ impl<'a> Layout<'a> {
             let mut max_x = f64::NEG_INFINITY;
             let mut max_y = f64::NEG_INFINITY;
             for child in &elk_node.children {
-                let Some(child) = self.nodes.get(&child.id) else {
+                let Some(child) = self.get(&child.id) else {
                     continue;
                 };
                 if !(child.positioned && truthy(child.width) && truthy(child.height)) {
@@ -388,9 +417,7 @@ impl<'a> Layout<'a> {
                 max_x = max_x.max(child.pos.x).max(child.pos.x + child.width);
                 max_y = max_y.max(child.pos.y).max(child.pos.y + child.height);
             }
-            let Some(group) = self.nodes.get(&elk_node.id) else {
-                continue;
-            };
+            let group = &self.nodes[position];
             if !group.positioned || !has_box {
                 continue;
             }
@@ -442,9 +469,7 @@ impl<'a> Layout<'a> {
             }
 
             // Edge sections resolve against the origin ELK chose, so keep it for `calc_offset`.
-            let Some(group) = self.nodes.get_mut(&elk_node.id) else {
-                continue;
-            };
+            let group = &mut self.nodes[position];
             group.elk_origin.get_or_insert(origin);
             group.pos.x = x;
             group.pos.y = top;
@@ -453,8 +478,7 @@ impl<'a> Layout<'a> {
             group.centre = Point::new(x + width / 2.0, top + height / 2.0);
             let centre = group.centre;
 
-            if let Some(&position) = self.index.get(&elk_node.id) {
-                let layout = &mut data.nodes[position];
+            if let Some(layout) = data.nodes.get_mut(position) {
                 layout.x = Some(centre.x);
                 layout.y = Some(centre.y);
                 layout.width = Some(width);
@@ -467,43 +491,51 @@ impl<'a> Layout<'a> {
     /// `applyElkEdgeLayout`: the alignment pre-pass, then every edge in ELK's order, then the
     /// straightening, and the separation of opposite labels.
     fn apply_edge_layout(&mut self, data: &mut LayoutData, output: &JsonNode, straighten: bool) {
-        let edge_index: HashMap<String, usize> = data
-            .edges
-            .iter()
-            .enumerate()
-            .map(|(position, edge)| (edge.id.clone(), position))
-            .collect();
+        // The edge of the layout data that each edge of the result stands for.
+        let positions: Vec<Option<usize>> = {
+            let by_id: HashMap<&str, usize> = data
+                .edges
+                .iter()
+                .enumerate()
+                .map(|(position, edge)| (edge.id.as_str(), position))
+                .collect();
+            output
+                .edges
+                .iter()
+                .map(|edge| by_id.get(edge.id.as_str()).copied())
+                .collect()
+        };
 
         // Alignment pre-pass: small nodes move onto their routed lines before any edge is built.
-        let mut aligned = HashSet::new();
+        let mut aligned = vec![false; self.nodes.len()];
         for edge in &output.edges {
             if edge.sections.is_empty() {
                 continue;
             }
             let (start, end) = elk_ends(edge);
-            if !self.nodes.contains_key(&start) || !self.nodes.contains_key(&end) {
+            let (Some(start), Some(end)) = (self.end(start), self.end(end)) else {
                 continue;
-            }
-            let offset = self.calc_offset(&start, &end);
+            };
+            let offset = self.calc_offset(start.id, end.id);
             let section = &edge.sections[0];
             let from = section.start_point.unwrap_or_default();
             let to = section.end_point.unwrap_or_default();
             self.align_degenerate_node(
                 data,
-                &start,
+                start.position,
                 Point::new(from.x + offset.x, from.y + offset.y),
                 &mut aligned,
             );
             self.align_degenerate_node(
                 data,
-                &end,
+                end.position,
                 Point::new(to.x + offset.x, to.y + offset.y),
                 &mut aligned,
             );
         }
 
-        for edge in &output.edges {
-            let Some(&position) = edge_index.get(&edge.id) else {
+        for (edge, position) in output.edges.iter().zip(positions) {
+            let Some(position) = position else {
                 continue;
             };
 
@@ -514,15 +546,15 @@ impl<'a> Layout<'a> {
             if reversed {
                 std::mem::swap(&mut start, &mut end);
             }
-            if !self.nodes.contains_key(&start) || !self.nodes.contains_key(&end) {
+            let (Some(start), Some(end)) = (self.end(start), self.end(end)) else {
                 continue;
-            }
+            };
 
             if edge.sections.is_empty() {
                 // ELK routed nothing: a straight line between the centers, clipped to the outlines.
-                let from = self.refresh_center(&start);
-                let to = self.refresh_center(&end);
-                let straight = self.sanitize(vec![from, to], &start, &end);
+                let from = self.refresh_center(start);
+                let to = self.refresh_center(end);
+                let straight = self.sanitize(vec![from, to], start, end);
                 let layout = &mut data.edges[position];
                 layout.points = straight;
                 layout.curve = Some("linear".to_string());
@@ -534,7 +566,7 @@ impl<'a> Layout<'a> {
                 continue;
             }
 
-            let offset = self.calc_offset(&start, &end);
+            let offset = self.calc_offset(start.id, end.id);
             let mut points = create_points_from_section(&edge.sections[0], offset);
             if reversed {
                 points.reverse();
@@ -544,14 +576,14 @@ impl<'a> Layout<'a> {
                 (Some(&first), Some(&last)) => Some((first, last)),
                 _ => None,
             };
-            let start_center = self.refresh_center(&start);
-            let end_center = self.refresh_center(&end);
+            let start_center = self.refresh_center(start);
+            let end_center = self.refresh_center(end);
             points.insert(0, start_center);
             points.push(end_center);
 
-            let clipped = self.sanitize(points, &start, &end);
-            let start_bounds = self.bounds_for(&start);
-            let end_bounds = self.bounds_for(&end);
+            let clipped = self.sanitize(points, start, end);
+            let start_bounds = self.bounds_for(start);
+            let end_bounds = self.bounds_for(end);
             let layout = &data.edges[position];
             let end_offset = marker_path_offset(&layout.arrow_type_end);
             let start_offset = marker_path_offset(&layout.arrow_type_start);
@@ -617,17 +649,13 @@ impl<'a> Layout<'a> {
     }
 
     /// Recomputes a node's center from its absolute corner and ELK size, and returns it.
-    fn refresh_center(&mut self, id: &str) -> Point {
-        match self.nodes.get_mut(id) {
-            Some(node) => {
-                node.centre = Point::new(
-                    node.pos.x + node.width / 2.0,
-                    node.pos.y + node.height / 2.0,
-                );
-                node.centre
-            }
-            None => Point::default(),
-        }
+    fn refresh_center(&mut self, end: End<'_>) -> Point {
+        let node = &mut self.nodes[end.position];
+        node.centre = Point::new(
+            node.pos.x + node.width / 2.0,
+            node.pos.y + node.height / 2.0,
+        );
+        node.centre
     }
 
     /// `alignDegenerateNodeToAnchor`: a node whose side is too short for ELK's port spread is moved
@@ -636,13 +664,11 @@ impl<'a> Layout<'a> {
     fn align_degenerate_node(
         &mut self,
         data: &mut LayoutData,
-        id: &str,
+        position: usize,
         anchor: Point,
-        aligned: &mut HashSet<String>,
+        aligned: &mut [bool],
     ) {
-        let Some(node) = self.nodes.get_mut(id) else {
-            return;
-        };
+        let node = &mut self.nodes[position];
         let width = node.width;
         let height = node.height;
         let top = node.pos.y;
@@ -654,10 +680,9 @@ impl<'a> Layout<'a> {
         if side >= 2.0 * PORTS_SURROUNDING_MARGIN {
             return;
         }
-        if aligned.contains(id) {
+        if std::mem::replace(&mut aligned[position], true) {
             return;
         }
-        aligned.insert(id.to_string());
 
         let delta = if along_width {
             anchor.x - (node.pos.x + width / 2.0)
@@ -676,8 +701,7 @@ impl<'a> Layout<'a> {
         }
         let layout_center = Point::new(node.pos.x + width / 2.0, node.pos.y + height / 2.0);
 
-        if let Some(&position) = self.index.get(id) {
-            let layout = &mut data.nodes[position];
+        if let Some(layout) = data.nodes.get_mut(position) {
             layout.x = Some(layout_center.x);
             layout.y = Some(layout_center.y);
         }
@@ -685,8 +709,8 @@ impl<'a> Layout<'a> {
 
     /// The box of a node for the clipping: the center and the size, with the title's width for a
     /// subgraph (`boundsFor`).
-    fn bounds_for(&self, id: &str) -> CenterBox {
-        let node = self.nodes.get(id).cloned().unwrap_or_default();
+    fn bounds_for(&self, end: End<'_>) -> CenterBox {
+        let node = &self.nodes[end.position];
         let width = if node.is_group {
             node.width.max(node.title_width)
         } else {
@@ -701,14 +725,17 @@ impl<'a> Layout<'a> {
     }
 
     /// The outline of a leaf, or `None` for a subgraph.
-    fn outline(&self, id: &str) -> Option<LeafOutline<'a>> {
-        let node = self.nodes.get(id)?;
+    fn outline<'e>(&self, end: End<'e>) -> Option<LeafOutline<'e>>
+    where
+        'a: 'e,
+    {
+        let node = &self.nodes[end.position];
         if node.is_group {
             return None;
         }
         Some(LeafOutline {
             source: self.crossing,
-            id: id.to_string(),
+            id: end.id,
             node: CenterBox::new(node.centre.x, node.centre.y, node.width, node.height),
         })
     }
@@ -719,19 +746,15 @@ impl<'a> Layout<'a> {
         let Some(ancestor) = find_common_ancestor(source, target, &self.state.parent_by_id) else {
             return Point::default();
         };
-        self.nodes
-            .get(&ancestor)
+        self.get(&ancestor)
             .and_then(|node| node.elk_origin.or(node.positioned.then_some(node.pos)))
             .unwrap_or_default()
     }
 
     /// The candidate border point of one end and whether the first (or last) point is the center
     /// that ELK's routing leaves in (`getCandidateBorderPoint`).
-    fn candidate_border_point(&self, points: &[Point], id: &str, side: Side) -> (Point, bool) {
-        let centre = self
-            .nodes
-            .get(id)
-            .map_or_else(Point::default, |node| node.centre);
+    fn candidate_border_point(&self, points: &[Point], end: End<'_>, side: Side) -> (Point, bool) {
+        let centre = self.nodes[end.position].centre;
         if points.is_empty() {
             return (centre, true);
         }
@@ -761,12 +784,12 @@ impl<'a> Layout<'a> {
 
     /// `sanitizeElkEdgePoints`: clips the points at the two ends, against the frame of a subgraph
     /// or the outline of a leaf, and removes the consecutive duplicates.
-    fn sanitize(&self, points: Vec<Point>, start: &str, end: &str) -> Vec<Point> {
+    fn sanitize(&self, points: Vec<Point>, start: End<'_>, end: End<'_>) -> Vec<Point> {
         let mut prev = points;
         let start_bounds = self.bounds_for(start);
         let end_bounds = self.bounds_for(end);
-        let start_is_group = self.is_group(start);
-        let end_is_group = self.is_group(end);
+        let start_is_group = self.nodes[start.position].is_group;
+        let end_is_group = self.nodes[end.position].is_group;
 
         let (start_candidate, start_center_approx) =
             self.candidate_border_point(&prev, start, Side::Start);
@@ -814,13 +837,13 @@ impl<'a> Layout<'a> {
     fn apply_start_intersection_if_needed(
         &self,
         points: &mut Vec<Point>,
-        id: &str,
+        end: End<'_>,
         bounds: CenterBox,
     ) {
         let Some(index) = points.iter().position(|p| outside_node(bounds, *p)) else {
             return;
         };
-        let outline = self.outline(id);
+        let outline = self.outline(end);
         let outline_ref = outline.as_ref().map(|o| o as &dyn NodeOutline);
         let centre = points[0];
         let intersection = compute_node_intersection(outline_ref, bounds, points[index], centre);
@@ -832,13 +855,13 @@ impl<'a> Layout<'a> {
     fn apply_end_intersection_if_needed(
         &self,
         points: &mut Vec<Point>,
-        id: &str,
+        end: End<'_>,
         bounds: CenterBox,
     ) {
         let Some(index) = points.iter().rposition(|p| outside_node(bounds, *p)) else {
             return;
         };
-        let outline = self.outline(id);
+        let outline = self.outline(end);
         let outline_ref = outline.as_ref().map(|o| o as &dyn NodeOutline);
         let centre = points[points.len() - 1];
         let intersection = compute_node_intersection(outline_ref, bounds, points[index], centre);
@@ -849,19 +872,19 @@ impl<'a> Layout<'a> {
     /// (`attachAlongDepartureAxis`). A subgraph gives none.
     fn attach_along_departure_axis(
         &self,
-        id: &str,
+        end: End<'_>,
         bounds: CenterBox,
         points: &[Point],
         port_index: usize,
         step: isize,
     ) -> Option<Point> {
-        if self.is_group(id) {
+        if self.nodes[end.position].is_group {
             return None;
         }
         let port = *points.get(port_index)?;
         let next_index = usize::try_from(port_index as isize + step).ok()?;
         let next = *points.get(next_index)?;
-        let outline = self.outline(id);
+        let outline = self.outline(end);
         outline_attach_point(
             outline.as_ref().map(|o| o as &dyn NodeOutline),
             bounds,
@@ -872,7 +895,7 @@ impl<'a> Layout<'a> {
 
     /// `cutter2`: moves each end of the route onto its node's outline, preferring the departure
     /// axis, and trims a last point that lies within 2px of the one before.
-    fn cutter2(&self, start: &str, end: &str, original: &[Point]) -> Vec<Point> {
+    fn cutter2(&self, start: End<'_>, end: End<'_>, original: &[Point]) -> Vec<Point> {
         if original.is_empty() {
             return Vec::new();
         }
@@ -978,8 +1001,8 @@ struct GroupEdgeBounds<'a> {
     attach: HashMap<&'a str, LaneBounds>,
 }
 
-/// The two ends of an ELK edge as borrowed slices, in ELK's own orientation.
-fn elk_ends_ref(edge: &JsonEdge) -> (&str, &str) {
+/// The two ends of an ELK edge, in ELK's own orientation: the sources and targets it was given.
+fn elk_ends(edge: &JsonEdge) -> (&str, &str) {
     let start = edge
         .sources
         .first()
@@ -993,12 +1016,6 @@ fn elk_ends_ref(edge: &JsonEdge) -> (&str, &str) {
         .or(edge.target.as_deref())
         .unwrap_or("");
     (start, end)
-}
-
-/// The two ends of an ELK edge, in ELK's own orientation: the sources and targets it was given.
-fn elk_ends(edge: &JsonEdge) -> (String, String) {
-    let (start, end) = elk_ends_ref(edge);
-    (start.to_owned(), end.to_owned())
 }
 
 /// The points of a section, shifted by the container's offset: start, bends, end
@@ -2155,7 +2172,7 @@ mod tests {
         let mut layout = Layout::new(&data, &state, &scene_crossing);
         layout.apply_node_positions(&mut data, &output.children, Point::default());
         layout.even_group_frames(&mut data, &output.children, &output);
-        assert_eq!(layout.nodes["g"].pos.x, 16.0);
+        assert_eq!(layout.get("g").expect("the group").pos.x, 16.0);
         assert_eq!(layout.calc_offset("n", "n"), Point::new(0.0, 0.0));
     }
 
@@ -2172,29 +2189,35 @@ mod tests {
         crossing: Crossing<'a>,
         nodes: &[(&str, bool, Point, f64, f64)],
     ) -> Layout<'a> {
+        let index = nodes
+            .iter()
+            .enumerate()
+            .map(|(position, node)| (node.0.to_string(), position))
+            .collect();
         let nodes = nodes
             .iter()
-            .map(|&(id, is_group, centre, width, height)| {
-                (
-                    id.to_string(),
-                    DbNode {
-                        is_group,
-                        pos: Point::new(centre.x - width / 2.0, centre.y - height / 2.0),
-                        positioned: true,
-                        centre,
-                        width,
-                        height,
-                        ..DbNode::default()
-                    },
-                )
+            .map(|&(_, is_group, centre, width, height)| DbNode {
+                is_group,
+                pos: Point::new(centre.x - width / 2.0, centre.y - height / 2.0),
+                positioned: true,
+                centre,
+                width,
+                height,
+                ..DbNode::default()
             })
             .collect();
         Layout {
             nodes,
-            index: HashMap::new(),
+            index,
             state,
             crossing,
         }
+    }
+
+    /// `sanitizeElkEdgePoints` between two nodes of the layout.
+    fn clip(layout: &Layout<'_>, points: Vec<Point>, start: &str, end: &str) -> Vec<Point> {
+        let at = |id| layout.end(id).expect("a node of the layout");
+        layout.sanitize(points, at(start), at(end))
     }
 
     #[test]
@@ -2226,15 +2249,12 @@ mod tests {
                 p(100.0, 100.0),
             ];
             let expected = vec![p(-80.0, 130.0), p(20.0, 130.0), p(50.0, 130.0)];
-            assert_eq!(layout.sanitize(points.clone(), "other", "group"), expected);
+            assert_eq!(clip(&layout, points.clone(), "other", "group"), expected);
             let mut reversed = points;
             reversed.reverse();
             let mut expected_reversed = expected;
             expected_reversed.reverse();
-            assert_eq!(
-                layout.sanitize(reversed, "group", "other"),
-                expected_reversed
-            );
+            assert_eq!(clip(&layout, reversed, "group", "other"), expected_reversed);
         }
     }
 
@@ -2255,7 +2275,7 @@ mod tests {
         let mut points = vec![p(-100.0, 130.0)];
         points.extend(route.iter().copied());
         points.push(p(100.0, 100.0));
-        assert_eq!(layout.sanitize(points, "source", "target"), route);
+        assert_eq!(clip(&layout, points, "source", "target"), route);
     }
 
     #[test]
@@ -2289,13 +2309,13 @@ mod tests {
                 p(100.0, 100.0),
             ];
             let expected = vec![outside, crossing_point];
-            assert_eq!(layout.sanitize(points.clone(), "source", "group"), expected);
+            assert_eq!(clip(&layout, points.clone(), "source", "group"), expected);
             let mut reversed = points;
             reversed.reverse();
             let mut expected_reversed = expected;
             expected_reversed.reverse();
             assert_eq!(
-                layout.sanitize(reversed, "group", "source"),
+                clip(&layout, reversed, "group", "source"),
                 expected_reversed
             );
         }

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/layoutgraph/atomicity_p1_test.go.
 
-use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 
 use serde_json::json;
@@ -12,6 +11,7 @@ use super::super::{
     TreeView, edge_routes::EdgeRoute,
 };
 use super::*;
+use crate::fast_hash::FastHashMap;
 use crate::{Point, limits::Cancellation};
 
 fn backing<T>(head: T, tail: T) -> TopologySlice<T>
@@ -106,7 +106,7 @@ fn topology_rollback_restores_initialized_group_tree_hub_and_uncle_backings() {
     arena
         .trees_mut(root)
         .insert(None, backing(TreeId(0), tail_tree));
-    arena.replace_node_to_tree(root, HashMap::from([(0, TreeId(0))]));
+    arena.replace_node_to_tree(root, FastHashMap::from_iter([(0, TreeId(0))]));
     arena
         .tables
         .hubs
@@ -115,7 +115,10 @@ fn topology_rollback_restores_initialized_group_tree_hub_and_uncle_backings() {
     let common_table = arena
         .tables
         .common_uncle_siblings
-        .insert(HashMap::from([(0, Arc::new(backing(0, tail_node)))]));
+        .insert(FastHashMap::from_iter([(
+            0,
+            Arc::new(backing(0, tail_node)),
+        )]));
     arena.view_mut(root).entities.common_uncle_siblings = Some(common_table);
     let peer = arena.new_view();
     arena.copy_entities_from(peer, root);
@@ -314,7 +317,7 @@ fn emit_backing_receipts(arena: &GraphArena, root: ViewId) {
             .collect();
         emit_row(name, row, members);
     };
-    let mut abductions = HashMap::<SourceAbductionId, usize>::new();
+    let mut abductions = FastHashMap::<SourceAbductionId, usize>::default();
     let mut emit_abductions = |name, row: &TopologySlice<SourceEdgeAbduction>| {
         let records: Vec<_> = row
             .initialized_backing()
@@ -341,7 +344,7 @@ fn emit_backing_receipts(arena: &GraphArena, root: ViewId) {
         &arena.tables.common_uncle_siblings.get(common)[&0],
     );
     let route = &arena.edge_routes[&0];
-    let mut points = HashMap::new();
+    let mut points = FastHashMap::default();
     let slots: Vec<_> = route
         .source_points()
         .iter()

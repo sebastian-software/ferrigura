@@ -183,6 +183,26 @@ fn should_handle_generic_return_types() {
     ));
 }
 
+/// `parseGenericTypes` of `common.ts`: the text is split at the commas, and the first and the last
+/// `~` of a piece become a pair, then the next ones inward. Two pieces with one `~` each belong
+/// together. A `~` without a partner stays.
+#[test]
+fn the_text_of_a_member_shows_its_generic_types() {
+    for (member, text) in [
+        ("m(List~int~ a, int b)", "m(List&lt;int&gt; a, int b)"),
+        ("m(int a, List~int~ b)", "m(int a, List&lt;int&gt; b)"),
+        ("m(Map~K, V~ a)", "m(Map&lt;K, V&gt; a)"),
+        ("m(Map~K, List~V~~ a)", "m(Map~K, List&lt;V~&gt; a)"),
+        ("m(a~b, c)", "m(a~b, c)"),
+        ("m(~A~B~ a)", "m(~A&lt;B&gt; a)"),
+        ("m(A~B~C~ a)", "m(A&lt;B~C&gt; a)"),
+        ("m() Set~List~int~~", "m() : Set&lt;List&lt;int&gt;&gt;"),
+    ] {
+        let diagram = parse_ok(&format!("classDiagram\nclass Car\nCar : {member}"));
+        assert_eq!(class(&diagram, "Car").methods[0].text, text, "{member}");
+    }
+}
+
 #[test]
 fn should_handle_generic_types_in_members_in_class_with_brackets() {
     parse_ok(concat!(

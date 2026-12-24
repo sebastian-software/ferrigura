@@ -157,10 +157,10 @@ pub(crate) enum Kind {
 
 /// One token: its kind, its value as the lexer's `yytext` gives it after the rule's action, and its
 /// byte offset in the prepared text.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Token {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Token<'a> {
     pub kind: Kind,
-    pub value: String,
+    pub value: &'a str,
     pub start: usize,
 }
 
@@ -176,18 +176,18 @@ pub(crate) enum ScanError {
 
 /// What a matching rule does: how far it reads, the token it gives, and its change of state. The
 /// pop comes before the push, as the rules' actions call them.
-struct Hit {
+struct Hit<'a> {
     len: usize,
-    token: Option<(Kind, String)>,
+    token: Option<(Kind, &'a str)>,
     pop: bool,
     push: Option<State>,
 }
 
-impl Hit {
-    fn token(len: usize, kind: Kind, value: &str) -> Option<Self> {
+impl<'a> Hit<'a> {
+    fn token(len: usize, kind: Kind, value: &'a str) -> Option<Self> {
         Some(Self {
             len,
-            token: Some((kind, value.to_owned())),
+            token: Some((kind, value)),
             pop: false,
             push: None,
         })
@@ -226,11 +226,11 @@ impl Hit {
 
 /// `processId` of the reference: an ID that holds `%%` is cut there, and the rest goes back to the
 /// input. A match that starts with `%%` is consumed with no token and no change of state.
-fn id_hit(matched: &str, pop: bool, push: Option<State>) -> Option<Hit> {
+fn id_hit(matched: &str, pop: bool, push: Option<State>) -> Option<Hit<'_>> {
     match matched.find("%%") {
         None => Hit {
             len: matched.len(),
-            token: Some((Kind::Id, matched.to_owned())),
+            token: Some((Kind::Id, matched)),
             pop: false,
             push: None,
         }
@@ -238,7 +238,7 @@ fn id_hit(matched: &str, pop: bool, push: Option<State>) -> Option<Hit> {
         Some(0) => Hit::skip(matched.len()),
         Some(index) => Hit {
             len: index,
-            token: Some((Kind::Id, matched[..index].to_owned())),
+            token: Some((Kind::Id, &matched[..index])),
             pop: false,
             push: None,
         }
@@ -249,17 +249,25 @@ fn id_hit(matched: &str, pop: bool, push: Option<State>) -> Option<Hit> {
 /// ASCII case-insensitive prefix test: the rules are written with the `i` flag, and every literal
 /// they use is ASCII.
 fn ci_prefix(rest: &str, literal: &str) -> bool {
-    rest.as_bytes()
-        .get(..literal.len())
-        .is_some_and(|head| head.eq_ignore_ascii_case(literal.as_bytes()))
+    let (rest, literal) = (rest.as_bytes(), literal.as_bytes());
+    // Most literals differ from the text in their first character.
+    if let (Some(first), Some(expected)) = (rest.first(), literal.first())
+        && !first.eq_ignore_ascii_case(expected)
+    {
+        return false;
+    }
+    rest.get(..literal.len())
+        .is_some_and(|head| head.eq_ignore_ascii_case(literal))
 }
 
 /// Byte length of `literal` (case-insensitive) when it starts `rest` and no word character follows,
 /// Jison's implicit `\b` after a literal that ends in a word character.
 fn ci_word(rest: &str, literal: &str) -> Option<usize> {
+    if !ci_prefix(rest, literal) {
+        return None;
+    }
     let after = rest.get(literal.len()..).unwrap_or("");
-    (ci_prefix(rest, literal) && !after.chars().next().is_some_and(is_word))
-        .then_some(literal.len())
+    (!after.chars().next().is_some_and(is_word)).then_some(literal.len())
 }
 
 /// Byte length of the run of characters from the start of `rest` that satisfy `keep`.
@@ -444,16 +452,16 @@ fn end_note_len(rest: &str) -> Option<usize> {
 }
 
 /// The lexer. It reads the prepared text from the start and yields the tokens of the grammar.
-struct Lexer {
+struct Lexer<'a> {
     pos: usize,
     states: StateStack<State>,
     done: bool,
-    tokens: Vec<Token>,
+    tokens: Vec<Token<'a>>,
     index: Index,
 }
 
 /// Wraps the result of a rule that matched.
-fn found(hit: Option<Hit>) -> Result<Option<Hit>, ScanError> {
+fn found(hit: Option<Hit<'_>>) -> Result<Option<Hit<'_>>, ScanError> {
     Ok(hit)
 }
 
@@ -501,14 +509,14 @@ fn class_ids_len(rest: &str, word: usize) -> usize {
     }
 }
 
-impl Lexer {
-    fn push(&mut self, kind: Kind, value: String, start: usize) {
+impl<'a> Lexer<'a> {
+    fn push(&mut self, kind: Kind, value: &'a str, start: usize) {
         self.tokens.push(Token { kind, value, start });
     }
 
     /// The first rule of the state that matches the rest of the text, in the grammar's order. The
     /// comment on each arm gives the grammar's line.
-    fn rule(&self, rest: &str, state: State) -> Result<Option<Hit>, ScanError> {
+    fn rule(&self, rest: &'a str, state: State) -> Result<Option<Hit<'a>>, ScanError> {
         use State::{
             AccDescr, AccDescrMultiline, AccTitle, Alias, Class, ClassDef, ClassDefId, ClassStyle,
             FloatingNote, FloatingNoteId, Initial, Line, Note, NoteId, NoteText, Quoted, Scale,
@@ -849,9 +857,11 @@ impl Lexer {
                 if run > 0 {
                     let len = spaces + 1 + run;
                     // `yytext.substr(2).trim()`: the first two characters go, whatever they are.
-                    let value: String = rest[..len].chars().skip(2).collect();
+                    let mut value = rest[..len].chars();
+                    value.by_ref().take(2).for_each(drop);
                     return found(
-                        Hit::token(len, Kind::NoteText, js_trim(&value)).and_then(|h| h.leave()),
+                        Hit::token(len, Kind::NoteText, js_trim(value.as_str()))
+                            .and_then(|h| h.leave()),
                     );
                 }
             }
@@ -948,7 +958,7 @@ const MARKERS: [(&str, Kind); 6] = [
 ///
 /// This follows Jison's `next()`: the input is marked done when it is empty, the rules are tried
 /// once more on the empty input (which can still give a zero-length token), and then EOF follows.
-pub(crate) fn tokenize(text: &str) -> Result<Vec<Token>, ScanError> {
+pub(crate) fn tokenize(text: &str) -> Result<Vec<Token<'_>>, ScanError> {
     let mut lexer = Lexer {
         pos: 0,
         states: StateStack::new(State::Initial),
@@ -958,7 +968,7 @@ pub(crate) fn tokenize(text: &str) -> Result<Vec<Token>, ScanError> {
     };
     loop {
         if lexer.done {
-            lexer.push(Kind::Eof, String::new(), text.len());
+            lexer.push(Kind::Eof, "", text.len());
             break;
         }
         if lexer.pos == text.len() {

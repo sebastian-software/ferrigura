@@ -80,18 +80,23 @@ fn fixture(capacity: usize) -> GraphArena {
         .trees
         .get_mut(entities.trees)
         .insert(None, vec![TreeId(0)].into());
-    arena.view_mut(root).entities.node_to_tree =
-        Some(arena.tables.node_to_tree.insert([(9, TreeId(1))].into()));
+    arena.view_mut(root).entities.node_to_tree = Some(
+        arena
+            .tables
+            .node_to_tree
+            .insert([(9, TreeId(1))].into_iter().collect()),
+    );
     arena
         .tables
         .hubs
         .get_mut(entities.hubs)
         .insert(0, vec![10].into());
     arena.view_mut(root).entities.common_uncle_siblings = Some(
-        arena
-            .tables
-            .common_uncle_siblings
-            .insert([(1, std::sync::Arc::new(vec![0, 11].into()))].into()),
+        arena.tables.common_uncle_siblings.insert(
+            [(1, std::sync::Arc::new(vec![0, 11].into()))]
+                .into_iter()
+                .collect(),
+        ),
     );
     arena
         .tables
@@ -426,7 +431,7 @@ fn hierarchy_snapshot_tracks_shared_members_and_restores_the_owned_level_map() {
     let external = arena.new_view();
     arena.node_state[12].graph = Some(external);
     let id = HierarchyId(0);
-    let levels = [(0, 0), (9, 1), (12, 2)].into();
+    let levels = [(0, 0), (9, 1), (12, 2)].into_iter().collect();
     arena.hierarchy_records.push(HierarchyView {
         levels,
         level_count: 3,

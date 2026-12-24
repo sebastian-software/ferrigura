@@ -61,51 +61,65 @@ pub(crate) struct Group {
 /// has two members at least.
 #[must_use]
 pub(crate) fn groups(data: &LayoutData) -> Vec<Group> {
-    let groups_of: HashSet<&str> = data
-        .nodes
-        .iter()
-        .filter(|node| node.is_group)
-        .map(|node| node.id.as_str())
-        .collect();
-    let known: HashSet<&str> = data.nodes.iter().map(|node| node.id.as_str()).collect();
-    let mut pairs: HashMap<(&str, &str), usize> = HashMap::new();
-    for edge in &data.edges {
-        *pairs.entry((&edge.start, &edge.end)).or_default() += 1;
+    if data.edges.len() < 2 {
+        return Vec::new();
     }
-    let cyclic = cyclic_edges(data);
-    let eligible = |(index, edge): &(usize, &Edge)| {
-        edge.label.trim().is_empty()
+    let graph = &Numbered::of(data);
+    let alone = graph.edges_without_twin();
+    let cyclic = graph.cyclic_edges();
+    // Each end of each eligible edge: its node, whether the edge leaves there, and the edge. In
+    // order, the ends that meet a node on one side stand together.
+    let mut ends: Vec<(usize, bool, usize)> = Vec::with_capacity(2 * data.edges.len());
+    for (index, edge) in data.edges.iter().enumerate() {
+        let (start, end) = graph.edges[index];
+        let eligible = start != end
+            && graph.leaf[start]
+            && graph.leaf[end]
+            && alone[index]
+            && !cyclic[index]
             && edge.terminals.is_empty()
-            && edge.start != edge.end
             && edge.thickness != "invisible"
-            && known.contains(edge.start.as_str())
-            && known.contains(edge.end.as_str())
-            && !groups_of.contains(edge.start.as_str())
-            && !groups_of.contains(edge.end.as_str())
-            && pairs[&(edge.start.as_str(), edge.end.as_str())] == 1
-            && !cyclic[*index]
-    };
-    let mut groups: Vec<Group> = Vec::new();
-    let mut found: HashMap<(&str, bool, String), usize> = HashMap::new();
-    for (index, edge) in data.edges.iter().enumerate().filter(eligible) {
-        for incoming in [true, false] {
-            let node = if incoming { &edge.end } else { &edge.start };
-            let key = (node.as_str(), incoming, style_key(edge, incoming));
-            match found.get(&key) {
-                Some(&group) => groups[group].edges.push(index),
-                None => {
-                    found.insert(key, groups.len());
-                    groups.push(Group {
-                        node: node.clone(),
-                        incoming,
-                        edges: vec![index],
-                    });
-                }
-            }
+            && edge.label.trim().is_empty();
+        if eligible {
+            ends.extend([(start, true, index), (end, false, index)]);
         }
     }
-    groups.retain(|group| group.edges.len() > 1);
-    truthful(data, groups)
+    ends.sort_unstable();
+    let mut groups: Vec<Group> = Vec::new();
+    for side in ends.chunk_by(|a, b| (a.0, a.1) == (b.0, b.1)) {
+        if side.len() < 2 {
+            continue;
+        }
+        let (_, leaving, first) = side[0];
+        let incoming = !leaving;
+        let edge = &data.edges[first];
+        let mut add = |edges: Vec<usize>| {
+            if edges.len() > 1 {
+                groups.push(Group {
+                    node: if incoming { &edge.end } else { &edge.start }.clone(),
+                    incoming,
+                    edges,
+                });
+            }
+        };
+        if side[1..]
+            .iter()
+            .all(|&(_, _, other)| alike(edge, &data.edges[other], incoming))
+        {
+            add(side.iter().map(|&(_, _, index)| index).collect());
+        } else {
+            let mut by_style: HashMap<String, Vec<usize>> = HashMap::new();
+            for &(_, _, index) in side {
+                by_style
+                    .entry(style_key(&data.edges[index], incoming))
+                    .or_default()
+                    .push(index);
+            }
+            by_style.into_values().for_each(&mut add);
+        }
+    }
+    groups.sort_unstable_by_key(|group| (group.edges[0], !group.incoming));
+    truthful(graph, groups)
 }
 
 /// The groups whose lines tell no lies. ELK routes the edges that share ports through one
@@ -114,8 +128,7 @@ pub(crate) fn groups(data: &LayoutData) -> Vec<Group> {
 /// the chain connects each of its sources to each of its targets. Any other chain gives each
 /// edge one group at most: the larger groups first, the groups into a node before the groups
 /// out of one, and a group left with fewer than two edges goes.
-fn truthful(data: &LayoutData, groups: Vec<Group>) -> Vec<Group> {
-    let mut chain: Vec<usize> = (0..groups.len()).collect();
+fn truthful(graph: &Numbered, mut groups: Vec<Group>) -> Vec<Group> {
     fn root(chain: &mut [usize], mut at: usize) -> usize {
         while chain[at] != at {
             chain[at] = chain[chain[at]];
@@ -123,40 +136,45 @@ fn truthful(data: &LayoutData, groups: Vec<Group>) -> Vec<Group> {
         }
         at
     }
-    let mut first_group: HashMap<usize, usize> = HashMap::new();
+    let distinct = |mut numbers: Vec<usize>| {
+        numbers.sort_unstable();
+        numbers.dedup();
+        numbers.len()
+    };
+    let mut chain: Vec<usize> = (0..groups.len()).collect();
+    let mut first_group: Vec<Option<usize>> = vec![None; graph.edges.len()];
+    let mut chained = false;
     for (at, group) in groups.iter().enumerate() {
         for &edge in &group.edges {
-            if let Some(&other) = first_group.get(&edge) {
+            if let Some(other) = first_group[edge] {
                 let (a, b) = (root(&mut chain, at), root(&mut chain, other));
                 chain[a] = b;
+                chained = true;
             } else {
-                first_group.insert(edge, at);
+                first_group[edge] = Some(at);
             }
         }
     }
-    let mut chains: HashMap<usize, Vec<usize>> = HashMap::new();
-    for at in 0..groups.len() {
-        chains.entry(root(&mut chain, at)).or_default().push(at);
+    if !chained {
+        return groups;
     }
-    let mut keep: Vec<Option<Vec<usize>>> = vec![None; groups.len()];
-    for members in chains.values() {
-        let edges: HashSet<usize> = members
+    let mut chains: Vec<Vec<usize>> = vec![Vec::new(); groups.len()];
+    for at in 0..groups.len() {
+        chains[root(&mut chain, at)].push(at);
+    }
+    for mut members in chains.into_iter().filter(|members| members.len() > 1) {
+        let mut edges: Vec<usize> = members
             .iter()
             .flat_map(|&at| groups[at].edges.iter().copied())
             .collect();
-        let sources: HashSet<&str> = edges
-            .iter()
-            .map(|&e| data.edges[e].start.as_str())
-            .collect();
-        let targets: HashSet<&str> = edges.iter().map(|&e| data.edges[e].end.as_str()).collect();
-        if members.len() == 1 || edges.len() == sources.len() * targets.len() {
-            for &at in members {
-                keep[at] = Some(groups[at].edges.clone());
-            }
+        edges.sort_unstable();
+        edges.dedup();
+        let sources = distinct(edges.iter().map(|&edge| graph.edges[edge].0).collect());
+        let targets = distinct(edges.iter().map(|&edge| graph.edges[edge].1).collect());
+        if edges.len() == sources * targets {
             continue;
         }
-        let mut order = members.clone();
-        order.sort_by_key(|&at| {
+        members.sort_by_key(|&at| {
             (
                 std::cmp::Reverse(groups[at].edges.len()),
                 !groups[at].incoming,
@@ -164,24 +182,33 @@ fn truthful(data: &LayoutData, groups: Vec<Group>) -> Vec<Group> {
             )
         });
         let mut taken: HashSet<usize> = HashSet::new();
-        for at in order {
-            let left: Vec<usize> = groups[at]
-                .edges
-                .iter()
-                .copied()
-                .filter(|edge| !taken.contains(edge))
-                .collect();
+        for at in members {
+            let left = &mut groups[at].edges;
+            left.retain(|edge| !taken.contains(edge));
             if left.len() > 1 {
                 taken.extend(left.iter().copied());
-                keep[at] = Some(left);
             }
         }
     }
+    groups.retain(|group| group.edges.len() > 1);
     groups
-        .into_iter()
-        .zip(keep)
-        .filter_map(|(group, edges)| edges.map(|edges| Group { edges, ..group }))
-        .collect()
+}
+
+/// Whether two edges agree in everything [`style_key`] tells apart.
+fn alike(edge: &Edge, other: &Edge, incoming: bool) -> bool {
+    edge.thickness == other.thickness
+        && edge.pattern == other.pattern
+        && edge.classes == other.classes
+        && edge.css_compiled_styles == other.css_compiled_styles
+        && edge.style == other.style
+        && if incoming {
+            edge.arrow_type_end == other.arrow_type_end
+        } else {
+            edge.arrow_type_start == other.arrow_type_start
+        }
+        && edge.animate == other.animate
+        && edge.animation == other.animation
+        && edge.look == other.look
 }
 
 /// What must be equal for two ends to share a port: the line, the classes, the styles, the
@@ -206,93 +233,153 @@ fn style_key(edge: &Edge, incoming: bool) -> String {
     .join("\u{1}")
 }
 
-/// Whether each edge lies on a cycle of the graph that its nodes' lowest common group lays out,
-/// where each node stands for the child of that group that holds it.
-fn cyclic_edges(data: &LayoutData) -> Vec<bool> {
-    let parent: HashMap<&str, &str> = data
-        .nodes
-        .iter()
-        .filter_map(|node| Some((node.id.as_str(), node.parent_id.as_deref()?)))
-        .collect();
-    let chain = |id: &str| -> Vec<String> {
-        let mut chain = vec![id.to_owned()];
-        let mut current = id;
-        while let Some(&up) = parent.get(current) {
-            if chain.len() > parent.len() + 1 {
+/// The nodes and the edges of a diagram by number, so that every id is looked up once. A name that
+/// only a parent or the end of an edge gives has a number too.
+struct Numbered {
+    /// The number of each node.
+    nodes: Vec<usize>,
+    /// Whether each number is a node that is not a group.
+    leaf: Vec<bool>,
+    /// The group of each number.
+    parent: Vec<Option<usize>>,
+    /// The start and the end of each edge.
+    edges: Vec<(usize, usize)>,
+}
+
+impl Numbered {
+    fn of(data: &LayoutData) -> Self {
+        fn number<'a>(
+            numbers: &mut HashMap<&'a str, usize>,
+            parent: &mut Vec<Option<usize>>,
+            id: &'a str,
+        ) -> usize {
+            *numbers.entry(id).or_insert_with(|| {
+                parent.push(None);
+                parent.len() - 1
+            })
+        }
+        let mut numbers: HashMap<&str, usize> = HashMap::with_capacity(data.nodes.len());
+        let mut parent: Vec<Option<usize>> = Vec::with_capacity(data.nodes.len());
+        let mut groups: Vec<bool> = Vec::with_capacity(data.nodes.len());
+        let mut nodes: Vec<usize> = Vec::with_capacity(data.nodes.len());
+        for node in &data.nodes {
+            let at = number(&mut numbers, &mut parent, &node.id);
+            nodes.push(at);
+            if at == groups.len() {
+                groups.push(node.is_group);
+            } else {
+                groups[at] |= node.is_group;
+            }
+        }
+        for (node, &at) in data.nodes.iter().zip(&nodes) {
+            if let Some(id) = &node.parent_id {
+                let up = number(&mut numbers, &mut parent, id);
+                parent[at] = Some(up);
+            }
+        }
+        let edges = data
+            .edges
+            .iter()
+            .map(|edge| {
+                (
+                    number(&mut numbers, &mut parent, &edge.start),
+                    number(&mut numbers, &mut parent, &edge.end),
+                )
+            })
+            .collect();
+        let mut leaf: Vec<bool> = groups.into_iter().map(|group| !group).collect();
+        leaf.resize(parent.len(), false);
+        Self {
+            nodes,
+            leaf,
+            parent,
+            edges,
+        }
+    }
+
+    /// Whether each edge is the only one from its start to its end.
+    fn edges_without_twin(&self) -> Vec<bool> {
+        let mut order: Vec<usize> = (0..self.edges.len()).collect();
+        order.sort_unstable_by_key(|&index| self.edges[index]);
+        let mut alone = vec![true; self.edges.len()];
+        for pair in order.windows(2) {
+            if self.edges[pair[0]] == self.edges[pair[1]] {
+                alone[pair[0]] = false;
+                alone[pair[1]] = false;
+            }
+        }
+        alone
+    }
+
+    /// Whether each edge lies on a cycle of the graph that its nodes' lowest common group lays out,
+    /// where each node stands for the child of that group that holds it. A node is the child of one
+    /// group, so the graphs of all groups have no node in common and are searched as one.
+    fn cyclic_edges(&self) -> Vec<bool> {
+        // The two ends of each edge in the graph of its group; the same number twice for an edge
+        // that has no place in one, such as an edge from a node to its own group.
+        let mut chains: (Vec<usize>, Vec<usize>) = Default::default();
+        let mut placed: Vec<(usize, usize)> = Vec::with_capacity(self.edges.len());
+        for &(start, end) in &self.edges {
+            if start == end || self.parent[start] == self.parent[end] {
+                placed.push((start, end));
+                continue;
+            }
+            self.chain(start, &mut chains.0);
+            self.chain(end, &mut chains.1);
+            let (from, to) = (&chains.0, &chains.1);
+            let shared = from.iter().find(|id| to.contains(id));
+            let below = |chain: &[usize]| match shared {
+                Some(level) => chain
+                    .iter()
+                    .position(|id| id == level)
+                    .and_then(|at| at.checked_sub(1))
+                    .map(|at| chain[at]),
+                None => chain.last().copied(),
+            };
+            placed.push(match (below(from), below(to)) {
+                (Some(from), Some(to)) => (from, to),
+                _ => (start, start),
+            });
+        }
+        let component = components(self.parent.len(), &placed);
+        placed
+            .iter()
+            .map(|&(from, to)| from != to && component[from] == component[to])
+            .collect()
+    }
+
+    /// A node and the groups around it, from the inside out.
+    fn chain(&self, node: usize, chain: &mut Vec<usize>) {
+        chain.clear();
+        chain.push(node);
+        let mut current = node;
+        while let Some(up) = self.parent[current] {
+            if chain.len() > self.parent.len() {
                 break;
             }
-            chain.push(up.to_owned());
+            chain.push(up);
             current = up;
         }
-        chain
-    };
-    // The level of each edge and its two ends there.
-    let mut levels: HashMap<Option<String>, Vec<(usize, String, String)>> = HashMap::new();
-    for (index, edge) in data.edges.iter().enumerate() {
-        if edge.start == edge.end {
-            continue;
-        }
-        let (from, to) = (chain(&edge.start), chain(&edge.end));
-        let shared = from.iter().find(|id| to.contains(id)).cloned();
-        let below = |chain: &[String]| match &shared {
-            Some(level) => chain
-                .iter()
-                .position(|id| id == level)
-                .and_then(|at| at.checked_sub(1))
-                .map(|at| chain[at].clone()),
-            None => chain.last().cloned(),
-        };
-        let (Some(from), Some(to)) = (below(&from), below(&to)) else {
-            continue;
-        };
-        levels.entry(shared).or_default().push((index, from, to));
     }
-    let mut cyclic = vec![false; data.edges.len()];
-    for edges in levels.values() {
-        let component = components(
-            edges
-                .iter()
-                .map(|(_, from, to)| (from.as_str(), to.as_str())),
-        );
-        for (index, from, to) in edges {
-            if from != to && component[from.as_str()] == component[to.as_str()] {
-                cyclic[*index] = true;
-            }
-        }
-    }
-    cyclic
 }
 
 /// The strongly connected component of every node of a directed graph, by Kosaraju's method.
-fn components<'a>(
-    edges: impl Iterator<Item = (&'a str, &'a str)> + Clone,
-) -> HashMap<&'a str, usize> {
-    let mut forward: HashMap<&str, Vec<&str>> = HashMap::new();
-    let mut backward: HashMap<&str, Vec<&str>> = HashMap::new();
-    let mut nodes: Vec<&str> = Vec::new();
-    let mut seen: HashSet<&str> = HashSet::new();
-    for (from, to) in edges {
-        forward.entry(from).or_default().push(to);
-        backward.entry(to).or_default().push(from);
-        for node in [from, to] {
-            if seen.insert(node) {
-                nodes.push(node);
-            }
-        }
-    }
+fn components(nodes: usize, edges: &[(usize, usize)]) -> Vec<usize> {
+    let forward = Adjacency::of(nodes, edges.iter().copied());
+    let backward = Adjacency::of(nodes, edges.iter().map(|&(from, to)| (to, from)));
     // The nodes in the order their depth-first searches finish.
-    let mut finished: Vec<&str> = Vec::with_capacity(nodes.len());
-    let mut visited: HashSet<&str> = HashSet::new();
-    for &root in &nodes {
-        if !visited.insert(root) {
+    let mut finished: Vec<usize> = Vec::with_capacity(nodes);
+    let mut visited = vec![false; nodes];
+    let mut stack: Vec<(usize, usize)> = Vec::new();
+    for root in 0..nodes {
+        if std::mem::replace(&mut visited[root], true) {
             continue;
         }
-        let mut stack: Vec<(&str, usize)> = vec![(root, 0)];
+        stack.push((root, 0));
         while let Some((node, next)) = stack.pop() {
-            let after = forward.get(node).map_or(&[][..], Vec::as_slice);
-            if let Some(&child) = after.get(next) {
+            if let Some(&child) = forward.after(node).get(next) {
                 stack.push((node, next + 1));
-                if visited.insert(child) {
+                if !std::mem::replace(&mut visited[child], true) {
                     stack.push((child, 0));
                 }
             } else {
@@ -300,23 +387,55 @@ fn components<'a>(
             }
         }
     }
-    let mut component: HashMap<&str, usize> = HashMap::new();
+    let mut component = vec![usize::MAX; nodes];
+    let mut stack: Vec<usize> = Vec::new();
     for (count, &root) in finished.iter().rev().enumerate() {
-        if component.contains_key(root) {
+        if component[root] != usize::MAX {
             continue;
         }
-        component.insert(root, count);
-        let mut stack = vec![root];
+        component[root] = count;
+        stack.push(root);
         while let Some(node) = stack.pop() {
-            for &before in backward.get(node).into_iter().flatten() {
-                if !component.contains_key(before) {
-                    component.insert(before, count);
+            for &before in backward.after(node) {
+                if component[before] == usize::MAX {
+                    component[before] = count;
                     stack.push(before);
                 }
             }
         }
     }
     component
+}
+
+/// The nodes that the edges of each node lead to, one list after the other.
+struct Adjacency {
+    /// Where the list of each node starts, and the end of the last one.
+    starts: Vec<usize>,
+    targets: Vec<usize>,
+}
+
+impl Adjacency {
+    fn of(nodes: usize, edges: impl Iterator<Item = (usize, usize)> + Clone) -> Self {
+        let mut starts = vec![0; nodes + 1];
+        for (from, _) in edges.clone() {
+            starts[from] += 1;
+        }
+        let mut end = 0;
+        for start in &mut starts {
+            end += *start;
+            *start = end;
+        }
+        let mut targets = vec![0; end];
+        for (from, to) in edges {
+            starts[from] -= 1;
+            targets[starts[from]] = to;
+        }
+        Self { starts, targets }
+    }
+
+    fn after(&self, node: usize) -> &[usize] {
+        &self.targets[self.starts[node]..self.starts[node + 1]]
+    }
 }
 
 /// The side of a node that the edges into it meet in a layout of `direction`, and the side the
@@ -419,14 +538,14 @@ fn rename_ends(graph: &mut JsonNode, rename: &mut impl FnMut(&mut ferrigura_elk:
 }
 
 /// Names the nodes of the shared ports as the ends of their edges again, after the layout, as the
-/// steps after it read them.
-pub(crate) fn restore_ends(graph: &mut JsonNode, data: &LayoutData) {
+/// steps after it read them. `groups` are the groups that share the ports.
+pub(crate) fn restore_ends(graph: &mut JsonNode, data: &LayoutData, groups: &[Group]) {
     let mut owners: HashMap<String, String> = HashMap::new();
     collect_owners(graph, &mut owners);
     if owners.is_empty() {
         return;
     }
-    keep_twin_order(graph, data);
+    keep_twin_order(graph, data, groups);
     rename_ends(graph, &mut |edge| {
         for end in edge.sources.iter_mut().chain(edge.targets.iter_mut()) {
             if let Some(node) = owners.get(end.as_str()) {
@@ -441,99 +560,73 @@ pub(crate) fn restore_ends(graph: &mut JsonNode, data: &LayoutData) {
 /// they share a port, the barycenters of the crossing minimization tie and its random noise
 /// orders them; any order draws the same lines, so each twin takes the place, and each of its
 /// edges the route, that the order of the text gives it.
-fn keep_twin_order(graph: &mut JsonNode, data: &LayoutData) {
-    // The group of each end of each edge, by edge index: (at its start, at its end).
-    let mut grouped: HashMap<(usize, bool), usize> = HashMap::new();
-    for (at, group) in groups(data).iter().enumerate() {
-        for &edge in &group.edges {
-            grouped.insert((edge, group.incoming), at);
-        }
-    }
-    // Each end of a node: the node at the other end, the group there, and whether its own end
-    // is in a group.
-    type End<'a> = (&'a str, Option<usize>, bool);
-    let mut ends: HashMap<&str, (Vec<End<'_>>, Vec<End<'_>>)> = HashMap::new();
-    let mut unfit: HashSet<&str> = data
+fn keep_twin_order(graph: &mut JsonNode, data: &LayoutData, groups: &[Group]) {
+    let numbered = Numbered::of(data);
+    let ends = numbered.twin_ends(data, groups);
+    // Twins share their group, the ends of their edges and their size.
+    let mut candidates: Vec<(usize, usize)> = numbered
         .nodes
         .iter()
-        .filter(|node| node.is_group)
-        .map(|node| node.id.as_str())
+        .copied()
+        .enumerate()
+        .filter(|&(_, node)| !ends.of(node).is_empty())
         .collect();
-    let mut edge_of: HashMap<(&str, &str), &str> = HashMap::new();
-    for (index, edge) in data.edges.iter().enumerate() {
-        let (start, end) = (edge.start.as_str(), edge.end.as_str());
-        if start == end || !edge.label.trim().is_empty() || !edge.terminals.is_empty() {
-            unfit.extend([start, end]);
-        }
-        if edge_of.insert((start, end), edge.id.as_str()).is_some() {
-            unfit.extend([start, end]);
-        }
-        let (at_start, at_end) = (grouped.get(&(index, false)), grouped.get(&(index, true)));
-        ends.entry(end)
-            .or_default()
-            .0
-            .push((start, at_start.copied(), at_end.is_some()));
-        ends.entry(start)
-            .or_default()
-            .1
-            .push((end, at_end.copied(), at_start.is_some()));
+    let class = |&(_, node): &(usize, usize)| {
+        (
+            numbered.parent[node],
+            ends.of(node).iter().map(End::same_for_twins),
+        )
+    };
+    let compare = |a: &(usize, usize), b: &(usize, usize)| {
+        let (a, b) = (class(a), class(b));
+        a.0.cmp(&b.0).then_with(|| a.1.cmp(b.1))
+    };
+    candidates.sort_by(compare);
+    let mut classes: Vec<&[(usize, usize)]> = candidates
+        .chunk_by(|a, b| compare(a, b).is_eq())
+        .filter(|members| members.len() > 1)
+        .collect();
+    if classes.is_empty() {
+        return;
     }
-    let mut boxes: HashMap<String, [f64; 4]> = HashMap::new();
+    classes.sort_unstable_by_key(|members| members[0].0);
+    let mut boxes: HashMap<&str, [f64; 4]> = HashMap::new();
     collect_boxes(graph, &mut boxes);
-    // Twins share their group, the ends of their edges and their size.
-    type Class<'a> = (Option<&'a str>, Vec<End<'a>>, Vec<End<'a>>);
-    let mut classes: HashMap<Class<'_>, Vec<&str>> = HashMap::new();
-    for node in &data.nodes {
-        let id = node.id.as_str();
-        let Some((incoming, outgoing)) = ends.get(id) else {
-            continue;
-        };
-        if unfit.contains(id) || !boxes.contains_key(id) {
-            continue;
-        }
-        let (mut incoming, mut outgoing) = (incoming.clone(), outgoing.clone());
-        incoming.sort_unstable();
-        outgoing.sort_unstable();
-        classes
-            .entry((node.parent_id.as_deref(), incoming, outgoing))
-            .or_default()
-            .push(id);
-    }
-    let mut places: HashMap<String, String> = HashMap::new();
-    let mut routes: HashMap<String, String> = HashMap::new();
-    for ((_, incoming, outgoing), members) in &classes {
-        let mut rows: Vec<Vec<&str>> = Vec::new();
-        for &member in members {
-            let at = boxes[member];
+    let mut places: HashMap<&str, &str> = HashMap::new();
+    let mut routes: HashMap<&str, &str> = HashMap::new();
+    for class in classes {
+        // Each member: its id, its number and its box.
+        type Member<'a> = (&'a str, usize, [f64; 4]);
+        let mut rows: Vec<Vec<Member<'_>>> = Vec::new();
+        for &(index, number) in class {
+            let id = data.nodes[index].id.as_str();
+            let Some(&at) = boxes.get(id) else {
+                continue;
+            };
             match rows.iter_mut().find(|row| {
-                let other = boxes[row[0]];
+                let other = row[0].2;
                 (other[2] - at[2]).abs() < EPSILON
                     && (other[3] - at[3]).abs() < EPSILON
                     && ((other[0] - at[0]).abs() < EPSILON || (other[1] - at[1]).abs() < EPSILON)
             }) {
-                Some(row) => row.push(member),
-                None => rows.push(vec![member]),
+                Some(row) => row.push((id, number, at)),
+                None => rows.push(vec![(id, number, at)]),
             }
         }
         for row in rows.into_iter().filter(|row| row.len() > 1) {
-            let across = usize::from((boxes[row[0]][1] - boxes[row[1]][1]).abs() < EPSILON);
+            let across = usize::from((row[0].2[1] - row[1].2[1]).abs() < EPSILON);
             let mut slots = row.clone();
-            slots.sort_by(|a, b| boxes[*a][1 - across].total_cmp(&boxes[*b][1 - across]));
-            for (&member, &slot) in row.iter().zip(&slots) {
+            slots.sort_by(|a, b| a.2[1 - across].total_cmp(&b.2[1 - across]));
+            for (&(member, from, _), &(slot, to, _)) in row.iter().zip(&slots) {
                 if member == slot {
                     continue;
                 }
-                places.insert(member.to_owned(), slot.to_owned());
-                for &(other, _, _) in incoming {
+                places.insert(member, slot);
+                // The ends of twins stand in the same order.
+                for (own, given) in ends.of(from).iter().zip(ends.of(to)) {
                     routes.insert(
-                        edge_of[&(other, member)].to_owned(),
-                        edge_of[&(other, slot)].to_owned(),
-                    );
-                }
-                for &(other, _, _) in outgoing {
-                    routes.insert(
-                        edge_of[&(member, other)].to_owned(),
-                        edge_of[&(slot, other)].to_owned(),
+                        data.edges[own.edge].id.as_str(),
+                        data.edges[given.edge].id.as_str(),
                     );
                 }
             }
@@ -542,55 +635,159 @@ fn keep_twin_order(graph: &mut JsonNode, data: &LayoutData) {
     if places.is_empty() {
         return;
     }
-    let mut nodes: HashMap<String, JsonNode> = HashMap::new();
-    let mut edges: HashMap<String, ferrigura_elk::json::JsonEdge> = HashMap::new();
-    collect_copies(graph, &places, &routes, &mut nodes, &mut edges);
-    move_twins(graph, &places, &routes, &nodes, &edges);
+    let mut copies = Copies {
+        places: places.values().copied().collect(),
+        routes: routes.values().copied().collect(),
+        nodes: HashMap::new(),
+        edges: HashMap::new(),
+    };
+    copies.collect(graph);
+    move_twins(graph, &places, &routes, &copies);
+}
+
+/// One end of an edge at a node that may have twins.
+struct End {
+    node: usize,
+    /// Whether the edge leaves the node.
+    leaving: bool,
+    /// The node at the other end.
+    other: usize,
+    /// The group the edge is in there.
+    group: Option<usize>,
+    /// Whether the edge is in a group at its own end.
+    grouped: bool,
+    edge: usize,
+}
+
+impl End {
+    /// What the ends of twins have in common.
+    fn same_for_twins(&self) -> (bool, usize, Option<usize>, bool) {
+        (self.leaving, self.other, self.group, self.grouped)
+    }
+}
+
+/// The ends of the nodes that may have twins, node by node, those of the edges into a node first
+/// and then by the node at the other end.
+struct Ends {
+    ends: Vec<End>,
+    /// Where the ends of each node start, and the end of the last one.
+    starts: Vec<usize>,
+}
+
+impl Ends {
+    fn of(&self, node: usize) -> &[End] {
+        &self.ends[self.starts[node]..self.starts[node + 1]]
+    }
+}
+
+impl Numbered {
+    /// The ends of every node that may have twins: one that is not a group, whose edges have no
+    /// labels and connect it once to other nodes.
+    fn twin_ends(&self, data: &LayoutData, groups: &[Group]) -> Ends {
+        // The group of each edge: at its start, at its end.
+        let mut grouped: Vec<(Option<usize>, Option<usize>)> = vec![(None, None); self.edges.len()];
+        for (at, group) in groups.iter().enumerate() {
+            for &edge in &group.edges {
+                if group.incoming {
+                    grouped[edge].1 = Some(at);
+                } else {
+                    grouped[edge].0 = Some(at);
+                }
+            }
+        }
+        let mut fit = self.leaf.clone();
+        let alone = self.edges_without_twin();
+        for (index, edge) in data.edges.iter().enumerate() {
+            let (start, end) = self.edges[index];
+            if start == end
+                || !alone[index]
+                || !edge.terminals.is_empty()
+                || !edge.label.trim().is_empty()
+            {
+                fit[start] = false;
+                fit[end] = false;
+            }
+        }
+        let mut ends: Vec<End> = Vec::with_capacity(2 * self.edges.len());
+        for (edge, (&(start, end), &(at_start, at_end))) in
+            self.edges.iter().zip(&grouped).enumerate()
+        {
+            for (node, leaving, other, group, own) in [
+                (end, false, start, at_start, at_end),
+                (start, true, end, at_end, at_start),
+            ] {
+                if fit[node] {
+                    ends.push(End {
+                        node,
+                        leaving,
+                        other,
+                        group,
+                        grouped: own.is_some(),
+                        edge,
+                    });
+                }
+            }
+        }
+        ends.sort_unstable_by_key(|end| (end.node, end.leaving, end.other));
+        let mut starts = Vec::with_capacity(fit.len() + 1);
+        let mut at = 0;
+        for node in 0..=fit.len() {
+            while ends.get(at).is_some_and(|end| end.node < node) {
+                at += 1;
+            }
+            starts.push(at);
+        }
+        Ends { ends, starts }
+    }
 }
 
 /// The place and size of every node, `[x, y, width, height]`, relative to its group.
-fn collect_boxes(graph: &JsonNode, boxes: &mut HashMap<String, [f64; 4]>) {
+fn collect_boxes<'a>(graph: &'a JsonNode, boxes: &mut HashMap<&'a str, [f64; 4]>) {
     for child in &graph.children {
         if let (Some(x), Some(y), Some(width), Some(height)) =
             (child.x, child.y, child.width, child.height)
         {
-            boxes.insert(child.id.clone(), [x, y, width, height]);
+            boxes.insert(&child.id, [x, y, width, height]);
         }
         collect_boxes(child, boxes);
     }
 }
 
-fn collect_copies(
-    graph: &JsonNode,
-    places: &HashMap<String, String>,
-    routes: &HashMap<String, String>,
-    nodes: &mut HashMap<String, JsonNode>,
-    edges: &mut HashMap<String, ferrigura_elk::json::JsonEdge>,
-) {
-    let wanted_places: HashSet<&String> = places.values().collect();
-    let wanted_routes: HashSet<&String> = routes.values().collect();
-    for child in &graph.children {
-        if wanted_places.contains(&child.id) {
-            nodes.insert(child.id.clone(), child.clone());
+/// The nodes and the edges whose places and routes twins take, as the layout left them.
+struct Copies<'a> {
+    places: HashSet<&'a str>,
+    routes: HashSet<&'a str>,
+    nodes: HashMap<String, JsonNode>,
+    edges: HashMap<String, ferrigura_elk::json::JsonEdge>,
+}
+
+impl Copies<'_> {
+    fn collect(&mut self, graph: &JsonNode) {
+        for child in &graph.children {
+            if self.places.contains(child.id.as_str()) {
+                self.nodes.insert(child.id.clone(), child.clone());
+            }
+            self.collect(child);
         }
-        collect_copies(child, places, routes, nodes, edges);
-    }
-    for edge in &graph.edges {
-        if wanted_routes.contains(&edge.id) {
-            edges.insert(edge.id.clone(), edge.clone());
+        for edge in &graph.edges {
+            if self.routes.contains(edge.id.as_str()) {
+                self.edges.insert(edge.id.clone(), edge.clone());
+            }
         }
     }
 }
 
 fn move_twins(
     graph: &mut JsonNode,
-    places: &HashMap<String, String>,
-    routes: &HashMap<String, String>,
-    nodes: &HashMap<String, JsonNode>,
-    edges: &HashMap<String, ferrigura_elk::json::JsonEdge>,
+    places: &HashMap<&str, &str>,
+    routes: &HashMap<&str, &str>,
+    copies: &Copies<'_>,
 ) {
     for child in &mut graph.children {
-        if let Some(slot) = places.get(&child.id).and_then(|slot| nodes.get(slot)) {
+        if let Some(slot) = places
+            .get(child.id.as_str())
+            .and_then(|&slot| copies.nodes.get(slot))
+        {
             child.x = slot.x;
             child.y = slot.y;
             if child.ports.len() == slot.ports.len() {
@@ -600,10 +797,13 @@ fn move_twins(
                 }
             }
         }
-        move_twins(child, places, routes, nodes, edges);
+        move_twins(child, places, routes, copies);
     }
     for edge in &mut graph.edges {
-        if let Some(route) = routes.get(&edge.id).and_then(|route| edges.get(route)) {
+        if let Some(route) = routes
+            .get(edge.id.as_str())
+            .and_then(|&route| copies.edges.get(route))
+        {
             edge.sections.clone_from(&route.sections);
             edge.junction_points.clone_from(&route.junction_points);
             for (label, from) in edge.labels.iter_mut().zip(&route.labels) {
@@ -1252,7 +1452,10 @@ mod tests {
             ],
             ..LayoutData::default()
         };
-        assert_eq!(cyclic_edges(&data), vec![false, true, true, false]);
+        assert_eq!(
+            Numbered::of(&data).cyclic_edges(),
+            vec![false, true, true, false]
+        );
     }
 
     fn placed(id: &str, x: f64, ports: &[f64]) -> JsonNode {
@@ -1323,7 +1526,7 @@ mod tests {
             edges: vec![routed("pa", "right"), routed("pb", "left")],
             ..JsonNode::default()
         };
-        keep_twin_order(&mut graph, &data);
+        keep_twin_order(&mut graph, &data, &groups(&data));
         let at = |id: &str| {
             let node = graph
                 .children

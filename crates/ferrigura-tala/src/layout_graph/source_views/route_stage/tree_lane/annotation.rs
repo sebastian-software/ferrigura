@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/routing/coordinator.go.
 
+use crate::fast_hash::{FastHashMap, FastHashSet};
 use crate::geometry::source_mul_add;
 
 use super::{
-    Error, GraphArena, HashMap, HashSet, SourceOvgBuild, SourceRouteGuard, SourceTreeRoute,
-    TreeVisibility, ViewId,
+    Error, GraphArena, SourceOvgBuild, SourceRouteGuard, SourceTreeRoute, TreeVisibility, ViewId,
 };
 use crate::Point;
 use crate::geometry::Box;
@@ -18,9 +18,9 @@ use super::super::{
 
 #[derive(Default)]
 pub(in super::super) struct TreeCaptionPlan {
-    pub(in super::super) reopened: HashSet<usize>,
-    parents: HashMap<usize, usize>,
-    counts: HashMap<usize, usize>,
+    pub(in super::super) reopened: FastHashSet<usize>,
+    parents: FastHashMap<usize, usize>,
+    counts: FastHashMap<usize, usize>,
 }
 
 impl GraphArena {

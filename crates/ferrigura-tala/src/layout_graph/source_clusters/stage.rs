@@ -66,7 +66,8 @@ fn add_clusters_guarded(
     };
     for container in order.iter().copied().map(Some).chain(std::iter::once(None)) {
         step(work)?;
-        let mut local = GoRand::new(seed);
+        // Only a tie between the average sides draws from it.
+        let mut local = None;
         let children = arena
             .containers(view)
             .get(&container)
@@ -89,7 +90,9 @@ fn add_clusters_guarded(
             let average = arena.cluster_average_size(&members);
             let arrangement = if sequence || average[0] < average[1] {
                 Arrangement::Row
-            } else if average[0] > average[1] || local.float64() > 0.5 {
+            } else if average[0] > average[1]
+                || local.get_or_insert_with(|| GoRand::new(seed)).float64() > 0.5
+            {
                 Arrangement::Column
             } else {
                 Arrangement::Row

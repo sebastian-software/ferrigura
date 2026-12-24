@@ -34,7 +34,7 @@ pub(super) struct Location {
     pub column: Area,
     pub inside: bool,
     /// The placements of the location, without `H_PRIORITY`. The table also has the variant with
-    /// `H_PRIORITY`, which [`Location::matches`] accepts.
+    /// `H_PRIORITY`, which [`location_of`] accepts.
     placements: [NodeLabelPlacement; 3],
 }
 
@@ -232,28 +232,22 @@ static LOCATIONS: [Location; 21] = [
     ),
 ];
 
-impl Location {
-    /// `assignedPlacements.contains(set)`: the set is the location's three placements, with or
-    /// without `H_PRIORITY`.
-    fn matches(&self, placement: &[NodeLabelPlacement]) -> bool {
-        let mut distinct = placement.to_vec();
-        distinct.sort();
-        distinct.dedup();
-        let has_all = self
+/// `NodeLabelLocation.fromNodeLabelPlacement`: the location a placement names, or `None` for
+/// UNDEFINED, which is the case of a placement that names no location. The placement is the
+/// location's three placements, with or without `H_PRIORITY` (`assignedPlacements.contains(set)`).
+pub(super) fn location_of(placement: &[NodeLabelPlacement]) -> Option<&'static Location> {
+    let distinct = (0..placement.len())
+        .filter(|&index| !placement[..index].contains(&placement[index]))
+        .count();
+    if distinct != 3 && !(distinct == 4 && placement.contains(&P::H_PRIORITY)) {
+        return None;
+    }
+    LOCATIONS.iter().find(|location| {
+        location
             .placements
             .iter()
-            .all(|wanted| distinct.contains(wanted));
-        has_all
-            && (distinct.len() == 3 || (distinct.len() == 4 && distinct.contains(&P::H_PRIORITY)))
-    }
-}
-
-/// `NodeLabelLocation.fromNodeLabelPlacement`: the location a placement names, or `None` for
-/// UNDEFINED, which is the case of a placement that names no location.
-pub(super) fn location_of(placement: &[NodeLabelPlacement]) -> Option<&'static Location> {
-    LOCATIONS
-        .iter()
-        .find(|location| location.matches(placement))
+            .all(|wanted| placement.contains(wanted))
+    })
 }
 
 /// A label cell and the labels in it, in the order they were added. `NodeContext.nodeLabelCells`.
@@ -442,7 +436,7 @@ mod tests {
             options::NODE_LABELS_PLACEMENT,
             Some(OptionValue::EnumSet {
                 class: "NodeLabelPlacement",
-                names: vec!["H_CENTER".into(), "V_TOP".into(), "INSIDE".into()],
+                names: vec!["H_CENTER", "V_TOP", "INSIDE"],
             }),
         );
         crate::layered::graph_transformer::transpose_node_label_placement(&mut properties);

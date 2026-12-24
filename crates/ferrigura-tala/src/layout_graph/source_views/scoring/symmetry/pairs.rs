@@ -24,20 +24,15 @@ impl Evaluation<'_, '_> {
         let axis = center_point(center);
         let [x, y] = bounds(center);
         let parent = self.raw_parent(node);
-        let own_siblings = self.children(view, parent);
         let exact_poll = self.poll.is_exact_poll();
         let mut score = 0.0;
         for (i, &first) in neighbors.iter().enumerate() {
             self.poll.at(i)?;
-            if matched[i] {
+            // The last neighbor has no other left to pair with.
+            if matched[i] || i + 1 == neighbors.len() {
                 continue;
             }
             let first_parent = self.raw_parent(first);
-            let other_siblings = if first_parent != parent {
-                self.children(view, first_parent)
-            } else {
-                &[]
-            };
             let first_body = self.body(first);
             let first_area = first_body.width * first_body.height;
             let [a, b] = bounds(first_body);
@@ -68,7 +63,14 @@ impl Evaluation<'_, '_> {
                 if self.obstructed(
                     [node, first, second],
                     [axis, center_point(first_body), center_point(second_body)],
-                    [own_siblings, other_siblings],
+                    [
+                        self.children(view, parent),
+                        if first_parent != parent {
+                            self.children(view, first_parent)
+                        } else {
+                            &[]
+                        },
+                    ],
                 )? {
                     continue;
                 }

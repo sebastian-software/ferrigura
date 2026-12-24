@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/layoutgraph/{transaction,graph,work_batch}.go.
 
+use crate::fast_hash::{FastBuildHasher, FastHashMap, FastHashSet};
 use crate::layout_graph::{scratch::ScratchLease, source_views::ancestry::DescendantScratch};
-use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
@@ -308,8 +308,8 @@ impl PlacementTransaction {
         nodes: &[usize],
         poll: &mut ContextPoll<'_>,
         work: &mut WorkGuard<'_>,
-    ) -> Result<HashMap<Option<usize>, Point>, Error> {
-        let mut result = HashMap::new();
+    ) -> Result<FastHashMap<Option<usize>, Point>, Error> {
+        let mut result = FastHashMap::default();
         if self.geometry.has_fixed_top_left {
             let mut batch = Batch::new(work);
             for &node in nodes {
@@ -337,7 +337,7 @@ impl PlacementTransaction {
         &self,
         arena: &GraphArena,
         nodes: &[usize],
-        fixed: &HashMap<Option<usize>, Point>,
+        fixed: &FastHashMap<Option<usize>, Point>,
         poll: &mut ContextPoll<'_>,
         work: &mut WorkGuard<'_>,
     ) -> Result<bool, Error> {
@@ -451,7 +451,7 @@ impl PlacementTransaction {
                     .exceptions
                     .iter()
                     .copied()
-                    .collect::<crate::fast_hash::FastHashSet<_>>(),
+                    .collect::<FastHashSet<_>>(),
             )
         } else {
             None
@@ -466,7 +466,7 @@ impl PlacementTransaction {
                 slots
                     .iter()
                     .map(|&slot| self.existing.nodes[slot])
-                    .collect::<crate::fast_hash::FastHashSet<_>>()
+                    .collect::<FastHashSet<_>>()
             })
         });
         let mut cached_node_spacing = None;
@@ -537,7 +537,7 @@ impl ExistingOverlaps {
     fn regressed(
         &self,
         arena: &GraphArena,
-        dirty: Option<&HashSet<usize>>,
+        dirty: Option<&FastHashSet<usize>>,
         poll: &mut ContextPoll<'_>,
         batch: &mut Batch<'_, '_>,
     ) -> Result<bool, Error> {
@@ -552,12 +552,8 @@ impl ExistingOverlaps {
                 continue;
             }
             let exact_row = self.exact[i].as_slice();
-            let exact_set = (exact_row.len() > 16).then(|| {
-                exact_row
-                    .iter()
-                    .copied()
-                    .collect::<crate::fast_hash::FastHashSet<_>>()
-            });
+            let exact_set = (exact_row.len() > 16)
+                .then(|| exact_row.iter().copied().collect::<FastHashSet<_>>());
             for &j in row {
                 // The reverse pair is counted here only when its endpoint
                 // is unchanged and therefore omitted from the dirty scan.
@@ -585,7 +581,7 @@ impl ExistingOverlaps {
     fn regressed_stepped(
         &self,
         arena: &GraphArena,
-        dirty: Option<&HashSet<usize>>,
+        dirty: Option<&FastHashSet<usize>>,
         poll: &mut ContextPoll<'_>,
         batch: &mut Batch<'_, '_>,
     ) -> Result<bool, Error> {
@@ -599,12 +595,8 @@ impl ExistingOverlaps {
             }
             let first = self.nodes[i];
             let exact_row = self.exact[i].as_slice();
-            let exact_set = (exact_row.len() > 16).then(|| {
-                exact_row
-                    .iter()
-                    .copied()
-                    .collect::<crate::fast_hash::FastHashSet<_>>()
-            });
+            let exact_set = (exact_row.len() > 16)
+                .then(|| exact_row.iter().copied().collect::<FastHashSet<_>>());
             for &j in row {
                 let second = self.nodes[j];
                 if dirty.is_some_and(|dirty| !dirty.contains(&first) && !dirty.contains(&second)) {
@@ -640,7 +632,7 @@ pub(super) fn ancestors(
     work: &mut WorkGuard<'_>,
 ) -> Result<Vec<usize>, Error> {
     let mut path = Vec::new();
-    let mut seen: Option<crate::fast_hash::FastHashSet<usize>> = None;
+    let mut seen: Option<FastHashSet<usize>> = None;
     let mut units = 1;
     let mut ancestor = arena.ancestry_parent(node);
     while let Some(current) = ancestor {
@@ -651,8 +643,7 @@ pub(super) fn ancestors(
             true
         } else {
             if path.len() == 16 {
-                let mut set =
-                    HashSet::with_capacity_and_hasher(32, crate::fast_hash::FastBuildHasher);
+                let mut set = FastHashSet::with_capacity_and_hasher(32, FastBuildHasher);
                 set.insert(node);
                 set.extend(path.iter().copied());
                 set.insert(current);

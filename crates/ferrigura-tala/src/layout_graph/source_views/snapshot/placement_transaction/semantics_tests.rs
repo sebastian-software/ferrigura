@@ -255,8 +255,12 @@ fn source_transaction_restores_reallocated_route_and_tree_orientation() {
         orientation: Some(Direction::Right),
     });
     graph.trees_mut(root).insert(Some(0), vec![tree].into());
-    graph.view_mut(root).entities.node_to_tree =
-        Some(graph.tables.node_to_tree.insert([(0, tree)].into()));
+    graph.view_mut(root).entities.node_to_tree = Some(
+        graph
+            .tables
+            .node_to_tree
+            .insert([(0, tree)].into_iter().collect()),
+    );
 
     let mut guard =
         WorkGuard::new(Cancellation::None, "Transaction", MAX_ENGINE_WORK_UNITS).unwrap();

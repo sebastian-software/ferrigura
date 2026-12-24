@@ -5,7 +5,7 @@
 
 use ferrigura_model::flowchart::{FlowEdge, FlowVertex, FlowchartDiagram};
 use ferrigura_model::value::Value;
-use ferrigura_syntax::flowchart::parse;
+use ferrigura_syntax::flowchart::{FlowchartError, parse};
 
 /// The vertex with the given id. Panics with the id when there is none, as the spec's
 /// `vert.get(id)` would give `undefined`.
@@ -71,6 +71,33 @@ macro_rules! edge_with_id_test {
             assert_eq!(edge.stroke, $stroke);
         }
     };
+}
+
+edge_length_test!(
+    an_invisible_link_is_an_open_edge,
+    "graph TD;\nA ~~~ B;",
+    "arrow_open",
+    "invisible",
+    "",
+    1
+);
+
+edge_length_test!(
+    each_further_tilde_makes_an_invisible_link_longer,
+    "graph TD;\nA~~~~~B;",
+    "arrow_open",
+    "invisible",
+    "",
+    3
+);
+
+#[test]
+fn a_bar_or_tilde_that_starts_no_link_is_an_error() {
+    for (link, column) in [("~~", 3), ("->", 3), ("-", 3)] {
+        let FlowchartError::Syntax(error) =
+            parse(&format!("graph TD\nA {link} B")).expect_err(link);
+        assert_eq!((error.line, error.column), (2, column), "{link}: {error}");
+    }
 }
 
 mod edges_when_parsing {

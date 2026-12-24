@@ -1,6 +1,8 @@
 //! The xychart DB, `xychartDb.ts`, with the header setters of `commonDb.ts`, and the conversion of
 //! its state to the model. The state and the calls follow `docs/diagrams/xychart.md`: the x and y ranges, the band, the plots, and the palette that the configuration gives.
 
+use std::borrow::Cow;
+
 use ferrigura_model::xychart::{DataPoint, Plot, XAxis, XyChartDiagram, YAxis};
 
 use crate::sanitize::sanitize_text;
@@ -108,9 +110,12 @@ impl XyChartDb {
         sanitize_text(js_trim(text))
     }
 
-    fn x_title(&self) -> String {
-        match &self.x_axis {
-            XAxisState::Band { title, .. } | XAxisState::Linear { title, .. } => title.clone(),
+    /// Takes the title of the x-axis that the next one replaces.
+    fn take_x_title(&mut self) -> String {
+        match &mut self.x_axis {
+            XAxisState::Band { title, .. } | XAxisState::Linear { title, .. } => {
+                std::mem::take(title)
+            }
         }
     }
 
@@ -127,7 +132,7 @@ impl XyChartDb {
     /// `setXAxisRangeData`: a linear x-axis from `min` to `max`.
     pub(crate) fn set_x_axis_range(&mut self, min: f64, max: f64) {
         self.x_axis = XAxisState::Linear {
-            title: self.x_title(),
+            title: self.take_x_title(),
             min,
             max,
         };
@@ -135,9 +140,9 @@ impl XyChartDb {
     }
 
     /// `setXAxisBand`: a band axis of the categories, each sanitized.
-    pub(crate) fn set_x_axis_band(&mut self, categories: &[String]) {
+    pub(crate) fn set_x_axis_band(&mut self, categories: &[Cow<'_, str>]) {
         self.x_axis = XAxisState::Band {
-            title: self.x_title(),
+            title: self.take_x_title(),
             categories: categories
                 .iter()
                 .map(|category| Self::text_sanitizer(category))
@@ -153,11 +158,8 @@ impl XyChartDb {
 
     /// `setYAxisRangeData`: the y-range as declared.
     pub(crate) fn set_y_axis_range(&mut self, min: f64, max: f64) {
-        self.y_axis = YAxisState {
-            title: self.y_axis.title.clone(),
-            min,
-            max,
-        };
+        self.y_axis.min = min;
+        self.y_axis.max = max;
         self.has_set_y = true;
     }
 
@@ -166,11 +168,8 @@ impl XyChartDb {
     fn widen_y_axis(&mut self, data: &[f64]) {
         let min_value = data.iter().copied().fold(f64::INFINITY, f64::min);
         let max_value = data.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-        self.y_axis = YAxisState {
-            title: self.y_axis.title.clone(),
-            min: self.y_axis.min.min(min_value),
-            max: self.y_axis.max.max(max_value),
-        };
+        self.y_axis.min = self.y_axis.min.min(min_value);
+        self.y_axis.max = self.y_axis.max.max(max_value);
     }
 
     /// `transformDataWithoutCategory`: the `[x, y]` pairs of one plot, as the DB makes them when
@@ -232,7 +231,7 @@ impl XyChartDb {
     }
 
     /// `setLineData`: a line plot, with its labels when one of them is not empty.
-    pub(crate) fn set_line_data(&mut self, title: &str, points: &[(f64, String)]) {
+    pub(crate) fn set_line_data(&mut self, title: &str, points: &[(f64, &str)]) {
         let values: Vec<f64> = points.iter().map(|(value, _)| *value).collect();
         let labels: Vec<String> = points
             .iter()
@@ -258,7 +257,7 @@ impl XyChartDb {
     }
 
     /// `setBarData`: a bar plot. Its labels are not kept.
-    pub(crate) fn set_bar_data(&mut self, title: &str, points: &[(f64, String)]) {
+    pub(crate) fn set_bar_data(&mut self, title: &str, points: &[(f64, &str)]) {
         let values: Vec<f64> = points.iter().map(|(value, _)| *value).collect();
         let data = self.transform(values);
         let fill = self.next_color();

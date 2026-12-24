@@ -102,9 +102,11 @@ impl PortDistributor {
         }
     }
 
-    /// `distributePortsWhileSweeping`: ranks the fixed layer's ports, distributes the free layer's
-    /// ports, ranks the free layer's ports and distributes the fixed layer's ports on the opposite
-    /// side. The Java returns `false` here and nothing reads it, so it is not kept.
+    /// `distributePortsWhileSweeping`: distributes the free layer's ports by the ranks of the fixed
+    /// layer's ports, ranks the free layer's ports and distributes the fixed layer's ports on the
+    /// opposite side. The Java ranks the fixed layer's ports first; they still have the ranks that
+    /// `BarycenterHeuristic::minimize_crossings` ordered the free layer by. The Java returns `false`
+    /// here and nothing reads it, so it is not kept.
     pub(super) fn distribute_ports_while_sweeping(
         &mut self,
         net: &Net,
@@ -124,7 +126,6 @@ impl PortDistributor {
         if current != start_index(forward, length) {
             let fixed_index = if forward { current - 1 } else { current + 1 };
             let fixed_layer = &order[fixed_index];
-            self.calculate_port_ranks(net, node_ports, fixed_layer, port_type_for(forward));
             for &node in free_layer {
                 self.distribute_node_ports(net, node_ports, node, side);
             }
@@ -152,12 +153,15 @@ impl PortDistributor {
         node: usize,
         side: PortSide,
     ) {
-        if is_order_fixed(net.constraints(node)) {
+        // The barycenters of a node's ports only order its own ports.
+        if node_ports[node].len() < 2 || is_order_fixed(net.constraints(node)) {
             return;
         }
         self.distribute_on_side(net, node_ports, node, side);
-        self.distribute_on_side(net, node_ports, node, PortSide::SOUTH);
-        self.distribute_on_side(net, node_ports, node, PortSide::NORTH);
+        if net.has_north_south_ports {
+            self.distribute_on_side(net, node_ports, node, PortSide::SOUTH);
+            self.distribute_on_side(net, node_ports, node, PortSide::NORTH);
+        }
         self.sort_ports(net, &mut node_ports[node]);
     }
 

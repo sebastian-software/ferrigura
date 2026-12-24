@@ -1706,3 +1706,127 @@ mod actor_menu {
         assert_eq!(steps, [30.0; 4]);
     }
 }
+
+/// The port's own checks of drawing steps that no reference spec reads.
+mod drawing_steps {
+    use super::*;
+
+    /// The names of the header boxes, in document order.
+    fn header_names(svg: &Node) -> Vec<String> {
+        all(svg, &|node| {
+            node.name == "rect" && node.has_class("actor-top")
+        })
+        .iter()
+        .map(|rect| rect.attr("name").unwrap_or_default().to_owned())
+        .collect()
+    }
+
+    #[test]
+    fn hides_a_participant_without_a_message_when_asked_to() {
+        let text = "sequenceDiagram\nparticipant A\nparticipant Idle\nparticipant B\nA->>B: hello";
+        let mut config = render_config();
+        let shown = render(text, &config);
+        let mut names = header_names(&shown);
+        names.sort();
+        assert_eq!(names, ["A", "B", "Idle"]);
+
+        // Only the ends of messages are used participants, and the row closes up over the hidden
+        // one.
+        config.sequence.hide_unused_participants = true;
+        let hidden = render(text, &config);
+        let mut names = header_names(&hidden);
+        names.sort();
+        assert_eq!(names, ["A", "B"]);
+        assert!(!hidden.text_content().contains("Idle"));
+        assert!(rightmost_actor_edge(&hidden) < rightmost_actor_edge(&shown));
+    }
+
+    #[test]
+    fn entities_are_read_in_texts_and_kept_in_the_targets_of_a_menu() {
+        let text = "sequenceDiagram\nparticipant A\nparticipant B\n\
+                    link A: Costs #9829; @ https://menu.test/?a=1&copy=2#9829;\n\
+                    A->>B: #9829; #quot;yes#quot;#nbsp;now";
+        let source = render_svg(text, &render_config());
+        // XML has no `&nbsp;`, so the character itself is written.
+        assert!(!source.contains("&nbsp;"));
+        let svg = parse_svg(&source);
+        assert_eq!(
+            message_label(&svg).text_content(),
+            "\u{2665} \"yes\"\u{a0}now"
+        );
+        let links = all(&svg, &|node| node.name == "a");
+        assert_eq!(links.len(), 1);
+        assert_eq!(links[0].text_content(), "Costs \u{2665}");
+        // `&copy` before a `=` is part of the address, not the reference to a copyright sign.
+        assert_eq!(
+            links[0].attr("xlink:href"),
+            Some("https://menu.test/?a=1&copy=2%E2%99%A5")
+        );
+    }
+
+    #[test]
+    fn a_text_without_entities_is_escaped_once() {
+        let source = render_svg("sequenceDiagram\nA->>B: R&D <now>", &render_config());
+        assert!(source.contains(">R&amp;D &lt;now&gt;<"), "{source}");
+        assert_eq!(
+            message_label(&parse_svg(&source)).text_content(),
+            "R&D <now>"
+        );
+    }
+
+    #[test]
+    fn an_actor_takes_its_class_and_its_icon_from_its_properties() {
+        let text = "sequenceDiagram\nparticipant A\nparticipant B\n\
+                    properties A: {\"class\": \"internal\", \"icon\": \"https://icons.test/a.png\"}\n\
+                    properties B: {\"icon\": \"@clock\"}\nA->>B: x";
+        let target = |svg: &Node, name: &str| -> Vec<String> {
+            all(svg, &|node| node.name == name)
+                .iter()
+                .map(|icon| icon.attr("xlink:href").unwrap_or_default().to_owned())
+                .collect()
+        };
+        let mut config = render_config();
+        let svg = render(text, &config);
+        let rects = all(&svg, &|node| {
+            node.name == "rect" && node.attr("name") == Some("A")
+        });
+        assert_eq!(rects.len(), 1);
+        assert_eq!(rects[0].attr("class"), Some("internal actor-top"));
+        // The icon stands 20 px left of the box's right side and 10 px below its top.
+        let image = all(&svg, &|node| node.name == "image")[0];
+        assert_eq!(
+            image.num("x"),
+            rects[0].num("x") + rects[0].num("width") - 20.0
+        );
+        assert_eq!(image.num("y"), rects[0].num("y") + 10.0);
+        assert_eq!(target(&svg, "image"), ["https://icons.test/a.png"]);
+        // A `use` does not pass the sanitizer, so only a loose diagram refers to a symbol.
+        assert!(target(&svg, "use").is_empty());
+        config.security_level = "loose".into();
+        assert_eq!(target(&render(text, &config), "use"), ["#clock"]);
+    }
+
+    #[test]
+    fn a_menu_on_an_actor_without_a_box_is_an_error() {
+        let diagram = parse_with(
+            "sequenceDiagram\nactor A\nlink A: Home @ https://menu.test/\nA->>B: x",
+            Options { wrap: false },
+        )
+        .expect("the diagram parses");
+        let config = render_config();
+        let tokens = ThemeTokens::from_value(&variables_of(&config.theme, None));
+        let error = sequence::render(&Context {
+            fonts: None,
+            diagram: &diagram,
+            section: &config.sequence,
+            globals: &Globals::of(&config),
+            theme: ThemeView {
+                light: &tokens,
+                dark: None,
+            },
+            id: "t",
+        })
+        .expect_err("the menu has no box to open from");
+        assert!(error.to_string().contains("the menu of A"), "{error}");
+    }
+}

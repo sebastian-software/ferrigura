@@ -2,6 +2,7 @@
 // Source: D2 b463ea5, internal/routing/route_search_scratch_test.go.
 
 use super::*;
+use crate::fast_hash::FastHashSet;
 use crate::go_rand::GoRand;
 use serde::{Deserialize, Serialize};
 
@@ -40,7 +41,7 @@ fn source_weighted_scratch_release_matches_go() {
 }
 
 fn random_routing_graph(rng: &mut GoRand, size: usize) -> GraphArena {
-    let mut used = HashSet::new();
+    let mut used = FastHashSet::default();
     let mut records = Vec::with_capacity(size);
     let mut id = 0;
     while records.len() < size {

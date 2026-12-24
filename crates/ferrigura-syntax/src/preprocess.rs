@@ -844,13 +844,32 @@ struct MultilineScanState {
 /// `encodeEntities`: the semicolon that ends a `style` or `classDef` line with a color is dropped,
 /// and `#name;` or `#123;` become placeholders that the renderer decodes.
 pub(crate) fn encode_entities(text: &str) -> String {
-    if !text.contains('#') {
+    if !has_hash_before_semicolon(text) {
         return text.to_owned();
     }
     let dialects = EncodeDialects::of(text);
-    let text = drop_color_semicolons(text, "style", dialects);
-    let text = drop_color_semicolons(&text, "classDef", dialects);
+    let mut text = Cow::Borrowed(text);
+    for word in ["style", "classDef"] {
+        if text.contains(word) {
+            text = Cow::Owned(drop_color_semicolons(&text, word, dialects));
+        }
+    }
     encode_hash_entities(&text, dialects)
+}
+
+/// Whether a line has a `;` after a `#`, as every text that [`encode_entities`] changes has: the
+/// semicolon after a color, or the end of an entity.
+fn has_hash_before_semicolon(text: &str) -> bool {
+    let mut rest = text;
+    while let Some(at) = rest.find('#') {
+        let after = &rest[at + 1..];
+        let line = after.find(JS_LINE_TERMINATORS).unwrap_or(after.len());
+        if after[..line].contains(';') {
+            return true;
+        }
+        rest = &after[line..];
+    }
+    false
 }
 
 /// Maps a [`ParseError`](crate::error::ParseError) produced on `encode_entities(cleaned)` back to
@@ -1261,9 +1280,9 @@ fn remap_encoded_line_column(
 /// becomes `&name;` only when the name is one that labels decode, and stays `#name;` otherwise,
 /// where Mermaid 12 made every name `&name;`.
 #[must_use]
-pub fn decode_entities(text: &str) -> String {
-    if !text.contains("ﬂ°") && !text.contains("¶ß") {
-        return text.to_owned();
+pub fn decode_entities(text: &str) -> Cow<'_, str> {
+    if !has_entity_placeholders(text) {
+        return Cow::Borrowed(text);
     }
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
@@ -1292,7 +1311,14 @@ pub fn decode_entities(text: &str) -> String {
     if out.contains("¶ß") {
         out = out.replace("¶ß", ";");
     }
-    out
+    Cow::Owned(out)
+}
+
+/// Whether [`decode_entities`] changes `text`: it holds the start or the end of a placeholder.
+/// Neither is ASCII, which most texts are.
+#[must_use]
+pub fn has_entity_placeholders(text: &str) -> bool {
+    !text.is_ascii() && (text.contains("ﬂ°") || text.contains("¶ß"))
 }
 
 /// Whether the next semicolon-bounded statement in `rest` (which is already on a single line)
@@ -2289,6 +2315,24 @@ mod tests {
             encode_entities(semi),
             "stateDiagram-v2\n  note right of A\n    \"draft\n  end note; style A fill:#abc\n"
         );
+    }
+
+    /// The text of an `accDescr` block is no statement: a style in it keeps its semicolon, and a
+    /// quote in it does not reach the statements after the block.
+    #[test]
+    fn a_style_after_an_acc_descr_block_loses_the_semicolon_of_its_color() {
+        for start in ["accDescr {", "A --> B; accDescr {", "accDescr\n  {"] {
+            let block = |style: &str| format!("{start}\n    a \"draft\n    {style}\n  }}");
+            let input = format!(
+                "stateDiagram-v2\n  {}\n  style A fill:#abc;\n",
+                block("style A fill:#abc;")
+            );
+            let expected = format!(
+                "stateDiagram-v2\n  {}\n  style A fill:#abc\n",
+                block("style A fill:ﬂ°abc¶ß")
+            );
+            assert_eq!(encode_entities(&input), expected, "{start:?}");
+        }
     }
 
     #[test]

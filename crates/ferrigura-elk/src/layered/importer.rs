@@ -48,7 +48,7 @@ pub fn import_level(
     let needs_model_order = needs_model_order_based_on_parent(root);
     let mut model_order = 0;
     // The layered ports of this level's nodes, by their ELK ids.
-    let mut ports: HashMap<String, usize> = HashMap::new();
+    let mut ports: HashMap<&str, usize> = HashMap::new();
     for child in &root.children {
         // A child with children is a leaf of this level once it was laid out on its own, which its
         // hierarchy handling says. Any other child with children is a nested graph of this level.
@@ -128,10 +128,17 @@ fn create_graph(
             ));
         }
     };
+    let sized_by_labels = parent.is_some()
+        && !root
+            .properties
+            .enum_set_is_empty(options::NODE_SIZE_CONSTRAINTS);
+    let probe = (sized_by_labels || !root.labels.is_empty()).then(|| label_probe(root, parent));
     // `createLGraph`: the padding also leaves room for the root's own inside labels. Without labels
     // that room is zero, so the node spacing code is not asked.
-    if !root.labels.is_empty() {
-        let label_padding = nodespacing::inside_label_padding(&label_probe(root, parent), 0, true)?;
+    if !root.labels.is_empty()
+        && let Some(probe) = &probe
+    {
+        let label_padding = nodespacing::inside_label_padding(probe, 0, true)?;
         graph.padding.top += label_padding.top;
         graph.padding.left += label_padding.left;
         graph.padding.bottom += label_padding.bottom;
@@ -141,13 +148,8 @@ fn create_graph(
     // from its labels, and the configured minimum, and the graph gets the MINIMUM_SIZE constraint.
     // The Java also writes the result into the node's own options, through shared objects; see
     // `shared_minimum_size` for the node of a nested graph.
-    if let Some(parent) = parent
-        && !root
-            .properties
-            .enum_set_is_empty(options::NODE_SIZE_CONSTRAINTS)
-    {
-        let probe = label_probe(root, Some(parent));
-        let minimum = nodespacing::minimum_size_of(&probe, 0)?;
+    if sized_by_labels && let Some(probe) = &probe {
+        let minimum = nodespacing::minimum_size_of(probe, 0)?;
         let configured = match graph
             .properties
             .value_or_default(options::NODE_SIZE_MINIMUM)
@@ -159,8 +161,8 @@ fn create_graph(
             Some(OptionValue::EnumSet { names, .. }) => names.clone(),
             _ => Vec::new(),
         };
-        if !names.iter().any(|name| name == "MINIMUM_SIZE") {
-            names.push("MINIMUM_SIZE".to_string());
+        if !names.contains(&"MINIMUM_SIZE") {
+            names.push("MINIMUM_SIZE");
         }
         graph.properties.set(
             options::NODE_SIZE_CONSTRAINTS,
@@ -260,7 +262,7 @@ pub fn import_compound(
     // The model order counts the nodes of all graphs, in the order they are read.
     let mut model_order = 0;
     // The layered ports by their ELK ids: the path of their node, their graph and their index.
-    let mut port_map: HashMap<String, (Vec<usize>, usize, usize)> = HashMap::new();
+    let mut port_map: HashMap<&str, (Vec<usize>, usize, usize)> = HashMap::new();
     while let Some((path, graph_index)) = queue.pop_front() {
         let (elk_parent, elk_node) = parent_and_node(root, &path)?;
         // `needsModelOrder(elknode)`: the node's parent asks for the input order, and the node
@@ -415,7 +417,7 @@ fn import_compound_edges(
     root: &ElkNode,
     graphs: &mut [LGraph],
     node_map: &FastHashMap<Vec<usize>, (usize, usize)>,
-    port_map: &HashMap<String, (Vec<usize>, usize, usize)>,
+    port_map: &HashMap<&str, (Vec<usize>, usize, usize)>,
 ) -> Result<(), LayoutError> {
     let mut paths = HashMap::new();
     collect_paths(root, &mut Vec::new(), &mut paths);
@@ -699,13 +701,14 @@ fn import_edges(
     root: &ElkNode,
     graph: &mut LGraph,
     needs_model_order: bool,
-    ports: &HashMap<String, usize>,
+    ports: &HashMap<&str, usize>,
 ) -> Result<(), LayoutError> {
-    let index_of: HashMap<String, usize> = graph
-        .nodes
+    // Each child is the node of the same index.
+    let index_of: HashMap<&str, usize> = root
+        .children
         .iter()
         .enumerate()
-        .map(|(index, node)| (node.id.clone(), index))
+        .map(|(index, child)| (child.id.as_str(), index))
         .collect();
     let mut model_order = 0;
     for edge in &root.edges {
@@ -739,18 +742,18 @@ fn import_edges(
 
 /// `ElkGraphImporter.transformNode`'s ports: each laid out ELK port of `elk_node` becomes a port of the
 /// layered node `node`, recorded by its ELK id.
-fn import_ports(
-    elk_node: &ElkNode,
+fn import_ports<'a>(
+    elk_node: &'a ElkNode,
     node: usize,
     graph: &mut LGraph,
-    ports: &mut HashMap<String, usize>,
+    ports: &mut HashMap<&'a str, usize>,
 ) -> Result<(), LayoutError> {
     for elk_port in &elk_node.ports {
         if elk_port.properties.bool_of(options::NO_LAYOUT) {
             continue;
         }
         let index = import_port(graph, node, elk_port)?;
-        ports.insert(elk_port.id.clone(), index);
+        ports.insert(&elk_port.id, index);
     }
     Ok(())
 }
@@ -850,8 +853,8 @@ fn side_anchor(side: PortSide, size: KVector) -> KVector {
 /// The node an edge end of this level is at, and the port it names when it names one.
 fn end_in_level(
     id: &str,
-    index_of: &HashMap<String, usize>,
-    ports: &HashMap<String, usize>,
+    index_of: &HashMap<&str, usize>,
+    ports: &HashMap<&str, usize>,
     graph: &LGraph,
 ) -> Option<(usize, Option<usize>)> {
     if let Some(&port) = ports.get(id) {
@@ -869,7 +872,7 @@ type EdgeEnd<'a> = (&'a Vec<usize>, Option<(usize, usize)>);
 fn end_of_edge<'a>(
     id: &str,
     paths: &'a HashMap<&str, Vec<usize>>,
-    ports: &'a HashMap<String, (Vec<usize>, usize, usize)>,
+    ports: &'a HashMap<&str, (Vec<usize>, usize, usize)>,
 ) -> Option<EdgeEnd<'a>> {
     if let Some(path) = paths.get(id) {
         return Some((path, None));

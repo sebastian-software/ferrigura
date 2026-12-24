@@ -7,6 +7,7 @@ use sha2::{Digest, Sha256};
 use std::{
     env, fs,
     io::{ErrorKind, Read, Write},
+    ops::Range,
     path::{Path, PathBuf},
     sync::{
         OnceLock,
@@ -19,8 +20,33 @@ pub const SHA256: &str = "3073d66c335c01cfb2cb140ee0a74a5f5d39e04651e089623a46e1
 /// Length bound for the download and on-disk object.
 pub const SIZE: usize = 1_879_137;
 
-type Faces = Vec<Vec<u8>>;
 static FONTS: OnceLock<Faces> = OnceLock::new();
+
+/// The verified default faces, in the order of [`FACES`].
+#[derive(Debug)]
+struct Faces {
+    /// The verified package the faces are decoded from; empty for the files of a directory.
+    package: Vec<u8>,
+    /// Where the package holds the base64 text of each face.
+    encoded: [Range<usize>; FACES.len()],
+    /// The font files, each decoded when a text first needs it: most diagrams draw one or two.
+    files: [OnceLock<Vec<u8>>; FACES.len()],
+}
+
+impl Faces {
+    /// The font file at `index`, or `None` for an index without a face.
+    fn file(&self, index: usize) -> Option<&[u8]> {
+        let file = self.files.get(index)?;
+        if let Some(file) = file.get() {
+            return Some(file);
+        }
+        let encoded = self.package.get(self.encoded[index].clone())?;
+        let decoded = base64::engine::general_purpose::STANDARD
+            .decode(encoded)
+            .ok()?;
+        Some(file.get_or_init(|| decoded))
+    }
+}
 
 // File identities in FACES order. Verify directory inputs as strictly as the CDN object.
 const HASHES: [&str; 11] = [
@@ -45,42 +71,57 @@ fn digest(data: &[u8]) -> String {
 }
 
 fn directory(path: &Path) -> Result<Faces, String> {
-    FACES
-        .iter()
-        .zip(HASHES)
-        .map(|(face, hash)| {
-            let file = path.join(face.file_name());
-            let data = crate::FontRegistry::read_font_file(&file).map_err(|e| e.to_string())?;
-            if digest(&data) != hash {
-                return Err(format!(
-                    "default font integrity check failed for {}",
-                    file.display()
-                ));
-            }
-            Ok(data)
-        })
-        .collect()
+    let files = [const { OnceLock::new() }; FACES.len()];
+    for ((face, hash), slot) in FACES.iter().zip(HASHES).zip(&files) {
+        let file = path.join(face.file_name());
+        let data = crate::FontRegistry::read_font_file(&file).map_err(|e| e.to_string())?;
+        if digest(&data) != hash {
+            return Err(format!(
+                "default font integrity check failed for {}",
+                file.display()
+            ));
+        }
+        let _ = slot.set(data);
+    }
+    Ok(Faces {
+        package: Vec::new(),
+        encoded: [const { 0..0 }; FACES.len()],
+        files,
+    })
 }
 
-fn decode(data: &[u8]) -> Result<Faces, String> {
-    if data.len() != SIZE || digest(data) != SHA256 {
+/// Verifies the package and finds its faces. The digest pins every byte, so the base64 texts are
+/// valid and can be decoded on first use.
+fn decode(data: Vec<u8>) -> Result<Faces, String> {
+    if data.len() != SIZE || digest(&data) != SHA256 {
         return Err("default font package integrity check failed".into());
     }
-    let package: serde_json::Value = serde_json::from_slice(data).map_err(|e| e.to_string())?;
-    let entries = package["fonts"].as_array().ok_or("missing default fonts")?;
-    FACES
-        .iter()
-        .map(|face| {
-            let encoded = entries
-                .iter()
-                .find(|f| f["fileName"] == face.file_name())
-                .and_then(|f| f["data"].as_str())
-                .ok_or("missing default face")?;
-            base64::engine::general_purpose::STANDARD
-                .decode(encoded)
-                .map_err(|e| e.to_string())
+    // The entries are `{"fileName":"<name>","data":"<base64>"}`. No string of an entry holds an
+    // escape, so the pieces between the quotes alternate between strings and punctuation, and the
+    // base64 text is the fourth piece after the name.
+    let pieces: Vec<(usize, &str)> = std::str::from_utf8(&data)
+        .map_err(|e| e.to_string())?
+        .split('"')
+        .scan(0, |next, piece| {
+            let start = *next;
+            *next += piece.len() + 1;
+            Some((start, piece))
         })
-        .collect()
+        .collect();
+    let mut encoded = [const { 0..0 }; FACES.len()];
+    for (range, face) in encoded.iter_mut().zip(FACES) {
+        let (start, text) = pieces
+            .iter()
+            .skip_while(|(_, piece)| *piece != face.file_name())
+            .nth(4)
+            .ok_or("missing default face")?;
+        *range = *start..start + text.len();
+    }
+    Ok(Faces {
+        package: data,
+        encoded,
+        files: [const { OnceLock::new() }; FACES.len()],
+    })
 }
 
 #[cfg(windows)]
@@ -137,11 +178,12 @@ fn read_cache(path: &Path) -> Result<Option<Faces>, String> {
     if !file.metadata().map_err(|e| e.to_string())?.is_file() {
         return Err("not a regular font cache file".into());
     }
-    let mut data = Vec::new();
+    // Room for a whole package, so that reading it does not grow and copy the buffer.
+    let mut data = Vec::with_capacity(SIZE + 1);
     file.take(SIZE as u64 + 1)
         .read_to_end(&mut data)
         .map_err(|e| e.to_string())?;
-    decode(&data).map(Some)
+    decode(data).map(Some)
 }
 
 static NEXT_TEMP_ID: AtomicU64 = AtomicU64::new(0);
@@ -156,7 +198,7 @@ fn cached_dyn(
         return Ok(faces);
     }
     let data = fetch()?;
-    let faces = decode(&data)?;
+    let faces = decode(data)?;
     fs::create_dir_all(root).map_err(|e| format!("{}: {e}", root.display()))?;
     let (temp, mut file) = loop {
         let temp = root.join(format!(
@@ -172,7 +214,7 @@ fn cached_dyn(
     };
     // Publish only complete bytes. A concurrent process may have won the race.
     let result = file
-        .write_all(&data)
+        .write_all(&faces.package)
         .and_then(|()| file.sync_all())
         .and_then(|()| {
             drop(file);
@@ -248,8 +290,7 @@ pub(crate) fn bytes(index: usize) -> Result<&'static [u8], TextError> {
     }
     FONTS
         .get()
-        .and_then(|faces| faces.get(index))
-        .map(Vec::as_slice)
+        .and_then(|faces| faces.file(index))
         .ok_or(TextError::InvalidFont)
 }
 
@@ -365,14 +406,15 @@ mod tests {
         let root = Scratch::new();
         let expected = directory(fixture_directory()).unwrap();
         let faces = cached(&root.0, || Ok(package().to_vec())).unwrap();
-        assert_eq!(faces.len(), HASHES.len());
-        for (index, bytes) in faces.iter().enumerate() {
-            assert_eq!(digest(bytes), HASHES[index], "{}", FACES[index].file_name());
-            assert!(bytes == &expected[index]);
+        for (index, hash) in HASHES.iter().enumerate() {
+            let bytes = faces.file(index).unwrap();
+            assert_eq!(digest(bytes), *hash, "{}", FACES[index].file_name());
+            assert!(Some(bytes) == expected.file(index));
         }
+        assert!(faces.file(HASHES.len()).is_none());
         assert!(fs::read(root.object()).unwrap() == package());
         let warm = cached(&root.0, unexpected_fetch).unwrap();
-        assert!(warm == faces);
+        assert!((0..HASHES.len()).all(|index| warm.file(index) == faces.file(index)));
         assert!(unexpected_fetch().is_err());
     }
 
@@ -426,9 +468,8 @@ mod tests {
                 .collect();
             for writer in writers {
                 let faces = writer.join().unwrap().unwrap();
-                assert_eq!(faces.len(), HASHES.len());
-                for (bytes, hash) in faces.iter().zip(HASHES) {
-                    assert_eq!(digest(bytes), hash);
+                for (index, hash) in HASHES.iter().enumerate() {
+                    assert_eq!(digest(faces.file(index).unwrap()), *hash);
                 }
             }
         });
@@ -531,7 +572,7 @@ mod tests {
                 fs::write(&colliding, b"taken").unwrap();
             }
             let faces = cached(&retry.0, || Ok(package().to_vec())).unwrap();
-            assert_eq!(faces.len(), HASHES.len());
+            assert!((0..HASHES.len()).all(|index| faces.file(index).is_some()));
 
             // Read-only cache directory fails create_new with PermissionDenied.
             let ro = Scratch::new();

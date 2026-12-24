@@ -382,10 +382,14 @@ fn corrupt_truetype_loca_and_cff_outlines_report_invalid_font() {
     let bad_loca = reg
         .resolve("BadLoca", FontWeight::Normal, FontStyle::Normal)
         .unwrap();
-    assert_eq!(
-        measure_box(&bad_loca, "A", 16.0),
-        Err(TextError::InvalidFont)
-    );
+    // The size decides how the box reads the outlines, but not that it has to.
+    for size in [16.0, 1e-12, 1e15] {
+        assert_eq!(
+            measure_box(&bad_loca, "A", size),
+            Err(TextError::InvalidFont),
+            "{size}"
+        );
+    }
 
     // 2. Corrupt CFF2 CharStrings offset for glyph 'A' so font.cff2().is_ok() (PostScript path)
     // while extents_exact returns None -> InvalidFont.

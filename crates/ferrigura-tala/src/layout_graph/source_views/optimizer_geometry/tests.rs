@@ -184,7 +184,7 @@ fn source_sizeless_admission_rejects_isolated_fixed_and_tree_nodes() {
         sentinel_edge: None,
         orientation: None,
     });
-    graph.replace_node_to_tree(view, [(2, TreeId(0))].into());
+    graph.replace_node_to_tree(view, [(2, TreeId(0))].into_iter().collect());
     assert_eq!(check(&graph, 2), (Ok(false), 0));
     assert_eq!(check(&graph, 3), (Ok(true), 0));
     graph.node_state[4].nears.insert(0);

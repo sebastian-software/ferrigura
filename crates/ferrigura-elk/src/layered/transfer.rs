@@ -310,7 +310,7 @@ fn apply_parent_node_layout(graph: &LGraph, root: &mut ElkNode) {
     // which stays. The level above reads this: a node laid out on its own is sized as it is, not by
     // its labels again.
     let names = if port_labels {
-        vec!["PORT_LABELS".to_string()]
+        vec!["PORT_LABELS"]
     } else {
         Vec::new()
     };
@@ -372,9 +372,7 @@ pub fn effective_minimum_size(properties: &PropertyHolder) -> KVector {
     // Unset, `nodeSize.options` is `EnumSet.of(DEFAULT_MINIMUM_SIZE)`, which the registry's default
     // does not express.
     let default_minimum = match properties.get(options::NODE_SIZE_OPTIONS) {
-        Some(OptionValue::EnumSet { names, .. }) => {
-            names.iter().any(|name| name == "DEFAULT_MINIMUM_SIZE")
-        }
+        Some(OptionValue::EnumSet { names, .. }) => names.contains(&"DEFAULT_MINIMUM_SIZE"),
         _ => true,
     };
     if default_minimum {

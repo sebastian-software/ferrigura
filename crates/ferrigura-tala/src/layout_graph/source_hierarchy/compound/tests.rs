@@ -4,6 +4,7 @@
 use std::cell::Cell;
 
 use super::*;
+use crate::fast_hash::FastHashMap;
 use crate::geometry::Box;
 use crate::limits::CancelReason;
 
@@ -141,7 +142,7 @@ fn source_compound_preserves_detail_and_outer_direction() {
         let (mut arena, view) = fixture(direction, None);
         let interior = HierarchyId(0);
         arena.hierarchy_records.push(HierarchyView {
-            levels: HashMap::from([(6, 0), (7, 1)]),
+            levels: FastHashMap::from_iter([(6, 0), (7, 1)]),
             level_count: 2,
         });
         for node in [6, 7] {

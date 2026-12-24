@@ -17,6 +17,7 @@ pub mod builder;
 
 use ferrigura_model::config::QuadrantChartConfig;
 use ferrigura_model::quadrant_chart::QuadrantChartDiagram;
+use ferrigura_model::value::NumberText;
 use ferrigura_text::{EmbeddedFamily, FontStyle, FontWeight, Run, embed_runs};
 
 use crate::RenderError;
@@ -129,16 +130,16 @@ pub fn render(
         if (left, top, right, bottom) == (0.0, 0.0, config.chart_width, config.chart_height) {
             format!(
                 "0 0 {} {}",
-                js_number(config.chart_width),
-                js_number(config.chart_height)
+                NumberText(config.chart_width),
+                NumberText(config.chart_height)
             )
         } else {
             format!(
                 "{} {} {} {}",
-                js_number(left),
-                js_number(top),
-                js_number(right - left),
-                js_number(bottom - top)
+                NumberText(left),
+                NumberText(top),
+                NumberText(right - left),
+                NumberText(bottom - top)
             )
         },
     );
@@ -232,15 +233,14 @@ impl Rich {
                     return Ok(None);
                 }
                 let markdown = always_on || marked.contains(&text.text);
-                let label = ChartLabel::read(
+                ChartLabel::read(
                     fonts,
                     &text.text,
                     text.font_size,
                     markdown,
                     weight,
                     FontStyle::Normal,
-                )?;
-                Ok((!label.is_plain()).then_some(label))
+                )
             };
         Ok(Self {
             title: match &chart.title {
@@ -521,7 +521,7 @@ fn line_element(line: &Line) -> Element {
     if let Some(stroke) = line.stroke.as_deref().and_then(css_color) {
         declarations.push(format!("stroke: {stroke};"));
     }
-    declarations.push(format!("stroke-width: {};", js_number(line.stroke_width)));
+    declarations.push(format!("stroke-width: {};", NumberText(line.stroke_width)));
     Element::new("line")
         .with_num("x1", line.x1)
         .with_num("y1", line.y1)
@@ -719,7 +719,7 @@ fn text_element(
         "translate({}, {}) rotate({})",
         optional_number(text.x),
         optional_number(text.y),
-        js_number(text.rotation)
+        NumberText(text.rotation)
     );
     if let Some(rich) = rich {
         let lines_anchor = match text.vertical_pos {

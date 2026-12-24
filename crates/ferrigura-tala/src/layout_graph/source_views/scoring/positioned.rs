@@ -4,7 +4,7 @@
 use super::super::overlap::box_orientation;
 use super::{
     GraphArena, SourceEdgeLengthOptions, ViewId,
-    prepare::EdgeScratch,
+    prepare::{EdgeScratch, NodeSetup},
     routes::{EdgeRoute, ObstructionScan, box_center, box_distance, placement_box_distance},
     sizeless::{coalesce_direction, direction_delta, opposite},
     source_mul_add,
@@ -16,7 +16,6 @@ use crate::geometry::placement_precision_compare as precision_compare;
 use crate::layout_graph::Arrangement;
 use crate::layout_graph::HerdSide;
 use crate::layout_graph::geometry::{go_max, go_min};
-use crate::layout_graph::scratch::ScratchLease;
 use crate::placement_cost::poll::ScoringPoll;
 use std::cmp::Ordering;
 
@@ -25,10 +24,7 @@ pub(super) mod sweep_proof;
 
 /// Reuses static incidence during one move-with-descendants candidate sweep.
 pub(in crate::layout_graph::source_views) struct PositionedScoreSweep<'a> {
-    node: usize,
-    options: SourceEdgeLengthOptions<'a>,
-    setup: Option<ScratchLease<EdgeScratch>>,
-    preparation_checks: usize,
+    setup: NodeSetup<'a>,
 }
 
 impl<'a> PositionedScoreSweep<'a> {
@@ -37,10 +33,7 @@ impl<'a> PositionedScoreSweep<'a> {
         options: SourceEdgeLengthOptions<'a>,
     ) -> Self {
         Self {
-            node,
-            options,
-            setup: None,
-            preparation_checks: 0,
+            setup: NodeSetup::new(node, options),
         }
     }
 
@@ -50,30 +43,16 @@ impl<'a> PositionedScoreSweep<'a> {
         cancellation: Cancellation<'_>,
         bound: Option<[f64; 2]>,
     ) -> Result<f64, Cancelled> {
+        let NodeSetup { node, options, .. } = self.setup;
         let signaled = matches!(cancellation, Cancellation::Signal(_));
         let bound = bound.filter(|&[_, ceiling]| {
             signaled
                 && ceiling != f64::INFINITY
-                && arena.source_score_has_nonnegative_remainder(self.node)
+                && arena.source_score_has_nonnegative_remainder(node)
         });
         let poll = ScoringPoll::new(cancellation)?;
-        if self.setup.is_none() {
-            let before = poll.checkpoints();
-            self.setup = Some(arena.source_prepare_node_score(self.node, self.options, &poll)?);
-            self.preparation_checks = poll.checkpoints().wrapping_sub(before);
-        } else if !signaled {
-            for _ in 0..self.preparation_checks {
-                poll.check()?;
-            }
-        }
-        arena.evaluate_source_positioned_edge_length(
-            self.node,
-            self.options,
-            &poll,
-            self.setup.as_mut().expect("prepared source score"),
-            bound,
-            signaled,
-        )
+        let setup = self.setup.ready(arena, cancellation, &poll)?;
+        arena.evaluate_source_positioned_edge_length(node, options, &poll, setup, bound, signaled)
     }
 }
 

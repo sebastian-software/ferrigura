@@ -33,6 +33,7 @@
 //! ferrigura render does not share a cache with another, so a collision across renders is not
 //! reproduced (open in the report of the task).
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 use ferrigura_text::{
@@ -40,7 +41,7 @@ use ferrigura_text::{
 };
 
 use super::is_js_whitespace;
-use crate::svg::number;
+use crate::svg::push_number;
 
 /// What the reference passes as `TextDimensionConfig` (`types.ts`) to the measurement.
 ///
@@ -189,11 +190,22 @@ fn line_break_end(text: &str, start: usize) -> Option<usize> {
 /// The text as Chromium draws it in an SVG `<text>`: runs of blanks, tabs, line feeds and returns
 /// become one space, and the spaces at the ends are dropped (CSS `white-space: normal`).
 #[must_use]
-pub fn collapse_white_space(text: &str) -> String {
+pub fn collapse_white_space(text: &str) -> Cow<'_, str> {
+    let is_space = |c: char| matches!(c, ' ' | '\t' | '\n' | '\r' | '\u{c}');
+    let text = text.trim_matches(is_space);
+    let bytes = text.as_bytes();
+    let collapsed = bytes.iter().enumerate().all(|(index, &byte)| match byte {
+        b' ' => bytes[index + 1] != b' ',
+        b'\t' | b'\n' | b'\r' | b'\x0c' => false,
+        _ => true,
+    });
+    if collapsed {
+        return Cow::Borrowed(text);
+    }
     let mut out = String::with_capacity(text.len());
     let mut pending_space = false;
     for c in text.chars() {
-        if matches!(c, ' ' | '\t' | '\n' | '\r' | '\u{c}') {
+        if is_space(c) {
             pending_space = !out.is_empty();
         } else {
             if pending_space {
@@ -203,7 +215,7 @@ pub fn collapse_white_space(text: &str) -> String {
             out.push(c);
         }
     }
-    out
+    Cow::Owned(out)
 }
 
 /// The width of a text in an SVG `<text>` as Chromium reports it through `getComputedTextLength`: the
@@ -296,16 +308,31 @@ pub fn text_dimensions(text: &str, style: &TextStyle) -> Result<TextDimensions, 
 /// `breakString` (see the module documentation).
 #[derive(Debug, Default)]
 pub struct TextMemo {
+    /// The key of the current look-up, written in place.
+    key: String,
+    /// The last font size and weight, with the text they have in a key.
+    numbers: (Option<(f64, f64)>, String),
     dimensions: HashMap<String, TextDimensions>,
     wraps: HashMap<String, String>,
     breaks: HashMap<String, BreakString>,
+}
+
+/// Appends the style's part of a memo key: `${fontSize}${fontWeight}${fontFamily}`.
+fn push_style_key(key: &mut String, style: &TextStyle) {
+    push_number(key, style.font_size);
+    push_number(key, style.font_weight);
+    key.push_str(&style.font_family);
 }
 
 impl TextMemo {
     /// An empty cache, for one render.
     #[must_use]
     pub fn new() -> Self {
-        Self::default()
+        Self {
+            // A sequence diagram measures some dozens of texts. Growing would hash them again.
+            dimensions: HashMap::with_capacity(100),
+            ..Self::default()
+        }
     }
 
     /// `calculateTextDimensions(text, style)`, memoized by `${text}${fontSize}${fontWeight}${fontFamily}`.
@@ -319,17 +346,22 @@ impl TextMemo {
         text: &str,
         style: &TextStyle,
     ) -> Result<TextDimensions, MeasureError> {
-        let key = format!(
-            "{text}{}{}{}",
-            number(style.font_size),
-            number(style.font_weight),
-            style.font_family
-        );
-        if let Some(cached) = self.dimensions.get(&key) {
+        self.key.clear();
+        self.key.push_str(text);
+        let (last, numbers) = &mut self.numbers;
+        if *last != Some((style.font_size, style.font_weight)) {
+            *last = Some((style.font_size, style.font_weight));
+            numbers.clear();
+            push_number(numbers, style.font_size);
+            push_number(numbers, style.font_weight);
+        }
+        self.key.push_str(numbers);
+        self.key.push_str(&style.font_family);
+        if let Some(cached) = self.dimensions.get(&self.key) {
             return Ok(*cached);
         }
         let result = text_dimensions(text, style)?;
-        self.dimensions.insert(key, result);
+        self.dimensions.insert(self.key.clone(), result);
         Ok(result)
     }
 
@@ -364,13 +396,10 @@ impl TextMemo {
         hyphen: &str,
         style: &TextStyle,
     ) -> Result<BreakString, MeasureError> {
-        let key = format!(
-            "{word}{}{hyphen}{}{}{}",
-            number(max_width),
-            number(style.font_size),
-            number(style.font_weight),
-            style.font_family
-        );
+        let mut key = word.to_owned();
+        push_number(&mut key, max_width);
+        key.push_str(hyphen);
+        push_style_key(&mut key, style);
         if let Some(cached) = self.breaks.get(&key) {
             return Ok(cached.clone());
         }
@@ -408,14 +437,10 @@ impl TextMemo {
         max_width: f64,
         style: &WrapStyle,
     ) -> Result<String, MeasureError> {
-        let key = format!(
-            "{label}{}{}{}{}{}",
-            number(max_width),
-            number(style.text.font_size),
-            number(style.text.font_weight),
-            style.text.font_family,
-            style.join_with
-        );
+        let mut key = label.to_owned();
+        push_number(&mut key, max_width);
+        push_style_key(&mut key, &style.text);
+        key.push_str(&style.join_with);
         if let Some(cached) = self.wraps.get(&key) {
             return Ok(cached.clone());
         }
@@ -498,6 +523,8 @@ mod tests {
         assert_eq!(collapse_white_space("a  b"), "a b");
         assert_eq!(collapse_white_space("a\tb\nc"), "a b c");
         assert_eq!(collapse_white_space(" trailing "), "trailing");
+        assert_eq!(collapse_white_space(" a\t \r\n b  c "), "a b c");
+        assert_eq!(collapse_white_space("é ü"), "é ü");
         assert_eq!(collapse_white_space("   "), "");
         assert_eq!(collapse_white_space("a\u{a0}b"), "a\u{a0}b");
     }

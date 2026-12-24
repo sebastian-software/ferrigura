@@ -4,6 +4,7 @@
 use std::cell::Cell;
 
 use super::*;
+use crate::fast_hash::FastHashMap;
 use crate::limits::{CancelReason, Cancellation, WorkError, WorkErrorKind, WorkGuard};
 use crate::{Edge, Graph, Node};
 
@@ -264,7 +265,7 @@ fn tree_traversal_keeps_attached_edges_and_omits_tree_only_nodes() {
     let node_to_tree = arena
         .tables
         .node_to_tree
-        .insert(HashMap::from([(4, TreeId(0)), (5, TreeId(1))]));
+        .insert(FastHashMap::from_iter([(4, TreeId(0)), (5, TreeId(1))]));
     arena.view_mut(root).entities.node_to_tree = Some(node_to_tree);
 
     let mut work = work(1000);

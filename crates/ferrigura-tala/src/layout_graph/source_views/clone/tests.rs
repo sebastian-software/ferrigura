@@ -5,6 +5,7 @@ use std::cell::Cell;
 
 use super::*;
 use crate::Point;
+use crate::fast_hash::FastHashSet;
 use crate::layout_graph::source_views::{RoutingCosts, tests::arena};
 use crate::limits::{CancelReason, WorkErrorKind};
 
@@ -202,8 +203,8 @@ fn clone_rebinds_groups_and_trees_and_keeps_only_active_nodes() {
     assert_eq!(cloned.sequence_records[0].vessel, Some(2));
     assert_eq!(cloned.sequence_records[0].nodes, [5, 6]);
     assert_eq!(cloned.node_state[5].sequence, Some(SequenceId(0)));
-    assert_eq!(cloned.node_state[3].nears, HashSet::from([5]));
-    assert_eq!(cloned.node_state[5].nears, HashSet::from([3]));
+    assert_eq!(cloned.node_state[3].nears, FastHashSet::from_iter([5]));
+    assert_eq!(cloned.node_state[5].nears, FastHashSet::from_iter([3]));
     assert_eq!(cloned.tree_records[0].node, 7);
     assert_eq!(cloned.tree_records[0].sentinel_edge, Some(2));
     assert_eq!(

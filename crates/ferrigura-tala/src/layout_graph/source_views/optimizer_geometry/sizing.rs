@@ -2,10 +2,10 @@
 // Source: D2 b463ea5, internal/placement/sized_optimizer.go.
 
 use super::*;
+use crate::fast_hash::{FastBuildHasher, FastHashMap, FastHashSet};
 use crate::layout_graph::MAX_EDGES;
 use crate::layout_graph::source_views::{LongDistanceNeighborRequirements, SourceEdgeAbduction};
 use crate::limits::{Cancellation, MAX_OPTIMIZATION_WORK_UNITS};
-use std::collections::HashMap;
 
 impl GraphArena {
     /// Prepare the sized solver from the already aligned, positioned source view.
@@ -62,9 +62,9 @@ impl GraphArena {
         cell: i64,
         abductions: &[SourceEdgeAbduction],
         work: &mut OptimizationWorkGuard<'_>,
-    ) -> Result<Option<HashMap<usize, LongDistanceNeighborRequirements>>, GuardedOptimizerError>
+    ) -> Result<Option<FastHashMap<usize, LongDistanceNeighborRequirements>>, GuardedOptimizerError>
     {
-        let mut abducted = HashSet::new();
+        let mut abducted = FastHashSet::default();
         for abduction in abductions {
             work.step()?;
             self.ordered_graph
@@ -81,7 +81,10 @@ impl GraphArena {
         }
         let edges = &self.ordered_graph.nodes[node].incident_edges;
         let mut requirements =
-            HashMap::<usize, LongDistanceNeighborRequirements>::with_capacity(edges.len());
+            FastHashMap::<usize, LongDistanceNeighborRequirements>::with_capacity_and_hasher(
+                edges.len(),
+                FastBuildHasher,
+            );
         for &slot in edges {
             work.step()?;
             let edge = self

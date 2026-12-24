@@ -17,7 +17,7 @@ use std::f64::consts::PI;
 use ferrigura_jsmath::{acos, atan, atan2, cos, hypot, pow, sin};
 use ferrigura_model::value::push_number_text;
 
-use super::geom::{BBox, Point};
+use super::geom::{BBox, PathBounds, Point};
 use crate::common::d3::number::d3_rounded;
 pub use crate::common::d3::number::{d3_number, js_number, js_round};
 
@@ -61,7 +61,7 @@ fn js_min3(a: f64, b: f64, c: f64) -> f64 {
 
 /// Writes a coordinate of the pen, rounded as [`d3_number`] writes it, directly into `out`.
 #[inline]
-fn push_coord(out: &mut String, value: f64) {
+pub(super) fn push_coord(out: &mut String, value: f64) {
     push_number_text(out, d3_rounded(value));
 }
 
@@ -1268,19 +1268,10 @@ impl PathGeometry {
     /// every curve. `None` for a path without segments.
     #[must_use]
     pub fn bounds(&self) -> Option<BBox> {
-        let mut bounds: Option<(f64, f64, f64, f64)> = None;
-        let mut include = |point: Point| {
-            let x = super::geom::path_coordinate_f32(point.x);
-            let y = super::geom::path_coordinate_f32(point.y);
-            match &mut bounds {
-                Some((left, top, right, bottom)) => {
-                    *left = left.min(x);
-                    *top = top.min(y);
-                    *right = right.max(x);
-                    *bottom = bottom.max(y);
-                }
-                None => bounds = Some((x, y, x, y)),
-            }
+        let mut bounds: Option<PathBounds> = None;
+        let mut include = |point: Point| match &mut bounds {
+            Some(bounds) => bounds.include(point),
+            None => bounds = Some(PathBounds::at(point)),
         };
         for &segment in &self.segments {
             match segment {
@@ -1318,19 +1309,25 @@ impl PathGeometry {
                 }
             }
         }
-        bounds.map(|(left, top, right, bottom)| BBox::new(left, top, right - left, bottom - top))
+        bounds.map(|bounds| bounds.bbox())
     }
 
     /// The length of the path, as `getTotalLength` gives it, computed by composite Simpson rules
     /// over each curve. Browsers flatten curves with their own tolerance, so the digits differ.
     #[must_use]
     pub fn length(&self) -> f64 {
+        self.length_with(&mut QuadraticLengths::default())
+    }
+
+    /// [`PathGeometry::length`], with the lengths of the quadratics measured before.
+    #[must_use]
+    pub(crate) fn length_with(&self, quadratics: &mut QuadraticLengths) -> f64 {
         let mut total = 0.0;
         for &segment in &self.segments {
             total += match segment {
                 Segment::Move(_) => 0.0,
                 Segment::Line(a, b) => a.distance(b),
-                Segment::Quadratic(p0, c, p1) => ferrigura_path::quadratic_length(
+                Segment::Quadratic(p0, c, p1) => quadratics.length(
                     2.0 * (c.x - p0.x),
                     2.0 * (c.y - p0.y),
                     2.0 * (p1.x - c.x),
@@ -1356,6 +1353,36 @@ impl PathGeometry {
             };
         }
         total
+    }
+}
+
+/// The lengths of the quadratics of one drawing. The rounded corners of its edges have a radius in
+/// common, so a drawing has few different ones, and each takes 2000 steps to integrate.
+#[derive(Debug, Default)]
+pub(crate) struct QuadraticLengths(Vec<([u64; 4], f64)>);
+
+impl QuadraticLengths {
+    /// The most lengths kept, so that looking one up stays cheap beside integrating it.
+    const LIMIT: usize = 256;
+
+    /// [`ferrigura_path::quadratic_length`] of the derivatives `(ax, ay)` and `(bx, by)`.
+    fn length(&mut self, ax: f64, ay: f64, bx: f64, by: f64) -> f64 {
+        let mut derivatives = [ax, ay, bx, by];
+        // At a right angle between two axis-parallel parts, each component of the speed is one
+        // derivative times a weight, and the speed takes its magnitude: the sign, which tells the
+        // four ways a corner turns, does not count.
+        if (ay == 0.0 && bx == 0.0) || (ax == 0.0 && by == 0.0) {
+            derivatives = derivatives.map(f64::abs);
+        }
+        let key = derivatives.map(f64::to_bits);
+        if let Some((_, length)) = self.0.iter().find(|(known, _)| *known == key) {
+            return *length;
+        }
+        let length = ferrigura_path::quadratic_length(ax, ay, bx, by);
+        if self.0.len() < Self::LIMIT {
+            self.0.push((key, length));
+        }
+        length
     }
 }
 
@@ -1549,6 +1576,44 @@ fn arc_length(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn kept_quadratic_lengths_do_not_change_the_length_of_a_path() {
+        let mut quadratics = QuadraticLengths::default();
+        // Corners in every direction, one with unequal arms, and a curve at no right angle.
+        for d in [
+            "M0,0L10,0Q20,0 20,10L20,30Q20,40 10,40L0,40Q-10,40 -10,30",
+            "M0,0Q0,-10 10,-10Q15,-10 15,-3.3",
+            "M0,0Q10,5 3,20Q10,5 -3,20",
+            "M5,5Q15,5 15,15",
+        ] {
+            for _ in 0..2 {
+                let geometry = PathGeometry::parse(d);
+                assert_eq!(
+                    geometry.length_with(&mut quadratics).to_bits(),
+                    geometry.length().to_bits(),
+                    "{d}"
+                );
+            }
+        }
+        assert!(quadratics.0.len() < 9, "{quadratics:?}");
+    }
+
+    #[test]
+    fn a_path_of_more_corners_than_lengths_are_kept_has_its_whole_length() {
+        // A quadratic whose control point is halfway along a straight side is as long as the side.
+        let mut d = "M0,0".to_owned();
+        let mut x = 0.0;
+        for side in 1..=300 {
+            let side = f64::from(side);
+            d.push_str(&format!("Q{},0 {},0", x + side / 2.0, x + side));
+            x += side;
+        }
+        let mut quadratics = QuadraticLengths::default();
+        let length = PathGeometry::parse(&d).length_with(&mut quadratics);
+        assert!((length - 45_150.0).abs() < 1e-6, "{length}");
+        assert_eq!(quadratics.0.len(), QuadraticLengths::LIMIT);
+    }
+
     #[test]
     fn explicit_cubic_routes_preserve_control_points_and_multiplicity() {
         let points = [

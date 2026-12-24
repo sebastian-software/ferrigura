@@ -12,7 +12,7 @@
 use std::f64::consts::PI;
 use std::fmt::Write as _;
 
-use ferrigura_jsmath::{cos, sin};
+use ferrigura_jsmath::{cos, sin, sin_cos};
 use ferrigura_model::config::PieDiagramConfig;
 use ferrigura_model::pie::{PieDiagram, PieSection};
 use ferrigura_model::theme::{ThemeTokens, Token};
@@ -153,17 +153,16 @@ pub fn render_with_ring(
             } else {
                 written.to_owned()
             };
-            let label = ChartLabel::read(
+            ChartLabel::read(
                 &fonts,
                 &text,
                 legend_size,
                 marked || always_on,
                 None,
                 FontStyle::Normal,
-            )?;
-            Ok((!label.is_plain()).then_some(label))
+            )
         })
-        .collect::<Result<_, RenderError>>()?;
+        .collect::<Result<_, _>>()?;
     // The legend's widths are the boxes its `getBoundingClientRect` gives (`pieRenderer.ts` 183-188).
     let mut longest_text_width: f64 = 0.0;
     for (label, rich) in legend_labels.iter().zip(&legend_rich) {
@@ -277,8 +276,8 @@ pub fn render_with_ring(
         always_on,
         None,
         FontStyle::Normal,
-    )?;
-    let title_rich = (!title.is_empty() && !title_rich.is_plain()).then_some(title_rich);
+    )?
+    .filter(|_| !title.is_empty());
     let title_extra = title_rich.as_ref().map_or(0.0, ChartLabel::extra_height);
     let title_width = if let Some(rich) = &title_rich {
         rich.width()
@@ -468,7 +467,8 @@ pub fn render_with_ring(
     }
     for (arc, text) in visible.iter().zip(&slice_labels).filter(|_| !ring) {
         let middle = (arc.start + arc.end) / 2.0 - PI / 2.0;
-        let (cx, cy) = (label_radius * cos(middle), label_radius * sin(middle));
+        let (sin, cos) = sin_cos(middle);
+        let (cx, cy) = (label_radius * cos, label_radius * sin);
         let width = layout_width(measure(&sans, text, section_size)?);
         let write_label = |out: &mut String| {
             out.push_str("<text class=\"slice\"");

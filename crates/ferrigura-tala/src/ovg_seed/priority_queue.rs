@@ -27,15 +27,33 @@ pub struct Popped {
 struct Entry {
     node: usize,
     horizontal: bool,
-    priority: f64,
     index: Option<usize>,
+}
+
+/// A place in the heap, with the priority next to the handle it orders.
+#[derive(Clone, Copy)]
+struct Item {
+    priority: f64,
+    id: EntryId,
+}
+
+impl Item {
+    fn less(self, other: Self) -> bool {
+        // Preserve Go's exact comparison with NaN. It does not fall through
+        // to the insertion-order tie-break unless priorities compare equal.
+        if self.priority != other.priority {
+            self.priority < other.priority
+        } else {
+            self.id.0 < other.id.0
+        }
+    }
 }
 
 /// An indexed min-heap for visibility search. Equal priorities leave in
 /// insertion order, including after decrease. Work is charged before mutation.
 #[derive(Default)]
 pub struct PriorityQueue {
-    items: Vec<EntryId>,
+    items: Vec<Item>,
     entries: Vec<Entry>,
 }
 
@@ -86,10 +104,9 @@ impl PriorityQueue {
         self.entries.push(Entry {
             node,
             horizontal,
-            priority,
             index: Some(index),
         });
-        self.items.push(id);
+        self.items.push(Item { priority, id });
         self.sift_up(index);
         Ok(id)
     }
@@ -107,13 +124,13 @@ impl PriorityQueue {
         let &first = self.items.first().ok_or(Error::InvalidGraph)?;
         reserve(work, self.items.len(), 2)?;
         let last = self.items.pop().unwrap();
-        let entry = &mut self.entries[first.0];
+        let entry = &mut self.entries[first.id.0];
         entry.index = None;
         let state = Popped {
-            id: first,
+            id: first.id,
             node: entry.node,
             horizontal: entry.horizontal,
-            priority: entry.priority,
+            priority: first.priority,
         };
         if !self.items.is_empty() {
             self.place(0, last);
@@ -139,30 +156,22 @@ impl PriorityQueue {
     ) -> Result<(), Error> {
         let entry = self.entries.get(id.0).ok_or(Error::InvalidGraph)?;
         let index = entry.index.ok_or(Error::InvalidGraph)?;
-        if self.items.get(index) != Some(&id) || priority >= entry.priority {
+        if self
+            .items
+            .get(index)
+            .is_none_or(|item| item.id != id || priority >= item.priority)
+        {
             return Err(Error::InvalidGraph);
         }
         reserve(work, index + 1, 1)?;
-        self.entries[id.0].priority = priority;
+        self.items[index].priority = priority;
         self.sift_up(index);
         Ok(())
     }
 
-    fn place(&mut self, index: usize, id: EntryId) {
-        self.items[index] = id;
-        self.entries[id.0].index = Some(index);
-    }
-
-    fn less(&self, a: EntryId, b: EntryId) -> bool {
-        let left = self.entries[a.0].priority;
-        let right = self.entries[b.0].priority;
-        // Preserve Go's exact comparison with NaN. It does not fall through
-        // to the insertion-order tie-break unless priorities compare equal.
-        if left != right {
-            left < right
-        } else {
-            a.0 < b.0
-        }
+    fn place(&mut self, index: usize, item: Item) {
+        self.items[index] = item;
+        self.entries[item.id.0].index = Some(index);
     }
 
     fn sift_up(&mut self, mut index: usize) {
@@ -170,7 +179,7 @@ impl PriorityQueue {
         while index > 0 {
             let parent = (index - 1) / 2;
             let next = self.items[parent];
-            if !self.less(item, next) {
+            if !item.less(next) {
                 break;
             }
             self.place(index, next);
@@ -187,17 +196,13 @@ impl PriorityQueue {
                 break;
             };
             let right = left + 1;
-            let child = if self
-                .items
-                .get(right)
-                .is_some_and(|&next| self.less(next, first))
-            {
+            let child = if self.items.get(right).is_some_and(|next| next.less(first)) {
                 right
             } else {
                 left
             };
             let next = self.items[child];
-            if !self.less(next, item) {
+            if !next.less(item) {
                 break;
             }
             self.place(index, next);

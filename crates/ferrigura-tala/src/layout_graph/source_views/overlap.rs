@@ -2,19 +2,18 @@
 // Source: D2 b463ea5, internal/layoutgraph/{graph,node,work_batch}.go.
 
 use std::cell::Cell;
-use std::collections::{HashMap, HashSet};
 use std::thread::LocalKey;
 
 use super::snapshot::placement_transaction::ExistingOverlaps;
 use super::{GraphArena, NodeState, ViewId};
-use crate::fast_hash::FastHashSet;
+use crate::fast_hash::{FastHashMap, FastHashSet};
 use crate::{
     Error, Point,
     geometry::Box,
     layout_graph::{
         Shape,
         geometry::{boxes_overlap, go_max, segment_intersects_box},
-        scratch::{MAX_RETAINED_ENTRIES, Scratch, ScratchLease},
+        scratch::{MAX_RETAINED_ENTRIES, Pool, Scratch, ScratchLease},
     },
     limits::{WorkError, WorkGuard},
     ovg_seed::D2ShapeKind,
@@ -32,11 +31,11 @@ struct OverlapExceptions {
 }
 
 thread_local! {
-    static OVERLAP_EXCEPTIONS: Cell<Option<OverlapExceptions>> = const { Cell::new(None) };
+    static OVERLAP_EXCEPTIONS: Pool<OverlapExceptions> = const { Cell::new(None) };
 }
 
 impl Scratch for OverlapExceptions {
-    fn pool() -> &'static LocalKey<Cell<Option<Self>>> {
+    fn pool() -> &'static LocalKey<Pool<Self>> {
         &OVERLAP_EXCEPTIONS
     }
 
@@ -91,7 +90,7 @@ impl GraphArena {
         node: usize,
         point: Point,
         exceptions: &[usize],
-        pairs: Option<&HashMap<usize, HashSet<usize>>>,
+        pairs: Option<&FastHashMap<usize, FastHashSet<usize>>>,
         work: &mut WorkGuard<'_>,
     ) -> Result<bool, Error> {
         let record = self

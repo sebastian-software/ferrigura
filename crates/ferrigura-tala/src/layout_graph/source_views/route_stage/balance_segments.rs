@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/routing/{postprocess,balance_route_guard,port_interior_balance}.go.
 
-use std::collections::HashSet;
-
 use super::{
     Error, GraphArena, SourceRouteGuard, ViewId,
     mutation::{PendingRouteStage, RouteMutations},
 };
+use crate::fast_hash::FastHashSet;
 use crate::limits::Cancellation;
 use crate::node_shape::D2ShapeKind;
 use crate::{Point, quality::EVALUATION_LIMIT};
@@ -63,7 +62,7 @@ impl GraphArena {
         special: &[usize],
         guard: &mut SourceRouteGuard<'_>,
     ) -> Result<(), Error> {
-        let mut approaches = HashSet::new();
+        let mut approaches = FastHashSet::default();
         for &edge in regular {
             guard.step()?;
             if self.has_fixed_balancing_ports(edge) {

@@ -330,16 +330,23 @@ fn js_round(number: f64) -> f64 {
 /// `Number.prototype.toString` of JavaScript, which writes the channels of a color.
 pub use crate::value::number_text as js_number;
 
+/// Whether `color` is a `#` and 3, 4, 6 or 8 hexadecimal digits.
+fn is_hex(color: &str) -> bool {
+    color.strip_prefix('#').is_some_and(|hex| {
+        matches!(hex.len(), 3 | 4 | 6 | 8) && hex.bytes().all(|byte| byte.is_ascii_hexdigit())
+    })
+}
+
 /// `hex` of `color/hex.ts`: `#rgb`, `#rgba`, `#rrggbb` and `#rrggbbaa`.
 fn parse_hex(color: &str) -> Option<Channels> {
-    let hex = color.strip_prefix('#')?;
-    let length = hex.len();
-    if !matches!(length, 3 | 4 | 6 | 8) || !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+    if !is_hex(color) {
         return None;
     }
+    let hex = &color[1..];
+    let length = hex.len();
     let dec = u32::from_str_radix(hex, 16).ok()?;
 
-    let has_alpha = length % 4 == 0;
+    let has_alpha = length.is_multiple_of(4);
     let is_full_length = length > 4;
     let multiplier: f64 = if is_full_length { 1.0 } else { 17.0 };
     let bits: i64 = if is_full_length { 8 } else { 4 };
@@ -1079,6 +1086,12 @@ pub fn luminance(color: &str) -> Result<f64, ThemeError> {
     Ok(lang_round(value))
 }
 
+/// Whether khroma reads `color`: the colors whose [`luminance`] is not an error.
+#[must_use]
+pub fn is_color(color: &str) -> bool {
+    is_hex(color) || parse(color).is_ok()
+}
+
 /// `isLight` of `methods/is_light.ts`: a luminance of at least one half.
 ///
 /// # Errors
@@ -1386,6 +1399,43 @@ mod tests {
         assert!(darken("rgb(a,2,3)", 1.0).is_err());
         assert!(invert("", 100.0).is_err());
         assert!(is_dark("#12345").is_err());
+    }
+
+    #[test]
+    fn a_color_is_a_text_khroma_reads() {
+        for color in [
+            "#fff",
+            "#FFF8",
+            "#1a2B3c",
+            "#1a2b3c4d",
+            "red",
+            "RebeccaPurple",
+            "transparent",
+            "rgb(1, 2, 3)",
+            "rgba(1, 2, 3, 0.5)",
+            "hsl(120, 50%, 50%)",
+        ] {
+            assert!(is_color(color), "{color}");
+            assert!(luminance(color).is_ok(), "{color}");
+        }
+        for other in [
+            "",
+            "#",
+            "#12",
+            "#12345",
+            "#1234567",
+            "#ggg",
+            "#+12",
+            "fff",
+            "unreadable",
+            "rgb(1, 2)",
+            "rgb(1., 2, 3)",
+            "rgb(1e, 2, 3)",
+            "url(#a)",
+        ] {
+            assert!(!is_color(other), "{other}");
+            assert!(luminance(other).is_err(), "{other}");
+        }
     }
 
     #[test]

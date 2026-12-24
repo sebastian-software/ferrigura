@@ -9,20 +9,18 @@
 //! `docs/diagrams/flowchart.md#labels`.
 
 use std::borrow::Cow;
-use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::ops::Deref as _;
 
 use ferrigura_model::flowchart::LabelType;
 use ferrigura_text::{
-    Face, FontStyle, FontWeight, Run, Script, TextError, TextFormat, Word, layout_width, measure,
-    measure_line_metrics, split_line_keeping_words, split_line_to_fit_width, text_box,
+    Face, FontStyle, FontWeight, Run, Script, TextError, TextFormat, layout_width, measure,
+    measure_line_metrics, split_wide_word, text_box,
 };
 
 use super::geom::{BBox, Point};
 use crate::RenderError;
 use crate::common::decode_entities;
-use crate::fast_hash::FastHashMap;
 use crate::fonts::FontFace;
 use crate::svg::{escape_into, label_text_into, push_number};
 use ferrigura_syntax::label::{
@@ -158,7 +156,10 @@ impl LabelLayout {
         self.lines
             .iter()
             .flat_map(|line| &line.runs)
-            .flat_map(|run| word_runs(&run.text, &run.face, run.lead.as_deref()))
+            .flat_map(|run| {
+                let WordRuns { runs, len } = word_runs(&run.text, &run.face, run.lead.as_deref());
+                runs.into_iter().take(len)
+            })
             .collect()
     }
 
@@ -581,10 +582,8 @@ fn measure_label(
     // Markdown label, emphasis, code spans and list items.
     let decoded = decode_entities(spec.text);
     let source = label_source(&decoded, spec.label_type == LabelType::Markdown, false);
-    let lines: Vec<Vec<LabelWord>> = label_lines(&source.text, source.markup)
-        .iter()
-        .map(|line| words_of(line))
-        .collect();
+    let read = label_lines(&source.text, source.markup);
+    let lines: Vec<Vec<LabelWord>> = read.iter().map(|line| words_of(line)).collect();
 
     let width = spec.width;
     let fonts: Cow<'_, crate::fonts::FontContext> = spec
@@ -668,16 +667,6 @@ fn measure_label(
         };
         among(&faces[4..]) && !std::ptr::eq(face, &*normal) && !among(&faces[..4])
     };
-    let font_face_for = |face: &Face| -> &FontFace {
-        if std::ptr::eq(face, &*normal) {
-            return &normal;
-        }
-        faces
-            .iter()
-            .flatten()
-            .find(|candidate| std::ptr::eq(face, &***candidate))
-            .unwrap_or(&normal)
-    };
 
     // The face of the space before a word, when it is not the word's own: the text face of a code
     // span's style, for a code word that follows text (`TEXT_SPACE`).
@@ -692,31 +681,25 @@ fn measure_label(
         })?;
         Some(faces[slot - 4].as_ref().unwrap_or(&normal))
     };
-    let measure_one = |word: &Word<'_>, leading: bool, size: f64| -> Result<f64, TextError> {
-        measure_word(
-            word,
-            leading,
-            size,
-            lead_for(&word.text, word.face, leading).map(FontFace::deref),
-        )
-    };
 
-    enum Piece<'f> {
-        Unmeasured {
-            text: String,
-            face: &'f FontFace,
-            lead: Option<&'f FontFace>,
-            format: TextFormat,
-        },
-        Measured {
-            text: String,
-            face: &'f FontFace,
-            lead: Option<&'f FontFace>,
-            format: TextFormat,
-            width: f64,
-            ink: ferrigura_text::Extent,
-        },
+    // A word of a line as it is drawn, with its box once it is measured at the label's size.
+    struct Piece<'f> {
+        text: String,
+        face: &'f FontFace,
+        lead: Option<&'f FontFace>,
+        format: TextFormat,
+        measured: Option<(f64, ferrigura_text::Extent)>,
     }
+    let piece_of = |word: &LabelWord, leading: bool| {
+        let face = face_for_style(word.style);
+        Piece {
+            text: rendered_word(&word.text, leading),
+            face,
+            lead: lead_for(&word.text, face, leading),
+            format: format_of(word.style),
+            measured: None,
+        }
+    };
 
     let same_size = wrap_size == font_size;
     let pieces: Vec<Vec<Piece<'_>>> = if width == f64::INFINITY && wrap_size.is_finite() {
@@ -725,15 +708,7 @@ fn measure_label(
             .map(|line| {
                 line.iter()
                     .enumerate()
-                    .map(|(index, word)| {
-                        let face = face_for_style(word.style);
-                        Piece::Unmeasured {
-                            text: rendered_word(&word.text, index != 0),
-                            face,
-                            lead: lead_for(&word.text, face, index != 0),
-                            format: format_of(word.style),
-                        }
-                    })
+                    .map(|(index, word)| piece_of(word, index != 0))
                     .collect()
             })
             .collect()
@@ -748,147 +723,70 @@ fn measure_label(
             let mut line_pieces = Vec::with_capacity(line.len());
             let mut whole_width = 0.0;
             for (index, word) in line.iter().enumerate() {
-                let face = face_for_style(word.style);
-                let lead = lead_for(&word.text, face, index != 0);
-                let format = format_of(word.style);
-                let text = rendered_word(&word.text, index != 0);
-                let size = format.size(face, wrap_size)?;
+                let mut piece = piece_of(word, index != 0);
+                let size = piece.format.size(piece.face, wrap_size)?;
+                let runs = word_runs(&piece.text, piece.face, piece.lead.map(FontFace::deref));
                 if same_size {
-                    match measure_line_metrics(
-                        &word_runs(&text, face, lead.map(FontFace::deref)),
-                        size,
-                    ) {
-                        Ok((advance, ink)) => {
-                            first_pass.push(advance);
-                            whole_width += advance;
-                            line_pieces.push(Piece::Measured {
-                                text,
-                                face,
-                                lead,
-                                format,
-                                width: advance,
-                                ink,
-                            });
-                        }
-                        Err(_) => {
-                            // Fall back to advance-only measurement so outline errors on words
-                            // that wrap away are deferred to placement, matching the two-pass path.
-                            let advance =
-                                word_advance(&text, face, lead.map(FontFace::deref), size)?;
-                            first_pass.push(advance);
-                            whole_width += advance;
-                            line_pieces.push(Piece::Unmeasured {
-                                text,
-                                face,
-                                lead,
-                                format,
-                            });
-                        }
-                    }
-                } else {
-                    let advance = word_advance(&text, face, lead.map(FontFace::deref), size)?;
-                    first_pass.push(advance);
-                    whole_width += advance;
-                    line_pieces.push(Piece::Unmeasured {
-                        text,
-                        face,
-                        lead,
-                        format,
-                    });
+                    // An outline error is left to the placement: a font that cannot give a box
+                    // can still give the advances that wrap the label.
+                    piece.measured = measure_line_metrics(&runs, size).ok();
                 }
+                let advance = match piece.measured {
+                    Some((advance, _)) => advance,
+                    None => runs_advance(&runs, size)?,
+                };
+                first_pass.push(advance);
+                whole_width += advance;
+                line_pieces.push(piece);
             }
             if whole_width <= width {
                 pieces.push(line_pieces);
                 continue;
             }
-            let words: Vec<Word> = line
-                .iter()
-                .map(|word| Word {
-                    text: word.text.clone(),
-                    face: face_for_style(word.style),
-                    format: format_of(word.style),
-                })
-                .collect();
-            let wrapped_lines = if words.len() == 1 {
-                let is_original = |line: &[Word]| {
-                    line.len() == 1
-                        && std::ptr::eq(line[0].face, words[0].face)
-                        && line[0].format == words[0].format
-                        && line[0].text == words[0].text
+            // The advance of a text of the word that starts a line.
+            let starting = |index: usize, text: &str| -> Result<f64, TextError> {
+                let word = &line[index];
+                let face = face_for_style(word.style);
+                let run = Run {
+                    text: without_lead(text),
+                    face,
                 };
-                let mut fits = |line: &[Word]| -> Result<bool, TextError> {
-                    if is_original(line) {
-                        return Ok(false);
-                    }
-                    Ok(measure_line_uncached(line, wrap_size, &measure_one)? <= width)
-                };
-                if keep_words {
-                    let limit = width * crate::style::WHOLE_WORD_LIMIT;
-                    let mut whole = |line: &[Word]| -> Result<bool, TextError> {
-                        if is_original(line) {
-                            return Ok(whole_width <= limit);
-                        }
-                        Ok(measure_line_uncached(line, wrap_size, &measure_one)? <= limit)
-                    };
-                    split_line_keeping_words(&words, &mut fits, Some(&mut whole))?
-                } else {
-                    split_line_to_fit_width(&words, &mut fits)?
-                }
-            } else {
-                // Cache only original words. Wrapping also tries transient prefixes and
-                // suffixes of oversized words; retaining those could use quadratic space.
-                let mut advances: WordAdvances<'_> = FastHashMap::default();
-                for (index, word) in words.iter().enumerate() {
-                    let entry = advances
-                        .entry((std::ptr::from_ref(word.face), word.format.script))
-                        .or_default()
-                        .entry(word.text.as_str())
-                        .or_insert([None; 2]);
-                    entry[usize::from(index != 0)] = Some(first_pass[index]);
-                }
-                let mut measured_width = |line: &[Word]| -> Result<f64, TextError> {
-                    let mut total = 0.0;
-                    for (index, word) in line.iter().enumerate() {
-                        let variant = usize::from(index != 0);
-                        let cached = advances
-                            .get_mut(&(std::ptr::from_ref(word.face), word.format.script))
-                            .and_then(|words| words.get_mut(word.text.as_str()));
-                        let advance =
-                            if let Some(value) = cached.as_ref().and_then(|entry| entry[variant]) {
-                                value
-                            } else {
-                                let value = measure_one(word, variant != 0, wrap_size)?;
-                                if let Some(entry) = cached {
-                                    entry[variant] = Some(value);
-                                }
-                                value
-                            };
-                        total += advance;
-                    }
-                    Ok(total)
-                };
-                if keep_words {
-                    // The default's rule: a word wider than the wrapping width stays one line, up
-                    // to a bound.
-                    let limit = width * crate::style::WHOLE_WORD_LIMIT;
-                    let measured = std::cell::RefCell::new(measured_width);
-                    let mut fits = |line: &[Word]| Ok((measured.borrow_mut())(line)? <= width);
-                    let mut whole = |line: &[Word]| Ok((measured.borrow_mut())(line)? <= limit);
-                    split_line_keeping_words(&words, &mut fits, Some(&mut whole))?
-                } else {
-                    split_line_to_fit_width(&words, &mut |line| Ok(measured_width(line)? <= width))?
-                }
+                runs_advance(&[run], format_of(word.style).size(face, wrap_size)?)
             };
-            for wrapped_line in wrapped_lines {
+            let packed = pack_words(
+                line,
+                width,
+                // The default's rule: a word wider than the wrapping width stays one line, up to
+                // a bound.
+                keep_words.then_some(width * crate::style::WHOLE_WORD_LIMIT),
+                &first_pass,
+                &starting,
+            )?;
+            let mut measured = line_pieces.into_iter().map(Some).collect::<Vec<_>>();
+            for packed_line in packed {
                 pieces.push(
-                    wrapped_line
+                    packed_line
                         .iter()
                         .enumerate()
-                        .map(|(index, word)| Piece::Unmeasured {
-                            text: rendered_word(&word.text, index != 0),
-                            face: font_face_for(word.face),
-                            lead: lead_for(&word.text, word.face, index != 0),
-                            format: word.format,
+                        .map(|(place, packed)| match *packed {
+                            Packed::Word(index) => {
+                                // The word is drawn as it was measured, unless it lost its space.
+                                let same = (place == 0) == (index == 0);
+                                match measured[index].take().filter(|_| same) {
+                                    Some(piece) => piece,
+                                    None => piece_of(&line[index], place != 0),
+                                }
+                            }
+                            Packed::Part(index, text) => {
+                                let face = face_for_style(line[index].style);
+                                Piece {
+                                    text: without_lead(text).to_owned(),
+                                    face,
+                                    lead: None,
+                                    format: format_of(line[index].style),
+                                    measured: None,
+                                }
+                            }
                         })
                         .collect(),
                 );
@@ -903,44 +801,36 @@ fn measure_label(
         let mut last_metrics: Option<(*const Face, Script, ferrigura_text::TextBox)> = None;
         for (index, line) in pieces.into_iter().enumerate() {
             let baseline = font_size * (1.0 + LINE_HEIGHT * index as f64);
-            let mut widths = Vec::with_capacity(line.len());
+            let mut placed = Vec::with_capacity(line.len());
             let mut width_sum = 0.0;
             let mut blank = true;
             for piece in line {
-                let (text, face, lead, format, run_width, ink) = match piece {
-                    Piece::Measured {
-                        text,
-                        face,
-                        lead,
-                        format,
-                        width: run_width,
-                        ink,
-                    } => (text, face, lead, format, run_width, ink),
-                    Piece::Unmeasured {
-                        text,
-                        face,
-                        lead,
-                        format,
-                    } => {
-                        let (run_width, ink) = measure_line_metrics(
-                            &word_runs(&text, face, lead.map(FontFace::deref)),
-                            format.size(face, font_size)?,
-                        )?;
-                        (text, face, lead, format, run_width, ink)
-                    }
+                let (run_width, ink) = match piece.measured {
+                    Some(measured) => measured,
+                    None => measure_line_metrics(
+                        &word_runs(&piece.text, piece.face, piece.lead.map(FontFace::deref)),
+                        piece.format.size(piece.face, font_size)?,
+                    )?,
                 };
-                if blank && text.bytes().any(|b| b != b' ') {
+                if blank && piece.text.bytes().any(|b| b != b' ') {
                     blank = false;
                 }
                 width_sum += run_width;
-                widths.push((text, face, lead, format, run_width, ink));
+                placed.push((piece, run_width, ink));
             }
             let mut x = match spec.anchor {
                 Anchor::Middle => -width_sum / 2.0,
                 Anchor::Start | Anchor::Origin => 0.0,
             };
-            let mut runs = Vec::with_capacity(widths.len());
-            for (text, face, lead, format, run_width, ink) in widths {
+            let mut runs = Vec::with_capacity(placed.len());
+            for (piece, run_width, ink) in placed {
+                let Piece {
+                    text,
+                    face,
+                    lead,
+                    format,
+                    ..
+                } = piece;
                 let face_ptr = std::ptr::from_ref::<Face>(face);
                 let size = format.size(face, font_size)?;
                 let rise = format.rise(face, font_size)?;
@@ -1013,10 +903,6 @@ fn measure_label(
     })
 }
 
-/// The advances of a line's words by face and script, then text: without and with the space
-/// before the word.
-type WordAdvances<'a> = FastHashMap<(*const Face, Script), HashMap<&'a str, [Option<f64>; 2]>>;
-
 /// The text of a word as it is drawn: after the first word of a line, with the space before it,
 /// unless it continues the word before ([`GLUE`]).
 fn rendered_word(text: &str, leading_space: bool) -> String {
@@ -1033,10 +919,89 @@ fn rendered_word(text: &str, leading_space: bool) -> String {
     }
 }
 
+/// The text of a word as it is drawn at the start of a line: [`rendered_word`] without the space.
+fn without_lead(text: &str) -> &str {
+    let text = text.strip_prefix(TEXT_SPACE).unwrap_or(text);
+    text.strip_prefix(GLUE).unwrap_or(text)
+}
+
+/// A word of a line that [`pack_words`] made.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Packed<'a> {
+    /// The word of the label line with this index.
+    Word(usize),
+    /// A part of the word with this index, split because the word is too wide for a line.
+    Part(usize, &'a str),
+}
+
+/// Packs the words of a line into lines of at most `width`, as
+/// [`ferrigura_text::split_line_to_fit_width`] does, or
+/// [`ferrigura_text::split_line_keeping_words`] with `whole`, the width up to which a word that
+/// is too wide stays one line. The words hold no space, so there is no joiner among them.
+///
+/// `advances` are the advances of the words where they stand: the first at the start of a line, any
+/// other with the space before it. `starting` measures a word, or a part of one, at the start of a
+/// line. The width of a line is the sum of its advances in order, so it grows with the line.
+///
+/// # Errors
+///
+/// As [`ferrigura_text::split_line_to_fit_width`], and the first error `starting` reports.
+fn pack_words<'a>(
+    words: &'a [LabelWord<'_>],
+    width: f64,
+    whole: Option<f64>,
+    advances: &[f64],
+    starting: &dyn Fn(usize, &str) -> Result<f64, TextError>,
+) -> Result<Vec<Vec<Packed<'a>>>, TextError> {
+    if words.iter().any(|word| word.text.contains('\n')) {
+        return Err(TextError::NewlineInLine);
+    }
+    let mut lines = Vec::new();
+    let mut line = Vec::new();
+    let mut line_width = 0.0;
+    for (index, word) in words.iter().enumerate() {
+        if !line.is_empty() {
+            let with_word = line_width + advances[index];
+            if with_word <= width {
+                line.push(Packed::Word(index));
+                line_width = with_word;
+                continue;
+            }
+            // The word starts the next line.
+            lines.push(std::mem::take(&mut line));
+        }
+        let alone = if index == 0 {
+            advances[0]
+        } else {
+            starting(index, &word.text)?
+        };
+        if alone <= width {
+            line.push(Packed::Word(index));
+            line_width = alone;
+        } else if whole.is_some_and(|limit| alone <= limit) {
+            lines.push(vec![Packed::Word(index)]);
+        } else {
+            let (parts, last_fits) = split_wide_word(&word.text, &mut |part| {
+                line_width = starting(index, part)?;
+                Ok(line_width <= width)
+            })?;
+            lines.extend(parts.iter().map(|part| vec![Packed::Part(index, part)]));
+            if last_fits {
+                // The words after it can share the line of the last part, which was measured last.
+                line = lines.pop().unwrap_or_default();
+            }
+        }
+    }
+    if !line.is_empty() {
+        lines.push(line);
+    }
+    Ok(lines)
+}
+
 /// A word of a label line: its text as it is drawn, and its style bits.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct LabelWord {
-    text: String,
+struct LabelWord<'a> {
+    text: Cow<'a, str>,
     style: u8,
 }
 
@@ -1052,7 +1017,7 @@ const TEXT_SPACE: char = '\u{2063}';
 
 /// The words of a line read by `label_lines`: its pieces split at the spaces. A word whose text
 /// changes style is split there into words that carry [`GLUE`].
-fn words_of(line: &[TextPiece]) -> Vec<LabelWord> {
+fn words_of(line: &[TextPiece]) -> Vec<LabelWord<'_>> {
     let mut words = Vec::new();
     // Whether the last word ends the text so far, so that a piece starting with text continues it.
     let mut open = false;
@@ -1071,11 +1036,11 @@ fn words_of(line: &[TextPiece]) -> Vec<LabelWord> {
                 space_style = piece.style;
             }
             let text = if index == 0 && open {
-                format!("{GLUE}{text}")
+                Cow::Owned(format!("{GLUE}{text}"))
             } else if piece.style & CODE != 0 && space_style & CODE == 0 && !words.is_empty() {
-                format!("{TEXT_SPACE}{text}")
+                Cow::Owned(format!("{TEXT_SPACE}{text}"))
             } else {
-                text.to_owned()
+                Cow::Borrowed(text)
             };
             words.push(LabelWord {
                 text,
@@ -1113,51 +1078,44 @@ fn style_slot(style: u8) -> usize {
 
 /// The runs of a word as drawn: its text in its face, or, when `lead` is given and the text starts
 /// with a space, that space in `lead` and the rest in the face.
-fn word_runs<'t, 'f>(text: &'t str, face: &'f Face, lead: Option<&'f Face>) -> Vec<Run<'t, 'f>> {
+fn word_runs<'t, 'f>(text: &'t str, face: &'f Face, lead: Option<&'f Face>) -> WordRuns<'t, 'f> {
     match (lead, text.strip_prefix(' ')) {
-        (Some(lead), Some(rest)) => vec![
-            Run {
-                text: &text[..1],
-                face: lead,
-            },
-            Run { text: rest, face },
-        ],
-        _ => vec![Run { text, face }],
+        (Some(lead), Some(rest)) => WordRuns {
+            runs: [
+                Run {
+                    text: &text[..1],
+                    face: lead,
+                },
+                Run { text: rest, face },
+            ],
+            len: 2,
+        },
+        _ => WordRuns {
+            runs: [Run { text, face }; 2],
+            len: 1,
+        },
+    }
+}
+
+/// The one or two runs of a word.
+struct WordRuns<'t, 'f> {
+    runs: [Run<'t, 'f>; 2],
+    len: usize,
+}
+
+impl<'t, 'f> std::ops::Deref for WordRuns<'t, 'f> {
+    type Target = [Run<'t, 'f>];
+    fn deref(&self) -> &Self::Target {
+        &self.runs[..self.len]
     }
 }
 
 /// The advance of a word's runs ([`word_runs`]) at `size`, each run snapped as Chromium lays it
 /// out.
-fn word_advance(text: &str, face: &Face, lead: Option<&Face>, size: f64) -> Result<f64, TextError> {
+fn runs_advance(runs: &[Run<'_, '_>], size: f64) -> Result<f64, TextError> {
     let mut total = 0.0;
-    for run in word_runs(text, face, lead) {
+    for run in runs {
         total += layout_width(measure(run.face, run.text, size)?);
-    }
-    Ok(total)
-}
-
-fn measure_word(
-    word: &Word<'_>,
-    leading_space: bool,
-    size: f64,
-    lead: Option<&Face>,
-) -> Result<f64, TextError> {
-    word_advance(
-        &rendered_word(&word.text, leading_space),
-        word.face,
-        lead,
-        word.format.size(word.face, size)?,
-    )
-}
-
-fn measure_line_uncached(
-    line: &[Word<'_>],
-    size: f64,
-    measure_one: &dyn Fn(&Word<'_>, bool, f64) -> Result<f64, TextError>,
-) -> Result<f64, TextError> {
-    let mut total = 0.0;
-    for (index, word) in line.iter().enumerate() {
-        total += measure_one(word, index != 0, size)?;
     }
     Ok(total)
 }
@@ -1241,6 +1199,8 @@ fn strip_suffix_ignore_case<'a>(text: &'a str, suffix: &str) -> Option<&'a str> 
 
 #[cfg(test)]
 mod tests {
+    use ferrigura_text::{Word, split_line_keeping_words};
+
     use super::*;
 
     fn spec<'a>(text: &'a str, label_type: LabelType, styles: &'a [String]) -> LabelSpec<'a> {
@@ -1288,6 +1248,83 @@ mod tests {
                 .iter()
                 .all(|family| *family == ferrigura_text::FontFamily::Mono)
         );
+    }
+
+    #[test]
+    fn packs_the_words_of_a_line_as_the_port_of_split_text_does() {
+        let fonts = crate::fonts::FontContext::bundled();
+        let face = fonts.face(FontWeight::Normal, FontStyle::Normal).unwrap();
+        // Advances that do not add up exactly, so that the order of the sum shows.
+        let advance = |text: &str, leading: bool| -> Result<f64, TextError> {
+            let units: f64 = text.chars().map(|c| f64::from(c as u32 % 7) + 0.1).sum();
+            Ok(units + if leading { 0.3 } else { 0.0 })
+        };
+        let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut next = |range: u64| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state % range
+        };
+        for _ in 0..3000 {
+            let words: Vec<LabelWord> = (0..1 + next(6))
+                .map(|_| LabelWord {
+                    text: (0..1 + next(9))
+                        .map(|_| {
+                            ["a", "e\u{301}", "m", "W", "\u{1f44d}\u{1f3fd}"][next(5) as usize]
+                        })
+                        .collect::<String>()
+                        .into(),
+                    style: 0,
+                })
+                .collect();
+            let width = next(400) as f64 / 10.0 - 1.0;
+            let limit = (next(2) == 0).then_some(width * 1.7);
+            let advances: Vec<f64> = words
+                .iter()
+                .enumerate()
+                .map(|(index, word)| advance(&word.text, index != 0).unwrap())
+                .collect();
+            let packed = pack_words(&words, width, limit, &advances, &|_, text| {
+                advance(text, false)
+            })
+            .unwrap();
+            let packed: Vec<Vec<&str>> = packed
+                .iter()
+                .map(|line| {
+                    line.iter()
+                        .map(|packed| match *packed {
+                            Packed::Word(index) => &*words[index].text,
+                            Packed::Part(_, text) => text,
+                        })
+                        .collect()
+                })
+                .collect();
+            let line_width = |line: &[Word]| -> Result<f64, TextError> {
+                let mut total = 0.0;
+                for (index, word) in line.iter().enumerate() {
+                    total += advance(&word.text, index != 0)?;
+                }
+                Ok(total)
+            };
+            let line: Vec<Word> = words
+                .iter()
+                .map(|word| Word::new(&*word.text, &face))
+                .collect();
+            let ported = split_line_keeping_words(
+                &line,
+                &mut |line| Ok(line_width(line)? <= width),
+                limit
+                    .map(|limit| move |line: &[Word]| Ok(line_width(line)? <= limit))
+                    .as_mut(),
+            )
+            .unwrap();
+            let ported: Vec<Vec<&str>> = ported
+                .iter()
+                .map(|line| line.iter().map(|word| word.text.as_str()).collect())
+                .collect();
+            assert_eq!(packed, ported, "{width} {limit:?}");
+        }
     }
 
     /// Mermaid 13's `label.spec.ts` input (D710): `<sub>` and `<sup>` are measured and drawn at the

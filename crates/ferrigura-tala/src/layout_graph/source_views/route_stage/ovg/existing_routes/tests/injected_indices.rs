@@ -2,6 +2,7 @@
 // Source: D2 b463ea5, internal/routing/standalone_router_test.go.
 
 use super::*;
+use crate::fast_hash::FastHashSet;
 use crate::layout_graph::source_views::{route_stage::MAX_ROUTE_STAGE_WORK, tests::arena};
 use crate::node_shape::D2ShapeKind;
 
@@ -101,7 +102,7 @@ fn source_additional_routing_indexes_each_injected_visibility_vertex() {
         .route_source_additional_edges(
             view,
             &[SELECTED],
-            &HashSet::from([SELECTED]),
+            &FastHashSet::from_iter([SELECTED]),
             OvgBuildLimits::default(),
             Cancellation::None,
         )

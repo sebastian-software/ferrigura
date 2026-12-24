@@ -2,13 +2,12 @@
 // Source: D2 b463ea5, internal/trees/{layout,preprocess_helpers}.go and
 // internal/layoutgraph/node.go (table reachability).
 
-use std::collections::{HashMap, HashSet};
-
 use super::{EdgeDirection, Error, Preprocessing, TreeId, TreeMaps};
+use crate::fast_hash::{FastBuildHasher, FastHashMap, FastHashSet};
 use crate::layout_graph::Shape;
 
 impl Preprocessing<'_, '_, '_> {
-    pub(super) fn extract_trees(&mut self) -> Result<HashMap<usize, Vec<TreeId>>, Error> {
+    pub(super) fn extract_trees(&mut self) -> Result<FastHashMap<usize, Vec<TreeId>>, Error> {
         let order = self.container_order()?;
         for &edge in &self.arena.view(self.view).edges {
             self.work
@@ -27,7 +26,7 @@ impl Preprocessing<'_, '_, '_> {
             }
         }
 
-        let mut trees = HashMap::new();
+        let mut trees = FastHashMap::default();
         for container in order {
             self.step()?;
             let hierarchy = container
@@ -48,9 +47,9 @@ impl Preprocessing<'_, '_, '_> {
     fn extract_trees_in_container(
         &mut self,
         container: Option<usize>,
-    ) -> Result<HashMap<usize, Vec<TreeId>>, Error> {
+    ) -> Result<FastHashMap<usize, Vec<TreeId>>, Error> {
         let nodes = self.children(container).to_vec();
-        let mut records = HashMap::with_capacity(nodes.len());
+        let mut records = FastHashMap::with_capacity_and_hasher(nodes.len(), FastBuildHasher);
         let mut tables = Vec::new();
         for &node in &nodes {
             self.step()?;
@@ -94,7 +93,7 @@ impl Preprocessing<'_, '_, '_> {
             }
         }
 
-        let mut trees = HashMap::new();
+        let mut trees = FastHashMap::default();
         for node in self.arena.view(self.view).nodes.clone() {
             self.step()?;
             let Some(roots) = found.roots.get(&node) else {
@@ -116,7 +115,7 @@ impl Preprocessing<'_, '_, '_> {
     }
 
     fn fringe_nodes(&mut self, nodes: &[usize]) -> Result<Vec<usize>, Error> {
-        let mut in_set = HashSet::with_capacity(nodes.len());
+        let mut in_set = FastHashSet::with_capacity_and_hasher(nodes.len(), FastBuildHasher);
         for &node in nodes {
             self.step()?;
             in_set.insert(node);
@@ -137,9 +136,9 @@ impl Preprocessing<'_, '_, '_> {
     fn find_terminals(
         &mut self,
         tables: &[usize],
-        records: &HashMap<usize, TreeId>,
-    ) -> Result<HashSet<usize>, Error> {
-        let mut terminals = HashSet::new();
+        records: &FastHashMap<usize, TreeId>,
+    ) -> Result<FastHashSet<usize>, Error> {
+        let mut terminals = FastHashSet::default();
         for &table in tables {
             self.step()?;
             if !terminals.contains(&table) {
@@ -179,8 +178,8 @@ impl Preprocessing<'_, '_, '_> {
     fn attach_fringe_node(
         &mut self,
         node: usize,
-        records: &HashMap<usize, TreeId>,
-        terminals: &mut HashSet<usize>,
+        records: &FastHashMap<usize, TreeId>,
+        terminals: &mut FastHashSet<usize>,
         found: &mut TreeMaps,
     ) -> Result<(), Error> {
         let [edge] = self.incident(node) else {
@@ -210,7 +209,7 @@ impl Preprocessing<'_, '_, '_> {
         if roots.is_empty() {
             return Ok(());
         }
-        let mut directions = HashSet::new();
+        let mut directions = FastHashSet::default();
         for &root in &roots {
             self.step()?;
             directions.insert(self.dominant_direction(root, true)?);
@@ -249,7 +248,7 @@ impl Preprocessing<'_, '_, '_> {
     fn filter_terminal_trees(
         &mut self,
         roots: &[TreeId],
-        terminals: &HashSet<usize>,
+        terminals: &FastHashSet<usize>,
     ) -> Result<Vec<TreeId>, Error> {
         let mut output = Vec::new();
         for &root in roots {
@@ -264,14 +263,14 @@ impl Preprocessing<'_, '_, '_> {
     fn table_component(
         &mut self,
         start: usize,
-        scope: &HashMap<usize, TreeId>,
+        scope: &FastHashMap<usize, TreeId>,
     ) -> Result<Vec<usize>, Error> {
         let start_parent = self.arena.ordered_graph.nodes[start].parent;
         let start_graph = self.arena.node_state[start]
             .graph
             .ok_or(Error::InvalidGraph)?;
         let mut reachable = vec![start];
-        let mut seen = HashSet::from([start]);
+        let mut seen = FastHashSet::from_iter([start]);
         let mut visit = |node, reachable: &mut Vec<_>| {
             if scope.contains_key(&node) && seen.insert(node) {
                 reachable.push(node);

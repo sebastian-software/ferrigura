@@ -378,6 +378,63 @@ classDiagram
 }
 
 #[test]
+fn ids_with_letters_beyond_ascii_and_tabs_stay_unique_link_targets() {
+    let (config, globals, light) = make_setup(|_| {});
+    let section = Section::of(&config);
+    let theme = ThemeView {
+        light: &light,
+        dark: None,
+    };
+    let hrefs = |svg: &str| -> Vec<String> {
+        svg.split("href=\"")
+            .skip(1)
+            .map(|rest| rest[..rest.find('"').expect("the end of the target")].to_owned())
+            .collect()
+    };
+
+    // Letters of any script are written as they are.
+    let diagram =
+        parse_flowchart("flowchart TD\n  Größe --> Öl\n  click Größe \"#g-flowchart-Öl-1\"\n")
+            .expect("the diagram parses");
+    let svg = flowchart::render(&Context {
+        fonts: None,
+        diagram: &diagram,
+        id: "g",
+        theme,
+        globals: &globals,
+        section: &section,
+    })
+    .expect("renders");
+    assert!(svg.contains("id=\"g-flowchart-Größe-0\""), "{svg}");
+    assert!(svg.contains("id=\"g-flowchart-Öl-1\""), "{svg}");
+    assert_eq!(hrefs(&svg), ["#g-flowchart-Öl-1"]);
+
+    // XML reads a tab in an attribute as a space, so the two names would give one id. The later
+    // node takes a suffix, and the link to it follows.
+    let diagram = parse_class(
+        "classDiagram\n  class `Foo Bar`\n  class `Foo#9;Bar`\n  \
+         click `Foo Bar` href \"#g-classId-Foo Bar\"\n  \
+         click `Foo#9;Bar` href \"#g-classId-Foo#9;Bar\"\n",
+    )
+    .expect("the diagram parses");
+    let svg = ferrigura_render::class::render(&Context {
+        fonts: None,
+        diagram: &diagram,
+        id: "g",
+        theme,
+        globals: &globals,
+        section: &section,
+    })
+    .expect("renders");
+    assert!(svg.contains("id=\"g-classId-Foo Bar\""), "{svg}");
+    assert!(svg.contains("id=\"g-classId-Foo Bar-1\""), "{svg}");
+    assert_eq!(
+        hrefs(&svg),
+        ["#g-classId-Foo Bar", "#g-classId-Foo%20Bar-1"]
+    );
+}
+
+#[test]
 fn unified_path_curves_and_flowchart_curve_styles() {
     let pts1 = [Point::new(0.0, 0.0)];
     let pts2 = [Point::new(0.0, 0.0), Point::new(50.0, 30.0)];

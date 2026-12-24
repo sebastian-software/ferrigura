@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/routing/{ovg,ovg_resource,tuning}.go.
 
-use std::collections::HashSet;
-
 use super::{
     SourceOvgBuild, SourceRouteGuard,
     connection_sweep::{BOTTOM, LEFT, RIGHT, TOP},
@@ -11,6 +9,7 @@ use super::{
     intersections::{descends_counted, node_bounds},
     ports::SourceOvg,
 };
+use crate::fast_hash::FastHashSet;
 use crate::layout_graph::geometry::Bounds;
 use crate::layout_graph::source_views::{GraphArena, ViewId};
 use crate::{Error, Point};
@@ -119,9 +118,16 @@ impl SourceOvg {
             .collect::<Result<Vec<_>, Error>>()?;
         let near_nodes = NearScan::new(arena, &arena.view(view).nodes);
         let owners = self.ordered_port_owners(arena);
-        let mut seen = HashSet::new();
+        let mut seen = FastHashSet::default();
+        // Every layer lies outside the rectangles, so the first one tells which rays are blocked
+        // and what the test of each costs.
+        let enclosed = rectangles.iter().all(|(_, area)| area.within(bounds));
+        #[cfg(test)]
+        let enclosed = enclosed && !work.literal_steps;
+        let mut rays = Vec::new();
         for layer in LAYERS {
             work.step(stage)?;
+            let mut ray = 0;
             let offset = PADDING * f64::from(layer);
             let [[left, right], [top, bottom]] = bounds;
             for &owner in &owners {
@@ -155,14 +161,21 @@ impl SourceOvg {
                                 y: point.y,
                             },
                         ] {
-                            let (blocked, units) = self.port_boundary_ray_blocked(
-                                arena,
-                                owner,
-                                point,
-                                candidate,
-                                direction,
-                                &rectangles,
-                            );
+                            let (blocked, units) = rays.get(ray).copied().unwrap_or_else(|| {
+                                let result = self.port_boundary_ray_blocked(
+                                    arena,
+                                    owner,
+                                    point,
+                                    candidate,
+                                    direction,
+                                    &rectangles,
+                                );
+                                if enclosed {
+                                    rays.push(result);
+                                }
+                                result
+                            });
+                            ray += 1;
                             if blocked {
                                 work.step_many(stage, units + 1)?;
                                 continue;
@@ -244,7 +257,7 @@ impl SourceOvg {
         stage: &mut SourceRouteGuard<'_>,
     ) -> Result<(), Error> {
         work.check()?;
-        let mut seen = HashSet::new();
+        let mut seen = FastHashSet::default();
         for index in 0..self.ports[&owner].len() {
             work.step(stage)?;
             let port = self.ports[&owner][index];

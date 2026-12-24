@@ -700,7 +700,7 @@ fn read_font_file(path: &Path) -> Result<Vec<u8>, TextError> {
     if metadata.len() > MAX_FONT_BYTES {
         return Err(too_large());
     }
-    let mut bytes = Vec::new();
+    let mut bytes = Vec::with_capacity(metadata.len() as usize);
     file.take(MAX_FONT_BYTES + 1)
         .read_to_end(&mut bytes)
         .map_err(read_err)?;

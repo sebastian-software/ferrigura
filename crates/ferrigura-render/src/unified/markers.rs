@@ -541,7 +541,7 @@ pub fn coloured_marker(
 /// solid even on dashed lines. The ring uses the page background to hide the line behind it.
 #[must_use]
 pub fn er_markers(svg_id: &str) -> String {
-    let mut out = String::with_capacity(8 * (280 + svg_id.len()));
+    let mut out = String::with_capacity(8 * (300 + svg_id.len()));
     let push_bar = |out: &mut String, sign: f64, distance: f64| {
         let x = sign * distance;
         out.push_str("M ");
@@ -863,7 +863,7 @@ fn push_class_marker_id_escaped(
 /// hairline of an outline and their colors.
 #[must_use]
 pub fn class_markers(svg_id: &str) -> String {
-    let mut out = String::with_capacity(20 * (250 + svg_id.len()));
+    let mut out = String::with_capacity(20 * (300 + svg_id.len()));
     for kind in [
         ClassKind::Aggregation,
         ClassKind::Extension,

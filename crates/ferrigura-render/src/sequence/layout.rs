@@ -14,7 +14,7 @@ use ferrigura_model::sequence::{CentralConnection, LineType, Placement};
 use super::Renderer;
 use super::actors::stack_height;
 use super::bounds::{get_max, get_min};
-use super::model::{Actor, Extent, MessageModel, NoteModel};
+use super::model::{Extent, MessageModel, NoteModel};
 use super::text::{dimensions, wrap};
 use crate::RenderError;
 
@@ -91,20 +91,20 @@ fn or_default(value: f64, fallback: f64) -> f64 {
     if truthy(value) { value } else { fallback }
 }
 
-impl Renderer<'_> {
+impl<'a> Renderer<'a> {
     /// `getMaxMessageWidthPerActor` (`:1488-1587`): the widest message or note that each actor has
     /// to keep room for, keyed by the actor's key.
     pub(super) fn max_message_width_per_actor(
         &mut self,
-    ) -> Result<BTreeMap<String, f64>, RenderError> {
-        let mut max_width: BTreeMap<String, f64> = BTreeMap::new();
+    ) -> Result<BTreeMap<&'a str, f64>, RenderError> {
+        let mut max_width: BTreeMap<&'a str, f64> = BTreeMap::new();
         let padding = self.conf.wrap_padding;
         let width_conf = self.conf.width;
         let layout = &self.layout;
         let conf = &self.conf;
         let memo = &mut self.memo;
         for msg in &layout.messages {
-            let (Some(from), Some(to)) = (msg.from.as_deref(), msg.to.as_deref()) else {
+            let (Some(from), Some(to)) = (msg.from, msg.to) else {
                 continue;
             };
             let (Some(from_index), Some(to_index)) =
@@ -131,12 +131,12 @@ impl Renderer<'_> {
             let wrapped = if msg.wrap {
                 Cow::Owned(wrap(memo, &msg.text, width_conf - 2.0 * padding, font)?)
             } else {
-                Cow::Borrowed(msg.text.as_str())
+                Cow::Borrowed(&*msg.text)
             };
             let dims = dimensions(memo, &wrapped, font)?;
             let message_width = dims.width + 2.0 * padding;
-            let next_matches = actor.next_actor.as_deref() == Some(from);
-            let prev_matches = actor.prev_actor.as_deref() == Some(from);
+            let next_matches = actor.next_actor == Some(from);
+            let prev_matches = actor.prev_actor == Some(from);
             if is_message && next_matches {
                 bump_max(&mut max_width, to, message_width);
             } else if is_message && prev_matches {
@@ -147,11 +147,11 @@ impl Renderer<'_> {
             } else if msg.placement == Some(Placement::RightOf) {
                 bump_max(&mut max_width, from, message_width);
             } else if msg.placement == Some(Placement::LeftOf) {
-                if let Some(prev) = &actor.prev_actor {
+                if let Some(prev) = actor.prev_actor {
                     bump_max(&mut max_width, prev, message_width);
                 }
             } else if msg.placement == Some(Placement::Over) {
-                if let Some(prev) = &actor.prev_actor {
+                if let Some(prev) = actor.prev_actor {
                     bump_max(&mut max_width, prev, message_width / 2.0);
                 }
                 if actor.next_actor.is_some() {
@@ -167,7 +167,7 @@ impl Renderer<'_> {
     /// the size of the boxes' titles. Returns the height of the header row.
     pub(super) fn calculate_actor_margins(
         &mut self,
-        max_width: &BTreeMap<String, f64>,
+        max_width: &BTreeMap<&str, f64>,
     ) -> Result<f64, RenderError> {
         let padding = self.conf.wrap_padding;
         let width_conf = self.conf.width;
@@ -179,12 +179,12 @@ impl Renderer<'_> {
             let memo = &mut self.memo;
             for actor in &mut self.layout.actors {
                 if actor.wrap {
-                    actor.description = wrap(
+                    actor.description = Cow::Owned(wrap(
                         memo,
                         &actor.description,
                         width_conf - 2.0 * padding,
                         actor_font,
-                    )?;
+                    )?);
                 }
                 let dims = dimensions(memo, &actor.description, actor_font)?;
                 actor.width = if actor.wrap {
@@ -226,7 +226,6 @@ impl Renderer<'_> {
             };
             let next_width = self.layout.actors[index]
                 .next_actor
-                .as_deref()
                 .and_then(|next| self.layout.actor_index(next))
                 .map(|next| self.layout.actors[next].width);
             let actor_width = self.conf.actor_margin;
@@ -251,8 +250,8 @@ impl Renderer<'_> {
             let actor_indices = &self.layout.actor_indices;
             for sequence_box in &mut self.layout.boxes {
                 let mut total_width = 0.0;
-                for key in &sequence_box.actor_keys {
-                    if let Some(&index) = actor_indices.get(key) {
+                for key in sequence_box.actor_keys {
+                    if let Some(&index) = actor_indices.get(key.as_str()) {
                         let actor = &actors[index];
                         total_width +=
                             actor.width + actor.margin.filter(|m| *m != 0.0).unwrap_or(0.0);
@@ -264,7 +263,7 @@ impl Renderer<'_> {
                     && let Some(name) = sequence_box.name.as_deref()
                 {
                     let wrapped = wrap(memo, name, total_width - 2.0 * padding, message_font)?;
-                    sequence_box.name = Some(wrapped);
+                    sequence_box.name = Some(Cow::Owned(wrapped));
                 }
                 let name = sequence_box.name.as_deref().unwrap_or("");
                 let dims = dimensions(memo, name, message_font)?;
@@ -298,7 +297,6 @@ impl Renderer<'_> {
         for index in 0..self.layout.actors.len() {
             let Some(next) = self.layout.actors[index]
                 .next_actor
-                .as_deref()
                 .and_then(|next| self.layout.actor_index(next))
             else {
                 continue;
@@ -312,17 +310,18 @@ impl Renderer<'_> {
     }
 
     /// `buildNoteModel` (`:1701-1771`): the geometry of a note.
-    pub(super) fn build_note_model(&mut self, msg_index: usize) -> Result<NoteModel, RenderError> {
+    pub(super) fn build_note_model(
+        &mut self,
+        msg_index: usize,
+    ) -> Result<NoteModel<'a>, RenderError> {
         let layout = &self.layout;
         let msg = &layout.messages[msg_index];
         let from_index = msg
             .from
-            .as_deref()
             .and_then(|key| layout.actor_index(key))
             .ok_or_else(missing_actor)?;
         let to_index = msg
             .to
-            .as_deref()
             .and_then(|key| layout.actor_index(key))
             .ok_or_else(missing_actor)?;
         let from = &layout.actors[from_index];
@@ -340,7 +339,7 @@ impl Renderer<'_> {
         let measured_text = if should_wrap {
             Cow::Owned(wrap(memo, &msg.text, width_conf, note_font)?)
         } else {
-            Cow::Borrowed(msg.text.as_str())
+            Cow::Borrowed(&*msg.text)
         };
         let mut text_dims = dimensions(memo, &measured_text, note_font)?;
         let width;
@@ -374,7 +373,7 @@ impl Renderer<'_> {
                     note_font,
                 )?)
             } else {
-                Cow::Borrowed(msg.text.as_str())
+                Cow::Borrowed(&*msg.text)
             };
             text_dims = dimensions(memo, &self_text, note_font)?;
             width = if should_wrap {
@@ -396,7 +395,12 @@ impl Renderer<'_> {
             };
         }
         let message = if should_wrap {
-            wrap(memo, &msg.text, width - 2.0 * conf.wrap_padding, note_font)?
+            Cow::Owned(wrap(
+                memo,
+                &msg.text,
+                width - 2.0 * conf.wrap_padding,
+                note_font,
+            )?)
         } else {
             msg.text.clone()
         };
@@ -423,7 +427,7 @@ impl Renderer<'_> {
     pub(super) fn build_message_model(
         &mut self,
         msg_index: usize,
-    ) -> Result<Option<MessageModel>, RenderError> {
+    ) -> Result<Option<MessageModel<'a>>, RenderError> {
         let (
             line_type,
             central,
@@ -439,8 +443,8 @@ impl Renderer<'_> {
             if !is_arrow(msg.line_type) {
                 return Ok(None);
             }
-            let from_key = msg.from.as_deref().unwrap_or("");
-            let to_key = msg.to.as_deref().unwrap_or("");
+            let from_key = msg.from.unwrap_or("");
+            let to_key = msg.to.unwrap_or("");
             let (from_left, from_right) = self.activation_bounds(from_key)?;
             let (to_left, to_right) = self.activation_bounds(to_key)?;
             (
@@ -533,12 +537,12 @@ impl Renderer<'_> {
         let memo = &mut self.memo;
         let msg = &mut self.layout.messages[msg_index];
         if should_wrap && !msg.text.is_empty() {
-            msg.text = wrap(
+            msg.text = Cow::Owned(wrap(
                 memo,
                 &msg.text,
                 get_max(&[Some(bounded_width + 2.0 * padding), Some(conf_width)]),
                 message_font,
-            )?;
+            )?);
         }
         let dims = dimensions(memo, &msg.text, message_font)?;
         let text = msg.text.clone();
@@ -588,16 +592,16 @@ impl Renderer<'_> {
     /// `calculateLoopBounds` (`:2034-2144`): the note and message geometry of every item, and the
     /// width of every block, keyed by the id of the item that opens or continues it. The open
     /// activations of this pass are dropped at the end, as the reference does.
-    pub(super) fn calculate_loop_bounds(&mut self) -> Result<HashMap<String, f64>, RenderError> {
-        let mut arena: Vec<LoopCalc> = Vec::new();
-        let mut loops: HashMap<String, usize> = HashMap::new();
+    pub(super) fn calculate_loop_bounds(&mut self) -> Result<HashMap<&'a str, f64>, RenderError> {
+        let mut arena: Vec<LoopCalc<'a>> = Vec::new();
+        let mut loops: HashMap<&'a str, usize> = HashMap::new();
         let mut stack: Vec<usize> = Vec::new();
         let label_box_width = self.conf.label_box_width;
         let activation_width = self.conf.activation_width;
 
         for msg_index in 0..self.layout.messages.len() {
             let line_type = self.layout.messages[msg_index].line_type;
-            let id = self.layout.messages[msg_index].id.clone();
+            let id = self.layout.messages[msg_index].id;
             match line_type {
                 LineType::LoopStart
                 | LineType::AltStart
@@ -607,7 +611,7 @@ impl Renderer<'_> {
                 | LineType::CriticalStart
                 | LineType::BreakStart => {
                     arena.push(LoopCalc {
-                        id: id.clone(),
+                        id,
                         from: MAX_SAFE,
                         to: -MAX_SAFE,
                         width: 0.0,
@@ -617,8 +621,8 @@ impl Renderer<'_> {
                 LineType::AltElse | LineType::ParAnd | LineType::CriticalOption => {
                     if !self.layout.messages[msg_index].text.is_empty() {
                         let current = stack.pop().ok_or_else(missing_block)?;
-                        loops.insert(arena[current].id.clone(), current);
-                        loops.insert(id.clone(), current);
+                        loops.insert(arena[current].id, current);
+                        loops.insert(id, current);
                         stack.push(current);
                     }
                 }
@@ -629,16 +633,15 @@ impl Renderer<'_> {
                 | LineType::CriticalEnd
                 | LineType::BreakEnd => {
                     let current = stack.pop().ok_or_else(missing_block)?;
-                    loops.insert(arena[current].id.clone(), current);
+                    loops.insert(arena[current].id, current);
                 }
                 LineType::ActiveStart => {
                     let key = self.layout.messages[msg_index]
                         .from
-                        .clone()
                         .ok_or_else(missing_block)?;
-                    let index = self.actor_of(Some(&key))?;
+                    let index = self.actor_of(Some(key))?;
                     let actor = &self.layout.actors[index];
-                    let stacked = self.bounds.activation_count(&key) as f64;
+                    let stacked = self.bounds.activation_count(key) as f64;
                     let x =
                         actor.x + actor.width / 2.0 + ((stacked - 1.0) * activation_width) / 2.0;
                     self.bounds.activations.push(super::model::Activation {
@@ -653,13 +656,10 @@ impl Renderer<'_> {
                     });
                 }
                 LineType::ActiveEnd => {
-                    let key = self.layout.messages[msg_index]
-                        .from
-                        .clone()
-                        .unwrap_or_default();
+                    let key = self.layout.messages[msg_index].from.unwrap_or_default();
                     // `splice(idx, 1).splice(0, 1)`: the removed activation is dropped, and an
                     // index of -1 removes the last one.
-                    let _ = self.bounds.end_activation(&key);
+                    let _ = self.bounds.end_activation(key);
                 }
                 _ => {}
             }
@@ -689,8 +689,8 @@ impl Renderer<'_> {
                     for &open in &stack {
                         if startx == stopx {
                             let msg = &self.layout.messages[msg_index];
-                            let from_index = self.actor_of(msg.from.as_deref())?;
-                            let to_index = self.actor_of(msg.to.as_deref())?;
+                            let from_index = self.actor_of(msg.from)?;
+                            let to_index = self.actor_of(msg.to)?;
                             let from = &self.layout.actors[from_index];
                             let to = &self.layout.actors[to_index];
                             let current = &mut arena[open];
@@ -737,7 +737,7 @@ impl Renderer<'_> {
         let box_margin = self.conf.box_margin;
         let height_conf = self.conf.height;
         for key_index in 0..self.layout.actor_keys.len() {
-            let Some(index) = self.layout.actor_index(&self.layout.actor_keys[key_index]) else {
+            let Some(index) = self.layout.actor_index(self.layout.actor_keys[key_index]) else {
                 continue;
             };
             let actor_box = self.layout.actors[index].box_index;
@@ -760,7 +760,7 @@ impl Renderer<'_> {
             // The default rendering's columns are as wide as their boxes, from a least width of its
             // own.
             let least_width = super::measures::PARTICIPANT_MIN_WIDTH;
-            let actor: &mut Actor = &mut self.layout.actors[index];
+            let actor = &mut self.layout.actors[index];
             actor.width = get_max(&[
                 Some(or_default(actor.width, least_width)),
                 Some(least_width),
@@ -774,7 +774,7 @@ impl Renderer<'_> {
             if self
                 .layout
                 .created
-                .get(&actor.name)
+                .get(actor.name)
                 .is_some_and(|count| *count != 0)
             {
                 prev_margin += actor.width / 2.0;
@@ -802,8 +802,8 @@ impl Renderer<'_> {
 }
 
 /// `bumpMax` of `getMaxMessageWidthPerActor`: the larger of the value so far and the new one.
-fn bump_max(map: &mut BTreeMap<String, f64>, key: &str, value: f64) {
-    let entry = map.entry(key.to_owned()).or_insert(0.0);
+fn bump_max<'a>(map: &mut BTreeMap<&'a str, f64>, key: &'a str, value: f64) {
+    let entry = map.entry(key).or_insert(0.0);
     *entry = get_max(&[Some(*entry), Some(value)]);
 }
 
@@ -819,8 +819,8 @@ fn missing_block() -> RenderError {
 
 /// A block of the `calculateLoopBounds` pass: the reference's `{id, msg, from, to, width}`.
 #[derive(Debug, Clone)]
-struct LoopCalc {
-    id: String,
+struct LoopCalc<'a> {
+    id: &'a str,
     from: f64,
     to: f64,
     width: f64,

@@ -4,12 +4,13 @@
 use std::cmp::Ordering;
 
 use super::*;
+use crate::fast_hash::FastHashMap;
 use crate::ovg_seed::search::{TurnAxis, ideal_turn_axes};
 
 #[derive(Default)]
 struct Anchors {
     order: Vec<usize>,
-    ports: HashMap<usize, usize>,
+    ports: FastHashMap<usize, usize>,
 }
 
 impl<H> FlightSearch<'_, '_, H> {
@@ -42,7 +43,7 @@ impl<H> FlightSearch<'_, '_, H> {
                     .unwrap_or(Ordering::Equal)
             });
 
-            let mut target_by_axis: HashMap<u64, Vec<usize>> = HashMap::new();
+            let mut target_by_axis: FastHashMap<u64, Vec<usize>> = FastHashMap::default();
             for &vertex in &target.order {
                 work.step()?;
                 target_by_axis

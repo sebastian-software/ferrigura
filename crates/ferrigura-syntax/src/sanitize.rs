@@ -56,6 +56,7 @@
 //! tests hold the reference's output for the cases the subset covers: `DOMPURIFY_CORPUS` for
 //! the cases without an anchor, `HOOKED_CORPUS` for the anchors.
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 
 use crate::entities;
@@ -71,22 +72,25 @@ enum Namespace {
 
 /// A node of the parsed text.
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Node {
-    Text(String),
-    Element(Element),
+enum Node<'a> {
+    Text(Cow<'a, str>),
+    Element(Element<'a>),
 }
+
+/// An attribute's lower-case name and its value.
+type Attribute<'a> = (Cow<'a, str>, Cow<'a, str>);
 
 /// An element of the parsed text: its lower-case name, namespace, attributes in source order, and
 /// children.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Element {
-    name: String,
+struct Element<'a> {
+    name: Cow<'a, str>,
     namespace: Namespace,
-    attributes: Vec<(String, String)>,
-    children: Vec<Node>,
+    attributes: Vec<Attribute<'a>>,
+    children: Vec<Node<'a>>,
 }
 
-impl Drop for Element {
+impl Drop for Element<'_> {
     fn drop(&mut self) {
         let mut stack = std::mem::take(&mut self.children);
         while let Some(node) = stack.pop() {
@@ -120,35 +124,82 @@ const BODY: Parent<'static> = Parent {
 /// `{ FORBID_TAGS: ['style'] }` on that output. Text without `<` is returned as it is.
 #[must_use]
 pub fn sanitize_text(text: &str) -> String {
-    sanitize_text_once(&dompurify(text, false))
+    sanitized(text).into_owned()
+}
+
+/// [`sanitize_text`], borrowed when the text stays as it is.
+pub(crate) fn sanitized(text: &str) -> Cow<'_, str> {
+    match dompurify(text, false) {
+        Cow::Borrowed(text) => dompurify(text, true),
+        Cow::Owned(text) => Cow::Owned(dompurify(&text, true).into_owned()),
+    }
 }
 
 /// The final pass of `sanitizeText` with the fixed `FORBID_TAGS: ['style']` setting.
-pub(crate) fn sanitize_text_once(text: &str) -> String {
+pub(crate) fn sanitize_text_once(text: &str) -> Cow<'_, str> {
     dompurify(text, true)
 }
 
 /// One DOMPurify pass over `text` on the subset: `forbid_style` is the `FORBID_TAGS: ['style']` of
 /// the second pass. The pass runs the anchor hooks, as the reference installs them before its first
 /// pass. Text without `<` is returned as it is, which is DOMPurify's own exit.
-fn dompurify(text: &str, forbid_style: bool) -> String {
+fn dompurify(text: &str, forbid_style: bool) -> Cow<'_, str> {
     if !text.contains('<') {
-        return text.to_owned();
+        return Cow::Borrowed(text);
     }
-    let normalized: Vec<char> = if text.contains('\r') {
-        text.replace("\r\n", "\n")
-            .replace('\r', "\n")
-            .chars()
-            .collect()
+    if let Some(out) = plain_lines(text) {
+        return out;
+    }
+    let normalized = if text.contains('\r') {
+        Cow::Owned(text.replace("\r\n", "\n").replace('\r', "\n"))
     } else {
-        text.chars().collect()
+        Cow::Borrowed(text)
     };
     let body = parse(&normalized, forbid_style);
     let mut kept = Vec::with_capacity(body.len());
     sanitize_children_into(body, BODY, forbid_style, &mut kept);
     let mut out = String::with_capacity(text.len());
     serialize(&kept, false, &mut out);
-    out
+    Cow::Owned(out)
+}
+
+/// The output for text whose only markup is line breaks, `<br>`, `<br/>` or `<br />`, and which
+/// has no character that the parser drops or the serialization escapes: the text with each break
+/// written as `<br>`. `None` for any other text, which takes the parser.
+fn plain_lines(text: &str) -> Option<Cow<'_, str>> {
+    let bytes = text.as_bytes();
+    let mut out = String::new();
+    let mut copied = 0;
+    let mut index = 0;
+    while index < bytes.len() {
+        match bytes[index] {
+            b'<' => {
+                let rest = bytes[index..].strip_prefix(b"<br")?;
+                let end = ["/>", " />"]
+                    .into_iter()
+                    .find(|end| rest.starts_with(end.as_bytes()));
+                match end {
+                    Some(end) => {
+                        out.push_str(&text[copied..index]);
+                        out.push_str("<br>");
+                        index += "<br".len() + end.len();
+                        copied = index;
+                    }
+                    None if rest.first() == Some(&b'>') => index += "<br>".len(),
+                    None => return None,
+                }
+            }
+            b'&' | b'>' | b'\r' | b'\x0c' => return None,
+            // The no-break space is `C2 A0` in UTF-8.
+            0xC2 if bytes.get(index + 1) == Some(&0xA0) => return None,
+            _ => index += 1,
+        }
+    }
+    if copied == 0 {
+        return Some(Cow::Borrowed(text));
+    }
+    out.push_str(&text[copied..]);
+    Some(Cow::Owned(out))
 }
 
 /// The elements that void in HTML: they have no content and no end tag.
@@ -181,16 +232,14 @@ const RAW_TEXT_PARENTS: &[&str] = &[
 const HEAD_VOID: &[&str] = &["base", "basefont", "bgsound", "link", "meta"];
 const HEAD_RAW: &[&str] = &["noframes", "script", "style", "template", "title"];
 
-/// The HTML parser's tree for `chars`: the body's children, before any sanitizing.
-fn parse(chars: &[char], forbid_style: bool) -> Vec<Node> {
+/// The HTML parser's tree for `text`: the body's children, before any sanitizing.
+fn parse(text: &str, forbid_style: bool) -> Vec<Node<'_>> {
     // The whitespace that starts the text is kept whatever it precedes, as DOMPurify puts it back
     // in front of the body (`leadingWhitespace` in `_initDocument`).
-    let lead = chars
-        .iter()
-        .take_while(|c| matches!(c, '\n' | '\t' | ' '))
-        .count();
+    let body = text.trim_start_matches(['\n', '\t', ' ']);
+    let lead = &text[..text.len() - body.len()];
     let mut parser = Parser {
-        chars: &chars[lead..],
+        text: body,
         position: 0,
         open: Vec::new(),
         overflow: Vec::new(),
@@ -199,18 +248,18 @@ fn parse(chars: &[char], forbid_style: bool) -> Vec<Node> {
         root: Vec::new(),
         in_head: true,
     };
-    if lead > 0 {
-        parser.root.push(Node::Text(chars[..lead].iter().collect()));
+    if !lead.is_empty() {
+        parser.root.push(Node::Text(Cow::Borrowed(lead)));
     }
-    while parser.position < parser.chars.len() {
+    while parser.position < parser.text.len() {
         parser.step();
     }
     parser.finish()
 }
 
 /// An open element beyond [`MAX_DEPTH`] tracked without deepening the DOM tree.
-struct OverflowTag {
-    name: String,
+struct OverflowTag<'a> {
+    name: Cow<'a, str>,
     namespace: Namespace,
     /// Whether this tag's subtree must be discarded (forbidden contents, forbidden `style`, or an
     /// allowed element in an invalid namespace).
@@ -220,28 +269,35 @@ struct OverflowTag {
 /// The state of the tree builder: the open elements, innermost last, and the children of the
 /// body so far.
 struct Parser<'a> {
-    chars: &'a [char],
+    text: &'a str,
+    /// The byte offset of the next character to read. Every character that the parser stops at is
+    /// ASCII, so the offsets it cuts the text at are character boundaries.
     position: usize,
-    open: Vec<Element>,
-    overflow: Vec<OverflowTag>,
+    open: Vec<Element<'a>>,
+    overflow: Vec<OverflowTag<'a>>,
     /// Number of entries currently on `overflow` whose subtree is discarded.
     overflow_discards: usize,
     forbid_style: bool,
-    root: Vec<Node>,
+    root: Vec<Node<'a>>,
     /// Whether the parser is still before the body: only head elements, whitespace and comments
     /// have come so far.
     in_head: bool,
 }
 
 /// A start tag, read: its lower-case name, its attributes, and whether it ends in `/>`.
-struct StartTag {
-    name: String,
-    attributes: Vec<(String, String)>,
+struct StartTag<'a> {
+    name: Cow<'a, str>,
+    attributes: Vec<Attribute<'a>>,
     self_closing: bool,
 }
 
-impl Parser<'_> {
-    fn finish(mut self) -> Vec<Node> {
+impl<'a> Parser<'a> {
+    /// The byte at `index`, if the text goes that far.
+    fn byte(&self, index: usize) -> Option<u8> {
+        self.text.as_bytes().get(index).copied()
+    }
+
+    fn finish(mut self) -> Vec<Node<'a>> {
         self.overflow.clear();
         self.overflow_discards = 0;
         while !self.open.is_empty() {
@@ -283,7 +339,7 @@ impl Parser<'_> {
         }
     }
 
-    fn children(&mut self) -> &mut Vec<Node> {
+    fn children(&mut self) -> &mut Vec<Node<'a>> {
         match self.open.last_mut() {
             Some(element) => &mut element.children,
             None => &mut self.root,
@@ -296,7 +352,7 @@ impl Parser<'_> {
         }
     }
 
-    fn insert(&mut self, element: Element) {
+    fn insert(&mut self, element: Element<'a>) {
         if self.overflow_discards > 0 {
             return;
         }
@@ -304,15 +360,15 @@ impl Parser<'_> {
     }
 
     /// Adds text to the innermost open element, merging it with the text before.
-    fn text(&mut self, text: &str) {
+    fn text(&mut self, text: Cow<'a, str>) {
         if text.is_empty() || self.overflow_discards > 0 {
             return;
         }
         let children = self.children();
         if let Some(Node::Text(previous)) = children.last_mut() {
-            previous.push_str(text);
+            previous.to_mut().push_str(&text);
         } else {
-            children.push(Node::Text(text.to_owned()));
+            children.push(Node::Text(text));
         }
     }
 
@@ -322,54 +378,38 @@ impl Parser<'_> {
     }
 
     fn step(&mut self) {
-        let c = self.chars[self.position];
-        match c {
-            '<' => self.markup(),
-            '&' => {
-                let (decoded, length) = match reference_at(self.chars, self.position, false) {
-                    Some(reference) => reference,
-                    None => ("&".to_owned(), 1),
-                };
+        let text = self.text;
+        let bytes = text.as_bytes();
+        match bytes[self.position] {
+            b'<' => self.markup(),
+            b'&' => {
+                let (decoded, length) =
+                    reference_at(&text[self.position..], false).unwrap_or((Cow::Borrowed("&"), 1));
                 self.position += length;
-                self.character_text(&decoded);
+                self.character_text(decoded);
             }
             _ => {
                 if self.in_head {
-                    while self.position < self.chars.len()
-                        && is_html_space(self.chars[self.position])
-                    {
+                    while self.byte(self.position).is_some_and(is_html_space) {
                         self.position += 1;
                     }
-                    if self.position >= self.chars.len()
-                        || matches!(self.chars[self.position], '<' | '&')
-                    {
+                    if matches!(self.byte(self.position), None | Some(b'<' | b'&')) {
                         return;
                     }
                     self.enter_body();
                 }
                 let start = self.position;
-                while self.position < self.chars.len()
-                    && !matches!(self.chars[self.position], '<' | '&')
-                {
-                    self.position += 1;
-                }
-                let slice = &self.chars[start..self.position];
-                if self.overflow_discards > 0 {
-                    return;
-                }
-                let children = self.children();
-                if let Some(Node::Text(previous)) = children.last_mut() {
-                    previous.extend(slice);
-                } else {
-                    children.push(Node::Text(slice.iter().collect()));
-                }
+                self.position = text[start..]
+                    .find(['<', '&'])
+                    .map_or(text.len(), |offset| start + offset);
+                self.text(Cow::Borrowed(&text[start..self.position]));
             }
         }
     }
 
     /// Text in the body: whitespace in the head is dropped (the head's own whitespace), anything
     /// else leaves the head.
-    fn character_text(&mut self, text: &str) {
+    fn character_text(&mut self, text: Cow<'a, str>) {
         if self.in_head {
             if text
                 .chars()
@@ -385,34 +425,31 @@ impl Parser<'_> {
     /// Reads what starts with `<` at the position: a tag, a comment or declaration, or the `<` as
     /// text when no tag starts there.
     fn markup(&mut self) {
-        let rest = &self.chars[self.position..];
-        match rest.get(1) {
-            Some('!') => self.skip_declaration(),
-            Some('?') => self.skip_bogus_comment(),
-            Some('/') => match rest.get(2) {
+        match self.byte(self.position + 1) {
+            Some(b'!') => self.skip_declaration(),
+            Some(b'?') => self.skip_bogus_comment(),
+            Some(b'/') => match self.byte(self.position + 2) {
                 Some(c) if c.is_ascii_alphabetic() => self.end_tag(),
-                Some('>') => self.position += 3,
+                Some(b'>') => self.position += 3,
                 None => {
                     self.position += 2;
-                    self.character_text("</");
+                    self.character_text(Cow::Borrowed("</"));
                 }
                 Some(_) => self.skip_bogus_comment(),
             },
             Some(c) if c.is_ascii_alphabetic() => self.start_tag(),
             _ => {
                 self.position += 1;
-                self.character_text("<");
+                self.character_text(Cow::Borrowed("<"));
             }
         }
     }
 
     /// Skips to just past the next `>`, or to the end.
     fn skip_past_gt(&mut self) {
-        let end = self.chars[self.position..]
-            .iter()
-            .position(|&c| c == '>')
-            .map_or(self.chars.len(), |offset| self.position + offset + 1);
-        self.position = end;
+        self.position = self.text[self.position..]
+            .find('>')
+            .map_or(self.text.len(), |offset| self.position + offset + 1);
     }
 
     fn skip_bogus_comment(&mut self) {
@@ -423,23 +460,15 @@ impl Parser<'_> {
     /// output.
     fn skip_declaration(&mut self) {
         let body = self.position + 2;
-        if self
-            .chars
-            .get(body..)
-            .is_some_and(|rest| rest.starts_with(&['-', '-']))
-        {
+        let bytes = self.text.as_bytes();
+        if bytes[body..].starts_with(b"--") {
             let text = body + 2;
-            if self.chars.get(text) == Some(&'>') {
+            if bytes[text..].starts_with(b">") {
                 self.position = text + 1;
-            } else if self
-                .chars
-                .get(text..)
-                .is_some_and(|rest| rest.starts_with(&['-', '>']))
-            {
+            } else if bytes[text..].starts_with(b"->") {
                 self.position = text + 2;
             } else {
-                let end = find_comment_end(self.chars, text);
-                self.position = end;
+                self.position = find_comment_end(bytes, text);
             }
         } else {
             self.skip_past_gt();
@@ -449,11 +478,11 @@ impl Parser<'_> {
     fn start_tag(&mut self) {
         let Some(tag) = self.read_start_tag() else {
             // The input ends inside the tag, which then never closes.
-            self.position = self.chars.len();
+            self.position = self.text.len();
             return;
         };
         let mut name = tag.name;
-        let mut namespace = match name.as_str() {
+        let mut namespace = match name.as_ref() {
             "svg" => Namespace::Svg,
             "math" => Namespace::MathMl,
             _ => self.current_namespace(),
@@ -462,7 +491,7 @@ impl Parser<'_> {
             && (has_sorted(FOREIGN_BREAKOUT, &name)
                 || (name == "font"
                     && tag.attributes.iter().any(|(attribute, _)| {
-                        matches!(attribute.as_str(), "color" | "face" | "size")
+                        matches!(attribute.as_ref(), "color" | "face" | "size")
                     })));
         if leaves_foreign_content {
             // The parser closes the foreign elements open above the HTML one, and reads the tag
@@ -486,9 +515,9 @@ impl Parser<'_> {
             namespace = Namespace::Html;
         }
         if namespace == Namespace::Html && name == "image" {
-            name = "img".to_owned();
+            name = Cow::Borrowed("img");
         }
-        if namespace == Namespace::Html && matches!(name.as_str(), "html" | "head" | "body") {
+        if namespace == Namespace::Html && matches!(name.as_ref(), "html" | "head" | "body") {
             // The parser merges their attributes into the document, which the output does not hold.
             return;
         }
@@ -526,10 +555,10 @@ impl Parser<'_> {
             }
             self.insert(element);
         } else if namespace == Namespace::Html && element.name == "plaintext" {
-            let content: String = self.chars[self.position..].iter().collect();
-            self.position = self.chars.len();
+            let content = &self.text[self.position..];
+            self.position = self.text.len();
             if !content.is_empty() {
-                element.children.push(Node::Text(content));
+                element.children.push(Node::Text(Cow::Borrowed(content)));
             }
             self.insert(element);
         } else if self.open.len() >= MAX_DEPTH || !self.overflow.is_empty() {
@@ -556,38 +585,34 @@ impl Parser<'_> {
 
     /// The text up to the end tag of `name`, which is read too. With `decode`, character references
     /// in it are decoded (RCDATA).
-    fn raw_content(&mut self, name: &str, decode: bool) -> String {
+    fn raw_content(&mut self, name: &str, decode: bool) -> Cow<'a, str> {
+        let text = self.text;
+        let bytes = text.as_bytes();
         let start = self.position;
-        let name_chars: Vec<char> = name.chars().collect();
-        let mut end = self.chars.len();
-        let mut index = start;
-        while index + 2 < self.chars.len() {
-            if self.chars[index] == '<'
-                && self.chars[index + 1] == '/'
-                && self.chars[index + 2..].len() >= name_chars.len()
-                && self.chars[index + 2..index + 2 + name_chars.len()]
-                    .iter()
-                    .zip(&name_chars)
-                    .all(|(a, b)| a.to_ascii_lowercase() == *b)
-            {
-                let after = index + 2 + name_chars.len();
-                let closes = self
-                    .chars
+        let mut end = text.len();
+        for (offset, _) in text[start..].match_indices("</") {
+            let after = start + offset + 2 + name.len();
+            let closes = bytes
+                .get(after - name.len()..after)
+                .is_some_and(|tag| tag.eq_ignore_ascii_case(name.as_bytes()))
+                && bytes
                     .get(after)
-                    .is_none_or(|c| matches!(c, '\n' | '\t' | '\u{c}' | ' ' | '/' | '>'));
-                if closes {
-                    end = index;
-                    break;
-                }
+                    .is_none_or(|c| matches!(c, b'\n' | b'\t' | b'\x0c' | b' ' | b'/' | b'>'));
+            if closes {
+                end = start + offset;
+                break;
             }
-            index += 1;
         }
-        let raw: String = self.chars[start..end].iter().collect();
+        let raw = &text[start..end];
         self.position = end;
-        if end < self.chars.len() {
+        if end < text.len() {
             self.skip_past_gt();
         }
-        if decode { decode_references(&raw) } else { raw }
+        if decode {
+            decode_references_in(raw, false)
+        } else {
+            Cow::Borrowed(raw)
+        }
     }
 
     /// An end tag: it closes the nearest open element of its name, and does nothing when none is open.
@@ -596,7 +621,7 @@ impl Parser<'_> {
         // `/` of `</name`.
         self.position += 1;
         let Some(tag) = self.read_start_tag() else {
-            self.position = self.chars.len();
+            self.position = self.text.len();
             return;
         };
         let name = tag.name;
@@ -610,7 +635,7 @@ impl Parser<'_> {
             });
             return;
         }
-        if self.in_head || matches!(name.as_str(), "html" | "head" | "body") {
+        if self.in_head || matches!(name.as_ref(), "html" | "head" | "body") {
             return;
         }
         if let Some(index) = self.overflow.iter().rposition(|tag| tag.name == name) {
@@ -630,37 +655,36 @@ impl Parser<'_> {
 
     /// Reads a tag's name and attributes from the `<` at the position, and moves past its `>`.
     /// `None` when the input ends before the `>`.
-    fn read_start_tag(&mut self) -> Option<StartTag> {
-        let chars = self.chars;
-        let mut index = self.position + 1;
-        let name_start = index;
-        while index < chars.len()
-            && !matches!(chars[index], '\n' | '\t' | '\u{c}' | '\r' | ' ' | '/' | '>')
-        {
-            index += 1;
-        }
-        let name: String = chars[name_start..index]
-            .iter()
-            .collect::<String>()
-            .to_ascii_lowercase();
-        let mut attributes: Vec<(String, String)> = Vec::new();
-        let mut seen_attributes: Option<HashSet<String>> = None;
+    fn read_start_tag(&mut self) -> Option<StartTag<'a>> {
+        let text = self.text;
+        let bytes = text.as_bytes();
+        // The end of the run that starts at `from` and holds none of the characters `ends` takes.
+        let run_end = |from: usize, ends: fn(u8) -> bool| {
+            bytes[from..]
+                .iter()
+                .position(|&c| ends(c))
+                .map_or(bytes.len(), |offset| from + offset)
+        };
+        let space_end = |from: usize| run_end(from, |c| !is_html_space(c));
+        let name_start = self.position + 1;
+        let mut index = run_end(name_start, |c| is_html_space(c) || matches!(c, b'/' | b'>'));
+        let name = ascii_lowercase(&text[name_start..index]);
+        let mut attributes: Vec<Attribute<'a>> = Vec::new();
+        let mut seen_attributes: Option<HashSet<Cow<'a, str>>> = None;
         let mut self_closing = false;
         loop {
-            while index < chars.len() && is_html_space(chars[index]) {
-                index += 1;
-            }
-            let Some(&c) = chars.get(index) else {
-                self.position = chars.len();
+            index = space_end(index);
+            let Some(&c) = bytes.get(index) else {
+                self.position = bytes.len();
                 return None;
             };
             match c {
-                '>' => {
+                b'>' => {
                     index += 1;
                     break;
                 }
-                '/' => {
-                    if chars.get(index + 1) == Some(&'>') {
+                b'/' => {
+                    if bytes.get(index + 1) == Some(&b'>') {
                         self_closing = true;
                         index += 2;
                         break;
@@ -672,56 +696,34 @@ impl Parser<'_> {
             }
             // The first character of a name is taken even when it is `=`.
             let attribute_start = index;
-            index += 1;
-            while index < chars.len()
-                && !matches!(
-                    chars[index],
-                    '\n' | '\t' | '\u{c}' | '\r' | ' ' | '/' | '>' | '='
-                )
-            {
-                index += 1;
-            }
-            let attribute_name: String = chars[attribute_start..index]
-                .iter()
-                .collect::<String>()
-                .to_ascii_lowercase();
-            let mut after_name = index;
-            while after_name < chars.len() && is_html_space(chars[after_name]) {
-                after_name += 1;
-            }
-            let mut value = String::new();
-            if chars.get(after_name) == Some(&'=') {
-                index = after_name + 1;
-                while index < chars.len() && is_html_space(chars[index]) {
-                    index += 1;
-                }
-                match chars.get(index) {
+            index = run_end(index + 1, |c| {
+                is_html_space(c) || matches!(c, b'/' | b'>' | b'=')
+            });
+            let attribute_name = ascii_lowercase(&text[attribute_start..index]);
+            let after_name = space_end(index);
+            let mut value = Cow::Borrowed("");
+            if bytes.get(after_name) == Some(&b'=') {
+                index = space_end(after_name + 1);
+                match bytes.get(index) {
                     None => {
-                        self.position = chars.len();
+                        self.position = bytes.len();
                         return None;
                     }
-                    Some(&quote @ ('"' | '\'')) => {
+                    Some(&quote @ (b'"' | b'\'')) => {
                         let value_start = index + 1;
-                        let mut value_end = value_start;
-                        while value_end < chars.len() && chars[value_end] != quote {
-                            value_end += 1;
-                        }
-                        if value_end >= chars.len() {
-                            self.position = chars.len();
+                        let Some(length) = text[value_start..].find(char::from(quote)) else {
+                            self.position = bytes.len();
                             return None;
-                        }
-                        value = decode_attribute(&chars[value_start..value_end]);
+                        };
+                        let value_end = value_start + length;
+                        value = decode_references_in(&text[value_start..value_end], true);
                         index = value_end + 1;
                     }
-                    Some(&'>') => {}
+                    Some(b'>') => {}
                     Some(_) => {
                         let value_start = index;
-                        while index < chars.len()
-                            && !matches!(chars[index], '\n' | '\t' | '\u{c}' | '\r' | ' ' | '>')
-                        {
-                            index += 1;
-                        }
-                        value = decode_attribute(&chars[value_start..index]);
+                        index = run_end(index, |c| is_html_space(c) || c == b'>');
+                        value = decode_references_in(&text[value_start..index], true);
                     }
                 }
             }
@@ -732,7 +734,7 @@ impl Parser<'_> {
                 .any(|(existing, _)| *existing == attribute_name)
             {
                 if attributes.len() >= 16 {
-                    let mut set: HashSet<String> = attributes
+                    let mut set: HashSet<Cow<'a, str>> = attributes
                         .iter()
                         .map(|(existing, _)| existing.clone())
                         .collect();
@@ -757,136 +759,123 @@ impl Parser<'_> {
 }
 
 /// The HTML whitespace that separates the parts of a tag.
-fn is_html_space(c: char) -> bool {
-    matches!(c, '\n' | '\t' | '\u{c}' | '\r' | ' ')
+fn is_html_space(c: u8) -> bool {
+    matches!(c, b'\n' | b'\t' | b'\x0c' | b'\r' | b' ')
+}
+
+/// The text with its ASCII letters in lower case, borrowed when they are already.
+fn ascii_lowercase(text: &str) -> Cow<'_, str> {
+    if text.bytes().any(|c| c.is_ascii_uppercase()) {
+        Cow::Owned(text.to_ascii_lowercase())
+    } else {
+        Cow::Borrowed(text)
+    }
 }
 
 /// The end of a comment body that starts at `from`: after `-->` or `--!>`, or the end of the input.
-fn find_comment_end(chars: &[char], from: usize) -> usize {
+fn find_comment_end(bytes: &[u8], from: usize) -> usize {
     let mut index = from;
-    while index < chars.len() {
-        if chars[index] == '-' && chars.get(index + 1) == Some(&'-') {
-            if chars.get(index + 2) == Some(&'>') {
-                return index + 3;
-            }
-            if chars.get(index + 2) == Some(&'!') && chars.get(index + 3) == Some(&'>') {
-                return index + 4;
-            }
+    while index < bytes.len() {
+        if bytes[index..].starts_with(b"-->") {
+            return index + 3;
+        }
+        if bytes[index..].starts_with(b"--!>") {
+            return index + 4;
         }
         index += 1;
     }
-    chars.len()
-}
-
-fn decode_attribute(chars: &[char]) -> String {
-    let mut out = String::with_capacity(chars.len());
-    let mut index = 0;
-    while index < chars.len() {
-        if chars[index] == '&'
-            && let Some((decoded, length)) = reference_at(chars, index, true)
-        {
-            out.push_str(&decoded);
-            index += length;
-        } else {
-            out.push(chars[index]);
-            index += 1;
-        }
-    }
-    out
+    bytes.len()
 }
 
 /// The text with its character references decoded, as the HTML parser reads the text state. A
 /// reference the parser does not know is left as it is.
 #[must_use]
 pub fn decode_references(text: &str) -> String {
-    decode_references_in(text, false)
+    decode_references_in(text, false).into_owned()
 }
 
 /// Decodes HTML character references in attribute-value context (legacy semicolonless named
 /// entities followed by `=` or ASCII alphanumerics, such as `&notebook_1;`, are left literal).
 #[must_use]
 pub fn decode_attribute_references(text: &str) -> String {
-    decode_references_in(text, true)
+    decode_references_in(text, true).into_owned()
 }
 
-fn decode_references_in(text: &str, in_attribute: bool) -> String {
-    let chars: Vec<char> = text.chars().collect();
+fn decode_references_in(text: &str, in_attribute: bool) -> Cow<'_, str> {
+    let Some(first) = text.find('&') else {
+        return Cow::Borrowed(text);
+    };
     let mut out = String::with_capacity(text.len());
-    let mut index = 0;
-    while index < chars.len() {
-        if chars[index] == '&'
-            && let Some((decoded, length)) = reference_at(&chars, index, in_attribute)
-        {
+    out.push_str(&text[..first]);
+    let mut rest = &text[first..];
+    loop {
+        // `rest` starts with a `&`.
+        if let Some((decoded, length)) = reference_at(rest, in_attribute) {
             out.push_str(&decoded);
-            index += length;
+            rest = &rest[length..];
         } else {
-            out.push(chars[index]);
-            index += 1;
+            out.push('&');
+            rest = &rest[1..];
         }
+        let Some(next) = rest.find('&') else {
+            break;
+        };
+        out.push_str(&rest[..next]);
+        rest = &rest[next..];
     }
-    out
+    out.push_str(rest);
+    Cow::Owned(out)
 }
 
-/// The character reference at `start`, which is a `&`: its decoded text and its length in
-/// characters, or `None` when it is not a reference.
-fn reference_at(chars: &[char], start: usize, in_attribute: bool) -> Option<(String, usize)> {
-    if chars.get(start + 1) == Some(&'#') {
-        let mut index = start + 2;
-        let hex = matches!(chars.get(index), Some('x' | 'X'));
-        if hex {
-            index += 1;
-        }
-        let digits_start = index;
-        while index < chars.len()
-            && if hex {
-                chars[index].is_ascii_hexdigit()
-            } else {
-                chars[index].is_ascii_digit()
-            }
-        {
+/// The character reference at the start of `text`, which is a `&`: its decoded text and its length
+/// in bytes, or `None` when it is not a reference.
+fn reference_at(text: &str, in_attribute: bool) -> Option<(Cow<'static, str>, usize)> {
+    let bytes = text.as_bytes();
+    if bytes.get(1) == Some(&b'#') {
+        let hex = matches!(bytes.get(2), Some(b'x' | b'X'));
+        let digits_start = if hex { 3 } else { 2 };
+        let base = if hex { 16 } else { 10 };
+        let mut index = digits_start;
+        let mut value: u32 = 0;
+        while let Some(digit) = bytes.get(index).and_then(|&c| char::from(c).to_digit(base)) {
+            value = value
+                .saturating_mul(base)
+                .saturating_add(digit)
+                .min(0x11_0000);
             index += 1;
         }
         if index == digits_start {
             return None;
         }
-        let base = if hex { 16 } else { 10 };
-        let mut value: u32 = 0;
-        for c in &chars[digits_start..index] {
-            let digit = c.to_digit(base).unwrap_or(0);
-            value = value
-                .saturating_mul(base)
-                .saturating_add(digit)
-                .min(0x11_0000);
-        }
-        if chars.get(index) == Some(&';') {
+        if bytes.get(index) == Some(&b';') {
             index += 1;
         }
-        return Some((numeric_character(value).to_string(), index - start));
+        return Some((Cow::Owned(numeric_character(value).to_string()), index));
     }
 
-    let mut end = start + 1;
-    while end < chars.len() && chars[end].is_ascii_alphanumeric() {
-        end += 1;
-    }
-    let name: String = chars[start + 1..end].iter().collect();
-    if chars.get(end) == Some(&';')
-        && let Some(value) = named_character(&name)
+    let length = bytes[1..]
+        .iter()
+        .take_while(|c| c.is_ascii_alphanumeric())
+        .count();
+    let name = &text[1..1 + length];
+    if bytes.get(1 + length) == Some(&b';')
+        && let Some(value) = named_character(name)
     {
-        return Some((value.to_owned(), end + 1 - start));
+        return Some((Cow::Borrowed(value), length + 2));
     }
     // Without `;`, only the legacy names are decoded, and a legacy name may be the start of a longer
     // run of letters, as the browser reads it.
-    for length in (1..=name.len()).rev() {
+    for length in (1..=length).rev() {
         let prefix = &name[..length];
         if !entities::is_legacy(prefix) {
             continue;
         }
-        let next = chars.get(start + 1 + length);
-        if in_attribute && (next == Some(&'=') || next.is_some_and(|c| c.is_ascii_alphanumeric())) {
+        let next = bytes.get(1 + length);
+        if in_attribute && next.is_some_and(|&c| c == b'=' || c.is_ascii_alphanumeric()) {
             return None;
         }
         let value = named_character(prefix)?;
-        return Some((value.to_owned(), 1 + length));
+        return Some((Cow::Borrowed(value), 1 + length));
     }
     None
 }
@@ -916,11 +905,11 @@ fn numeric_character(value: u32) -> char {
 /// `parent`: the nodes that are kept, with their attributes filtered, written directly into `out`
 /// so deeply nested disallowed elements do not re-copy their descendants at every level.
 /// `forbid_style` is the `FORBID_TAGS: ['style']` of the second pass.
-fn sanitize_children_into(
-    nodes: Vec<Node>,
+fn sanitize_children_into<'a>(
+    nodes: Vec<Node<'a>>,
     parent: Parent<'_>,
     forbid_style: bool,
-    out: &mut Vec<Node>,
+    out: &mut Vec<Node<'a>>,
 ) {
     for node in nodes {
         let mut element = match node {
@@ -947,7 +936,7 @@ fn sanitize_children_into(
             continue;
         }
         let attributes = std::mem::take(&mut element.attributes);
-        let attributes = if element.namespace == Namespace::Html && element.name == "a" {
+        element.attributes = if element.namespace == Namespace::Html && element.name == "a" {
             sanitize_anchor_attributes(attributes)
         } else {
             sanitize_attributes(&element.name, attributes)
@@ -963,12 +952,8 @@ fn sanitize_children_into(
             forbid_style,
             &mut children,
         );
-        out.push(Node::Element(Element {
-            name: std::mem::take(&mut element.name),
-            namespace: element.namespace,
-            attributes,
-            children,
-        }));
+        element.children = children;
+        out.push(Node::Element(element));
     }
 }
 
@@ -981,7 +966,7 @@ const TEMPORARY_ATTRIBUTE: &str = "data-temp-href-target";
 /// data attribute, and drops the `target` itself, which is not allowed. `afterSanitizeAttributes`
 /// reads the temporary attribute back if it survived, appends `target` with its value, removes the
 /// temporary attribute, and sets `rel` to `noopener` for `_blank`, in place when `rel` was kept.
-fn sanitize_anchor_attributes(mut attributes: Vec<(String, String)>) -> Vec<(String, String)> {
+fn sanitize_anchor_attributes(mut attributes: Vec<Attribute<'_>>) -> Vec<Attribute<'_>> {
     if let Some(target) = attributes
         .iter()
         .find(|(name, _)| name == "target")
@@ -998,19 +983,19 @@ fn sanitize_anchor_attributes(mut attributes: Vec<(String, String)>) -> Vec<(Str
     };
     let (_, target) = kept.remove(position);
     let blank = target == "_blank";
-    kept.push(("target".to_owned(), target));
+    kept.push((Cow::Borrowed("target"), target));
     if blank {
-        set_attribute(&mut kept, "rel", "noopener".to_owned());
+        set_attribute(&mut kept, "rel", Cow::Borrowed("noopener"));
     }
     kept
 }
 
 /// `setAttribute`: the value of an attribute that is there is replaced in place, and one that is
 /// not is appended.
-fn set_attribute(attributes: &mut Vec<(String, String)>, name: &str, value: String) {
+fn set_attribute<'a>(attributes: &mut Vec<Attribute<'a>>, name: &'static str, value: Cow<'a, str>) {
     match attributes.iter_mut().find(|(existing, _)| existing == name) {
         Some(entry) => entry.1 = value,
-        None => attributes.push((name.to_owned(), value)),
+        None => attributes.push((Cow::Borrowed(name), value)),
     }
 }
 
@@ -1122,14 +1107,17 @@ const FOREIGN_BREAKOUT: &[&str] = &[
 
 /// `_sanitizeAttributes` for one element: the attributes that `_isValidAttribute` keeps, with the
 /// values trimmed (except `value`).
-fn sanitize_attributes(tag: &str, attributes: Vec<(String, String)>) -> Vec<(String, String)> {
+fn sanitize_attributes<'a>(tag: &str, attributes: Vec<Attribute<'a>>) -> Vec<Attribute<'a>> {
     attributes
         .into_iter()
         .filter_map(|(name, raw)| {
             let value = if name == "value" {
                 raw
             } else {
-                js_trim(&raw).to_owned()
+                match raw {
+                    Cow::Borrowed(raw) => Cow::Borrowed(js_trim(raw)),
+                    Cow::Owned(raw) => Cow::Owned(js_trim(&raw).to_owned()),
+                }
             };
             if has_unsafe_markup(&value) {
                 return None;
@@ -1178,7 +1166,11 @@ fn attribute_is_valid(tag: &str, name: &str, value: &str) -> bool {
     if has_sorted(URI_SAFE_ATTRIBUTES, name) {
         return true;
     }
-    let stripped: String = value.chars().filter(|&c| !is_uri_whitespace(c)).collect();
+    let stripped: Cow<'_, str> = if value.contains(is_uri_whitespace) {
+        value.chars().filter(|&c| !is_uri_whitespace(c)).collect()
+    } else {
+        Cow::Borrowed(value)
+    };
     if is_allowed_uri(&stripped) {
         return true;
     }
@@ -1246,6 +1238,20 @@ fn is_allowed_uri(value: &str) -> bool {
     run > 0 && value.chars().nth(run) != Some(':')
 }
 
+/// Appends `text` with each character that `escape` has a replacement for written as that. The runs
+/// between them are copied whole.
+fn escape_html_into(out: &mut String, text: &str, escape: fn(char) -> Option<&'static str>) {
+    let mut copied = 0;
+    for (index, c) in text.char_indices() {
+        if let Some(replacement) = escape(c) {
+            out.push_str(&text[copied..index]);
+            out.push_str(replacement);
+            copied = index + c.len_utf8();
+        }
+    }
+    out.push_str(&text[copied..]);
+}
+
 /// The attributes whose values are written with `&`, no-break space and `"` escaped, and the text
 /// with `&`, no-break space, `<` and `>` escaped, as HTML serialization writes them.
 fn serialize(nodes: &[Node], raw_text: bool, out: &mut String) {
@@ -1255,15 +1261,13 @@ fn serialize(nodes: &[Node], raw_text: bool, out: &mut String) {
                 if raw_text {
                     out.push_str(text);
                 } else {
-                    for c in text.chars() {
-                        match c {
-                            '&' => out.push_str("&amp;"),
-                            '\u{a0}' => out.push_str("&nbsp;"),
-                            '<' => out.push_str("&lt;"),
-                            '>' => out.push_str("&gt;"),
-                            other => out.push(other),
-                        }
-                    }
+                    escape_html_into(out, text, |c| match c {
+                        '&' => Some("&amp;"),
+                        '\u{a0}' => Some("&nbsp;"),
+                        '<' => Some("&lt;"),
+                        '>' => Some("&gt;"),
+                        _ => None,
+                    });
                 }
             }
             Node::Element(element) => {
@@ -1273,14 +1277,12 @@ fn serialize(nodes: &[Node], raw_text: bool, out: &mut String) {
                     out.push(' ');
                     out.push_str(name);
                     out.push_str("=\"");
-                    for c in value.chars() {
-                        match c {
-                            '&' => out.push_str("&amp;"),
-                            '\u{a0}' => out.push_str("&nbsp;"),
-                            '"' => out.push_str("&quot;"),
-                            other => out.push(other),
-                        }
-                    }
+                    escape_html_into(out, value, |c| match c {
+                        '&' => Some("&amp;"),
+                        '\u{a0}' => Some("&nbsp;"),
+                        '"' => Some("&quot;"),
+                        _ => None,
+                    });
                     out.push('"');
                 }
                 out.push('>');
@@ -2631,6 +2633,27 @@ mod tests {
     fn a_line_break_tag_is_kept_and_a_closing_br_is_read_as_one() {
         assert_eq!(sanitize_text("a</br>b"), "a<br>b");
         assert_eq!(sanitize_text("a<br/>b"), "a<br>b");
+    }
+
+    #[test]
+    fn text_with_line_breaks_only_needs_no_tree() {
+        for (input, expected) in [
+            ("a<br>b", "a<br>b"),
+            (" a<br/>b<br />\tc\n<br>", " a<br>b<br>\tc\n<br>"),
+            ("\u{e9}<br/>", "\u{e9}<br>"),
+        ] {
+            assert_eq!(super::plain_lines(input).as_deref(), Some(expected));
+        }
+        for input in [
+            "a<BR>b",
+            "a<br>b > c",
+            "a<br >",
+            "a&b<br>",
+            "a<br",
+            "<br>\u{a0}",
+        ] {
+            assert_eq!(super::plain_lines(input), None, "{input:?}");
+        }
     }
 
     /// The title path: `removeScript` and then the `style` rule, which give the same text as one

@@ -78,13 +78,13 @@ fn set_enum_set(
     node: usize,
     id: OptionId,
     class: &'static str,
-    names: &[&str],
+    names: &[&'static str],
 ) {
     graph.nodes[node].properties.set(
         id,
         Some(OptionValue::EnumSet {
             class,
-            names: names.iter().map(|name| name.to_string()).collect(),
+            names: names.to_vec(),
         }),
     );
 }

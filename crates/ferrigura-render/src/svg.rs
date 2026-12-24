@@ -3,10 +3,11 @@
 use std::f64::consts::PI;
 use std::fmt::Write as _;
 
-use ferrigura_jsmath::{cos, sin};
+use ferrigura_jsmath::sin_cos;
+use ferrigura_model::value::NumberText;
 use ferrigura_text::EmbeddedFamily;
 
-use crate::common::d3::d3_number;
+use crate::common::d3::d3_rounded;
 
 /// Returns `value` unchanged when it cannot terminate or break out of a CSS declaration
 /// (`;`, `{`, `}`, `\`, `\n`, `\r`), or `fallback` otherwise.
@@ -210,17 +211,7 @@ pub fn xml_references(markup: &str) -> String {
     while let Some(at) = rest.find('&') {
         out.push_str(&rest[..at]);
         rest = &rest[at..];
-        // `&`, a `#` for a number, the letters and digits, and the `;` that ends them.
-        let start = if rest[1..].starts_with('#') { 2 } else { 1 };
-        let end = rest[start..]
-            .find(|c: char| !c.is_ascii_alphanumeric())
-            .map_or(rest.len(), |offset| start + offset);
-        let length = if rest[end..].starts_with(';') {
-            end + 1
-        } else {
-            end
-        };
-        let reference = &rest[..length];
+        let reference = reference_at_start(rest);
         if is_xml_reference(reference) {
             out.push_str(reference);
         } else if reference.starts_with("&#") {
@@ -233,16 +224,38 @@ pub fn xml_references(markup: &str) -> String {
                 reference,
             )));
         }
-        rest = &rest[length..];
+        rest = &rest[reference.len()..];
     }
     out.push_str(rest);
     out
 }
 
+/// Whether [`xml_references`] returns `markup` as it is.
+pub(crate) fn has_only_xml_references(markup: &str) -> bool {
+    memchr::memchr_iter(b'&', markup.as_bytes())
+        .all(|at| is_xml_reference(reference_at_start(&markup[at..])))
+}
+
+/// The reference at the start of `rest`: the `&`, a `#` for a number, the letters and digits, and
+/// the `;` that ends them.
+fn reference_at_start(rest: &str) -> &str {
+    let bytes = rest.as_bytes();
+    let start = if bytes.get(1) == Some(&b'#') { 2 } else { 1 };
+    let end = bytes[start..]
+        .iter()
+        .position(|c| !c.is_ascii_alphanumeric())
+        .map_or(rest.len(), |offset| start + offset);
+    &rest[..end + usize::from(bytes.get(end) == Some(&b';'))]
+}
+
 /// Whether XML reads the reference as the HTML parser does: one of the five that XML defines, or a
 /// numeric reference to a character that XML allows and HTML reads as itself.
 fn is_xml_reference(reference: &str) -> bool {
-    if matches!(reference, "&amp;" | "&lt;" | "&gt;" | "&quot;" | "&apos;") {
+    // `&#39;` is the reference that `escape` writes for an apostrophe.
+    if matches!(
+        reference,
+        "&amp;" | "&lt;" | "&gt;" | "&quot;" | "&apos;" | "&#39;"
+    ) {
         return true;
     }
     let Some(number) = reference
@@ -450,36 +463,37 @@ pub fn arc_path(inner: f64, outer: f64, start: f64, end: f64) -> String {
     let a1 = end - half_pi;
     let da = (a1 - a0).abs();
     let clockwise = a1 > a0;
-    let point = |radius: f64, angle: f64| (radius * cos(angle), radius * sin(angle));
+    let scale = |radius: f64, (sin, cos): (f64, f64)| (radius * cos, radius * sin);
+    let rounded = |value: f64| NumberText(d3_rounded(value));
 
     if outer.is_nan() || outer <= EPSILON {
         return "M0,0Z".to_owned();
     }
 
     let mut path = String::new();
+    let (r_outer, r_inner) = (rounded(outer), rounded(inner));
+    let sweep = u8::from(clockwise);
+    let back = 1 - sweep;
+    let from = sin_cos(a0);
+    let (x0, y0) = scale(outer, from);
     if da > TAU - EPSILON {
-        let (x0, y0) = point(outer, a0);
-        let sweep = u8::from(clockwise);
-        let r_outer = d3_number(outer);
-        let x0_s = d3_number(x0);
-        let y0_s = d3_number(y0);
         let _ = write!(
             path,
-            "M{x0_s},{y0_s}A{r_outer},{r_outer},0,1,{sweep},{},{}A{r_outer},{r_outer},0,1,{sweep},{x0_s},{y0_s}",
-            d3_number(-x0),
-            d3_number(-y0),
+            "M{x},{y}A{r_outer},{r_outer},0,1,{sweep},{},{}A{r_outer},{r_outer},0,1,{sweep},{x},{y}",
+            rounded(-x0),
+            rounded(-y0),
+            x = rounded(x0),
+            y = rounded(y0),
         );
         if inner > EPSILON {
-            let (xi, yi) = point(inner, a1);
-            let back = 1 - sweep;
-            let r_inner = d3_number(inner);
-            let xi_s = d3_number(xi);
-            let yi_s = d3_number(yi);
+            let (xi, yi) = scale(inner, sin_cos(a1));
             let _ = write!(
                 path,
-                "M{xi_s},{yi_s}A{r_inner},{r_inner},0,1,{back},{},{}A{r_inner},{r_inner},0,1,{back},{xi_s},{yi_s}Z",
-                d3_number(-xi),
-                d3_number(-yi),
+                "M{x},{y}A{r_inner},{r_inner},0,1,{back},{},{}A{r_inner},{r_inner},0,1,{back},{x},{y}Z",
+                rounded(-xi),
+                rounded(-yi),
+                x = rounded(xi),
+                y = rounded(yi),
             );
         } else {
             path.push('Z');
@@ -488,34 +502,27 @@ pub fn arc_path(inner: f64, outer: f64, start: f64, end: f64) -> String {
     }
 
     let large = u8::from(da >= PI);
-    let sweep = u8::from(clockwise);
-    let (x0, y0) = point(outer, a0);
-    let (x1, y1) = point(outer, a1);
-    path.push_str(&format!(
-        "M{},{}A{},{},0,{},{},{},{}",
-        d3_number(x0),
-        d3_number(y0),
-        d3_number(outer),
-        d3_number(outer),
-        large,
-        sweep,
-        d3_number(x1),
-        d3_number(y1),
-    ));
+    let to = sin_cos(a1);
+    let (x1, y1) = scale(outer, to);
+    let _ = write!(
+        path,
+        "M{},{}A{r_outer},{r_outer},0,{large},{sweep},{},{}",
+        rounded(x0),
+        rounded(y0),
+        rounded(x1),
+        rounded(y1),
+    );
     if inner > EPSILON {
-        let (xi1, yi1) = point(inner, a1);
-        let (xi0, yi0) = point(inner, a0);
-        path.push_str(&format!(
-            "L{},{}A{},{},0,{},{},{},{}",
-            d3_number(xi1),
-            d3_number(yi1),
-            d3_number(inner),
-            d3_number(inner),
-            large,
-            1 - sweep,
-            d3_number(xi0),
-            d3_number(yi0),
-        ));
+        let (xi1, yi1) = scale(inner, to);
+        let (xi0, yi0) = scale(inner, from);
+        let _ = write!(
+            path,
+            "L{},{}A{r_inner},{r_inner},0,{large},{back},{},{}",
+            rounded(xi1),
+            rounded(yi1),
+            rounded(xi0),
+            rounded(yi0),
+        );
     } else {
         path.push_str("L0,0");
     }

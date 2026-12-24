@@ -5,6 +5,7 @@ use std::cell::Cell;
 
 use super::super::{HierarchyId, HierarchyView, tests::arena};
 use super::*;
+use crate::fast_hash::FastHashSet;
 use crate::limits::{CancelReason, WorkErrorKind};
 
 fn connect(from: usize, uncle: usize) -> SourceEdgeAbduction {
@@ -63,7 +64,7 @@ fn work(limit: i64) -> WorkGuard<'static> {
     WorkGuard::new(Cancellation::None, "AssignNears", limit).unwrap()
 }
 
-fn neighbors(graph: &GraphArena, slot: usize) -> &HashSet<usize> {
+fn neighbors(graph: &GraphArena, slot: usize) -> &FastHashSet<usize> {
     &graph.node_state[slot].nears
 }
 
@@ -211,11 +212,14 @@ fn assign_nears_rolls_back_after_publishing_the_first_map() {
 
     let original_pointer = std::ptr::from_ref(neighbors(&graph, 0).iter().next().unwrap());
     let original_capacity = neighbors(&graph, 0).capacity();
-    let replacements = vec![(0, HashSet::from([2])), (1, HashSet::from([2]))];
+    let replacements = vec![
+        (0, FastHashSet::from_iter([2])),
+        (1, FastHashSet::from_iter([2])),
+    ];
     assert_eq!(
         commit_nears(&mut graph.node_state, replacements, |states| {
-            assert_eq!(states[0].nears, HashSet::from([2]));
-            assert_eq!(states[1].nears, HashSet::from([0]));
+            assert_eq!(states[0].nears, FastHashSet::from_iter([2]));
+            assert_eq!(states[1].nears, FastHashSet::from_iter([0]));
             Err(error)
         }),
         Err(error)
@@ -309,8 +313,8 @@ fn assign_nears_matches_every_direct_nested_and_wide_work_threshold() {
             } else {
                 assert_eq!(actual, Ok(()));
                 assert_eq!(work.used(), minimum);
-                assert_eq!(neighbors(&graph, first), &HashSet::from([second]));
-                assert_eq!(neighbors(&graph, second), &HashSet::from([first]));
+                assert_eq!(neighbors(&graph, first), &FastHashSet::from_iter([second]));
+                assert_eq!(neighbors(&graph, second), &FastHashSet::from_iter([first]));
             }
         }
     }

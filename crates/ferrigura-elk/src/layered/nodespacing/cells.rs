@@ -213,6 +213,13 @@ fn sum_with_gaps(values: &[f64], gap: f64) -> f64 {
 }
 
 impl CellSystem {
+    /// Room for the cells every node has and those of a few label locations.
+    pub fn new() -> Self {
+        CellSystem {
+            cells: Vec::with_capacity(8),
+        }
+    }
+
     fn add(&mut self, kind: Kind) -> CellId {
         self.cells.push(Cell {
             padding: Spacing::default(),

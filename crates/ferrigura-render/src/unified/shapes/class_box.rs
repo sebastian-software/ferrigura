@@ -12,7 +12,7 @@ use super::{Intersect, ShapeInput};
 use crate::RenderError;
 use crate::common::decode_entities;
 use crate::style::Role;
-use crate::svg::number;
+use crate::svg::{number, push_number};
 use crate::unified::data::ClassNodeData;
 use crate::unified::geom::BBox;
 use crate::unified::label::{Anchor, LabelLayout, LabelSpec, layout_in_style, layout_type};
@@ -123,25 +123,31 @@ fn line(
     layout_in_style(&line_spec(input, &literal, size, anchor), weight, style)
 }
 
-/// The rows of a member compartment.
-fn rows(
+/// The rows of a member compartment. `marks` keeps the visibility marks of the class.
+fn rows<'a>(
     input: &ShapeInput<'_>,
-    members: &[ClassMember],
+    members: &'a [ClassMember],
     size: f64,
+    marks: &mut Vec<(&'a str, LabelLayout)>,
 ) -> Result<Vec<Row>, RenderError> {
     members
         .iter()
         .map(|member| {
             let mark = member.visibility.as_str();
             let mark_layout = match mark {
-                "+" | "-" | "#" | "~" => Some(line(
-                    input,
-                    if mark == "-" { "−" } else { mark },
-                    size,
-                    Anchor::Start,
-                    None,
-                    FontStyle::Normal,
-                )?),
+                "+" | "-" | "#" | "~" => {
+                    let index = match marks.iter().position(|(known, _)| *known == mark) {
+                        Some(index) => index,
+                        None => {
+                            let text = if mark == "-" { "−" } else { mark };
+                            let label =
+                                line(input, text, size, Anchor::Start, None, FontStyle::Normal)?;
+                            marks.push((mark, label));
+                            marks.len() - 1
+                        }
+                    };
+                    Some(marks[index].1.clone())
+                }
                 _ => None,
             };
             let (name, data_type) = member_columns(member);
@@ -230,18 +236,33 @@ fn attribute_columns(text: &str) -> Option<(&str, &str)> {
     delimiters.is_empty().then_some((name, data_type))
 }
 
-/// A text group at `(x, y)`: its class, the text's own style, and the label. The text carries the
-/// size it was laid out at, which the style sheet's size of the diagram would not give it.
-fn text_group(class: &str, x: f64, y: f64, label: &LabelLayout, style: &str, fill: &str) -> String {
-    format!(
-        "<g class=\"{class}\" transform=\"translate({}, {})\">{}</g>",
-        number(x),
-        number(y),
-        label.svg(&format!(
-            "font-size:{}px;{style};{fill}",
-            number(label.font_size)
-        )),
-    )
+/// Writes a text group at `(x, y)`: its class, the text's own style, and the label. The text
+/// carries the size it was laid out at, which the style sheet's size of the diagram would not give
+/// it.
+fn push_text_group(
+    out: &mut String,
+    class: &str,
+    (x, y): (f64, f64),
+    label: &LabelLayout,
+    style: &str,
+    fill: &str,
+) {
+    out.push_str("<g class=\"");
+    out.push_str(class);
+    out.push_str("\" transform=\"translate(");
+    push_number(out, x);
+    out.push_str(", ");
+    push_number(out, y);
+    out.push_str(")\">");
+    let mut text_style = String::with_capacity(48);
+    text_style.push_str("font-size:");
+    push_number(&mut text_style, label.font_size);
+    text_style.push_str("px;");
+    text_style.push_str(style);
+    text_style.push(';');
+    text_style.push_str(fill);
+    label.write_svg_into(out, &text_style);
+    out.push_str("</g>");
 }
 
 fn first_baseline(label: &LabelLayout) -> f64 {
@@ -318,8 +339,9 @@ pub(super) fn class_box(input: &ShapeInput<'_>) -> Result<ClassBoxOutput, Render
         Some(FontWeight::Bold),
         FontStyle::Normal,
     )?;
-    let members = rows(input, &data.members, font_size)?;
-    let methods = rows(input, &data.methods, font_size)?;
+    let mut marks = Vec::new();
+    let members = rows(input, &data.members, font_size, &mut marks)?;
+    let methods = rows(input, &data.methods, font_size, &mut marks)?;
 
     let all_rows = || members.iter().chain(&methods);
     let mark_width = all_rows()
@@ -407,27 +429,25 @@ pub(super) fn class_box(input: &ShapeInput<'_>) -> Result<ClassBoxOutput, Render
     let fill = tspan_style(&styles).unwrap_or_default();
 
     let mut top = y + NAME_PADDING_Y + (header_height - head_height) / 2.0;
-    let mut head = String::new();
     if let Some(annotation) = &annotation {
-        head.push_str(&text_group(
+        push_text_group(
+            &mut svg,
             "annotation-group text",
-            0.0,
-            top - annotation.bbox.y,
+            (0.0, top - annotation.bbox.y),
             annotation,
             "",
             &fill,
-        ));
+        );
         top += annotation.bbox.height + ANNOTATION_GAP;
     }
-    head.push_str(&text_group(
+    push_text_group(
+        &mut svg,
         "label-group text",
-        0.0,
-        top - name.bbox.y,
+        (0.0, top - name.bbox.y),
         &name,
         "",
         &fill,
-    ));
-    svg.push_str(&head);
+    );
 
     let mut dividers = String::new();
     let mut divider_y = y + head_height;
@@ -450,7 +470,9 @@ pub(super) fn class_box(input: &ShapeInput<'_>) -> Result<ClassBoxOutput, Render
             style,
             y = number(divider_y),
         ));
-        let mut group = String::new();
+        svg.push_str("<g class=\"");
+        svg.push_str(class);
+        svg.push_str("\">");
         for (row, &row_top) in rows.iter().zip(tops) {
             let row_y = divider_y + row_top;
             if let Some(mark) = &row.mark {
@@ -459,35 +481,41 @@ pub(super) fn class_box(input: &ShapeInput<'_>) -> Result<ClassBoxOutput, Render
                 } else {
                     "visibility"
                 };
-                group.push_str(&text_group(
+                push_text_group(
+                    &mut svg,
                     class,
-                    x + PADDING_X,
-                    row_y - first_baseline(mark),
+                    (x + PADDING_X, row_y - first_baseline(mark)),
                     mark,
                     "",
                     &fill,
-                ));
+                );
             }
-            group.push_str(&text_group(
+            push_text_group(
+                &mut svg,
                 "label",
-                x + PADDING_X + mark_width,
-                row_y - first_baseline(&row.name),
+                (
+                    x + PADDING_X + mark_width,
+                    row_y - first_baseline(&row.name),
+                ),
                 &row.name,
                 row.style,
                 &fill,
-            ));
+            );
             if let Some(data_type) = &row.data_type {
-                group.push_str(&text_group(
+                push_text_group(
+                    &mut svg,
                     "member-type",
-                    x + width - PADDING_X - data_type.bbox.right(),
-                    row_y - first_baseline(data_type),
+                    (
+                        x + width - PADDING_X - data_type.bbox.right(),
+                        row_y - first_baseline(data_type),
+                    ),
                     data_type,
                     row.style,
                     &fill,
-                ));
+                );
             }
         }
-        svg.push_str(&format!("<g class=\"{class}\">{group}</g>"));
+        svg.push_str("</g>");
         divider_y += compartment_height;
     }
     svg.push_str(&dividers);

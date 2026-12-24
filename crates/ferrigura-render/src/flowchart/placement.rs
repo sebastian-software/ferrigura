@@ -105,8 +105,25 @@ impl Placement for Axes {
         layered_nodes + layered_edges > MAX_SIMPLEX_PLACEMENT_SIZE
     }
 
+    /// The first pass reads the places only for the order of the ends of the edges that share a port
+    /// ([`shared_axes`]), and the next ones have those of the pass before.
+    fn runs_unplaced(&self) -> bool {
+        true
+    }
+
     fn place(&self, layers: &mut Layers) {
+        if layers.edges.is_empty() {
+            for (node, place) in layers.solve(&[]).into_iter().enumerate() {
+                layers.nodes[node].place = place;
+            }
+            return;
+        }
         let bundled = center_bundles(layers);
+        if !layers.placed && !shared_ends_ordered(layers) {
+            // A place that is no number breaks the least distances: ELK places the nodes first.
+            layers.nodes[0].place = f64::NAN;
+            return;
+        }
         // The ports a later pass puts in the middle of an even side, the sides whose bundle
         // moved, and the even fans that cannot stand symmetric and are placed as other sides.
         let mut chosen = BTreeSet::new();
@@ -131,8 +148,15 @@ impl Placement for Axes {
             let chains;
             (fans, chains) = even_fans(layers, &axis);
             fans.retain(|fan| !plain.contains(&fan.ports));
-            plain.extend(center_fans(&mut layers.clone(), &weights, &axis, &fans));
-            fans.retain(|fan| !plain.contains(&fan.ports));
+            if !fans.is_empty() {
+                // A trial: the places are those from before it again.
+                let places: Vec<f64> = layers.nodes.iter().map(|node| node.place).collect();
+                plain.extend(center_fans(layers, &weights, &axis, &fans));
+                for (node, place) in layers.nodes.iter_mut().zip(places) {
+                    node.place = place;
+                }
+                fans.retain(|fan| !plain.contains(&fan.ports));
+            }
             let mut more = choose_straight_middles(layers, &mut chosen, &fans, &chains);
             for port in chains {
                 more |= chosen.insert(port);
@@ -168,6 +192,9 @@ fn forward_axis(layers: &mut Layers, moved: &mut BTreeSet<(usize, Side)>) -> Vec
             continue;
         }
         for side in [Side::Before, Side::After] {
+            if side_count(layers, node, side) != 2 {
+                continue;
+            }
             let ports = side_ports(layers, node, side);
             let [a, b] = ports.as_slice() else {
                 continue;
@@ -226,15 +253,13 @@ fn way(layers: &Layers, port: usize) -> Option<(Vec<usize>, usize)> {
 /// without making their edges straight would only move the turns to the corners of the nodes.
 /// Only twins that both carry a label are set apart.
 fn spread_twins(layers: &mut Layers) {
-    let mut position = vec![(0, 0); layers.nodes.len()];
-    for (layer, members) in layers.layers.iter().enumerate() {
-        for (index, &node) in members.iter().enumerate() {
-            position[node] = (layer, index);
-        }
-    }
+    let mut position = Vec::new();
     for node in 0..layers.nodes.len() {
-        if layers.nodes[node].kind != Kind::Node {
+        if layers.nodes[node].kind != Kind::Node || side_count(layers, node, Side::After) < 2 {
             continue;
+        }
+        if position.is_empty() {
+            position = positions(layers);
         }
         let ports = side_ports(layers, node, Side::After);
         let mut index = 0;
@@ -422,6 +447,17 @@ fn spread_twins(layers: &mut Layers) {
     }
 }
 
+/// The layer of each node and its index there.
+fn positions(layers: &Layers) -> Vec<(usize, usize)> {
+    let mut position = vec![(0, 0); layers.nodes.len()];
+    for (layer, members) in layers.layers.iter().enumerate() {
+        for (index, &node) in members.iter().enumerate() {
+            position[node] = (layer, index);
+        }
+    }
+    position
+}
+
 /// The nodes at the two ends of an edge.
 fn ends(layers: &Layers, edge: usize) -> (usize, usize) {
     (
@@ -446,6 +482,15 @@ fn weight(layers: &Layers, edge: usize) -> f64 {
     } else {
         weight
     }
+}
+
+/// The number of ports of a node's side.
+fn side_count(layers: &Layers, node: usize, side: Side) -> usize {
+    layers.nodes[node]
+        .ports
+        .iter()
+        .filter(|&&port| layers.ports[port].side == side)
+        .count()
 }
 
 /// The ports of a node's side, in their order along the side.
@@ -664,6 +709,16 @@ fn axis_edges(
     let mut middle = vec![false; layers.ports.len()];
     for node in 0..layers.nodes.len() {
         for side in [Side::Before, Side::After] {
+            // The one port of a side is its middle.
+            let mut ports = layers.nodes[node]
+                .ports
+                .iter()
+                .copied()
+                .filter(|&port| layers.ports[port].side == side);
+            if let (Some(only), None) = (ports.next(), ports.next()) {
+                middle[only] = true;
+                continue;
+            }
             let ports = side_ports(layers, node, side);
             let moved = moved.contains(&(node, side));
             for port in middle_ports(layers, &ports, chosen, moved) {
@@ -683,6 +738,35 @@ fn axis_edges(
         .collect();
     shared_axes(layers, &mut axis);
     axis
+}
+
+/// Whether the order in which [`shared_axes`] puts the ends of the edges of a port is known before
+/// the nodes have their places: the ends are in one layer, and the least distances keep them apart.
+fn shared_ends_ordered(layers: &Layers) -> bool {
+    let mut position = Vec::new();
+    layers.ports.iter().enumerate().all(|(index, port)| {
+        // The order chooses the middle one of an odd number.
+        if port.edges.len() < 2 || port.edges.len() % 2 == 0 {
+            return true;
+        }
+        if position.is_empty() {
+            position = positions(layers);
+        }
+        let mut ends: Vec<(usize, f64)> = port
+            .edges
+            .iter()
+            .map(|&edge| {
+                let other = &layers.ports[far_end(layers, edge, index)];
+                (other.node, layers.nodes[other.node].place + other.at)
+            })
+            .collect();
+        ends.sort_by(|a, b| a.1.total_cmp(&b.1));
+        ends.windows(2).all(|pair| {
+            let [(before, low), (after, high)] = [pair[0], pair[1]];
+            let ((layer, index), (other_layer, other_index)) = (position[before], position[after]);
+            before == after || (layer == other_layer && index < other_index && low < high)
+        })
+    })
 }
 
 /// Keeps one axis edge at most per port that several edges share (merged edges,
@@ -805,10 +889,12 @@ fn center_axis_ports(layers: &mut Layers, axis: &[bool], moved: &mut BTreeSet<(u
             continue;
         }
         for side in [Side::Before, Side::After] {
+            // One port is the middle of its bundle.
+            if side_count(layers, node, side) < 2 {
+                continue;
+            }
             let ports = side_ports(layers, node, side);
-            if ports.is_empty()
-                || moved.contains(&(node, side))
-                || ports.iter().any(|&port| layers.ports[port].inside)
+            if moved.contains(&(node, side)) || ports.iter().any(|&port| layers.ports[port].inside)
             {
                 continue;
             }
@@ -852,10 +938,12 @@ fn choose_straight_middles(
     let mut pairs = Vec::new();
     for node in 0..layers.nodes.len() {
         for side in [Side::Before, Side::After] {
+            let count = side_count(layers, node, side);
+            if count == 0 || count % 2 == 1 {
+                continue;
+            }
             let ports = side_ports(layers, node, side);
-            if ports.is_empty()
-                || ports.len() % 2 == 1
-                || fans.iter().any(|fan| fan.ports == ports)
+            if fans.iter().any(|fan| fan.ports == ports)
                 || ports.iter().any(|port| chains.contains(port))
             {
                 continue;
@@ -952,15 +1040,26 @@ fn opposite(side: Side) -> Side {
 /// Whether the edges of the ports of a side are a fan of equals: none more of a main edge than
 /// the others, each to a node of its own, one that meets no other edge on its side towards them.
 fn fan_of_equals(layers: &Layers, ports: &[usize]) -> bool {
-    let leads: Vec<(Option<usize>, i32)> = ports.iter().map(|&port| lead(layers, port)).collect();
-    let targets: BTreeSet<usize> = leads.iter().filter_map(|lead| lead.0).collect();
-    let equal = leads.iter().all(|lead| lead.1 == leads[0].1);
+    let (first, main) = lead(layers, ports[0]);
+    let mut targets = vec![first];
+    for &port in &ports[1..] {
+        let (target, of_main) = lead(layers, port);
+        if of_main != main || targets.contains(&target) {
+            return false;
+        }
+        targets.push(target);
+    }
     let facing = opposite(layers.ports[ports[0]].side);
-    let own = targets.iter().all(|&other| {
-        let facing = side_ports(layers, other, facing);
-        facing.len() == 1 && layers.ports[facing[0]].edges.len() == 1
-    });
-    targets.len() == ports.len() && equal && own
+    targets.into_iter().all(|target| {
+        target.is_some_and(|other| {
+            let mut facing = layers.nodes[other]
+                .ports
+                .iter()
+                .map(|&port| &layers.ports[port])
+                .filter(|port| port.side == facing);
+            facing.next().is_some_and(|port| port.edges.len() == 1) && facing.next().is_none()
+        })
+    })
 }
 
 /// The even fans of equals, and the ports of the chains that go on beside a branch. A side of two
@@ -975,10 +1074,10 @@ fn even_fans(layers: &Layers, axis: &[bool]) -> (Vec<Fan>, Vec<usize>) {
             continue;
         }
         for side in [Side::Before, Side::After] {
-            let ports = side_ports(layers, node, side);
-            if ports.len() != 2 && ports.len() != 4 {
+            if !matches!(side_count(layers, node, side), 2 | 4) {
                 continue;
             }
+            let ports = side_ports(layers, node, side);
             if !fan_of_equals(layers, &ports) {
                 continue;
             }
@@ -1790,6 +1889,81 @@ mod tests {
         }
         for (port, kept) in layers.ports.iter().zip(&before.ports) {
             assert_eq!(port.at, kept.at);
+        }
+    }
+
+    /// The hook runs before ELK's own placement where nobody asks for a trace of it, and after it
+    /// otherwise: both ways give the same layout.
+    #[test]
+    fn the_places_are_the_same_without_elks_own() {
+        use ferrigura_elk::placement::{layout_graph_with_owned, layout_with};
+        use serde_json::json;
+        let mut state = 7u64;
+        let mut random = |below: u64| {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (state >> 33) % below
+        };
+        for round in 0..120 {
+            let count = 4 + random(9);
+            let shared = random(3) > 0;
+            let children: Vec<_> = (0..count)
+                .map(|node| {
+                    let ports = [("in", "NORTH"), ("out", "SOUTH")].map(|(name, side)| {
+                        json!({ "id": format!("{node}{name}"), "width": 0, "height": 0,
+                            "layoutOptions": { "elk.port.side": side } })
+                    });
+                    json!({ "id": format!("{node}"), "width": 40 + random(120), "height": 40,
+                        "layoutOptions": { "elk.portAlignment.default": "CENTER" },
+                        "ports": if shared { ports.to_vec() } else { Vec::new() } })
+                })
+                .collect();
+            let edges: Vec<_> = (0..count + random(count))
+                .map(|edge| {
+                    let source = random(count - 1);
+                    let target = source + 1 + random(count - 1 - source);
+                    let labels = if random(3) == 0 {
+                        json!([{ "text": "x", "width": 20 + random(60), "height": 20,
+                            "layoutOptions": { "edgeLabels.placement": "CENTER",
+                                "edgeLabels.inline": "true" } }])
+                    } else {
+                        json!([])
+                    };
+                    let (out, into) = if shared && random(4) > 0 {
+                        ("out", "in")
+                    } else {
+                        ("", "")
+                    };
+                    json!({ "id": format!("e{edge}"), "labels": labels,
+                        "sources": [format!("{source}{out}")],
+                        "targets": [format!("{target}{into}")] })
+                })
+                .collect();
+            let graph: ferrigura_elk::json::JsonNode = serde_json::from_value(json!({
+                "id": "root",
+                "layoutOptions": {
+                    "elk.algorithm": "elk.layered",
+                    "elk.direction": "DOWN",
+                    "elk.hierarchyHandling": "INCLUDE_CHILDREN",
+                    "elk.layered.nodePlacement.strategy": "NETWORK_SIMPLEX",
+                    "elk.spacing.portPort": 20,
+                },
+                "children": children,
+                "edges": edges,
+            }))
+            .expect("a graph");
+            let axes = Axes {
+                prefer_forward: round % 4 == 0,
+                share_label_gap: true,
+            };
+            let after = layout_with(&graph, false, axes).expect("a layout").graph;
+            let before = layout_graph_with_owned(graph, axes).expect("a layout");
+            assert_eq!(
+                serde_json::to_value(&before).expect("a value"),
+                serde_json::to_value(&after).expect("a value"),
+                "round {round}"
+            );
         }
     }
 }

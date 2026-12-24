@@ -65,6 +65,36 @@ fn adds_each_description_to_the_array_of_descriptions() {
 }
 
 #[test]
+fn a_colon_in_the_id_after_as_splits_off_a_second_description() {
+    let diagram = parse_ok("stateDiagram-v2\nstate \"first\" as A: second");
+
+    assert_eq!(state(&diagram, "A").descriptions, ["first", "second"]);
+}
+
+/// `extract` throws for a group with a second description, however the descriptions are written
+/// and whether they stand before or after the group. A state without a document takes any number.
+#[test]
+fn a_group_takes_one_description() {
+    let descriptions = "A : one\nA : two\nA : three\n";
+    let group = "state A {\nB\n}\n";
+    for text in [
+        format!("{descriptions}{group}"),
+        format!("{group}{descriptions}"),
+        format!("state \"one\" as A:two\n{group}"),
+    ] {
+        let error = parse_grammar(&format!("stateDiagram-v2\n{text}")).expect_err(&text);
+        assert!(
+            error.to_string().contains(
+                "Group nodes can only have label. Remove the additional description for node [A]"
+            ),
+            "{text:?}: {error}"
+        );
+    }
+    parse_ok(&format!("stateDiagram-v2\nA : one\n{group}"));
+    parse_ok(&format!("stateDiagram-v2\n{descriptions}state C {{\nB\n}}"));
+}
+
+#[test]
 fn sanitizes_on_the_description() {
     let diagram = parse_ok(
         "stateDiagram-v2\nstate1\nstate1 : desc outside the script <script>the description</script>",

@@ -5,6 +5,8 @@
 //! Every construct of `flow.jison` is parsed into the model; the interactions and the shape data
 //! go through the DB as the reference's actions give them.
 
+use std::borrow::Cow;
+
 use ferrigura_model::flowchart::{FlowchartDiagram, LabelType};
 
 use super::db::{BodyItem, Db, DbError, FlowText, LinkData, LinkPosition};
@@ -26,8 +28,8 @@ enum Statement {
 
 /// The DB's view of an arrow: its type, stroke and length.
 struct LinkInfo {
-    edge_type: String,
-    stroke: String,
+    edge_type: &'static str,
+    stroke: &'static str,
     length: Option<u32>,
 }
 
@@ -36,7 +38,7 @@ const MAX_DEPTH: usize = 128;
 
 pub(crate) struct Parser<'a> {
     source: Source<'a>,
-    tokens: Vec<Token>,
+    tokens: Vec<Token<'a>>,
     pos: usize,
     depth: usize,
     db: Db,
@@ -129,7 +131,7 @@ fn is_text_no_tags_token(kind: Kind) -> bool {
     )
 }
 
-impl Parser<'_> {
+impl<'a> Parser<'a> {
     fn kind(&self) -> Kind {
         self.tokens
             .get(self.pos)
@@ -143,10 +145,10 @@ impl Parser<'_> {
     }
 
     /// Consumes the next token and returns it; the end of the input yields an empty end token.
-    fn take(&mut self) -> Token {
+    fn take(&mut self) -> Token<'a> {
         let token = self.tokens.get(self.pos).cloned().unwrap_or(Token {
             kind: Kind::Eof,
-            value: String::new(),
+            value: Cow::Borrowed(""),
             start: self.source.text().len(),
         });
         if self.pos < self.tokens.len() {
@@ -161,7 +163,7 @@ impl Parser<'_> {
         ))
     }
 
-    fn expect(&mut self, kind: Kind, what: &str) -> Result<Token, FlowchartError> {
+    fn expect(&mut self, kind: Kind, what: &str) -> Result<Token<'a>, FlowchartError> {
         if self.kind() == kind {
             Ok(self.take())
         } else {
@@ -405,15 +407,15 @@ impl Parser<'_> {
     /// grammar's order, in which each chain step puts its nodes in front.
     fn vertex_statement(&mut self) -> Result<Vec<String>, FlowchartError> {
         let mut previous = self.node_group()?;
-        let mut chunks = vec![previous.clone()];
+        let mut chunks = Vec::new();
         while matches!(self.kind(), Kind::Link | Kind::StartLink | Kind::LinkId) {
             let link = self.link()?;
             let group = self.node_group()?;
             let added = self.db.add_link(&previous, &group, &link);
             self.db(added)?;
-            chunks.push(group.clone());
-            previous = group;
+            chunks.push(std::mem::replace(&mut previous, group));
         }
+        chunks.push(previous);
         Ok(chunks.into_iter().rev().flatten().collect())
     }
 
@@ -609,12 +611,12 @@ impl Parser<'_> {
     /// `numList: NUM (COMMA NUM)*`, as the indices of `linkStyle`.
     fn num_list(&mut self) -> Result<Vec<LinkPosition>, FlowchartError> {
         let mut positions = vec![LinkPosition::Index(
-            self.expect(Kind::Num, "a number")?.value,
+            self.expect(Kind::Num, "a number")?.value.into_owned(),
         )];
         while self.kind() == Kind::Comma {
             self.take();
             positions.push(LinkPosition::Index(
-                self.expect(Kind::Num, "a number")?.value,
+                self.expect(Kind::Num, "a number")?.value.into_owned(),
             ));
         }
         Ok(positions)
@@ -714,7 +716,7 @@ impl Parser<'_> {
                 self.expect(Kind::Pipe, "'|'")?;
                 let text = self.text()?;
                 self.expect(Kind::Sqe, "']'")?;
-                let props = Some((field.value, value.value));
+                let props = Some((field.value.into_owned(), value.value.into_owned()));
                 let added = self
                     .db
                     .add_vertex(&id, Some(text), Some("rect"), None, props, None);
@@ -799,9 +801,9 @@ impl Parser<'_> {
     /// `text`: a run of text, or a string or Markdown string followed by text.
     fn text(&mut self) -> Result<FlowText, FlowchartError> {
         let (mut text, label_type) = match self.kind() {
-            Kind::Text => (self.take().value, LabelType::Text),
-            Kind::Str => (self.take().value, LabelType::String),
-            Kind::MdStr => (self.take().value, LabelType::Markdown),
+            Kind::Text => (self.take().value.into_owned(), LabelType::Text),
+            Kind::Str => (self.take().value.into_owned(), LabelType::String),
+            Kind::MdStr => (self.take().value.into_owned(), LabelType::Markdown),
             _ => return self.syntax("expected text"),
         };
         while self.kind() == Kind::Text {
@@ -813,9 +815,11 @@ impl Parser<'_> {
     /// `textNoTags`: text without tags, as subgraph titles take it. A plain string here is text.
     fn text_no_tags(&mut self) -> Result<(String, LabelType), FlowchartError> {
         let (mut text, label_type) = match self.kind() {
-            Kind::Str => (self.take().value, LabelType::Text),
-            Kind::MdStr => (self.take().value, LabelType::Markdown),
-            kind if is_text_no_tags_token(kind) => (self.take().value, LabelType::Text),
+            Kind::Str => (self.take().value.into_owned(), LabelType::Text),
+            Kind::MdStr => (self.take().value.into_owned(), LabelType::Markdown),
+            kind if is_text_no_tags_token(kind) => {
+                (self.take().value.into_owned(), LabelType::Text)
+            }
             _ => return self.syntax("expected a subgraph id or title"),
         };
         while is_text_no_tags_token(self.kind()) {
@@ -827,9 +831,9 @@ impl Parser<'_> {
     /// `edgeText`: the text of a link written between its start and end.
     fn edge_text(&mut self) -> Result<FlowText, FlowchartError> {
         let (mut text, label_type) = match self.kind() {
-            Kind::EdgeText => (self.take().value, LabelType::Text),
-            Kind::Str => (self.take().value, LabelType::String),
-            Kind::MdStr => (self.take().value, LabelType::Markdown),
+            Kind::EdgeText => (self.take().value.into_owned(), LabelType::Text),
+            Kind::Str => (self.take().value.into_owned(), LabelType::String),
+            Kind::MdStr => (self.take().value.into_owned(), LabelType::Markdown),
             _ => return self.syntax("expected the text of a link"),
         };
         while self.kind() == Kind::EdgeText {
@@ -842,7 +846,7 @@ impl Parser<'_> {
     /// and end. The text in pipes is `arrowText`; a space after it belongs to the link.
     fn link(&mut self) -> Result<LinkData, FlowchartError> {
         let id = if self.kind() == Kind::LinkId {
-            Some(self.take().value)
+            Some(self.take().value.into_owned())
         } else {
             None
         };
@@ -896,42 +900,42 @@ fn destruct_end_link(text: &str) -> LinkInfo {
     let trimmed = crate::text::js_trim(text);
     let mut line = trimmed.get(..trimmed.len().saturating_sub(1)).unwrap_or("");
     let last = trimmed.chars().last();
-    let mut edge_type = String::from("arrow_open");
+    let mut edge_type = "arrow_open";
     match last {
         Some('x') => {
-            edge_type = String::from("arrow_cross");
+            edge_type = "arrow_cross";
             if trimmed.starts_with('x') {
-                edge_type = format!("double_{edge_type}");
+                edge_type = doubled(edge_type);
                 line = line.get(1..).unwrap_or("");
             }
         }
         Some('>') => {
-            edge_type = String::from("arrow_point");
+            edge_type = "arrow_point";
             if trimmed.starts_with('<') {
-                edge_type = format!("double_{edge_type}");
+                edge_type = doubled(edge_type);
                 line = line.get(1..).unwrap_or("");
             }
         }
         Some('o') => {
-            edge_type = String::from("arrow_circle");
+            edge_type = "arrow_circle";
             if trimmed.starts_with('o') {
-                edge_type = format!("double_{edge_type}");
+                edge_type = doubled(edge_type);
                 line = line.get(1..).unwrap_or("");
             }
         }
         _ => {}
     }
-    let mut stroke = String::from("normal");
+    let mut stroke = "normal";
     let mut length = line.chars().count() as i64 - 1;
     if line.starts_with('=') {
-        stroke = String::from("thick");
+        stroke = "thick";
     }
     if line.starts_with('~') {
-        stroke = String::from("invisible");
+        stroke = "invisible";
     }
     let dots = line.matches('.').count();
     if dots > 0 {
-        stroke = String::from("dotted");
+        stroke = "dotted";
         length = dots as i64;
     }
     LinkInfo {
@@ -941,31 +945,40 @@ fn destruct_end_link(text: &str) -> LinkInfo {
     }
 }
 
+/// The type of an arrow with the head `edge_type` at both ends.
+fn doubled(edge_type: &str) -> &'static str {
+    match edge_type {
+        "arrow_cross" => "double_arrow_cross",
+        "arrow_point" => "double_arrow_point",
+        _ => "double_arrow_circle",
+    }
+}
+
 /// `destructStartLink`: the arrow at the start of a link and its stroke.
-fn destruct_start_link(text: &str) -> (String, String) {
+fn destruct_start_link(text: &str) -> (&'static str, &'static str) {
     let mut rest = crate::text::js_trim(text);
-    let mut edge_type = String::from("arrow_open");
+    let mut edge_type = "arrow_open";
     match rest.chars().next() {
         Some('<') => {
-            edge_type = String::from("arrow_point");
+            edge_type = "arrow_point";
             rest = rest.get(1..).unwrap_or("");
         }
         Some('x') => {
-            edge_type = String::from("arrow_cross");
+            edge_type = "arrow_cross";
             rest = rest.get(1..).unwrap_or("");
         }
         Some('o') => {
-            edge_type = String::from("arrow_circle");
+            edge_type = "arrow_circle";
             rest = rest.get(1..).unwrap_or("");
         }
         _ => {}
     }
-    let mut stroke = String::from("normal");
+    let mut stroke = "normal";
     if rest.contains('=') {
-        stroke = String::from("thick");
+        stroke = "thick";
     }
     if rest.contains('.') {
-        stroke = String::from("dotted");
+        stroke = "dotted";
     }
     (edge_type, stroke)
 }
@@ -978,8 +991,8 @@ fn destruct_link(end: &str, start: Option<&str>) -> LinkInfo {
         return info;
     };
     let invalid = LinkInfo {
-        edge_type: String::from("INVALID"),
-        stroke: String::from("INVALID"),
+        edge_type: "INVALID",
+        stroke: "INVALID",
         length: None,
     };
     let (start_type, start_stroke) = destruct_start_link(start);
@@ -992,7 +1005,7 @@ fn destruct_link(end: &str, start: Option<&str>) -> LinkInfo {
         if start_type != info.edge_type {
             return invalid;
         }
-        format!("double_{start_type}")
+        doubled(start_type)
     };
     LinkInfo {
         edge_type,

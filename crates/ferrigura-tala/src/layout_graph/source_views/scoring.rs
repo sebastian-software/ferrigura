@@ -25,6 +25,7 @@ pub(super) use symmetry::SymmetrySweep;
 mod prepare;
 mod routes;
 mod sizeless;
+pub(super) use sizeless::SizelessScoreSweep;
 mod symmetry;
 pub(crate) use symmetry::SourceSymmetryWorkspace;
 #[cfg(any(test, feature = "oracle-probes"))]

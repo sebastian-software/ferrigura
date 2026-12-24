@@ -124,7 +124,8 @@ struct Placer<'a> {
     spacings: Spacings,
 }
 
-/// `NetworkSimplexPlacer.process`: sets the y coordinate of every node.
+/// `NetworkSimplexPlacer.process`: sets the y coordinate of every node, and runs the caller's
+/// placement on it, where the layout has one (`crate::placement`).
 pub fn place(
     graph: &mut LGraph,
     progress: &mut ProgressMonitor,
@@ -136,10 +137,15 @@ pub fn place(
         .properties
         .bool_of(options::NODE_PLACEMENT_FAVOR_STRAIGHT_EDGES);
     let thoroughness = graph.properties.int_with_default(options::THOROUGHNESS);
+    let flexible = prepare(graph);
+    // ELK's places are not computed for a caller's placement that does not read them. A trace shows
+    // the tasks of ELK's placement, and a flexible node takes more than its place from it.
+    if !flexible && !progress.is_recording_tree() && crate::placement::run_unplaced(graph) {
+        return Ok(());
+    }
     let mut placer = Placer::new(graph);
 
     // #1 build the auxiliary graph
-    placer.prepare();
     placer.build_initial_auxiliary_graph()?;
     placer.insert_north_south_auxiliary_edges()?;
     placer.insert_in_layer_edge_auxiliary_edges()?;
@@ -198,6 +204,7 @@ pub fn place(
     placer.apply_positions()?;
 
     progress.done(monitor);
+    crate::placement::run(graph);
     Ok(())
 }
 
@@ -206,6 +213,44 @@ fn sub_task(progress: &mut ProgressMonitor, monitor: Monitor) -> Result<Monitor,
     progress
         .sub_task(monitor, 1.0)
         .ok_or_else(|| LayoutError::Unsupported("subtask of a finished monitor".to_string()))
+}
+
+/// `prepare`: makes the port anchor and the port position integral. Returns whether a node of the
+/// layers is flexible.
+fn prepare(graph: &mut LGraph) -> bool {
+    // "integerify" port anchor and port positions
+    //   note that margin.top and margin.bottom are not required to be integral
+    //   since they do not influence the offset calculation for the edges
+    let mut flexible = false;
+    for layer in 0..graph.layers.len() {
+        for index in 0..graph.layers[layer].len() {
+            let node = graph.layers[layer][index];
+            // if a node is flexible, an edge attaches to the port itself within the auxiliary
+            // graph, thus the anchor must be integer; otherwise the port position can be altered
+            // such that it accounts for the anchor's position as well
+            let anchor_must_be_integer = is_flexible_node(graph, node);
+            flexible |= anchor_must_be_integer;
+            for &port in &graph.nodes[node].ports {
+                let port = &mut graph.ports[port];
+                if anchor_must_be_integer {
+                    // anchor
+                    let y = port.anchor.y;
+                    if y != y.floor() {
+                        let offset = y - java_round(y) as f64;
+                        port.anchor.y -= offset;
+                    }
+                }
+
+                // port + anchor
+                let y = port.position.y + port.anchor.y;
+                if y != y.floor() {
+                    let offset = y - java_round(y) as f64;
+                    port.position.y -= offset;
+                }
+            }
+        }
+    }
+    flexible
 }
 
 impl<'a> Placer<'a> {
@@ -242,43 +287,6 @@ impl<'a> Placer<'a> {
             flexible_where_space: Vec::new(),
             spacings,
         }
-    }
-
-    // ------------------------------------------------------------------------------------------------
-    //                                         Preparation
-    // ------------------------------------------------------------------------------------------------
-
-    /// `prepare`: makes the port anchor and the port position integral.
-    fn prepare(&mut self) {
-        // "integerify" port anchor and port positions
-        //   note that margin.top and margin.bottom are not required to be integral
-        //   since they do not influence the offset calculation for the edges
-        for index in 0..self.order.len() {
-            let node = self.order[index];
-            // if a node is flexible, an edge attaches to the port itself within the auxiliary
-            // graph, thus the anchor must be integer; otherwise the port position can be altered
-            // such that it accounts for the anchor's position as well
-            let anchor_must_be_integer = is_flexible_node(self.graph, node);
-            let ports = self.graph.nodes[node].ports.clone();
-            for port in ports {
-                if anchor_must_be_integer {
-                    // anchor
-                    let y = self.graph.ports[port].anchor.y;
-                    if y != y.floor() {
-                        let offset = y - java_round(y) as f64;
-                        self.graph.ports[port].anchor.y -= offset;
-                    }
-                }
-
-                // port + anchor
-                let y = self.graph.ports[port].position.y + self.graph.ports[port].anchor.y;
-                if y != y.floor() {
-                    let offset = y - java_round(y) as f64;
-                    self.graph.ports[port].position.y -= offset;
-                }
-            }
-        }
-        self.flexible_where_space.clear();
     }
 
     // ------------------------------------------------------------------------------------------------

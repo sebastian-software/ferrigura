@@ -202,9 +202,21 @@ impl GraphArena {
         let zero_is_base = self.snapshot_covers_moves(group.members, &snapshot);
         let has_fixed = self.compaction_has_fixed(view);
 
+        // After the last target that moves the group, a zero shift can only confirm itself.
+        let moving = if self.compaction_scores_are_pure(view, options.cancellation) {
+            targets
+                .iter()
+                .rposition(|&target| geom.axis.coordinate(target) != geom.axis.coordinate(original))
+                .map_or(0, |index| index + 1)
+        } else {
+            targets.len()
+        };
         let mut best = (0.0, base_edge_distance);
         let mut last_zero = None;
-        for target in targets {
+        for (index, target) in targets.into_iter().enumerate() {
+            if index >= moving && best.0 == 0.0 {
+                break;
+            }
             let delta = geom.axis.coordinate(original) - geom.axis.coordinate(target);
             if delta == 0.0
                 && let Some(distance) = last_zero

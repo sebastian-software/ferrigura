@@ -621,3 +621,58 @@ fn check_fixture(fixture_text: &str, stage: &str) {
         failures.join("\n")
     );
 }
+
+/// Draws a node around a label of the given box.
+fn drawn(node: &Node, label: BBox) -> ShapeOutput {
+    let config = MermaidConfig::default();
+    let globals = Globals::of(&config);
+    let tokens = ThemeTokens::from_value(&theme());
+    let unified = Config {
+        fonts: ferrigura_render::fonts::FontContext::bundled(),
+        section: Section::of(&config),
+        globals: &globals,
+        theme: &tokens,
+    };
+    draw(&ShapeInput {
+        node,
+        label: Some(&LabelLayout::of_box(label)),
+        config: &unified,
+        dir: Some("TB"),
+    })
+    .expect("the shape draws")
+}
+
+#[test]
+fn a_composite_is_its_label_plus_the_padding_in_its_own_style() {
+    let node = Node {
+        shape: "composite".to_owned(),
+        padding: 10.0,
+        css_styles: vec![
+            "fill:#eef".to_owned(),
+            "color:#900".to_owned(),
+            "stroke:#33f".to_owned(),
+        ],
+        ..Node::default()
+    };
+    // The box of a line of text that is centered on x = 0.
+    let shape = drawn(&node, BBox::new(-20.0, 1.0, 40.0, 20.0));
+    assert_eq!(shape.bbox, BBox::new(-25.0, -15.0, 50.0, 30.0));
+    // `color` is a declaration of the label, so the rectangle leaves it out.
+    assert!(shape.svg.contains("fill:#eef"), "{}", shape.svg);
+    assert!(shape.svg.contains("stroke:#33f"), "{}", shape.svg);
+    assert!(!shape.svg.contains("color:#900"), "{}", shape.svg);
+}
+
+#[test]
+fn a_label_rect_centers_its_label_on_the_origin() {
+    let node = Node {
+        shape: "labelRect".to_owned(),
+        ..Node::default()
+    };
+    let shape = drawn(&node, BBox::new(3.0, 5.0, 40.0, 20.0));
+    // The box of 0.1 by 0.1 that the shape draws lies inside the label's, whose center moves from
+    // (23, 15) to the origin.
+    assert!(shape.svg.contains("width=\"0.1\" height=\"0.1\""));
+    assert_eq!(shape.label_offset, Some(Point::new(-23.0, -15.0)));
+    assert_eq!(shape.bbox, BBox::new(-20.0, -10.0, 40.0, 20.0));
+}

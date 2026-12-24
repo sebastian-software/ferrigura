@@ -2,6 +2,7 @@
 // Source: D2 b463ea5, internal/placement/sort_exact_test.go.
 
 use super::*;
+use crate::fast_hash::FastHashSet;
 use crate::go_rand::GoRand;
 use crate::layout_graph::source_views::tests::arena;
 use crate::limits::{Cancellation, MAX_ENGINE_WORK_UNITS};
@@ -28,7 +29,7 @@ fn source_position_snapshots_skip_missing_seeds_keep_first_order_and_restore_ide
         let actual = graph
             .snapshot_optional_source_positions(seeds.iter().copied(), &mut work)
             .unwrap();
-        let mut seen = HashSet::new();
+        let mut seen = FastHashSet::default();
         let ordered = seeds
             .into_iter()
             .flatten()

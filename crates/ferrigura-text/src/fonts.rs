@@ -6,8 +6,7 @@
 use std::borrow::Cow;
 use std::fmt;
 use std::ops::Range;
-use std::sync::Arc;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock, Weak};
 
 use harfrust::font::Font;
 use read_fonts::types::Tag;
@@ -103,6 +102,27 @@ impl FontStyle {
 pub(crate) enum FontData {
     Default(usize),
     Registered(Arc<Vec<u8>>),
+}
+
+impl FontData {
+    /// The font file as a cache key: the address and the length of registered bytes, which stay
+    /// unique while [`Self::owner`] is held, or the index of a default file with a length that no
+    /// allocation has.
+    pub(crate) fn identity(&self) -> (usize, usize) {
+        match self {
+            Self::Default(index) => (*index, usize::MAX),
+            Self::Registered(data) => (Arc::as_ptr(data) as usize, data.len()),
+        }
+    }
+
+    /// A weak handle that keeps the address of registered bytes from being reused, without
+    /// retaining the bytes.
+    pub(crate) fn owner(&self) -> Option<Weak<Vec<u8>>> {
+        match self {
+            Self::Default(_) => None,
+            Self::Registered(data) => Some(Arc::downgrade(data)),
+        }
+    }
 }
 
 /// Cached outline table location inside a face's bytes, avoiding repeated `FontRef::new` parsing.

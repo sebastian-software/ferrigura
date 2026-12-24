@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/routing/ovg_hierarchy.go.
 
-use std::collections::{HashMap, hash_map::Entry};
+use std::collections::hash_map::Entry;
 
 use super::{SourceOvgBuild, SourceRouteGuard, ports::SourceOvg};
 use crate::Error;
+use crate::fast_hash::{FastHashMap, FastHashSet};
 use crate::layout_graph::source_views::{GraphArena, HierarchyId, ViewId};
 
 const OVG_PADDING: f64 = 20.0;
@@ -22,7 +23,7 @@ pub(crate) enum RoutingHierarchy {
 }
 
 impl RoutingHierarchy {
-    pub(crate) fn levels(self, arena: &GraphArena, view: ViewId) -> HashMap<usize, usize> {
+    pub(crate) fn levels(self, arena: &GraphArena, view: ViewId) -> FastHashMap<usize, usize> {
         match self {
             Self::Whole(hierarchy) => arena.hierarchy_records[hierarchy.0].levels.clone(),
             Self::Local(hierarchy, parent) => arena
@@ -54,10 +55,10 @@ impl GraphArena {
         view: ViewId,
         work: &mut SourceOvgBuild<'_>,
         stage: &mut SourceRouteGuard<'_>,
-    ) -> Result<HashMap<usize, RoutingHierarchy>, Error> {
+    ) -> Result<FastHashMap<usize, RoutingHierarchy>, Error> {
         let graph = self.view(view);
-        let mut membership = HashMap::new();
-        let mut whole = HashMap::new();
+        let mut membership = FastHashMap::default();
+        let mut whole = FastHashMap::default();
         let mut local_needed = false;
         for &node in &graph.nodes {
             work.step(stage)?;
@@ -83,7 +84,7 @@ impl GraphArena {
             }
         }
         if local_needed {
-            let mut groups = std::collections::HashSet::new();
+            let mut groups = FastHashSet::default();
             for &edge in &graph.edges {
                 work.step(stage)?;
                 let edge = &self.ordered_graph.edges[edge];

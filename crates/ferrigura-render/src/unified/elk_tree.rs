@@ -15,11 +15,11 @@ const ROOT: &str = "root";
 /// The reference's `findCommonAncestor`. A node is its own ancestor here, so `id1` is returned
 /// when `id2` is one of its ancestors; a node with itself as both ends returns its parent.
 #[must_use]
-pub fn find_common_ancestor(
-    id1: &str,
-    id2: &str,
-    parent_by_id: &HashMap<String, String>,
-) -> String {
+pub fn find_common_ancestor<'a>(
+    id1: &'a str,
+    id2: &'a str,
+    parent_by_id: &'a HashMap<String, String>,
+) -> &'a str {
     let parent = |id: &str| {
         parent_by_id
             .get(id)
@@ -28,7 +28,7 @@ pub fn find_common_ancestor(
     };
     // Edge case with self edges.
     if id1 == id2 {
-        return parent(id1).unwrap_or(ROOT).to_owned();
+        return parent(id1).unwrap_or(ROOT);
     }
     // A valid path visits at most one node per parent entry plus the top-level node.
     // Keep the walks bounded even when called without the pipeline's hierarchy check.
@@ -36,36 +36,40 @@ pub fn find_common_ancestor(
     for id in std::iter::successors(Some(id1), |id| parent(id)).take(parent_by_id.len() + 1) {
         visited.push(id);
         if id == id2 {
-            return id.to_owned();
+            return id;
         }
     }
     for id in std::iter::successors(Some(id2), |id| parent(id)).take(parent_by_id.len() + 1) {
         if visited.contains(&id) {
-            return id.to_owned();
+            return id;
         }
     }
-    ROOT.to_owned()
+    ROOT
 }
 
 /// The child of `ancestor_id` on the path from `id` up to it, or `id` itself when it is a child.
-fn child_on_path(id: &str, ancestor_id: &str, parent_by_id: &HashMap<String, String>) -> String {
+fn child_on_path<'a>(
+    id: &'a str,
+    ancestor_id: &str,
+    parent_by_id: &'a HashMap<String, String>,
+) -> &'a str {
     let mut current = id;
     for _ in 0..=parent_by_id.len() {
         match parent_by_id.get(current) {
             Some(parent) if parent != ancestor_id => current = parent,
-            _ => return current.to_owned(),
+            _ => return current,
         }
     }
     // A cycle cannot establish that the node belongs to a child of this ancestor.
-    id.to_owned()
+    id
 }
 
 /// An edge of one level of the subgraph tree: its index in the graph, and the children of the
 /// level's lowest common subgraph that its ends lie in.
-struct LevelEdge {
+struct LevelEdge<'a> {
     index: usize,
-    from: String,
-    to: String,
+    from: &'a str,
+    to: &'a str,
     collapsed: bool,
 }
 
@@ -86,9 +90,13 @@ pub fn find_subgraph_feedback_edges(
     parent_by_id: &HashMap<String, String>,
 ) -> Vec<bool> {
     let mut flags = vec![false; edges.len()];
+    if parent_by_id.is_empty() {
+        // Without subgraphs no end lies inside a collapsed one.
+        return flags;
+    }
     // The levels in the order the reference's Map yields them: by first edge.
-    let mut level_order: Vec<String> = Vec::new();
-    let mut levels: HashMap<String, Vec<LevelEdge>> = HashMap::new();
+    let mut level_order: Vec<&str> = Vec::new();
+    let mut levels: HashMap<&str, Vec<LevelEdge<'_>>> = HashMap::new();
 
     for (index, &(source, target)) in edges.iter().enumerate() {
         if source == target {
@@ -99,13 +107,14 @@ pub fn find_subgraph_feedback_edges(
             // An edge between a subgraph and its own member crosses no boundary of the parent graph.
             continue;
         }
-        let from = child_on_path(source, &ancestor, parent_by_id);
-        let to = child_on_path(target, &ancestor, parent_by_id);
+        let from = child_on_path(source, ancestor, parent_by_id);
+        let to = child_on_path(target, ancestor, parent_by_id);
         let collapsed = from != source || to != target;
-        if !levels.contains_key(&ancestor) {
-            level_order.push(ancestor.clone());
+        let level = levels.entry(ancestor).or_default();
+        if level.is_empty() {
+            level_order.push(ancestor);
         }
-        levels.entry(ancestor).or_default().push(LevelEdge {
+        level.push(LevelEdge {
             index,
             from,
             to,
@@ -115,12 +124,16 @@ pub fn find_subgraph_feedback_edges(
 
     for ancestor in &level_order {
         let level = &levels[ancestor];
+        if !level.iter().any(|edge| edge.collapsed) {
+            // Every cycle of the level is one between plain nodes.
+            continue;
+        }
         // The nodes of the level in first-appearance order, and the successors of each node.
         let mut nodes: Vec<&str> = Vec::new();
         let mut successors: HashMap<&str, Vec<usize>> = HashMap::new();
         let mut in_degree: HashMap<&str, usize> = HashMap::new();
         for (position, edge) in level.iter().enumerate() {
-            for node in [edge.from.as_str(), edge.to.as_str()] {
+            for node in [edge.from, edge.to] {
                 if !successors.contains_key(node) {
                     successors.insert(node, Vec::new());
                     nodes.push(node);
@@ -128,11 +141,11 @@ pub fn find_subgraph_feedback_edges(
                 }
             }
             successors
-                .get_mut(edge.from.as_str())
+                .get_mut(edge.from)
                 .expect("the source was inserted above")
                 .push(position);
             *in_degree
-                .get_mut(edge.to.as_str())
+                .get_mut(edge.to)
                 .expect("the target was inserted above") += 1;
         }
 
@@ -159,12 +172,12 @@ pub fn find_subgraph_feedback_edges(
                 }
                 stack.last_mut().expect("the frame is on the stack").1 += 1;
                 let edge = &level[out[next]];
-                match state.get(edge.to.as_str()) {
+                match state.get(edge.to) {
                     Some(&ON_STACK) => flags[edge.index] = edge.collapsed,
                     Some(_) => {}
                     None => {
-                        state.insert(edge.to.as_str(), ON_STACK);
-                        stack.push((edge.to.as_str(), 0));
+                        state.insert(edge.to, ON_STACK);
+                        stack.push((edge.to, 0));
                     }
                 }
             }

@@ -2,6 +2,7 @@
 // Source: D2 b463ea5, internal/placement/snapshot_reuse_test.go.
 
 use super::*;
+use crate::fast_hash::FastHashSet;
 
 fn reference_positions(
     graph: &GraphArena,
@@ -9,7 +10,7 @@ fn reference_positions(
     work: &mut OptimizationWorkGuard<'_>,
 ) -> Result<Vec<PositionSnapshot>, Error> {
     let all_leaves = roots.iter().all(|&root| graph.optimizer_leaf(root));
-    let mut seen = HashSet::new();
+    let mut seen = FastHashSet::default();
     let mut positions = Vec::new();
     for &root in roots {
         let descendants = if all_leaves {

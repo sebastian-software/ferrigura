@@ -7,9 +7,8 @@
 //! flowchart, class and state use it for the tooltip of a click, and clicks are dropped
 //! (`docs/decisions/0006-rust-only-no-browser.md`), so no SVG of this crate needs it.
 
+use ferrigura_model::value::NumberText;
 use ferrigura_syntax::url::sanitize_url;
-
-use crate::svg::number;
 
 use super::Element;
 use super::text::split_line_breaks;
@@ -29,8 +28,8 @@ pub(crate) fn annotation(x: f64, y: f64, width: f64, height: f64) -> Element {
                 "style",
                 format!(
                     "fill:var(--{fill});stroke:none;filter:none;rx:{}px;ry:{}px",
-                    number(radius),
-                    number(radius)
+                    NumberText(radius),
+                    NumberText(radius)
                 ),
             )
     };

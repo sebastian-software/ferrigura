@@ -2,12 +2,11 @@
 // Source: D2 b463ea5, internal/layoutgraph/transaction_snapshot.go and
 // internal/routing/{route_stage_guard,snapshot}.go.
 
-use std::collections::HashMap;
-
 use super::{
     EdgeEndpointLabels, EdgeLabelState, EdgeRouteMetadata, GraphArena, SequenceEdgeFacts,
     edge_routes::EdgeRoute, record_metadata::EdgeMetadata,
 };
+use crate::fast_hash::FastHashMap;
 use crate::{Point, layout_graph::LayoutEdge};
 
 pub(super) struct EdgeMutation {
@@ -95,7 +94,7 @@ impl EdgeGeometryValues {
     }
 }
 
-fn restore<T>(map: &mut HashMap<usize, T>, slot: usize, value: Option<T>) {
+fn restore<T>(map: &mut FastHashMap<usize, T>, slot: usize, value: Option<T>) {
     if let Some(value) = value {
         map.insert(slot, value);
     } else {

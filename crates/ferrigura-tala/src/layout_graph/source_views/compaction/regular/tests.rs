@@ -156,6 +156,53 @@ fn source_compaction_work_boundary_restores_accepted_moves_and_keeps_memo() {
 }
 
 #[test]
+fn compaction_without_superfluous_scores_takes_the_same_moves() {
+    let run = |seed: usize, limit: u64, axis, cancellation: Cancellation<'_>| {
+        let mut arena = fixture();
+        let view = arena.root();
+        for (index, state) in arena.node_state.iter_mut().enumerate() {
+            let point = state.top_left.as_mut().unwrap();
+            point.x += ((index * 7 + seed) % 5) as f64 * 130.0;
+            point.y += ((index * 3 + seed / 5) % 4) as f64 * 90.0;
+        }
+        let mut scores = 0;
+        let options = RegularCompaction {
+            axis,
+            move_work_limit: limit,
+            ..OPTIONS
+        };
+        let result = (0..2).try_for_each(|_| {
+            arena.compact_source_layout_axis(
+                view,
+                options,
+                cancellation,
+                &mut |arena: &mut GraphArena,
+                      request: CompactionScoreRequest<'_>,
+                      cancellation: Cancellation<'_>| {
+                    scores += 1;
+                    arena.score_source_compaction(request, cancellation)
+                },
+            )
+        });
+        let costs = arena.view(view).routing_costs();
+        ((result, geometry(&arena), costs), scores)
+    };
+    let mut saved = 0;
+    for seed in 0..8 {
+        for axis in [CompactionAxis::Horizontal, CompactionAxis::Vertical] {
+            for limit in [0, 200, 700] {
+                let (plain, all) = run(seed, limit, axis, Cancellation::None);
+                let (signaled, some) = run(seed, limit, axis, Cancellation::Signal(&|| None));
+                assert_eq!(signaled, plain, "seed {seed} limit {limit}");
+                assert!(some <= all);
+                saved += all - some;
+            }
+        }
+    }
+    assert!(saved > 0);
+}
+
+#[test]
 fn source_compaction_move_panic_restores_geometry_costs_and_memo() {
     const MEMO_KEY: u64 = 0x42;
     const MEMO_COST: f64 = 456.25;

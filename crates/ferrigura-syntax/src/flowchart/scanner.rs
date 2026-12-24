@@ -9,6 +9,8 @@
 //! The header words and the keyword literals of the INITIAL state are the [`Dialect`] of the
 //! flowchart, [`FLOWCHART`].
 
+use std::borrow::Cow;
+
 use crate::scan::{StateStack, delimited_form_len, line_len, literal_len, space_len, word_len};
 use crate::text::{is_js_space, is_line_term};
 
@@ -212,9 +214,9 @@ pub(crate) const FLOWCHART: Dialect = Dialect {
 
 /// One token: its kind, its value as the lexer's `yytext` would give it, and its byte offset.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Token {
+pub(crate) struct Token<'a> {
     pub kind: Kind,
-    pub value: String,
+    pub value: Cow<'a, str>,
     pub start: usize,
 }
 
@@ -225,13 +227,14 @@ pub(crate) struct LexError {
 }
 
 /// What a matching rule produced: how far it reads, and the token it gives, if any.
-struct Hit {
+struct Hit<'a> {
     len: usize,
     kind: Option<Kind>,
-    value: Option<String>,
+    /// The value, when it is not the text that the rule read.
+    value: Option<Cow<'a, str>>,
 }
 
-fn hit(len: usize, kind: Kind) -> Option<Hit> {
+fn hit<'a>(len: usize, kind: Kind) -> Option<Hit<'a>> {
     Some(Hit {
         len,
         kind: Some(kind),
@@ -239,7 +242,7 @@ fn hit(len: usize, kind: Kind) -> Option<Hit> {
     })
 }
 
-fn silent(len: usize) -> Option<Hit> {
+fn silent<'a>(len: usize) -> Option<Hit<'a>> {
     Some(Hit {
         len,
         kind: None,
@@ -248,7 +251,10 @@ fn silent(len: usize) -> Option<Hit> {
 }
 
 /// Tokenizes the prepared text with the rules of `dialect`. The last token is always [`Kind::Eof`].
-pub(crate) fn tokenize(text: &str, dialect: &'static Dialect) -> Result<Vec<Token>, LexError> {
+pub(crate) fn tokenize<'a>(
+    text: &'a str,
+    dialect: &'static Dialect,
+) -> Result<Vec<Token<'a>>, LexError> {
     let mut lexer = Lexer {
         pos: 0,
         states: StateStack::new(State::Initial),
@@ -268,11 +274,9 @@ pub(crate) fn tokenize(text: &str, dialect: &'static Dialect) -> Result<Vec<Toke
         if hit.len == 0 && !hit.kind.is_some_and(is_value_kind) {
             return Err(LexError { offset: start });
         }
-        let value = hit
-            .value
-            .unwrap_or_else(|| text[start..start + hit.len].to_owned());
         lexer.pos += hit.len;
         if let Some(kind) = hit.kind {
+            let value = hit.value.unwrap_or(Cow::Borrowed(&text[start..lexer.pos]));
             tokens.push(Token { kind, value, start });
         }
     }
@@ -294,13 +298,13 @@ pub(crate) fn tokenize(text: &str, dialect: &'static Dialect) -> Result<Vec<Toke
     {
         tokens.push(Token {
             kind,
-            value: String::new(),
+            value: Cow::Borrowed(""),
             start: end,
         });
     }
     tokens.push(Token {
         kind: Kind::Eof,
-        value: String::new(),
+        value: Cow::Borrowed(""),
         start: text.len(),
     });
     Ok(tokens)
@@ -322,34 +326,39 @@ const DIRECTION_WORDS: [&str; 5] = ["TB", "BT", "RL", "LR", "TD"];
 struct Index {
     /// The length of the text.
     len: usize,
-    /// Blanks, quotes, brackets and `|`: a run of a link id stops at one of these.
+    /// Blanks, quotes, brackets and `|`: a run of a link id stops at one of these. Empty in a text
+    /// without an `@`, which has no link id.
     breaks: Vec<usize>,
-    /// Line terminators: the `.` of the direction rules cannot cross one.
+    /// Line terminators: the `.` of the direction rules cannot cross one. Empty in a text without
+    /// a direction statement.
     line_breaks: Vec<usize>,
     /// Every `@`.
     ats: Vec<usize>,
     /// For each direction word, the `direction` occurrences that a `\s+WORD` follows, as the start
     /// of `direction` and the end of the word.
-    directions: Vec<Vec<(usize, usize)>>,
+    directions: [Vec<(usize, usize)>; DIRECTION_WORDS.len()],
+    /// The start of the last of all `directions`: no direction rule matches after it.
+    last_direction: Option<usize>,
 }
 
 impl Index {
     fn new(text: &str) -> Self {
-        let mut breaks = Vec::new();
-        let mut line_breaks = Vec::new();
-        let mut ats = Vec::new();
-        for (index, c) in text.char_indices() {
-            if is_js_space(c) || matches!(c, '"' | '[' | ']' | '(' | ')' | '{' | '}' | '|') {
-                breaks.push(index);
-            }
-            if is_line_term(c) {
-                line_breaks.push(index);
-            }
-            if c == '@' {
-                ats.push(index);
-            }
-        }
-        let mut directions = vec![Vec::new(); DIRECTION_WORDS.len()];
+        let positions = |matches: fn(char) -> bool| {
+            text.char_indices()
+                .filter(|&(_, c)| matches(c))
+                .map(|(index, _)| index)
+                .collect::<Vec<_>>()
+        };
+        let ats: Vec<usize> = text.match_indices('@').map(|(index, _)| index).collect();
+        let breaks = if ats.is_empty() {
+            Vec::new()
+        } else {
+            positions(|c| {
+                is_js_space(c) || matches!(c, '"' | '[' | ']' | '(' | ')' | '{' | '}' | '|')
+            })
+        };
+        let mut directions: [Vec<(usize, usize)>; DIRECTION_WORDS.len()] = Default::default();
+        let mut last_direction = None;
         for (start, _) in text.match_indices("direction") {
             let after = start + "direction".len();
             let spaces = space_len(&text[after..]);
@@ -360,15 +369,22 @@ impl Index {
             for (word, occurrences) in DIRECTION_WORDS.iter().zip(directions.iter_mut()) {
                 if text[word_start..].starts_with(word) {
                     occurrences.push((start, word_start + word.len()));
+                    last_direction = Some(start);
                 }
             }
         }
+        let line_breaks = if last_direction.is_some() {
+            positions(is_line_term)
+        } else {
+            Vec::new()
+        };
         Self {
             len: text.len(),
             breaks,
             line_breaks,
             ats,
             directions,
+            last_direction,
         }
     }
 }
@@ -387,11 +403,17 @@ impl Lexer {
     /// `flow.jison`. Every condition names its start condition, as the grammar does: a rule
     /// without one applies in `Initial` only, and a rule that the grammar gives to every state
     /// (`<*>`) has no condition.
-    fn rule(&mut self, rest: &str, state: State) -> Option<Hit> {
+    ///
+    /// A group of rules that all start with one of a few characters is asked only for a text that
+    /// starts with one of them.
+    fn rule<'a>(&mut self, rest: &'a str, state: State) -> Option<Hit<'a>> {
         use State::*;
+
+        let first = rest.as_bytes().first().copied();
 
         // accTitle\s*":"\s*  and  accDescr\s*":"\s*  (INITIAL), then the value up to the line end.
         if state == Initial
+            && first == Some(b'a')
             && let Some(len) = delimited_form_len(rest, "accTitle", ':')
         {
             self.states.push(AccTitle);
@@ -402,6 +424,7 @@ impl Lexer {
             return hit(line_len(rest), Kind::AccTitleValue);
         }
         if state == Initial
+            && first == Some(b'a')
             && let Some(len) = delimited_form_len(rest, "accDescr", ':')
         {
             self.states.push(AccDescr);
@@ -413,6 +436,7 @@ impl Lexer {
         }
         // accDescr\s*"{"\s*  opens the block, which runs to its closing brace.
         if state == Initial
+            && first == Some(b'a')
             && let Some(len) = delimited_form_len(rest, "accDescr", '{')
         {
             self.states.push(AccDescrMulti);
@@ -433,7 +457,7 @@ impl Lexer {
             return Some(Hit {
                 len: 2,
                 kind: Some(Kind::ShapeData),
-                value: Some(String::new()),
+                value: Some(Cow::Borrowed("")),
             });
         }
         if state == ShapeData && rest.starts_with('"') {
@@ -449,7 +473,7 @@ impl Lexer {
             return Some(Hit {
                 len,
                 kind: Some(Kind::ShapeData),
-                value: Some(line_breaks_to_br(&rest[..len])),
+                value: Some(Cow::Owned(line_breaks_to_br(&rest[..len]))),
             });
         }
         if state == ShapeData {
@@ -570,7 +594,12 @@ impl Lexer {
 
         // `.*direction\s+TB…` and the other directions: the rest of the line, from the start of
         // the token, which may take earlier text of the same line.
-        if state == Initial {
+        if state == Initial
+            && self
+                .index
+                .last_direction
+                .is_some_and(|start| start >= self.pos)
+        {
             for (word, kind) in DIRECTION_WORDS.iter().zip([
                 Kind::DirectionTb,
                 Kind::DirectionBt,
@@ -596,75 +625,81 @@ impl Lexer {
             return hit(len, Kind::Num);
         }
         if state == Initial {
-            for (literal, kind) in [
-                (":::", Kind::StyleSeparator),
-                ("#", Kind::Brkt),
-                (":", Kind::Colon),
-                ("&", Kind::Amp),
-                (";", Kind::Semi),
-                (",", Kind::Comma),
-                ("*", Kind::Mult),
-            ] {
-                if let Some(len) = literal_len(rest, literal) {
-                    return hit(len, kind);
-                }
+            match first {
+                Some(b':') if rest.starts_with(":::") => return hit(3, Kind::StyleSeparator),
+                Some(b'#') => return hit(1, Kind::Brkt),
+                Some(b':') => return hit(1, Kind::Colon),
+                Some(b'&') => return hit(1, Kind::Amp),
+                Some(b';') => return hit(1, Kind::Semi),
+                Some(b',') => return hit(1, Kind::Comma),
+                Some(b'*') => return hit(1, Kind::Mult),
+                _ => {}
             }
         }
 
         // Links: the solid, thick and dotted arrows, each with its start and its end; the text
         // inside a link is read in the state its start opens.
+        let bar = link_bar(rest);
         if (state == Initial || state == EdgeText)
+            && bar == Some(b'-')
             && let Some(len) = link_end_len(rest, '-')
         {
             self.states.pop();
             return hit(len, Kind::Link);
         }
         if state == Initial
-            && let Some(len) = link_start_len(rest, '-')
+            && bar == Some(b'-')
+            && let Some(len) = link_start_len(rest, "--")
         {
             self.states.push(EdgeText);
             return hit(len, Kind::StartLink);
         }
         if state == EdgeText
-            && let Some(len) = edge_text_char_len(rest, '-')
+            && let Some(len) = edge_text_len(rest, '-', '-')
         {
             return hit(len, Kind::EdgeText);
         }
         if (state == Initial || state == ThickEdgeText)
+            && bar == Some(b'=')
             && let Some(len) = link_end_len(rest, '=')
         {
             self.states.pop();
             return hit(len, Kind::Link);
         }
         if state == Initial
-            && let Some(len) = link_start_len(rest, '=')
+            && bar == Some(b'=')
+            && let Some(len) = link_start_len(rest, "==")
         {
             self.states.push(ThickEdgeText);
             return hit(len, Kind::StartLink);
         }
         if state == ThickEdgeText
-            && let Some(len) = edge_text_char_len(rest, '=')
+            && let Some(len) = edge_text_len(rest, '=', '=')
         {
             return hit(len, Kind::EdgeText);
         }
         if (state == Initial || state == DottedEdgeText)
+            && matches!(bar, Some(b'-' | b'.'))
             && let Some(len) = dotted_link_end_len(rest)
         {
             self.states.pop();
             return hit(len, Kind::Link);
         }
         if state == Initial
+            && bar == Some(b'-')
             && let Some(len) = dotted_link_start_len(rest)
         {
             self.states.push(DottedEdgeText);
             return hit(len, Kind::StartLink);
         }
         if state == DottedEdgeText
-            && let Some(len) = dotted_edge_text_len(rest)
+            && let Some(len) = edge_text_len(rest, '.', '-')
         {
             return hit(len, Kind::EdgeText);
         }
-        if let Some(len) = invisible_link_len(rest) {
+        if bar == Some(b'~')
+            && let Some(len) = invisible_link_len(rest)
+        {
             return hit(len, Kind::Link);
         }
 
@@ -687,44 +722,46 @@ impl Lexer {
         }
 
         // Shape brackets: the openers push the text state, the closers pop it.
-        if state == Text && rest.starts_with("])") {
-            self.states.pop();
-            return hit(2, Kind::StadiumEnd);
-        }
-        if rest.starts_with("([") {
-            self.states.push(Text);
-            return hit(2, Kind::StadiumStart);
-        }
-        if state == Text && rest.starts_with("]]") {
-            self.states.pop();
-            return hit(2, Kind::SubroutineEnd);
-        }
-        if rest.starts_with("[[") {
-            self.states.push(Text);
-            return hit(2, Kind::SubroutineStart);
-        }
-        if state == Initial && rest.starts_with("[|") {
-            return hit(2, Kind::VertexWithPropsStart);
-        }
-        if state == Initial && rest.starts_with('>') {
-            self.states.push(Text);
-            return hit(1, Kind::TagEnd);
-        }
-        if state == Text && rest.starts_with(")]") {
-            self.states.pop();
-            return hit(2, Kind::CylinderEnd);
-        }
-        if rest.starts_with("[(") {
-            self.states.push(Text);
-            return hit(2, Kind::CylinderStart);
-        }
-        if state == Text && rest.starts_with(")))") {
-            self.states.pop();
-            return hit(3, Kind::DoubleCircleEnd);
-        }
-        if rest.starts_with("(((") {
-            self.states.push(Text);
-            return hit(3, Kind::DoubleCircleStart);
+        if matches!(first, Some(b'(' | b'[' | b')' | b']' | b'>')) {
+            if state == Text && rest.starts_with("])") {
+                self.states.pop();
+                return hit(2, Kind::StadiumEnd);
+            }
+            if rest.starts_with("([") {
+                self.states.push(Text);
+                return hit(2, Kind::StadiumStart);
+            }
+            if state == Text && rest.starts_with("]]") {
+                self.states.pop();
+                return hit(2, Kind::SubroutineEnd);
+            }
+            if rest.starts_with("[[") {
+                self.states.push(Text);
+                return hit(2, Kind::SubroutineStart);
+            }
+            if state == Initial && rest.starts_with("[|") {
+                return hit(2, Kind::VertexWithPropsStart);
+            }
+            if state == Initial && rest.starts_with('>') {
+                self.states.push(Text);
+                return hit(1, Kind::TagEnd);
+            }
+            if state == Text && rest.starts_with(")]") {
+                self.states.pop();
+                return hit(2, Kind::CylinderEnd);
+            }
+            if rest.starts_with("[(") {
+                self.states.push(Text);
+                return hit(2, Kind::CylinderStart);
+            }
+            if state == Text && rest.starts_with(")))") {
+                self.states.pop();
+                return hit(3, Kind::DoubleCircleEnd);
+            }
+            if rest.starts_with("(((") {
+                self.states.push(Text);
+                return hit(3, Kind::DoubleCircleStart);
+            }
         }
 
         // Trapezoids: the ends are a bracket and a closing character; the body keeps slashes.
@@ -837,7 +874,7 @@ impl Lexer {
 
     /// The direction state, after `graph`: the header's direction, or the line break that ends
     /// the header without one.
-    fn direction_state(&mut self, rest: &str) -> Option<Hit> {
+    fn direction_state<'a>(&mut self, rest: &str) -> Option<Hit<'a>> {
         if let Some(len) = newline_then_blank_len(rest) {
             self.states.pop();
             return hit(len, Kind::NoDir);
@@ -859,6 +896,9 @@ impl Lexer {
     /// least one character of the id, and the run stops at a blank, a quote, a bracket or `|`, so
     /// that `A[bla]e1@-->` reads the shape before the id and `E[me@example.com]` is no link id.
     fn link_id_len(&self, rest: &str) -> Option<usize> {
+        if self.index.ats.is_empty() {
+            return None;
+        }
         let pos = self.pos;
         let breaks = &self.index.breaks;
         let run_end = breaks
@@ -906,7 +946,7 @@ impl Lexer {
 
 /// The keyword of the INITIAL state at the start of `rest`, with its length: the keyword table of
 /// the dialect, then `href`, which takes the blank after it.
-fn keyword(rest: &str, dialect: &Dialect) -> Option<Hit> {
+fn keyword<'a>(rest: &str, dialect: &Dialect) -> Option<Hit<'a>> {
     for keyword in dialect.keywords {
         if let Some(len) = word_len(rest, keyword.word) {
             let trailing = match keyword.trailing {
@@ -987,18 +1027,28 @@ fn link_end_len(rest: &str, bar: char) -> Option<usize> {
 }
 
 /// Length of `\s*[xo<]?\=\=\s*` (thick start) or `\s*[xo<]?\-\-\s*` (solid start).
-fn link_start_len(rest: &str, bar: char) -> Option<usize> {
+/// `bars` is the two bars of the link.
+fn link_start_len(rest: &str, bars: &str) -> Option<usize> {
     let spaces = space_len(rest);
     let mut p = spaces;
     if rest[p..].starts_with(['x', 'o', '<']) {
         p += 1;
     }
-    let two = format!("{bar}{bar}");
-    if !rest[p..].starts_with(&two) {
+    if !rest[p..].starts_with(bars) {
         return None;
     }
     let end = p + 2;
     Some(end + space_len(&rest[end..]))
+}
+
+/// The byte after `\s*[xo<]?`, where the rules of the links have their first bar.
+fn link_bar(rest: &str) -> Option<u8> {
+    let bytes = rest.as_bytes();
+    let spaces = space_len(rest);
+    match bytes.get(spaces) {
+        Some(b'x' | b'o' | b'<') => bytes.get(spaces + 1).copied(),
+        next => next.copied(),
+    }
 }
 
 /// The run of `bar` after the optional leading space and `[xo<]`: its start, its length in bytes
@@ -1048,24 +1098,20 @@ fn dotted_link_start_len(rest: &str) -> Option<usize> {
     Some(end + space_len(&rest[end..]))
 }
 
-/// `[^-]|\-(?!\-)` in the solid edge text state, with `bar` the character that is not text.
-fn edge_text_char_len(rest: &str, bar: char) -> Option<usize> {
-    let c = rest.chars().next()?;
-    if c != bar {
-        return Some(c.len_utf8());
+/// `[^-]|\-(?!\-)` in the solid edge text state, the same with `=` in the thick one, and
+/// `[^.]|\.(?!-)` in the dotted one: a character that is not `bar`, or a `bar` without `after`.
+///
+/// The grammar's token is one character, and its action joins the run. The characters that follow
+/// are taken along up to one that can start another rule: a quote, or the end of a link.
+fn edge_text_len(rest: &str, bar: char, after: char) -> Option<usize> {
+    let mut chars = rest.char_indices();
+    let (_, first) = chars.next()?;
+    if first == bar && rest[1..].starts_with(after) {
+        return None;
     }
-    let after = rest[1..].chars().next();
-    (after != Some(bar)).then_some(1)
-}
-
-/// `[^.]|\.(?!-)` in the dotted edge text state.
-fn dotted_edge_text_len(rest: &str) -> Option<usize> {
-    let c = rest.chars().next()?;
-    if c != '.' {
-        return Some(c.len_utf8());
-    }
-    let after = rest[1..].chars().next();
-    (after != Some('-')).then_some(1)
+    let end = chars
+        .find(|&(_, c)| is_js_space(c) || matches!(c, '"' | 'x' | 'o' | '<' | '-' | '=' | '.'));
+    Some(end.map_or(rest.len(), |(index, _)| index))
 }
 
 /// `\s*~~[~]+\s*`: an invisible link.
@@ -1105,25 +1151,20 @@ fn trap_text_len(rest: &str) -> Option<usize> {
 /// `-` or `.`, and an `=` not followed by `=`. The quote is inside the class, so a quote after
 /// the first character of an id belongs to the id.
 fn node_string_len(rest: &str) -> usize {
-    let mut end = 0;
-    let chars = rest.char_indices();
-    for (index, c) in chars {
-        let next = rest[index + c.len_utf8()..].chars().next();
-        let take = if c.is_ascii_alphanumeric() || "!\"#$%&'*+._`?\\/".contains(c) {
-            true
-        } else if c == '-' {
-            next.is_some_and(|n| !matches!(n, '>' | '-' | '.'))
-        } else if c == '=' {
-            next != Some('=')
-        } else {
-            false
-        };
-        if !take {
-            break;
-        }
-        end = index + c.len_utf8();
-    }
-    end
+    let bytes = rest.as_bytes();
+    let takes = |index: usize, byte: u8| match byte {
+        b'0'..=b'9' | b'A'..=b'Z' | b'a'..=b'z' => true,
+        b'!' | b'"' | b'#' | b'$' | b'%' | b'&' | b'\'' | b'*' | b'+' | b'.' | b'_' | b'`'
+        | b'?' | b'\\' | b'/' => true,
+        b'-' => !matches!(bytes.get(index + 1), None | Some(b'>' | b'-' | b'.')),
+        b'=' => bytes.get(index + 1) != Some(&b'='),
+        _ => false,
+    };
+    bytes
+        .iter()
+        .enumerate()
+        .position(|(index, &byte)| !takes(index, byte))
+        .unwrap_or(bytes.len())
 }
 
 /// `(\r?\n)+`.

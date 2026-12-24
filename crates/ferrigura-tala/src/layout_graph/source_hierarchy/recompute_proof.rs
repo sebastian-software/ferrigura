@@ -147,7 +147,7 @@ fn source_arrow() -> Result<SourceArrow, Error> {
     let arena = source_fixture(&input)?;
     let view = arena.root();
     let levels = HierarchyView {
-        levels: [(0, 1), (1, 0)].into(),
+        levels: [(0, 1), (1, 0)].into_iter().collect(),
         ..HierarchyView::default()
     };
     let (forward, other) = edge_directions(&arena, view, &levels);

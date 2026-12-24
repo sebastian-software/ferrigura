@@ -6,6 +6,7 @@
 //! the map of the last definition of each id, as `taskDb` does; the id `__proto__` is never stored,
 //! because the reference's assignment to it is ignored.
 
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, HashMap};
 
 use ferrigura_model::gantt::{GanttDiagram, GanttTask};
@@ -345,13 +346,13 @@ impl Db {
         }
         let offset = self.tasks[position].offset;
         if self.tasks[position].start.is_none() {
-            let start = match self.tasks[position].start_spec.clone() {
+            let start = match &self.tasks[position].start_spec {
                 StartSpec::PrevTaskEnd => {
                     let key = self.tasks[position]
                         .prev_task_id
-                        .clone()
-                        .unwrap_or_else(|| "undefined".to_owned());
-                    let Some(previous) = self.find_task(&key) else {
+                        .as_deref()
+                        .unwrap_or("undefined");
+                    let Some(previous) = self.find_task(key) else {
                         // `findTaskById(...).endTime` reads a property of undefined.
                         return Err(DbError {
                             offset,
@@ -363,7 +364,7 @@ impl Db {
                         None => Resolved::Waits(previous),
                     }
                 }
-                StartSpec::GetStartDate(text) => self.get_start_date(&text, offset)?,
+                StartSpec::GetStartDate(text) => self.get_start_date(text, offset)?,
             };
             match start {
                 Resolved::Time(start) => {
@@ -380,16 +381,17 @@ impl Db {
         let Some(start) = self.tasks[position].start else {
             return Ok(());
         };
-        let end_data = self.tasks[position].end_data.clone();
-        match self.get_end_date(start, &end_data, offset)? {
+        let end_data = &self.tasks[position].end_data;
+        match self.get_end_date(start, end_data, offset)? {
             Resolved::Time(end) => {
-                self.tasks[position].end = Some(end);
-                self.tasks[position].processed = true;
-                self.tasks[position].manual_end_time =
-                    date::strict_parse(&end_data, "YYYY-MM-DD", self.now)
+                let manual_end_time = end_data.len() >= DATE_LENGTH
+                    && date::strict_parse(end_data, "YYYY-MM-DD", self.now)
                         .ok()
                         .flatten()
                         .is_some();
+                self.tasks[position].end = Some(end);
+                self.tasks[position].processed = true;
+                self.tasks[position].manual_end_time = manual_end_time;
                 self.check_task_dates(position)?;
                 wave.extend(waiting.end.remove(&position).unwrap_or_default());
             }
@@ -641,6 +643,9 @@ fn shown(time: Time, format: &str, offset: usize) -> Result<String, DbError> {
     })
 }
 
+/// The least length of a date in the format `YYYY-MM-DD`: a shorter text is no such date.
+const DATE_LENGTH: usize = 10;
+
 /// `isInvalidDate` (`ganttDb.js:183-201`): whether the day that starts at `date` is excluded. The
 /// includes win; then the weekend rule, the day name, and the date or the format's text decide. The
 /// renderer uses it for the excluded ranges (`ganttRenderer.js:575`).
@@ -653,8 +658,14 @@ pub(crate) fn invalid_date(
     offset: usize,
 ) -> Result<bool, DbError> {
     let formatted = shown(date, date_format.trim(), offset)?;
-    let date_only = shown(date, "YYYY-MM-DD", offset)?;
-    if includes.contains(&formatted) || includes.contains(&date_only) {
+    let date_only = OnceCell::new();
+    let names_date = |item: &String| {
+        *item == formatted
+            || (item.len() >= DATE_LENGTH
+                && date_only.get_or_init(|| shown(date, "YYYY-MM-DD", offset).unwrap_or_default())
+                    == item)
+    };
+    if includes.iter().any(names_date) {
         return Ok(false);
     }
     if excludes.iter().any(|item| item == "weekends") {
@@ -670,11 +681,10 @@ pub(crate) fn invalid_date(
             }
         }
     }
-    let day_name = shown(date, "dddd", offset)?.to_lowercase();
-    if excludes.contains(&day_name) {
-        return Ok(true);
-    }
-    Ok(excludes.contains(&formatted) || excludes.contains(&date_only))
+    let day_name = date::weekday_name(date);
+    Ok(excludes
+        .iter()
+        .any(|item| item == day_name || names_date(item)))
 }
 
 /// A date of the DB as a model value: integral milliseconds, or `null` for `undefined` and NaN.

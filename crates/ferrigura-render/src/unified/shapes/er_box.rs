@@ -11,7 +11,7 @@ use super::util::{self, attribute};
 use super::{Intersect, ShapeInput, ShapeOutput};
 use crate::RenderError;
 use crate::common::decode_entities;
-use crate::svg::number;
+use crate::svg::{number, push_number};
 use crate::unified::geom::BBox;
 use crate::unified::label::{Anchor, LabelLayout, LabelSpec, layout_keeping_words, layout_type};
 
@@ -74,14 +74,28 @@ fn baseline(label: &LabelLayout) -> f64 {
     label.lines.first().map_or(0.0, |line| line.baseline)
 }
 
-/// Draws a text group with its bounding box's left edge at `x` and first baseline at `y`.
-fn text_group(class: &str, x: f64, y: f64, label: &LabelLayout, style: &str) -> String {
-    format!(
-        "<g class=\"label {class}\" transform=\"translate({}, {})\">{}</g>",
-        number(x - label.bbox.x),
-        number(y - baseline(label)),
-        label.svg(&format!("font-size:{}px;{style}", number(label.font_size))),
-    )
+/// Writes a text group with its bounding box's left edge at `x` and first baseline at `y`.
+fn push_text_group(
+    out: &mut String,
+    class: &str,
+    (x, y): (f64, f64),
+    label: &LabelLayout,
+    style: &str,
+) {
+    out.push_str("<g class=\"label ");
+    out.push_str(class);
+    out.push_str("\" transform=\"translate(");
+    push_number(out, x - label.bbox.x);
+    out.push_str(", ");
+    push_number(out, y - baseline(label));
+    out.push_str(")\">");
+    let mut text_style = String::with_capacity(20 + style.len());
+    text_style.push_str("font-size:");
+    push_number(&mut text_style, label.font_size);
+    text_style.push_str("px;");
+    text_style.push_str(style);
+    label.write_svg_into(out, &text_style);
+    out.push_str("</g>");
 }
 
 struct Badge {
@@ -94,18 +108,22 @@ impl Badge {
         self.label.bbox.width + 2.0 * BADGE_PAD_X
     }
 
-    fn svg(&self, x: f64, y: f64, style: &str) -> String {
+    fn push_svg(&self, out: &mut String, x: f64, y: f64, style: &str) {
         let label = &self.label;
         let top = y + label.bbox.y - baseline(label) - BADGE_PAD_Y;
-        format!(
-            "<g class=\"key-badge key-{}\"><rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" rx=\"4\"/>{}</g>",
-            self.kind,
-            number(x),
-            number(top),
-            number(self.width()),
-            number(label.bbox.height + 2.0 * BADGE_PAD_Y),
-            text_group("key-text", x + BADGE_PAD_X, y, label, style),
-        )
+        out.push_str("<g class=\"key-badge key-");
+        out.push_str(self.kind);
+        out.push_str("\"><rect x=\"");
+        push_number(out, x);
+        out.push_str("\" y=\"");
+        push_number(out, top);
+        out.push_str("\" width=\"");
+        push_number(out, self.width());
+        out.push_str("\" height=\"");
+        push_number(out, label.bbox.height + 2.0 * BADGE_PAD_Y);
+        out.push_str("\" rx=\"4\"/>");
+        push_text_group(out, "key-text", (x + BADGE_PAD_X, y), label, style);
+        out.push_str("</g>");
     }
 }
 
@@ -284,13 +302,13 @@ pub(super) fn er_box(input: &ShapeInput<'_>) -> Result<ShapeOutput, RenderError>
     } else {
         top + NAME_PADDING_Y
     };
-    svg.push_str(&text_group(
+    push_text_group(
+        &mut svg,
         "name",
-        text_left,
-        name_y + baseline(&name) - name.bbox.y,
+        (text_left, name_y + baseline(&name) - name.bbox.y),
         &name,
         &text_style,
-    ));
+    );
 
     if !rows.is_empty() {
         svg.push_str("<g class=\"attributes\">");
@@ -299,20 +317,20 @@ pub(super) fn er_box(input: &ShapeInput<'_>) -> Result<ShapeOutput, RenderError>
             let row_baseline = y + (row.height() + row.ascent - row.descent) / 2.0;
             for ((column, class), label) in TEXT_COLUMNS.into_iter().zip(&row.labels) {
                 if let Some(label) = label {
-                    svg.push_str(&text_group(
+                    push_text_group(
+                        &mut svg,
                         class,
-                        text_left + starts[column],
-                        row_baseline,
+                        (text_left + starts[column], row_baseline),
                         label,
                         &text_style,
-                    ));
+                    );
                 }
             }
             if !row.badges.is_empty() {
                 svg.push_str("<g class=\"attribute-keys\">");
                 let mut x = text_left + starts[2] + widths[2] - row.badge_width;
                 for badge in &row.badges {
-                    svg.push_str(&badge.svg(x, row_baseline, &text_style));
+                    badge.push_svg(&mut svg, x, row_baseline, &text_style);
                     x += badge.width() + BADGE_GAP;
                 }
                 svg.push_str("</g>");

@@ -56,6 +56,8 @@ pub(crate) struct Db {
     boxes: Vec<SequenceBox>,
     current_box: Option<usize>,
     messages: Vec<SequenceMessage>,
+    /// The activations of each participant minus its deactivations.
+    activations: HashMap<String, i64>,
     last_created: Option<String>,
     last_destroyed: Option<String>,
 }
@@ -72,6 +74,7 @@ impl Db {
             boxes: Vec::new(),
             current_box: None,
             messages: Vec::new(),
+            activations: HashMap::new(),
             last_created: None,
             last_destroyed: None,
         }
@@ -83,7 +86,7 @@ impl Db {
     }
 
     /// `apply` for one item (`sequenceDb.ts:549-710`).
-    pub(crate) fn apply(&mut self, item: &Item) -> Result<(), DbError> {
+    pub(crate) fn apply(&mut self, item: Item<'_>) -> Result<(), DbError> {
         match item {
             Item::Participant {
                 create,
@@ -92,32 +95,18 @@ impl Db {
                 description,
                 config,
             } => {
-                if *create {
+                if create {
                     if self.actor_index.contains_key(actor) {
                         return Err(DbError(
                             "It is not possible to have actors with the same id, even if one is destroyed before the next is created. Use 'AS' aliases to simulate the behavior".to_owned(),
                         ));
                     }
-                    self.last_created = Some(actor.clone());
-                    self.add_actor(
-                        actor,
-                        actor,
-                        description.as_ref().map(to_description),
-                        *draw,
-                        config.as_deref(),
-                    )?;
-                } else {
-                    self.add_actor(
-                        actor,
-                        actor,
-                        description.as_ref().map(to_description),
-                        *draw,
-                        config.as_deref(),
-                    )?;
+                    self.last_created = Some(actor.to_owned());
                 }
+                self.add_actor(actor, actor, description.map(to_description), draw, config)?;
             }
             Item::Destroy(actor) => {
-                self.last_destroyed = Some(actor.clone());
+                self.last_destroyed = Some(actor.to_owned());
             }
             Item::Message {
                 from,
@@ -133,7 +122,7 @@ impl Db {
                 // or destroys the participant, not at the next row of any kind after the
                 // statement.
                 if let Some(created) = self.last_created.clone() {
-                    if to != &created {
+                    if to != created {
                         return Err(DbError(
                             "The created participant undefined does not have an associated creating message after its declaration. Please check the sequence diagram.".to_owned(),
                         ));
@@ -141,7 +130,7 @@ impl Db {
                     self.created.insert(created, self.messages.len());
                     self.last_created = None;
                 } else if let Some(destroyed) = self.last_destroyed.clone() {
-                    if to != &destroyed && from != &destroyed {
+                    if to != destroyed && from != destroyed {
                         return Err(DbError(
                             "The destroyed participant undefined does not have an associated destroying message after its declaration. Please check the sequence diagram.".to_owned(),
                         ));
@@ -150,12 +139,12 @@ impl Db {
                     self.last_destroyed = None;
                 }
                 self.add_signal(
-                    Some(from.as_str()),
-                    Some(to.as_str()),
+                    Some(from),
+                    Some(to),
                     Some(text),
-                    *line_type,
-                    *activate,
-                    *central,
+                    line_type,
+                    activate,
+                    central,
                 )?;
             }
             Item::Signal {
@@ -164,10 +153,10 @@ impl Db {
                 line_type,
             } => {
                 self.add_signal(
-                    from.as_deref(),
+                    from,
                     None,
-                    text.as_ref(),
-                    *line_type,
+                    text,
+                    line_type,
                     false,
                     CentralConnection::NoConnection,
                 )?;
@@ -183,9 +172,9 @@ impl Db {
                     from: None,
                     to: None,
                     message: MessageText::Autonumber(Autonumber {
-                        start: *start,
-                        step: *step,
-                        visible: *visible,
+                        start,
+                        step,
+                        visible,
                     }),
                     wrap: false,
                     line_type: LineType::Autonumber,
@@ -199,12 +188,12 @@ impl Db {
                 to,
                 placement,
                 text,
-            } => self.add_note(from, to, *placement, text),
+            } => self.add_note(from, to, placement, text),
             Item::Actions {
                 action,
                 actor,
                 text,
-            } => self.actor_action(*action, actor, text),
+            } => self.actor_action(action, actor, &text),
             Item::BoxStart(data) => self.add_box(data),
             Item::BoxEnd => self.current_box = None,
         }
@@ -212,11 +201,11 @@ impl Db {
     }
 
     /// `addBox` (`:145-153`).
-    fn add_box(&mut self, data: &BoxData) {
+    fn add_box(&mut self, data: BoxData) {
         self.boxes.push(SequenceBox {
-            name: data.name.clone(),
+            name: data.name,
             wrap: data.wrap.unwrap_or_else(|| self.auto_wrap()),
-            fill: data.color.clone(),
+            fill: data.color,
             actor_keys: Vec::new(),
         });
         self.current_box = Some(self.boxes.len() - 1);
@@ -355,15 +344,7 @@ impl Db {
         if part.is_empty() {
             return 0;
         }
-        self.messages
-            .iter()
-            .filter(|message| message.from.as_deref() == Some(part))
-            .map(|message| match message.line_type {
-                LineType::ActiveStart => 1,
-                LineType::ActiveEnd => -1,
-                _ => 0,
-            })
-            .sum()
+        self.activations.get(part).copied().unwrap_or(0)
     }
 
     /// `addSignal` (`:272-308`).
@@ -371,7 +352,7 @@ impl Db {
         &mut self,
         from: Option<&str>,
         to: Option<&str>,
-        message: Option<&MsgText>,
+        message: Option<MsgText>,
         line_type: LineType,
         activate: bool,
         central: CentralConnection,
@@ -385,10 +366,25 @@ impl Db {
                 )));
             }
         }
-        let text = message.map_or_else(String::new, |message| message.text.clone());
-        let wrap = message
-            .and_then(|message| message.wrap)
-            .unwrap_or_else(|| self.auto_wrap());
+        let (text, wrap) = message.map_or((String::new(), None), |message| {
+            (message.text, message.wrap)
+        });
+        let wrap = wrap.unwrap_or_else(|| self.auto_wrap());
+        let change = match line_type {
+            LineType::ActiveStart => 1,
+            LineType::ActiveEnd => -1,
+            _ => 0,
+        };
+        if change != 0
+            && let Some(part) = from
+        {
+            match self.activations.get_mut(part) {
+                Some(count) => *count += change,
+                None => {
+                    self.activations.insert(part.to_owned(), change);
+                }
+            }
+        }
         let id = self.messages.len().to_string();
         self.messages.push(SequenceMessage {
             id,
@@ -405,14 +401,14 @@ impl Db {
     }
 
     /// `addNote` (`:425-450`). The notes list is not in the model; the message is.
-    fn add_note(&mut self, from: &str, to: &str, placement: Placement, text: &MsgText) {
+    fn add_note(&mut self, from: &str, to: &str, placement: Placement, text: MsgText) {
         let wrap = text.wrap.unwrap_or_else(|| self.auto_wrap());
         let id = self.messages.len().to_string();
         self.messages.push(SequenceMessage {
             id,
             from: Some(from.to_owned()),
             to: Some(to.to_owned()),
-            message: MessageText::Text(text.text.clone()),
+            message: MessageText::Text(text.text),
             wrap,
             line_type: LineType::Note,
             activate: None,
@@ -489,9 +485,9 @@ impl Db {
     }
 }
 
-fn to_description(text: &MsgText) -> Description {
+fn to_description(text: MsgText) -> Description {
     Description {
-        text: Some(Value::String(text.text.clone())),
+        text: Some(Value::String(text.text)),
         wrap: text.wrap,
     }
 }

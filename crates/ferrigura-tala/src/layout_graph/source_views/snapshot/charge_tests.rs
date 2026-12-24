@@ -187,7 +187,7 @@ fn charge_snapshot_fixture(rng: &mut GoRand) -> GraphArena {
             .graph
             .tables
             .node_to_tree
-            .insert([(leaf, TreeId(0))].into());
+            .insert([(leaf, TreeId(0))].into_iter().collect());
         fixture.graph.view_mut(root).entities.node_to_tree = Some(index);
     }
     if rng.int31n(2) == 0 {
@@ -206,7 +206,7 @@ fn charge_snapshot_fixture(rng: &mut GoRand) -> GraphArena {
             .graph
             .tables
             .common_uncle_siblings
-            .insert([(1, Arc::new(vec![0, extra].into()))].into());
+            .insert([(1, Arc::new(vec![0, extra].into()))].into_iter().collect());
         fixture.graph.view_mut(root).entities.common_uncle_siblings = Some(row);
     }
     if rng.int31n(2) == 0 {
@@ -228,7 +228,7 @@ fn charge_snapshot_fixture(rng: &mut GoRand) -> GraphArena {
     if rng.int31n(2) == 0 {
         let extra = fixture.node(rng);
         fixture.graph.hierarchy_records.push(HierarchyView {
-            levels: [(extra, 1), (0, 0)].into(),
+            levels: [(extra, 1), (0, 0)].into_iter().collect(),
             level_count: 0,
         });
         fixture.graph.node_state[0].hierarchy = Some(HierarchyId(0));

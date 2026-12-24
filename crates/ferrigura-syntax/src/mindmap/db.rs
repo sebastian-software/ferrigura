@@ -97,7 +97,12 @@ impl Db {
             self.settings.padding.clone()
         };
         let node_id = sanitize_text(id);
-        let descr = sanitize_text(descr);
+        // A node written without a text of its own shows its id.
+        let descr = if descr == id {
+            node_id.clone()
+        } else {
+            sanitize_text(descr)
+        };
         // `getParent(level)`: the last node with a smaller level.
         let parent = self
             .entries
@@ -157,11 +162,11 @@ impl Db {
     }
 
     /// The model: the tree from the first node, or none when no node was added.
-    pub(crate) fn into_model(self) -> MindmapDiagram {
+    pub(crate) fn into_model(mut self) -> MindmapDiagram {
         let root = if self.entries.is_empty() {
             None
         } else {
-            Some(build(&self.entries, 0))
+            Some(build(&mut self.entries, 0))
         };
         MindmapDiagram {
             root,
@@ -170,22 +175,23 @@ impl Db {
     }
 }
 
-fn build(entries: &[Entry], index: usize) -> MindmapNode {
-    let entry = &entries[index];
+/// Moves the entry at `index` and those below it into the tree. Every entry has one parent.
+fn build(entries: &mut [Entry], index: usize) -> MindmapNode {
+    let entry = &mut entries[index];
+    let children = std::mem::take(&mut entry.children);
     MindmapNode {
         id: entry.id,
-        node_id: entry.node_id.clone(),
-        descr: entry.descr.clone(),
+        node_id: std::mem::take(&mut entry.node_id),
+        descr: std::mem::take(&mut entry.descr),
         node_type: entry.node_type,
         level: entry.level,
         width: entry.width.clone(),
         padding: entry.padding.clone(),
-        icon: entry.icon.clone(),
-        class: entry.class.clone(),
-        children: entry
-            .children
-            .iter()
-            .map(|&child| build(entries, child))
+        icon: std::mem::take(&mut entry.icon),
+        class: std::mem::take(&mut entry.class),
+        children: children
+            .into_iter()
+            .map(|child| build(entries, child))
             .collect(),
     }
 }

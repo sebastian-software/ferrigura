@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/hierarchy/compound.go.
 
-use std::collections::HashMap;
-
 use super::{
     Discovery, GraphArena, PlacementOptions, ViewId, candidates, discovery,
     place_nodes_in_hierarchy, stage,
 };
+use crate::fast_hash::{FastBuildHasher, FastHashMap};
 use crate::go_rand::GoRand;
 use crate::layout_graph::bounds::bounding_box_values;
 use crate::layout_graph::geometry::{go_max, go_min};
@@ -124,7 +123,7 @@ impl GraphArena {
             let [original_min, _] = node_bounds(arena, roots).map_err(CompoundMutation)?;
             let id = HierarchyId(arena.hierarchy_records.len());
             arena.hierarchy_records.push(HierarchyView {
-                levels: HashMap::new(),
+                levels: FastHashMap::default(),
                 level_count: count,
             });
             for (slot, block) in plan.blocks.iter().enumerate() {
@@ -182,7 +181,7 @@ impl Proxy {
             edges: Vec::new(),
         };
         let mut blocks = Vec::with_capacity(roots.len());
-        let mut by_root = HashMap::with_capacity(roots.len());
+        let mut by_root = FastHashMap::with_capacity_and_hasher(roots.len(), FastBuildHasher);
         for (slot, &root) in roots.iter().enumerate() {
             tick(work)?;
             let body = &arena.ordered_graph.nodes[root];
@@ -209,7 +208,7 @@ impl Proxy {
             });
             by_root.insert(root, slot);
         }
-        let mut owner = HashMap::with_capacity(source.nodes.len());
+        let mut owner = FastHashMap::with_capacity_and_hasher(source.nodes.len(), FastBuildHasher);
         for &slot in &source.nodes {
             tick(work)?;
             let body = &arena.ordered_graph.nodes[slot];
@@ -365,7 +364,7 @@ pub(crate) fn compound_cross_axis_detours(
     view: ViewId,
 ) -> Result<usize, Error> {
     let graph = arena.view(view);
-    let mut roots = HashMap::with_capacity(graph.nodes.len());
+    let mut roots = FastHashMap::with_capacity_and_hasher(graph.nodes.len(), FastBuildHasher);
     for &slot in &graph.nodes {
         let mut root = slot;
         while let Some(container) = arena.ordered_graph.nodes[root].parent {

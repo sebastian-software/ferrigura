@@ -20,9 +20,8 @@
 //! takes the same steps without the repeated work (`exact`): the rounds of `feasibleTree` only
 //! search on from the edges a move made tight (`grow_tight_tree`), and an
 //! exchange updates the cut values on the cycle that the entering edge closes, as Gansner et al.
-//! describe, keeps the tree as each node's parent edge and subtree size, searches the entering
-//! edge among the edges of the smaller component, and moves that component
-//! (`pivot`). The choices are Java's: the same tree edges in the same order, the
+//! describe, searches the entering edge among the edges of the smaller component, and moves that
+//! component (`exact`). The choices are Java's: the same tree edges in the same order, the
 //! first negative tree edge in insertion order leaves, the first edge of least slack in edge order
 //! enters, and the layers come out to the bit. Other weights take Java's way.
 //!
@@ -32,10 +31,12 @@
 //! for disconnected graphs. `NGraph.writeDebugGraph` is not ported, since it writes an
 //! ELK graph file for debugging.
 
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::VecDeque;
 
 use crate::LayoutError;
 use crate::core::util::progress::{Monitor, ProgressMonitor};
+
+mod exact;
 
 fn no_leaving_edge() -> LayoutError {
     LayoutError::Format("network simplex: no edge leaves the tree".into())
@@ -501,15 +502,7 @@ pub struct NetworkSimplex<'a> {
     subtree_nodes_stack: Vec<(usize, usize)>,
     /// Whether every weight of this run is an integer, so that exchanges update the tree in place.
     exact: bool,
-    /// The tree edge to the parent of each node in the postorder's tree, by the node's internal
-    /// id; `NONE` for the root.
-    parent_edge: Vec<usize>,
-    /// The epoch of the component that [`Self::split`] marked last, by node internal id.
-    mark: Vec<u32>,
-    epoch: u32,
-    /// The nodes of that component.
-    small: Vec<usize>,
-    /// The stack of the search of [`Self::split`] and [`Self::tight_tree_dfs`].
+    /// The stack of the search of [`Self::tight_tree_dfs`].
     stack: Vec<(usize, usize)>,
     /// Reusable stack for [`Self::postorder_traversal`].
     po_stack: Vec<(usize, usize, i32)>,
@@ -518,21 +511,6 @@ pub struct NetworkSimplex<'a> {
     cut_unknown_count: Vec<usize>,
     cut_unknown_xor: Vec<usize>,
     cut_leafs: Vec<usize>,
-    /// Reusable ancestor-walk buffers for [`Self::pivot`].
-    pivot_paths: [Vec<usize>; 2],
-    pivot_old_sizes: Vec<i32>,
-    /// The number of nodes in the subtree of each node, by internal id.
-    size: Vec<i32>,
-    /// The marks of the walks of [`Self::pivot`] up the tree: `walk_epoch` for the walk from the
-    /// source of the entering edge, one more for the walk from its target.
-    walked: Vec<u32>,
-    walk_epoch: u32,
-    /// The tree edges with a negative cut value, as `(insertion number, internal id)`, when
-    /// `exact`.
-    negative: BTreeSet<(u64, usize)>,
-    /// How far Java's layers are past the layers of this run, where [`Self::pivot`] moved the
-    /// head component instead of the tail.
-    drift: i32,
     /// Whether the tests ask for Java's way whatever the weights.
     #[cfg(test)]
     java_only: bool,
@@ -556,22 +534,11 @@ impl<'a> NetworkSimplex<'a> {
             cutvalue: Vec::new(),
             subtree_nodes_stack: Vec::new(),
             exact: false,
-            parent_edge: Vec::new(),
-            mark: Vec::new(),
-            epoch: 0,
-            small: Vec::new(),
             stack: Vec::new(),
             po_stack: Vec::new(),
             cut_unknown_count: Vec::new(),
             cut_unknown_xor: Vec::new(),
             cut_leafs: Vec::new(),
-            pivot_paths: [Vec::new(), Vec::new()],
-            pivot_old_sizes: Vec::new(),
-            size: Vec::new(),
-            walked: Vec::new(),
-            walk_epoch: 0,
-            negative: BTreeSet::new(),
-            drift: 0,
             #[cfg(test)]
             java_only: false,
         }
@@ -654,30 +621,20 @@ impl<'a> NetworkSimplex<'a> {
         // determine an initial feasible layering
         self.feasible_tree()?;
         // improve the initial layering until it is optimal
+        if self.exact {
+            return exact::exchange_all(self);
+        }
         let mut e = self.leave_edge();
         let mut iter: i32 = 0;
         while let Some(leave) = e {
             if iter >= self.iteration_limit {
                 break;
             }
-            if self.exact {
-                self.pivot(leave)?;
-            } else {
-                let enter = self.enter_edge(leave).ok_or_else(no_entering_edge)?;
-                self.exchange(leave, enter);
-            }
+            let enter = self.enter_edge(leave).ok_or_else(no_entering_edge)?;
+            self.exchange(leave, enter);
             e = self.leave_edge();
             iter = iter.wrapping_add(1);
         }
-
-        // Java's layers, to the bit, before the leaves take theirs from them.
-        if self.drift != 0 {
-            for &node in &self.graph.node_order {
-                let layer = &mut self.graph.nodes[node].layer;
-                *layer = layer.wrapping_add(self.drift);
-            }
-        }
-
         Ok(())
     }
 
@@ -788,25 +745,9 @@ impl<'a> NetworkSimplex<'a> {
         {
             self.exact &= !self.java_only;
         }
-        if self.exact {
-            self.parent_edge = vec![NONE; num_nodes];
-            self.mark = vec![0; num_nodes];
-            self.size = vec![0; num_nodes];
-            self.walked = vec![0; num_nodes];
-        } else {
-            self.parent_edge = Vec::new();
-            self.mark = Vec::new();
-            self.size = Vec::new();
-            self.walked = Vec::new();
-        }
-        self.epoch = 0;
-        self.small = Vec::new();
-        self.walk_epoch = 0;
-        self.negative = BTreeSet::new();
         self.cut_unknown_count = vec![0; num_nodes];
         self.cut_unknown_xor = vec![0; num_nodes];
         self.cut_leafs = Vec::new();
-        self.drift = 0;
         self.edges = the_edges;
         self.tree_edges = TreeEdges::with_len(num_edges);
         self.post_order = 1;
@@ -823,19 +764,11 @@ impl<'a> NetworkSimplex<'a> {
         self.po_id = Vec::new();
         self.sources = Vec::new();
         self.subtree_nodes_stack = Vec::new();
-        self.parent_edge = Vec::new();
-        self.mark = Vec::new();
-        self.small = Vec::new();
         self.stack = Vec::new();
         self.po_stack = Vec::new();
         self.cut_unknown_count = Vec::new();
         self.cut_unknown_xor = Vec::new();
         self.cut_leafs = Vec::new();
-        self.pivot_paths = [Vec::new(), Vec::new()];
-        self.pivot_old_sizes = Vec::new();
-        self.size = Vec::new();
-        self.walked = Vec::new();
-        self.negative = BTreeSet::new();
     }
 
     /// Java `feasibleTree()`: an initial feasible spanning tree whose edges are all tight, with
@@ -870,19 +803,11 @@ impl<'a> NetworkSimplex<'a> {
                 self.edge_visited.fill(false);
             }
             // update tree-related attributes
-            self.edge_visited.fill(false);
-            self.postorder_traversal(root);
-            self.cutvalues();
-            if self.exact {
-                let mut current = self.tree_edges.head;
-                while current != NONE {
-                    if self.cutvalue[current] < FUZZY_ST_ZERO {
-                        self.negative
-                            .insert((self.tree_edges.seq[current], current));
-                    }
-                    current = self.tree_edges.next[current];
-                }
+            if !self.exact {
+                self.edge_visited.fill(false);
+                self.postorder_traversal(root);
             }
+            self.cutvalues();
         }
         Ok(())
     }
@@ -1222,11 +1147,6 @@ impl<'a> NetworkSimplex<'a> {
     /// Java `postorderTraversal(node)`: numbers the tree in postorder and returns the lowest
     /// number reachable below `node`.
     fn postorder_traversal(&mut self, start: usize) -> i32 {
-        let exact = self.exact;
-        if exact {
-            let start_id = self.graph.nodes[start].internal_id;
-            self.parent_edge[start_id] = NONE;
-        }
         let mut stack = std::mem::take(&mut self.po_stack);
         stack.clear();
         stack.push((start, 0usize, i32::MAX));
@@ -1240,9 +1160,6 @@ impl<'a> NetworkSimplex<'a> {
                 if self.graph.edges[edge].tree_edge && !self.edge_visited[id] {
                     self.edge_visited[id] = true;
                     let other = self.graph.edges[edge].other(node);
-                    if exact {
-                        self.parent_edge[self.graph.nodes[other].internal_id] = edge;
-                    }
                     stack.push((other, 0, i32::MAX));
                 }
             } else {
@@ -1251,9 +1168,6 @@ impl<'a> NetworkSimplex<'a> {
                 let node_id = self.graph.nodes[node].internal_id;
                 self.po_id[node_id] = self.post_order;
                 self.lowest_po_id[node_id] = lowest.min(self.post_order);
-                if exact {
-                    self.size[node_id] = self.post_order - self.lowest_po_id[node_id] + 1;
-                }
 
                 self.post_order = self.post_order.wrapping_add(1);
                 let child_lowest = self.lowest_po_id[node_id];
@@ -1373,9 +1287,6 @@ impl<'a> NetworkSimplex<'a> {
     /// Java `leaveEdge()`: a tree edge with a negative cut value, or `None` if the layering is
     /// optimal. The first such edge in insertion order is returned.
     fn leave_edge(&self) -> Option<usize> {
-        if self.exact {
-            return self.negative.first().map(|&(_, id)| self.edges[id]);
-        }
         let mut current = self.tree_edges.head;
         while current != NONE {
             let edge = self.edges[current];
@@ -1458,263 +1369,6 @@ impl<'a> NetworkSimplex<'a> {
         let root = self.graph.node_order[0];
         self.postorder_traversal(root);
         self.cutvalues();
-    }
-
-    /// The smaller of the two components of the tree without `leave`, by the size of the
-    /// child's subtree: marks its nodes in [`Self::mark`] and lists them in [`Self::small`], and
-    /// returns whether it is the tail component of `leave`.
-    fn split(&mut self, leave: usize) -> bool {
-        let source = self.graph.edges[leave].source;
-        let target = self.graph.edges[leave].target;
-        // The child of `leave` in the tree, whose subtree is one component.
-        let child_is_source = self.parent_edge[self.graph.nodes[source].internal_id] == leave;
-        let (child, parent) = if child_is_source {
-            (source, target)
-        } else {
-            (target, source)
-        };
-        let below = self.size[self.graph.nodes[child].internal_id];
-        let child_is_small = below <= self.graph.node_order.len() as i32 - below;
-        self.epoch = self.epoch.wrapping_add(1);
-        if self.epoch == 0 {
-            self.mark.fill(0);
-            self.epoch = 1;
-        }
-        let mut small = std::mem::take(&mut self.small);
-        small.clear();
-        let mut stack = std::mem::take(&mut self.stack);
-        stack.clear();
-        stack.push((if child_is_small { child } else { parent }, leave));
-        while let Some((node, arrival)) = stack.pop() {
-            small.push(node);
-            self.mark[self.graph.nodes[node].internal_id] = self.epoch;
-            for edge in self.graph.connected_edges(node) {
-                if edge != arrival && edge != leave && self.graph.edges[edge].tree_edge {
-                    stack.push((self.graph.edges[edge].other(node), edge));
-                }
-            }
-        }
-        debug_assert_eq!(
-            small.len() as i32,
-            if child_is_small {
-                below
-            } else {
-                self.graph.node_order.len() as i32 - below
-            },
-            "the sizes of the subtrees are kept"
-        );
-        self.small = small;
-        self.stack = stack;
-        // The child's component is the tail when the child is the source.
-        child_is_small == child_is_source
-    }
-
-    /// Whether `node` is in the component that [`Self::split`] marked.
-    fn in_small(&self, node: usize) -> bool {
-        self.mark[self.graph.nodes[node].internal_id] == self.epoch
-    }
-
-    /// One exchange of an exact run, Java's `enterEdge` and `exchange` with the same choices
-    /// (Gansner et al., section 2.4). The entering edge runs from the head to the tail component
-    /// of `leave`, so it meets the smaller component, and only that one's edges are searched; of
-    /// the edges of least slack, the first in edge order is the one with the lowest internal id.
-    /// The tree edges on the cycle that the entering edge closes change their cut value by the
-    /// cut value of `leave`, the entering edge takes its negation, and the smaller component
-    /// moves. The tree is kept as the parent edge of each node, so nothing is numbered anew.
-    fn pivot(&mut self, leave: usize) -> Result<(), LayoutError> {
-        let small_is_tail = self.split(leave);
-        let in_tail = |this: &Self, node: usize| this.in_small(node) == small_is_tail;
-
-        // Java `enterEdge(leave)`.
-        let mut best: Option<(i32, usize, usize)> = None;
-        for &node in &self.small {
-            for edge in self.graph.connected_edges(node) {
-                let this = &self.graph.edges[edge];
-                if this.tree_edge || in_tail(self, this.source) || !in_tail(self, this.target) {
-                    continue;
-                }
-                let key = (self.slack(edge), this.internal_id, edge);
-                if best.is_none_or(|best| (key.0, key.1) < (best.0, best.1)) {
-                    best = Some(key);
-                }
-            }
-        }
-        let (_, _, enter) = best.ok_or_else(no_entering_edge)?;
-
-        let leave_id = self.graph.edges[leave].internal_id;
-        let enter_id = self.graph.edges[enter].internal_id;
-        let leave_value = self.cutvalue[leave_id];
-        let (enter_source, enter_target) = (
-            self.graph.edges[enter].source,
-            self.graph.edges[enter].target,
-        );
-        let mut delta = self.slack(enter);
-        if in_tail(self, enter_target) {
-            delta = delta.wrapping_neg();
-        }
-
-        // The path of the old tree between the ends of `enter`, from both ends up to the lowest
-        // node above both: the walks go up in turn, each marking its nodes, until one meets a
-        // node of the other.
-        self.walk_epoch = self.walk_epoch.wrapping_add(2);
-        if self.walk_epoch < 2 {
-            self.walked.fill(0);
-            self.walk_epoch = 2;
-        }
-        let marks = [self.walk_epoch, self.walk_epoch + 1];
-        let mut paths = std::mem::take(&mut self.pivot_paths);
-        paths[0].clear();
-        paths[1].clear();
-        paths[0].push(enter_source);
-        paths[1].push(enter_target);
-        self.walked[self.graph.nodes[enter_source].internal_id] = marks[0];
-        self.walked[self.graph.nodes[enter_target].internal_id] = marks[1];
-        let mut turn = 0;
-        let (reached, lowest) = loop {
-            let last = *paths[turn]
-                .last()
-                .ok_or_else(|| LayoutError::Format("network simplex: missing start node".into()))?;
-            let edge = self.parent_edge[self.graph.nodes[last].internal_id];
-            // A walk at the root waits for the other one to reach its path.
-            if edge != NONE {
-                let up = self.graph.edges[edge].other(last);
-                let id = self.graph.nodes[up].internal_id;
-                if self.walked[id] == marks[1 - turn] {
-                    break (turn, up);
-                }
-                self.walked[id] = marks[turn];
-                paths[turn].push(up);
-            }
-            turn = 1 - turn;
-        };
-        // The walk `reached` stopped below the lowest common node; the other one passed it.
-        let other = &mut paths[1 - reached];
-        let at = other
-            .iter()
-            .position(|&node| node == lowest)
-            .ok_or_else(|| {
-                LayoutError::Format("network simplex: missing common ancestor".into())
-            })?;
-        other.truncate(at);
-        // An edge of the path counts `enter` as running with it where `enter` leaves the part of
-        // the tree below the edge at the edge's source.
-        for (side, leaves_below) in [(0, true), (1, false)] {
-            for &node in &paths[side] {
-                let edge = self.parent_edge[self.graph.nodes[node].internal_id];
-                if edge != leave {
-                    let with = (self.graph.edges[edge].source == node) == leaves_below;
-                    self.add_to_cutvalue(edge, if with { leave_value } else { -leave_value });
-                }
-            }
-        }
-
-        // The end of `enter` below `leave` hangs its component from `enter` now: the parent
-        // edges on the way up to the child of `leave` turn around.
-        let below = if self.parent_edge
-            [self.graph.nodes[self.graph.edges[leave].source].internal_id]
-            == leave
-        {
-            self.graph.edges[leave].source
-        } else {
-            self.graph.edges[leave].target
-        };
-        let small_is_below = self.in_small(below);
-        let hanging = if self.in_small(enter_source) == small_is_below {
-            enter_source
-        } else {
-            enter_target
-        };
-        // The sizes: the subtree of `below` leaves the nodes above it and joins the nodes above
-        // the other end of `enter`, up to the lowest common node, and turns around on its way.
-        let id_of = |this: &Self, node: usize| this.graph.nodes[node].internal_id;
-        let moved = self.size[id_of(self, below)];
-        let side = usize::from(hanging != enter_source);
-        let turn = paths[side]
-            .iter()
-            .position(|&node| node == below)
-            .ok_or_else(|| LayoutError::Format("network simplex: missing pivot child".into()))?;
-        for &node in &paths[side][turn + 1..] {
-            let id = id_of(self, node);
-            self.size[id] -= moved;
-        }
-        for &node in &paths[1 - side] {
-            let id = id_of(self, node);
-            self.size[id] += moved;
-        }
-        let mut old = std::mem::take(&mut self.pivot_old_sizes);
-        old.clear();
-        old.extend(
-            paths[side][..=turn]
-                .iter()
-                .map(|&node| self.size[id_of(self, node)]),
-        );
-        let mut above = 0;
-        for index in (1..=turn).rev() {
-            let new = old[index] - old[index - 1] + above;
-            let id = id_of(self, paths[side][index]);
-            self.size[id] = new;
-            above = new;
-        }
-        self.pivot_old_sizes = old;
-        self.pivot_paths = paths;
-        let id = id_of(self, hanging);
-        self.size[id] = moved;
-
-        let (mut node, mut parent) = (hanging, enter);
-        loop {
-            let id = self.graph.nodes[node].internal_id;
-            let old = std::mem::replace(&mut self.parent_edge[id], parent);
-            if node == below {
-                break;
-            }
-            node = self.graph.edges[old].other(node);
-            parent = old;
-        }
-
-        // update tree
-        self.negative
-            .remove(&(self.tree_edges.seq[leave_id], leave_id));
-        self.graph.edges[leave].tree_edge = false;
-        self.tree_edges.remove(leave_id);
-        self.graph.edges[enter].tree_edge = true;
-        self.tree_edges.insert(enter_id);
-        self.cutvalue[enter_id] = -leave_value;
-        if self.cutvalue[enter_id] < FUZZY_ST_ZERO {
-            self.negative
-                .insert((self.tree_edges.seq[enter_id], enter_id));
-        }
-
-        // Java moves the tail component by `delta`; moving the head component by `-delta`
-        // instead gives the same lengths, and the normalization the same layers.
-        let shift = if small_is_tail {
-            delta
-        } else {
-            self.drift = self.drift.wrapping_add(delta);
-            delta.wrapping_neg()
-        };
-        for index in 0..self.small.len() {
-            let layer = &mut self.graph.nodes[self.small[index]].layer;
-            *layer = layer.wrapping_add(shift);
-        }
-        Ok(())
-    }
-
-    /// Adds `change` to the cut value of a tree edge, and keeps [`Self::negative`] in step.
-    fn add_to_cutvalue(&mut self, edge: usize, change: f64) {
-        let id = self.graph.edges[edge].internal_id;
-        let old = self.cutvalue[id];
-        let new = old + change;
-        self.cutvalue[id] = new;
-        let key = (self.tree_edges.seq[id], id);
-        match (old < FUZZY_ST_ZERO, new < FUZZY_ST_ZERO) {
-            (true, false) => {
-                self.negative.remove(&key);
-            }
-            (false, true) => {
-                self.negative.insert(key);
-            }
-            _ => {}
-        }
     }
 
     /// Java `normalize()`: shifts the layers so that the lowest is 0. Returns how many nodes are

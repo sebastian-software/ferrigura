@@ -1,10 +1,11 @@
-//! A node placement of the caller's, run after ELK's own. Not ported from ELK.
+//! A node placement of the caller's, in place of ELK's own. Not ported from ELK.
 //!
 //! ELK Layered decides the layers of the nodes and their order, then where each node stands along
-//! its layer, then the routes. [`layout_with`] lets the caller decide the middle step anew: after
-//! the network simplex placement of a graph, it hands a [`Placement`] the layers as plain data and
-//! takes the places back. The placement itself is the caller's code and lives outside this crate,
-//! which stays a port.
+//! its layer, then the routes. [`layout_with`] lets the caller decide the middle step: where a graph
+//! uses the network simplex placement, it hands a [`Placement`] the layers as plain data and takes
+//! the places back. ELK's placement runs first, unless the caller's can do without it
+//! ([`Placement::runs_unplaced`]). The placement itself is the caller's code and lives outside this
+//! crate, which stays a port.
 
 use std::cell::RefCell;
 
@@ -27,6 +28,13 @@ pub trait Placement {
     /// nodes in a layer and their least distances ([`Node::gap`]) hold: a result that breaks them
     /// is dropped, and the graph keeps ELK's placement.
     fn place(&self, layers: &mut Layers);
+
+    /// Whether [`Self::place`] can do without the places of ELK's node placement: then it may run
+    /// before that placement, on layers that are not [`Layers::placed`], and ELK computes its places
+    /// only for the graphs whose result breaks the least distances.
+    fn runs_unplaced(&self) -> bool {
+        false
+    }
 
     /// Share a single layer gap across the two sides of an edge-label layer.
     /// Layers containing actual nodes always keep their normal spacing.
@@ -116,6 +124,10 @@ pub struct Layers {
     pub ports: Vec<Port>,
     /// The edges between two layers. A self-loop is not among them.
     pub edges: Vec<Edge>,
+    /// Whether the nodes have the places of ELK's placement. Where they have not, the distance of
+    /// two nodes of a layer is a lower bound of their distance in ELK's placement, and the places of
+    /// nodes of different layers have no relation.
+    pub placed: bool,
     /// The effort the graph asks of the network simplex method (`elk.layered.thoroughness`).
     thoroughness: i32,
 }
@@ -135,6 +147,7 @@ impl Layers {
             nodes,
             ports,
             edges,
+            placed: true,
             thoroughness: 7,
         }
     }
@@ -155,6 +168,16 @@ impl Layers {
     /// If this optional refinement fails, keep the current positions.
     #[must_use]
     pub fn solve(&self, weights: &[f64]) -> Vec<f64> {
+        if self.edges.is_empty()
+            && let Some(places) = self.stack()
+        {
+            return places;
+        }
+        self.solve_network(weights)
+    }
+
+    /// [`Self::solve`] by the network simplex method, whatever the edges.
+    fn solve_network(&self, weights: &[f64]) -> Vec<f64> {
         let mut network = NGraph::with_capacity(
             self.nodes.len() + self.edges.len(),
             self.nodes.len() + 2 * self.edges.len(),
@@ -205,6 +228,49 @@ impl Layers {
             .collect()
     }
 
+    /// The places that [`Self::solve`] finds for layers without an edge between them: every layer
+    /// starts at 0, and its nodes keep their least distances. `None` for a distance below zero or
+    /// one that does not fit the solver's integers.
+    fn stack(&self) -> Option<Vec<f64>> {
+        let mut places = vec![0.0; self.nodes.len()];
+        for members in &self.layers {
+            let mut place = 0_i32;
+            for &node in members.iter().skip(1) {
+                let gap = self.nodes[node].gap as i32;
+                place = place.checked_add(gap).filter(|_| gap >= 0)?;
+                places[node] = f64::from(place);
+            }
+        }
+        Some(places)
+    }
+
+    /// Puts the nodes of each layer as close together as ELK's placement can. That one keeps the
+    /// sizes, margins and spacings that make up a gap, but may round their sum another way.
+    fn pack(&mut self) {
+        self.placed = false;
+        for members in &self.layers {
+            let mut place = 0.0;
+            for &node in members {
+                place += self.nodes[node].gap - 2.0;
+                self.nodes[node].place = place;
+            }
+        }
+    }
+
+    /// Whether the lengths of this graph are so small that the network simplex method computes them
+    /// exactly: its costs have no negative weight, so it then finds a solution for any weights.
+    fn is_small(&self) -> bool {
+        let nodes = self
+            .nodes
+            .iter()
+            .map(|node| node.gap.abs() + node.size.abs());
+        let edges = self
+            .edges
+            .iter()
+            .map(|edge| self.ports[edge.source].at.abs() + self.ports[edge.target].at.abs());
+        nodes.chain(edges).sum::<f64>() < f64::from(1 << 26)
+    }
+
     /// Whether the nodes of every layer keep their least distances.
     fn holds(&self) -> bool {
         self.nodes.iter().all(|node| node.place.is_finite())
@@ -218,8 +284,8 @@ impl Layers {
     }
 }
 
-/// Lays out an elkjs JSON graph as [`crate::layout`] does, with the caller's node placement run
-/// after the network simplex placement of each graph that uses it. A graph with another placement
+/// Lays out an elkjs JSON graph as [`crate::layout`] does, with the caller's node placement for
+/// each graph that uses the network simplex placement. A graph with another placement
 /// strategy keeps that strategy's result. The caller can also opt into Brandes & Koepf for a graph
 /// through [`Placement::use_brandes_koepf`].
 ///
@@ -278,24 +344,51 @@ pub(crate) fn use_brandes_koepf(graph: &LGraph) -> bool {
 /// with an edge inside a layer, or with a dummy the view has no kind for, keeps its placement.
 pub(crate) fn run(graph: &mut LGraph) {
     PLACEMENT.with(|cell| {
-        let placement = cell.borrow();
-        let Some(placement) = placement.as_deref() else {
-            return;
-        };
-        let Some((mut layers, nodes, ports)) = view(graph) else {
-            return;
-        };
-        placement.place(&mut layers);
-        if !layers.holds() {
-            return;
-        }
-        for (index, &node) in nodes.iter().enumerate() {
-            graph.nodes[node].position.y = layers.nodes[index].place;
-        }
-        for (index, &port) in ports.iter().enumerate() {
-            graph.ports[port].position.y = layers.ports[index].at - graph.ports[port].anchor.y;
+        if let Some(placement) = cell.borrow().as_deref()
+            && let Some(view) = view(graph)
+        {
+            apply(graph, placement, view);
         }
     });
+}
+
+/// Runs the placement of the layout on this thread as [`run`] does, on a graph whose nodes ELK has
+/// not placed. Returns whether the nodes have their places: not where there is no placement, where
+/// it does not run without ELK's places, or where the graph would keep them.
+pub(crate) fn run_unplaced(graph: &mut LGraph) -> bool {
+    PLACEMENT.with(|cell| {
+        let placement = cell.borrow();
+        let Some(placement) = placement.as_deref() else {
+            return false;
+        };
+        let Some(mut view) = view(graph) else {
+            return false;
+        };
+        if !placement.runs_unplaced() || !view.0.is_small() {
+            return false;
+        }
+        view.0.pack();
+        apply(graph, placement, view)
+    })
+}
+
+/// Places the view of a graph and writes the places back, unless they break the least distances.
+fn apply(
+    graph: &mut LGraph,
+    placement: &dyn Placement,
+    (mut layers, nodes, ports): (Layers, Vec<usize>, Vec<usize>),
+) -> bool {
+    placement.place(&mut layers);
+    if !layers.holds() {
+        return false;
+    }
+    for (index, &node) in nodes.iter().enumerate() {
+        graph.nodes[node].position.y = layers.nodes[index].place;
+    }
+    for (index, &port) in ports.iter().enumerate() {
+        graph.ports[port].position.y = layers.ports[index].at - graph.ports[port].anchor.y;
+    }
+    true
 }
 
 /// The graph as plain data, with the nodes and the ports of the graph that its nodes and ports
@@ -393,9 +486,49 @@ fn view(graph: &LGraph) -> Option<(Layers, Vec<usize>, Vec<usize>)> {
             nodes,
             ports,
             edges,
+            placed: true,
             thoroughness,
         },
         node_of,
         port_of,
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn layers_without_edges_stack_as_the_network_simplex_method_places_them() {
+        let mut state = 3u64;
+        let mut random = |below: u64| {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (state >> 33) % below
+        };
+        // Up to 60 nodes: from 40 on, the solver takes the leaves off first.
+        for _ in 0..200 {
+            let mut nodes = Vec::new();
+            let mut layers = vec![Vec::new(); 1 + random(4) as usize];
+            for _ in 0..random(60) {
+                let layer = random(layers.len() as u64) as usize;
+                let gap = if layers[layer].is_empty() {
+                    0.0
+                } else {
+                    random(300) as f64
+                };
+                layers[layer].push(nodes.len());
+                nodes.push(Node {
+                    kind: Kind::Node,
+                    size: 0.0,
+                    place: 0.0,
+                    gap,
+                    ports: Vec::new(),
+                });
+            }
+            let layers = Layers::new(layers, nodes, Vec::new(), Vec::new());
+            assert_eq!(layers.stack(), Some(layers.solve_network(&[])));
+        }
+    }
 }

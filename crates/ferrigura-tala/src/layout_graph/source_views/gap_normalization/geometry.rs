@@ -2,9 +2,10 @@
 // Source: D2 b463ea5, internal/placement/gapreduction.go and layoutgraph/node.go.
 
 use super::{
-    Box, CompactionAxis, Error, GapDirection, GapReduction, GraphArena, HashSet, IDEAL_GAP, Point,
-    ViewId, body,
+    Box, CompactionAxis, Error, GapDirection, GapReduction, GraphArena, IDEAL_GAP, Point, ViewId,
+    body,
 };
+use crate::fast_hash::FastHashSet;
 use crate::layout_graph::geometry::{go_max, go_min};
 
 impl GapReduction {
@@ -126,7 +127,7 @@ impl GapReduction {
         let first_ancestors = std::iter::successors(arena.owning_container(behind), |&node| {
             arena.owning_container(node)
         })
-        .collect::<HashSet<_>>();
+        .collect::<FastHashSet<_>>();
         let shared = std::iter::successors(arena.owning_container(ahead), |&node| {
             arena.owning_container(node)
         })
@@ -191,7 +192,7 @@ impl GapReduction {
         nearest: usize,
         connected: &[usize],
     ) -> Result<Vec<usize>, Error> {
-        let connected = connected.iter().copied().collect::<HashSet<_>>();
+        let connected = connected.iter().copied().collect::<FastHashSet<_>>();
         let (left, right) = self.before_after(body(arena, node)?, body(arena, nearest)?);
         let [left, left_across] = self.extents(left);
         let [right, right_across] = self.extents(right);

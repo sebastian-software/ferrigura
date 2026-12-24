@@ -2,17 +2,17 @@
 // Source: D2 b463ea5, internal/layoutgraph/{transaction,existing_overlaps}.go.
 
 use std::cell::Cell;
-use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::thread::LocalKey;
 
 use super::geometry::{GeometryValues, PositionedRouteValues};
 use crate::Error;
+use crate::fast_hash::{FastBuildHasher, FastHashMap, FastHashSet};
 use crate::geometry::Box;
 use crate::layout_graph::source_views::{GraphArena, ViewId};
 use crate::layout_graph::{
     geometry::{boxes_overlap, finite_positioned_box, go_max},
-    scratch::{MAX_RETAINED_ENTRIES, Scratch, ScratchLease},
+    scratch::{MAX_RETAINED_ENTRIES, Pool, Scratch, ScratchLease},
 };
 use crate::limits::{WorkError, WorkGuard};
 
@@ -197,14 +197,14 @@ impl PlacementTransaction {
 #[derive(Default)]
 pub(in crate::layout_graph::source_views) struct ExistingOverlaps {
     nodes: Vec<usize>,
-    index: crate::fast_hash::FastHashMap<usize, usize>,
+    index: FastHashMap<usize, usize>,
     near: Vec<Vec<usize>>,
     exact: Vec<Vec<usize>>,
 }
 
 impl ExistingOverlaps {
     pub(in crate::layout_graph::source_views) fn from_near_map(
-        pairs: &HashMap<usize, HashSet<usize>>,
+        pairs: &FastHashMap<usize, FastHashSet<usize>>,
     ) -> Option<Self> {
         if pairs.is_empty() {
             return None;
@@ -248,8 +248,7 @@ impl ExistingOverlaps {
             }
         }
         step(work)?;
-        let mut visited =
-            HashSet::with_capacity_and_hasher(placed.len(), crate::fast_hash::FastBuildHasher);
+        let mut visited = FastHashSet::with_capacity_and_hasher(placed.len(), FastBuildHasher);
         let deduplicate = placed.iter().any(|&(node, _, _)| !visited.insert(node));
         placed.sort_by(|&(a, i, first), &(b, j, second)| {
             first
@@ -365,15 +364,15 @@ impl ExistingOverlaps {
 
 #[derive(Default)]
 struct TransactionEdgeSet {
-    edges: HashSet<usize>,
+    edges: FastHashSet<usize>,
 }
 
 thread_local! {
-    static SWEEP_EDGE_SET: Cell<Option<TransactionEdgeSet>> = const { Cell::new(None) };
+    static SWEEP_EDGE_SET: Pool<TransactionEdgeSet> = const { Cell::new(None) };
 }
 
 impl Scratch for TransactionEdgeSet {
-    fn pool() -> &'static LocalKey<Cell<Option<Self>>> {
+    fn pool() -> &'static LocalKey<Pool<Self>> {
         &SWEEP_EDGE_SET
     }
 

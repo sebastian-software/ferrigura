@@ -14,7 +14,7 @@ use super::scanner::{Spanned, Token};
 /// `start: gantt document 'EOF'`: the first token is the `gantt` keyword. After it, the statements
 /// follow in any order, without separators, and line breaks are skipped.
 pub(crate) fn parse_statements(
-    tokens: &[Spanned],
+    tokens: &[Spanned<'_>],
     source: Source<'_>,
     db: &mut Db,
 ) -> Result<(), ParseError> {
@@ -43,22 +43,22 @@ pub(crate) fn parse_statements(
 
 /// The token list with a read position. The list always ends with an `Eof` token.
 struct Cursor<'a> {
-    tokens: &'a [Spanned],
+    tokens: &'a [Spanned<'a>],
     pos: usize,
     source: Source<'a>,
 }
 
-impl Cursor<'_> {
-    fn peek(&self) -> Option<&Spanned> {
-        self.tokens.get(self.pos)
+impl<'a> Cursor<'a> {
+    fn peek(&self) -> Option<Spanned<'a>> {
+        self.tokens.get(self.pos).copied()
     }
 
-    fn peek_token(&self) -> Option<&Token> {
-        self.peek().map(|spanned| &spanned.token)
+    fn peek_token(&self) -> Option<Token<'a>> {
+        self.peek().map(|spanned| spanned.token)
     }
 
-    fn take(&mut self) -> Option<Spanned> {
-        let spanned = self.tokens.get(self.pos).cloned();
+    fn take(&mut self) -> Option<Spanned<'a>> {
+        let spanned = self.peek();
         if spanned.is_some() {
             self.pos += 1;
         }
@@ -80,9 +80,9 @@ impl Cursor<'_> {
     fn expect_value(
         &mut self,
         what: &str,
-        pick: impl Fn(&Token) -> Option<String>,
-    ) -> Result<String, ParseError> {
-        match self.peek().and_then(|spanned| pick(&spanned.token)) {
+        pick: impl Fn(Token<'a>) -> Option<&'a str>,
+    ) -> Result<&'a str, ParseError> {
+        match self.peek().and_then(|spanned| pick(spanned.token)) {
             Some(value) => {
                 self.pos += 1;
                 Ok(value)
@@ -94,8 +94,9 @@ impl Cursor<'_> {
 
 /// The value of a statement keyword: the text after the keyword and the one whitespace character
 /// that follows it (`substr(n)` of the reference's actions).
-fn after_keyword(text: &str, length: usize) -> String {
-    text.chars().skip(length).collect()
+fn after_keyword(text: &str, length: usize) -> &str {
+    let start = text.char_indices().nth(length).map(|(index, _)| index);
+    &text[start.unwrap_or(text.len())..]
 }
 
 /// Parses one statement, which starts with a token that is not a newline.
@@ -104,40 +105,40 @@ fn statement(cursor: &mut Cursor<'_>, db: &mut Db) -> Result<(), ParseError> {
         return Ok(());
     };
     match token {
-        Token::DateFormat(text) => db.set_date_format(&after_keyword(&text, 11)),
+        Token::DateFormat(text) => db.set_date_format(after_keyword(text, 11)),
         Token::InclusiveEndDates => db.enable_inclusive_end_dates(),
         Token::TopAxis => db.enable_top_axis(),
-        Token::AxisFormat(text) => db.set_axis_format(&after_keyword(&text, 11)),
-        Token::TickInterval(text) => db.set_tick_interval(&after_keyword(&text, 13)),
-        Token::Excludes(text) => db.set_excludes(&after_keyword(&text, 9)),
-        Token::Includes(text) => db.set_includes(&after_keyword(&text, 9)),
-        Token::TodayMarker(text) => db.set_today_marker(&after_keyword(&text, 12)),
+        Token::AxisFormat(text) => db.set_axis_format(after_keyword(text, 11)),
+        Token::TickInterval(text) => db.set_tick_interval(after_keyword(text, 13)),
+        Token::Excludes(text) => db.set_excludes(after_keyword(text, 9)),
+        Token::Includes(text) => db.set_includes(after_keyword(text, 9)),
+        Token::TodayMarker(text) => db.set_today_marker(after_keyword(text, 12)),
         Token::Weekday(name) => db.set_weekday(name),
         Token::Weekend(name) => db.set_weekend(name),
-        Token::Title(text) => db.set_diagram_title(&after_keyword(&text, 6)),
+        Token::Title(text) => db.set_diagram_title(after_keyword(text, 6)),
         Token::AccTitle => {
             let value = cursor.expect_value("the accessible title", |t| match t {
-                Token::AccTitleValue(v) => Some(v.clone()),
+                Token::AccTitleValue(v) => Some(v),
                 _ => None,
             })?;
-            db.set_acc_title(js_trim(&value));
+            db.set_acc_title(js_trim(value));
         }
         Token::AccDescr => {
             let value = cursor.expect_value("the accessible description", |t| match t {
-                Token::AccDescrValue(v) => Some(v.clone()),
+                Token::AccDescrValue(v) => Some(v),
                 _ => None,
             })?;
-            db.set_acc_description(js_trim(&value));
+            db.set_acc_description(js_trim(value));
         }
-        Token::AccDescrMultiValue(value) => db.set_acc_description(js_trim(&value)),
-        Token::Section(text) => db.add_section(&after_keyword(&text, 8)),
-        Token::ClickId(id) => click_statement(cursor, db, &id)?,
+        Token::AccDescrMultiValue(value) => db.set_acc_description(js_trim(value)),
+        Token::Section(text) => db.add_section(after_keyword(text, 8)),
+        Token::ClickId(id) => click_statement(cursor, db, id)?,
         Token::TaskTxt(name) => {
             let data = cursor.expect_value("the data of the task", |t| match t {
-                Token::TaskData(v) => Some(v.clone()),
+                Token::TaskData(v) => Some(v),
                 _ => None,
             })?;
-            db.add_task(name, &data, start)
+            db.add_task(name.to_owned(), data, start)
                 .map_err(|error| cursor.error_at(error.offset, &error.message))?;
         }
         _ => return Err(cursor.error_at(start, "unexpected token")),
@@ -158,12 +159,12 @@ fn click_statement(cursor: &mut Cursor<'_>, db: &mut Db, id: &str) -> Result<(),
                 cursor.take();
             }
             if let Some(Token::Href(url)) = cursor.peek_token() {
-                href = Some(url.clone());
+                href = Some(url);
                 cursor.take();
             }
         }
         Some(Token::Href(url)) => {
-            href = Some(url.clone());
+            href = Some(url);
             cursor.take();
             if matches!(cursor.peek_token(), Some(Token::CallbackName(_))) {
                 callback = true;
@@ -179,7 +180,7 @@ fn click_statement(cursor: &mut Cursor<'_>, db: &mut Db, id: &str) -> Result<(),
         db.set_click_event(id);
     }
     if let Some(url) = href {
-        db.set_link(id, &url);
+        db.set_link(id, url);
     }
     Ok(())
 }

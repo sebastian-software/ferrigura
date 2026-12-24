@@ -95,10 +95,8 @@ const TS_DEFAULTS: &str = include_str!("ts_defaults.json");
 static DEFAULTS: LazyLock<Value> = LazyLock::new(|| {
     // `DEFAULTS_JSON` is what serializing `MermaidConfig::default()` gives, computed by `build.rs`;
     // serializing here would link the serialization of every section.
-    let mut value =
-        Value::from(serde_json::from_str::<serde_json::Value>(DEFAULTS_JSON).unwrap_or_default());
-    let overrides =
-        Value::from(serde_json::from_str::<serde_json::Value>(TS_DEFAULTS).unwrap_or_default());
+    let mut value: Value = serde_json::from_str(DEFAULTS_JSON).unwrap_or_default();
+    let overrides: Value = serde_json::from_str(TS_DEFAULTS).unwrap_or_default();
     layers::assign_with_depth(&mut value, &overrides, 2);
     value
 });

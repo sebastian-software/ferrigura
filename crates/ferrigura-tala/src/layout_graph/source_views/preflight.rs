@@ -2,16 +2,16 @@
 // Source: D2 b463ea5, internal/layoutgraph/topology_preflight.go.
 
 use std::cell::Cell;
-use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::hash::Hash;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::LocalKey;
 
 use super::{GraphArena, SlotHint, SourceAbductionId, SourceEdgeAbduction, ViewId};
+use crate::fast_hash::{FastHashMap, FastHashSet};
 use crate::layout_graph::{
     MAX_EDGES, MAX_NODES,
-    scratch::{MAX_RETAINED_ENTRIES, Scratch, ScratchLease},
+    scratch::{MAX_RETAINED_ENTRIES, Pool, Scratch, ScratchLease},
 };
 use crate::limits::{
     Cancellation, MAX_ENGINE_WORK_UNITS, MAX_POSITIONED_ROUTE_POINTS, MAX_TOPOLOGY_DEPTH,
@@ -111,14 +111,14 @@ struct Inventory<'a, 'c> {
 #[derive(Default)]
 struct PreflightScratch {
     lists: [Vec<usize>; 7],
-    slots: [HashMap<usize, usize>; 7],
+    slots: [FastHashMap<usize, usize>; 7],
     child_walk: ChildWalkScratch,
 }
 
 #[derive(Default)]
 struct ChildWalkScratch {
     known: Vec<Option<Option<usize>>>,
-    extra: HashMap<Option<usize>, Option<usize>>,
+    extra: FastHashMap<Option<usize>, Option<usize>>,
     children: Vec<Option<usize>>,
     stack: Vec<ChildFrame>,
 }
@@ -134,17 +134,17 @@ struct ChildFrame {
 #[derive(Default)]
 struct ParentRelationScratch {
     known: Vec<Option<usize>>,
-    extra: HashMap<usize, usize>,
+    extra: FastHashMap<usize, usize>,
     path: Vec<usize>,
 }
 
 thread_local! {
-    static PREFLIGHT_SCRATCH: Cell<Option<PreflightScratch>> = const { Cell::new(None) };
-    static PARENT_SCRATCH: Cell<Option<ParentRelationScratch>> = const { Cell::new(None) };
+    static PREFLIGHT_SCRATCH: Pool<PreflightScratch> = const { Cell::new(None) };
+    static PARENT_SCRATCH: Pool<ParentRelationScratch> = const { Cell::new(None) };
 }
 
 impl Scratch for PreflightScratch {
-    fn pool() -> &'static LocalKey<Cell<Option<Self>>> {
+    fn pool() -> &'static LocalKey<Pool<Self>> {
         &PREFLIGHT_SCRATCH
     }
 
@@ -154,7 +154,7 @@ impl Scratch for PreflightScratch {
             .lists
             .iter()
             .map(Vec::capacity)
-            .chain(self.slots.iter().map(HashMap::capacity))
+            .chain(self.slots.iter().map(FastHashMap::capacity))
             .chain([
                 child.known.capacity(),
                 child.extra.capacity(),
@@ -180,7 +180,7 @@ impl Scratch for PreflightScratch {
 }
 
 impl Scratch for ParentRelationScratch {
-    fn pool() -> &'static LocalKey<Cell<Option<Self>>> {
+    fn pool() -> &'static LocalKey<Pool<Self>> {
         &PARENT_SCRATCH
     }
 
@@ -309,7 +309,7 @@ impl Inventory<'_, '_> {
         &mut self,
         records: &super::TopologySlice<SourceEdgeAbduction>,
         pending: &mut Vec<SourceEdgeAbduction>,
-        seen: &mut HashSet<SourceAbductionId>,
+        seen: &mut FastHashSet<SourceAbductionId>,
     ) -> Result<(), PreflightError> {
         self.spare(records.len(), records.capacity())?;
         for record in records {
@@ -408,7 +408,7 @@ impl Inventory<'_, '_> {
         let arena = self.arena;
         let mut cursor = [0; 7];
         let mut abductions: Vec<SourceEdgeAbduction> = Vec::new();
-        let mut seen_abductions = HashSet::new();
+        let mut seen_abductions = FastHashSet::default();
         let mut next_abduction = 0;
         loop {
             let next = cursor.iter().enumerate().find_map(|(kind, &cursor)| {
@@ -572,7 +572,7 @@ impl GraphArena {
         if components.len() > MAX_NODES {
             return Err(PreflightError::NodeLimit);
         }
-        let mut seen = HashSet::from([master_view.entities]);
+        let mut seen = FastHashSet::from_iter([master_view.entities]);
         for &view in components {
             let source = self
                 .views
@@ -769,8 +769,8 @@ impl GraphArena {
     ) -> Result<(), PreflightError> {
         let entities = self.view(source).entities;
         let roots = self.tables.trees.get(entities.trees);
-        let mut installed = HashMap::new();
-        let mut by_node = HashMap::new();
+        let mut installed = FastHashMap::default();
+        let mut by_node = FastHashMap::default();
         for root in roots.values().flatten() {
             let mut pending = vec![(*root, None)];
             while let Some((tree, parent)) = pending.pop() {
@@ -853,7 +853,7 @@ impl GraphArena {
 
 fn inventory_slot(
     queue: &[usize],
-    map: &HashMap<usize, usize>,
+    map: &FastHashMap<usize, usize>,
     hint: Option<&SlotHint>,
     item: usize,
 ) -> Option<usize> {
@@ -866,7 +866,7 @@ fn inventory_slot(
 
 struct InventoryMarks<'a, Key, Value, Slot> {
     known: &'a mut Vec<Option<Value>>,
-    extra: &'a mut HashMap<Key, Value>,
+    extra: &'a mut FastHashMap<Key, Value>,
     slot: Slot,
 }
 
@@ -877,7 +877,7 @@ impl<'a, Key: Copy + Eq + Hash, Value: Copy, Slot: Fn(Key) -> Option<usize>>
         size: usize,
         slot: Slot,
         known: &'a mut Vec<Option<Value>>,
-        extra: &'a mut HashMap<Key, Value>,
+        extra: &'a mut FastHashMap<Key, Value>,
     ) -> Self {
         known.clear();
         known.resize(size, None);

@@ -48,14 +48,14 @@ fn parse_text(source: Source<'_>, settings: Settings) -> Result<MindmapDiagram, 
     let statements = parse_tokens(&scan(source.text()), source)?;
     let mut db = Db::new(settings);
     for statement in statements {
-        let applied = match &statement {
+        let applied = match statement {
             Statement::Node {
                 level,
                 id,
                 descr,
                 node_type,
                 ..
-            } => db.add_node(*level, id, descr, *node_type),
+            } => db.add_node(level, id, descr, node_type),
             Statement::Icon { text, .. } => db.decorate_icon(text),
             Statement::Class { text, .. } => db.decorate_class(text),
         };
@@ -88,23 +88,23 @@ fn settings_of(settings: &Value) -> Settings {
 
 /// A statement of the grammar, with the offset of its first token. The DB calls it makes are
 /// `addNode`, `decorateNode({icon})` and `decorateNode({class})`.
-#[derive(Debug, Clone, PartialEq)]
-enum Statement {
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Statement<'a> {
     /// `SPACELIST node` (the level is the indentation) or `node` (level 0).
     Node {
         offset: usize,
         level: i64,
-        id: String,
-        descr: String,
+        id: &'a str,
+        descr: &'a str,
         node_type: u8,
     },
     /// `SPACELIST ICON` or `ICON`.
-    Icon { offset: usize, text: String },
+    Icon { offset: usize, text: &'a str },
     /// `SPACELIST CLASS` or `CLASS`.
-    Class { offset: usize, text: String },
+    Class { offset: usize, text: &'a str },
 }
 
-impl Statement {
+impl Statement<'_> {
     fn offset(&self) -> usize {
         match self {
             Self::Node { offset, .. } | Self::Icon { offset, .. } | Self::Class { offset, .. } => {
@@ -127,20 +127,23 @@ impl Statement {
 /// A statement is what the grammar's `statement` rule takes; a `SPACELINE` after a stop starts a
 /// statement of its own, since a stop takes only line breaks after its first token. The result is
 /// the statements that call the DB, in order, and the statements that call nothing are dropped.
-fn parse_tokens(tokens: &[Spanned], source: Source<'_>) -> Result<Vec<Statement>, ParseError> {
+fn parse_tokens<'a>(
+    tokens: &[Spanned<'a>],
+    source: Source<'a>,
+) -> Result<Vec<Statement<'a>>, ParseError> {
     let mut parser = Parser {
         tokens,
         pos: 0,
         source,
     };
-    if parser.is(&Token::SpaceLine) {
+    if parser.is(Token::SpaceLine) {
         parser.pos += 1;
-        while parser.is(&Token::SpaceLine) || parser.is(&Token::Newline) {
+        while parser.is(Token::SpaceLine) || parser.is(Token::Newline) {
             parser.pos += 1;
         }
     }
-    parser.expect(&Token::Mindmap, "expected 'mindmap'")?;
-    if parser.is(&Token::Newline) {
+    parser.expect(Token::Mindmap, "expected 'mindmap'")?;
+    if parser.is(Token::Newline) {
         parser.pos += 1;
     }
     let mut statements = Vec::new();
@@ -155,18 +158,18 @@ fn parse_tokens(tokens: &[Spanned], source: Source<'_>) -> Result<Vec<Statement>
     }
 }
 
-struct Parser<'a> {
-    tokens: &'a [Spanned],
+struct Parser<'a, 'b> {
+    tokens: &'b [Spanned<'a>],
     pos: usize,
     source: Source<'a>,
 }
 
-impl Parser<'_> {
-    fn token(&self) -> Option<&Token> {
-        self.tokens.get(self.pos).map(|spanned| &spanned.token)
+impl<'a> Parser<'a, '_> {
+    fn token(&self) -> Option<Token<'a>> {
+        self.tokens.get(self.pos).map(|spanned| spanned.token)
     }
 
-    fn is(&self, token: &Token) -> bool {
+    fn is(&self, token: Token<'_>) -> bool {
         self.token() == Some(token)
     }
 
@@ -180,7 +183,7 @@ impl Parser<'_> {
         self.source.error(self.offset(), message)
     }
 
-    fn expect(&mut self, token: &Token, message: &str) -> Result<(), ParseError> {
+    fn expect(&mut self, token: Token<'_>, message: &str) -> Result<(), ParseError> {
         if self.is(token) {
             self.pos += 1;
             Ok(())
@@ -190,16 +193,16 @@ impl Parser<'_> {
     }
 
     /// `statement`: returns the statement, or nothing for the statements that do not call the DB.
-    fn statement(&mut self) -> Result<Option<Statement>, ParseError> {
+    fn statement(&mut self) -> Result<Option<Statement<'a>>, ParseError> {
         let offset = self.offset();
-        let Some(token) = self.token().cloned() else {
+        let Some(token) = self.token() else {
             return Err(self.error("expected a statement"));
         };
         match token {
             Token::SpaceList(level) => {
                 self.pos += 1;
                 let level = i64::try_from(level).unwrap_or(i64::MAX);
-                match self.token().cloned() {
+                match self.token() {
                     Some(Token::NodeId(_) | Token::NodeStart(_)) => {
                         let (id, descr, node_type) = self.node()?;
                         Ok(Some(Statement::Node {
@@ -249,31 +252,31 @@ impl Parser<'_> {
 
     /// `node`: `NODE_ID`, or `NODE_ID NODE_DSTART NODE_DESCR NODE_DEND`, or
     /// `NODE_DSTART NODE_DESCR NODE_DEND`. Returns the id, the description and the shape.
-    fn node(&mut self) -> Result<(String, String, u8), ParseError> {
-        match self.token().cloned() {
+    fn node(&mut self) -> Result<(&'a str, &'a str, u8), ParseError> {
+        match self.token() {
             Some(Token::NodeId(id)) => {
                 self.pos += 1;
-                if let Some(Token::NodeStart(start)) = self.token().cloned() {
+                if let Some(Token::NodeStart(start)) = self.token() {
                     self.pos += 1;
                     let descr = self.node_descr()?;
                     let end = self.node_end()?;
-                    Ok((id, descr, node_type(&start, &end)))
+                    Ok((id, descr, node_type(start, end)))
                 } else {
-                    Ok((id.clone(), id, db::DEFAULT))
+                    Ok((id, id, db::DEFAULT))
                 }
             }
             Some(Token::NodeStart(start)) => {
                 self.pos += 1;
                 let descr = self.node_descr()?;
                 let end = self.node_end()?;
-                Ok((descr.clone(), descr, node_type(&start, &end)))
+                Ok((descr, descr, node_type(start, end)))
             }
             _ => Err(self.error("expected a node")),
         }
     }
 
-    fn node_descr(&mut self) -> Result<String, ParseError> {
-        match self.token().cloned() {
+    fn node_descr(&mut self) -> Result<&'a str, ParseError> {
+        match self.token() {
             Some(Token::NodeDescr(descr)) => {
                 self.pos += 1;
                 Ok(descr)
@@ -282,8 +285,8 @@ impl Parser<'_> {
         }
     }
 
-    fn node_end(&mut self) -> Result<String, ParseError> {
-        match self.token().cloned() {
+    fn node_end(&mut self) -> Result<&'a str, ParseError> {
+        match self.token() {
             Some(Token::NodeEnd(end)) => {
                 self.pos += 1;
                 Ok(end)
@@ -295,11 +298,11 @@ impl Parser<'_> {
     /// `stop`: one of a line break, the end, or a `SPACELINE`, then any number of line breaks and
     /// ends.
     fn stop(&mut self) -> Result<(), ParseError> {
-        if !(self.is(&Token::Newline) || self.is(&Token::Eof) || self.is(&Token::SpaceLine)) {
+        if !(self.is(Token::Newline) || self.is(Token::Eof) || self.is(Token::SpaceLine)) {
             return Err(self.error("expected the end of the line"));
         }
         self.pos += 1;
-        while self.is(&Token::Newline) || self.is(&Token::Eof) {
+        while self.is(Token::Newline) || self.is(Token::Eof) {
             self.pos += 1;
         }
         Ok(())

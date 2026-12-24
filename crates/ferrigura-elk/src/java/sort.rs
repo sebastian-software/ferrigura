@@ -17,6 +17,11 @@ where
     F: FnMut(&T, &T) -> Ordering,
 {
     let high = array.len();
+    // `merge_sort` sorts a short list in place, without the copy.
+    if high < 7 {
+        insertion_sort(array, 0, high, &mut comp);
+        return;
+    }
     let mut temp: Vec<T> = array.to_vec();
     merge_sort(&mut temp, array, 0, high, &mut comp);
 }

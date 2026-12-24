@@ -9,8 +9,8 @@
 //! Jison's raw end symbol, which the grammar does not accept. A text that ends inside a shape, an
 //! icon or a class is therefore rejected.
 
-use crate::scan::StateStack;
-use crate::text::{is_js_space, is_line_term, is_word};
+use crate::scan::{StateStack, starts_with_ci, word_len_ci};
+use crate::text::{is_js_space, is_line_term};
 
 /// The start conditions of the lexer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,9 +29,10 @@ enum State {
     Class,
 }
 
-/// The tokens of the grammar, with the value of the rules that carry one.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Token {
+/// The tokens of the grammar, with the value of the rules that carry one, borrowed
+/// from the scanned text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Token<'a> {
     /// `SPACELINE`: blank lines, or a comment (`\s*%%.*`).
     SpaceLine,
     /// `MINDMAP`: the keyword, as a whole word.
@@ -41,17 +42,17 @@ pub(crate) enum Token {
     /// `SPACELIST`: indentation, with its length in characters, which is the node's level.
     SpaceList(usize),
     /// `NODE_ID`: the id of a node, everything up to a bracket.
-    NodeId(String),
+    NodeId(&'a str),
     /// `NODE_DSTART`: the opening of a shape, such as `[` or `((`.
-    NodeStart(String),
+    NodeStart(&'a str),
     /// `NODE_DESCR`: the text of a shape.
-    NodeDescr(String),
+    NodeDescr(&'a str),
     /// `NODE_DEND`: the closing of a shape, such as `]` or `))`.
-    NodeEnd(String),
+    NodeEnd(&'a str),
     /// `ICON`: the text of `::icon(…)`.
-    Icon(String),
+    Icon(&'a str),
     /// `CLASS`: the rest of the line after `:::`.
-    Class(String),
+    Class(&'a str),
     /// `EOF`: the end of the text, as the grammar's terminal.
     Eof,
     /// Jison's raw end symbol: the text ended in an exclusive state. The grammar does not accept it.
@@ -61,23 +62,23 @@ pub(crate) enum Token {
 }
 
 /// A token with the byte offset where it starts in the scanned text.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Spanned {
-    pub(crate) token: Token,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Spanned<'a> {
+    pub(crate) token: Token<'a>,
     pub(crate) start: usize,
 }
 
 /// What a rule does when it matches: how many bytes it takes, the token it returns (if any), and
 /// the state it enters or leaves.
-struct Matched {
+struct Matched<'a> {
     len: usize,
-    token: Option<Token>,
+    token: Option<Token<'a>>,
     enter: Option<State>,
     leave: bool,
 }
 
-impl Matched {
-    fn token(len: usize, token: Token) -> Option<Self> {
+impl<'a> Matched<'a> {
+    fn token(len: usize, token: Token<'a>) -> Option<Self> {
         Some(Self {
             len,
             token: Some(token),
@@ -95,7 +96,7 @@ impl Matched {
         })
     }
 
-    fn leave(len: usize, token: Option<Token>) -> Option<Self> {
+    fn leave(len: usize, token: Option<Token<'a>>) -> Option<Self> {
         Some(Self {
             len,
             token,
@@ -106,7 +107,7 @@ impl Matched {
 }
 
 /// Reads the text with Jison's rules. The result ends with the first `Eof`, `RawEof` or `Invalid`.
-pub(crate) fn scan(text: &str) -> Vec<Spanned> {
+pub(crate) fn scan(text: &str) -> Vec<Spanned<'_>> {
     let mut scanner = Scanner {
         text,
         pos: 0,
@@ -128,8 +129,8 @@ pub(crate) fn scan(text: &str) -> Vec<Spanned> {
 }
 
 /// The result of one call to Jison's `next()`: a token, or an action that returns none.
-enum Step {
-    Token(Spanned),
+enum Step<'a> {
+    Token(Spanned<'a>),
     Skip,
 }
 
@@ -139,10 +140,11 @@ struct Scanner<'a> {
     states: StateStack<State>,
 }
 
-impl Scanner<'_> {
-    fn step(&mut self) -> Step {
+impl<'a> Scanner<'a> {
+    fn step(&mut self) -> Step<'a> {
         let start = self.pos;
-        let rest = &self.text[self.pos..];
+        let text = self.text;
+        let rest = &text[self.pos..];
         let matched = match self.states.top() {
             State::Initial => initial_rule(rest),
             State::Node => node_rule(rest),
@@ -191,28 +193,16 @@ fn run_until(text: &str, stops: &[char]) -> usize {
         .unwrap_or(text.len())
 }
 
-/// Whether `rest` starts with `word`, ignoring ASCII case.
-fn starts_with_ci(rest: &str, word: &str) -> bool {
-    rest.as_bytes()
-        .get(..word.len())
-        .is_some_and(|head| head.eq_ignore_ascii_case(word.as_bytes()))
-}
-
 /// The rules of the initial state, in the order of `mindmap.jison` (lines 21-44).
-fn initial_rule(rest: &str) -> Option<Matched> {
+fn initial_rule(rest: &str) -> Option<Matched<'_>> {
     // `\s*\%\%.*`: a comment, which takes the blanks and line breaks before its `%%`.
     let spaces = space_run(rest);
     if let Some(after) = rest[spaces..].strip_prefix("%%") {
         return Matched::token(spaces + 2 + dot_run(after), Token::SpaceLine);
     }
     // `"mindmap"`, with the word boundary that Jison adds after a word character.
-    if starts_with_ci(rest, "mindmap")
-        && !rest
-            .get(7..)
-            .and_then(|after| after.chars().next())
-            .is_some_and(is_word)
-    {
-        return Matched::token(7, Token::Mindmap);
+    if let Some(len) = word_len_ci(rest, "mindmap") {
+        return Matched::token(len, Token::Mindmap);
     }
     if rest.starts_with(":::") {
         return Matched::enter(3, State::Class);
@@ -222,7 +212,7 @@ fn initial_rule(rest: &str) -> Option<Matched> {
     }
     // `[\s]+[\n]`: white space that ends in a line break after its first character. The match
     // runs to the last line break of the white space.
-    let blanks = &rest[..space_run(rest)];
+    let blanks = &rest[..spaces];
     if let Some(last) = blanks.rfind('\n').filter(|&last| last > 0) {
         return Matched::token(last + 1, Token::SpaceLine);
     }
@@ -234,21 +224,20 @@ fn initial_rule(rest: &str) -> Option<Matched> {
         if rest.starts_with(literal) {
             return Some(Matched {
                 len: literal.len(),
-                token: Some(Token::NodeStart(literal.to_owned())),
+                token: Some(Token::NodeStart(literal)),
                 enter: Some(State::Node),
                 leave: false,
             });
         }
     }
     // `[\s]+`: indentation. Its length is the level of the node.
-    let spaces = space_run(rest);
     if spaces > 0 {
-        return Matched::token(spaces, Token::SpaceList(rest[..spaces].chars().count()));
+        return Matched::token(spaces, Token::SpaceList(blanks.chars().count()));
     }
     // `[^\(\[\n\)\{\}]+`: the id, up to a bracket.
     let id = run_until(rest, &['(', '[', '\n', ')', '{', '}']);
     if id > 0 {
-        return Matched::token(id, Token::NodeId(rest[..id].to_owned()));
+        return Matched::token(id, Token::NodeId(&rest[..id]));
     }
     if rest.is_empty() {
         return Matched::token(0, Token::Eof);
@@ -258,7 +247,7 @@ fn initial_rule(rest: &str) -> Option<Matched> {
 
 /// The rules of the `NODE` state (lines 45-60). The description rules of `NSTR`, `NSTR2` are
 /// separate states; the quote rules of this state enter them.
-fn node_rule(rest: &str) -> Option<Matched> {
+fn node_rule(rest: &str) -> Option<Matched<'_>> {
     if rest.starts_with("\"`") {
         return Matched::enter(2, State::NodeStr2);
     }
@@ -267,30 +256,27 @@ fn node_rule(rest: &str) -> Option<Matched> {
     }
     for text in ["))", ")", "]", "}}", "(-", "-)", "((", "("] {
         if rest.starts_with(text) {
-            return Matched::leave(text.len(), Some(Token::NodeEnd(text.to_owned())));
+            return Matched::leave(text.len(), Some(Token::NodeEnd(text)));
         }
     }
     // `[^\)\]\(\}]+`: the description.
     let description = run_until(rest, &[')', ']', '(', '}']);
     if description > 0 {
-        return Matched::token(
-            description,
-            Token::NodeDescr(rest[..description].to_owned()),
-        );
+        return Matched::token(description, Token::NodeDescr(&rest[..description]));
     }
     // `.+`: the rest of the line, which takes a lone `}`.
     let line = dot_run(rest);
     if line > 0 {
-        return Matched::token(line, Token::NodeDescr(rest[..line].to_owned()));
+        return Matched::token(line, Token::NodeDescr(&rest[..line]));
     }
     None
 }
 
 /// The rules of the `NSTR2` state: a description quoted with a backtick.
-fn node_str2_rule(rest: &str) -> Option<Matched> {
+fn node_str2_rule(rest: &str) -> Option<Matched<'_>> {
     let text = run_until(rest, &['`', '"']);
     if text > 0 {
-        return Matched::token(text, Token::NodeDescr(rest[..text].to_owned()));
+        return Matched::token(text, Token::NodeDescr(&rest[..text]));
     }
     if rest.starts_with("`\"") {
         return Matched::leave(2, None);
@@ -299,10 +285,10 @@ fn node_str2_rule(rest: &str) -> Option<Matched> {
 }
 
 /// The rules of the `NSTR` state: a description in double quotes.
-fn node_str_rule(rest: &str) -> Option<Matched> {
+fn node_str_rule(rest: &str) -> Option<Matched<'_>> {
     let text = run_until(rest, &['"']);
     if text > 0 {
-        return Matched::token(text, Token::NodeDescr(rest[..text].to_owned()));
+        return Matched::token(text, Token::NodeDescr(&rest[..text]));
     }
     if rest.starts_with('"') {
         return Matched::leave(1, None);
@@ -311,10 +297,10 @@ fn node_str_rule(rest: &str) -> Option<Matched> {
 }
 
 /// The rules of the `ICON` state: the text up to the first `)`.
-fn icon_rule(rest: &str) -> Option<Matched> {
+fn icon_rule(rest: &str) -> Option<Matched<'_>> {
     let text = run_until(rest, &[')']);
     if text > 0 {
-        return Matched::token(text, Token::Icon(rest[..text].to_owned()));
+        return Matched::token(text, Token::Icon(&rest[..text]));
     }
     if rest.starts_with(')') {
         return Matched::leave(1, None);
@@ -323,10 +309,10 @@ fn icon_rule(rest: &str) -> Option<Matched> {
 }
 
 /// The rules of the `CLASS` state: the rest of the line, or the line break that ends an empty class.
-fn class_rule(rest: &str) -> Option<Matched> {
+fn class_rule(rest: &str) -> Option<Matched<'_>> {
     let line = dot_run(rest);
     if line > 0 {
-        return Matched::leave(line, Some(Token::Class(rest[..line].to_owned())));
+        return Matched::leave(line, Some(Token::Class(&rest[..line])));
     }
     if rest.starts_with('\n') {
         return Matched::leave(1, None);

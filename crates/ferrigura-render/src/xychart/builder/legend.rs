@@ -1,6 +1,8 @@
 //! The legend: `chartBuilder/components/legend.ts`. A plot with a title has a marker and a name in
 //! the legend; a bar has a square marker, a line a short stroke.
 
+use ferrigura_model::value::NumberText;
+
 use super::interfaces::{
     ChartConfig, ChartData, Dimension, Drawable, HorizontalPos, PathElem, PlotData, Rect, RectElem,
     TextElem, ThemeConfig, VerticalPos,
@@ -159,10 +161,10 @@ impl<'a> ChartLegend<'a> {
                     lines.push(PathElem {
                         path: format!(
                             "M {},{} L {},{}",
-                            crate::common::d3::js_number(start_x),
-                            crate::common::d3::js_number(marker_y),
-                            crate::common::d3::js_number(start_x + layout.marker_size),
-                            crate::common::d3::js_number(marker_y)
+                            NumberText(start_x),
+                            NumberText(marker_y),
+                            NumberText(start_x + layout.marker_size),
+                            NumberText(marker_y)
                         ),
                         fill: None,
                         stroke_fill: stroke_fill.clone(),

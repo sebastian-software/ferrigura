@@ -3,12 +3,12 @@
 
 use std::{cell::Cell, thread::LocalKey};
 
-use crate::layout_graph::scratch::{MAX_RETAINED_ENTRIES, Scratch, ScratchLease};
+use crate::layout_graph::scratch::{MAX_RETAINED_ENTRIES, Pool, Scratch, ScratchLease};
 
 pub(super) struct EdgeAbductionFlags(pub(super) Vec<bool>);
 
 thread_local! {
-    static POOL: Cell<Option<EdgeAbductionFlags>> = const { Cell::new(None) };
+    static POOL: Pool<EdgeAbductionFlags> = const { Cell::new(None) };
 }
 
 impl Default for EdgeAbductionFlags {
@@ -18,7 +18,7 @@ impl Default for EdgeAbductionFlags {
 }
 
 impl Scratch for EdgeAbductionFlags {
-    fn pool() -> &'static LocalKey<Cell<Option<Self>>> {
+    fn pool() -> &'static LocalKey<Pool<Self>> {
         &POOL
     }
 

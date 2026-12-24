@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/labeling/{placement,guard}.go.
 
-use std::collections::HashSet;
-
 use super::{GraphArena, ViewId};
+use crate::fast_hash::{FastBuildHasher, FastHashSet};
 use crate::geometry::Box;
 use crate::layout_graph::PackingDecoration;
 use crate::layout_graph::geometry::{
@@ -45,7 +44,7 @@ impl GraphArena {
         let mut work = LabelWork::for_stage(cancellation, STAGE, MAX_WORK)?;
         let placement = LabelPlacement { arena: self, view };
         let graph = self.view(view);
-        let mut selected = HashSet::with_capacity(requested.len());
+        let mut selected = FastHashSet::with_capacity_and_hasher(requested.len(), FastBuildHasher);
         for &edge in requested {
             work.add(1)?;
             selected.insert(edge);

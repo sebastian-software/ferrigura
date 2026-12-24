@@ -98,10 +98,10 @@ pub(crate) enum Kind {
 }
 
 /// One token: its kind, its value as Jison's `yytext` gives it, and its byte offset.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Token {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Token<'a> {
     pub kind: Kind,
-    pub text: String,
+    pub text: &'a str,
     pub start: usize,
 }
 
@@ -326,7 +326,8 @@ fn rule<'a>(state: State, pos: usize, rest: &'a str, index: &Index) -> Option<Hi
         if rest.starts_with("%%") {
             return skip(comment_len(rest), Action::Keep);
         }
-        if let Some(len) = delimited_form_len(rest, "accTitle", ':') {
+        let acc = rest.starts_with("acc");
+        if acc && let Some(len) = delimited_form_len(rest, "accTitle", ':') {
             return token(
                 len,
                 Kind::AccTitle,
@@ -334,7 +335,7 @@ fn rule<'a>(state: State, pos: usize, rest: &'a str, index: &Index) -> Option<Hi
                 Action::Push(State::AccTitle),
             );
         }
-        if let Some(len) = delimited_form_len(rest, "accDescr", ':') {
+        if acc && let Some(len) = delimited_form_len(rest, "accDescr", ':') {
             return token(
                 len,
                 Kind::AccDescr,
@@ -342,7 +343,7 @@ fn rule<'a>(state: State, pos: usize, rest: &'a str, index: &Index) -> Option<Hi
                 Action::Push(State::AccDescr),
             );
         }
-        if let Some(len) = delimited_form_len(rest, "accDescr", '{') {
+        if acc && let Some(len) = delimited_form_len(rest, "accDescr", '{') {
             return skip(len, Action::Push(State::AccDescrMulti));
         }
     }
@@ -534,20 +535,31 @@ fn rule<'a>(state: State, pos: usize, rest: &'a str, index: &Index) -> Option<Hi
 }
 
 /// The `<*>` rules, after the rules of the start conditions. `initial` says whether the rules
-/// that only apply in INITIAL do apply.
+/// that only apply in INITIAL do apply. The rules of every state that gets here take the blanks
+/// before them, so `rest` does not start with one.
 fn general(initial: bool, rest: &str) -> Option<Hit<'_>> {
-    for (word, kind) in [
-        ("cssClass", Kind::CssClass),
-        ("callback", Kind::Callback),
-        ("link", Kind::Link),
-        ("click", Kind::Click),
-        ("note for", Kind::NoteFor),
-        ("note", Kind::Note),
-        ("href", Kind::Href),
-    ] {
-        if let Some(len) = word_len(rest, word) {
-            return token(len, kind, &rest[..len], Action::Keep);
+    // The rules that match a text which starts with a word character.
+    let alpha = alpha_len(rest);
+    if alpha > 0 {
+        for (word, kind) in [
+            ("cssClass", Kind::CssClass),
+            ("callback", Kind::Callback),
+            ("link", Kind::Link),
+            ("click", Kind::Click),
+            ("note for", Kind::NoteFor),
+            ("note", Kind::Note),
+            ("href", Kind::Href),
+            ("_self", Kind::LinkTarget),
+            ("_blank", Kind::LinkTarget),
+            ("_parent", Kind::LinkTarget),
+            ("_top", Kind::LinkTarget),
+            ("o", Kind::Aggregation),
+        ] {
+            if let Some(len) = word_len(rest, word) {
+                return token(len, kind, &rest[..len], Action::Keep);
+            }
         }
+        return token(alpha, Kind::Alpha, &rest[..alpha], Action::Keep);
     }
     if rest.starts_with("<<") {
         return token(2, Kind::AnnotationStart, "<<", Action::Keep);
@@ -561,11 +573,6 @@ fn general(initial: bool, rest: &str) -> Option<Hit<'_>> {
     if rest.starts_with('`') {
         return skip(1, Action::Push(State::BqString));
     }
-    for word in ["_self", "_blank", "_parent", "_top"] {
-        if let Some(len) = word_len(rest, word) {
-            return token(len, Kind::LinkTarget, &rest[..len], Action::Keep);
-        }
-    }
     if let Some(len) = after_space(rest, "<|").or_else(|| after_space(rest, "|>")) {
         return token(len, Kind::Extension, &rest[..len], Action::Keep);
     }
@@ -574,9 +581,6 @@ fn general(initial: bool, rest: &str) -> Option<Hit<'_>> {
     }
     if let Some(len) = after_space(rest, "*") {
         return token(len, Kind::Composition, &rest[..len], Action::Keep);
-    }
-    if let Some(len) = aggregation_len(rest) {
-        return token(len, Kind::Aggregation, &rest[..len], Action::Keep);
     }
     if let Some(len) = after_space(rest, "()") {
         return token(len, Kind::Lollipop, &rest[..len], Action::Keep);
@@ -619,10 +623,6 @@ fn general(initial: bool, rest: &str) -> Option<Hit<'_>> {
     if rest.starts_with('=') {
         return token(1, Kind::Equals, "=", Action::Keep);
     }
-    let alpha = alpha_len(rest);
-    if alpha > 0 {
-        return token(alpha, Kind::Alpha, &rest[..alpha], Action::Keep);
-    }
     if rest.starts_with('[') {
         return token(1, Kind::Sqs, "[", Action::Keep);
     }
@@ -657,12 +657,6 @@ fn general(initial: bool, rest: &str) -> Option<Hit<'_>> {
     None
 }
 
-/// `\s*o\b`: an aggregation marker, a standalone `o` after blanks.
-fn aggregation_len(rest: &str) -> Option<usize> {
-    let spaces = space_len(rest);
-    word_len(&rest[spaces..], "o").map(|len| spaces + len)
-}
-
 /// The lexer state: the text, the position, the start-condition stack and whether the end of the
 /// text has been reached (Jison's `done`).
 struct Lexer<'a> {
@@ -673,16 +667,16 @@ struct Lexer<'a> {
     index: Index,
 }
 
-impl Lexer<'_> {
+impl<'a> Lexer<'a> {
     /// The next token, following Jison's `next()`: rules are tried on the empty remainder too, and
     /// after the end has been reported the lexer keeps giving `EOF`.
-    fn next_token(&mut self) -> Result<Token, LexError> {
+    fn next_token(&mut self) -> Result<Token<'a>, LexError> {
         loop {
             if self.pos >= self.text.len() {
                 if self.done {
                     return Ok(Token {
                         kind: Kind::Eof,
-                        text: String::new(),
+                        text: "",
                         start: self.text.len(),
                     });
                 }
@@ -694,7 +688,7 @@ impl Lexer<'_> {
                 if rest.is_empty() {
                     return Ok(Token {
                         kind: Kind::Eof,
-                        text: String::new(),
+                        text: "",
                         start,
                     });
                 }
@@ -717,7 +711,7 @@ impl Lexer<'_> {
             if let Some((kind, value)) = hit.token {
                 return Ok(Token {
                     kind,
-                    text: value.to_owned(),
+                    text: value,
                     start,
                 });
             }
@@ -727,7 +721,7 @@ impl Lexer<'_> {
 
 /// Reads the whole text into tokens. The last token is `Eof`, or `EofInStruct` when the text ends
 /// inside a namespace or a class body.
-pub(crate) fn tokenize(text: &str) -> Result<Vec<Token>, LexError> {
+pub(crate) fn tokenize(text: &str) -> Result<Vec<Token<'_>>, LexError> {
     let mut lexer = Lexer {
         text,
         pos: 0,

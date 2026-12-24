@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/hierarchy/discovery.go.
 
-use std::collections::HashSet;
-
 use super::super::scope::ComponentScope;
 use super::Discovery;
 use crate::Error;
+use crate::fast_hash::FastHashSet;
 use crate::layout_graph::source_views::{GraphArena, HierarchyId, SnapshotError, ViewId};
 use crate::limits::{Cancellation, WorkError, WorkGuard};
 
@@ -28,7 +27,7 @@ impl Discovery {
         arena: &mut GraphArena,
         view: ViewId,
         root: Option<usize>,
-        candidates: &HashSet<usize>,
+        candidates: &FastHashSet<usize>,
         cancellation: Cancellation<'_>,
     ) -> Result<(), Error> {
         self.assign_with_transaction_work(arena, view, root, candidates, cancellation, None)
@@ -39,7 +38,7 @@ impl Discovery {
         arena: &mut GraphArena,
         view: ViewId,
         root: Option<usize>,
-        candidates: &HashSet<usize>,
+        candidates: &FastHashSet<usize>,
         cancellation: Cancellation<'a>,
         shared: Option<&mut WorkGuard<'a>>,
     ) -> Result<(), Error> {
@@ -82,7 +81,7 @@ impl Discovery {
         arena: &mut GraphArena,
         source: ViewId,
         root: Option<usize>,
-        candidates: &HashSet<usize>,
+        candidates: &FastHashSet<usize>,
         cancellation: Cancellation<'_>,
     ) -> Result<(), Error> {
         let force = root.map_or(arena.view(source).is_root_hierarchy, |node| {
@@ -128,10 +127,10 @@ impl Discovery {
 
 fn clear_memberships(
     arena: &mut GraphArena,
-    owned: &HashSet<usize>,
+    owned: &FastHashSet<usize>,
     work: &mut WorkGuard<'_>,
 ) -> Result<(), Error> {
-    let mut previous = HashSet::new();
+    let mut previous = FastHashSet::default();
     for &node in owned {
         work.step().map_err(WorkError::into_layout_error)?;
         previous.extend(arena.node_state[node].hierarchy);

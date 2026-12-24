@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/layoutgraph/{edge,transaction_snapshot}.go.
 
-use std::collections::HashMap;
 use std::ops::{Deref, DerefMut};
 use std::sync::{Arc, RwLock};
 
 use serde::{Serialize, Serializer};
 
 use crate::Point;
+use crate::fast_hash::FastHashMap;
 
 /// An edge's visible route can shrink while its initialized backing remains
 /// available to an enclosing graph transaction.
@@ -247,7 +247,7 @@ impl IntoIterator for EdgeRoute {
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct EdgeRoutes(HashMap<usize, EdgeRoute>);
+pub(crate) struct EdgeRoutes(FastHashMap<usize, EdgeRoute>);
 
 impl EdgeRoutes {
     pub(crate) fn insert(
@@ -260,7 +260,7 @@ impl EdgeRoutes {
 }
 
 impl Deref for EdgeRoutes {
-    type Target = HashMap<usize, EdgeRoute>;
+    type Target = FastHashMap<usize, EdgeRoute>;
 
     fn deref(&self) -> &Self::Target {
         &self.0

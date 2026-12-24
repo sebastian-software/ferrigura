@@ -117,12 +117,12 @@ fn icon_label(input: &ShapeInput<'_>) -> LabelLayout {
 
 /// The `<g>` of the icon (`iconElem`): the fallback icon in the stroke color (the node's
 /// `stroke`, else the theme's `nodeBorder`), positioned at `at`.
-fn icon_element(input: &ShapeInput<'_>, styles: &Styles, at: Point) -> String {
+fn icon_element(input: &ShapeInput<'_>, styles: &Styles<'_>, at: Point) -> String {
     let colour = styles
         .entries
         .iter()
         .find(|(key, _)| key == "stroke")
-        .map(|(_, value)| value.clone())
+        .map(|(_, value)| value.clone().into_owned())
         .unwrap_or_else(|| match input.config.theme.node_border.value() {
             Some(Value::String(text)) => text.clone(),
             _ => String::new(),

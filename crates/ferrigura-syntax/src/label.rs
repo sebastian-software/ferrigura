@@ -536,28 +536,26 @@ pub fn label_lines(text: &str, markup: LabelMarkup) -> Vec<Vec<Piece>> {
 }
 
 /// `text.replace(/<br\s*\/?>|\r\n?/gi, '\n').split('\n')`.
-fn source_lines(text: &str) -> Vec<String> {
-    let mut lines = vec![String::new()];
-    let mut rest = text;
-    while let Some(c) = rest.chars().next() {
-        if c == '<'
-            && let Some(length) = br_tag_length(rest)
-        {
-            lines.push(String::new());
-            rest = &rest[length..];
-            continue;
+fn source_lines(text: &str) -> Vec<&str> {
+    let bytes = text.as_bytes();
+    let mut lines = Vec::new();
+    let mut start = 0;
+    let mut index = 0;
+    while let Some(&byte) = bytes.get(index) {
+        let length = match byte {
+            b'\n' => 1,
+            b'\r' if bytes.get(index + 1) == Some(&b'\n') => 2,
+            b'\r' => 1,
+            b'<' => br_tag_length(&text[index..]).unwrap_or(0),
+            _ => 0,
+        };
+        if length > 0 {
+            lines.push(&text[start..index]);
+            start = index + length;
         }
-        match c {
-            '\r' => {
-                lines.push(String::new());
-                rest = rest[1..].strip_prefix('\n').unwrap_or(&rest[1..]);
-                continue;
-            }
-            '\n' => lines.push(String::new()),
-            _ => lines.last_mut().map_or((), |line| line.push(c)),
-        }
-        rest = &rest[c.len_utf8()..];
+        index += length.max(1);
     }
+    lines.push(&text[start..]);
     lines
 }
 
@@ -680,7 +678,21 @@ fn inline(source: &str, markdown: bool, tags: &mut TagDepths) -> Vec<Piece> {
     };
     let mut style = restyle(0, tags);
     let mut index = 0;
-    while let Some(c) = source[index..].chars().next() {
+    let special: &[char] = if markdown {
+        &['<', '&', '\\', '`', '*', '_']
+    } else {
+        &['<', '&']
+    };
+    while index < source.len() {
+        // The text up to the next character that can start markup is drawn as it is.
+        let length = source[index..]
+            .find(special)
+            .unwrap_or(source.len() - index);
+        text.push_str(&source[index..index + length]);
+        index += length;
+        let Some(c) = source[index..].chars().next() else {
+            break;
+        };
         if c == '<'
             && let Some((length, closing, bit)) = formatting_tag(&source[index..])
         {
@@ -748,29 +760,39 @@ fn inline(source: &str, markdown: bool, tags: &mut TagDepths) -> Vec<Piece> {
     out
 }
 
+/// `text` with its white space collapsed (`[ \t]+` to one space), without the space at its start
+/// when it follows a space.
+fn collapse(text: &str, after_space: bool) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut in_run = after_space;
+    for c in text.chars() {
+        if c == ' ' || c == '\t' {
+            if !in_run {
+                out.push(' ');
+            }
+            in_run = true;
+        } else {
+            out.push(c);
+            in_run = false;
+        }
+    }
+    out
+}
+
 /// White space collapsed within and across pieces (`[ \t]+` to one space), pieces of one style
 /// next to each other joined, and the line trimmed.
 fn tidy(pieces: Vec<Piece>) -> Vec<Piece> {
     let mut out: Vec<Piece> = Vec::with_capacity(pieces.len());
     let mut space = true;
     for piece in pieces {
-        let mut text = String::with_capacity(piece.text.len());
-        let mut in_run = false;
-        for c in piece.text.chars() {
-            if c == ' ' || c == '\t' {
-                if !in_run {
-                    text.push(' ');
-                }
-                in_run = true;
-            } else {
-                text.push(c);
-                in_run = false;
-            }
-        }
-        let text = if space {
-            text.strip_prefix(' ').map(str::to_owned).unwrap_or(text)
+        let bytes = piece.text.as_bytes();
+        let collapsed = !(space && bytes.first() == Some(&b' '))
+            && !bytes.contains(&b'\t')
+            && !bytes.windows(2).any(|pair| pair == b"  ");
+        let text = if collapsed {
+            piece.text
         } else {
-            text
+            collapse(&piece.text, space)
         };
         if text.is_empty() {
             continue;
@@ -822,6 +844,13 @@ mod tests {
 
     fn line(pieces: &[(&str, u8)]) -> Vec<(String, u8)> {
         pieces.iter().map(|(t, s)| ((*t).to_owned(), *s)).collect()
+    }
+
+    #[test]
+    fn a_character_that_starts_no_markup_is_text() {
+        for text in ["a < b & c", "2 * 3 _ 4", "a \\b", "a ` b", "&", "a_b_c"] {
+            assert_eq!(runs(text, true, false), [line(&[(text, 0)])], "{text}");
+        }
     }
 
     #[test]

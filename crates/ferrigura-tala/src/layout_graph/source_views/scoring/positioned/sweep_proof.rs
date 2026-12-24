@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use std::{cell::Cell, collections::HashMap, sync::Arc};
+use std::{cell::Cell, sync::Arc};
 
 use serde::{Deserialize, Serialize};
 
 use super::{GraphArena, PositionedScoreSweep, SourceEdgeLengthOptions};
 use crate::context::{CancelReason, Cancellation, Cancelled};
+use crate::fast_hash::FastHashMap;
 use crate::layout_graph::{
     HerdSide, LayoutGraph,
     source_views::{HerdAssignment, HerdId, HerdOrientation, SourceEdgeAbduction},
@@ -66,7 +67,7 @@ fn observe(input: SourceScoreSweepInput) -> Result<Vec<Vec<Row>>, Error> {
         Some(Cancellation::None),
     )
     .map_err(|_| Error::InvalidGraph)?;
-    let slots: HashMap<i64, usize> = arena
+    let slots: FastHashMap<i64, usize> = arena
         .ordered_graph
         .nodes
         .iter()
@@ -74,7 +75,7 @@ fn observe(input: SourceScoreSweepInput) -> Result<Vec<Vec<Row>>, Error> {
         .map(|(slot, node)| (node.id, slot))
         .collect();
     let view = arena.root();
-    let mut uncles = HashMap::new();
+    let mut uncles = FastHashMap::default();
     for (id, ids) in input.uncles {
         uncles.insert(
             slots[&id],

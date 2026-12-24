@@ -7,6 +7,7 @@ mod builder;
 mod config;
 
 use ferrigura_model::config::XYChartConfig;
+use ferrigura_model::value::NumberText;
 use ferrigura_model::xychart::XyChartDiagram;
 use ferrigura_text::{EmbeddedFamily, FontStyle, FontWeight, Run, embed_runs};
 
@@ -258,9 +259,9 @@ pub fn render_with_tone(
                     let mut element = match &rich {
                         Some(rich) => rich_text_element(text, rich, title),
                         None => {
-                            texts.push(decode_entities(&text.text));
+                            texts.push(decode_entities(&text.text).into_owned());
                             if title {
-                                emphasis.push(decode_entities(&text.text));
+                                emphasis.push(decode_entities(&text.text).into_owned());
                             }
                             text_element(text, &primary)
                         }
@@ -270,7 +271,7 @@ pub fn render_with_tone(
                     }
                     if title {
                         element.set("text-anchor", "start");
-                        element.set("transform", format!("translate(6, {})", js_number(text.y)));
+                        element.set("transform", format!("translate(6, {})", NumberText(text.y)));
                         element.set("font-weight", emphasized);
                     }
                     if plot
@@ -438,8 +439,8 @@ pub fn render_with_tone(
         "viewBox",
         format!(
             "0 0 {} {}",
-            js_number(config.width),
-            js_number(config.height)
+            NumberText(config.width),
+            NumberText(config.height)
         ),
     );
     root.set("role", a11y::SVG_ROLE);
@@ -600,9 +601,9 @@ fn text_element(text: &TextElem, face: &ferrigura_text::Face) -> Element {
             "transform",
             format!(
                 "translate({}, {}) rotate({})",
-                js_number(text.x),
-                js_number(text.y),
-                js_number(rotation)
+                NumberText(text.x),
+                NumberText(text.y),
+                NumberText(rotation)
             ),
         )
         .raw_text(crate::svg::label_markup(&text.text, face))
@@ -639,9 +640,9 @@ fn rich_text_element(text: &TextElem, rich: &ChartLabel, title: bool) -> Element
             "transform",
             format!(
                 "translate({}, {}) rotate({})",
-                js_number(text.x),
-                js_number(text.y),
-                js_number(rotation)
+                NumberText(text.x),
+                NumberText(text.y),
+                NumberText(rotation)
             ),
         )
         .raw_text(lines)
@@ -667,7 +668,7 @@ impl DataLabel {
             .with("text-anchor", self.anchor)
             .with("dominant-baseline", self.baseline)
             .with("fill", self.fill.clone())
-            .with("font-size", format!("{}px", js_number(self.font_size)))
+            .with("font-size", format!("{}px", NumberText(self.font_size)))
             .raw_text(crate::svg::label_markup(&self.text, face))
     }
 }

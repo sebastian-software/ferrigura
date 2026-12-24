@@ -3,6 +3,7 @@
 
 use super::super::PlacementTransactionOptions;
 use super::*;
+use crate::fast_hash::FastHashSet;
 use crate::go_rand::GoRand;
 use crate::layout_graph::source_views::tests::arena;
 use crate::limits::{Cancellation, MAX_ENGINE_WORK_UNITS};
@@ -106,7 +107,7 @@ fn graph_overlap_check(
     if graph.ordered_graph.nodes[node].parent.is_some() {
         exceptions.extend(ancestors(graph, node, work)?);
     }
-    let mut pairs = HashSet::new();
+    let mut pairs = FastHashSet::default();
     transaction.extend_existing_near(node, &mut pairs);
     graph.overlaps_with_dimensions(
         transaction.view,

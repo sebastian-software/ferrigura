@@ -5,6 +5,7 @@ use std::cell::Cell;
 
 use super::super::tests::arena;
 use super::*;
+use crate::fast_hash::FastHashSet;
 use crate::{
     go_rand::fixture_legacy::LegacyRand,
     limits::{CancelReason, Cancellation},
@@ -151,7 +152,7 @@ fn oriented_spacing_and_view_exemptions_match_the_positioned_go_scan() {
     ] {
         let [x, y] = point;
         let [width, height] = size;
-        let pair = HashSet::from([2]);
+        let pair = FastHashSet::from_iter([2]);
         let mut clearance_units = 0;
         assert_eq!(
             arena

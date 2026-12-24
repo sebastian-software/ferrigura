@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/routing/{ovg_test,ovg_assertions_test}.go.
 
-use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use super::super::{
@@ -9,6 +8,7 @@ use super::super::{
     ports::SourceOvg,
 };
 use super::*;
+use crate::fast_hash::{FastHashMap, FastHashSet};
 use crate::layout_graph::source_views::route_stage::tree_lane::TreeVisibility;
 use crate::layout_graph::source_views::{GraphArena, HierarchyId, HierarchyView, tests::arena};
 
@@ -47,7 +47,7 @@ fn source_ovg_merge_canonicalizes_base_and_hierarchy_ports() {
         graph.node_state[slot].top_left = Some(point((slot * 100) as f64, 0.0));
     }
     graph.hierarchy_records.push(HierarchyView {
-        levels: HashMap::from([(1, 0)]),
+        levels: FastHashMap::from_iter([(1, 0)]),
         level_count: 1,
     });
     graph.node_state[1].hierarchy = Some(HierarchyId(0));
@@ -115,7 +115,7 @@ fn source_ovg_fixed_overlaps_cache_keys_ordered_node_subsets() {
     let full = ovg
         .fixed_overlaps_for(&graph, root, &[0, 1], &mut work, &mut stage)
         .unwrap();
-    assert_eq!(*full, HashSet::from([0]));
+    assert_eq!(*full, std::collections::HashSet::from([0]));
     let second = work.usage()[3];
     let subset_again = ovg
         .fixed_overlaps_for(&graph, root, &[0], &mut work, &mut stage)
@@ -254,7 +254,7 @@ fn visibility_equals(first: &SourceOvg, second: &SourceOvg) -> bool {
         let Point { x, y } = graph.point(slot);
         [x as i64, y as i64]
     };
-    let mut points: HashSet<_> = first
+    let mut points: FastHashSet<_> = first
         .active
         .iter()
         .map(|&slot| point_key(first, slot))
@@ -262,7 +262,7 @@ fn visibility_equals(first: &SourceOvg, second: &SourceOvg) -> bool {
     for &slot in &second.active {
         points.remove(&point_key(second, slot));
     }
-    let mut edges: HashSet<_> = first
+    let mut edges: FastHashSet<_> = first
         .edges
         .iter()
         .map(|edge| edge.ends.map(|slot| point_key(first, slot)))

@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use std::collections::HashMap;
-
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::*;
+use crate::fast_hash::{FastHashMap, FastHashSet};
 use crate::layout_graph::source_trees::{TreePreprocessInput, source_fixture};
 use crate::layout_graph::source_views::route_stage::ovg::OvgBuildLimits;
 use crate::layout_graph::{Label, source_views::EdgeLabelState};
@@ -17,7 +16,7 @@ struct Fixture {
     name: String,
     graph: TreePreprocessInput,
     selected: Vec<usize>,
-    columns: HashMap<usize, [Option<usize>; 2]>,
+    columns: FastHashMap<usize, [Option<usize>; 2]>,
     #[serde(rename = "tableColumns")]
     table_columns: usize,
     #[serde(rename = "splitCorners")]
@@ -118,7 +117,7 @@ impl Fixture {
 
 fn observe(case: &Fixture) -> Value {
     let mut arena = case.arena();
-    let selected: HashSet<_> = case.selected.iter().copied().collect();
+    let selected: FastHashSet<_> = case.selected.iter().copied().collect();
     let view = arena.root();
     let mut stage = SourceRouteGuard::new(Cancellation::None, u64::MAX).unwrap();
     let mut work =
@@ -182,7 +181,7 @@ fn observe(case: &Fixture) -> Value {
 fn observe_routes(case: &Fixture) -> Value {
     let mut arena = case.arena();
     let view = arena.root();
-    let selected: HashSet<_> = case.selected.iter().copied().collect();
+    let selected: FastHashSet<_> = case.selected.iter().copied().collect();
     let result = arena
         .route_source_additional_edges(
             view,
@@ -215,7 +214,7 @@ fn observe_standalone(case: &Fixture, limit: bool) -> Value {
     let mut arena = case.arena();
     let view = arena.root();
     arena.view_mut(view).cell_size = 123.0;
-    let before: HashMap<_, _> = arena
+    let before: FastHashMap<_, _> = arena
         .edge_routes
         .iter()
         .map(|(&edge, route)| (edge, route.as_ptr()))

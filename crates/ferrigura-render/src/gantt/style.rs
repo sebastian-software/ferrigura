@@ -121,7 +121,13 @@ pub(crate) fn section_token(tokens: &ThemeTokens, section: usize) -> Option<&Tok
 /// text.
 pub(crate) fn text_token<'t>(tokens: &'t ThemeTokens, classes: &[&str]) -> Option<&'t Token> {
     let has = |class: &str| classes.contains(&class);
-    let indexed = |prefix: &str| (0..4).any(|n| has(&format!("{prefix}{n}")));
+    let indexed = |prefix: &str| {
+        classes.iter().any(|class| {
+            class
+                .strip_prefix(prefix)
+                .is_some_and(|section| SECTIONS.contains(&section))
+        })
+    };
     let outside = has("taskTextOutsideLeft") || has("taskTextOutsideRight");
     // (important, specificity, sheet order, token). The sheet order is the line order of styles.js.
     let mut best: Option<(bool, u8, u8, &'t Token)> = None;
@@ -187,14 +193,15 @@ pub(crate) fn attribute(name: &str, token: &Token) -> String {
 
 /// The `<style>` element of the chart: the color tokens (one set, or `light-dark()` pairs for a light and a
 /// dark set), the embedded font faces, and the rules of `styles.js` with every
-/// selector starting with the diagram's id, followed by any `extra` CSS rules.
+/// selector starting with the diagram's id, followed by any `extra` CSS rules. `series` is
+/// [`series_by_section`] of the theme and the tone.
 pub(crate) fn style_element(
     id: &str,
     theme: ThemeView<'_>,
     family: &str,
     families: &[EmbeddedFamily],
     extra: &str,
-    tone: Tone,
+    (tone, series): (Tone, bool),
 ) -> String {
     // `family` is the quoted `font-family` list of the embedded faces, or empty.
     let font = if family.is_empty() {
@@ -234,23 +241,18 @@ pub(crate) fn style_element(
         out,
         "#{id}{{font-family: {font};font-size: {size};fill: var(--textColor);}}"
     );
-    for (selectors, body) in rules(font) {
-        for (index, selector) in selectors.split(',').enumerate() {
-            if index > 0 {
-                out.push_str(", ");
-            }
-            let _ = write!(out, "#{id} {}", selector.trim());
-        }
-        let _ = write!(out, "{{{body}}}");
-    }
-    write_chart_rules(&mut out, id, series_by_section(theme.light, tone));
+    write_rules(&mut out, id, font);
+    write_chart_rules(&mut out, id, series);
     out.push_str(extra);
     assemble_stylesheet(id, families, out, true)
 }
 
 /// The number of section classes the rules name, `section0` to `section3`: the series colors of the
 /// sections are the first this many of the palette.
-const SECTION_CLASSES: usize = 4;
+const SECTION_CLASSES: usize = SECTIONS.len();
+
+/// The numbers of the section classes, as the class names end.
+const SECTIONS: [&str; 4] = ["0", "1", "2", "3"];
 
 /// Whether the bars of each section take its series color: they do while the task colors are
 /// ferrigura's defaults. A user's `taskBkgColor` or `taskBorderColor` colors every bar alike.
@@ -324,114 +326,187 @@ fn write_declarations(out: &mut String, tokens: &ThemeTokens) {
     }
 }
 
-/// The `styles.js` rules in their order: each selector list, and its declarations. The colors are
-/// `var(--token)` references. `font` is the family the text is set in.
-fn rules(font: &str) -> Vec<(String, String)> {
-    let indexed = |prefix: &str| -> String {
-        (0..4)
-            .map(|n| format!(".{prefix}{n}"))
-            .collect::<Vec<_>>()
-            .join(", ")
-    };
-    let doubled = |first: &str, second: &str| -> String {
-        (0..4)
-            .flat_map(|n| {
-                [
-                    format!(".{first}{n}.{second}Left"),
-                    format!(".{first}{n}.{second}Right"),
-                ]
-            })
-            .collect::<Vec<_>>()
-            .join(", ")
-    };
-    let clickable =
-        "cursor: pointer; fill: var(--taskTextClickableColor) !important; font-weight: bold";
-    let dark_important = "fill: var(--taskTextDarkColor) !important";
-    let outside_important = "fill: var(--taskTextOutsideColor) !important";
-    vec![
-        (".exclude-range".to_owned(), "fill: var(--excludeBkgColor)".to_owned()),
-        (".section".to_owned(), "stroke: none; opacity: 0.2".to_owned()),
-        (".section0".to_owned(), "fill: var(--sectionBkgColor)".to_owned()),
-        (".section2".to_owned(), "fill: var(--sectionBkgColor2)".to_owned()),
+/// The selectors of a rule.
+enum Selectors {
+    /// The selectors as written.
+    List(&'static [&'static str]),
+    /// A class of the sections `0` to `3`, by its name without the number.
+    Each(&'static str),
+    /// The labels beside their bars, left and right, of a class of the sections `0` to `3`.
+    Outside(&'static str),
+}
+
+/// The `styles.js` rules in their order: the selectors, and the declarations. The colors are
+/// `var(--token)` references, and `{font}` is the family the text is set in.
+const RULES: &[(Selectors, &str)] = {
+    use Selectors::{Each, List, Outside};
+    &[
+        (List(&[".exclude-range"]), "fill: var(--excludeBkgColor)"),
+        (List(&[".section"]), "stroke: none; opacity: 0.2"),
+        (List(&[".section0"]), "fill: var(--sectionBkgColor)"),
+        (List(&[".section2"]), "fill: var(--sectionBkgColor2)"),
         (
-            ".section1, .section3".to_owned(),
-            "fill: var(--altSectionBkgColor); opacity: 0.2".to_owned(),
+            List(&[".section1", ".section3"]),
+            "fill: var(--altSectionBkgColor); opacity: 0.2",
         ),
-        (indexed("sectionTitle"), "fill: var(--titleColor)".to_owned()),
-        (".sectionTitle".to_owned(), format!("text-anchor: start; font-family: {font}")),
+        (Each("sectionTitle"), "fill: var(--titleColor)"),
         (
-            ".grid .tick".to_owned(),
-            "stroke: var(--gridColor); opacity: 0.8; shape-rendering: crispEdges".to_owned(),
-        ),
-        (".grid .tick text".to_owned(), format!("font-family: {font}; fill: var(--textColor)")),
-        (".grid path".to_owned(), "stroke-width: 0".to_owned()),
-        (
-            ".today".to_owned(),
-            "fill: none; stroke: var(--todayLineColor); stroke-width: 2px".to_owned(),
-        ),
-        (".task".to_owned(), "stroke-width: 2".to_owned()),
-        (".taskText".to_owned(), format!("text-anchor: middle; font-family: {font}")),
-        (
-            ".taskTextOutsideRight".to_owned(),
-            format!("fill: var(--taskTextDarkColor); text-anchor: start; font-family: {font}"),
+            List(&[".sectionTitle"]),
+            "text-anchor: start; font-family: {font}",
         ),
         (
-            ".taskTextOutsideLeft".to_owned(),
-            "fill: var(--taskTextDarkColor); text-anchor: end".to_owned(),
-        ),
-        (".task.clickable".to_owned(), "cursor: pointer".to_owned()),
-        (".taskText.clickable".to_owned(), clickable.to_owned()),
-        (".taskTextOutsideLeft.clickable".to_owned(), clickable.to_owned()),
-        (".taskTextOutsideRight.clickable".to_owned(), clickable.to_owned()),
-        (indexed("taskText"), "fill: var(--taskTextColor)".to_owned()),
-        (indexed("task"), "fill: var(--taskBkgColor); stroke: var(--taskBorderColor)".to_owned()),
-        (
-            ".taskTextOutside0, .taskTextOutside2".to_owned(),
-            "fill: var(--taskTextOutsideColor)".to_owned(),
+            List(&[".grid .tick"]),
+            "stroke: var(--gridColor); opacity: 0.8; shape-rendering: crispEdges",
         ),
         (
-            ".taskTextOutside1, .taskTextOutside3".to_owned(),
-            "fill: var(--taskTextOutsideColor)".to_owned(),
+            List(&[".grid .tick text"]),
+            "font-family: {font}; fill: var(--textColor)",
+        ),
+        (List(&[".grid path"]), "stroke-width: 0"),
+        (
+            List(&[".today"]),
+            "fill: none; stroke: var(--todayLineColor); stroke-width: 2px",
+        ),
+        (List(&[".task"]), "stroke-width: 2"),
+        (
+            List(&[".taskText"]),
+            "text-anchor: middle; font-family: {font}",
         ),
         (
-            indexed("active"),
-            "fill: var(--activeTaskBkgColor); stroke: var(--activeTaskBorderColor)".to_owned(),
-        ),
-        (indexed("activeText"), dark_important.to_owned()),
-        (
-            indexed("done"),
-            "stroke: var(--doneTaskBorderColor); fill: var(--doneTaskBkgColor); stroke-width: 2"
-                .to_owned(),
-        ),
-        (indexed("doneText"), dark_important.to_owned()),
-        (doubled("doneText", "taskTextOutside"), outside_important.to_owned()),
-        (
-            indexed("crit"),
-            "stroke: var(--critBorderColor); fill: var(--critBkgColor); stroke-width: 2".to_owned(),
+            List(&[".taskTextOutsideRight"]),
+            "fill: var(--taskTextDarkColor); text-anchor: start; font-family: {font}",
         ),
         (
-            indexed("activeCrit"),
-            "stroke: var(--critBorderColor); fill: var(--activeTaskBkgColor); stroke-width: 2"
-                .to_owned(),
+            List(&[".taskTextOutsideLeft"]),
+            "fill: var(--taskTextDarkColor); text-anchor: end",
+        ),
+        (List(&[".task.clickable"]), "cursor: pointer"),
+        (
+            List(&[".taskText.clickable"]),
+            "cursor: pointer; fill: var(--taskTextClickableColor) !important; font-weight: bold",
         ),
         (
-            indexed("doneCrit"),
-            "stroke: var(--critBorderColor); fill: var(--doneTaskBkgColor); stroke-width: 2; cursor: pointer; shape-rendering: crispEdges"
-                .to_owned(),
+            List(&[".taskTextOutsideLeft.clickable"]),
+            "cursor: pointer; fill: var(--taskTextClickableColor) !important; font-weight: bold",
         ),
-        (".milestone".to_owned(), "transform: rotate(45deg) scale(0.8,0.8)".to_owned()),
-        (".milestoneText".to_owned(), "font-style: italic".to_owned()),
-        (indexed("doneCritText"), dark_important.to_owned()),
-        (doubled("doneCritText", "taskTextOutside"), outside_important.to_owned()),
-        (".vert".to_owned(), "stroke: var(--vertLineColor)".to_owned()),
         (
-            ".vertText".to_owned(),
-            "font-size: 15px; text-anchor: middle; fill: var(--vertLineColor) !important".to_owned(),
+            List(&[".taskTextOutsideRight.clickable"]),
+            "cursor: pointer; fill: var(--taskTextClickableColor) !important; font-weight: bold",
         ),
-        (indexed("activeCritText"), dark_important.to_owned()),
+        (Each("taskText"), "fill: var(--taskTextColor)"),
         (
-            ".titleText".to_owned(),
-            format!("text-anchor: middle; font-size: 18px; fill: var(--titleColor); font-family: {font}"),
+            Each("task"),
+            "fill: var(--taskBkgColor); stroke: var(--taskBorderColor)",
+        ),
+        (
+            List(&[".taskTextOutside0", ".taskTextOutside2"]),
+            "fill: var(--taskTextOutsideColor)",
+        ),
+        (
+            List(&[".taskTextOutside1", ".taskTextOutside3"]),
+            "fill: var(--taskTextOutsideColor)",
+        ),
+        (
+            Each("active"),
+            "fill: var(--activeTaskBkgColor); stroke: var(--activeTaskBorderColor)",
+        ),
+        (
+            Each("activeText"),
+            "fill: var(--taskTextDarkColor) !important",
+        ),
+        (
+            Each("done"),
+            "stroke: var(--doneTaskBorderColor); fill: var(--doneTaskBkgColor); stroke-width: 2",
+        ),
+        (
+            Each("doneText"),
+            "fill: var(--taskTextDarkColor) !important",
+        ),
+        (
+            Outside("doneText"),
+            "fill: var(--taskTextOutsideColor) !important",
+        ),
+        (
+            Each("crit"),
+            "stroke: var(--critBorderColor); fill: var(--critBkgColor); stroke-width: 2",
+        ),
+        (
+            Each("activeCrit"),
+            "stroke: var(--critBorderColor); fill: var(--activeTaskBkgColor); stroke-width: 2",
+        ),
+        (
+            Each("doneCrit"),
+            "stroke: var(--critBorderColor); fill: var(--doneTaskBkgColor); stroke-width: 2; cursor: pointer; shape-rendering: crispEdges",
+        ),
+        (
+            List(&[".milestone"]),
+            "transform: rotate(45deg) scale(0.8,0.8)",
+        ),
+        (List(&[".milestoneText"]), "font-style: italic"),
+        (
+            Each("doneCritText"),
+            "fill: var(--taskTextDarkColor) !important",
+        ),
+        (
+            Outside("doneCritText"),
+            "fill: var(--taskTextOutsideColor) !important",
+        ),
+        (List(&[".vert"]), "stroke: var(--vertLineColor)"),
+        (
+            List(&[".vertText"]),
+            "font-size: 15px; text-anchor: middle; fill: var(--vertLineColor) !important",
+        ),
+        (
+            Each("activeCritText"),
+            "fill: var(--taskTextDarkColor) !important",
+        ),
+        (
+            List(&[".titleText"]),
+            "text-anchor: middle; font-size: 18px; fill: var(--titleColor); font-family: {font}",
         ),
     ]
+};
+
+/// Appends the [`RULES`], with every selector starting with the diagram's id.
+fn write_rules(out: &mut String, id: &str, font: &str) {
+    for (selectors, body) in RULES {
+        let mut separator = "";
+        let mut push = |parts: &[&str]| {
+            out.push_str(separator);
+            separator = ", ";
+            out.push('#');
+            out.push_str(id);
+            out.push(' ');
+            for part in parts {
+                out.push_str(part);
+            }
+        };
+        match selectors {
+            Selectors::List(list) => {
+                for selector in *list {
+                    push(&[selector]);
+                }
+            }
+            Selectors::Each(class) => {
+                for section in SECTIONS {
+                    push(&[".", class, section]);
+                }
+            }
+            Selectors::Outside(class) => {
+                for section in SECTIONS {
+                    for side in ["Left", "Right"] {
+                        push(&[".", class, section, ".taskTextOutside", side]);
+                    }
+                }
+            }
+        }
+        out.push('{');
+        for (index, part) in body.split("{font}").enumerate() {
+            if index > 0 {
+                out.push_str(font);
+            }
+            out.push_str(part);
+        }
+        out.push('}');
+    }
 }

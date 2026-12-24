@@ -2,12 +2,47 @@
 // Source: D2 b463ea5, internal/placementcost/{edge_length,geometry,axis}.go.
 
 use super::super::overlap::{Facing, box_orientation, facing_compass};
-use super::{GraphArena, SourceEdgeLengthOptions, routes::box_distance, source_mul_add};
+use super::{
+    GraphArena, SourceEdgeLengthOptions,
+    prepare::{NodeSetup, PreparedNodeScore},
+    routes::box_distance,
+    source_mul_add,
+};
 use crate::Point;
 use crate::context::{Cancellation, Cancelled};
 use crate::geometry::Box;
 use crate::layout_graph::geometry::{go_max, go_min};
 use crate::placement_cost::poll::ScoringPoll;
+
+/// Scores the node it was last turned to at the points of a sizeless optimization.
+pub(in crate::layout_graph::source_views) struct SizelessScoreSweep(NodeSetup<'static>);
+
+impl Default for SizelessScoreSweep {
+    fn default() -> Self {
+        Self(NodeSetup::new(0, SourceEdgeLengthOptions::SIZELESS))
+    }
+}
+
+impl SizelessScoreSweep {
+    pub(in crate::layout_graph::source_views) fn turn_to(&mut self, node: usize) {
+        self.0.turn_to(node);
+    }
+
+    pub(in crate::layout_graph::source_views) fn node(&self) -> usize {
+        self.0.node
+    }
+
+    pub(in crate::layout_graph::source_views) fn score(
+        &mut self,
+        arena: &GraphArena,
+        cancellation: Cancellation<'_>,
+    ) -> Result<f64, Cancelled> {
+        let poll = ScoringPoll::new(cancellation)?;
+        let NodeSetup { node, options, .. } = self.0;
+        let scratch = self.0.ready(arena, cancellation, &poll)?;
+        arena.evaluate_source_sizeless_edge_length(node, options, &poll, &scratch.prepared)
+    }
+}
 
 impl GraphArena {
     pub(crate) fn source_sizeless_nodes_edge_length(
@@ -34,7 +69,16 @@ impl GraphArena {
         poll: &ScoringPoll<'_>,
     ) -> Result<f64, Cancelled> {
         let scratch = self.source_prepare_node_score(node, options, poll)?;
-        let setup = &scratch.prepared;
+        self.evaluate_source_sizeless_edge_length(node, options, poll, &scratch.prepared)
+    }
+
+    fn evaluate_source_sizeless_edge_length(
+        &self,
+        node: usize,
+        options: SourceEdgeLengthOptions<'_>,
+        poll: &ScoringPoll<'_>,
+        setup: &PreparedNodeScore,
+    ) -> Result<f64, Cancelled> {
         let mut total = 0.0;
         let body = &self.ordered_graph.nodes[node];
         let get_origin = |slot: usize| {

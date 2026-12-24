@@ -52,6 +52,6 @@ pub use missing::{NOTDEF_MARKER, missing_glyph_positions, notdef_font_css};
 pub use registry::{FontRegistry, MissingGlyph};
 pub use wrap::{
     Word, fit_line, fit_line_keeping_words, measure_words, split_line_keeping_words,
-    split_line_to_fit_width, split_line_to_words, split_text_to_chars, split_word_to_fit_width,
-    wrap_line,
+    split_line_to_fit_width, split_line_to_words, split_text_to_chars, split_wide_word,
+    split_word_to_fit_width, wrap_line,
 };

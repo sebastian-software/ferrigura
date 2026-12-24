@@ -97,28 +97,18 @@ pub(super) struct Outline {
 }
 
 /// The attributes of a drawing's paths: the style they all carry, and the colors that the
-/// reference writes as presentation attributes (`fill`, `fill-rule`, `stroke`). The flowchart's
+/// reference writes as presentation attributes (`fill`, `stroke`). The flowchart's
 /// outlines take their colors from the style sheet (`docs/decisions/0011-themes-as-css-variables.md`), so they set none.
 #[derive(Debug, Clone, Copy, Default)]
 pub(super) struct Attrs<'a> {
     /// The `style` of both paths, when the node has style declarations.
     pub style: Option<&'a str>,
-    /// The fill path's color, and whether its rule is `evenodd` (`rc.polygon` gives it, `rc.rectangle`
-    /// does not).
-    pub fill: Option<Fill<'a>>,
+    /// The fill path's color.
+    pub fill: Option<&'a str>,
     /// The stroke path's color.
     pub stroke: Option<&'a str>,
     /// The stroke path's width.
     pub stroke_width: &'a str,
-}
-
-/// The fill of a path: its color, and whether its rule is `evenodd`.
-#[derive(Debug, Clone, Copy)]
-pub(super) struct Fill<'a> {
-    /// The fill color.
-    pub colour: &'a str,
-    /// Whether the fill's rule is `evenodd`.
-    pub evenodd: bool,
 }
 
 /// The box of a list of points.
@@ -524,9 +514,10 @@ impl Axis {
     }
 }
 
-/// The box of the geometry of a list of segments: its points, and the extremes of its curves.
+/// The box of the geometry of a list of segments: its points, and the extremes of its curves. A path
+/// starts with a move, so the start of every side is the end of the segment before it.
 fn segments_box(segments: &[Segment]) -> BBox {
-    let mut points = Vec::new();
+    let mut points = Vec::with_capacity(segments.len());
     let mut current = Point::default();
     let mut first = Point::default();
     for segment in segments {
@@ -537,7 +528,6 @@ fn segments_box(segments: &[Segment]) -> BBox {
                 points.push(point);
             }
             Segment::Line(point) => {
-                points.push(current);
                 points.push(point);
                 current = point;
             }
@@ -545,11 +535,7 @@ fn segments_box(segments: &[Segment]) -> BBox {
                 points.extend(cubic_extremes(current, c1, c2, end));
                 current = end;
             }
-            Segment::Close => {
-                points.push(current);
-                points.push(first);
-                current = first;
-            }
+            Segment::Close => current = first,
         }
     }
     points_box(points)
@@ -761,11 +747,15 @@ pub(super) fn ellipse(cx: f64, cy: f64, width: f64, height: f64, paint: Paint) -
 #[must_use]
 pub(super) fn path(segments: &[Segment], paint: Paint) -> Outline {
     let fill = paint.fill.then(|| {
-        let sets = points_on_path(segments);
-        if sets.len() == 1 {
-            merged_fill(segments)
+        // Every `M` after the first segment starts another sub-path.
+        let several = segments
+            .iter()
+            .skip(1)
+            .any(|segment| matches!(segment, Segment::Move(_)));
+        if several {
+            solid_fill_polygon(&points_on_path(segments))
         } else {
-            solid_fill_polygon(&sets)
+            merged_fill(segments)
         }
     });
     Outline {
@@ -811,10 +801,7 @@ pub(super) fn coloured(
         outline,
         &Attrs {
             style,
-            fill: fill.map(|colour| Fill {
-                colour,
-                evenodd: false,
-            }),
+            fill,
             stroke,
             stroke_width,
         },
@@ -831,41 +818,91 @@ pub(super) fn attributed(outline: &Outline, attrs: &Attrs<'_>) -> String {
     let est = outline.fill.as_ref().map_or(0, |f| f.len() * 28 + 96)
         + outline.stroke.as_ref().map_or(0, |s| s.len() * 40 + 112);
     let mut out = String::with_capacity(est);
+    let mut filled = Vec::new();
     if let Some(fill) = &outline.fill {
-        out.push_str("<path d=\"");
-        push_data_into(&mut out, fill);
-        out.push_str("\" stroke=\"none\" stroke-width=\"0\"");
-        if let Some(fill_attr) = attrs.fill {
-            out.push_str(" fill=\"");
-            escape_into(&mut out, fill_attr.colour);
-            out.push('"');
-            if fill_attr.evenodd {
-                out.push_str(" fill-rule=\"evenodd\"");
-            }
-        }
-        out.push_str(&style);
-        out.push_str("/>");
+        let kept = outline.stroke.is_some().then_some(&mut filled);
+        push_fill_path(&mut out, attrs, &style, |out| {
+            push_ops(out, fill, &[], kept);
+        });
     }
     if let Some(stroke) = &outline.stroke {
-        out.push_str("<path d=\"");
-        push_data_into(&mut out, stroke);
-        out.push_str("\" fill=\"none\"");
-        if let Some(colour) = attrs.stroke {
-            out.push_str(" stroke=\"");
-            escape_into(&mut out, colour);
-            out.push('"');
-        }
-        out.push_str(" stroke-width=\"");
-        escape_into(&mut out, attrs.stroke_width);
-        out.push_str("\" stroke-dasharray=\"0 0\"");
-        out.push_str(&style);
-        out.push_str("/>");
+        push_stroke_path(&mut out, attrs, &style, |out| {
+            push_ops(out, stroke, &filled, None);
+        });
     }
     out
 }
 
+/// Appends the fill path of a drawing; `data` writes its `d`, `style` is its style attribute.
+fn push_fill_path(
+    out: &mut String,
+    attrs: &Attrs<'_>,
+    style: &str,
+    data: impl FnOnce(&mut String),
+) {
+    out.push_str("<path d=\"");
+    data(out);
+    out.push_str("\" stroke=\"none\" stroke-width=\"0\"");
+    if let Some(colour) = attrs.fill {
+        out.push_str(" fill=\"");
+        escape_into(out, colour);
+        out.push('"');
+    }
+    out.push_str(style);
+    out.push_str("/>");
+}
+
+/// Appends the stroke path of a drawing; `data` writes its `d`, `style` is its style attribute.
+fn push_stroke_path(
+    out: &mut String,
+    attrs: &Attrs<'_>,
+    style: &str,
+    data: impl FnOnce(&mut String),
+) {
+    out.push_str("<path d=\"");
+    data(out);
+    out.push_str("\" fill=\"none\"");
+    if let Some(colour) = attrs.stroke {
+        out.push_str(" stroke=\"");
+        escape_into(out, colour);
+        out.push('"');
+    }
+    out.push_str(" stroke-width=\"");
+    escape_into(out, attrs.stroke_width);
+    out.push_str("\" stroke-dasharray=\"0 0\"");
+    out.push_str(style);
+    out.push_str("/>");
+}
+
+/// A curve op and its text in the output.
+#[derive(Clone, Copy)]
+struct DrawnCurve {
+    /// The control points and the end point.
+    points: [Point; 3],
+    /// Where the text starts, with its `C`.
+    start: usize,
+    /// Where the text of the end point starts.
+    end_point: usize,
+    /// Where the text ends.
+    end: usize,
+}
+
 /// Appends the SVG path `d` data of `ops` directly into `out`, as `opsToPath` writes it.
-fn push_data_into(out: &mut String, ops: &[Op]) {
+///
+/// A drawing writes the same curve several times: once in the fill and once in each pass of the
+/// stroke. A curve that comes again is copied as text, so its numbers are formatted once: `filled`
+/// are the curves of the fill, which the stroke draws in the same order, and `kept` takes the
+/// curves of this path for the next one.
+fn push_ops(
+    out: &mut String,
+    ops: &[Op],
+    filled: &[DrawnCurve],
+    mut kept: Option<&mut Vec<DrawnCurve>>,
+) {
+    let mut filled = filled.iter().copied().peekable();
+    // The curve drawn last. The second pass of a side repeats it, and the next `move` often starts
+    // from its end point.
+    let mut last: Option<DrawnCurve> = None;
     for (index, op) in ops.iter().enumerate() {
         if index > 0 {
             out.push(' ');
@@ -873,32 +910,90 @@ fn push_data_into(out: &mut String, ops: &[Op]) {
         match *op {
             Op::Move(point) => {
                 out.push('M');
-                push_number(out, point.x);
-                out.push(' ');
-                push_number(out, point.y);
+                match last {
+                    Some(curve) if curve.points[2] == point => {
+                        out.extend_from_within(curve.end_point..curve.end);
+                    }
+                    _ => push_point(out, point),
+                }
             }
             Op::Line(point) => {
                 out.push('L');
-                push_number(out, point.x);
-                out.push(' ');
-                push_number(out, point.y);
+                push_point(out, point);
             }
             Op::Curve(c1, c2, end) => {
-                out.push('C');
-                push_number(out, c1.x);
-                out.push(' ');
-                push_number(out, c1.y);
-                out.push_str(", ");
-                push_number(out, c2.x);
-                out.push(' ');
-                push_number(out, c2.y);
-                out.push_str(", ");
-                push_number(out, end.x);
-                out.push(' ');
-                push_number(out, end.y);
+                let points = [c1, c2, end];
+                let start = out.len();
+                // Points that compare equal write the same text: both zeros are `0`.
+                let same = last
+                    .filter(|curve| curve.points == points)
+                    .or_else(|| filled.next_if(|curve| curve.points == points));
+                let end_point = if let Some(same) = same {
+                    out.extend_from_within(same.start..same.end);
+                    start + (same.end_point - same.start)
+                } else {
+                    out.push('C');
+                    push_point(out, c1);
+                    out.push_str(", ");
+                    push_point(out, c2);
+                    out.push_str(", ");
+                    let end_point = out.len();
+                    push_point(out, end);
+                    end_point
+                };
+                let curve = DrawnCurve {
+                    points,
+                    start,
+                    end_point,
+                    end: out.len(),
+                };
+                if let Some(kept) = &mut kept {
+                    if kept.is_empty() {
+                        kept.reserve_exact(ops.len() - index);
+                    }
+                    kept.push(curve);
+                }
+                last = Some(curve);
             }
         }
     }
+}
+
+/// A circle around the origin with a fill and a stroke: the data of both paths, which are the same
+/// curve, and the box. The pseudostates draw circles of fixed diameters, so each keeps one.
+pub(super) struct Circle {
+    data: String,
+    /// The box of the circle's geometry.
+    pub bbox: BBox,
+}
+
+impl Circle {
+    /// [`ellipse`] of the diameter around the origin.
+    pub(super) fn new(diameter: f64) -> Self {
+        let (ops, bounds) = ellipse_ops(0.0, 0.0, diameter, diameter);
+        Self {
+            data: data(&ops),
+            bbox: points_box(bounds),
+        }
+    }
+
+    /// The SVG of the circle, as [`attributed`] writes an outline with both paths.
+    pub(super) fn attributed(&self, attrs: &Attrs<'_>) -> String {
+        let style = attrs
+            .style
+            .map_or_else(String::new, |style| attribute("style", style));
+        let mut out = String::with_capacity(2 * (self.data.len() + style.len()) + 224);
+        push_fill_path(&mut out, attrs, &style, |out| out.push_str(&self.data));
+        push_stroke_path(&mut out, attrs, &style, |out| out.push_str(&self.data));
+        out
+    }
+}
+
+/// Appends the two coordinates of a point, with a space between them.
+fn push_point(out: &mut String, point: Point) {
+    push_number(out, point.x);
+    out.push(' ');
+    push_number(out, point.y);
 }
 
 /// The data of an op list, as `opsToPath` writes it.
@@ -907,7 +1002,7 @@ pub(super) fn data(ops: &[Op]) -> String {
     // A move or a line writes about 20 bytes and a curve about 60, so this estimate saves most
     // of the regrowth without reserving much more than a plain line list needs.
     let mut out = String::with_capacity(ops.len() * 32);
-    push_data_into(&mut out, ops);
+    push_ops(&mut out, ops, &[], None);
     out
 }
 
@@ -922,6 +1017,76 @@ mod tests {
             Point::new(10.0, 4.0),
             Point::new(0.0, 4.0),
         ]
+    }
+
+    /// The data of an op list with every number formatted on its own.
+    fn plain_data(ops: &[Op]) -> String {
+        let point = |p: Point| format!("{} {}", crate::svg::number(p.x), crate::svg::number(p.y));
+        let texts: Vec<String> = ops
+            .iter()
+            .map(|op| match *op {
+                Op::Move(p) => format!("M{}", point(p)),
+                Op::Line(p) => format!("L{}", point(p)),
+                Op::Curve(c1, c2, end) => {
+                    format!("C{}, {}, {}", point(c1), point(c2), point(end))
+                }
+            })
+            .collect();
+        texts.join(" ")
+    }
+
+    #[test]
+    fn copied_curves_write_what_formatting_every_number_writes() {
+        // A small linear congruential generator over a few values, so that points repeat.
+        let mut state = 7_u32;
+        let mut draw = |values: &[f64]| {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            values[(state >> 16) as usize % values.len()]
+        };
+        for round in 0..200 {
+            let mut segments = Vec::new();
+            for index in 0..(round % 9) {
+                let mut point = || {
+                    let values = [0.0, -0.0, 1.0 / 3.0, -12.5, f64::NAN, 1e-7];
+                    Point::new(draw(&values), draw(&values))
+                };
+                segments.push(match (round * 7 + index * 5) % 11 {
+                    0 | 1 => Segment::Move(point()),
+                    2 => Segment::Close,
+                    3 | 4 => Segment::Curve(point(), point(), point()),
+                    _ => Segment::Line(point()),
+                });
+            }
+            let fill = svg_path_ops(&segments, 1);
+            let merged = merged_fill(&segments);
+            let sampled = solid_fill_polygon(&points_on_path(&segments));
+            let stroke = svg_path_ops(&segments, 2);
+            for fill in [fill, merged, sampled] {
+                let mut out = "before".to_owned();
+                let mut kept = Vec::new();
+                push_ops(&mut out, &fill, &[], Some(&mut kept));
+                assert_eq!(out, format!("before{}", plain_data(&fill)));
+                let start = out.len();
+                push_ops(&mut out, &stroke, &kept, None);
+                assert_eq!(out[start..], plain_data(&stroke));
+            }
+        }
+    }
+
+    #[test]
+    fn a_circle_writes_the_outline_of_its_ellipse() {
+        for diameter in [5.0, 14.0] {
+            let circle = Circle::new(diameter);
+            let outline = ellipse(0.0, 0.0, diameter, diameter, Paint::BOTH);
+            assert_eq!(circle.bbox, outline.bbox);
+            let attrs = Attrs {
+                style: Some("fill:\"red\""),
+                fill: Some("red"),
+                stroke: Some("blue"),
+                stroke_width: "2",
+            };
+            assert_eq!(circle.attributed(&attrs), attributed(&outline, &attrs));
+        }
     }
 
     #[test]
@@ -965,6 +1130,77 @@ mod tests {
         );
         assert_eq!(fill.len(), 5);
         assert_eq!(outline.stroke.expect("a stroke").len(), 16);
+    }
+
+    #[test]
+    fn a_path_fill_with_several_sub_paths_samples_the_curves_of_each() {
+        // A half circle of radius 40 around the origin, closed along its diameter, and an open
+        // corner beside it.
+        const HANDLE: f64 = 40.0 * 0.552_284_749_830_793_6;
+        let at = Point::new;
+        let outline = path(
+            &[
+                Segment::Move(at(40.0, 0.0)),
+                Segment::Curve(at(40.0, HANDLE), at(HANDLE, 40.0), at(0.0, 40.0)),
+                Segment::Curve(at(-HANDLE, 40.0), at(-40.0, HANDLE), at(-40.0, 0.0)),
+                Segment::Close,
+                Segment::Move(at(100.0, 0.0)),
+                Segment::Line(at(120.0, 0.0)),
+                Segment::Line(at(120.0, 20.0)),
+            ],
+            Paint::BOTH,
+        );
+        assert_eq!(outline.bbox, BBox::new(-40.0, 0.0, 160.0, 40.0));
+        let fill = outline.fill.expect("a fill");
+        let points: Vec<Point> = fill
+            .iter()
+            .map(|op| match *op {
+                Op::Move(point) | Op::Line(point) | Op::Curve(_, _, point) => point,
+            })
+            .collect();
+        let (circle, corner) = points.split_at(points.len() - 3);
+        assert_eq!(corner, [at(100.0, 0.0), at(120.0, 0.0), at(120.0, 20.0)]);
+        assert_eq!(circle.first(), Some(&at(40.0, 0.0)));
+        assert_eq!(circle.last(), Some(&at(40.0, 0.0)));
+        // The samples lie on the circle, and the chords between them stay within a pixel of it.
+        let arc = &circle[..circle.len() - 1];
+        assert_eq!(arc.last(), Some(&at(-40.0, 0.0)));
+        for point in arc {
+            assert!((point.distance(Point::default()) - 40.0).abs() < 0.02);
+        }
+        for pair in arc.windows(2) {
+            let middle = at((pair[0].x + pair[1].x) / 2.0, (pair[0].y + pair[1].y) / 2.0);
+            assert!(middle.distance(Point::default()) > 39.0, "{pair:?}");
+        }
+        // Each sub-path is an open polyline of its own.
+        let moves: Vec<usize> = (0..fill.len())
+            .filter(|&index| matches!(fill[index], Op::Move(_)))
+            .collect();
+        assert_eq!(moves, [0, circle.len()]);
+    }
+
+    #[test]
+    fn an_arc_becomes_curves_on_its_circle() {
+        let (from, to) = (Point::new(10.0, 0.0), Point::new(-10.0, 0.0));
+        // A radius that does not reach both ends grows until it does, as SVG scales it.
+        for radius in [10.0, 4.0] {
+            for sweep in [true, false] {
+                let curves = arc_to_cubic(from, to, radius, radius, false, sweep);
+                // The half circle is longer than 120 degrees, so it is drawn in two parts.
+                assert_eq!(curves.len(), 2);
+                let mut start = from;
+                for [c1, c2, end] in curves {
+                    let middle = evaluate(start, c1, c2, end, 0.5);
+                    for point in [middle, end] {
+                        assert!((point.distance(Point::default()) - 10.0).abs() < 0.05);
+                    }
+                    // A sweep turns toward growing angles, which is down in SVG.
+                    assert_eq!(middle.y > 0.0, sweep, "{middle:?}");
+                    start = end;
+                }
+                assert!(start.distance(to) < 1e-6, "{start:?}");
+            }
+        }
     }
 
     #[test]

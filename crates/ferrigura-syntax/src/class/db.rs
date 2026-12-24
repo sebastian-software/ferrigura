@@ -5,6 +5,7 @@
 //! A JavaScript exception of the reference (a `!` lookup that finds nothing, a member that cannot
 //! be parsed) is a [`DbError`]: the input is rejected, as the reference rejects it.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 use ferrigura_model::class::{
@@ -14,7 +15,7 @@ use ferrigura_model::class::{
 
 use super::member::{Member, parse_member};
 use super::{Options, SecurityLevel};
-use crate::sanitize::{sanitize_text, sanitize_text_once};
+use crate::sanitize::{sanitize_text_once, sanitized};
 use crate::text::{is_js_space, js_trim};
 use crate::url::format_url;
 
@@ -75,14 +76,14 @@ impl<V> OrderedMap<V> {
 
 /// A relation as the grammar gives it: the ends, the line, and the cardinalities and label.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct RawRelation {
-    pub id1: String,
-    pub id2: String,
+pub(crate) struct RawRelation<'a> {
+    pub id1: Cow<'a, str>,
+    pub id2: Cow<'a, str>,
     pub type1: RelationEnd,
     pub type2: RelationEnd,
     pub line_type: LineType,
-    pub title1: String,
-    pub title2: String,
+    pub title1: &'a str,
+    pub title2: &'a str,
     pub title: Option<String>,
 }
 
@@ -124,7 +125,7 @@ impl ClassDb {
 
     /// The diagram title from the front matter (`setDiagramTitle`, which sanitizes).
     pub(crate) fn set_diagram_title(&mut self, text: &str) {
-        self.title = self.sanitize(text);
+        self.title = self.sanitize(text).into_owned();
     }
 
     /// `setAccTitle` of `commonDb.ts`: sanitized, then the leading whitespace removed.
@@ -158,34 +159,38 @@ impl ClassDb {
         self.direction = direction.to_owned();
     }
 
-    /// `sanitizeText(text, config)` of `common.ts`, with the configuration of the parse.
-    fn sanitize(&self, text: &str) -> String {
+    /// `sanitizeText(text, config)` of `common.ts`, with the configuration of the parse. A text
+    /// that stays as it is is borrowed.
+    fn sanitize<'a>(&self, text: &'a str) -> Cow<'a, str> {
         if !self.options.html_labels {
             return sanitize_text_once(text);
         }
         match self.options.security_level {
             SecurityLevel::Strict | SecurityLevel::Antiscript | SecurityLevel::Sandbox => {
-                sanitize_text(text)
+                sanitized(text)
             }
             SecurityLevel::Loose => sanitize_text_once(text),
             SecurityLevel::Other => {
                 let breaks = break_to_placeholder(text);
                 let escaped = breaks.replace('<', "&lt;").replace('>', "&gt;");
                 let escaped = escaped.replace('=', "&equals;").replace("#br#", "<br/>");
-                sanitize_text_once(&escaped)
+                Cow::Owned(sanitize_text_once(&escaped).into_owned())
             }
         }
     }
 
     /// `splitClassNameAndType`: the name and the generic type, from the text between the first two
     /// `~`. The id is sanitized first, and so are the two parts.
-    fn split(&self, id: &str) -> (String, String) {
+    fn split<'a>(&self, id: &'a str) -> (Cow<'a, str>, String) {
         let id = self.sanitize(id);
         if id.find('~').is_some_and(|index| index > 0) {
             let mut parts = id.split('~');
             let first = parts.next().unwrap_or("");
             let second = parts.next().unwrap_or("");
-            (self.sanitize(first), self.sanitize(second))
+            (
+                Cow::Owned(self.sanitize(first).into_owned()),
+                self.sanitize(second).into_owned(),
+            )
         } else {
             (id, String::new())
         }
@@ -199,7 +204,7 @@ impl ClassDb {
         if self.classes.contains(&class_name) {
             return;
         }
-        let name = self.sanitize(&class_name);
+        let name = self.sanitize(&class_name).into_owned();
         let text = if class_type.is_empty() {
             name.clone()
         } else {
@@ -231,7 +236,7 @@ impl ClassDb {
         let label = if label.is_empty() {
             String::new()
         } else {
-            self.sanitize(label)
+            self.sanitize(label).into_owned()
         };
         let (class_name, _) = self.split(&id);
         let class = self
@@ -258,25 +263,31 @@ impl ClassDb {
     /// `addRelation`: a lollipop end becomes an interface when the other end has no marker; the
     /// classes at both ends are added; the ids are reduced to their names, and the cardinalities
     /// are sanitized and trimmed.
-    pub(crate) fn add_relation(&mut self, relation: RawRelation) {
+    pub(crate) fn add_relation(&mut self, relation: RawRelation<'_>) {
         let mut id1 = relation.id1;
         let mut id2 = relation.id2;
         if relation.type1 == RelationEnd::Lollipop && relation.type2 == RelationEnd::None {
             self.add_class(&id2);
             self.add_interface(&id1, &id2);
-            id1 = format!("interface{}", self.interfaces.len().saturating_sub(1));
+            id1 = Cow::Owned(format!(
+                "interface{}",
+                self.interfaces.len().saturating_sub(1)
+            ));
         } else if relation.type2 == RelationEnd::Lollipop && relation.type1 == RelationEnd::None {
             self.add_class(&id1);
             self.add_interface(&id2, &id1);
-            id2 = format!("interface{}", self.interfaces.len().saturating_sub(1));
+            id2 = Cow::Owned(format!(
+                "interface{}",
+                self.interfaces.len().saturating_sub(1)
+            ));
         } else {
             self.add_class(&id1);
             self.add_class(&id2);
         }
-        let id1 = self.split(&id1).0;
-        let id2 = self.split(&id2).0;
-        let relation_title1 = self.sanitize(js_trim(&relation.title1));
-        let relation_title2 = self.sanitize(js_trim(&relation.title2));
+        let id1 = self.split(&id1).0.into_owned();
+        let id2 = self.split(&id2).0.into_owned();
+        let relation_title1 = self.sanitize(js_trim(relation.title1)).into_owned();
+        let relation_title2 = self.sanitize(js_trim(relation.title2)).into_owned();
         self.relations.push(ClassRelation {
             id1,
             id2,
@@ -308,18 +319,39 @@ impl ClassDb {
     /// is `<<…>>`, a method when it has a `)` after its first character, an attribute when it is
     /// not empty, and nothing otherwise.
     pub(crate) fn add_member(&mut self, class_name: &str, member: &str) -> Result<(), DbError> {
+        self.add_members(class_name, &[member])
+    }
+
+    /// `addMembers`: the members in the order they are written (the grammar's reversal and the
+    /// DB's reversal cancel out).
+    pub(crate) fn add_members(
+        &mut self,
+        class_name: &str,
+        members: &[&str],
+    ) -> Result<(), DbError> {
+        if members.is_empty() {
+            return Ok(());
+        }
         self.add_class(class_name);
         let (validated, _) = self.split(class_name);
+        for member in members {
+            self.add_member_to(&validated, member)?;
+        }
+        Ok(())
+    }
+
+    /// The part of `addMember` after the class is known, under the name `validated`.
+    fn add_member_to(&mut self, validated: &str, member: &str) -> Result<(), DbError> {
         let text = js_trim(member);
         if text.is_empty() {
             return Ok(());
         }
         if text.starts_with("<<") && text.ends_with(">>") && text.len() >= 4 {
-            let annotation = self.sanitize(&text[2..text.len() - 2]);
+            let annotation = self.sanitize(&text[2..text.len() - 2]).into_owned();
             let class = self
                 .classes
-                .get_mut(&validated)
-                .ok_or_else(|| missing(&validated))?;
+                .get_mut(validated)
+                .ok_or_else(|| missing(validated))?;
             class.annotations.push(annotation);
             return Ok(());
         }
@@ -328,30 +360,17 @@ impl ClassDb {
                 .ok_or_else(|| DbError(format!("cannot read the method '{text}'")))?;
             let class = self
                 .classes
-                .get_mut(&validated)
-                .ok_or_else(|| missing(&validated))?;
+                .get_mut(validated)
+                .ok_or_else(|| missing(validated))?;
             class.methods.push(model_member(parsed));
         } else {
             let parsed = parse_member(&self.sanitize(text), false)
                 .ok_or_else(|| DbError(format!("cannot read the attribute '{text}'")))?;
             let class = self
                 .classes
-                .get_mut(&validated)
-                .ok_or_else(|| missing(&validated))?;
+                .get_mut(validated)
+                .ok_or_else(|| missing(validated))?;
             class.members.push(model_member(parsed));
-        }
-        Ok(())
-    }
-
-    /// `addMembers`: the members in the order they are written (the grammar's reversal and the
-    /// DB's reversal cancel out).
-    pub(crate) fn add_members(
-        &mut self,
-        class_name: &str,
-        members: &[String],
-    ) -> Result<(), DbError> {
-        for member in members {
-            self.add_member(class_name, member)?;
         }
         Ok(())
     }
@@ -371,7 +390,7 @@ impl ClassDb {
     }
 
     /// `cleanupLabel`: one leading colon is dropped, then the text is trimmed and sanitized.
-    pub(crate) fn clean_up_label(&self, label: &str) -> String {
+    pub(crate) fn clean_up_label<'a>(&self, label: &'a str) -> Cow<'a, str> {
         let without_colon = label.strip_prefix(':').unwrap_or(label);
         self.sanitize(js_trim(without_colon))
     }
@@ -391,17 +410,17 @@ impl ClassDb {
 
     /// `defineClass`: the style class gets its declarations, and every class whose `cssClasses`
     /// contains the style class's id (as a substring) gets the declarations split at commas.
-    pub(crate) fn define_class(&mut self, ids: &[String], styles: &[String]) {
+    pub(crate) fn define_class(&mut self, ids: &[&str], styles: &[String]) {
         let split_styles: Vec<String> = styles
             .iter()
             .flat_map(|style| style.split(',').map(str::to_owned))
             .collect();
-        for id in ids {
+        for &id in ids {
             if !self.style_classes.contains(id) {
                 self.style_classes.set(
-                    id.clone(),
+                    id.to_owned(),
                     ClassStyle {
-                        id: id.clone(),
+                        id: id.to_owned(),
                         styles: Vec::new(),
                     },
                 );
@@ -410,7 +429,7 @@ impl ClassDb {
                 style_class.styles.extend(styles.iter().cloned());
             }
             for class in self.classes.values_mut() {
-                if class.css_classes.contains(id.as_str()) {
+                if class.css_classes.contains(id) {
                     class.styles.extend(split_styles.iter().cloned());
                 }
             }
@@ -419,7 +438,7 @@ impl ClassDb {
 
     /// `setTooltip`: the tooltip of each named class, sanitized.
     pub(crate) fn set_tooltip(&mut self, ids: &str, tooltip: &str) {
-        let tooltip = self.sanitize(tooltip);
+        let tooltip = self.sanitize(tooltip).into_owned();
         for piece in ids.split(',') {
             let (name, _) = self.split(piece);
             if let Some(class) = self.classes.get_mut(&name) {
@@ -436,7 +455,7 @@ impl ClassDb {
         let target = if sandbox {
             "_top".to_owned()
         } else if let Some(target) = target {
-            self.sanitize(target)
+            self.sanitize(target).into_owned()
         } else {
             "_blank".to_owned()
         };
@@ -535,7 +554,7 @@ impl ClassDb {
     pub(crate) fn add_classes_to_namespace(
         &mut self,
         id: &str,
-        class_names: &[String],
+        class_names: &[Cow<'_, str>],
         note_names: &[String],
     ) -> Result<(), DbError> {
         if !self.namespaces.contains(id) {
@@ -549,9 +568,9 @@ impl ClassDb {
                 .ok_or_else(|| missing(&class_name))?;
             class.parent = Some(id.to_owned());
             if let Some(namespace) = self.namespaces.get_mut(id)
-                && !namespace.classes.contains(&class_name)
+                && !namespace.classes.iter().any(|known| *known == class_name)
             {
-                namespace.classes.push(class_name);
+                namespace.classes.push(class_name.into_owned());
             }
         }
         for name in note_names {
@@ -609,11 +628,11 @@ fn missing(name: &str) -> DbError {
 
 /// The id with the `classId-` prefix when it starts with an ASCII digit, as `setCssClass`,
 /// `setLink` and `setClickEvent` look it up.
-fn prefixed_if_digit(piece: &str) -> String {
+fn prefixed_if_digit(piece: &str) -> Cow<'_, str> {
     if piece.starts_with(|c: char| c.is_ascii_digit()) {
-        format!("{CLASS_ID_PREFIX}{piece}")
+        Cow::Owned(format!("{CLASS_ID_PREFIX}{piece}"))
     } else {
-        piece.to_owned()
+        Cow::Borrowed(piece)
     }
 }
 

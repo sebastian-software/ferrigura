@@ -12,8 +12,7 @@ use ferrigura_text::{FontStyle, FontWeight, text_box};
 use super::conf::Font;
 use crate::RenderError;
 use crate::common::text::{MeasureError, TextDimensions, split_line_breaks};
-use crate::common::{Element, TextMemo, WrapStyle};
-use crate::svg::number;
+use crate::common::{Element, TextMemo};
 
 /// `ZERO_WIDTH_SPACE` (`utils.ts`): what an empty line is drawn with.
 pub const ZERO_WIDTH_SPACE: &str = "\u{200b}";
@@ -33,8 +32,9 @@ pub fn measure_error(error: MeasureError) -> RenderError {
 
 /// The actual configured design, including numeric weights between named styles.
 pub fn face_of(font: &Font) -> Result<crate::fonts::FontFace, ferrigura_text::TextError> {
-    font.fonts.with_family(&font.family).face(
-        FontWeight::Number(font.weight.clamp(1.0, 1000.0) as u16),
+    let style = &font.wrap.text;
+    style.fonts.face(
+        FontWeight::Number(style.font_weight.clamp(1.0, 1000.0) as u16),
         FontStyle::Normal,
     )
 }
@@ -45,7 +45,7 @@ pub fn face_of(font: &Font) -> Result<crate::fonts::FontFace, ferrigura_text::Te
 ///
 /// Returns an error if the default font cannot be read.
 pub fn line_height(font: &Font) -> Result<f64, RenderError> {
-    Ok(text_box(&*face_of(font)?, font.size)?.height)
+    Ok(text_box(&*face_of(font)?, font.size())?.height)
 }
 
 /// `calculateTextDimensions(text, font)`: the memoized measurement of a text.
@@ -58,7 +58,7 @@ pub fn dimensions(
     text: &str,
     font: &Font,
 ) -> Result<TextDimensions, RenderError> {
-    memo.dimensions(text, &font.text_style())
+    memo.dimensions(text, &font.wrap.text)
         .map_err(measure_error)
 }
 
@@ -73,11 +73,7 @@ pub fn wrap(
     max_width: f64,
     font: &Font,
 ) -> Result<String, RenderError> {
-    let style = WrapStyle {
-        text: font.text_style(),
-        join_with: JOIN_WITH.to_owned(),
-    };
-    memo.wrap_label(label, max_width, &style)
+    memo.wrap_label(label, max_width, &font.wrap)
         .map_err(measure_error)
 }
 
@@ -85,20 +81,6 @@ pub fn wrap(
 #[must_use]
 pub fn line_count(text: &str) -> usize {
     split_line_breaks(text).len()
-}
-
-/// The style of a text element: the attributes `drawText` gives it, in the order it sets them.
-/// Font properties go into one `style` attribute, as d3's `style` calls do.
-fn font_style(font: &Font) -> String {
-    let mut style = format!(
-        "font-size: {}; font-weight: {};",
-        font.size_css(),
-        number(font.weight)
-    );
-    if let Some(family) = &font.css_family {
-        style.push_str(&format!(" font-family: {family};"));
-    }
-    style
 }
 
 /// The options of `drawText` (`svgDraw.js`, the `textData` of the reference): what the reference
@@ -138,9 +120,9 @@ pub struct TextData<'a> {
 pub fn draw_text(data: &TextData<'_>) -> Result<Vec<Element>, RenderError> {
     let lines = split_line_breaks(data.text);
     let face = face_of(data.font)?;
-    let line_size = data.font.size;
+    let line_size = data.font.size();
     let mut x = data.x;
-    let mut anchor = data.anchor.map(str::to_owned);
+    let mut anchor = data.anchor;
     let mut dominant = None;
     if let (Some(name), Some(margin), Some(width)) = (data.anchor, data.text_margin, data.width) {
         let shifted = match name {
@@ -151,7 +133,7 @@ pub fn draw_text(data: &TextData<'_>) -> Result<Vec<Element>, RenderError> {
         };
         if let Some((new_x, new_anchor)) = shifted {
             x = new_x;
-            anchor = Some(new_anchor.to_owned());
+            anchor = Some(new_anchor);
             dominant = Some("middle");
         }
     }
@@ -176,8 +158,8 @@ pub fn draw_text(data: &TextData<'_>) -> Result<Vec<Element>, RenderError> {
             _ => data.y,
         };
         let mut element = Element::new("text").with_num("x", x).with_num("y", y);
-        if let Some(anchor) = &anchor {
-            element.set("text-anchor", anchor.clone());
+        if let Some(anchor) = anchor {
+            element.set("text-anchor", anchor);
             // The baseline is set only when the anchor was mapped (`dominantBaseline` in the
             // reference), so the attribute is absent for any other anchor.
             if let Some(baseline) = dominant {
@@ -185,10 +167,10 @@ pub fn draw_text(data: &TextData<'_>) -> Result<Vec<Element>, RenderError> {
                 element.set("alignment-baseline", baseline);
             }
         }
-        element.set("style", font_style(data.font));
-        element.set("class", data.class.to_owned());
+        element.set("style", data.font.css.as_str());
+        element.set("class", data.class);
         if let Some(dy) = data.dy {
-            element.set("dy", dy.to_owned());
+            element.set("dy", dy);
         } else if dy != 0.0 {
             element.set_num("dy", dy);
         }
@@ -235,7 +217,8 @@ pub fn draw_label_by_tspan(
     let lines = split_line_breaks(content);
     // The styles' faces are validated by font embedding before the SVG is returned.
     let face = face_of(font).ok();
-    let size = font.size;
+    let size = font.size();
+    let style = format!("text-anchor: middle; {}", font.css);
     let count = lines.len() as f64;
     lines
         .iter()
@@ -246,10 +229,7 @@ pub fn draw_label_by_tspan(
             Element::new("text")
                 .with_num("x", centre)
                 .with_num("y", y)
-                .with(
-                    "style",
-                    format!("text-anchor: middle; {}", font_style(font)),
-                )
+                .with("style", style.as_str())
                 .child(
                     Element::new("tspan")
                         .with_num("x", centre)
@@ -259,7 +239,7 @@ pub fn draw_label_by_tspan(
                 .with_num("y", y + height / 2.0)
                 .with("dominant-baseline", "central")
                 .with("alignment-baseline", "central")
-                .with("class", class.to_owned())
+                .with("class", class)
         })
         .collect()
 }
@@ -273,13 +253,10 @@ mod tests {
 
     /// The font of the spec's text: `courier`, as the spec names it.
     fn courier(size: f64) -> Font {
-        Font {
-            fonts: crate::fonts::FontContext::bundled(),
-            css_family: None,
-            family: "courier".to_owned(),
-            size,
-            weight: 500.0,
-        }
+        let mut font = Font::new("courier".to_owned(), size, 500.0);
+        font.resolve(&crate::fonts::FontContext::bundled())
+            .expect("the default font is read");
+        font
     }
 
     /// The text content of an element.
