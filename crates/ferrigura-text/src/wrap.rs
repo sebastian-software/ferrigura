@@ -442,6 +442,14 @@ mod tests {
             split_wide_word("", &mut fits_three).unwrap(),
             (vec![], false)
         );
+        // An error of the measurement ends the split.
+        assert_eq!(
+            split_wide_word("abcd", &mut |text| match text {
+                "abc" => Err(TextError::InvalidFont),
+                _ => Ok(true),
+            }),
+            Err(TextError::InvalidFont)
+        );
     }
 
     #[test]

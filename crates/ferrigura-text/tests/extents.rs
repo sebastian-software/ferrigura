@@ -3,6 +3,7 @@
 
 mod support;
 
+use ferrigura_text::measure::render_scope;
 use ferrigura_text::{
     Run, layout_width, measure, measure_box, measure_line_box, measure_line_metrics,
 };
@@ -107,13 +108,44 @@ fn a_single_run_has_the_box_of_its_glyphs_and_advance() {
         let text = text_of(&parts[0]);
         let face = face_for(style_of(&parts[0]));
         let size = size_of(&entry);
-        let found = measure_box(face, text, size).expect("box measures");
         let expected_width = number(&entry, "width");
-        assert!(
-            (found.width() - expected_width).abs() <= TOLERANCE,
-            "{text:?} {} at {size} px: width {} vs {expected_width}",
-            style_of(&parts[0]),
-            found.width()
-        );
+        // A render keeps the shaped run, so the second box at a size reads the edges that the
+        // first box, at another size, left with it.
+        render_scope(|| {
+            measure_box(face, text, size * 3.0).expect("box measures");
+            for _ in 0..2 {
+                let found = measure_box(face, text, size).expect("box measures");
+                assert!(
+                    (found.width() - expected_width).abs() <= TOLERANCE,
+                    "{text:?} {} at {size} px: width {} vs {expected_width}",
+                    style_of(&parts[0]),
+                    found.width()
+                );
+            }
+        });
+    }
+}
+
+/// The outlines are in font units, so a size that is a power of two larger or smaller scales the
+/// edges of the ink without rounding. The advance is snapped to 1/64 px, so it scales up to that.
+#[test]
+fn a_box_scales_to_sizes_far_from_the_drawn_ones() {
+    let face = face_for("sans-italic");
+    // The ink of these reaches past the advance, on the left and on the right.
+    let drawn = measure_box(face, "jf", 16.0).expect("box measures");
+    assert!(drawn.left < 0.0 && drawn.right > measure(face, "jf", 16.0).expect("measures"));
+    for text in ["jf", "j", "f", "A\u{2192}j", " "] {
+        let drawn = measure_box(face, text, 16.0).expect("box measures");
+        for power in [-60, -40, 40, 60] {
+            let factor = 2.0_f64.powi(power);
+            let found = measure_box(face, text, 16.0 * factor).expect("box measures");
+            assert_eq!(found.left, drawn.left * factor, "{text:?} at 2^{power}");
+            assert!(
+                (found.right - drawn.right * factor).abs() <= factor.max(1.0) / 64.0,
+                "{text:?} at 2^{power}: right {} vs {}",
+                found.right,
+                drawn.right * factor
+            );
+        }
     }
 }
