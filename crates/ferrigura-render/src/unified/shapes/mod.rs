@@ -220,9 +220,8 @@ pub fn node_label(
             .unwrap_or(default_width),
     };
     // The label's own style declarations: the wrap sees them, as `createText` does for nodes.
-    let styles = util::styles2string(node);
+    let styles = util::label_styles(node);
     let declarations: Vec<String> = styles
-        .label
         .split(';')
         .filter(|declaration| !declaration.is_empty())
         .map(str::to_owned)
@@ -342,15 +341,15 @@ pub(crate) fn write_node_svg_with_resolved(
     remapped_link: Option<&str>,
 ) {
     let kind = registry::resolve_node(node);
-    let styles = util::styles2string(node);
-    let shape_svg: std::borrow::Cow<'_, str> = if shape.svg.contains(SVG_ID_TOKEN) {
-        let escaped_svg_id = escape(svg_id);
-        let from = format!("filter:url(#{SVG_ID_TOKEN}-drop-shadow-small)");
-        let to = format!("filter:url(#{escaped_svg_id}-drop-shadow-small)");
-        std::borrow::Cow::Owned(shape.svg.replace(&from, &to))
-    } else {
-        std::borrow::Cow::Borrowed(&shape.svg)
-    };
+    let shape_svg: std::borrow::Cow<'_, str> =
+        if shape.svg.contains('{') && shape.svg.contains(SVG_ID_TOKEN) {
+            let escaped_svg_id = escape(svg_id);
+            let from = format!("filter:url(#{SVG_ID_TOKEN}-drop-shadow-small)");
+            let to = format!("filter:url(#{escaped_svg_id}-drop-shadow-small)");
+            std::borrow::Cow::Owned(shape.svg.replace(&from, &to))
+        } else {
+            std::borrow::Cow::Borrowed(&shape.svg)
+        };
     let after_label = &shape.after_label;
 
     let raw_class = kind.map_or_else(|| util::node_classes(node), |kind| kind.group_class(node));
@@ -450,6 +449,7 @@ pub(crate) fn write_node_svg_with_resolved(
 
     out.push_str(&shape_svg);
     if let (Some(label), Some(offset)) = (&shape.label, shape.label_offset) {
+        let label_style = util::label_styles(node);
         let label_class = if kind == Some(Kind::Note) {
             "label noteLabel"
         } else {
@@ -460,7 +460,7 @@ pub(crate) fn write_node_svg_with_resolved(
         out.push('"');
         let label_style_val = match kind {
             Some(Kind::CollapsedGroup) => Some(node.label_style.as_str()),
-            Some(kind) if kind.sets_label_style() => Some(styles.label.as_str()),
+            Some(kind) if kind.sets_label_style() => Some(label_style.as_str()),
             _ => None,
         };
         if let Some(val) = label_style_val {
@@ -473,7 +473,7 @@ pub(crate) fn write_node_svg_with_resolved(
         out.push_str(", ");
         push_number(out, offset.y);
         out.push_str(")\"><rect></rect>");
-        label.write_svg_into(out, &util::node_text_style(&styles.label));
+        label.write_svg_into(out, &util::node_text_style(&label_style));
         out.push_str("</g>");
     }
     out.push_str(after_label);

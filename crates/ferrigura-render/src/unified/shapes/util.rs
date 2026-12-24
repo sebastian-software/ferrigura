@@ -2,6 +2,8 @@
 //! `styles2String` splits them, the node's classes, and the attribute and path strings that the
 //! handlers share. See `docs/diagrams/flowchart.md#shapes`.
 
+use std::borrow::Cow;
+
 use ferrigura_jsmath::sin;
 use ferrigura_model::theme::Token;
 use ferrigura_model::value::Value;
@@ -139,49 +141,64 @@ pub(crate) fn styles_from_array(styles: &[String]) -> (String, String) {
     (style, label_style)
 }
 
+/// The declarations of a node, compiled, as `(key, value)`.
+type Entries<'a> = Vec<(Cow<'a, str>, Cow<'a, str>)>;
+
 /// The node's declarations as `compileStyles` and `styles2String` split them.
 #[derive(Debug, Clone, Default, PartialEq)]
-pub(super) struct Styles {
+pub(super) struct Styles<'a> {
     /// The label declarations (`labelStyles`), joined with `;`.
     pub label: String,
     /// The other declarations (`nodeStyles`), joined with `;`.
     pub node: String,
     /// Every declaration, compiled, as `(key, value)`.
-    pub entries: Vec<(String, String)>,
+    pub entries: Entries<'a>,
 }
 
 /// The node's declarations as `styles2String` (`shapes/handDrawnShapeStyles.ts:75-104`) writes
 /// them: each one `key:value !important`.
-pub(super) fn styles2string(node: &Node) -> Styles {
+pub(super) fn styles2string(node: &Node) -> Styles<'_> {
     let entries = compile_styles(node);
-    let mut label = Vec::new();
-    let mut other = Vec::new();
-    for (key, value) in &entries {
-        let declaration = format!("{key}:{value} !important");
-        if is_label_style(key) {
-            label.push(declaration);
-        } else {
-            other.push(declaration);
-        }
-    }
     Styles {
-        label: label.join(";"),
-        node: other.join(";"),
+        label: declarations(&entries, true),
+        node: declarations(&entries, false),
         entries,
     }
+}
+
+/// The label declarations of a node: [`Styles::label`] of its [`styles2string`].
+pub(super) fn label_styles(node: &Node) -> String {
+    declarations(&compile_styles(node), true)
+}
+
+/// The declarations that style the text, or the other ones, joined with `;`.
+fn declarations(entries: &Entries<'_>, of_label: bool) -> String {
+    let mut out = String::new();
+    for (key, value) in entries {
+        if is_label_style(key) == of_label {
+            if !out.is_empty() {
+                out.push(';');
+            }
+            out.push_str(key);
+            out.push(':');
+            out.push_str(value);
+            out.push_str(" !important");
+        }
+    }
+    out
 }
 
 /// `compileStyles` and `styles2Map` (`shapes/handDrawnShapeStyles.ts:31-51`): the classes'
 /// declarations, then the node's, then its label's, the later ones winning. A declaration keeps
 /// the position of its key. Only the text between the first two colons is the value, as
 /// `style.split(':')` destructures it.
-fn compile_styles(node: &Node) -> Vec<(String, String)> {
+fn compile_styles(node: &Node) -> Entries<'_> {
     let label_styles = node
         .label_style
         .split(';')
         .map(str::trim)
         .filter(|style| !style.is_empty());
-    let mut entries: Vec<(String, String)> = Vec::new();
+    let mut entries = Entries::new();
     for style in node
         .css_compiled_styles
         .iter()
@@ -191,11 +208,10 @@ fn compile_styles(node: &Node) -> Vec<(String, String)> {
     {
         let mut parts = style.split(':');
         let key =
-            crate::common::resolve_entity_placeholders(parts.next().unwrap_or_default().trim())
-                .into_owned();
+            crate::common::resolve_entity_placeholders(parts.next().unwrap_or_default().trim());
         let value = parts
             .next()
-            .map(|value| crate::common::resolve_entity_placeholders(value.trim()).into_owned())
+            .map(|value| crate::common::resolve_entity_placeholders(value.trim()))
             .unwrap_or_default();
         match entries.iter_mut().find(|(existing, _)| *existing == key) {
             Some(entry) => entry.1 = value,
@@ -238,16 +254,19 @@ pub(super) fn node_text_style(label_style: &str) -> String {
     if let Some(index) = style.find("stroke:") {
         style.replace_range(index..index + "stroke:".len(), "lineColor:");
     }
-    let style = remove_declarations(&style, "stroke:");
-    let style = remove_declarations(&style, "stroke-width:");
-    let style = remove_declarations(&style, "fill:");
+    let style = remove_declarations(style, "stroke:");
+    let style = remove_declarations(style, "stroke-width:");
+    let style = remove_declarations(style, "fill:");
     style.replace("color:", "fill:")
 }
 
 /// Removes every `key[^;]+;?` of a style text, as the reference's global regular expressions do.
-fn remove_declarations(text: &str, key: &str) -> String {
-    let mut out = String::new();
-    let mut rest = text;
+fn remove_declarations(text: String, key: &str) -> String {
+    if !text.contains(key) {
+        return text;
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text.as_str();
     while let Some(index) = rest.find(key) {
         out.push_str(&rest[..index]);
         let after = &rest[index + key.len()..];
@@ -286,7 +305,7 @@ pub(super) fn node_classes(node: &Node) -> String {
 /// declarations when there are any, else the declarations the node was given as a list. It is
 /// always present, as the reference writes it for every outline that takes the node's style.
 #[must_use]
-pub(super) fn path_style(node: &Node, styles: &Styles) -> String {
+pub(super) fn path_style(node: &Node, styles: &Styles<'_>) -> String {
     if styles.node.is_empty() {
         node.css_styles.join(",")
     } else {
@@ -297,7 +316,7 @@ pub(super) fn path_style(node: &Node, styles: &Styles) -> String {
 /// The stroke width of a rough outline: the node's `stroke-width` without `px`, else 1.3
 /// (`userNodeOverrides`, `shapes/handDrawnShapeStyles.ts:108-130`).
 #[must_use]
-pub(super) fn stroke_width(styles: &Styles) -> String {
+pub(super) fn stroke_width(styles: &Styles<'_>) -> String {
     styles
         .entries
         .iter()
@@ -309,12 +328,12 @@ pub(super) fn stroke_width(styles: &Styles) -> String {
 
 /// The value of one of the node's declarations, as `stylesMap.get(key)` reads it.
 #[must_use]
-pub(super) fn style_value(styles: &Styles, key: &str) -> Option<String> {
+pub(super) fn style_value(styles: &Styles<'_>, key: &str) -> Option<String> {
     styles
         .entries
         .iter()
         .find(|(name, _)| name == key)
-        .map(|(_, value)| value.clone())
+        .map(|(_, value)| value.clone().into_owned())
 }
 
 /// The fill and the stroke that `userNodeOverrides` gives a rough outline
@@ -323,7 +342,7 @@ pub(super) fn style_value(styles: &Styles, key: &str) -> Option<String> {
 #[must_use]
 pub(super) fn override_colours(
     input: &ShapeInput<'_>,
-    styles: &Styles,
+    styles: &Styles<'_>,
 ) -> (Option<String>, Option<String>) {
     let theme = input.config.theme;
     let fill = style_value(styles, "fill")

@@ -439,7 +439,7 @@ pub(super) fn curly_braces(input: &ShapeInput<'_>) -> Part {
 fn finish(
     input: &ShapeInput<'_>,
     label: LabelLayout,
-    styles: &util::Styles,
+    styles: &util::Styles<'_>,
     curve: &[Point],
     rect: &[Point],
     shift: f64,
