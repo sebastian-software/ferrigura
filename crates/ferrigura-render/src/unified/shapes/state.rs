@@ -3,6 +3,8 @@
 //! `anchor.ts`. The rings and bars are rough.js outlines at roughness 0 (`rough`), except the
 //! start circle, which is a plain `<circle>`.
 
+use std::sync::OnceLock;
+
 use super::rough;
 use super::util::{self, Part, attribute, styles2string};
 use super::{Intersect, SVG_ID_TOKEN, ShapeInput};
@@ -71,11 +73,12 @@ pub(super) fn state_end(input: &ShapeInput<'_>) -> Part {
     let node = input.node;
     let styles = styles2string(node);
     let width = STATE_DIAMETER;
-    let inner_diameter = width * 5.0 / 14.0;
     // The outer ring's paths take the node's declarations, and so does the inner ring's.
     let style = util::path_style(node, &styles);
-    let outer = rough::ellipse(0.0, 0.0, width, width, rough::Paint::BOTH);
-    let inner = rough::ellipse(0.0, 0.0, inner_diameter, inner_diameter, rough::Paint::BOTH);
+    static OUTER: OnceLock<rough::Circle> = OnceLock::new();
+    static INNER: OnceLock<rough::Circle> = OnceLock::new();
+    let outer = OUTER.get_or_init(|| rough::Circle::new(STATE_DIAMETER));
+    let inner = INNER.get_or_init(|| rough::Circle::new(STATE_DIAMETER * 5.0 / 14.0));
     let filter =
         small_shadow(input, width).map_or_else(String::new, |filter| attribute("style", &filter));
     // The ring takes the fill of `userNodeOverrides` and the line color; the dot is filled and
@@ -87,22 +90,21 @@ pub(super) fn state_end(input: &ShapeInput<'_>) -> Part {
         .state_border
         .text()
         .or_else(|| theme.node_border.text());
+    let circle = |circle: &rough::Circle, fill: Option<&str>, stroke: Option<&str>| {
+        circle.attributed(&rough::Attrs {
+            style: Some(style.as_str()),
+            fill: fill.map(|colour| rough::Fill {
+                colour,
+                evenodd: false,
+            }),
+            stroke,
+            stroke_width: "2",
+        })
+    };
     let svg = format!(
         "<g class=\"outer-path\"{filter}>{}<g>{}</g></g>",
-        rough::coloured(
-            &outer,
-            Some(style.as_str()),
-            "2",
-            ring_fill.as_deref(),
-            ring_stroke.as_deref(),
-        ),
-        rough::coloured(
-            &inner,
-            Some(style.as_str()),
-            "2",
-            dot.as_deref(),
-            dot.as_deref(),
-        ),
+        circle(outer, ring_fill.as_deref(), ring_stroke.as_deref()),
+        circle(inner, dot.as_deref(), dot.as_deref()),
     );
     let bbox = outer.bbox.union(inner.bbox);
     Part::without_label(
