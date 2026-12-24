@@ -8,7 +8,7 @@
 //! call reads the rules of the current state at the end of the input, and after that every call
 //! returns Jison's raw end symbol, which the grammar does not accept.
 
-use crate::scan::{StateStack, line_len};
+use crate::scan::{StateStack, delimited_form_len_ci, line_len, starts_with_ci, word_len_ci};
 use crate::text::{is_js_space, is_word};
 
 /// The start conditions. Every state but `Initial` is exclusive: only its own rules apply in it.
@@ -178,28 +178,9 @@ enum Matched {
     Skip(usize),
 }
 
-/// Whether `rest` starts with `word`, ignoring ASCII case, as a case-insensitive literal does.
-fn starts_with_ci(rest: &str, word: &str) -> bool {
-    rest.as_bytes()
-        .get(..word.len())
-        .is_some_and(|head| head.eq_ignore_ascii_case(word.as_bytes()))
-}
-
-/// The literal `word` (case-insensitive) with the `\b` that Jison adds after a keyword: a word
-/// character must not follow.
-fn keyword_len(rest: &str, word: &str) -> Option<usize> {
-    if !starts_with_ci(rest, word) {
-        return None;
-    }
-    match rest[word.len()..].chars().next() {
-        Some(next) if is_word(next) => None,
-        _ => Some(word.len()),
-    }
-}
-
 /// Byte length of the run of ASCII spaces at the start of `text` (the ` *` of the rules).
 fn ascii_spaces_len(text: &str) -> usize {
-    text.len() - text.trim_start_matches(' ').len()
+    text.bytes().take_while(|&byte| byte == b' ').count()
 }
 
 /// Byte length of the run of JavaScript white space at the start of `text`, line breaks included.
@@ -215,18 +196,6 @@ fn digits_run(text: &str) -> usize {
 /// Byte length of `text` up to the first character of `stop`, or all of `text`.
 fn run_until(text: &str, stop: char) -> usize {
     text.find(stop).unwrap_or(text.len())
-}
-
-/// `word` (case-insensitive), optional white space, `delimiter`, optional white space: the
-/// `accTitle\s*:\s*`, `accDescr\s*:\s*` and `accDescr\s*\{\s*` rules.
-fn delimited_len(rest: &str, word: &str, delimiter: char) -> Option<usize> {
-    if !starts_with_ci(rest, word) {
-        return None;
-    }
-    let after_word = &rest[word.len()..];
-    let spaces = space_run(after_word);
-    let after_delimiter = after_word[spaces..].strip_prefix(delimiter)?;
-    Some(word.len() + spaces + delimiter.len_utf8() + space_run(after_delimiter))
 }
 
 /// The `x-axis` family: ASCII spaces, the word (case-insensitive), and ASCII spaces.
@@ -383,7 +352,7 @@ impl Scanner<'_> {
             }
             // `title\b`: enters the title state.
             4 => {
-                let len = keyword_len(rest, "title")?;
+                let len = word_len_ci(rest, "title")?;
                 self.states.push(State::Title);
                 Some(Matched::Token(Token::Title, len))
             }
@@ -394,7 +363,7 @@ impl Scanner<'_> {
             }
             // `accTitle\s*:\s*`: enters the accTitle state.
             6 => {
-                let len = delimited_len(rest, "accTitle", ':')?;
+                let len = delimited_form_len_ci(rest, "accTitle", ':')?;
                 self.states.push(State::AccTitle);
                 Some(Matched::Token(Token::AccTitle, len))
             }
@@ -405,7 +374,7 @@ impl Scanner<'_> {
             }
             // `accDescr\s*:\s*`: enters the accDescr state.
             8 => {
-                let len = delimited_len(rest, "accDescr", ':')?;
+                let len = delimited_form_len_ci(rest, "accDescr", ':')?;
                 self.states.push(State::AccDescr);
                 Some(Matched::Token(Token::AccDescr, len))
             }
@@ -416,7 +385,7 @@ impl Scanner<'_> {
             }
             // `accDescr\s*\{\s*`: enters the block; no token.
             10 => {
-                let len = delimited_len(rest, "accDescr", '{')?;
+                let len = delimited_form_len_ci(rest, "accDescr", '{')?;
                 self.states.push(State::AccDescrMulti);
                 Some(Matched::Skip(len))
             }
@@ -455,7 +424,7 @@ impl Scanner<'_> {
                 Some(Matched::Token(token, len))
             }
             // `classDef\b`.
-            20 => keyword_len(rest, "classDef").map(|len| Matched::Token(Token::ClassDef, len)),
+            20 => word_len_ci(rest, "classDef").map(|len| Matched::Token(Token::ClassDef, len)),
             // `["][`]`: enters the Markdown string; no token.
             21 => {
                 rest.starts_with("\"`").then_some(())?;

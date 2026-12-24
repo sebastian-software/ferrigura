@@ -9,8 +9,8 @@
 //! Jison's raw end symbol, which the grammar does not accept. A text that ends inside a shape, an
 //! icon or a class is therefore rejected.
 
-use crate::scan::StateStack;
-use crate::text::{is_js_space, is_line_term, is_word};
+use crate::scan::{StateStack, starts_with_ci, word_len_ci};
+use crate::text::{is_js_space, is_line_term};
 
 /// The start conditions of the lexer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -193,13 +193,6 @@ fn run_until(text: &str, stops: &[char]) -> usize {
         .unwrap_or(text.len())
 }
 
-/// Whether `rest` starts with `word`, ignoring ASCII case.
-fn starts_with_ci(rest: &str, word: &str) -> bool {
-    rest.as_bytes()
-        .get(..word.len())
-        .is_some_and(|head| head.eq_ignore_ascii_case(word.as_bytes()))
-}
-
 /// The rules of the initial state, in the order of `mindmap.jison` (lines 21-44).
 fn initial_rule(rest: &str) -> Option<Matched<'_>> {
     // `\s*\%\%.*`: a comment, which takes the blanks and line breaks before its `%%`.
@@ -208,13 +201,8 @@ fn initial_rule(rest: &str) -> Option<Matched<'_>> {
         return Matched::token(spaces + 2 + dot_run(after), Token::SpaceLine);
     }
     // `"mindmap"`, with the word boundary that Jison adds after a word character.
-    if starts_with_ci(rest, "mindmap")
-        && !rest
-            .get(7..)
-            .and_then(|after| after.chars().next())
-            .is_some_and(is_word)
-    {
-        return Matched::token(7, Token::Mindmap);
+    if let Some(len) = word_len_ci(rest, "mindmap") {
+        return Matched::token(len, Token::Mindmap);
     }
     if rest.starts_with(":::") {
         return Matched::enter(3, State::Class);
