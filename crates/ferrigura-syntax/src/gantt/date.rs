@@ -53,6 +53,15 @@ const WEEKDAYS: [&str; 7] = [
     "Friday",
     "Saturday",
 ];
+const WEEKDAYS_LOWER: [&str; 7] = [
+    "sunday",
+    "monday",
+    "tuesday",
+    "wednesday",
+    "thursday",
+    "friday",
+    "saturday",
+];
 const WEEKDAYS_SHORT: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const WEEKDAYS_MIN: [&str; 7] = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
 
@@ -387,6 +396,15 @@ pub(crate) fn strict_parse(input: &str, format: &str, now: Time) -> Result<Optio
     }
     let shown = format_time(time, format)?;
     Ok((shown == input).then_some(time))
+}
+
+/// `dayjs(time).format('dddd').toLowerCase()`: the name of the day in lower case.
+pub(crate) fn weekday_name(time: Time) -> &'static str {
+    if time.is_nan() {
+        "invalid date"
+    } else {
+        WEEKDAYS_LOWER[parts(time).weekday as usize]
+    }
 }
 
 /// Formats a time as `dayjs(time).format(format)` does, in UTC. NaN is `Invalid Date`. The empty
@@ -1023,10 +1041,10 @@ impl Fields {
     /// The setter of a token, applied to its matched value. `None` is a throw inside the plugin's
     /// try block, which makes the date invalid.
     fn apply(&mut self, setter: Setter, value: &[u16]) -> Option<()> {
-        let text = String::from_utf16_lossy(value);
+        let text = || String::from_utf16_lossy(value);
         match setter {
             Setter::Meridiem { lower } => {
-                self.afternoon = Some(text == if lower { "pm" } else { "PM" });
+                self.afternoon = Some(text() == if lower { "pm" } else { "PM" });
             }
             Setter::Quarter => self.month = Some((number_of(value) - 1.0) * 3.0 + 1.0),
             Setter::Millis { factor } => self.milliseconds = Some(number_of(value) * factor),
@@ -1046,6 +1064,7 @@ impl Fields {
                 }
                 self.day = Some(number_of(&value[digits..digits + run]));
                 self.day_is_text = true;
+                let text = text();
                 if let Some(day) = (1..=31).find(|&day| ordinal(day) == text) {
                     self.day = Some(day as f64);
                     self.day_is_text = false;
@@ -1054,11 +1073,8 @@ impl Fields {
             Setter::Week => self.week = Some(number_of(value)),
             Setter::Month => self.month = Some(number_of(value)),
             Setter::MonthName { short } => {
-                let names: Vec<String> = if short {
-                    MONTHS_SHORT.iter().map(|s| (*s).to_owned()).collect()
-                } else {
-                    MONTHS.iter().map(|s| (*s).to_owned()).collect()
-                };
+                let names = if short { &MONTHS_SHORT } else { &MONTHS };
+                let text = text();
                 let index = names.iter().position(|name| *name == text)?;
                 self.month = Some(index as f64 + 1.0);
             }
@@ -1067,7 +1083,7 @@ impl Fields {
                 let year = number_of(value);
                 self.year = Some(year + if year > 68.0 { 1900.0 } else { 2000.0 });
             }
-            Setter::Zone => self.zone = Some(offset_minutes(&text)),
+            Setter::Zone => self.zone = Some(offset_minutes(&text())),
         }
         Some(())
     }
@@ -1161,14 +1177,11 @@ fn parse_fields(input: &str, format: &str, now: Time) -> Option<Time> {
             Piece::Parse(matcher, setter) => {
                 let part = text.get(start..)?;
                 let (at, length) = exec(matcher, part)?;
-                let value: Vec<u16> = part[at..at + length].to_vec();
-                fields.apply(setter, &value)?;
+                let value = &part[at..at + length];
+                fields.apply(setter, value)?;
                 // `input.replace(value, '')`: the first occurrence of the value, anywhere.
-                if let Some(index) = text
-                    .windows(value.len())
-                    .position(|window| window == value.as_slice())
-                {
-                    text.drain(index..index + value.len());
+                if let Some(index) = text.windows(length).position(|window| window == value) {
+                    text.drain(index..index + length);
                 }
             }
         }
