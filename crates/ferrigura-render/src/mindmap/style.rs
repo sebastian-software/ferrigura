@@ -2,6 +2,8 @@
 //! and per-section colors come from OKLCH hues with user `cScale<i>`, `cScalePeer<i>`,
 //! `cScaleLabel<i>`, `git0`, and `gitBranchLabel0` overrides.
 
+use std::fmt::Write as _;
+
 use ferrigura_model::theme::{ThemeTokens, Token};
 
 /// Generate one color per actual section, using the same hue in both schemes.
@@ -35,13 +37,14 @@ pub(super) fn branch_rules(
             } else {
                 ink
             };
-            css.push_str(&format!(
-            "#{id} .section-{section} rect,#{id} .section-{section} path,#{id} .section-{section} circle,#{id} .section-{section} polygon{{fill:{fill};stroke:{line};stroke-width:1.25;}}\
+            let _ = write!(
+                css,
+                "#{id} .section-{section} rect,#{id} .section-{section} path,#{id} .section-{section} circle,#{id} .section-{section} polygon{{fill:{fill};stroke:{line};stroke-width:1.25;}}\
              #{id} .section-{section} text{{fill:{label};}}\
              #{id} .section-{section}.studio-leaf text{{fill:{leaf};}}\
              #{id} .section-edge-{section}{{stroke:{line};}}\
              #{id} .section-edge-{section}.mindmap-stem{{fill:{line};stroke:none;}}"
-            ));
+            );
         }
         let accent = !bare_root || overrides("git0") || overrides("accentColor");
         let root = if accent {
@@ -54,12 +57,13 @@ pub(super) fn branch_rules(
         } else {
             paper.to_owned()
         };
-        css.push_str(&format!(
-        "#{id} .section-root rect,#{id} .section-root path,#{id} .section-root circle,#{id} .section-root polygon{{fill:{root};stroke:{root};}}\
+        let _ = write!(
+            css,
+            "#{id} .section-root rect,#{id} .section-root path,#{id} .section-root circle,#{id} .section-root polygon{{fill:{root};stroke:{root};}}\
          #{id} .section-root text{{fill:{root_text};}}\
          #{id} .mindmap-node.studio-root rect,#{id} .mindmap-node.studio-branch rect{{stroke:none;}}\
          #{id} .mindmap-node.studio-leaf rect{{fill:none;stroke:none;}}"
-        ));
+        );
         css
     };
     let light = rules(theme.light, matches!(tone, crate::style::Tone::Dark));
