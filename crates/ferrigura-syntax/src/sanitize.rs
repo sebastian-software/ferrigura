@@ -124,12 +124,20 @@ const BODY: Parent<'static> = Parent {
 /// `{ FORBID_TAGS: ['style'] }` on that output. Text without `<` is returned as it is.
 #[must_use]
 pub fn sanitize_text(text: &str) -> String {
-    dompurify(&dompurify(text, false), true).into_owned()
+    sanitized(text).into_owned()
+}
+
+/// [`sanitize_text`], borrowed when the text stays as it is.
+pub(crate) fn sanitized(text: &str) -> Cow<'_, str> {
+    match dompurify(text, false) {
+        Cow::Borrowed(text) => dompurify(text, true),
+        Cow::Owned(text) => Cow::Owned(dompurify(&text, true).into_owned()),
+    }
 }
 
 /// The final pass of `sanitizeText` with the fixed `FORBID_TAGS: ['style']` setting.
-pub(crate) fn sanitize_text_once(text: &str) -> String {
-    dompurify(text, true).into_owned()
+pub(crate) fn sanitize_text_once(text: &str) -> Cow<'_, str> {
+    dompurify(text, true)
 }
 
 /// One DOMPurify pass over `text` on the subset: `forbid_style` is the `FORBID_TAGS: ['style']` of

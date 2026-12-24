@@ -140,7 +140,11 @@ fn member_text(
             combined.push_str(&parse_generic_types(return_type));
         }
     }
-    let text = combined.replace('<', "&lt;").replace('>', "&gt;");
+    let text = if combined.contains(['<', '>']) {
+        combined.replace('<', "&lt;").replace('>', "&gt;")
+    } else {
+        combined
+    };
     match text.strip_prefix("\\&lt;") {
         Some(rest) => format!("~{rest}"),
         None => text,
@@ -214,6 +218,10 @@ fn method_parts(input: &str) -> Option<MethodParts<'_>> {
 /// `parseGenericTypes` (`common.ts`): the input is split at commas, and two neighboring pieces
 /// that each have one `~` are joined again; each piece is then processed by `processSet`.
 pub fn parse_generic_types(input: &str) -> String {
+    // A single `~` has no pair, and the pieces join to the text as it is.
+    if tilde_count(input) <= 1 {
+        return input.to_owned();
+    }
     let mut items: Vec<String> = Vec::new();
     for (index, part) in input.split(',').enumerate() {
         if index > 0 {
