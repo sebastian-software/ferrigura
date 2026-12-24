@@ -167,6 +167,16 @@ impl Layers {
     /// If this optional refinement fails, keep the current positions.
     #[must_use]
     pub fn solve(&self, weights: &[f64]) -> Vec<f64> {
+        if self.edges.is_empty()
+            && let Some(places) = self.stack()
+        {
+            return places;
+        }
+        self.solve_network(weights)
+    }
+
+    /// [`Self::solve`] by the network simplex method, whatever the edges.
+    fn solve_network(&self, weights: &[f64]) -> Vec<f64> {
         let mut network = NGraph::with_capacity(
             self.nodes.len() + self.edges.len(),
             self.nodes.len() + 2 * self.edges.len(),
@@ -215,6 +225,22 @@ impl Layers {
                 }
             })
             .collect()
+    }
+
+    /// The places that [`Self::solve`] finds for layers without an edge between them: every layer
+    /// starts at 0, and its nodes keep their least distances. `None` for a distance below zero or
+    /// one that does not fit the solver's integers.
+    fn stack(&self) -> Option<Vec<f64>> {
+        let mut places = vec![0.0; self.nodes.len()];
+        for members in &self.layers {
+            let mut place = 0_i32;
+            for &node in members.iter().skip(1) {
+                let gap = self.nodes[node].gap as i32;
+                place = place.checked_add(gap).filter(|_| gap >= 0)?;
+                places[node] = f64::from(place);
+            }
+        }
+        Some(places)
     }
 
     /// Puts the nodes of each layer as close together as ELK's placement can. That one keeps the
@@ -465,4 +491,43 @@ fn view(graph: &LGraph) -> Option<(Layers, Vec<usize>, Vec<usize>)> {
         node_of,
         port_of,
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn layers_without_edges_stack_as_the_network_simplex_method_places_them() {
+        let mut state = 3u64;
+        let mut random = |below: u64| {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (state >> 33) % below
+        };
+        // Up to 60 nodes: from 40 on, the solver takes the leaves off first.
+        for _ in 0..200 {
+            let mut nodes = Vec::new();
+            let mut layers = vec![Vec::new(); 1 + random(4) as usize];
+            for _ in 0..random(60) {
+                let layer = random(layers.len() as u64) as usize;
+                let gap = if layers[layer].is_empty() {
+                    0.0
+                } else {
+                    random(300) as f64
+                };
+                layers[layer].push(nodes.len());
+                nodes.push(Node {
+                    kind: Kind::Node,
+                    size: 0.0,
+                    place: 0.0,
+                    gap,
+                    ports: Vec::new(),
+                });
+            }
+            let layers = Layers::new(layers, nodes, Vec::new(), Vec::new());
+            assert_eq!(layers.stack(), Some(layers.solve_network(&[])));
+        }
+    }
 }

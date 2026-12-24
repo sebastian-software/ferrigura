@@ -112,6 +112,12 @@ impl Placement for Axes {
     }
 
     fn place(&self, layers: &mut Layers) {
+        if layers.edges.is_empty() {
+            for (node, place) in layers.solve(&[]).into_iter().enumerate() {
+                layers.nodes[node].place = place;
+            }
+            return;
+        }
         let bundled = center_bundles(layers);
         if !layers.placed && !shared_ends_ordered(layers) {
             // A place that is no number breaks the least distances: ELK places the nodes first.
