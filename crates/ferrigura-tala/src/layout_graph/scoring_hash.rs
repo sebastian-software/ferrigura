@@ -45,11 +45,40 @@ impl StateHash {
         self.word(u64::from_le_bytes(id.to_le_bytes()))
     }
 
+    /// Hashes the eight bytes from the lowest. A zero byte only multiplies, so the zero bytes at
+    /// either end, those of a small id or of a whole coordinate, take one multiplication.
     fn word(self, word: u64) -> Self {
+        if word <= 0xff {
+            return Self((self.0 ^ word).wrapping_mul(Self::PRIME.wrapping_pow(8)));
+        }
+        if word.trailing_zeros() >= 32 {
+            let skipped = Self(self.0.wrapping_mul(Self::PRIME.wrapping_pow(4)));
+            return word.to_le_bytes()[4..]
+                .iter()
+                .copied()
+                .fold(skipped, Self::byte);
+        }
         word.to_le_bytes().into_iter().fold(self, Self::byte)
     }
 
     fn byte(self, byte: u8) -> Self {
         Self((self.0 ^ u64::from(byte)).wrapping_mul(Self::PRIME))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::StateHash;
+
+    #[test]
+    fn a_word_hashes_as_its_bytes() {
+        let coordinates =
+            [0.0, -0.0, 1.0, 40.0, -1234.5, 0.1, f64::MAX, f64::NAN].map(f64::to_bits);
+        let ids = [1, 0xff, 0x100, 0xffff_ffff, 1 << 32, 1 << 63, u64::MAX];
+        for word in coordinates.into_iter().chain(ids) {
+            let start = StateHash(StateHash::OFFSET);
+            let bytes = word.to_le_bytes().into_iter().fold(start, StateHash::byte);
+            assert_eq!(start.word(word).0, bytes.0, "{word:#x}");
+        }
     }
 }
