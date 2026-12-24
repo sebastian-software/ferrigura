@@ -70,12 +70,15 @@ pub struct ElkInput {
 /// unavailable phases before building both root and nested layout options.
 ///
 /// The merged edges of the default rendering share explicit ports (`crate::flowchart::merge`), and
-/// ELK's own `mergeEdges` is then off.
-pub(super) fn build_for_layout(data: &LayoutData, config: &Config<'_>) -> ElkInput {
+/// ELK's own `mergeEdges` is then off. `merged` are the groups of these edges.
+pub(super) fn build_for_layout(
+    data: &LayoutData,
+    config: &Config<'_>,
+    merged: &[crate::flowchart::merge::Group],
+) -> ElkInput {
     let mut input = build_supported(data, config);
     if data.merge_edges {
-        let groups = crate::flowchart::merge::groups(data);
-        crate::flowchart::merge::share_ports(&mut input.graph, data, &groups);
+        crate::flowchart::merge::share_ports(&mut input.graph, data, merged);
     }
     input
 }

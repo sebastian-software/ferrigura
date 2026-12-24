@@ -14,6 +14,7 @@ use ferrigura_elk::json::JsonNode;
 use ferrigura_model::flowchart::LabelType;
 
 use crate::RenderError;
+use crate::flowchart::merge::Group;
 use crate::unified::data::{Edge, LayoutData, Node};
 use crate::unified::geom::BBox;
 use crate::unified::label::{Anchor, LabelLayout};
@@ -391,12 +392,7 @@ fn busiest_sides(data: &LayoutData, aside: Option<usize>) -> Vec<(f64, bool)> {
         degrees.entry(edge.start.as_str()).or_default().1 += 1;
         degrees.entry(edge.end.as_str()).or_default().0 += 1;
     }
-    let groups = if data.merge_edges {
-        crate::flowchart::merge::groups(data)
-    } else {
-        Vec::new()
-    };
-    for group in &groups {
+    for group in &merged_groups(data) {
         let Some(degree) = degrees.get_mut(group.node.as_str()) else {
             continue;
         };
@@ -418,6 +414,15 @@ fn busiest_sides(data: &LayoutData, aside: Option<usize>) -> Vec<(f64, bool)> {
             (crate::style::side_length(into.max(out)), along_height)
         })
         .collect()
+}
+
+/// The groups of the edges that run together, none where the diagram's edges do not merge.
+fn merged_groups(data: &LayoutData) -> Vec<Group> {
+    if data.merge_edges {
+        crate::flowchart::merge::groups(data)
+    } else {
+        Vec::new()
+    }
 }
 
 /// Deepest container nesting accepted by the unified renderer and ELK layout pipeline.
@@ -718,7 +723,8 @@ pub fn measure(mut data: LayoutData, config: &Config<'_>) -> Result<Measured, Re
 /// Returns an error if the layout fails.
 pub fn lay_out(measured: &mut Measured, config: &Config<'_>) -> Result<ElkStages, RenderError> {
     validate_hierarchy(&measured.data)?;
-    let elk = elk_build::build_for_layout(&measured.data, config);
+    let merged = merged_groups(&measured.data);
+    let elk = elk_build::build_for_layout(&measured.data, config, &merged);
     let layout = if own_placement(config) {
         ferrigura_elk::placement::layout_with(
             &elk.graph,
@@ -737,9 +743,9 @@ pub fn lay_out(measured: &mut Measured, config: &Config<'_>) -> Result<ElkStages
     .map_err(|error| RenderError::Layout(error.to_string()))?;
     let mut layout = layout;
     if measured.data.merge_edges {
-        crate::flowchart::merge::restore_ends(&mut layout.graph, &measured.data);
+        crate::flowchart::merge::restore_ends(&mut layout.graph, &measured.data, &merged);
     }
-    apply_layout(measured, config, &layout.graph, &elk.state);
+    apply_layout(measured, config, &layout.graph, &elk.state, &merged);
     Ok(ElkStages {
         input: elk.graph,
         output: layout.graph,
@@ -763,7 +769,7 @@ pub(crate) fn lay_out_for_render(
 
 /// Lays out a diagram as [`lay_out_for_render`] does, with a step of the caller's between ELK's
 /// layout and its application: `adjust` gets ELK's result, the layout data and the side tables,
-/// and may change all three. When it returns `false`, nothing is applied and the result is
+/// and may change all three; of the edges it only puts back ones it took out. When it returns `false`, nothing is applied and the result is
 /// `false`; the caller then lays the diagram out another way.
 ///
 /// Self-loops stand beside their nodes ([`loops`]): a node whose loops cannot is laid out again
@@ -922,7 +928,8 @@ fn lay_out_once(
     adjust: impl FnOnce(&mut JsonNode, &mut LayoutData, &mut elk_build::ElkState) -> bool,
 ) -> Result<bool, RenderError> {
     validate_hierarchy(&measured.data)?;
-    let elk = elk_build::build_for_layout(&measured.data, config);
+    let merged = merged_groups(&measured.data);
+    let elk = elk_build::build_for_layout(&measured.data, config, &merged);
     let mut graph = if own_placement(config) {
         ferrigura_elk::placement::layout_graph_with_owned(
             elk.graph,
@@ -939,13 +946,20 @@ fn lay_out_once(
     }
     .map_err(|error| RenderError::Layout(error.to_string()))?;
     if measured.data.merge_edges {
-        crate::flowchart::merge::restore_ends(&mut graph, &measured.data);
+        crate::flowchart::merge::restore_ends(&mut graph, &measured.data, &merged);
     }
     let mut state = elk.state;
+    let laid_out = measured.data.edges.len();
     if !adjust(&mut graph, &mut measured.data, &mut state) {
         return Ok(false);
     }
-    apply_layout(measured, config, &graph, &state);
+    // The step may put edges back that the layout ran without, which moves the others.
+    let merged = if measured.data.edges.len() == laid_out {
+        merged
+    } else {
+        merged_groups(&measured.data)
+    };
+    apply_layout(measured, config, &graph, &state, &merged);
     Ok(true)
 }
 
@@ -962,6 +976,7 @@ fn apply_layout(
     config: &Config<'_>,
     graph: &JsonNode,
     state: &elk_build::ElkState,
+    merged: &[Group],
 ) {
     let crossing = |id: &str, node, probe| {
         measured
@@ -980,8 +995,7 @@ fn apply_layout(
     crate::flowchart::turns::side_exits(&mut measured.data);
     // The edges of a merged group draw the line they share once.
     if measured.data.merge_edges {
-        let groups = crate::flowchart::merge::groups(&measured.data);
-        crate::flowchart::merge::join(&mut measured.data.edges, &groups);
+        crate::flowchart::merge::join(&mut measured.data.edges, merged);
     }
     // A class relation's cardinalities stand beside its ends.
     if measured.data.diagram_type == super::markers::CLASS {

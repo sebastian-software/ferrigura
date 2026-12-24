@@ -419,14 +419,14 @@ fn rename_ends(graph: &mut JsonNode, rename: &mut impl FnMut(&mut ferrigura_elk:
 }
 
 /// Names the nodes of the shared ports as the ends of their edges again, after the layout, as the
-/// steps after it read them.
-pub(crate) fn restore_ends(graph: &mut JsonNode, data: &LayoutData) {
+/// steps after it read them. `groups` are the groups that share the ports.
+pub(crate) fn restore_ends(graph: &mut JsonNode, data: &LayoutData, groups: &[Group]) {
     let mut owners: HashMap<String, String> = HashMap::new();
     collect_owners(graph, &mut owners);
     if owners.is_empty() {
         return;
     }
-    keep_twin_order(graph, data);
+    keep_twin_order(graph, data, groups);
     rename_ends(graph, &mut |edge| {
         for end in edge.sources.iter_mut().chain(edge.targets.iter_mut()) {
             if let Some(node) = owners.get(end.as_str()) {
@@ -441,10 +441,10 @@ pub(crate) fn restore_ends(graph: &mut JsonNode, data: &LayoutData) {
 /// they share a port, the barycenters of the crossing minimization tie and its random noise
 /// orders them; any order draws the same lines, so each twin takes the place, and each of its
 /// edges the route, that the order of the text gives it.
-fn keep_twin_order(graph: &mut JsonNode, data: &LayoutData) {
+fn keep_twin_order(graph: &mut JsonNode, data: &LayoutData, groups: &[Group]) {
     // The group of each end of each edge, by edge index: (at its start, at its end).
     let mut grouped: HashMap<(usize, bool), usize> = HashMap::new();
-    for (at, group) in groups(data).iter().enumerate() {
+    for (at, group) in groups.iter().enumerate() {
         for &edge in &group.edges {
             grouped.insert((edge, group.incoming), at);
         }
@@ -1323,7 +1323,7 @@ mod tests {
             edges: vec![routed("pa", "right"), routed("pb", "left")],
             ..JsonNode::default()
         };
-        keep_twin_order(&mut graph, &data);
+        keep_twin_order(&mut graph, &data, &groups(&data));
         let at = |id: &str| {
             let node = graph
                 .children
