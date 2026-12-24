@@ -1014,6 +1014,50 @@ mod tests {
         assert_eq!(counts, (1, 0));
     }
 
+    #[test]
+    fn a_north_south_edge_that_runs_across_another_port_crosses_its_edge() {
+        // Node 0 has two southern ports, the right one first. Below it are the dummies that lead
+        // their edges to the east, into one port of node 3. The edge of the left port runs under
+        // the right port: at the upper dummy it cuts the line down from the right port, and at the
+        // lower one it passes below.
+        let mut graph = graph(4, vec![vec![0, 1, 2], vec![3]]);
+        let target = add_port(&mut graph, 3, PortSide::WEST);
+        for dummy in [1, 2] {
+            let port = add_port(&mut graph, 0, PortSide::SOUTH);
+            let out = add_port(&mut graph, dummy, PortSide::EAST);
+            graph.nodes[dummy].node_type = NodeType::NORTH_SOUTH_PORT;
+            graph.nodes[dummy].in_layer_layout_unit = Some(0);
+            graph.ports[port].north_south_dummy = Some(dummy);
+            graph.ports[out].origin_port = Some(port);
+            connect(&mut graph, out, target);
+        }
+        assert_eq!(crossings(&graph, vec![vec![0, 1, 2], vec![3]]), 0);
+        assert_eq!(crossings(&graph, vec![vec![0, 2, 1], vec![3]]), 1);
+    }
+
+    #[test]
+    fn edges_leaving_a_layer_cross_the_in_layer_edges_around_them() {
+        // In the layer [0, 1, 2, 3], edges run from 0 to 2 and from 1 to 3 on the east. One port
+        // of node 1 has edges to both nodes of the next layer.
+        let mut graph = graph(6, vec![vec![0, 1, 2, 3], vec![4, 5]]);
+        let shared = add_port(&mut graph, 1, PortSide::EAST);
+        let ends = [0, 1, 2, 3].map(|node| add_port(&mut graph, node, PortSide::EAST));
+        connect(&mut graph, ends[0], ends[2]);
+        connect(&mut graph, ends[1], ends[3]);
+        for node in [4, 5] {
+            let target = add_port(&mut graph, node, PortSide::WEST);
+            connect(&mut graph, shared, target);
+        }
+        // The two arcs overlap, and both edges of the shared port leave through the arc 0-2.
+        let right = vec![4, 5];
+        assert_eq!(
+            crossings(&graph, vec![vec![0, 1, 2, 3], right.clone()]),
+            1 + 2
+        );
+        // Beside each other the arcs have no crossing, and the shared port is at the end of one.
+        assert_eq!(crossings(&graph, vec![vec![0, 2, 1, 3], right]), 0);
+    }
+
     /// Random graphs whose edges run from eastern to western ports of the next layer, with one edge
     /// or a few per port, count the same crossings with and without `facing`.
     #[test]
