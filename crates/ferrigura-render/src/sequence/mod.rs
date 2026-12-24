@@ -30,6 +30,7 @@ use std::collections::{HashMap, HashSet};
 
 use ferrigura_model::config::SequenceDiagramConfig;
 use ferrigura_model::sequence::{LineType, SequenceDiagram};
+use ferrigura_syntax::has_entity_placeholders;
 use ferrigura_text::{EmbeddedFamily, FontStyle, FontWeight, Run, embed_runs};
 
 use self::blocks::BlockAction;
@@ -44,7 +45,12 @@ use crate::common::decode_entities;
 use crate::common::viewbox::calculate_svg_size_attrs;
 use crate::context::{Context, ThemeView};
 use crate::style::Tone;
-use crate::svg::{number, xlink_declaration, xml_references};
+use crate::svg::{
+    escape_into, has_only_xml_references, number, push_number, xlink_declaration, xml_references,
+};
+
+/// Room for the root element's tag besides the markup of the drawing and the style.
+const ROOT_CAPACITY: usize = 1024;
 
 /// The namespace of the root element (`mermaidAPI` writes it on every SVG).
 const SVG_NAMESPACE: &str = "http://www.w3.org/2000/svg";
@@ -606,16 +612,6 @@ impl<'a> Renderer<'a> {
             title_extra: 0.0,
             neo_extra: 0.0,
         });
-        // The lowered groups come first, then the style and the empty group `mermaidAPI` appends
-        // before the drawing, then the rest (the reference's order in the DOM, `sequenceRenderer`).
-        let mut content = String::new();
-        for element in self.front.iter().rev() {
-            element.render_into(&mut content);
-        }
-        let mut rest = String::new();
-        for element in &self.back {
-            element.render_into(&mut rest);
-        }
         let mut text = String::new();
         for element in self.children() {
             element.collect_text(&mut text);
@@ -643,38 +639,70 @@ impl<'a> Renderer<'a> {
         let size = calculate_svg_size_attrs(view.height, view.width, self.conf.use_max_width);
         // An actor's menu links and icons write `xlink:href`.
         let links = self.children().iter().any(|element| element.uses_xlink());
-        let mut open = format!(
-            "<svg xmlns=\"{SVG_NAMESPACE}\"{} id=\"{}\"",
-            xlink_declaration(links),
-            crate::svg::escape(input.id)
-        );
+        let markup_len = self
+            .children()
+            .iter()
+            .map(|element| element.estimated_len())
+            .sum::<usize>();
+        let mut svg = String::with_capacity(ROOT_CAPACITY + style.len() + markup_len);
+        svg.push_str("<svg xmlns=\"");
+        svg.push_str(SVG_NAMESPACE);
+        svg.push('"');
+        svg.push_str(xlink_declaration(links));
+        svg.push_str(" id=\"");
+        escape_into(&mut svg, input.id);
+        svg.push('"');
         for (name, value) in size {
-            open.push_str(&format!(" {name}=\"{}\"", crate::svg::escape(&value)));
+            svg.push(' ');
+            svg.push_str(name);
+            svg.push_str("=\"");
+            escape_into(&mut svg, &value);
+            svg.push('"');
         }
-        let view_box = format!(
-            "{} -{} {} {}",
-            number(view.startx - self.conf.diagram_margin_x),
-            number(self.conf.diagram_margin_y + view.title_extra),
-            number(view.width),
-            number(view.height + view.title_extra + view.neo_extra),
-        );
-        open.push_str(&format!(" viewBox=\"{view_box}\""));
-        open.push_str(&a11y::root_attributes(
+        svg.push_str(" viewBox=\"");
+        push_number(&mut svg, view.startx - self.conf.diagram_margin_x);
+        svg.push_str(" -");
+        push_number(&mut svg, self.conf.diagram_margin_y + view.title_extra);
+        svg.push(' ');
+        push_number(&mut svg, view.width);
+        svg.push(' ');
+        push_number(&mut svg, view.height + view.title_extra + view.neo_extra);
+        svg.push('"');
+        a11y::push_root_attributes_into(
+            &mut svg,
             input.id,
             "sequence",
             &diagram.acc_title,
             &diagram.acc_descr,
+        );
+        svg.push('>');
+        svg.push_str(&a11y::children_raw(
+            input.id,
+            &diagram.acc_title,
+            &diagram.acc_descr,
         ));
-        open.push('>');
-        let accessibility = a11y::children_raw(input.id, &diagram.acc_title, &diagram.acc_descr);
+        // The lowered groups come first, then the style and the empty group `mermaidAPI` appends
+        // before the drawing, then the rest (the reference's order in the DOM, `sequenceRenderer`).
+        for element in self.front.iter().rev() {
+            element.render_into(&mut svg);
+        }
         // Decode Mermaid entity placeholders and HTML-only character references across the
         // diagram markup, skipping `<style>` so placeholders in `fontFamily` or theme values
         // cannot turn into CSS declaration terminators (`;`) or tags after stylesheet escaping.
         // `xlink:href` attributes already resolved their entity placeholders in attribute context
         // and are preserved verbatim by `decode_sequence_svg`.
-        let prefix = decode_sequence_svg(&format!("{open}{accessibility}{content}"));
-        let suffix = decode_sequence_svg(&format!("<g/>{rest}</svg>"));
-        Ok(format!("{prefix}<style>{style}</style>{suffix}"))
+        decode_tail(&mut svg, 0);
+        svg.push_str("<style>");
+        svg.push_str(&style);
+        svg.push_str("</style>");
+        let rest = svg.len();
+        svg.push_str("<g/>");
+        for element in &self.back {
+            element.render_into(&mut svg);
+        }
+        svg.push_str("</svg>");
+        decode_tail(&mut svg, rest);
+        Ok(svg)
     }
 
     /// The embedded font faces of the text the diagram draws, and the family name the style
@@ -700,6 +728,16 @@ impl<'a> Renderer<'a> {
             )
         });
         Ok((families, name))
+    }
+}
+
+/// Decodes `svg[from..]` in place as [`decode_sequence_svg`] does. Most diagrams have nothing to
+/// decode, and their markup is only read.
+fn decode_tail(svg: &mut String, from: usize) {
+    let tail = &svg[from..];
+    if has_entity_placeholders(tail) || !has_only_xml_references(tail) {
+        let decoded = decode_sequence_svg(tail);
+        svg.replace_range(from.., &decoded);
     }
 }
 

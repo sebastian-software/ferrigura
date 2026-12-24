@@ -258,9 +258,9 @@ pub fn render_with_tone(
                     let mut element = match &rich {
                         Some(rich) => rich_text_element(text, rich, title),
                         None => {
-                            texts.push(decode_entities(&text.text));
+                            texts.push(decode_entities(&text.text).into_owned());
                             if title {
-                                emphasis.push(decode_entities(&text.text));
+                                emphasis.push(decode_entities(&text.text).into_owned());
                             }
                             text_element(text, &primary)
                         }

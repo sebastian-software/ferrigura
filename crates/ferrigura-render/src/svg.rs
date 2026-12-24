@@ -210,17 +210,7 @@ pub fn xml_references(markup: &str) -> String {
     while let Some(at) = rest.find('&') {
         out.push_str(&rest[..at]);
         rest = &rest[at..];
-        // `&`, a `#` for a number, the letters and digits, and the `;` that ends them.
-        let start = if rest[1..].starts_with('#') { 2 } else { 1 };
-        let end = rest[start..]
-            .find(|c: char| !c.is_ascii_alphanumeric())
-            .map_or(rest.len(), |offset| start + offset);
-        let length = if rest[end..].starts_with(';') {
-            end + 1
-        } else {
-            end
-        };
-        let reference = &rest[..length];
+        let reference = reference_at_start(rest);
         if is_xml_reference(reference) {
             out.push_str(reference);
         } else if reference.starts_with("&#") {
@@ -233,16 +223,38 @@ pub fn xml_references(markup: &str) -> String {
                 reference,
             )));
         }
-        rest = &rest[length..];
+        rest = &rest[reference.len()..];
     }
     out.push_str(rest);
     out
 }
 
+/// Whether [`xml_references`] returns `markup` as it is.
+pub(crate) fn has_only_xml_references(markup: &str) -> bool {
+    memchr::memchr_iter(b'&', markup.as_bytes())
+        .all(|at| is_xml_reference(reference_at_start(&markup[at..])))
+}
+
+/// The reference at the start of `rest`: the `&`, a `#` for a number, the letters and digits, and
+/// the `;` that ends them.
+fn reference_at_start(rest: &str) -> &str {
+    let bytes = rest.as_bytes();
+    let start = if bytes.get(1) == Some(&b'#') { 2 } else { 1 };
+    let end = bytes[start..]
+        .iter()
+        .position(|c| !c.is_ascii_alphanumeric())
+        .map_or(rest.len(), |offset| start + offset);
+    &rest[..end + usize::from(bytes.get(end) == Some(&b';'))]
+}
+
 /// Whether XML reads the reference as the HTML parser does: one of the five that XML defines, or a
 /// numeric reference to a character that XML allows and HTML reads as itself.
 fn is_xml_reference(reference: &str) -> bool {
-    if matches!(reference, "&amp;" | "&lt;" | "&gt;" | "&quot;" | "&apos;") {
+    // `&#39;` is the reference that `escape` writes for an apostrophe.
+    if matches!(
+        reference,
+        "&amp;" | "&lt;" | "&gt;" | "&quot;" | "&apos;" | "&#39;"
+    ) {
         return true;
     }
     let Some(number) = reference

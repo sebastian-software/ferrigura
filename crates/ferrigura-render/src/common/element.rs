@@ -285,7 +285,7 @@ impl Element {
     }
 
     /// Lower bound on serialized byte length to pre-size the output buffer once.
-    fn estimated_len(&self) -> usize {
+    pub(crate) fn estimated_len(&self) -> usize {
         let mut len = self.tag.len() * 2 + 5;
         for (name, value) in &self.attributes {
             len += name.len() + value.len() + 4;
@@ -345,8 +345,7 @@ impl Element {
                 // `decode_references(&entity_markup(text))` equals `text` and we avoid 4-5 String
                 // allocations per label.
                 let plain_fast = !text.contains('&')
-                    && !text.contains("ﬂ°")
-                    && !text.contains("¶ß")
+                    && !ferrigura_syntax::has_entity_placeholders(text)
                     && !text
                         .bytes()
                         .any(|b| (b < 0x20 && !matches!(b, b'\t' | b'\n' | b'\r')) || b == 0xef);

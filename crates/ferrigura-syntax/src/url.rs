@@ -1113,7 +1113,7 @@ fn is_http_scheme_prefix(s: &str) -> bool {
 /// Re-percent-encodes literal `ﬂ°` and `¶ß` produced by percent/entity decoding of a filename so
 /// render-time Mermaid placeholder resolution cannot confuse decoded filenames with source entities.
 fn reencode_decoded_placeholders(s: &str) -> std::borrow::Cow<'_, str> {
-    if !s.contains("ﬂ°") && !s.contains("¶ß") {
+    if !crate::has_entity_placeholders(s) {
         return std::borrow::Cow::Borrowed(s);
     }
     let mut out = String::with_capacity(s.len() + 16);
@@ -1346,7 +1346,7 @@ fn decode_encoded_html_numeric_at(segment: &str, pos: usize) -> Option<(usize, S
 /// destination without inserting a stray `&`.
 #[must_use]
 pub fn resolve_url_entity_placeholders(url: &str) -> std::borrow::Cow<'_, str> {
-    if !url.contains("ﬂ°") && !url.contains("¶ß") {
+    if !crate::has_entity_placeholders(url) {
         return std::borrow::Cow::Borrowed(url);
     }
     let mut out = String::with_capacity(url.len());
@@ -1419,7 +1419,7 @@ fn has_invalid_decoded_scheme(trimmed: &str, tokens: Option<&UrlEntityTokens>) -
 fn tokenize_url_entity_placeholders(
     candidate: &str,
 ) -> (std::borrow::Cow<'_, str>, Option<UrlEntityTokens>) {
-    if !candidate.contains("ﬂ°") && !candidate.contains("¶ß") {
+    if !crate::has_entity_placeholders(candidate) {
         return (std::borrow::Cow::Borrowed(candidate), None);
     }
     let decoded_probe =

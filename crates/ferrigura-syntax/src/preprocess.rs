@@ -1261,9 +1261,9 @@ fn remap_encoded_line_column(
 /// becomes `&name;` only when the name is one that labels decode, and stays `#name;` otherwise,
 /// where Mermaid 12 made every name `&name;`.
 #[must_use]
-pub fn decode_entities(text: &str) -> String {
-    if !text.contains("ﬂ°") && !text.contains("¶ß") {
-        return text.to_owned();
+pub fn decode_entities(text: &str) -> Cow<'_, str> {
+    if !has_entity_placeholders(text) {
+        return Cow::Borrowed(text);
     }
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
@@ -1292,7 +1292,14 @@ pub fn decode_entities(text: &str) -> String {
     if out.contains("¶ß") {
         out = out.replace("¶ß", ";");
     }
-    out
+    Cow::Owned(out)
+}
+
+/// Whether [`decode_entities`] changes `text`: it holds the start or the end of a placeholder.
+/// Neither is ASCII, which most texts are.
+#[must_use]
+pub fn has_entity_placeholders(text: &str) -> bool {
+    !text.is_ascii() && (text.contains("ﬂ°") || text.contains("¶ß"))
 }
 
 /// Whether the next semicolon-bounded statement in `rest` (which is already on a single line)

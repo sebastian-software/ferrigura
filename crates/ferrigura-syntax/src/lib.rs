@@ -53,7 +53,7 @@ use ferrigura_model::state::StateDiagram;
 use ferrigura_model::xychart::XyChartDiagram;
 
 pub use error::ParseError;
-pub use preprocess::decode_entities;
+pub use preprocess::{decode_entities, has_entity_placeholders};
 pub use text::join_style;
 
 /// A diagram type that ferrigura draws, which this crate parses.

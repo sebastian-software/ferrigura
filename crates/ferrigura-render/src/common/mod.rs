@@ -57,7 +57,7 @@ pub fn shown_text(text: &str) -> String {
 /// is present.
 #[must_use]
 pub(crate) fn resolve_entity_placeholders(text: &str) -> Cow<'_, str> {
-    if !text.contains("ﬂ°") && !text.contains("¶ß") {
+    if !ferrigura_syntax::has_entity_placeholders(text) {
         return Cow::Borrowed(text);
     }
     let escaped = text
