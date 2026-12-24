@@ -672,7 +672,9 @@ pub(super) fn apply_source_native(
     layout: ferrigura_tala::source_engine::SourceLayout,
     config: &Config<'_>,
 ) -> Result<bool, RenderError> {
-    apply_source(measured, layout, config, true)
+    let (candidate, grid) = placed(measured, layout, config, true)?;
+    *measured = candidate;
+    Ok(grid)
 }
 
 /// [`apply_source_native`] for a layout with pinned nodes, which keeps every node where the
@@ -683,16 +685,20 @@ pub(super) fn apply_source_pinned(
     layout: ferrigura_tala::source_engine::SourceLayout,
     config: &Config<'_>,
 ) -> Result<bool, RenderError> {
-    apply_source(measured, layout, config, false)
+    let (candidate, grid) = placed(measured, layout, config, false)?;
+    *measured = candidate;
+    Ok(grid)
 }
 
+/// The measured diagram with a layout applied, and whether its nodes ended up on a compact grid,
+/// which only `compact` asks for.
 #[cfg(feature = "tala")]
-fn apply_source(
-    measured: &mut Measured,
+pub(super) fn placed(
+    measured: &Measured,
     layout: ferrigura_tala::source_engine::SourceLayout,
     config: &Config<'_>,
     compact: bool,
-) -> Result<bool, RenderError> {
+) -> Result<(Measured, bool), RenderError> {
     let mut candidate = measured.clone();
     // Source projection only omits validated sequence-defining edges.
     let retained: std::collections::HashSet<_> = layout
@@ -719,8 +725,7 @@ fn apply_source(
         .map(|edge| Edge::native(edge.geometry, edge.is_curve))
         .collect();
     let grid = apply(&mut candidate, Geometry { nodes, edges }, config, compact)?;
-    *measured = candidate;
-    Ok(grid)
+    Ok((candidate, grid))
 }
 
 fn missing(kind: &str, id: &str) -> RenderError {

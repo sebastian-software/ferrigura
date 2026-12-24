@@ -106,13 +106,9 @@ fn solve(measured: &mut Measured, config: &Config<'_>, automatic: bool) -> Resul
         // Express the boxes in solver units so the native search sees smaller
         // clearances before it chooses a placement. Restore SVG units before
         // applying geometry. Only accept a complete, straight grid.
-        let mut trial = measured.clone();
         if let Ok(layout) = ferrigura_tala::layout_compact_cycle(&mut graph)
             && layout.edges.len() == graph.edges.len()
-            && matches!(
-                super::pilot::apply_source_native(&mut trial, layout, config),
-                Ok(true)
-            )
+            && let Ok((trial, true)) = super::pilot::placed(measured, layout, config, true)
         {
             *measured = trial;
             return Ok(true);
@@ -157,21 +153,22 @@ pub fn render_automatic_with_overrides(
 ) -> Result<String, RenderError> {
     let config = Config::of(input);
     let mut elk = super::measure(input, true)?;
-    // TALA lays out the edges each on its own.
-    let candidate = if !cycle(&elk) {
-        None
-    } else if elk.data.merge_edges {
-        Some(super::measure(input, false)?)
-    } else {
-        Some(elk.clone())
-    };
+    // Every edge of such a diagram lies on a cycle and none of them merge, so the measured sizes
+    // hold for TALA too, which lays out the edges each on its own.
+    let unplaced = cycle(&elk).then(|| elk.data.clone());
     crate::unified::pipeline::lay_out_for_render(&mut elk, &config)?;
-    if let Some(mut tala) = candidate
+    if let Some(mut data) = unplaced
         && elk.data.edges.iter().any(|e| e.points.len() > 2)
-        && matches!(solve(&mut tala, &config, true), Ok(true))
-        && length(&tala) < length(&elk)
     {
-        return super::paint_measured(input, &tala, &config, animation, overridden);
+        data.merge_edges = false;
+        let mut tala = Measured {
+            data,
+            shapes: elk.shapes.clone(),
+            edge_labels: elk.edge_labels.clone(),
+        };
+        if matches!(solve(&mut tala, &config, true), Ok(true)) && length(&tala) < length(&elk) {
+            return super::paint_measured(input, &tala, &config, animation, overridden);
+        }
     }
     super::paint_measured(input, &elk, &config, animation, overridden)
 }
