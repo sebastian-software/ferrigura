@@ -77,7 +77,10 @@ fn priority_queue_guard_failure_does_not_mutate() {
     let first = push(&mut queue, 1.0);
     let second = push(&mut queue, 2.0);
     assert!(matches!(queue.pop(&mut exhausted), Err(Error::WorkLimit)));
-    assert_eq!(queue.items, [first, second]);
+    assert_eq!(
+        queue.items.iter().map(|item| item.id).collect::<Vec<_>>(),
+        [first, second]
+    );
     assert_eq!(queue.entries[first.0].index, Some(0));
     assert_eq!(queue.entries[second.0].index, Some(1));
 
@@ -87,9 +90,12 @@ fn priority_queue_guard_failure_does_not_mutate() {
         queue.decrease(only, 1.0, &mut exhausted),
         Err(Error::WorkLimit)
     );
-    assert_eq!(queue.items, [only]);
+    assert_eq!(
+        queue.items.iter().map(|item| item.id).collect::<Vec<_>>(),
+        [only]
+    );
     assert_eq!(queue.entries[only.0].index, Some(0));
-    assert_eq!(queue.entries[only.0].priority, 2.0);
+    assert_eq!(queue.items[0].priority, 2.0);
 }
 
 fn swap_heap_path(heap: &mut [usize], mut index: usize, priorities: &[f64], up: bool) {
@@ -191,12 +197,9 @@ fn priority_queue_matches_swap_heap() {
             for (position, (&actual, &expected)) in
                 queue.items.iter().zip(&expected_heap).enumerate()
             {
-                assert_eq!(actual, EntryId(expected));
+                assert_eq!(actual.id, EntryId(expected));
                 assert_eq!(queue.entries[expected].index, Some(position));
-                assert_eq!(
-                    queue.entries[expected].priority.to_bits(),
-                    priorities[expected].to_bits()
-                );
+                assert_eq!(actual.priority.to_bits(), priorities[expected].to_bits());
             }
         }
     }
