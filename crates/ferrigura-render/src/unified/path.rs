@@ -61,7 +61,7 @@ fn js_min3(a: f64, b: f64, c: f64) -> f64 {
 
 /// Writes a coordinate of the pen, rounded as [`d3_number`] writes it, directly into `out`.
 #[inline]
-fn push_coord(out: &mut String, value: f64) {
+pub(super) fn push_coord(out: &mut String, value: f64) {
     push_number_text(out, d3_rounded(value));
 }
 

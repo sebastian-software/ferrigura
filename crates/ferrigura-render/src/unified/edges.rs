@@ -18,7 +18,7 @@ use super::line_jumps::{self, EdgeGeom, JUMP_RADIUS, JumpStyle, LineJumpConfig};
 use super::markers::{self, Kind};
 use super::path::{
     Curve, PathGeometry, QuadraticLengths, apply_marker_offsets, cubic_route_path, curve_path,
-    fix_corners, js_number, line_with_offset, marker_offset2, path_bounds,
+    fix_corners, js_number, line_with_offset, marker_offset2,
 };
 use crate::RenderError;
 use crate::svg::{escape, escape_into};
@@ -591,9 +591,9 @@ pub(crate) fn prepare_paths(
                 jump_radius: JUMP_RADIUS,
                 jump_style: style,
             };
-            for rewrite in line_jumps::apply_jumps_owned(geometries, &config) {
+            for rewrite in line_jumps::apply_jumps_owned(geometries, &config, &mut quadratics) {
                 let target = &mut painted[indices[rewrite.index]];
-                target.bbox = path_bounds(&rewrite.d).unwrap_or_default();
+                target.bbox = rewrite.bbox;
                 target.d = Some(rewrite.d);
                 if let Some(style) = rewrite.style {
                     target.style = style;

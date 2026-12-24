@@ -10,10 +10,12 @@
 //! shared line counts once, however many edges run on it, and the corners next to a hop give way
 //! so that the hop is drawn whole on a straight run, clear of the bend.
 
-use super::geom::Point;
+use ferrigura_model::value::push_number_text;
+
+use super::geom::{BBox, Point};
 use super::path::{
-    RoundedCorner, apply_marker_offsets, d3_number, path_length, pulled_back, rounded_corner,
-    rounded_corner_from_ends,
+    PathGeometry, QuadraticLengths, RoundedCorner, apply_marker_offsets, pulled_back, push_coord,
+    rounded_corner, rounded_corner_from_ends,
 };
 
 /// The radius of a hop, `JUMP_RADIUS` in `elk/lineHops.ts`.
@@ -107,13 +109,16 @@ pub struct Crossing {
     pub point: Point,
 }
 
-/// The result of a hop for one edge: its new `d`, and its new style when the dash array changed.
+/// The result of a hop for one edge: its new `d` with the box of that path, and its new style when
+/// the dash array changed.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Rewrite {
     /// The index of the edge in the slice the hops were applied to.
     pub index: usize,
     /// The new `d`.
     pub d: String,
+    /// The box of the new `d`.
+    pub bbox: BBox,
     /// The new style, when a neo dash array had to be recomputed.
     pub style: Option<String>,
 }
@@ -183,43 +188,50 @@ fn crossing_sits_in_rounded_corner(edge: &EdgeGeom, seg_index: usize, t: f64) ->
     leaving.is_some_and(|corner| seg_len - d < corner.cut_len)
 }
 
-/// Edge-level axis-aligned bounding box for fast pairwise rejection.
+/// Edge-level axis-aligned bounding box for fast pairwise rejection: unbounded for an edge with a
+/// point that is not finite, which no box rejects.
 #[derive(Debug, Clone, Copy)]
-enum EdgeBounds {
-    Empty,
-    Finite {
-        min_x: f64,
-        max_x: f64,
-        min_y: f64,
-        max_y: f64,
-    },
-    NonFinite,
+struct EdgeBounds {
+    min_x: f64,
+    max_x: f64,
+    min_y: f64,
+    max_y: f64,
+    finite: bool,
 }
 
 impl EdgeBounds {
     fn of(points: &[Point]) -> Self {
-        if points.len() < 2 {
-            return Self::Empty;
-        }
-        let mut min_x = f64::INFINITY;
-        let mut max_x = f64::NEG_INFINITY;
-        let mut min_y = f64::INFINITY;
-        let mut max_y = f64::NEG_INFINITY;
+        let mut bounds = Self {
+            min_x: f64::INFINITY,
+            max_x: f64::NEG_INFINITY,
+            min_y: f64::INFINITY,
+            max_y: f64::NEG_INFINITY,
+            finite: true,
+        };
         for &p in points {
             if !p.x.is_finite() || !p.y.is_finite() {
-                return Self::NonFinite;
+                return Self {
+                    min_x: f64::NEG_INFINITY,
+                    max_x: f64::INFINITY,
+                    min_y: f64::NEG_INFINITY,
+                    max_y: f64::INFINITY,
+                    finite: false,
+                };
             }
-            min_x = min_x.min(p.x);
-            max_x = max_x.max(p.x);
-            min_y = min_y.min(p.y);
-            max_y = max_y.max(p.y);
+            bounds.min_x = bounds.min_x.min(p.x);
+            bounds.max_x = bounds.max_x.max(p.x);
+            bounds.min_y = bounds.min_y.min(p.y);
+            bounds.max_y = bounds.max_y.max(p.y);
         }
-        Self::Finite {
-            min_x,
-            max_x,
-            min_y,
-            max_y,
-        }
+        bounds
+    }
+
+    /// Whether the boxes have no point in common.
+    fn is_apart(&self, other: &Self) -> bool {
+        self.max_x < other.min_x
+            || other.max_x < self.min_x
+            || self.max_y < other.min_y
+            || other.max_y < self.min_y
     }
 }
 
@@ -232,38 +244,12 @@ pub fn find_edge_intersections(edges: &[EdgeGeom]) -> Vec<Crossing> {
         .map(|edge| EdgeBounds::of(&edge.points))
         .collect();
     let mut crossings = Vec::new();
-    for i in 0..edges.len() {
-        let bi = bounds[i];
-        if matches!(bi, EdgeBounds::Empty) {
-            continue;
-        }
-        for j in i + 1..edges.len() {
-            let bj = bounds[j];
-            if matches!(bj, EdgeBounds::Empty) {
+    for (i, bi) in bounds.iter().enumerate() {
+        for (j, bj) in bounds.iter().enumerate().skip(i + 1) {
+            if bi.is_apart(bj) {
                 continue;
             }
-            let both_finite = match (bi, bj) {
-                (
-                    EdgeBounds::Finite {
-                        min_x: ax0,
-                        max_x: ax1,
-                        min_y: ay0,
-                        max_y: ay1,
-                    },
-                    EdgeBounds::Finite {
-                        min_x: bx0,
-                        max_x: bx1,
-                        min_y: by0,
-                        max_y: by1,
-                    },
-                ) => {
-                    if ax1 < bx0 || bx1 < ax0 || ay1 < by0 || by1 < ay0 {
-                        continue;
-                    }
-                    true
-                }
-                _ => false,
-            };
+            let both_finite = bi.finite && bj.finite;
             for (si, &[a1, a2]) in edges[i].points.array_windows::<2>().enumerate() {
                 let (ax0, ax1, ay0, ay1) = if both_finite {
                     (
@@ -325,8 +311,10 @@ pub fn find_edge_intersections(edges: &[EdgeGeom]) -> Vec<Crossing> {
 }
 
 /// `fmt` and `pointToString` of `lineJump.ts`: three digits, comma between the coordinates.
-fn point_text(point: Point) -> String {
-    format!("{},{}", d3_number(point.x), d3_number(point.y))
+fn push_point(out: &mut String, point: Point) {
+    push_coord(out, point.x);
+    out.push(',');
+    push_coord(out, point.y);
 }
 
 /// `getArcSweepFlag`: the sweep that bumps a hop to the conventional side.
@@ -351,26 +339,27 @@ struct JumpOnSegment {
     r: f64,
 }
 
-/// `emitJump`: the path commands that hop over the crossing.
+/// `emitJump`: writes the path commands that hop over the crossing, each after a space.
 fn emit_jump(
+    out: &mut String,
     jump: JumpOnSegment,
     (ux, uy): (f64, f64),
     sweep: u8,
     style: JumpStyle,
-) -> Vec<String> {
+) {
     let pre = Point::new(jump.point.x - ux * jump.r, jump.point.y - uy * jump.r);
     let post = Point::new(jump.point.x + ux * jump.r, jump.point.y + uy * jump.r);
-    let mut out = vec![format!("L{}", point_text(pre))];
+    out.push_str(" L");
+    push_point(out, pre);
     match style {
-        JumpStyle::Arc => out.push(format!(
-            "A{},{} 0 0 {sweep} {}",
-            d3_number(jump.r),
-            d3_number(jump.r),
-            point_text(post)
-        )),
-        JumpStyle::Gap => out.push(format!("M{}", point_text(post))),
+        JumpStyle::Arc => {
+            out.push_str(" A");
+            push_point(out, Point::new(jump.r, jump.r));
+            out.push_str(if sweep == 0 { " 0 0 0 " } else { " 0 0 1 " });
+        }
+        JumpStyle::Gap => out.push_str(" M"),
     }
-    out
+    push_point(out, post);
 }
 
 /// The points of an edge as the rewrite reads them: the marker offsets applied to the ends.
@@ -480,7 +469,9 @@ fn rewrite_with_corner_limits(
     let join_start = joined_corner(edge.joins.0, 1);
     let join_end = joined_corner(edge.joins.1, points.len().saturating_sub(2)).is_some();
     let first = join_start.map_or(points[0], |corner| corner.start);
-    let mut parts = vec![format!("M{}", point_text(first))];
+    let mut path = String::with_capacity(points.len() * 32 + jumps.len() * 48);
+    path.push('M');
+    push_point(&mut path, first);
     for (i, (&(a, b), seg_jumps)) in segs.iter().zip(&mut by_segment).enumerate() {
         let hidden = (join_start.is_some() && i == 0) || (join_end && i + 1 == segs.len());
         if hidden {
@@ -533,30 +524,27 @@ fn rewrite_with_corner_limits(
             if jump.r < min_useful_radius {
                 continue;
             }
-            parts.extend(emit_jump(*jump, (ux, uy), sweep, config.jump_style));
+            emit_jump(&mut path, *jump, (ux, uy), sweep, config.jump_style);
         }
 
         match upcoming {
             Some(corner) if rounded => {
                 if !hidden {
-                    parts.push(format!(
-                        "L{},{}",
-                        d3_number(corner.start.x),
-                        d3_number(corner.start.y)
-                    ));
+                    path.push_str(" L");
+                    push_point(&mut path, corner.start);
                 }
-                parts.push(format!(
-                    "Q{},{} {},{}",
-                    d3_number(points[i + 1].x),
-                    d3_number(points[i + 1].y),
-                    d3_number(corner.end.x),
-                    d3_number(corner.end.y)
-                ));
+                path.push_str(" Q");
+                push_point(&mut path, points[i + 1]);
+                path.push(' ');
+                push_point(&mut path, corner.end);
             }
-            _ => parts.push(format!("L{}", point_text(b))),
+            _ => {
+                path.push_str(" L");
+                push_point(&mut path, b);
+            }
         }
     }
-    parts.join(" ")
+    path
 }
 
 /// `curveSupportsLineHops`: `rounded`, `linear` and the steps take hops; the smoothing curves do
@@ -585,70 +573,38 @@ fn rendered_points(points: &[Point]) -> Vec<Point> {
     }
 }
 
+/// The property the dash array of a neo edge is written with.
+const DASH_ARRAY: &str = "stroke-dasharray";
+
 /// The dash array of a neo edge, `stroke-dasharray: 0 S L E`, read as the reference's regular
 /// expression reads it: the first match of `stroke-dasharray\s*:\s*0\s+([\d.]+)\s+[\d.]+\s+([\d.]+)`.
 /// Returns the captured `S` and `E`.
 fn dash_ends(style: &str) -> Option<(f64, f64)> {
-    let chars: Vec<char> = style.chars().collect();
-    let literal: Vec<char> = "stroke-dasharray".chars().collect();
-    for start in 0..chars.len() {
-        if chars.len() - start < literal.len() || chars[start..start + literal.len()] != literal[..]
-        {
-            continue;
-        }
-        let mut i = start + literal.len();
-        i = skip_spaces(&chars, i);
-        if chars.get(i) != Some(&':') {
-            continue;
-        }
-        i = skip_spaces(&chars, i + 1);
-        if chars.get(i) != Some(&'0') {
-            continue;
-        }
-        i += 1;
-        let Some(after_zero) = spaces_end(&chars, i) else {
-            continue;
-        };
-        let (s_token, after_s) = token(&chars, after_zero);
-        let Some(after_s_space) = spaces_end(&chars, after_s) else {
-            continue;
-        };
-        let (_, after_l) = token(&chars, after_s_space);
-        if after_l == after_s_space {
-            continue;
-        }
-        let Some(after_l_space) = spaces_end(&chars, after_l) else {
-            continue;
-        };
-        let (e_token, _) = token(&chars, after_l_space);
-        if e_token.is_empty() || s_token.is_empty() {
-            continue;
-        }
-        return Some((parse_float(&s_token), parse_float(&e_token)));
-    }
-    None
+    style.match_indices(DASH_ARRAY).find_map(|(at, property)| {
+        let value = style[at + property.len()..]
+            .trim_start()
+            .strip_prefix(':')?;
+        let rest = after_spaces(value.trim_start().strip_prefix('0')?)?;
+        let (s, rest) = token(rest)?;
+        let (_, rest) = token(after_spaces(rest)?)?;
+        let (e, _) = token(after_spaces(rest)?)?;
+        Some((parse_float(s), parse_float(e)))
+    })
 }
 
-fn skip_spaces(chars: &[char], mut i: usize) -> usize {
-    while i < chars.len() && chars[i].is_whitespace() {
-        i += 1;
-    }
-    i
+/// The text after one or more whitespace characters, or `None` when there are none.
+fn after_spaces(text: &str) -> Option<&str> {
+    let rest = text.trim_start();
+    (rest.len() < text.len()).then_some(rest)
 }
 
-/// The index after one or more whitespace characters, or `None` when there are none.
-fn spaces_end(chars: &[char], i: usize) -> Option<usize> {
-    let end = skip_spaces(chars, i);
-    (end > i).then_some(end)
-}
-
-/// The maximal run of digits and dots from `i`, and the index after it.
-fn token(chars: &[char], i: usize) -> (String, usize) {
-    let mut end = i;
-    while end < chars.len() && (chars[end].is_ascii_digit() || chars[end] == '.') {
-        end += 1;
-    }
-    (chars[i..end].iter().collect(), end)
+/// The run of digits and dots that `text` begins with, and the text after it, or `None` when it
+/// begins with something else.
+fn token(text: &str) -> Option<(&str, &str)> {
+    let end = text
+        .find(|c: char| !c.is_ascii_digit() && c != '.')
+        .unwrap_or(text.len());
+    (end > 0).then(|| text.split_at(end))
 }
 
 /// `parseFloat` of a run of digits and dots: the longest prefix that is a number, else NaN.
@@ -665,66 +621,57 @@ fn parse_float(text: &str) -> f64 {
 /// has no dash array of that shape.
 #[must_use]
 pub fn rewrite_dash_array(style: &str, length: f64) -> Option<String> {
-    let (s, e) = dash_ends(style)?;
-    let on_length = (length - s - e).max(0.0);
-    let dash = format!(
-        "0 {} {} {}",
-        super::path::js_number(s),
-        super::path::js_number(on_length),
-        super::path::js_number(e)
-    );
-    let replaced = replace_dash_declarations(style, &dash);
-    Some(collapse_semicolons(&replaced))
+    dash_ends(style).map(|ends| with_dash_ends(style, ends, length))
 }
 
-/// `/stroke-dasharray\s*:[^;]*;?/g` replaced by `stroke-dasharray: <dash>;`.
+/// The style with the dash array of a path of `length` with the hidden ends `s` and `e`.
+fn with_dash_ends(style: &str, (s, e): (f64, f64), length: f64) -> String {
+    let on_length = (length - s - e).max(0.0);
+    let mut dash = String::with_capacity(48);
+    dash.push_str("stroke-dasharray: 0 ");
+    push_number_text(&mut dash, s);
+    dash.push(' ');
+    push_number_text(&mut dash, on_length);
+    dash.push(' ');
+    push_number_text(&mut dash, e);
+    dash.push(';');
+    collapse_semicolons(&replace_dash_declarations(style, &dash))
+}
+
+/// `/stroke-dasharray\s*:[^;]*;?/g` replaced by the declaration `dash`.
 fn replace_dash_declarations(style: &str, dash: &str) -> String {
-    let chars: Vec<char> = style.chars().collect();
-    let literal: Vec<char> = "stroke-dasharray".chars().collect();
-    let mut out = String::new();
-    let mut i = 0;
-    while i < chars.len() {
-        if chars.len() - i >= literal.len() && chars[i..i + literal.len()] == literal[..] {
-            let mut j = skip_spaces(&chars, i + literal.len());
-            if chars.get(j) == Some(&':') {
-                j += 1;
-                while j < chars.len() && chars[j] != ';' {
-                    j += 1;
-                }
-                if j < chars.len() {
-                    j += 1;
-                }
-                out.push_str(&format!("stroke-dasharray: {dash};"));
-                i = j;
-                continue;
-            }
+    let mut out = String::with_capacity(style.len() + dash.len());
+    let mut rest = style;
+    while let Some(at) = rest.find(DASH_ARRAY) {
+        let after = &rest[at + DASH_ARRAY.len()..];
+        if let Some(value) = after.trim_start().strip_prefix(':') {
+            out.push_str(&rest[..at]);
+            out.push_str(dash);
+            rest = value.split_once(';').map_or("", |(_, next)| next);
+        } else {
+            out.push_str(&rest[..at + DASH_ARRAY.len()]);
+            rest = after;
         }
-        out.push(chars[i]);
-        i += 1;
     }
+    out.push_str(rest);
     out
 }
 
 /// `/;\s*;+/g` replaced by `;`.
 fn collapse_semicolons(style: &str) -> String {
-    let chars: Vec<char> = style.chars().collect();
-    let mut out = String::new();
-    let mut i = 0;
-    while i < chars.len() {
-        if chars[i] == ';' {
-            let mut j = skip_spaces(&chars, i + 1);
-            if chars.get(j) == Some(&';') {
-                while j < chars.len() && chars[j] == ';' {
-                    j += 1;
-                }
-                out.push(';');
-                i = j;
-                continue;
-            }
-        }
-        out.push(chars[i]);
-        i += 1;
+    let mut out = String::with_capacity(style.len());
+    let mut rest = style;
+    while let Some((before, after)) = rest.split_once(';') {
+        out.push_str(before);
+        out.push(';');
+        let next = after.trim_start();
+        rest = if next.starts_with(';') {
+            next.trim_start_matches(';')
+        } else {
+            after
+        };
     }
+    out.push_str(rest);
     out
 }
 
@@ -739,7 +686,7 @@ pub fn apply_jumps(edges: &[EdgeGeom], config: &LineJumpConfig) -> Vec<Rewrite> 
             .all(|p| p.x.is_finite() && p.y.is_finite())
     });
     if all_finite {
-        return apply_jumps_normalized(edges, config);
+        return apply_jumps_normalized(edges, config, &mut QuadraticLengths::default());
     }
     let rendered: Vec<EdgeGeom> = edges
         .iter()
@@ -748,13 +695,17 @@ pub fn apply_jumps(edges: &[EdgeGeom], config: &LineJumpConfig) -> Vec<Rewrite> 
             ..edge.clone()
         })
         .collect();
-    apply_jumps_normalized(&rendered, config)
+    apply_jumps_normalized(&rendered, config, &mut QuadraticLengths::default())
 }
 
 /// Owned variant of [`apply_jumps`] that normalizes non-finite points in place without cloning the
-/// edge geometries.
+/// edge geometries, and shares the lengths of the corners with the rest of the drawing.
 #[must_use]
-pub(crate) fn apply_jumps_owned(mut edges: Vec<EdgeGeom>, config: &LineJumpConfig) -> Vec<Rewrite> {
+pub(crate) fn apply_jumps_owned(
+    mut edges: Vec<EdgeGeom>,
+    config: &LineJumpConfig,
+    quadratics: &mut QuadraticLengths,
+) -> Vec<Rewrite> {
     for edge in &mut edges {
         if edge
             .points
@@ -764,10 +715,14 @@ pub(crate) fn apply_jumps_owned(mut edges: Vec<EdgeGeom>, config: &LineJumpConfi
             edge.points = rendered_points(&edge.points);
         }
     }
-    apply_jumps_normalized(&edges, config)
+    apply_jumps_normalized(&edges, config, quadratics)
 }
 
-fn apply_jumps_normalized(rendered: &[EdgeGeom], config: &LineJumpConfig) -> Vec<Rewrite> {
+fn apply_jumps_normalized(
+    rendered: &[EdgeGeom],
+    config: &LineJumpConfig,
+    quadratics: &mut QuadraticLengths,
+) -> Vec<Rewrite> {
     let crossings = find_edge_intersections(rendered);
     if crossings.is_empty() {
         return Vec::new();
@@ -801,9 +756,15 @@ fn apply_jumps_normalized(rendered: &[EdgeGeom], config: &LineJumpConfig) -> Vec
             _ => continue,
         }
         let d = rewrite_with_corner_limits(edge, jumps, config, limits);
-        let style =
-            dash_ends(&edge.style).and_then(|_| rewrite_dash_array(&edge.style, path_length(&d)));
-        rewrites.push(Rewrite { index, d, style });
+        let geometry = PathGeometry::parse(&d);
+        let style = dash_ends(&edge.style)
+            .map(|ends| with_dash_ends(&edge.style, ends, geometry.length_with(quadratics)));
+        rewrites.push(Rewrite {
+            index,
+            d,
+            bbox: geometry.bounds().unwrap_or_default(),
+            style,
+        });
     }
     rewrites
 }
@@ -1129,6 +1090,27 @@ mod tests {
     }
 
     #[test]
+    fn a_dash_array_is_found_and_replaced_as_the_regular_expressions_do() {
+        // The first declaration of the right shape gives the ends; every declaration is replaced.
+        let style = "stroke-dasharray:3;é stroke-dasharray\u{a0}:\t0  1.5 7 2 9; ;;x; y;stroke-dasharray;stroke-dasharray: 5";
+        assert_eq!(dash_ends(style), Some((1.5, 2.0)));
+        assert_eq!(
+            rewrite_dash_array(style, 10.0).as_deref(),
+            Some(
+                "stroke-dasharray: 0 1.5 6.5 2;é stroke-dasharray: 0 1.5 6.5 2;x; y;stroke-dasharray;stroke-dasharray: 0 1.5 6.5 2;"
+            )
+        );
+        for other in [
+            "stroke-dasharray: 00 1 2 3",
+            "stroke-dasharray: 0 1 2",
+            "stroke-dasharray: 0 1 a 3",
+            "stroke-dasharray 0 1 2 3",
+        ] {
+            assert_eq!(dash_ends(other), None, "{other}");
+        }
+    }
+
+    #[test]
     fn a_style_without_a_dash_array_is_left_alone() {
         assert_eq!(rewrite_dash_array("stroke:#f00;;;stroke:#f00", 10.0), None);
     }
@@ -1165,7 +1147,11 @@ mod tests {
             assert_eq!(crossing.jump_edge, i * 2);
             assert_eq!(crossing.other_edge, i * 2 + 1);
         }
-        let rewrites = apply_jumps_owned(edges, &config(JumpStyle::Arc));
+        let rewrites = apply_jumps_owned(
+            edges,
+            &config(JumpStyle::Arc),
+            &mut QuadraticLengths::default(),
+        );
         assert_eq!(rewrites.len(), 200);
         for (i, rewrite) in rewrites.iter().enumerate() {
             assert_eq!(rewrite.index, i * 2);
