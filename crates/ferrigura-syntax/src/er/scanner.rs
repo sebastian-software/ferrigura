@@ -77,10 +77,10 @@ pub(crate) enum Kind {
 }
 
 /// One token: its kind, its text as the lexer matched it, and its byte offset.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Token {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Token<'a> {
     pub kind: Kind,
-    pub value: String,
+    pub value: &'a str,
     pub start: usize,
 }
 
@@ -226,7 +226,7 @@ impl Index {
 }
 
 /// Tokenizes the ER text. The last token is always [`Kind::End`].
-pub(crate) fn tokenize(text: &str) -> Result<Vec<Token>, LexError> {
+pub(crate) fn tokenize(text: &str) -> Result<Vec<Token<'_>>, LexError> {
     let mut lexer = Lexer {
         states: StateStack::new(State::Initial),
         done: false,
@@ -256,17 +256,17 @@ pub(crate) fn tokenize(text: &str) -> Result<Vec<Token>, LexError> {
         if let Some(kind) = hit.kind {
             tokens.push(Token {
                 kind,
-                value: text[start..pos].to_owned(),
+                value: &text[start..pos],
                 start,
             });
         }
     }
 }
 
-fn end_token(offset: usize) -> Token {
+fn end_token<'a>(offset: usize) -> Token<'a> {
     Token {
         kind: Kind::End,
-        value: String::new(),
+        value: "",
         start: offset,
     }
 }
@@ -352,15 +352,16 @@ impl Lexer {
 
     /// The rules of `INITIAL`, in the order of the grammar.
     fn initial(&mut self, pos: usize, rest: &str) -> Option<Hit> {
-        if let Some(len) = delimited_len(rest, "accTitle", ':') {
+        let acc = starts_with_ci(rest, "acc");
+        if acc && let Some(len) = delimited_len(rest, "accTitle", ':') {
             self.states.push(State::AccTitle);
             return hit(len, Kind::AccTitle);
         }
-        if let Some(len) = delimited_len(rest, "accDescr", ':') {
+        if acc && let Some(len) = delimited_len(rest, "accDescr", ':') {
             self.states.push(State::AccDescr);
             return hit(len, Kind::AccDescr);
         }
-        if let Some(len) = delimited_len(rest, "accDescr", '{') {
+        if acc && let Some(len) = delimited_len(rest, "accDescr", '{') {
             self.states.push(State::AccDescrMulti);
             return silent(len);
         }
@@ -591,9 +592,15 @@ fn literal_len(rest: &str, literal: &str, boundary: bool) -> Option<usize> {
 
 /// Whether `text` starts with `literal`, comparing ASCII letters without case.
 fn starts_with_ci(text: &str, literal: &str) -> bool {
-    text.as_bytes()
-        .get(..literal.len())
-        .is_some_and(|head| head.eq_ignore_ascii_case(literal.as_bytes()))
+    let (text, literal) = (text.as_bytes(), literal.as_bytes());
+    // Most literals differ from the text in their first character.
+    if let (Some(first), Some(expected)) = (text.first(), literal.first())
+        && !first.eq_ignore_ascii_case(expected)
+    {
+        return false;
+    }
+    text.get(..literal.len())
+        .is_some_and(|head| head.eq_ignore_ascii_case(literal))
 }
 
 /// `[0-9]+\.[0-9]+`.

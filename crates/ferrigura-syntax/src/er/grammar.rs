@@ -16,14 +16,14 @@ const MAX_DEPTH: usize = 128;
 /// The parser: the tokens, a position, and the DB the actions write to.
 pub(crate) struct Parser<'a> {
     source: Source<'a>,
-    tokens: Vec<Token>,
+    tokens: Vec<Token<'a>>,
     pos: usize,
     depth: usize,
     db: ErDb,
 }
 
 impl<'a> Parser<'a> {
-    pub(crate) fn new(source: Source<'a>, tokens: Vec<Token>, db: ErDb) -> Self {
+    pub(crate) fn new(source: Source<'a>, tokens: Vec<Token<'a>>, db: ErDb) -> Self {
         Self {
             source,
             tokens,
@@ -63,18 +63,18 @@ impl<'a> Parser<'a> {
     }
 
     /// Takes the current token and moves past it.
-    fn take(&mut self) -> Result<Token, ParseError> {
+    fn take(&mut self) -> Result<Token<'a>, ParseError> {
         let token = self
             .tokens
             .get(self.pos)
-            .cloned()
+            .copied()
             .ok_or_else(|| self.error_here("unexpected end of the diagram"))?;
         self.bump();
         Ok(token)
     }
 
     /// Takes the current token if it is of `kind`, and fails otherwise.
-    fn expect(&mut self, kind: Kind) -> Result<Token, ParseError> {
+    fn expect(&mut self, kind: Kind) -> Result<Token<'a>, ParseError> {
         if self.kind() == kind {
             self.take()
         } else {
@@ -141,18 +141,18 @@ impl<'a> Parser<'a> {
             | Kind::EntityOne => self.entity_statement(),
             Kind::AccTitle => {
                 self.bump();
-                let value = js_trim(&self.expect(Kind::AccTitleValue)?.value).to_owned();
+                let value = js_trim(self.expect(Kind::AccTitleValue)?.value).to_owned();
                 self.db.set_acc_title(&value);
                 Ok(vec![Member::from(value.as_str())])
             }
             Kind::AccDescr => {
                 self.bump();
-                let value = js_trim(&self.expect(Kind::AccDescrValue)?.value).to_owned();
+                let value = js_trim(self.expect(Kind::AccDescrValue)?.value).to_owned();
                 self.db.set_acc_description(&value);
                 Ok(vec![Member::from(value.as_str())])
             }
             Kind::AccDescrMultiValue => {
-                let value = js_trim(&self.take()?.value).to_owned();
+                let value = js_trim(self.take()?.value).to_owned();
                 self.db.set_acc_description(&value);
                 Ok(vec![Member::from(value.as_str())])
             }
@@ -263,16 +263,16 @@ impl<'a> Parser<'a> {
 
     /// `attributeType attributeName [keys] [comment]`.
     fn attribute(&mut self) -> Result<ErAttribute, ParseError> {
-        let mut attr_type = self.take()?.value;
+        let mut attr_type = self.take()?.value.to_owned();
         if self.eat(Kind::Literal('?')) {
             attr_type.push('?');
         }
-        let name = self.expect(Kind::AttributeWord)?.value;
+        let name = self.expect(Kind::AttributeWord)?.value.to_owned();
         let mut keys = Vec::new();
         if self.kind() == Kind::AttributeKey {
-            keys.push(self.take()?.value);
+            keys.push(self.take()?.value.to_owned());
             while self.eat(Kind::Literal(',')) {
-                keys.push(self.expect(Kind::AttributeKey)?.value);
+                keys.push(self.expect(Kind::AttributeKey)?.value.to_owned());
             }
         }
         let comment = if self.kind() == Kind::Comment {
@@ -299,7 +299,7 @@ impl<'a> Parser<'a> {
                 let token = self.take()?;
                 Ok(match token.kind {
                     Kind::EntityName => token.value.replace('"', ""),
-                    _ => token.value,
+                    _ => token.value.to_owned(),
                 })
             }
             _ => Err(self.error_here("expected an entity name")),
@@ -310,7 +310,7 @@ impl<'a> Parser<'a> {
     fn role(&mut self) -> Result<String, ParseError> {
         match self.kind() {
             Kind::Word | Kind::EntityName => Ok(self.take()?.value.replace('"', "")),
-            Kind::UnicodeText => Ok(self.take()?.value),
+            Kind::UnicodeText => Ok(self.take()?.value.to_owned()),
             _ => Err(self.error_here("expected a role")),
         }
     }
@@ -347,16 +347,16 @@ impl<'a> Parser<'a> {
 
     /// `idList`: one or more tokens of `kind`, separated by commas.
     fn id_list(&mut self, kind: Kind) -> Result<Vec<String>, ParseError> {
-        let mut ids = vec![self.expect(kind)?.value];
+        let mut ids = vec![self.expect(kind)?.value.to_owned()];
         while self.eat(Kind::Comma) {
-            ids.push(self.expect(kind)?.value);
+            ids.push(self.expect(kind)?.value.to_owned());
         }
         Ok(ids)
     }
 
     /// `classDef idList stylesOpt separator`. The statement's value is the keyword as written.
     fn class_def(&mut self) -> Result<Vec<Member>, ParseError> {
-        let keyword = self.take()?.value;
+        let keyword = self.take()?.value.to_owned();
         let ids = self.id_list(Kind::StyleText)?;
         let styles = self.styles()?;
         self.style_separator()?;
@@ -366,7 +366,7 @@ impl<'a> Parser<'a> {
 
     /// `class idList idList`: the first list names the entities, the second the classes.
     fn class_statement(&mut self) -> Result<Vec<Member>, ParseError> {
-        let keyword = self.take()?.value;
+        let keyword = self.take()?.value.to_owned();
         let ids = self.id_list(Kind::UnicodeText)?;
         let names = self.id_list(Kind::UnicodeText)?;
         self.db.set_class(&ids, &names);
@@ -375,7 +375,7 @@ impl<'a> Parser<'a> {
 
     /// `style idList stylesOpt separator`.
     fn style_statement(&mut self) -> Result<Vec<Member>, ParseError> {
-        let keyword = self.take()?.value;
+        let keyword = self.take()?.value.to_owned();
         let ids = self.id_list(Kind::StyleText)?;
         let styles = self.styles()?;
         self.style_separator()?;
@@ -396,7 +396,7 @@ impl<'a> Parser<'a> {
     fn style(&mut self) -> Result<String, ParseError> {
         let mut text = String::new();
         while matches!(self.kind(), Kind::StyleText | Kind::Colon | Kind::Brkt) {
-            text.push_str(&self.take()?.value);
+            text.push_str(self.take()?.value);
         }
         if text.is_empty() {
             return Err(self.error_here("expected a style"));
