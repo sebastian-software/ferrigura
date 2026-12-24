@@ -372,7 +372,7 @@ pub fn find_common_ancestor(
 ) -> Option<String> {
     let ancestor = super::elk_tree::find_common_ancestor(id1, id2, parent_by_id);
     // `calcOffset` treats the root by name.
-    (ancestor != "root").then_some(ancestor)
+    (ancestor != "root").then(|| ancestor.to_owned())
 }
 
 #[cfg(test)]

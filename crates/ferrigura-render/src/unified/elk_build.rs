@@ -134,8 +134,8 @@ pub fn build(data: &LayoutData, config: &Config<'_>) -> ElkInput {
     state.parent_by_id = parent_by_id;
     state.children_by_id = children_by_id;
 
-    let mut arena: Vec<Work> = Vec::new();
-    let mut index: HashMap<String, usize> = HashMap::new();
+    let mut arena: Vec<Work<'_>> = Vec::with_capacity(data.nodes.len());
+    let mut index: HashMap<&str, usize> = HashMap::with_capacity(data.nodes.len());
     let root_children = add_vertices(data, None, section, &mut arena, &mut index, 0);
     let mut edges = add_edges(data);
     configure_subgraph_nodes(
@@ -312,16 +312,16 @@ const REGIONS_IN_A_ROW: f64 = 1.0e6;
 /// A node of the reference's `nodeDb`: the ELK node under construction, with the fields of the
 /// layout data that the later steps read.
 #[derive(Debug, Clone, Default)]
-struct Work {
-    id: String,
-    parent_id: Option<String>,
+struct Work<'a> {
+    id: &'a str,
+    parent_id: Option<&'a str>,
     is_group: bool,
-    label: String,
+    label: &'a str,
     padding: f64,
-    shape: String,
-    dir: Option<String>,
+    shape: &'a str,
+    dir: Option<&'a str>,
     /// `metadata.algorithm` as the layout data gives it.
-    raw_algorithm: Option<Value>,
+    raw_algorithm: Option<&'a Value>,
     /// The container algorithm the layout uses, decided in [`configure_subgraph_nodes`].
     container_algorithm: Option<Value>,
     label_data: LabelData,
@@ -567,7 +567,7 @@ pub fn build_subgraph_layout_options(
     let label_h = node.label_data.height;
     let preset = resolve_elk_preset(elk.map(|config| config.preset.as_str()));
 
-    let mut options = LayoutOptions::default();
+    let mut options = LayoutOptions::with_capacity(28);
     // Every group gets its painted title width as a floor. Containers that run their own algorithm
     // override that floor with a wider, label-plus-both-paddings minimum.
     for (key, value) in group_title_size_options(node.shape, pad, node.label_data) {
@@ -868,7 +868,7 @@ fn root_algorithm(layout: &str, warnings: &mut Vec<String>) -> &'static str {
 /// set by the caller, which replaces the placeholder `DOWN` in place.
 fn root_layout_options(elk: &MermaidConfigElk, algorithm: &str) -> LayoutOptions {
     let preset = resolve_elk_preset(Some(elk.preset.as_str()));
-    let mut options = LayoutOptions::default();
+    let mut options = LayoutOptions::with_capacity(28);
     set(
         &mut options,
         "elk.hierarchyHandling",
@@ -1008,12 +1008,12 @@ fn label_data_of(node: &Node, section: &Section<'_>) -> LabelData {
 
 /// Adds the children of `parent` and, recursively, of every subgraph among them (`addVertices`).
 /// Returns the arena positions of the children in layout-data order.
-fn add_vertices(
-    data: &LayoutData,
+fn add_vertices<'a>(
+    data: &'a LayoutData,
     parent: Option<&str>,
     section: &Section<'_>,
-    arena: &mut Vec<Work>,
-    index: &mut HashMap<String, usize>,
+    arena: &mut Vec<Work<'a>>,
+    index: &mut HashMap<&'a str, usize>,
     depth: usize,
 ) -> Vec<usize> {
     if depth > super::pipeline::MAX_HIERARCHY_DEPTH {
@@ -1027,21 +1027,21 @@ fn add_vertices(
     {
         let position = arena.len();
         arena.push(Work {
-            id: node.id.clone(),
-            parent_id: node.parent_id.clone(),
+            id: &node.id,
+            parent_id: node.parent_id.as_deref(),
             is_group: node.is_group,
-            label: node.label.clone(),
+            label: &node.label,
             padding: node.padding,
-            shape: node.shape.clone(),
-            dir: node.dir.clone(),
-            raw_algorithm: node.metadata.get("algorithm").cloned(),
+            shape: &node.shape,
+            dir: node.dir.as_deref(),
+            raw_algorithm: node.metadata.get("algorithm"),
             label_data: label_data_of(node, section),
             width: node.width.unwrap_or(0.0),
             height: node.height.unwrap_or(0.0),
             labels: node.beside.iter().map(|&room| beside_label(room)).collect(),
             ..Work::default()
         });
-        index.insert(node.id.clone(), position);
+        index.insert(&node.id, position);
         added.push(position);
         if node.is_group {
             let children = add_vertices(data, Some(&node.id), section, arena, index, depth + 1);
@@ -1130,7 +1130,7 @@ fn terminal_elk_label(edge: &Edge) -> impl Fn(&Terminal) -> JsonLabel + '_ {
 
 /// The options of an edge label: its position in the middle of the edge.
 fn edge_label_options() -> LayoutOptions {
-    let mut options = LayoutOptions::default();
+    let mut options = LayoutOptions::with_capacity(2);
     set(&mut options, "edgeLabels.inline", text("true"));
     set(&mut options, "edgeLabels.placement", text("CENTER"));
     options
@@ -1143,11 +1143,14 @@ fn configure_subgraph_nodes(
     data: &LayoutData,
     section: &Section<'_>,
     algorithm: &str,
-    arena: &mut [Work],
-    index: &HashMap<String, usize>,
+    arena: &mut [Work<'_>],
+    index: &HashMap<&str, usize>,
     children_by_id: &HashMap<String, Vec<String>>,
     warnings: &mut Vec<String>,
 ) {
+    if children_by_id.is_empty() {
+        return;
+    }
     let legends = section.roles != crate::style::Roles::Class
         && section
             .flowchart
@@ -1163,14 +1166,13 @@ fn configure_subgraph_nodes(
         .flat_map(|edge| [&edge.start, &edge.end])
         .collect();
     for node in &data.nodes {
-        let Some(&position) = index.get(&node.id) else {
+        let Some(&position) = index.get(node.id.as_str()) else {
             continue;
         };
         if !children_by_id.contains_key(&node.id) {
             continue;
         }
-        let container =
-            decide_container_algorithm(arena[position].raw_algorithm.as_ref(), warnings);
+        let container = decide_container_algorithm(arena[position].raw_algorithm, warnings);
         let work = &mut arena[position];
         work.container_algorithm = container;
         // A legend shares the border. Keep a full title row when an edge terminates
@@ -1181,7 +1183,7 @@ fn configure_subgraph_nodes(
         work.labels.insert(
             0,
             JsonLabel {
-                text: Some(work.label.clone()),
+                text: Some(work.label.to_owned()),
                 width: Some(work.label_data.width),
                 height: Some(work.label_data.height),
                 ..JsonLabel::default()
@@ -1189,8 +1191,8 @@ fn configure_subgraph_nodes(
         );
         let options = build_subgraph_layout_options(
             &SubgraphNode {
-                dir: work.dir.as_deref(),
-                shape: Some(work.shape.as_str()),
+                dir: work.dir,
+                shape: Some(work.shape),
                 padding: work.padding,
                 label_data: work.label_data,
                 metadata_algorithm: work.container_algorithm.as_ref(),
@@ -1225,8 +1227,8 @@ fn decide_container_algorithm(
 /// (`configureCrossHierarchyEdges`).
 fn configure_cross_hierarchy_edges(
     edges: &[JsonEdge],
-    arena: &mut [Work],
-    index: &HashMap<String, usize>,
+    arena: &mut [Work<'_>],
+    index: &HashMap<&str, usize>,
     parent_by_id: &HashMap<String, String>,
 ) {
     for edge in edges {
@@ -1239,8 +1241,8 @@ fn configure_cross_hierarchy_edges(
         };
         if arena[source_position].parent_id != arena[target_position].parent_id {
             let ancestor = find_common_ancestor(source, target, parent_by_id);
-            set_include_children_policy(arena, index, source, &ancestor);
-            set_include_children_policy(arena, index, target, &ancestor);
+            set_include_children_policy(arena, index, source, ancestor);
+            set_include_children_policy(arena, index, target, ancestor);
         }
     }
 }
@@ -1254,19 +1256,17 @@ fn first_end(ends: &[String]) -> &str {
 /// (`setIncludeChildrenPolicy`). A container with its own algorithm loses it, and gets the title
 /// floor of a plain subgraph back.
 fn set_include_children_policy(
-    arena: &mut [Work],
-    index: &HashMap<String, usize>,
+    arena: &mut [Work<'_>],
+    index: &HashMap<&str, usize>,
     node_id: &str,
     ancestor_id: &str,
 ) {
-    let mut current = node_id.to_owned();
+    let mut current = node_id;
     for _ in 0..arena.len() {
-        let Some(&position) = index.get(&current) else {
+        let Some(&position) = index.get(current) else {
             return;
         };
         let work = &mut arena[position];
-        let title =
-            group_title_size_options(Some(work.shape.as_str()), work.padding, work.label_data);
         let options = work
             .layout_options
             .get_or_insert_with(LayoutOptions::default);
@@ -1274,13 +1274,15 @@ fn set_include_children_policy(
             == Some("SEPARATE_CHILDREN");
         if separate && work.container_algorithm.is_some() {
             clear_container_algorithm_options(options);
-            for (key, value) in title {
+            for (key, value) in
+                group_title_size_options(Some(work.shape), work.padding, work.label_data)
+            {
                 set(options, key, value);
             }
         }
         set(options, "elk.hierarchyHandling", text("INCLUDE_CHILDREN"));
 
-        match work.parent_id.clone() {
+        match work.parent_id {
             Some(parent) if current != ancestor_id && !parent.is_empty() => current = parent,
             _ => return,
         }
@@ -1294,18 +1296,9 @@ fn reverse_subgraph_feedback_edges(
     parent_by_id: &HashMap<String, String>,
     reversed: &mut HashSet<String>,
 ) {
-    let pairs: Vec<(String, String)> = edges
+    let ends: Vec<(&str, &str)> = edges
         .iter()
-        .map(|edge| {
-            (
-                first_end(&edge.sources).to_owned(),
-                first_end(&edge.targets).to_owned(),
-            )
-        })
-        .collect();
-    let ends: Vec<(&str, &str)> = pairs
-        .iter()
-        .map(|(source, target)| (source.as_str(), target.as_str()))
+        .map(|edge| (first_end(&edge.sources), first_end(&edge.targets)))
         .collect();
     let flags = find_subgraph_feedback_edges(&ends, parent_by_id);
     for (edge, flag) in edges.iter_mut().zip(flags) {
@@ -1343,11 +1336,11 @@ fn order_nested_edge_ends(edges: &mut [JsonEdge], parents: &HashMap<String, Stri
 /// Pins the entry node of each cyclic container to the first layer (`applyCyclicEntryConstraint`).
 fn apply_cyclic_entry_constraint(
     data: &LayoutData,
-    arena: &mut [Work],
-    index: &HashMap<String, usize>,
+    arena: &mut [Work<'_>],
+    index: &HashMap<&str, usize>,
 ) {
     for id in find_cyclic_entry_nodes(&data.nodes, &data.edges) {
-        if let Some(&position) = index.get(&id) {
+        if let Some(&position) = index.get(id.as_str()) {
             let options = arena[position]
                 .layout_options
                 .get_or_insert_with(LayoutOptions::default);
@@ -1362,12 +1355,12 @@ fn apply_cyclic_entry_constraint(
 
 /// The elkjs node of an arena position, with its children (the `nodeDb` objects of the reference,
 /// in the order elkjs reads them).
-fn to_json(arena: &mut [Work], position: usize) -> JsonNode {
+fn to_json(arena: &mut [Work<'_>], position: usize) -> JsonNode {
     // add_vertices allocates a fresh position for each occurrence, even for duplicate IDs.
     // Each position therefore belongs to exactly one parent and can be consumed here.
     let work = std::mem::take(&mut arena[position]);
     JsonNode {
-        id: work.id,
+        id: work.id.to_owned(),
         width: (!work.is_group).then_some(work.width),
         height: (!work.is_group).then_some(work.height),
         layout_options: work.layout_options,
