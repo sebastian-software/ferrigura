@@ -1402,6 +1402,43 @@ mod tests {
     }
 
     #[test]
+    fn a_color_is_a_text_khroma_reads() {
+        for color in [
+            "#fff",
+            "#FFF8",
+            "#1a2B3c",
+            "#1a2b3c4d",
+            "red",
+            "RebeccaPurple",
+            "transparent",
+            "rgb(1, 2, 3)",
+            "rgba(1, 2, 3, 0.5)",
+            "hsl(120, 50%, 50%)",
+        ] {
+            assert!(is_color(color), "{color}");
+            assert!(luminance(color).is_ok(), "{color}");
+        }
+        for other in [
+            "",
+            "#",
+            "#12",
+            "#12345",
+            "#1234567",
+            "#ggg",
+            "#+12",
+            "fff",
+            "unreadable",
+            "rgb(1, 2)",
+            "rgb(1., 2, 3)",
+            "rgb(1e, 2, 3)",
+            "url(#a)",
+        ] {
+            assert!(!is_color(other), "{other}");
+            assert!(luminance(other).is_err(), "{other}");
+        }
+    }
+
+    #[test]
     fn khroma_covers_channel_conversion_alpha_exponents_luminance_and_errors() {
         // Mixing RGB and HSL adjustments fails with khroma's error.
         assert!(adjust("#112233", &[(Channel::R, 5.0), (Channel::H, 10.0)]).is_err());
