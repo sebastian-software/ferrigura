@@ -7,13 +7,15 @@
 //! of the folded layers, with a binary indexed tree over the port positions. Where a port has
 //! several edges, the hyperedge counter takes over (see `hyperedge`). In a layer with north/south
 //! port dummies, the implicit edges between the dummies and their nodes' ports are counted too
-//! (`countNorthSouthPortCrossingsInLayer`).
+//! (`countNorthSouthPortCrossingsInLayer`). A graph whose edges all run from an eastern to a western
+//! port of the next layer has none of the in-layer crossings, and is counted by `facing`.
 //!
 //! The queries of `CrossingsCounter` that only the greedy switch asks (`switchNodes`, `switchPorts`,
 //! `countCrossingsBetweenPortsInBothOrders`, `countInLayerCrossingsBetweenNodesInBothOrders` and the
 //! two initializations they need) are `CrossingsCounter` below. Its port positions are the caller's
 //! array, because two counters of the greedy switch share one.
 
+mod facing;
 mod hyperedge;
 
 use std::collections::BTreeMap;
@@ -109,6 +111,9 @@ pub(super) struct AllCrossingsCounter {
     has_hyperedges_east_of_index: Vec<bool>,
     /// `hasNorthSouthPorts`: a layer with a north/south port dummy.
     has_north_south_ports: Vec<bool>,
+    /// Whether [`facing`] counts the crossings between the layers.
+    is_facing: bool,
+    facing_scratch: facing::Scratch,
     /// `portPositions`, indexed by port. It is shared by the between-layer and the hyperedge counting,
     /// and keeps its values between the calls, as the Java array does.
     port_positions: Vec<usize>,
@@ -143,7 +148,10 @@ impl AllCrossingsCounter {
                 }
             }
         }
+        let is_facing = !has_north_south_ports.contains(&true) && facing::applies(net, layout);
         AllCrossingsCounter {
+            is_facing,
+            facing_scratch: facing::Scratch::default(),
             has_hyperedges_east_of_index,
             has_north_south_ports,
             port_positions: vec![0; net.graph().ports.len()],
@@ -162,10 +170,30 @@ impl AllCrossingsCounter {
         let Some(last) = order.len().checked_sub(1) else {
             return 0;
         };
+        if self.is_facing {
+            return self.count_all_facing(net, layout);
+        }
         let mut crossings = self.in_layer_on_side(net, layout, &order[0], PortSide::WEST);
         crossings += self.in_layer_on_side(net, layout, &order[last], PortSide::EAST);
         for index in 0..order.len() {
             crossings += self.count_crossings_at(net, layout, index);
+        }
+        crossings
+    }
+
+    /// `countAllCrossings` for a graph `facing` counts.
+    fn count_all_facing(&mut self, net: &Net, layout: &Layout) -> i32 {
+        let mut crossings = 0;
+        for (index, layers) in layout.order.windows(2).enumerate() {
+            let (left, right) = (&layers[0], &layers[1]);
+            let positions = &mut self.port_positions;
+            let tree = &mut self.index_tree;
+            crossings += if self.has_hyperedges_east_of_index[index] {
+                let scratch = &mut self.facing_scratch;
+                facing::count_hyperedges(net, layout, positions, tree, scratch, left, right)
+            } else {
+                facing::count_edges(net, layout, positions, tree, left, right)
+            };
         }
         crossings
     }
@@ -984,6 +1012,57 @@ mod tests {
             .count_crossings_between_ports_in_both_orders(&net, p, q, &mut positions)
             .unwrap();
         assert_eq!(counts, (1, 0));
+    }
+
+    /// Random graphs whose edges run from eastern to western ports of the next layer, with one edge
+    /// or a few per port, count the same crossings with and without `facing`.
+    #[test]
+    fn facing_layers_count_as_the_general_way() {
+        let mut random = crate::java::random::Random::new(7);
+        let mut draw = |bound: usize| random.next_int().unsigned_abs() as usize % bound;
+        let mut hyperedges = 0;
+        for round in 0..400 {
+            // Every fortieth graph has more than 64 ports in a layer.
+            let width = if round % 40 == 0 { 40 } else { 1 + draw(7) };
+            let layers: Vec<Vec<usize>> = (0..3)
+                .map(|layer| (layer * width..(layer + 1) * width).collect())
+                .collect();
+            let mut graph = graph(3 * width, layers.clone());
+            let shared = round % 3 != 0;
+            for left in 0..2 {
+                for _ in 0..draw(3 * width + 1) {
+                    let ends = [(left, PortSide::EAST), (left + 1, PortSide::WEST)];
+                    let [source, target] = ends.map(|(layer, side)| {
+                        let node = layer * width + draw(width);
+                        let ports = &graph.nodes[node].ports;
+                        let of_side = ports.iter().copied().find(|&p| graph.ports[p].side == side);
+                        match of_side.filter(|_| shared && draw(2) == 0) {
+                            Some(port) => port,
+                            None => add_port(&mut graph, node, side),
+                        }
+                    });
+                    connect(&mut graph, source, target);
+                }
+            }
+            let mut order = layers;
+            for layer in &mut order {
+                for index in (1..layer.len()).rev() {
+                    layer.swap(index, draw(index + 1));
+                }
+            }
+            let layout = Layout {
+                order,
+                node_ports: graph.nodes.iter().map(|node| node.ports.clone()).collect(),
+            };
+            let net = Net::new(&graph);
+            let mut counter = AllCrossingsCounter::new(&net, &layout);
+            assert!(counter.is_facing);
+            hyperedges += usize::from(counter.has_hyperedges_east_of_index.contains(&true));
+            let count = counter.count_all(&net, &layout);
+            counter.is_facing = false;
+            assert_eq!(count, counter.count_all(&net, &layout), "round {round}");
+        }
+        assert!(hyperedges > 200, "{hyperedges}");
     }
 
     #[test]
