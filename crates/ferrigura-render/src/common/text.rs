@@ -310,6 +310,8 @@ pub fn text_dimensions(text: &str, style: &TextStyle) -> Result<TextDimensions, 
 pub struct TextMemo {
     /// The key of the current look-up, written in place.
     key: String,
+    /// The last font size and weight, with the text they have in a key.
+    numbers: (Option<(f64, f64)>, String),
     dimensions: HashMap<String, TextDimensions>,
     wraps: HashMap<String, String>,
     breaks: HashMap<String, BreakString>,
@@ -346,7 +348,15 @@ impl TextMemo {
     ) -> Result<TextDimensions, MeasureError> {
         self.key.clear();
         self.key.push_str(text);
-        push_style_key(&mut self.key, style);
+        let (last, numbers) = &mut self.numbers;
+        if *last != Some((style.font_size, style.font_weight)) {
+            *last = Some((style.font_size, style.font_weight));
+            numbers.clear();
+            push_number(numbers, style.font_size);
+            push_number(numbers, style.font_weight);
+        }
+        self.key.push_str(numbers);
+        self.key.push_str(&style.font_family);
         if let Some(cached) = self.dimensions.get(&self.key) {
             return Ok(*cached);
         }
