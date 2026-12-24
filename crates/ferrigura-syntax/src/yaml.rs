@@ -2535,6 +2535,13 @@ mod tests {
         assert_eq!(value("a: 1_000"), pair("a", Yaml::String("1_000".into())));
         assert_eq!(value("a: -.5"), pair("a", Yaml::String("-.5".into())));
         assert_eq!(value("a: 1e400"), pair("a", Yaml::String("1e400".into())));
+        assert_eq!(value("a: 1.5E-2"), pair("a", Yaml::Number(0.015)));
+        for text in ["1e", "1e+", "1e5x", "1.5.2"] {
+            assert_eq!(
+                value(&format!("a: {text}")),
+                pair("a", Yaml::String(text.into()))
+            );
+        }
     }
 
     #[test]

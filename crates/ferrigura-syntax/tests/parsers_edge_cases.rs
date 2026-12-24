@@ -163,6 +163,16 @@ gantt
     assert_eq!(gantt::is_invalid_date(&diag, jan3), Ok(true));
     assert_eq!(gantt::is_invalid_date(&diag, jan6), Ok(false));
 
+    // An invalid date is on no weekend and has no date; its day name is dayjs's `Invalid Date`.
+    assert_eq!(gantt::is_invalid_date(&diag, f64::NAN), Ok(false));
+    let mut invalid_excluded = diag.clone();
+    invalid_excluded.excludes.push("invalid date".to_owned());
+    assert_eq!(
+        gantt::is_invalid_date(&invalid_excluded, f64::NAN),
+        Ok(true)
+    );
+    assert_eq!(gantt::is_invalid_date(&invalid_excluded, jan2), Ok(false));
+
     let mut bad_fmt_diag = diag.clone();
     bad_fmt_diag.date_format = "w".to_owned();
     assert!(gantt::is_invalid_date(&bad_fmt_diag, jan2).is_err());

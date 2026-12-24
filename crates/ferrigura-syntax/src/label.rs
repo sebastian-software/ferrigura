@@ -847,6 +847,13 @@ mod tests {
     }
 
     #[test]
+    fn a_character_that_starts_no_markup_is_text() {
+        for text in ["a < b & c", "2 * 3 _ 4", "a \\b", "a ` b", "&", "a_b_c"] {
+            assert_eq!(runs(text, true, false), [line(&[(text, 0)])], "{text}");
+        }
+    }
+
+    #[test]
     fn a_numeric_reference_needs_a_digit() {
         assert_eq!(entity_at("&#;", 0), None);
         assert_eq!(entity_at("&#x;", 0), None);

@@ -2317,6 +2317,24 @@ mod tests {
         );
     }
 
+    /// The text of an `accDescr` block is no statement: a style in it keeps its semicolon, and a
+    /// quote in it does not reach the statements after the block.
+    #[test]
+    fn a_style_after_an_acc_descr_block_loses_the_semicolon_of_its_color() {
+        for start in ["accDescr {", "A --> B; accDescr {", "accDescr\n  {"] {
+            let block = |style: &str| format!("{start}\n    a \"draft\n    {style}\n  }}");
+            let input = format!(
+                "stateDiagram-v2\n  {}\n  style A fill:#abc;\n",
+                block("style A fill:#abc;")
+            );
+            let expected = format!(
+                "stateDiagram-v2\n  {}\n  style A fill:#abc\n",
+                block("style A fill:ﬂ°abc¶ß")
+            );
+            assert_eq!(encode_entities(&input), expected, "{start:?}");
+        }
+    }
+
     #[test]
     fn class_backtick_names_do_not_leak_braces_or_quotes_into_later_styles() {
         let brace_input = "classDiagram\n  class `A {`\n  class B\n  style B fill:#abc;\n";

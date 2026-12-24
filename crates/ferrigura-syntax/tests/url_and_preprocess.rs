@@ -411,3 +411,17 @@ fn html_sanitizer_covers_overflow_depth_plaintext_legacy_entities_and_uri_attrs(
     assert!(!m.contains("onclick"));
     assert!(!m.contains("<style"));
 }
+
+/// The column of an error is the one of the written text, where `#amp;` is 5 characters, whatever
+/// an `accDescr` block before it holds.
+#[test]
+fn an_error_after_an_acc_descr_block_has_the_column_of_the_text() {
+    for start in ["accDescr {", "A --> B; accDescr {", "accDescr\n  {"] {
+        let text = format!(
+            "stateDiagram-v2\n  {start}\n    a \"draft\n  }}\n  note \"a #amp; b\" broken\n"
+        );
+        let error = ferrigura_syntax::parse(&text).expect_err(start);
+        let (line, column) = (4 + start.lines().count(), "  note \"a #amp; b\"".len() + 1);
+        assert_eq!((error.line, error.column), (line, column), "{error}");
+    }
+}
