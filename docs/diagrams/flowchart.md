@@ -65,6 +65,38 @@ Every edge keeps its own path element, with its id, its classes, its `linkStyle`
 
 The draw animation draws each path as it stands: the lead draws the shared line with its own route, and every other edge draws up to its join. Mermaid's moving dashes (`animate`) run along each path the same way, and edges with different animations do not merge.
 
+### Connectors
+
+A connector cuts an edge in two, as the on-page connectors of a classic flowchart do. A cut edge is not drawn across the drawing: its source leads to a small exit marker beside it, a filled tag, and the edge arrives at its target from an entry marker, an outlined tag, or from nowhere where the target is an airport. Connectors apply to the default look on the ELK path; the classic and hand-drawn looks and TALA draw every edge, and a diagram with marks stays with ELK when the engine is chosen automatically (`flowchart/connectors.rs`).
+
+**Airports.** Some targets everyone goes to: a log sink, a notify step, an error handler. Marked as an airport in the node's shape data, `Log@{ connector: true }`, next to `shape` and `label` or on its own, the node takes no road at all: every edge into it is cut. An airport reads one of two ways:
+
+- **By name** (`connector: true` or `connector: name`): each source shows a tag with the airport's label after an arrow, `→ Log sink`, cut to 16 characters with `…`. The airport has no entry marker; it carries a badge, a filled tag with an arrow at its side before it, and the class `connector-airport`. Each tag links to the airport and its `<title>` names it (`to Log sink`); the badge's `<title>` names the sources (`Log sink: from Auth service, Catalog service`). The airport takes a heavier outline when a tag's link has jumped to it.
+- **By letter** (`connector: letter`, or a text such as `connector: L` for that letter): each source shows an exit marker with the airport's letter, and the airport one entry marker with the same letter, never one per edge. The markers link to each other and their `<title>` names the other end (`A: to Notify author`, `A: from Lint, Build`).
+
+`connector: false` keeps the automatic choice away from the node, and `null` takes the mark back. Edges out of an airport, its self-loops and invisible edges into it stay as they are; an edge into it from a subgraph stays drawn, since a marker stands beside a node and not beside a frame. A mark on a subgraph is ignored without a warning, as the renderer does with the subgraph's other unknown keys. Mermaid 13 keeps an unknown key in a node's metadata without a warning, so a marked diagram renders there with every edge whole.
+
+An airport whose edges are all cut, with the part of the drawing only it leads to, stands apart from the flow. It moves to the corner where the flow starts on the side the tags point to: the top right in a flow from top to bottom, the bottom left in a flow from left to right, inside the drawing where that corner is free and else beyond its side, 40 units from it. Several stand one after the other along the flow, and an airport in a subgraph moves with the subgraph. To keep an airport elsewhere, tie it with an invisible edge (`A ~~~ Log`): it then stays in the drawing where the layout puts it.
+
+**A single edge.** The edge's shape data marks it: `A e1@--> B` with `e1@{ connector: true }`, as `animate` is set. `connector: "R"` shows `R` on its markers in place of a letter; `false` or `null` takes the mark back. A marked edge is always cut, unless it is a self-loop, invisible, or meets a subgraph; one into an airport is the airport's.
+
+The cut edges into one target that are drawn alike share one entry marker and one letter; the cut edges of one source to one target share an exit marker. Letters run `A` to `Z`, then `AA`, in the order of the edges, and pass over the texts of marks. A cut edge keeps its id, its classes, its styles and its label on the stub to its exit marker, which ends without an arrowhead, so a dotted or thick edge stays dotted or thick there: the label of a branch reads at the step it leaves. The stub from an entry marker takes the look and the arrowhead of the first cut edge into it, or a plain solid arrow where an airport's edges are drawn in more than one way.
+
+**The automatic choice.** With `elk.connectors: true`, ferrigura makes airports itself, and only airports; a single edge is cut only by its mark. The diagram is laid out whole first, and a node qualifies on that drawing when:
+
+- it is no subgraph and is not marked either way;
+- it takes in 4 to 16 edges that can be cut, at least half of them side trips, from a step that also goes on elsewhere, so that a join where the flow simply ends, such as a closing step, does not qualify;
+- every edge into it runs forward, so that a step a loop of the flow returns to does not qualify;
+- at least 3 of those routes are far, longer than 1.5 times the median route, from steps that span at least 3 layers, the median distance along the flow between the nodes of a forward edge;
+- cutting it leaves nothing apart but the airport with what only it leads to.
+
+The qualifying nodes are tried in the order of the length of the routes they take away, each with a layout of its own and read by name. A try stays when the drawing it gives against the drawing before it is no larger in area, has no more crossings and has a total edge length at least 10% shorter, and when its markers stand clear of every other node and route. A diagram with fewer than 16 nodes or 20 edges gets no automatic airport, and a diagram has at most 3 airports, the marked ones first. A render runs one layout without marks and without a qualifying node, two with marks only, and at most five with the setting: the whole drawing, the marks, and up to 3 tries. Without the setting and without marks, the output is the same as without connectors.
+
+The markers take no part in the layout. Their room is kept beside their node as a self-loop's is (`Node::beside`), and they are set into it after the layout:
+
+- An exit marker stands on the side of its source after it across the flow, the right in a flow from top to bottom and the bottom in a flow from left to right; an entry marker and a badge stand on the side of their node before it, the left or the top. Those sides are free of the node's other edges, and its self-loops take the sides that are left. The tags point along their stubs; a tag with a name that points sideways runs as long as its name.
+- A stub runs straight out of the node's side, 16 units long, or as long as its label with 4 units at both ends. The label stands beside the stub, before it along the side. Several markers on one side stand one after the other along it, 6 units apart, centered on the node. A badge reaches 7 units into its airport.
+
 ## Draw animation
 
 `RenderOptions::animation` optionally adds a one-time draw effect ([0021](../decisions/0021-optional-svg-draw-animation.md)).
@@ -332,6 +364,7 @@ Terminal labels, `slideTerminalLabelsOffFrames` and the like are in `terminal.rs
 - **Fonts are embedded by default** ([0010](../decisions/0010-text-measurement-and-fonts.md)). Every text run has an explicit `x` in both output modes.
 - **Colors are custom properties with attribute fallbacks** ([0011](../decisions/0011-themes-as-css-variables.md)), and only the themes `redux-color` and `redux-dark-color` ship.
 - **Merged edges.** In the default look, alike edges run together unless `elk.mergeEdges` is `false` ([merged edges](#merged-edges)). Mermaid leaves `mergeEdges` off and, when it is on, merges every edge that ELK can.
+- **Connectors.** The node and edge key `connector` and `elk.connectors` are ferrigura's own: every edge into an airport, a marked edge, and with the setting the edges into a node that clearly pays as an airport end at markers beside their nodes that link across the drawing ([connectors](#connectors)). Mermaid draws every edge whole.
 - **`look: handDrawn`** in the site configuration is drawn with the classic geometry and plain elements.
 - **ELK algorithms.** On the ELK path, `layout: dagre`, the other `elk.*` algorithms and a container's `algorithm` other than layered are laid out with Layered, with a warning ([0012](../decisions/0012-layout-engines-ported-exactly.md)).
 - **Inherited shape names** such as `constructor` are rejected.

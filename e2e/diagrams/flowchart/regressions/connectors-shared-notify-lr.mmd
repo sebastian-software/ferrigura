@@ -1,0 +1,39 @@
+---
+description: >-
+  A CI pipeline whose failures all lead to one notify step at the far end, with
+  elk.connectors: the automatic choice makes the step an airport, every edge
+  into it ends at a tag with its name, and the step stands apart with a badge.
+config:
+  elk:
+    connectors: true
+---
+flowchart LR
+  Push[Push commit] --> Lint[Lint]
+  Push --> Build[Build]
+  Build --> Unit[Unit tests]
+  Build --> Docs[Build docs]
+  Unit --> Integration[Integration tests]
+  Integration --> E2E[End-to-end tests]
+  Lint --> Gate{All green?}
+  E2E --> Gate
+  Docs --> Gate
+  Gate -->|no| Notify[Notify author]
+  Gate -->|yes| Package[Package]
+  Package --> Sign[Sign artifacts]
+  Sign --> Staging[Deploy to staging]
+  Staging --> Smoke[Smoke tests]
+  Smoke --> Approve{Approved?}
+  Approve -->|no| Rollback[Roll back staging]
+  Approve -->|yes| Canary[Canary 5%]
+  Canary --> Metrics{Metrics ok?}
+  Metrics -->|no| RollbackProd[Roll back canary]
+  Metrics -->|yes| Prod[Full rollout]
+  Prod --> Tag[Tag release]
+  Tag --> Changelog[Publish changelog]
+  Lint -->|fails| Notify
+  Build -->|fails| Notify
+  Rollback --> Notify
+  RollbackProd --> Notify
+  Smoke -->|fails| Notify
+  Changelog --> Notify
+  Notify --> Done([Done])

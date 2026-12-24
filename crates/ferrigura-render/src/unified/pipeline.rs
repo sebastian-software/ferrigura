@@ -266,7 +266,8 @@ fn draw_measured(
         config,
         dir,
     })?;
-    let grows = !(config.section.roles == crate::style::Roles::State && shapes::is_choice(node));
+    let grows = !(config.section.roles == crate::style::Roles::State && shapes::is_choice(node)
+        || shapes::is_connector(node));
     let mut grown = None;
     for (length, along_height) in busiest.into_iter().filter(|_| grows) {
         let current = if along_height {

@@ -18,6 +18,7 @@ mod circle;
 mod class_box;
 mod collapsed_group;
 mod composite;
+mod connector;
 mod containers;
 mod cylinder;
 mod decorated;
@@ -55,7 +56,19 @@ use registry::Kind;
 
 /// Whether the shape uses its resolved layout direction.
 pub(super) fn uses_direction(node: &Node) -> bool {
-    registry::resolve_node(node) == Some(Kind::ForkJoin)
+    matches!(
+        registry::resolve_node(node),
+        Some(Kind::ForkJoin | Kind::ConnectorExit | Kind::ConnectorEntry | Kind::ConnectorBadge)
+    )
+}
+
+/// Whether the node is a marker of a cut edge, which keeps its own size and names its partner in
+/// a `<title>` of its own.
+pub(crate) fn is_connector(node: &Node) -> bool {
+    matches!(
+        registry::resolve_node(node),
+        Some(Kind::ConnectorExit | Kind::ConnectorEntry | Kind::ConnectorBadge)
+    )
 }
 
 /// Whether the shape is the state diagram's choice, a pseudostate whose size is its own.
@@ -382,8 +395,13 @@ pub(crate) fn write_node_svg_with_resolved(
         escape_into(out, &node.look);
         out.push('"');
     };
+    // A connector writes its tooltip as a `<title>` of its own.
+    let connector = matches!(
+        kind,
+        Some(Kind::ConnectorExit | Kind::ConnectorEntry | Kind::ConnectorBadge)
+    );
     let push_title = |out: &mut String| {
-        if let Some(tooltip) = node.tooltip.as_deref() {
+        if let Some(tooltip) = node.tooltip.as_deref().filter(|_| !connector) {
             let resolved = crate::common::resolve_entity_placeholders(tooltip);
             out.push_str(" title=\"");
             escape_url_attr_into(out, &resolved);
@@ -577,6 +595,9 @@ pub fn draw(input: &ShapeInput<'_>) -> Result<ShapeOutput, RenderError> {
         Kind::ImageSquare => icon::image_square(input)?,
         Kind::ErBox => return er_box::er_box(input),
         Kind::Composite => composite::composite(input),
+        Kind::ConnectorExit => connector::connector(input, true),
+        Kind::ConnectorEntry => connector::connector(input, false),
+        Kind::ConnectorBadge => connector::connector(input, true),
         Kind::ClassBox => {
             let class_box::ClassBoxOutput { part, texts: rows } = class_box::class_box(input)?;
             texts = rows;

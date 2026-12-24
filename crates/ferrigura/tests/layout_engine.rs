@@ -1368,3 +1368,22 @@ fn elk_hubs_keep_the_lines_of_their_labels() {
 fn tala_hubs_keep_the_lines_of_their_labels() {
     assert_hub_labels_keep_their_lines(true);
 }
+
+#[cfg(feature = "tala")]
+#[test]
+fn a_marked_edge_keeps_a_small_cycle_with_elk_when_the_engine_is_automatic() {
+    // A cycle of four nodes is one that the automatic choice may give to TALA; its marked edge
+    // keeps it with ELK, which draws the connectors.
+    let text =
+        "flowchart LR\n  A --> B\n  B --> C\n  C --> D\n  D e1@--> A\n  e1@{ connector: true }\n";
+    let svg = renderer().render(text).unwrap();
+    assert!(svg.contains("connector-entry-A"), "{svg}");
+}
+
+#[cfg(feature = "tala")]
+#[test]
+fn an_airport_keeps_a_small_cycle_with_elk_when_the_engine_is_automatic() {
+    let text = "flowchart LR\n  A --> B\n  B --> C\n  C --> D\n  D --> A\n  D --> B\n  B@{ connector: true }\n";
+    let svg = renderer().render(text).unwrap();
+    assert!(svg.contains("connector-airport"), "{svg}");
+}

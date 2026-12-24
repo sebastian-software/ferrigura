@@ -73,7 +73,16 @@ pub fn style_sheet_with_fonts(
     families: &[EmbeddedFamily],
     tone: Tone,
 ) -> String {
-    style_sheet_with_overrides(svg_id, theme, globals, classes, families, tone, &|_| false)
+    style_sheet_with_overrides(
+        svg_id,
+        theme,
+        globals,
+        classes,
+        families,
+        tone,
+        &|_| false,
+        false,
+    )
 }
 
 /// Whether the flowchart draws its own shape palette.
@@ -81,6 +90,9 @@ pub(super) fn uses_flow_palette(globals: &Globals) -> bool {
     globals.theme == "redux-color"
 }
 
+/// The style sheet of a flowchart, with knowledge of the caller's explicit theme variables, and
+/// with the rules of the connectors' markers when the drawing has them (`connectors`).
+#[allow(clippy::too_many_arguments)]
 pub(super) fn style_sheet_with_overrides(
     svg_id: &str,
     theme: ThemeView<'_>,
@@ -89,6 +101,7 @@ pub(super) fn style_sheet_with_overrides(
     families: &[EmbeddedFamily],
     tone: Tone,
     overridden: &dyn Fn(&str) -> bool,
+    connectors: bool,
 ) -> String {
     let flow_palette = uses_flow_palette(globals);
     let tokens = theme.light;
@@ -177,6 +190,9 @@ pub(super) fn style_sheet_with_overrides(
     if flow_palette {
         write_flow_palette_rules(&mut css, &id);
     }
+    if connectors {
+        write_connector_rules(&mut css, &id);
+    }
     write_class_rules(&mut css, &id, classes);
     let _ = write!(css, "{id} text{{white-space:pre;}}");
     assemble_stylesheet(svg_id, families, css, false)
@@ -253,6 +269,24 @@ fn write_role_rules(css: &mut String, id: &str) {
 {node} .label text{{fill:var(--{text});color:var(--{text});}}"
         );
     }
+}
+
+/// The markers of the connectors (`super::connectors`): an exit marker and an airport's badge
+/// filled with the line color, an entry marker outlined in it, none with a shadow. The marker under
+/// the pointer and the marker a link has just jumped to (`:target`) take a heavier outline, and so
+/// does an airport that a tag's link has jumped to.
+fn write_connector_rules(css: &mut String, id: &str) {
+    let marker = format!("{id} .node.connector");
+    let _ = write!(
+        css,
+        "{marker} polygon{{filter:none;stroke:var(--lineColor);stroke-width:1.5px;stroke-linejoin:round;}}\
+{marker}.connector-exit polygon,{marker}.connector-badge polygon{{fill:var(--lineColor);}}\
+{marker}.connector-exit .label text,{marker}.connector-badge .label text{{fill:var(--mainBkg);color:var(--mainBkg);}}\
+{marker}.connector-entry polygon{{fill:var(--mainBkg);}}\
+{marker}.connector-entry .label text{{fill:var(--lineColor);color:var(--lineColor);}}\
+{id} a:hover>.node.connector polygon,{marker}:target polygon{{stroke-width:3.5px;}}\
+{id} .node.connector-airport:target .label-container{{stroke-width:3.5px;}}"
+    );
 }
 
 /// Treat start stadiums, process rectangles, and decisions according to their place in the flow.

@@ -101,6 +101,24 @@ properties:
   elk:
     type: object
     properties:
+      connectors:
+        description: |
+          Lets ferrigura make airports of a flowchart where that clearly pays. Every edge into an
+          airport is cut: it ends at a small tag with the airport's name right beside its source,
+          and the airport stands on its own with a badge, as when a node is marked
+          `X@{ connector: true }`.
+
+          It applies to a flowchart of the default look that ELK lays out, and it is off unless
+          `true`. A node qualifies when it takes in 4 to 16 edges, at least half of them side trips
+          from steps that also go on elsewhere, all of them forward, at least 3 of them far, from
+          steps at least 3 layers apart. The first 3 qualifying nodes are each tried with a layout of
+          their own and kept only when the drawing gets no larger, its crossings do not rise and its
+          total edge length drops by at least 10%. A diagram needs at least 16 nodes and 20 edges
+          and has at most 3 airports, those marked by hand first. A node marked
+          `X@{ connector: false }` is never made one. Marked airports and edges are cut without
+          this setting.
+        type: boolean
+        # Unset, it is off.
       mergeEdges:
         description: |
           Elk specific option that allows edges to share path where it convenient. It can make for pretty diagrams but can also make it harder to read the diagram.

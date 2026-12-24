@@ -263,6 +263,10 @@ pub struct Node {
     /// is.
     #[serde(skip)]
     pub size_floor: Option<(f64, f64)>,
+    /// The vertex's `connector` mark (`crate::flowchart::connectors`): an airport, whose incoming
+    /// edges are all cut, or a node the automatic choice leaves alone.
+    #[serde(skip)]
+    pub connector: Option<ferrigura_model::flowchart::NodeConnector>,
 }
 
 /// Styling that the flowchart assigns after resolving its graph.
@@ -374,6 +378,10 @@ pub struct Edge {
     pub animate: Option<bool>,
     /// The animation speed.
     pub animation: Option<String>,
+    /// The edge's `connector` mark (`crate::flowchart::connectors`): `Some` cuts it, with the text
+    /// of its markers, empty for the next free letter.
+    #[serde(skip)]
+    pub connector: Option<String>,
     /// The curve: the edge's interpolation or the default after `getData`; `rounded` or `linear`
     /// after layout.
     pub curve: Option<String>,

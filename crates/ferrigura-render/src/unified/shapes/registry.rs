@@ -84,6 +84,10 @@ pub(super) enum Kind {
     ErBox,
     // The composite (`composite.ts`).
     Composite,
+    // The markers of a cut edge (`crate::flowchart::connectors`), ferrigura's own.
+    ConnectorExit,
+    ConnectorEntry,
+    ConnectorBadge,
 }
 
 /// The shape a name stands for, with `rect` taken as `roundedRect` when it has both radii
@@ -174,6 +178,9 @@ pub(super) fn resolve_with_radii(name: &str, rounded: bool) -> Option<Kind> {
         "imageSquare" => Kind::ImageSquare,
         "erBox" => Kind::ErBox,
         "composite" => Kind::Composite,
+        "connectorExit" => Kind::ConnectorExit,
+        "connectorEntry" => Kind::ConnectorEntry,
+        "connectorBadge" => Kind::ConnectorBadge,
         _ => return None,
     })
 }

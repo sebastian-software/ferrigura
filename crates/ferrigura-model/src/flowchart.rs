@@ -98,6 +98,11 @@ pub struct FlowVertex {
     pub asset_width: Option<f64>,
     /// Asset height from the shape data (`h`).
     pub asset_height: Option<f64>,
+    /// `connector` from the shape data, ferrigura's own: an airport, whose incoming edges are all
+    /// cut into connectors (`docs/diagrams/flowchart.md#connectors`), or a node the automatic
+    /// choice must leave alone. Left out of the canonical JSON when `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connector: Option<NodeConnector>,
     /// Placement metadata for `getData`, and the pin of the TALA engine (`x` and `y`), omitted from
     /// the canonical vertex JSON.
     #[serde(skip)]
@@ -107,6 +112,26 @@ pub struct FlowVertex {
     /// It is rendering state, not input, so it is left out of the canonical JSON.
     #[serde(skip)]
     pub dom_counter: u32,
+}
+
+/// A vertex's `connector` mark: `true` or a text makes it an airport, `false` keeps it a node
+/// that the automatic choice never makes one. Serialized as the `true`, `false` or text written.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum NodeConnector {
+    /// `true` (an airport read the default way) or `false` (never an airport).
+    Flag(bool),
+    /// An airport with a text: `name` or `letter` for the way it reads, any other text for the
+    /// letter its markers show.
+    Text(String),
+}
+
+impl NodeConnector {
+    /// Whether the mark makes the vertex an airport.
+    #[must_use]
+    pub fn is_airport(&self) -> bool {
+        !matches!(self, Self::Flag(false))
+    }
 }
 
 /// An edge between two vertices.
@@ -143,6 +168,11 @@ pub struct FlowEdge {
     pub animate: Option<bool>,
     /// `animation` from the edge's shape data.
     pub animation: Option<String>,
+    /// `connector` from the edge's shape data, ferrigura's own: `Some` cuts the edge into two
+    /// markers (`docs/diagrams/flowchart.md#connectors`), with the text the markers show, empty
+    /// for the next free letter. Left out of the canonical JSON when `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connector: Option<String>,
 }
 
 /// A subgraph.

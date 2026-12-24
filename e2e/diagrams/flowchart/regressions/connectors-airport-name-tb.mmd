@@ -1,0 +1,38 @@
+---
+description: >-
+  A service map whose services all log to one sink, marked as an airport by
+  name (connector: name): every dotted edge into the sink ends at a tag with
+  its name, and the sink stands in the top right corner with a badge.
+---
+flowchart TB
+  Client[Web client] --> Gateway[API gateway]
+  Mobile[Mobile app] --> Gateway
+  Gateway --> Auth[Auth service]
+  Gateway --> Catalog[Catalog service]
+  Gateway --> Orders[Order service]
+  Gateway --> Search[Search service]
+  Auth --> Users[(User DB)]
+  Auth --> Sessions[(Session cache)]
+  Catalog --> Products[(Product DB)]
+  Catalog --> Images[Image CDN]
+  Search --> Index[(Search index)]
+  Catalog -->|changes| Indexer[Indexer]
+  Indexer --> Index
+  Orders --> Payments[Payment service]
+  Orders --> Inventory[Inventory service]
+  Orders --> OrderDB[(Order DB)]
+  Payments --> PSP[Payment provider]
+  Inventory --> Warehouse[Warehouse API]
+  Orders -->|events| Bus[[Event bus]]
+  Bus --> Mailer[Mail service]
+  Bus --> Analytics[Analytics]
+  Analytics --> Lake[(Data lake)]
+  Auth -.-> Log[(Log sink)]
+  Catalog -.-> Log
+  Orders -.-> Log
+  Payments -.-> Log
+  Inventory -.-> Log
+  Mailer -.-> Log
+  Gateway -.-> Log
+  Indexer -.-> Log
+  Log@{ connector: name }
