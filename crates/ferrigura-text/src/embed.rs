@@ -596,13 +596,19 @@ fn collect_face_buckets<'f>(
                 &mut buckets[last]
             };
             if collect_chars {
-                for ch in stretch.text.chars() {
-                    if ch.is_ascii() {
-                        let b = ch as u8;
-                        bucket.ascii_mask[(b >> 6) as usize] |= 1u64 << (b & 63);
+                let mut ascii = true;
+                for b in stretch.text.bytes() {
+                    if b.is_ascii() {
+                        bucket.ascii_mask[usize::from(b >> 6)] |= 1u64 << (b & 63);
                     } else {
-                        bucket.non_ascii.push(ch);
+                        ascii = false;
                     }
+                }
+                if !ascii {
+                    let characters = stretch.text.chars();
+                    bucket
+                        .non_ascii
+                        .extend(characters.filter(|ch| !ch.is_ascii()));
                 }
             }
             Ok(())
@@ -744,10 +750,11 @@ fn matches_embedded(face: &Face, family: &EmbeddedFamily) -> bool {
 }
 
 fn same_face(a: &Face, b: &Face) -> bool {
-    same_family(a, b)
-        && a.weight().css_value() == b.weight().css_value()
-        && a.style() == b.style()
-        && (std::ptr::eq(a.data(), b.data()) || a.data() == b.data())
+    std::ptr::eq(a, b)
+        || (same_family(a, b)
+            && a.weight().css_value() == b.weight().css_value()
+            && a.style() == b.style()
+            && (std::ptr::eq(a.data(), b.data()) || a.data() == b.data()))
 }
 
 fn same_family(a: &Face, b: &Face) -> bool {
