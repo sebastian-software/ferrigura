@@ -281,3 +281,17 @@ fn should_allow_for_a_link_to_constructor_id() {
     let text = "gantt\n    dateFormat YYYY-MM-DD\n    section Section\n    A task :constructor, 2024-10-01, 3d\n    click constructor href \"https://mermaid.js.org/\"\n    ";
     assert!(parse(text).is_ok());
 }
+
+#[test]
+fn a_click_takes_any_blank_after_its_task_id() {
+    for blank in ["\u{a0}", "\u{2003}", "\u{3000}", "\u{feff}"] {
+        let diagram = parsed(&format!(
+            "gantt\ndateFormat YYYY-MM-DD\nsection A\nTask :a1, 2024-10-01, 3d\nclick a1{blank}href \"https://example.com\"\n"
+        ));
+        assert_eq!(
+            diagram.links.get("a1").map(String::as_str),
+            Some("https://example.com/"),
+            "{blank:?}"
+        );
+    }
+}

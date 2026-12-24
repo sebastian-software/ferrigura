@@ -442,8 +442,8 @@ fn state_rule(state: State, rest: &str) -> Option<(usize, Action<'_>)> {
         }
         // `[\s\n]` (line 68) and `[^\s\n]*` (line 69).
         State::Click => {
-            if rest.chars().next().is_some_and(is_js_space) {
-                return Some((1, Action::End(None)));
+            if let Some(space) = rest.chars().next().filter(|&c| is_js_space(c)) {
+                return Some((space.len_utf8(), Action::End(None)));
             }
             let len: usize = rest
                 .chars()
