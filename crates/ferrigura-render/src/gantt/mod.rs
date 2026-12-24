@@ -93,6 +93,7 @@ pub fn render_with_animation(
         let mut gutter = 165.0_f64;
         let fonts = input.text_fonts();
         let markdown = input.globals.markdown_always_on(None, false);
+        let mut measured: Option<&str> = None;
         for task in &input.diagram.tasks {
             let label = text::rich_task_label(&fonts, &task.task, &conf, markdown, task)?;
             let width = match &label {
@@ -100,6 +101,11 @@ pub fn render_with_animation(
                 None => text::width(&face, &text::label(&task.task).plain, conf.font_size as f64)?,
             };
             gutter = gutter.max(width + 36.0);
+            // The tasks of a section mostly follow each other, and its name is measured once.
+            if measured == Some(&task.section) {
+                continue;
+            }
+            measured = Some(&task.section);
             let section = text::rich_section_label(
                 &fonts,
                 &task.section,
@@ -176,7 +182,7 @@ pub fn render_with_animation(
         &family,
         &families,
         &extra,
-        input.section.tone,
+        (input.section.tone, chart.series),
     );
     let title = input.diagram.acc_title.as_str();
     let description = input.diagram.acc_descr.as_str();
@@ -311,6 +317,8 @@ pub(super) struct Chart<'a> {
     /// The number of tasks that are not vertical markers (`tasksWithoutVert.length`).
     pub(super) rows: usize,
     pub(super) lanes: bool,
+    /// Whether the bars of each section take its series color ([`style::series_by_section`]).
+    pub(super) series: bool,
     /// Whether every label is Markdown (`markdownAlwaysOn`).
     pub(super) markdown: bool,
 }
@@ -443,6 +451,7 @@ impl<'a> Chart<'a> {
             array,
             rows: without_vert.len(),
             lanes,
+            series: style::series_by_section(input.theme.light, input.section.tone),
         })
     }
 

@@ -808,13 +808,10 @@ impl Chart<'_> {
         let state = bar_state(task.active, task.done, task.crit);
         let (fill, stroke) = style::bar_tokens(self.tokens(), state, section, task.vert);
         // Each section's bars use its series color unless task colors were overridden.
-        let series = (matches!(state, Bar::Task | Bar::Active)
-            && !task.vert
-            && section < 4
-            && style::series_by_section(self.tokens(), self.tone))
-        .then(|| style::section_series(self.tone, section));
-        let critical =
-            state == Bar::ActiveCrit && style::series_by_section(self.tokens(), self.tone);
+        let series =
+            (matches!(state, Bar::Task | Bar::Active) && !task.vert && section < 4 && self.series)
+                .then(|| style::section_series(self.tone, section));
+        let critical = state == Bar::ActiveCrit && self.series;
         let class = bar_class(task, section, state_classes(task));
         let accented = self.lanes && series.is_some() && !task.active;
         let radius = if accented && !task.milestone {
@@ -1113,7 +1110,7 @@ impl Chart<'_> {
                         number(self.w)
                     ));
                 }
-                let color = if section < 4 && style::series_by_section(self.tokens(), self.tone) {
+                let color = if section < 4 && self.series {
                     format!("var(--series{section})")
                 } else {
                     "var(--textColor)".to_owned()
