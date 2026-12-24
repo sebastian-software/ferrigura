@@ -83,7 +83,7 @@ pub enum OptionValue {
     /// An enum set, by constant names.
     EnumSet {
         class: &'static str,
-        names: Vec<String>,
+        names: Vec<&'static str>,
     },
     /// `ElkMargin`.
     Margin(Spacing),
@@ -260,10 +260,10 @@ pub fn parse_value(spec: &OptionSpec, text: &str) -> Result<Option<OptionValue>,
         OptionKind::EnumSet(class) => {
             let mut names = Vec::new();
             for name in enum_set_names(text) {
-                match canonical_constant(class, &name) {
+                match canonical_constant(class, name) {
                     None => return Err(UnsupportedKind::new(spec)),
                     Some(None) => return Ok(None),
-                    Some(Some(canonical)) => names.push(canonical.to_string()),
+                    Some(Some(canonical)) => names.push(canonical),
                 }
             }
             Some(OptionValue::EnumSet { class, names })
@@ -393,13 +393,11 @@ fn parse_default(spec: &OptionSpec, text: &str) -> Option<OptionValue> {
 }
 
 /// `EnumSet` text: `[A, B]` or `A, B`, names trimmed, empty names dropped.
-fn enum_set_names(text: &str) -> Vec<String> {
+fn enum_set_names(text: &str) -> impl Iterator<Item = &str> {
     // `enumSetForStringArray`: `split("[\\[\\]\\s,]+")`, so brackets, whitespace and commas all
     // separate names, and the empty components are skipped.
     text.split(|c: char| c == '[' || c == ']' || c == ',' || c.is_whitespace())
         .filter(|name| !name.is_empty())
-        .map(str::to_string)
-        .collect()
 }
 
 #[cfg(test)]

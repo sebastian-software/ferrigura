@@ -157,7 +157,7 @@ impl PropertyHolder {
     pub fn enum_set_contains(&self, id: OptionId, name: &str) -> bool {
         matches!(
             self.value_or_default(id),
-            Some(OptionValue::EnumSet { names, .. }) if names.iter().any(|found| found == name)
+            Some(OptionValue::EnumSet { names, .. }) if names.contains(&name)
         )
     }
 

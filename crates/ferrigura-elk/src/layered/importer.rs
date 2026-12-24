@@ -159,8 +159,8 @@ fn create_graph(
             Some(OptionValue::EnumSet { names, .. }) => names.clone(),
             _ => Vec::new(),
         };
-        if !names.iter().any(|name| name == "MINIMUM_SIZE") {
-            names.push("MINIMUM_SIZE".to_string());
+        if !names.contains(&"MINIMUM_SIZE") {
+            names.push("MINIMUM_SIZE");
         }
         graph.properties.set(
             options::NODE_SIZE_CONSTRAINTS,
