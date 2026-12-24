@@ -248,6 +248,11 @@ impl Element {
         &self.children
     }
 
+    /// The first child of the element, to change after it was placed.
+    pub(crate) fn first_child_mut(&mut self) -> Option<&mut Element> {
+        self.children.first_mut()
+    }
+
     /// Appends a child to an element that is already built, as d3's `append` does to a selection.
     pub fn push_child(&mut self, child: Element) {
         self.children.push(child);
@@ -285,7 +290,7 @@ impl Element {
     }
 
     /// Lower bound on serialized byte length to pre-size the output buffer once.
-    pub(crate) fn estimated_len(&self) -> usize {
+    fn estimated_len(&self) -> usize {
         let mut len = self.tag.len() * 2 + 5;
         for (name, value) in &self.attributes {
             len += name.len() + value.len() + 4;

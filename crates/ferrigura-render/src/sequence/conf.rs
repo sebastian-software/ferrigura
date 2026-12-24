@@ -9,42 +9,72 @@
 
 use ferrigura_model::config::SequenceDiagramConfig;
 use ferrigura_model::value::Value;
+use ferrigura_text::TextError;
 
-use crate::common::TextStyle;
+use crate::common::{TextStyle, WrapStyle};
 use crate::context::Globals;
+use crate::fonts::FontContext;
 
 /// The text style of one kind of text: its family as the CSS of the reference has it, its size in
 /// pixels and its weight.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Font {
-    /// Host font inputs while the original family remains the measurement memo key.
-    pub fonts: crate::fonts::FontContext,
+    /// The measurement style of this font, as `calculateTextDimensions` takes it, with the joiner
+    /// `wrapLabel` writes between lines.
+    pub wrap: WrapStyle,
     /// The resolved family binding used only in output CSS.
     pub css_family: Option<String>,
-    /// The family, quotes included, as the reference's CSS takes it.
-    pub family: String,
-    /// The size in pixels.
-    pub size: f64,
-    /// The CSS weight (400 is normal).
-    pub weight: f64,
+    /// The declarations a text element's `style` attribute starts with, in the order `drawText`
+    /// sets them. Font properties go into one `style` attribute, as d3's `style` calls do.
+    pub css: String,
 }
 
 impl Font {
-    /// The measurement style of this font, as `calculateTextDimensions` takes it.
+    /// A font with the configured family, size in pixels and CSS weight (400 is normal). Its face
+    /// and its declarations are set by [`Font::resolve`].
     #[must_use]
-    pub fn text_style(&self) -> TextStyle {
-        TextStyle {
-            fonts: self.fonts.clone(),
-            font_size: self.size,
-            font_weight: self.weight,
-            font_family: self.family.clone(),
+    pub fn new(family: String, size: f64, weight: f64) -> Self {
+        Self {
+            wrap: WrapStyle {
+                text: TextStyle {
+                    fonts: FontContext::bundled(),
+                    font_size: size,
+                    font_weight: weight,
+                    font_family: family,
+                },
+                join_with: super::text::JOIN_WITH.to_owned(),
+            },
+            css_family: None,
+            css: String::new(),
         }
     }
 
-    /// The CSS `font-size` value, as `parseFontSize` gives it: `16px`.
+    /// Binds the font to the render's font inputs. The configured family remains the measurement
+    /// memo key.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the family is not registered.
+    pub fn resolve(&mut self, fonts: &FontContext) -> Result<(), TextError> {
+        self.wrap.text.fonts = fonts.with_family(&self.wrap.text.font_family);
+        self.css_family = super::text::face_of(self)?.css_reference();
+        self.css = format!(
+            "font-size: {}px; font-weight: {};",
+            crate::svg::number(self.size()),
+            crate::svg::number(self.wrap.text.font_weight)
+        );
+        if let Some(family) = &self.css_family {
+            self.css.push_str(" font-family: ");
+            self.css.push_str(family);
+            self.css.push(';');
+        }
+        Ok(())
+    }
+
+    /// The size in pixels.
     #[must_use]
-    pub fn size_css(&self) -> String {
-        format!("{}px", crate::svg::number(self.size))
+    pub fn size(&self) -> f64 {
+        self.wrap.text.font_size
     }
 }
 
@@ -117,14 +147,14 @@ impl Conf {
     #[must_use]
     pub fn new(section: &SequenceDiagramConfig, globals: &Globals) -> Self {
         // The top-level fontFamily and fontSize replace the section's three fonts (setConf).
-        let family = globals.font_family.clone();
+        let family = &globals.font_family;
         let size = globals.font_size;
-        let font = |weight: Option<&Value>| Font {
-            fonts: crate::fonts::FontContext::bundled(),
-            css_family: None,
-            family: family.clone(),
-            size,
-            weight: weight.and_then(number_of).unwrap_or(400.0),
+        let font = |weight: Option<&Value>| {
+            Font::new(
+                family.clone(),
+                size,
+                weight.and_then(number_of).unwrap_or(400.0),
+            )
         };
         Self {
             neo: globals.look == "neo",

@@ -1,9 +1,10 @@
 //! The state one render works on: the actors, boxes, messages and blocks of the diagram, with the
 //! fields the layout gives them (`sequenceRenderer.ts` writes them onto the DB's objects).
 //!
-//! The reference mutates the DB's records in place. The port copies what the layout needs into
-//! these structs, in the DB's order, and keeps the parse data it reads unchanged in the model.
+//! The reference mutates the DB's records in place. The port gives each record a struct with the
+//! fields the layout writes, in the DB's order, and borrows the parse data from the model.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 
 use ferrigura_model::sequence::{
@@ -17,28 +18,28 @@ use ferrigura_model::value::Value;
 /// A participant, with the layout the renderer gives it: `width`, `height`, `margin`, `x`,
 /// `starty` and `stopy` (`addActorRenderingData`, `calculateActorMargins`).
 #[derive(Debug, Clone)]
-pub struct Actor {
+pub struct Actor<'a> {
     /// The key of the actor in the DB's map.
-    pub id: String,
+    pub id: &'a str,
     /// The name, as written. `createdActors` and the rendering attributes use it.
-    pub name: String,
+    pub name: &'a str,
     /// The text of the actor's label; wrapped when `wrap` is set (`calculateActorMargins`).
-    pub description: String,
+    pub description: Cow<'a, str>,
     /// The `type` of the actor (`participant`, `actor`, …). Empty when the type is not a string,
     /// which matches none of the shape cases, as the reference's switch matches none.
-    pub actor_type: String,
+    pub actor_type: &'a str,
     /// Whether the label wraps.
     pub wrap: bool,
     /// Index into [`Layout::boxes`] of the box the actor is in.
     pub box_index: Option<usize>,
     /// The actor declared before this one.
-    pub prev_actor: Option<String>,
+    pub prev_actor: Option<&'a str>,
     /// The actor declared after this one.
-    pub next_actor: Option<String>,
+    pub next_actor: Option<&'a str>,
     /// The links (the popup menu's entries), in the key order the reference lists them in.
-    pub links: JsObject,
+    pub links: &'a JsObject,
     /// The properties (`class`, `icon`).
-    pub properties: BTreeMap<String, Value>,
+    pub properties: &'a BTreeMap<String, Value>,
     /// `actor.width`.
     pub width: f64,
     /// `actor.height`: the row's height, raised to `conf.height`.
@@ -56,21 +57,22 @@ pub struct Actor {
     /// The height of the label block of the neo bands, `actorTextHeight`.
     pub actor_text_height: Option<f64>,
     /// The rectangle of a box-shaped participant (`actor.rectData`), which the menu of the actor is
-    /// placed from. Absent for the shapes that set none.
+    /// placed from. Absent for the shapes that set none, and for an actor without links, which has
+    /// no menu.
     pub rect_data: Option<RectData>,
 }
 
 /// A box around actors (`box … end`): its title, its color and its place.
 #[derive(Debug, Clone)]
-pub struct BoxState {
+pub struct BoxState<'a> {
     /// The title, `None` when the box has none.
-    pub name: Option<String>,
+    pub name: Option<Cow<'a, str>>,
     /// Whether the title wraps.
     pub wrap: bool,
     /// The color.
-    pub fill: String,
+    pub fill: &'a str,
     /// The actors in the box, in order.
-    pub actor_keys: Vec<String>,
+    pub actor_keys: &'a [String],
     /// The left edge of the box, before the padding.
     pub x: f64,
     /// The top edge of the box.
@@ -93,7 +95,7 @@ pub struct BoxState {
 
 /// A note's geometry: `noteModel` in `buildNoteModel`, completed by `drawNote`.
 #[derive(Debug, Clone, Default)]
-pub struct NoteModel {
+pub struct NoteModel<'a> {
     /// The width.
     pub width: f64,
     /// The height.
@@ -107,12 +109,12 @@ pub struct NoteModel {
     /// The bottom edge.
     pub stopy: f64,
     /// The text, wrapped when the note wraps.
-    pub message: String,
+    pub message: Cow<'a, str>,
 }
 
 /// A message's geometry: `msgModel` in `buildMessageModel`, completed by `boundMessage`.
 #[derive(Debug, Clone, Default)]
-pub struct MessageModel {
+pub struct MessageModel<'a> {
     /// The width, for the bounds of the loops.
     pub width: f64,
     /// The height.
@@ -126,7 +128,7 @@ pub struct MessageModel {
     /// The bottom of the message's row.
     pub stopy: f64,
     /// The text, wrapped when the message wraps.
-    pub message: String,
+    pub message: Cow<'a, str>,
     /// The left edge of the actors involved.
     pub from_bounds: f64,
     /// The right edge of the actors involved.
@@ -139,18 +141,18 @@ pub struct MessageModel {
 
 /// One item of the message list, with the layout the renderer gives it.
 #[derive(Debug, Clone)]
-pub struct Message {
+pub struct Message<'a> {
     /// The index of the item, as a string (`msg.id`).
-    pub id: String,
+    pub id: &'a str,
     /// The sending actor.
-    pub from: Option<String>,
+    pub from: Option<&'a str>,
     /// The receiving actor.
-    pub to: Option<String>,
+    pub to: Option<&'a str>,
     /// The text (`msg.message`). A block's title, or a message's text. Wrapped in place as the
     /// reference wraps it.
-    pub text: String,
+    pub text: Cow<'a, str>,
     /// The numbering of an `autonumber` item.
-    pub autonumber: Option<Autonumber>,
+    pub autonumber: Option<&'a Autonumber>,
     /// Whether the text wraps. Set to true for a block title that is wrapped.
     pub wrap: bool,
     /// The kind of the item.
@@ -164,9 +166,9 @@ pub struct Message {
     /// The width of a block, set when its title wraps (`msg.width`).
     pub width: Option<f64>,
     /// The note's geometry, for a note.
-    pub note: Option<NoteModel>,
+    pub note: Option<NoteModel<'a>>,
     /// The message's geometry, for a message.
-    pub message_model: Option<MessageModel>,
+    pub message_model: Option<MessageModel<'a>>,
 }
 
 /// The four edges of a box in the bounds. A missing edge is `undefined` in the reference.
@@ -191,11 +193,11 @@ pub struct Section {
 
 /// A block (`loop`, `alt`, `opt`, `par`, `critical`, `break`) or a `rect`, as `createLoop` makes it.
 #[derive(Debug, Clone, Default)]
-pub struct Block {
+pub struct Block<'a> {
     /// The edges, updated as the content grows (`bounds.sequenceItems`).
     pub extent: Extent,
     /// The title (`title.message`); absent for a `rect`.
-    pub title: Option<String>,
+    pub title: Option<Cow<'a, str>>,
     /// The height, rounded at the end.
     pub height: f64,
     /// The fill of a `rect`.
@@ -203,60 +205,60 @@ pub struct Block {
     /// The dividers of the sections, in order.
     pub sections: Vec<Section>,
     /// The title of each section (the `else`, `and`, `option` text), in order.
-    pub section_titles: Vec<String>,
+    pub section_titles: Vec<Cow<'a, str>>,
 }
 
 /// An open activation (`bounds.activations`), with the group it is drawn into.
 #[derive(Debug, Clone)]
-pub struct Activation {
+pub struct Activation<'a> {
     /// The edges, updated as the content grows.
     pub extent: Extent,
     /// The actor it is on.
-    pub actor: String,
+    pub actor: &'a str,
     /// The index of the `g` that holds the activation, in the diagram's back list.
     pub anchored: usize,
 }
 
 /// The state of a diagram: the DB's header texts and lists, with the layout's fields.
 #[derive(Debug, Clone)]
-pub struct Layout {
+pub struct Layout<'a> {
     /// The actors, in the DB's order.
-    pub actors: Vec<Actor>,
+    pub actors: Vec<Actor<'a>>,
     /// Index into `actors` by actor key for O(1) lookups.
-    pub actor_indices: HashMap<String, usize>,
+    pub actor_indices: HashMap<&'a str, usize>,
     /// The actors' keys in order, as `getActorKeys` gives them.
-    pub actor_keys: Vec<String>,
+    pub actor_keys: Vec<&'a str>,
     /// The boxes, in the order they were opened.
-    pub boxes: Vec<BoxState>,
+    pub boxes: Vec<BoxState<'a>>,
     /// The messages, in the order they were applied.
-    pub messages: Vec<Message>,
+    pub messages: Vec<Message<'a>>,
     /// The actors created by a message, with the message count at the time.
-    pub created: BTreeMap<String, usize>,
+    pub created: &'a BTreeMap<String, usize>,
     /// The actors destroyed by a message, with the message count at the time.
-    pub destroyed: BTreeMap<String, usize>,
+    pub destroyed: &'a BTreeMap<String, usize>,
 }
 
-impl Layout {
+impl<'a> Layout<'a> {
     /// The layout state of a parsed diagram, before any layout is done.
     #[must_use]
-    pub fn new(diagram: &SequenceDiagram) -> Self {
+    pub fn new(diagram: &'a SequenceDiagram) -> Self {
         let actors = diagram
             .actors
             .iter()
             .map(|actor| Actor {
-                id: actor.id.clone(),
-                name: actor.name.clone(),
-                description: written_breaks(&value_text(&actor.description)),
-                actor_type: match &actor.actor_type {
-                    Value::String(text) => text.clone(),
-                    _ => String::new(),
+                id: &actor.id,
+                name: &actor.name,
+                description: match &actor.description {
+                    Value::String(text) => written_breaks(text),
+                    value => Cow::Owned(written_breaks(&value_text(value)).into_owned()),
                 },
+                actor_type: actor.actor_type.as_str().unwrap_or_default(),
                 wrap: actor.wrap,
                 box_index: actor.box_index,
-                prev_actor: actor.prev_actor.clone(),
-                next_actor: actor.next_actor.clone(),
-                links: actor.links.clone(),
-                properties: actor.properties.clone(),
+                prev_actor: actor.prev_actor.as_deref(),
+                next_actor: actor.next_actor.as_deref(),
+                links: &actor.links,
+                properties: &actor.properties,
                 width: 0.0,
                 height: 0.0,
                 margin: None,
@@ -272,10 +274,10 @@ impl Layout {
             .boxes
             .iter()
             .map(|sequence_box| BoxState {
-                name: sequence_box.name.clone(),
+                name: sequence_box.name.as_deref().map(Cow::Borrowed),
                 wrap: sequence_box.wrap,
-                fill: sequence_box.fill.clone(),
-                actor_keys: sequence_box.actor_keys.clone(),
+                fill: &sequence_box.fill,
+                actor_keys: &sequence_box.actor_keys,
                 x: 0.0,
                 y: 0.0,
                 width: 0.0,
@@ -291,17 +293,15 @@ impl Layout {
             .messages
             .iter()
             .map(|message| Message {
-                id: message.id.clone(),
-                from: message.from.clone(),
-                to: message.to.clone(),
+                id: &message.id,
+                from: message.from.as_deref(),
+                to: message.to.as_deref(),
                 text: match &message.message {
                     ferrigura_model::sequence::MessageText::Text(text) => written_breaks(text),
-                    ferrigura_model::sequence::MessageText::Autonumber(_) => String::new(),
+                    ferrigura_model::sequence::MessageText::Autonumber(_) => Cow::Borrowed(""),
                 },
                 autonumber: match &message.message {
-                    ferrigura_model::sequence::MessageText::Autonumber(number) => {
-                        Some(number.clone())
-                    }
+                    ferrigura_model::sequence::MessageText::Autonumber(number) => Some(number),
                     ferrigura_model::sequence::MessageText::Text(_) => None,
                 },
                 wrap: message.wrap,
@@ -316,27 +316,16 @@ impl Layout {
             .collect();
         let mut actor_indices = HashMap::with_capacity(actors.len());
         for (index, actor) in actors.iter().enumerate() {
-            actor_indices.entry(actor.id.clone()).or_insert(index);
+            actor_indices.entry(actor.id).or_insert(index);
         }
         Self {
-            actor_keys: actors
-                .iter()
-                .map(|actor: &Actor| actor.id.clone())
-                .collect(),
+            actor_keys: actors.iter().map(|actor: &Actor<'a>| actor.id).collect(),
             actor_indices,
             actors,
             boxes,
             messages,
-            created: diagram
-                .created_actors
-                .iter()
-                .map(|(id, count)| (id.clone(), *count))
-                .collect(),
-            destroyed: diagram
-                .destroyed_actors
-                .iter()
-                .map(|(id, count)| (id.clone(), *count))
-                .collect(),
+            created: &diagram.created_actors,
+            destroyed: &diagram.destroyed_actors,
         }
     }
 
@@ -349,8 +338,8 @@ impl Layout {
 
 /// A text with each written `\n` read as a line break, `<br>`, as Mermaid 13 reads every label
 /// (decision D797 of its log); Mermaid 12 drew it as written in a sequence diagram.
-fn written_breaks(text: &str) -> String {
-    ferrigura_syntax::label::written_breaks(text).into_owned()
+fn written_breaks(text: &str) -> Cow<'_, str> {
+    ferrigura_syntax::label::written_breaks(text)
 }
 
 /// The text of a configuration value, as a string: a string as it is, a number as JavaScript

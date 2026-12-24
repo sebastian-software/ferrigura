@@ -147,12 +147,15 @@ fn message_gap(
 
 impl Renderer<'_> {
     /// `boundMessage` (`:407-451`): reserves the message's row and returns the y of its line.
-    pub(super) fn bound_message(&mut self, model: &mut MessageModel) -> Result<f64, RenderError> {
+    pub(super) fn bound_message(
+        &mut self,
+        model: &mut MessageModel<'_>,
+    ) -> Result<f64, RenderError> {
         let box_margin = self.conf.box_margin;
         self.bounds.bump(10.0);
         let lines = line_count(&model.message);
-        let font = self.conf.message_font.clone();
-        let dims = super::text::dimensions(&mut self.memo, &model.message, &font)?;
+        let dims =
+            super::text::dimensions(&mut self.memo, &model.message, &self.conf.message_font)?;
         let line_height = dims.height / lines as f64;
         let leading = (super::measures::MESSAGE_PITCH - box_margin - 2.0 * line_height).max(0.0);
         self.bounds.bump(leading);
@@ -208,63 +211,58 @@ impl Renderer<'_> {
     pub(super) fn adjust_created_destroyed(
         &mut self,
         msg_index: usize,
-        model: &mut MessageModel,
+        model: &mut MessageModel<'_>,
         line_start_y: f64,
     ) {
-        let msg_from = self.layout.messages[msg_index]
-            .from
-            .clone()
-            .unwrap_or_default();
-        let msg_to = self.layout.messages[msg_index]
-            .to
-            .clone()
-            .unwrap_or_default();
-        let created_to = self.layout.created.get(&msg_to).copied();
-        let destroyed_from = self.layout.destroyed.get(&msg_from).copied();
-        let destroyed_to = self.layout.destroyed.get(&msg_to).copied();
+        let msg = &self.layout.messages[msg_index];
+        let msg_from = msg.from.unwrap_or_default();
+        let msg_to = msg.to.unwrap_or_default();
+        let created_to = self.layout.created.get(msg_to).copied();
+        let destroyed_from = self.layout.destroyed.get(msg_from).copied();
+        let destroyed_to = self.layout.destroyed.get(msg_to).copied();
         if created_to == Some(msg_index) {
             // A created actor: its receiver end moves in, and its top is on the message's row.
-            let Some(actor_index) = self.layout.actor_index(&msg_to) else {
+            let Some(actor_index) = self.layout.actor_index(msg_to) else {
                 return;
             };
             let actor = self.layout.actors[actor_index].clone();
-            let adjustment = if is_glyph_actor(&actor.actor_type) {
+            let adjustment = if is_glyph_actor(actor.actor_type) {
                 super::actors::ACTOR_TYPE_WIDTH / 2.0 + 3.0
             } else {
                 actor.width / 2.0 + 3.0
             };
-            self.receiver_adjustment(&msg_from, &actor, model, adjustment);
+            self.receiver_adjustment(msg_from, &actor, model, adjustment);
             self.layout.actors[actor_index].starty = line_start_y - actor.height / 2.0;
             self.bounds.bump(actor.height / 2.0);
         } else if destroyed_from == Some(msg_index) {
             // A destroyed sender: its end is drawn at the message's row.
-            let Some(actor_index) = self.layout.actor_index(&msg_from) else {
+            let Some(actor_index) = self.layout.actor_index(msg_from) else {
                 return;
             };
             let actor = self.layout.actors[actor_index].clone();
             if self.conf.mirror_actors {
-                let adjustment = if is_glyph_actor(&actor.actor_type) {
+                let adjustment = if is_glyph_actor(actor.actor_type) {
                     super::actors::ACTOR_TYPE_WIDTH / 2.0
                 } else {
                     actor.width / 2.0
                 };
-                self.sender_adjustment(&msg_to, &actor, model, adjustment);
+                self.sender_adjustment(msg_to, &actor, model, adjustment);
             }
             self.layout.actors[actor_index].stopy = Some(line_start_y - actor.height / 2.0);
             self.bounds.bump(actor.height / 2.0);
         } else if destroyed_to == Some(msg_index) {
             // A destroyed receiver.
-            let Some(actor_index) = self.layout.actor_index(&msg_to) else {
+            let Some(actor_index) = self.layout.actor_index(msg_to) else {
                 return;
             };
             let actor = self.layout.actors[actor_index].clone();
             if self.conf.mirror_actors {
-                let adjustment = if is_glyph_actor(&actor.actor_type) {
+                let adjustment = if is_glyph_actor(actor.actor_type) {
                     super::actors::ACTOR_TYPE_WIDTH / 2.0 + 3.0
                 } else {
                     actor.width / 2.0 + 3.0
                 };
-                self.receiver_adjustment(&msg_from, &actor, model, adjustment);
+                self.receiver_adjustment(msg_from, &actor, model, adjustment);
             }
             self.layout.actors[actor_index].stopy = Some(line_start_y - actor.height / 2.0);
             self.bounds.bump(actor.height / 2.0);
@@ -276,8 +274,8 @@ impl Renderer<'_> {
     fn receiver_adjustment(
         &mut self,
         msg_from: &str,
-        actor: &super::model::Actor,
-        model: &mut MessageModel,
+        actor: &super::model::Actor<'_>,
+        model: &mut MessageModel<'_>,
         adjustment: f64,
     ) {
         let box_margin = self.conf.box_margin;
@@ -312,8 +310,8 @@ impl Renderer<'_> {
     fn sender_adjustment(
         &mut self,
         msg_to: &str,
-        actor: &super::model::Actor,
-        model: &mut MessageModel,
+        actor: &super::model::Actor<'_>,
+        model: &mut MessageModel<'_>,
         adjustment: f64,
     ) {
         let box_margin = self.conf.box_margin;
@@ -349,23 +347,22 @@ impl Renderer<'_> {
     pub(super) fn draw_message(
         &mut self,
         msg_index: usize,
-        model: &MessageModel,
+        model: &MessageModel<'_>,
         line_start_y: f64,
     ) -> Result<(), RenderError> {
-        let msg = self.layout.messages[msg_index].clone();
+        let msg = &self.layout.messages[msg_index];
         let line_type = msg.line_type;
         let dotted = is_dotted(line_type);
         let reply = dotted;
-        let font = self.conf.message_font.clone();
-        let text_dims = super::text::dimensions(&mut self.memo, &model.message, &font)?;
+        let font = &self.conf.message_font;
+        let text_dims = super::text::dimensions(&mut self.memo, &model.message, font)?;
         let (startx, stopx) = (model.startx, model.stopx);
-        let anchor = self.conf.message_align.clone();
         let padding = self.conf.wrap_padding;
-        let line_height = super::text::line_height(&font)?;
+        let line_height = super::text::line_height(font)?;
         let spacing = if padding > 0.0 {
             line_height
         } else {
-            font.size
+            font.size()
         };
         let preceding_lines = line_count(&model.message).saturating_sub(1) as f64;
         let label_y = line_start_y
@@ -379,7 +376,7 @@ impl Renderer<'_> {
             x: startx.min(stopx),
             y: label_y,
             width: Some((stopx - startx).abs()),
-            anchor: Some(&anchor),
+            anchor: Some(&self.conf.message_align),
             valign: Some("center"),
             text_margin: Some(padding),
             dy: None,
@@ -389,11 +386,9 @@ impl Renderer<'_> {
                 "messageText"
             },
             tspan: false,
-            font: &font,
+            font,
         };
-        for element in draw_text(&label)? {
-            self.append(element);
-        }
+        self.back.extend(draw_text(&label)?);
         if !model.message.is_empty() {
             self.gaps.push(message_gap(
                 &label,
@@ -453,7 +448,7 @@ impl Renderer<'_> {
 
         // The central connection is drawn after the line, for either shape (`:513`, `:537`).
         let central_group = if central_on {
-            Some(self.central_connection(&msg, model, line_start_y))
+            Some(self.central_connection(msg, model, line_start_y))
         } else {
             None
         };
@@ -469,8 +464,8 @@ impl Renderer<'_> {
         }
         line.set("data-et", "message");
         line.set("data-id", format!("i{}", msg.id));
-        line.set("data-from", msg.from.clone().unwrap_or_default());
-        line.set("data-to", msg.to.clone().unwrap_or_default());
+        line.set("data-from", msg.from.unwrap_or_default());
+        line.set("data-to", msg.to.unwrap_or_default());
         line.set("stroke-width", "2");
         line.set("stroke", "none");
         line.set(
@@ -495,7 +490,7 @@ impl Renderer<'_> {
 
         // The sequence number: the line is shortened to make room for it.
         let number_marker = if autonumber_on {
-            Some(self.sequence_number_adjust(&msg, model, &mut line, line_start_y))
+            Some(self.sequence_number_adjust(msg, model, &mut line, line_start_y))
         } else {
             None
         };
@@ -515,8 +510,8 @@ impl Renderer<'_> {
     /// Returns the marker line and the number's text, which the caller appends after the line.
     fn sequence_number_adjust(
         &self,
-        msg: &super::model::Message,
-        model: &MessageModel,
+        msg: &super::model::Message<'_>,
+        model: &MessageModel<'_>,
         line: &mut Element,
         line_start_y: f64,
     ) -> (Element, Element) {
@@ -587,6 +582,8 @@ impl Renderer<'_> {
         let face = self
             .conf
             .message_font
+            .wrap
+            .text
             .fonts
             .face(
                 ferrigura_text::FontWeight::Normal,
@@ -617,20 +614,15 @@ impl Renderer<'_> {
     /// connection, in a group of their own.
     fn central_connection(
         &self,
-        msg: &super::model::Message,
-        model: &MessageModel,
+        msg: &super::model::Message<'_>,
+        model: &MessageModel<'_>,
         line_start_y: f64,
     ) -> Element {
-        let from = msg
-            .from
-            .as_deref()
-            .and_then(|key| self.layout.actor_index(key))
-            .map(|index| self.layout.actors[index].clone());
-        let to = msg
-            .to
-            .as_deref()
-            .and_then(|key| self.layout.actor_index(key))
-            .map(|index| self.layout.actors[index].clone());
+        let actor = |key: Option<&str>| {
+            key.and_then(|key| self.layout.actor_index(key))
+                .map(|index| &self.layout.actors[index])
+        };
+        let (from, to) = (actor(msg.from), actor(msg.to));
         let (Some(from), Some(to)) = (from, to) else {
             return Element::new("g");
         };

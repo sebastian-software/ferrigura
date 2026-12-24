@@ -26,7 +26,7 @@ mod model;
 mod style;
 mod text;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use ferrigura_model::config::SequenceDiagramConfig;
 use ferrigura_model::sequence::{LineType, SequenceDiagram};
@@ -52,6 +52,9 @@ use crate::svg::{
 /// Room for the root element's tag besides the markup of the drawing and the style.
 const ROOT_CAPACITY: usize = 1024;
 
+/// Room for each child of the root: about the markup of a message or of an actor.
+const GROUP_CAPACITY: usize = 512;
+
 /// The namespace of the root element (`mermaidAPI` writes it on every SVG).
 const SVG_NAMESPACE: &str = "http://www.w3.org/2000/svg";
 
@@ -69,15 +72,22 @@ pub(super) struct Renderer<'a> {
     /// The text measurements of this render.
     pub(super) memo: TextMemo,
     /// The actors, boxes, messages and their layout.
-    pub(super) layout: Layout,
+    pub(super) layout: Layout<'a>,
     /// The bounds of the layout (`bounds`).
-    pub(super) bounds: Bounds,
+    pub(super) bounds: Bounds<'a>,
     /// The number of the last lifeline drawn (`actorCnt`, starting at `-1`).
     pub(super) actor_cnt: i64,
     /// Whether the sequence numbers are shown (`db.sequenceNumbersEnabled`).
     pub(super) sequence_numbers: bool,
     /// The boxes of the labels that interrupt the lifelines in the default rendering.
     pub(super) gaps: Vec<measures::Gap>,
+    /// The markup of the markers and the drop shadow, which precede the elements of `back`.
+    defs: String,
+    /// The index in `front` of the group of each lifeline, by the lifeline's number. The lifeline
+    /// is the first child of its group.
+    lifelines: Vec<usize>,
+    /// Whether an element refers to a target by `xlink:href`: an icon or a link of a menu.
+    links: bool,
     /// The children of the root that `lower()` moved to the front, in the order they were moved.
     front: Vec<Element>,
     /// The other children of the root, in order.
@@ -123,8 +133,7 @@ impl<'a> Renderer<'a> {
             &mut conf.note_font,
             &mut conf.message_font,
         ] {
-            font.fonts = input.text_fonts().with_family(&font.family);
-            font.css_family = text::face_of(font)?.css_reference();
+            font.resolve(&input.text_fonts())?;
         }
         Ok(Self {
             id: input.id,
@@ -137,6 +146,9 @@ impl<'a> Renderer<'a> {
             bounds: Bounds::default(),
             actor_cnt: -1,
             sequence_numbers: false,
+            defs: String::new(),
+            lifelines: Vec::new(),
+            links: false,
             front: Vec::new(),
             back: Vec::new(),
             view: None,
@@ -153,11 +165,6 @@ impl<'a> Renderer<'a> {
     pub(super) fn append(&mut self, element: Element) -> usize {
         self.back.push(element);
         self.back.len() - 1
-    }
-
-    /// The children of the root in document order: the lowered ones last-moved first, then the rest.
-    fn children(&self) -> Vec<&Element> {
-        self.front.iter().rev().chain(self.back.iter()).collect()
     }
 
     /// `draw(text, id, version, diagObj)` (`sequenceRenderer.ts:1043-1172`).
@@ -183,33 +190,29 @@ impl<'a> Renderer<'a> {
         if self.conf.hide_unused_participants {
             let mut used: HashSet<&str> = HashSet::with_capacity(self.layout.messages.len() * 2);
             for message in &self.layout.messages {
-                if let Some(from) = message.from.as_deref() {
+                if let Some(from) = message.from {
                     used.insert(from);
                 }
-                if let Some(to) = message.to.as_deref() {
+                if let Some(to) = message.to {
                     used.insert(to);
                 }
             }
-            self.layout
-                .actor_keys
-                .retain(|key| used.contains(key.as_str()));
+            self.layout.actor_keys.retain(|key| used.contains(key));
         }
 
         self.add_actor_rendering_data();
         let loop_widths = self.calculate_loop_bounds()?;
 
-        for element in markers::arrow_markers(
+        self.defs = markers::definitions(
             self.id,
+            self.tone,
             self.layout.messages.iter().map(|message| message.line_type),
-        ) {
-            self.append(element);
-        }
-        self.append(markers::drop_shadow(self.id, self.tone));
+        );
 
         let mut sequence_index = 1.0_f64;
         let mut sequence_step = 1.0_f64;
         let mut to_draw: Vec<(usize, f64)> = Vec::new();
-        let mut backgrounds: Vec<Block> = Vec::new();
+        let mut backgrounds: Vec<Block<'a>> = Vec::new();
         let box_margin = self.conf.box_margin;
         let text_margin = self.conf.box_text_margin;
         let message_count = self.layout.messages.len();
@@ -253,7 +256,7 @@ impl<'a> Renderer<'a> {
                     let fill = if self.layout.messages[index].text.is_empty() {
                         self.rect_default_fill()
                     } else {
-                        self.layout.messages[index].text.clone()
+                        self.layout.messages[index].text.clone().into_owned()
                     };
                     self.adjust_loop_height_for_wrap(
                         &loop_widths,
@@ -289,31 +292,25 @@ impl<'a> Renderer<'a> {
                     )?;
                 }
                 LineType::LoopEnd => {
-                    let id = self.layout.messages[index].id.clone();
-                    self.close_block(&id, "loop")?;
+                    self.close_block(self.layout.messages[index].id, "loop")?;
                 }
                 LineType::OptEnd => {
-                    let id = self.layout.messages[index].id.clone();
-                    self.close_block(&id, "opt")?;
+                    self.close_block(self.layout.messages[index].id, "opt")?;
                 }
                 LineType::AltEnd => {
-                    let id = self.layout.messages[index].id.clone();
-                    self.close_block(&id, "alt")?;
+                    self.close_block(self.layout.messages[index].id, "alt")?;
                 }
                 LineType::ParEnd => {
-                    let id = self.layout.messages[index].id.clone();
-                    self.close_block(&id, "par")?;
+                    self.close_block(self.layout.messages[index].id, "par")?;
                 }
                 LineType::CriticalEnd => {
-                    let id = self.layout.messages[index].id.clone();
-                    self.close_block(&id, "critical")?;
+                    self.close_block(self.layout.messages[index].id, "critical")?;
                 }
                 LineType::BreakEnd => {
-                    let id = self.layout.messages[index].id.clone();
-                    self.close_block(&id, "break")?;
+                    self.close_block(self.layout.messages[index].id, "break")?;
                 }
                 LineType::Autonumber => {
-                    if let Some(number_item) = &self.layout.messages[index].autonumber {
+                    if let Some(number_item) = self.layout.messages[index].autonumber {
                         if let Some(start) = number_item.start.filter(|value| is_truthy(*value)) {
                             sequence_index = start;
                         }
@@ -353,7 +350,7 @@ impl<'a> Renderer<'a> {
         for (index, line_start_y) in to_draw {
             let model = self.layout.messages[index]
                 .message_model
-                .clone()
+                .take()
                 .unwrap_or_default();
             self.draw_message(index, &model, line_start_y)?;
         }
@@ -415,6 +412,8 @@ impl<'a> Renderer<'a> {
             let face = self
                 .conf
                 .message_font
+                .wrap
+                .text
                 .fonts
                 .face(FontWeight::Normal, FontStyle::Normal)?;
             let title_element = Element::new("text")
@@ -445,7 +444,7 @@ impl<'a> Renderer<'a> {
 
     /// `endLoop()` of a block that must be open: the reference's `pop` of an empty stack is an
     /// error when the block is read.
-    fn end_block(&mut self) -> Result<Block, RenderError> {
+    fn end_block(&mut self) -> Result<Block<'a>, RenderError> {
         self.bounds
             .end_block()
             .ok_or_else(|| RenderError::Layout("a block is closed before it is opened".to_owned()))
@@ -465,30 +464,23 @@ impl<'a> Renderer<'a> {
     /// `newActivation` for an activation item (`sequenceRenderer.ts:1155-1163`): the activation
     /// opens on its actor, in a group of its own at the back of the root.
     fn new_activation_for(&mut self, msg_index: usize) -> Result<(), RenderError> {
-        let key = self.layout.messages[msg_index]
-            .from
-            .as_deref()
-            .unwrap_or("");
+        let key = self.layout.messages[msg_index].from.unwrap_or("");
         let index = self.layout.actor_index(key).ok_or_else(|| {
             RenderError::Layout("an activation names an undeclared actor".to_owned())
         })?;
         let stacked = self.bounds.activation_count(key) as f64;
         let actor = &self.layout.actors[index];
         let x = actor.x + actor.width / 2.0 + ((stacked - 1.0) * self.conf.activation_width) / 2.0;
-        let key_owned = key.to_owned();
         let anchored = self.append(Element::new("g"));
         let width = self.conf.activation_width;
-        self.bounds.new_activation(&key_owned, x, width, anchored);
+        self.bounds.new_activation(key, x, width, anchored);
         Ok(())
     }
 
     /// `activeEnd` (`sequenceRenderer.ts:1121-1138`): closes the last activation of the actor,
     /// draws it down to the row, and bounds it.
     fn active_end(&mut self, msg_index: usize) -> Result<(), RenderError> {
-        let key = self.layout.messages[msg_index]
-            .from
-            .as_deref()
-            .unwrap_or("");
+        let key = self.layout.messages[msg_index].from.unwrap_or("");
         let mut vertical_pos = self.bounds.vertical_pos;
         let mut activation = self
             .bounds
@@ -512,19 +504,14 @@ impl<'a> Renderer<'a> {
     }
 
     /// `svgDraw.fixLifeLineHeights` (`svgDraw.js:368-381`): the lifelines stop at the footer's top
-    /// (mirrored) or below the row's bottom. Updates all lifelines in a single tree pass.
+    /// (mirrored) or below the row's bottom.
     fn fix_lifeline_heights(&mut self) {
         let mirror = self.conf.mirror_actors;
-        let mut targets: HashMap<String, f64> =
-            HashMap::with_capacity(self.layout.actor_keys.len());
         for key in &self.layout.actor_keys {
             let Some(index) = self.layout.actor_index(key) else {
                 continue;
             };
             let actor = &self.layout.actors[index];
-            let Some(cnt) = actor.actor_cnt else {
-                continue;
-            };
             let stop = actor.stopy.unwrap_or(0.0);
             let y2 = if !mirror && actor.stopy.is_some_and(is_truthy) {
                 stop + actor.height / 2.0
@@ -533,22 +520,13 @@ impl<'a> Renderer<'a> {
             } else {
                 self.bounds.vertical_pos
             };
-            targets.insert(format!("actor{cnt}"), y2);
-        }
-        if targets.is_empty() {
-            return;
-        }
-        for element in self.front.iter_mut().chain(self.back.iter_mut()) {
-            if targets.is_empty() {
-                break;
+            let line = actor
+                .actor_cnt
+                .and_then(|cnt| self.lifelines.get(usize::try_from(cnt).ok()?))
+                .and_then(|&group| self.front.get_mut(group)?.first_child_mut());
+            if let Some(line) = line {
+                line.set_num("y2", y2);
             }
-            element.visit_mut(&mut |node| {
-                if !targets.is_empty()
-                    && let Some(y2) = node.get("id").and_then(|id| targets.remove(id))
-                {
-                    node.set_num("y2", y2);
-                }
-            });
         }
     }
 
@@ -587,12 +565,10 @@ impl<'a> Renderer<'a> {
             );
         }
         let reference = format!("url(#{id})");
-        for element in self.front.iter_mut().chain(self.back.iter_mut()) {
-            element.visit_mut(&mut |node| {
-                if node.get("data-et") == Some("life-line") {
-                    node.set("mask", reference.clone());
-                }
-            });
+        for &group in &self.lifelines {
+            if let Some(line) = self.front[group].first_child_mut() {
+                line.set("mask", reference.as_str());
+            }
         }
         self.append(Element::new("defs").child(mask));
     }
@@ -613,7 +589,7 @@ impl<'a> Renderer<'a> {
             neo_extra: 0.0,
         });
         let mut text = String::new();
-        for element in self.children() {
+        for element in self.front.iter().rev().chain(&self.back) {
             element.collect_text(&mut text);
         }
         // The final SVG decodes the parser's entity placeholders. Subset the glyphs the
@@ -637,18 +613,14 @@ impl<'a> Renderer<'a> {
             (self.tone, explicit),
         );
         let size = calculate_svg_size_attrs(view.height, view.width, self.conf.use_max_width);
-        // An actor's menu links and icons write `xlink:href`.
-        let links = self.children().iter().any(|element| element.uses_xlink());
-        let markup_len = self
-            .children()
-            .iter()
-            .map(|element| element.estimated_len())
-            .sum::<usize>();
-        let mut svg = String::with_capacity(ROOT_CAPACITY + style.len() + markup_len);
+        let groups = self.front.len() + self.back.len();
+        let mut svg = String::with_capacity(
+            ROOT_CAPACITY + style.len() + self.defs.len() + groups * GROUP_CAPACITY,
+        );
         svg.push_str("<svg xmlns=\"");
         svg.push_str(SVG_NAMESPACE);
         svg.push('"');
-        svg.push_str(xlink_declaration(links));
+        svg.push_str(xlink_declaration(self.links));
         svg.push_str(" id=\"");
         escape_into(&mut svg, input.id);
         svg.push('"');
@@ -697,6 +669,7 @@ impl<'a> Renderer<'a> {
         svg.push_str("</style>");
         let rest = svg.len();
         svg.push_str("<g/>");
+        svg.push_str(&self.defs);
         for element in &self.back {
             element.render_into(&mut svg);
         }
@@ -711,6 +684,8 @@ impl<'a> Renderer<'a> {
         let regular = self
             .conf
             .message_font
+            .wrap
+            .text
             .fonts
             .face(FontWeight::Normal, FontStyle::Normal)?;
         let faces = [
@@ -723,7 +698,7 @@ impl<'a> Renderer<'a> {
         let families = embed_runs(&runs)?;
         let name = faces[0].css_reference().unwrap_or_else(|| {
             families.first().map_or_else(
-                || self.conf.message_font.family.clone(),
+                || self.conf.message_font.wrap.text.font_family.clone(),
                 |family| family.css_family.clone(),
             )
         });

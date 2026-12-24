@@ -89,9 +89,9 @@ const DEFAULT_ACTOR_MARGIN: f64 = 50.0;
 /// Apply the default's font sizes, spacing, and neo geometry. The participant row is as high
 /// as its tallest participant needs.
 pub fn measures(conf: &mut Conf, has_explicit_font_size: bool) {
-    if !has_explicit_font_size && conf.actor_font.size == 16.0 {
-        conf.actor_font.size = 20.0;
-        conf.message_font.size = 18.0;
+    if !has_explicit_font_size && conf.actor_font.size() == 16.0 {
+        conf.actor_font.wrap.text.font_size = 20.0;
+        conf.message_font.wrap.text.font_size = 18.0;
     }
     if conf.actor_margin == DEFAULT_ACTOR_MARGIN {
         conf.actor_margin = ACTOR_MARGIN;
@@ -121,7 +121,7 @@ pub fn participant_width(text_width: f64) -> f64 {
 
 /// Preserve an explicit footer setting. Short sequences can fit both the headers and all messages
 /// in one view, so they omit a repeat of the headers by default.
-pub fn mirror_actors(layout: &Layout, explicit: Option<bool>) -> bool {
+pub fn mirror_actors(layout: &Layout<'_>, explicit: Option<bool>) -> bool {
     explicit.unwrap_or_else(|| {
         layout
             .messages
@@ -134,18 +134,15 @@ pub fn mirror_actors(layout: &Layout, explicit: Option<bool>) -> bool {
 
 /// The sole participant involved in the most messages. Each arrow counts once per endpoint,
 /// including a self message, and declarations and notes do not count.
-pub fn primary_participant(layout: &Layout) -> Option<usize> {
+pub fn primary_participant(layout: &Layout<'_>) -> Option<usize> {
     let mut counts = vec![0_usize; layout.actors.len()];
     for message in layout
         .messages
         .iter()
         .filter(|message| is_arrow(message.line_type))
     {
-        let from = message
-            .from
-            .as_deref()
-            .and_then(|id| layout.actor_index(id));
-        let to = message.to.as_deref().and_then(|id| layout.actor_index(id));
+        let from = message.from.and_then(|id| layout.actor_index(id));
+        let to = message.to.and_then(|id| layout.actor_index(id));
         if let Some(from) = from {
             counts[from] += 1;
         }

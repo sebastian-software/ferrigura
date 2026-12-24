@@ -4,6 +4,7 @@
 //! (`drawActivation`, `svgDraw.js:1477-1518`) and the boxes around actors (`drawBox`,
 //! `svgDraw.js:1445-1462`).
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 use ferrigura_model::theme::ThemeTokens;
@@ -46,7 +47,7 @@ fn default_rect_fill(tokens: &ThemeTokens) -> String {
     theme.unwrap_or_else(|| "rgba(128, 128, 128, 0.5)".to_owned())
 }
 
-impl Renderer<'_> {
+impl<'a> Renderer<'a> {
     /// The theme's default fill of a `rect` (see [`default_rect_fill`]).
     pub(super) fn rect_default_fill(&self) -> String {
         default_rect_fill(self.theme.light)
@@ -54,8 +55,8 @@ impl Renderer<'_> {
 
     /// `drawNote` (`:243-286`): a note with its text, in the note's place in the row.
     pub(super) fn draw_note(&mut self, msg_index: usize) -> Result<(), RenderError> {
-        let msg = self.layout.messages[msg_index].clone();
-        let Some(mut note) = msg.note.clone() else {
+        let id = self.layout.messages[msg_index].id;
+        let Some(mut note) = self.layout.messages[msg_index].note.take() else {
             return Ok(());
         };
         let box_margin = self.conf.box_margin;
@@ -68,26 +69,25 @@ impl Renderer<'_> {
         } else {
             self.conf.width
         };
-        let font = self.conf.note_font.clone();
-        let anchor = self.conf.note_align.clone();
+        let font = &self.conf.note_font;
         let text_data = TextData {
             text: &note.message,
             x: note.startx,
             y: note.starty,
             width: Some(width),
-            anchor: Some(&anchor),
+            anchor: Some(&self.conf.note_align),
             valign: Some("center"),
             text_margin: Some(note_margin),
             dy: Some("1em"),
             class: "noteText",
             tspan: true,
-            font: &font,
+            font,
         };
         let lines = draw_text(&text_data)?;
         // The height of the note: the text's lines, rounded, and a margin above and below.
         let mut text_height = 0.0;
         for _ in 0..line_count(&note.message) {
-            text_height += line_height(&font)?;
+            text_height += line_height(font)?;
         }
         let text_height = js_round(text_height);
         let rect = {
@@ -102,7 +102,7 @@ impl Renderer<'_> {
         let rect_element = crate::common::draw::annotation(rect.x, rect.y, rect.width, rect.height);
         let mut group = Element::new("g")
             .with("data-et", "note")
-            .with("data-id", format!("i{}", msg.id))
+            .with("data-id", format!("i{id}"))
             .child(rect_element);
         for element in lines {
             group.push_child(element);
@@ -122,15 +122,15 @@ impl Renderer<'_> {
     /// height is set from its final extent.
     pub(super) fn draw_loop(
         &mut self,
-        block: &mut Block,
+        block: &mut Block<'_>,
         label: &str,
         end_id: &str,
     ) -> Result<(), RenderError> {
         use super::measures::{FRAME_RADIUS, Gap, LEGEND_INSET, TITLE_GAP};
-        let font = self.conf.message_font.clone();
+        let font = &self.conf.message_font;
         let title = block.title.as_deref().unwrap_or_default();
-        let keyword = super::text::dimensions(&mut self.memo, label, &font)?;
-        let caption = super::text::dimensions(&mut self.memo, title, &font)?;
+        let keyword = super::text::dimensions(&mut self.memo, label, font)?;
+        let caption = super::text::dimensions(&mut self.memo, title, font)?;
         let width = keyword.width
             + if title.is_empty() {
                 0.0
@@ -146,9 +146,9 @@ impl Renderer<'_> {
             _ => "",
         };
         for (index, section) in block.sections.iter().enumerate() {
-            let desc = block.section_titles.get(index).map_or("", String::as_str);
-            let name = super::text::dimensions(&mut self.memo, section_word, &font)?;
-            let info = super::text::dimensions(&mut self.memo, desc, &font)?;
+            let desc = block.section_titles.get(index).map_or("", |title| &**title);
+            let name = super::text::dimensions(&mut self.memo, section_word, font)?;
+            let info = super::text::dimensions(&mut self.memo, desc, font)?;
             let length = name.width
                 + if desc.is_empty() {
                     0.0
@@ -186,7 +186,7 @@ impl Renderer<'_> {
             wash.set("data-role", role);
         }
         // Keep the tint behind messages, nested titles and activations.
-        self.lower(wash);
+        self.front.push(wash);
         let opening = 7.0;
         let stroke = format!(
             "stroke-dasharray:{} {} {} 0",
@@ -205,8 +205,8 @@ impl Renderer<'_> {
                 .with("class", "loopLine"),
         );
         let x = startx + LEGEND_INSET;
-        let baseline = |y: f64| y + 0.35 * font.size;
-        let line = super::text::line_height(&font)?;
+        let baseline = |y: f64| y + 0.35 * font.size();
+        let line = super::text::line_height(font)?;
         let mut texts = vec![(label, x, baseline(starty), "labelText")];
         if !title.is_empty() {
             texts.push((
@@ -257,7 +257,7 @@ impl Renderer<'_> {
                 dy: None,
                 class,
                 tspan: class == "loopText",
-                font: &font,
+                font,
             };
             for element in draw_text(&data)? {
                 group.push_child(element);
@@ -273,7 +273,7 @@ impl Renderer<'_> {
     /// opened or a section is added with the title.
     pub(super) fn adjust_loop_height_for_wrap(
         &mut self,
-        loop_widths: &HashMap<String, f64>,
+        loop_widths: &HashMap<&'a str, f64>,
         msg_index: usize,
         pre_margin: f64,
         post_margin: f64,
@@ -288,39 +288,33 @@ impl Renderer<'_> {
         };
         self.bounds.bump(pre_margin);
         let mut height_adjust = post_margin;
-        let id = self.layout.messages[msg_index].id.clone();
-        let text = self.layout.messages[msg_index].text.clone();
-        if !id.is_empty()
-            && !text.is_empty()
-            && let Some(&loop_width) = loop_widths.get(&id)
+        let msg = &mut self.layout.messages[msg_index];
+        if !msg.id.is_empty()
+            && !msg.text.is_empty()
+            && let Some(&loop_width) = loop_widths.get(msg.id)
         {
-            let font = self.conf.message_font.clone();
+            let font = &self.conf.message_font;
             let wrapped = super::text::wrap(
                 &mut self.memo,
-                &text,
+                &msg.text,
                 (loop_width + 2.0 * self.conf.box_margin).max(160.0),
-                &font,
+                font,
             )?;
-            {
-                let msg = &mut self.layout.messages[msg_index];
-                msg.text = wrapped.clone();
-                msg.width = Some(loop_width);
-                msg.wrap = true;
-            }
-            let dims = super::text::dimensions(&mut self.memo, &wrapped, &font)?;
+            msg.text = Cow::Owned(wrapped);
+            msg.width = Some(loop_width);
+            msg.wrap = true;
+            let dims = super::text::dimensions(&mut self.memo, &msg.text, font)?;
             let total_offset = get_max(&[Some(dims.height), Some(label_box_height)]);
             height_adjust = if legend {
-                (dims.height - font.size).max(0.0) + post_margin
+                (dims.height - font.size()).max(0.0) + post_margin
             } else {
                 post_margin + total_offset
             };
         }
-        let msg = self.layout.messages[msg_index].clone();
+        let title = msg.text.clone();
         match action {
-            BlockAction::Open { fill } => {
-                self.bounds.new_block(Some(msg.text.clone()), fill);
-            }
-            BlockAction::Section => self.bounds.add_section(msg.text.clone()),
+            BlockAction::Open { fill } => self.bounds.new_block(Some(title), fill),
+            BlockAction::Section => self.bounds.add_section(title),
         }
         self.bounds.bump(height_adjust);
         Ok(())
@@ -328,7 +322,7 @@ impl Renderer<'_> {
 
     /// `drawBackgroundRect` of a `rect` block (`svgDrawCommon.ts:54-66`): a rectangle behind the
     /// content, lowered to the back of the diagram.
-    pub(super) fn draw_rect_background(&mut self, block: &Block) {
+    pub(super) fn draw_rect_background(&mut self, block: &Block<'_>) {
         let rect = RectData {
             x: block.extent.startx.unwrap_or(f64::NAN),
             y: block.extent.starty.unwrap_or(f64::NAN),
@@ -348,7 +342,7 @@ impl Renderer<'_> {
     /// anchored when it opened, with the class of its stack depth.
     pub(super) fn draw_activation(
         &mut self,
-        activation: &Activation,
+        activation: &Activation<'_>,
         vertical_pos: f64,
         stacked: usize,
     ) {
@@ -379,7 +373,7 @@ impl Renderer<'_> {
             y: sequence_box.starty,
             width: sequence_box.stopx - sequence_box.startx,
             height: sequence_box.stopy - sequence_box.starty,
-            fill: Some(sequence_box.fill.clone()),
+            fill: Some(sequence_box.fill.to_owned()),
             stroke: Some("rgb(0,0,0, 0.5)".to_owned()),
             class: Some("rect".to_owned()),
             rx: Some(super::measures::BOX_RADIUS),

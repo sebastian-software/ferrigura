@@ -6,6 +6,8 @@
 //! one counter shared by the blocks and the activations (`cnt` in `updateBounds`), so an
 //! activation can get a depth of zero or less. That is reproduced: it is part of the geometry.
 
+use std::borrow::Cow;
+
 use super::model::{Activation, Block, Extent, Section};
 
 /// JavaScript's `Math.min` of two numbers: a NaN on either side gives NaN.
@@ -71,21 +73,21 @@ fn update(edge: &mut Option<f64>, value: f64, fun: fn(f64, f64) -> f64) {
 
 /// The bounds state (`bounds` in `sequenceRenderer.ts`).
 #[derive(Debug, Clone, Default)]
-pub struct Bounds {
+pub struct Bounds<'a> {
     /// `bounds.data`: the edges of the whole diagram so far.
     pub data: Extent,
     /// `bounds.verticalPos`: the y of the next row.
     pub vertical_pos: f64,
     /// `bounds.sequenceItems`: the open blocks, innermost last.
-    pub items: Vec<Block>,
+    pub items: Vec<Block<'a>>,
     /// `bounds.activations`: the open activations.
-    pub activations: Vec<Activation>,
+    pub activations: Vec<Activation<'a>>,
     /// `bounds.models.boxes`: the boxes, as indices into the layout's boxes, in the order the
     /// reference adds them.
     pub boxes: Vec<usize>,
 }
 
-impl Bounds {
+impl<'a> Bounds<'a> {
     /// `bounds.insert(startx, starty, stopx, stopy)`: grows the diagram and every open block and
     /// activation around the given rectangle. The corners are put in order first.
     pub fn insert(&mut self, box_margin: f64, startx: f64, starty: f64, stopx: f64, stopy: f64) {
@@ -149,7 +151,13 @@ impl Bounds {
 
     /// `newActivation`: opens an activation on the actor, at the current row, in the group
     /// `anchored`. `x` is the left edge the caller worked out from the actor and the stack.
-    pub fn new_activation(&mut self, actor: &str, x: f64, activation_width: f64, anchored: usize) {
+    pub fn new_activation(
+        &mut self,
+        actor: &'a str,
+        x: f64,
+        activation_width: f64,
+        anchored: usize,
+    ) {
         self.activations.push(Activation {
             extent: Extent {
                 startx: Some(x),
@@ -157,7 +165,7 @@ impl Bounds {
                 stopx: Some(x + activation_width),
                 stopy: None,
             },
-            actor: actor.to_owned(),
+            actor,
             anchored,
         });
     }
@@ -171,7 +179,7 @@ impl Bounds {
     /// `endActivation(message)`: removes the most recent activation of the actor and returns it.
     /// The reference's `splice(-1, 1)` takes the last one when the actor has none, so that is
     /// what happens here too. `None` only when there is no activation at all.
-    pub fn end_activation(&mut self, actor: &str) -> Option<Activation> {
+    pub fn end_activation(&mut self, actor: &str) -> Option<Activation<'a>> {
         let index = self.activations.iter().rposition(|a| a.actor == actor);
         match index {
             Some(index) => Some(self.activations.remove(index)),
@@ -186,7 +194,7 @@ impl Bounds {
     }
 
     /// `createLoop` and `newLoop`: opens a block at the current row (`sequenceItems.push`).
-    pub fn new_block(&mut self, title: Option<String>, fill: Option<String>) {
+    pub fn new_block(&mut self, title: Option<Cow<'a, str>>, fill: Option<String>) {
         self.items.push(Block {
             extent: Extent {
                 startx: None,
@@ -203,13 +211,13 @@ impl Bounds {
     }
 
     /// `endLoop`: closes the innermost block and returns it.
-    pub fn end_block(&mut self) -> Option<Block> {
+    pub fn end_block(&mut self) -> Option<Block<'a>> {
         self.items.pop()
     }
 
     /// `addSectionToLoop(message)`: a divider at the current row, with the section's title, on the
     /// innermost block.
-    pub fn add_section(&mut self, title: String) {
+    pub fn add_section(&mut self, title: Cow<'a, str>) {
         let y = self.vertical_pos;
         if let Some(block) = self.items.last_mut() {
             block.sections.push(Section { y });

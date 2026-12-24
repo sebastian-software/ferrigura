@@ -91,15 +91,15 @@ fn lifeline(actor_cnt: i64, centre: f64, center_y: f64, name: &str) -> Element {
         .with("class", "actor-line 200")
         .with("stroke-width", "0.5px")
         .with("stroke", "#999")
-        .with("name", name.to_owned())
+        .with("name", name)
         .with("data-et", "life-line")
-        .with("data-id", name.to_owned())
+        .with("data-id", name)
 }
 
 /// A property of the actor, when it is a non-empty string (`actor.properties?.class`).
-fn property_text(actor: &Actor, key: &str) -> Option<String> {
+fn property_text<'a>(actor: &Actor<'a>, key: &str) -> Option<&'a str> {
     match actor.properties.get(key) {
-        Some(Value::String(text)) if !text.is_empty() => Some(text.clone()),
+        Some(Value::String(text)) if !text.is_empty() => Some(text),
         _ => None,
     }
 }
@@ -138,8 +138,7 @@ impl Renderer<'_> {
     /// `drawActor` (`svgDraw.js:1361-1404`): the shape of one actor in its row. Returns the
     /// actor's height, or `None` for an unknown type, which draws nothing.
     fn draw_actor(&mut self, index: usize, footer: bool, primary: bool) -> Option<f64> {
-        let actor_type = self.layout.actors[index].actor_type.clone();
-        Some(match actor_type.as_str() {
+        Some(match self.layout.actors[index].actor_type {
             "actor" => self.draw_stick_figure(index, footer),
             "participant" => self.draw_participant(index, footer, primary),
             "boundary" => self.draw_boundary(index, footer),
@@ -185,11 +184,11 @@ impl Renderer<'_> {
 
     /// The rectangle of a box-shaped participant: a note rectangle with the actor's class, and the
     /// gray fill unless the actor has a class of its own (`svgDraw.js:406-416`, `:527-537`).
-    fn actor_rect(&self, actor: &Actor, actor_y: f64, footer: bool) -> RectData {
+    fn actor_rect(&self, actor: &Actor<'_>, actor_y: f64, footer: bool) -> RectData {
         let mut rect = get_note_rect();
         let mut class = "actor".to_owned();
         match property_text(actor, "class") {
-            Some(custom) => class = custom,
+            Some(custom) => custom.clone_into(&mut class),
             None => rect.fill = Some("#eaeaea".to_owned()),
         }
         class.push_str(if footer {
@@ -202,27 +201,37 @@ impl Renderer<'_> {
         rect.width = actor.width;
         rect.height = actor.height;
         rect.class = Some(class);
-        rect.name = Some(actor.name.clone());
+        rect.name = Some(actor.name.to_owned());
         rect
     }
 
+    /// Keeps the rectangle of an actor that has a menu, which is placed from it.
+    fn keep_rect(&mut self, index: usize, rect: &RectData) {
+        let actor = &mut self.layout.actors[index];
+        if !actor.links.is_empty() {
+            actor.rect_data = Some(rect.clone());
+        }
+    }
+
     /// The icon of an actor (`properties.icon`): an embedded element for `@id`, else an image.
-    fn icon(&self, actor: &Actor, x: f64, y: f64, width: f64) -> Option<Element> {
+    fn icon(&mut self, actor: &Actor<'_>, x: f64, y: f64, width: f64) -> Option<Element> {
         let source = property_text(actor, "icon")?;
         let source = source.trim();
         let (ix, iy) = (x + width - 20.0, y + 10.0);
-        match source.strip_prefix('@') {
+        let icon = match source.strip_prefix('@') {
             // A `use` is not in the sanitizer's allow-list, so a sanitized diagram loses it.
-            Some(_) if self.conf.sanitized => None,
-            Some(id) => Some(draw_embedded_image(ix, iy, id)),
-            None => Some(draw_image_with_security(ix, iy, source, self.conf.loose)),
-        }
+            Some(_) if self.conf.sanitized => return None,
+            Some(id) => draw_embedded_image(ix, iy, id),
+            None => draw_image_with_security(ix, iy, source, self.conf.loose),
+        };
+        self.links = true;
+        Some(icon)
     }
 
     /// The label of an actor, placed as `byTspan` places it, in its class.
     fn label(
         &self,
-        actor: &Actor,
+        actor: &Actor<'_>,
         x: f64,
         y: f64,
         width: f64,
@@ -257,6 +266,7 @@ impl Renderer<'_> {
             self.lower(group);
         } else {
             let outer = Element::new("g").child(lifeline).child(group);
+            self.lifelines.push(self.front.len());
             self.lower(outer);
         }
     }
@@ -266,8 +276,7 @@ impl Renderer<'_> {
         let actor = self.layout.actors[index].clone();
         let actor_y = self.row_top(index, footer);
         let neo = self.conf.neo;
-        let rect_source = self.actor_rect(&actor, actor_y, footer);
-        let mut rect = rect_source.clone();
+        let mut rect = self.actor_rect(&actor, actor_y, footer);
         if neo {
             // A participant has no glyph above its label. Keep its bottom on the shared
             // lifeline datum, but size the box to the text.
@@ -287,13 +296,13 @@ impl Renderer<'_> {
         if !footer {
             let cnt = self.next_lifeline(index);
             let centre = actor.x + actor.width / 2.0;
-            lifeline_element = lifeline(cnt, centre, actor_y + actor.height, &actor.name);
+            lifeline_element = lifeline(cnt, centre, actor_y + actor.height, actor.name);
             group = Element::new("g").with("id", format!("root-{cnt}"));
             if neo {
                 group.set("data-look", "neo");
             }
         }
-        self.layout.actors[index].rect_data = Some(rect.clone());
+        self.keep_rect(index, &rect);
         let mut shape = draw_rect(&rect);
         if neo {
             shape.set("data-look", "neo");
@@ -316,7 +325,7 @@ impl Renderer<'_> {
         if !footer {
             group.set("data-et", "participant");
             group.set("data-type", "participant");
-            group.set("data-id", actor.name.clone());
+            group.set("data-id", actor.name);
         }
         self.place_grouped(footer, lifeline_element, group, children);
         // The height is the row's under `neo`; under `classic` the rectangle's own height.
@@ -346,13 +355,13 @@ impl Renderer<'_> {
         if !footer {
             let cnt = self.next_lifeline(index);
             let centre = actor.x + actor.width / 2.0;
-            lifeline_element = lifeline(cnt, centre, actor_y + actor.height, &actor.name);
+            lifeline_element = lifeline(cnt, centre, actor_y + actor.height, actor.name);
             group = Element::new("g").with("id", format!("root-{cnt}"));
             if neo {
                 group.set("data-look", "neo");
             }
         }
-        self.layout.actors[index].rect_data = Some(rect.clone());
+        self.keep_rect(index, &rect);
         let mut main = draw_rect(&rect);
         let mut stacked = draw_rect(&shadow);
         // `svgDraw.drawRect` marks every rectangle of the neo look.
@@ -374,7 +383,7 @@ impl Renderer<'_> {
         if !footer {
             group.set("data-et", "participant");
             group.set("data-type", "collections");
-            group.set("data-id", actor.name.clone());
+            group.set("data-id", actor.name);
         }
         self.place_grouped(footer, lifeline_element, group, children);
         // The main box is the row's height (`getBBox` of its rectangle), so it is unchanged.
@@ -392,14 +401,14 @@ impl Renderer<'_> {
         if !footer {
             let cnt = self.next_lifeline(index);
             let centre = actor.x + actor.width / 2.0;
-            lifeline_element = lifeline(cnt, centre, actor_y + actor.height, &actor.name);
+            lifeline_element = lifeline(cnt, centre, actor_y + actor.height, actor.name);
             group = Element::new("g").with("id", format!("root-{cnt}"));
             if neo {
                 group.set("data-look", "neo");
             }
         }
-        group.set("class", rect.class.clone().unwrap_or_default());
-        self.layout.actors[index].rect_data = Some(rect.clone());
+        group.set("class", rect.class.as_deref().unwrap_or_default());
+        self.keep_rect(index, &rect);
 
         // The cylinder: its ends are half ellipses of radius `ry = h/2` and `rx = ry/(2.5 + h/50)`
         // (`:702-703`).
@@ -456,7 +465,7 @@ impl Renderer<'_> {
         if !footer {
             group.set("data-et", "participant");
             group.set("data-type", "queue");
-            group.set("data-id", actor.name.clone());
+            group.set("data-id", actor.name);
         }
         self.place_grouped(footer, lifeline_element, group, children);
         // The cylinder's path is as high as the rectangle (`getBBox` of its last path, `h`).
@@ -479,7 +488,7 @@ impl Renderer<'_> {
                 Some(band) => band.lifeline_start_y,
                 None => actor_y + actor.height + 2.0 * self.conf.box_text_margin,
             };
-            lifeline_element = lifeline(cnt, centre, center_y, &actor.name);
+            lifeline_element = lifeline(cnt, centre, center_y, actor.name);
             group = Element::new("g").with("id", format!("root-{cnt}"));
             if neo {
                 group.set("data-look", "neo");
@@ -515,10 +524,10 @@ impl Renderer<'_> {
             number(w),
             number(h - 2.0 * ry),
         );
-        self.layout.actors[index].rect_data = Some(rect.clone());
+        self.keep_rect(index, &rect);
         let mut cylinder_group =
-            Element::new("g").with("class", rect.class.clone().unwrap_or_default());
-        if let Some(role) = super::measures::participant_role(&actor.actor_type) {
+            Element::new("g").with("class", rect.class.as_deref().unwrap_or_default());
+        if let Some(role) = super::measures::participant_role(actor.actor_type) {
             cylinder_group.set("data-role", role);
         }
         cylinder_group.push_child(Element::new("path").with("d", d));
@@ -545,7 +554,7 @@ impl Renderer<'_> {
         if !footer {
             group.set("data-et", "participant");
             group.set("data-type", "database");
-            group.set("data-id", actor.name.clone());
+            group.set("data-id", actor.name);
         }
         self.place_grouped(footer, lifeline_element, group, children);
         if band.is_none() {
@@ -562,6 +571,7 @@ impl Renderer<'_> {
         let mut line = Element::new("g");
         if let Some(lifeline_element) = lifeline_element {
             line.push_child(lifeline_element);
+            self.lifelines.push(self.front.len());
         }
         self.lower(line);
     }
@@ -591,7 +601,7 @@ impl Renderer<'_> {
                 Some(band) => band.lifeline_start_y,
                 None => actor_y + 80.0,
             };
-            lifeline_element = Some(lifeline(cnt, centre, center_y, &actor.name));
+            lifeline_element = Some(lifeline(cnt, centre, center_y, actor.name));
         }
         self.place_beside(lifeline_element);
         let centre = actor.x + actor.width / 2.0;
@@ -603,7 +613,7 @@ impl Renderer<'_> {
                     if footer { "actor-bottom" } else { "actor-top" }
                 ),
             )
-            .with("name", actor.name.clone());
+            .with("name", actor.name);
         act.push_child(
             Element::new("line")
                 .with("id", format!("actor-man-torso{cnt}"))
@@ -659,7 +669,7 @@ impl Renderer<'_> {
         if !footer {
             act.set("data-et", "participant");
             act.set("data-type", "boundary");
-            act.set("data-id", actor.name.clone());
+            act.set("data-id", actor.name);
         }
         self.append_shape(act);
         self.layout.actors[index].height
@@ -693,7 +703,7 @@ impl Renderer<'_> {
             self.next_lifeline(index)
         };
         if !footer {
-            lifeline_element = Some(lifeline(cnt, centre, center_y, &actor.name));
+            lifeline_element = Some(lifeline(cnt, centre, center_y, actor.name));
         }
         self.place_beside(lifeline_element);
 
@@ -718,7 +728,7 @@ impl Renderer<'_> {
                     if footer { "actor-bottom" } else { "actor-top" }
                 ),
             )
-            .with("name", actor.name.clone())
+            .with("name", actor.name)
             .child(marker);
         let filter = if neo {
             format!("url(#{}-drop-shadow)", self.id)
@@ -765,7 +775,7 @@ impl Renderer<'_> {
         if !footer {
             act.set("data-et", "participant");
             act.set("data-type", "control");
-            act.set("data-id", actor.name.clone());
+            act.set("data-id", actor.name);
         }
         self.append_shape(act);
         self.layout.actors[index].height
@@ -795,7 +805,7 @@ impl Renderer<'_> {
                     if footer { "actor-bottom" } else { "actor-top" }
                 ),
             )
-            .with("name", actor.name.clone());
+            .with("name", actor.name);
         act.push_child(
             Element::new("circle")
                 .with_num("cx", cx)
@@ -826,7 +836,7 @@ impl Renderer<'_> {
             self.next_lifeline(index)
         };
         if !footer {
-            lifeline_element = Some(lifeline(cnt, centre, center_y, &actor.name));
+            lifeline_element = Some(lifeline(cnt, centre, center_y, actor.name));
         }
         self.place_beside(lifeline_element);
         let label_y = match band {
@@ -852,7 +862,7 @@ impl Renderer<'_> {
         if !footer {
             act.set("data-et", "participant");
             act.set("data-type", "entity");
-            act.set("data-id", actor.name.clone());
+            act.set("data-id", actor.name);
         }
         self.append_shape(act);
         self.layout.actors[index].height
@@ -872,7 +882,7 @@ impl Renderer<'_> {
             self.next_lifeline(index)
         };
         if !footer {
-            lifeline_element = Some(lifeline(cnt, centre, center_y, &actor.name));
+            lifeline_element = Some(lifeline(cnt, centre, center_y, actor.name));
         }
         self.place_beside(lifeline_element);
         let mut act = Element::new("g")
@@ -883,14 +893,14 @@ impl Renderer<'_> {
                     if footer { "actor-bottom" } else { "actor-top" }
                 ),
             )
-            .with("name", actor.name.clone());
-        if let Some(role) = super::measures::participant_role(&actor.actor_type) {
+            .with("name", actor.name);
+        if let Some(role) = super::measures::participant_role(actor.actor_type) {
             act.set("data-role", role);
         }
         if !footer {
             act.set("data-et", "participant");
             act.set("data-type", "actor");
-            act.set("data-id", actor.name.clone());
+            act.set("data-id", actor.name);
         }
         // Under the band model the figure is scaled to the glyph band, its feet on the band's
         // bottom edge; `classic` draws the legacy coordinates.
@@ -943,9 +953,9 @@ impl Renderer<'_> {
             // Classic reports the glyph's fixed extent (`:1324-1327`).
             self.layout.actors[index].height = ACTOR_GLYPH_HEIGHT;
         }
-        let actor = self.layout.actors[index].clone();
+        let height = self.layout.actors[index].height;
         let label_y = match band {
-            Some(band) => band.label_centre_y - actor.height / 2.0,
+            Some(band) => band.label_centre_y - height / 2.0,
             None => actor_y + 35.0,
         };
         let label = self.label(
@@ -953,7 +963,7 @@ impl Renderer<'_> {
             actor.x,
             label_y,
             actor.width,
-            actor.height,
+            height,
             "actor actor-man",
         );
         for child in label {
@@ -989,13 +999,13 @@ impl Renderer<'_> {
     /// `getRequiredPopupWidth` (`sequenceRenderer.ts:1592-1602`): the width the widest link label
     /// needs, with the padding of the menu.
     fn required_popup_width(&mut self, index: usize) -> Result<f64, RenderError> {
-        let actor = self.layout.actors[index].clone();
-        let font = self.conf.actor_font.clone();
+        let actor = &self.layout.actors[index];
+        let font = &self.conf.actor_font;
         let padding = self.conf.wrap_padding;
         let margin = self.conf.box_margin;
         let mut required = 0.0_f64;
         for key in actor.links.keys() {
-            let dims = super::text::dimensions(&mut self.memo, key, &font)?;
+            let dims = super::text::dimensions(&mut self.memo, key, font)?;
             let label_width = dims.width + 2.0 * padding + 2.0 * margin;
             if required < label_width {
                 required = label_width;
@@ -1007,12 +1017,12 @@ impl Renderer<'_> {
     /// `drawPopup` (`svgDraw.js:79-116`): the hidden menu of an actor with links. Returns the height
     /// and the width of the menu; an actor without links draws nothing and returns zeros.
     fn draw_popup(&mut self, index: usize, min_width: f64) -> Result<(f64, f64), RenderError> {
-        let actor = self.layout.actors[index].clone();
+        let actor = &self.layout.actors[index];
         if actor.links.is_empty() {
             return Ok((0.0, 0.0));
         }
         // The reference reads the actor's rectangle, which only the box-shaped participants set.
-        let rect = actor.rect_data.clone().ok_or_else(|| {
+        let rect = actor.rect_data.as_ref().ok_or_else(|| {
             RenderError::Layout(format!(
                 "the menu of {} needs a box, and its type draws none",
                 actor.name
@@ -1041,10 +1051,10 @@ impl Renderer<'_> {
             .with_num("x", rect.x)
             .with_num("y", rect.height);
         if let Some(fill) = &rect.fill {
-            panel.set("fill", fill.clone());
+            panel.set("fill", fill);
         }
         if let Some(stroke) = &rect.stroke {
-            panel.set("stroke", stroke.clone());
+            panel.set("stroke", stroke);
         }
         panel.set_num("width", menu_width);
         panel.set_num("height", rect.height);
@@ -1055,9 +1065,9 @@ impl Renderer<'_> {
             .with("class", "actorPopupMenu")
             .with("display", display);
         let mut link_y = 20.0_f64;
-        let font = self.conf.actor_font.clone();
+        let font = &self.conf.actor_font;
         let mut panel_children = Vec::new();
-        for (key, value) in &actor.links {
+        for (key, value) in actor.links {
             let target = super::model::value_text(value);
             let sanitized = ferrigura_syntax::url::sanitize_url(&target);
             let resolved = ferrigura_syntax::url::resolve_url_entity_placeholders(&sanitized);
@@ -1071,7 +1081,7 @@ impl Renderer<'_> {
                 rect.height + link_y,
                 menu_width,
                 20.0,
-                &font,
+                font,
             ) {
                 link.push_child(element);
             }
@@ -1083,8 +1093,10 @@ impl Renderer<'_> {
         for child in panel_children {
             group.push_child(child);
         }
+        let height = rect.height + link_y;
+        self.links = true;
         self.append(group);
-        Ok((rect.height + link_y, menu_width))
+        Ok((height, menu_width))
     }
 }
 
@@ -1100,7 +1112,16 @@ fn draw_menu_item_text(
 ) -> Vec<Element> {
     let lines = crate::common::text::split_line_breaks(content);
     let face = super::text::face_of(font).ok();
-    let size = font.size;
+    let size = font.size();
+    // The declarations of the font, without a space after a missing family.
+    let style = format!(
+        "text-anchor: start; font-size: {}px; font-weight: {};{}",
+        number(size),
+        number(font.wrap.text.font_weight),
+        font.css_family
+            .as_ref()
+            .map_or_else(String::new, |family| format!(" font-family: {family};"))
+    );
     let count = lines.len() as f64;
     lines
         .iter()
@@ -1110,17 +1131,7 @@ fn draw_menu_item_text(
             let mut text = Element::new("text")
                 .with_num("x", x)
                 .with_num("y", y)
-                .with(
-                    "style",
-                    format!(
-                        "text-anchor: start; font-size: {}; font-weight: {};{}",
-                        font.size_css(),
-                        number(font.weight),
-                        font.css_family
-                            .as_ref()
-                            .map_or_else(String::new, |family| format!(" font-family: {family};"))
-                    ),
-                )
+                .with("style", style.as_str())
                 .child(
                     Element::new("tspan")
                         .with_num("x", x)
