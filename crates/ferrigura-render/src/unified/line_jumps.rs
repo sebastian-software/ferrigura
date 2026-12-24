@@ -12,7 +12,7 @@
 
 use ferrigura_model::value::push_number_text;
 
-use super::geom::{BBox, Point};
+use super::geom::Point;
 use super::path::{
     PathGeometry, QuadraticLengths, RoundedCorner, apply_marker_offsets, pulled_back, push_coord,
     rounded_corner, rounded_corner_from_ends,
@@ -109,7 +109,7 @@ pub struct Crossing {
     pub point: Point,
 }
 
-/// The result of a hop for one edge: its new `d` with the box of that path, and its new style when
+/// The result of a hop for one edge: its new `d` with the geometry of that path, and its new style when
 /// the dash array changed.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Rewrite {
@@ -117,8 +117,8 @@ pub struct Rewrite {
     pub index: usize,
     /// The new `d`.
     pub d: String,
-    /// The box of the new `d`.
-    pub bbox: BBox,
+    /// The geometry of the new `d`.
+    pub geometry: PathGeometry,
     /// The new style, when a neo dash array had to be recomputed.
     pub style: Option<String>,
 }
@@ -762,7 +762,7 @@ fn apply_jumps_normalized(
         rewrites.push(Rewrite {
             index,
             d,
-            bbox: geometry.bounds().unwrap_or_default(),
+            geometry,
             style,
         });
     }
