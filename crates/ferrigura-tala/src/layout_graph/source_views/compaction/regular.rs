@@ -161,8 +161,18 @@ impl GraphArena {
             fixed.y = (fixed.y / cell).round();
         }
 
+        // Behind the last other position, an unrivaled current position needs no score.
+        let rivals = if self.compaction_scores_are_pure(view, sweep.cancellation) {
+            candidates
+                .iter()
+                .rposition(|&point| point != current)
+                .map_or(0, |index| index + 1)
+        } else {
+            candidates.len()
+        };
+        let mut unrivaled = false;
         let mut previous: Option<CandidateScores> = None;
-        for &point in candidates {
+        for (index, &point) in candidates.iter().enumerate() {
             work.step()?;
             if fixed.is_some_and(|origin| point.x < origin.x || point.y < origin.y)
                 || (point != current && !self.optimizer_can_move(node, point, sized, work)?)
@@ -178,6 +188,11 @@ impl GraphArena {
                 sized,
                 work,
             )?;
+            unrivaled |= index >= rivals && best.0 == f64::INFINITY;
+            if unrivaled {
+                best = (0.0, point);
+                continue;
+            }
             if !unmoved {
                 previous = None;
             }

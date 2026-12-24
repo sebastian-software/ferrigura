@@ -257,6 +257,15 @@ impl GraphArena {
         Ok(nearest)
     }
 
+    /// Whether a score only yields its value: it neither fixes a routing cost of the view at
+    /// the live positions nor runs a poll that can see it.
+    fn compaction_scores_are_pure(&self, view: ViewId, cancellation: Cancellation<'_>) -> bool {
+        matches!(cancellation, Cancellation::Signal(_)) && self.edge_columns.is_empty() && {
+            let graph = self.view(view);
+            graph.edges.is_empty() || graph.routing_costs().turn != 0.0
+        }
+    }
+
     fn restore_compaction_positions(&mut self, before: &[super::SourcePositionSnapshot]) {
         for snapshot in before {
             snapshot.restore(self);
