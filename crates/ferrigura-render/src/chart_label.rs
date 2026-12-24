@@ -64,7 +64,7 @@ impl ChartLabel {
         // The face of a plain run: the inherited weight resolves to a face of its own weight.
         let face = fonts.face(weight.unwrap_or(FontWeight::Normal), style)?;
         // A supplied font can fail to measure the label, which is an error of the label.
-        if matches!(face, FontFace::Bundled(_)) && reads_as_written(raw) {
+        if matches!(face, FontFace::Bundled(_)) && has_no_markup(raw) {
             return Ok(None);
         }
         let coded = ferrigura_syntax::label::decode_codes(raw);
@@ -253,15 +253,15 @@ fn collapsed(text: &str) -> String {
     text.split_ascii_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Whether `text` is one line of plain text by its characters alone, in Markdown as well: words of
-/// letters, digits and punctuation that no label markup uses, with one space between them. A label
-/// this turns down can still be plain.
-fn reads_as_written(text: &str) -> bool {
+/// Whether `text` is one line of plain text by its characters alone, in Markdown as well: letters,
+/// digits, spaces and punctuation that no label markup uses. A dash at the start of a word is left
+/// out, as it can start a list item. A label this turns down can still be plain.
+fn has_no_markup(text: &str) -> bool {
     text.split(' ').all(|word| {
-        word.bytes().next().is_some_and(|byte| byte != b'-')
-            && word
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || b"-.,:;/()+%?!'".contains(&byte))
+        !word.starts_with('-')
+            && word.bytes().all(|byte| {
+                byte.is_ascii_alphanumeric() || b"-.,:;/()[]{}+=%?!'\"$@|~^".contains(&byte)
+            })
     })
 }
 
@@ -270,7 +270,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_label_that_reads_as_written_is_one_line_of_plain_text() {
+    fn a_label_without_markup_is_one_line_of_plain_text() {
         let fonts = FontContext::bundled();
         let face = fonts.face(FontWeight::Normal, FontStyle::Normal).unwrap();
         for text in [
@@ -279,8 +279,13 @@ mod tests {
             "don't: a/b-c; why?",
             "+1 !important 'quoted'",
             "( : ; . , / ? % )",
+            " Active   task ",
+            "Revenue (in $$)",
+            "\"quoted\" [a] {b} c=d|e@f~g^h",
+            "",
+            "  ",
         ] {
-            assert!(reads_as_written(text), "{text}");
+            assert!(has_no_markup(text), "{text}");
             for label_type in [LabelType::String, LabelType::Markdown] {
                 let spec = LabelSpec {
                     fonts: fonts.clone(),
@@ -300,7 +305,7 @@ mod tests {
                     panic!("{text} is not one line");
                 };
                 let drawn: String = line.runs.iter().map(|run| run.text.as_str()).collect();
-                assert_eq!(drawn, text);
+                assert_eq!(drawn, collapsed(text));
                 assert!(line.runs.iter().all(|run| {
                     run.face == face
                         && run.format == ferrigura_text::TextFormat::PLAIN
@@ -310,10 +315,10 @@ mod tests {
             }
         }
         for text in [
-            "", " a", "a ", "a  b", "- item", "* item", "_a_", "a\\nb", "a<br>b", "`a`", "#amp;",
-            "&amp;", "\"a\"", "a\tb", "a\nb", "ä", "$$x$$",
+            "- item", "* item", " - item", "_a_", "a\\nb", "a<br>b", "`a`", "#amp;", "&amp;",
+            "a\tb", "a\nb", "ä",
         ] {
-            assert!(!reads_as_written(text), "{text}");
+            assert!(!has_no_markup(text), "{text}");
         }
     }
 }
