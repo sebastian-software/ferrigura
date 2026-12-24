@@ -302,9 +302,8 @@ mod tests {
                     title: false,
                 };
                 let layout = layout_in_style(&spec, None, FontStyle::Normal).unwrap();
-                let [line] = layout.lines.as_slice() else {
-                    panic!("{text} is not one line");
-                };
+                assert_eq!(layout.lines.len(), 1, "{text}");
+                let line = &layout.lines[0];
                 let drawn: String = line.runs.iter().map(|run| run.text.as_str()).collect();
                 assert_eq!(drawn, collapsed(text));
                 assert!(line.runs.iter().all(|run| {

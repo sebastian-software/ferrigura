@@ -1059,8 +1059,9 @@ mod tests {
             }
             let fill = svg_path_ops(&segments, 1);
             let merged = merged_fill(&segments);
+            let sampled = solid_fill_polygon(&points_on_path(&segments));
             let stroke = svg_path_ops(&segments, 2);
-            for fill in [fill, merged] {
+            for fill in [fill, merged, sampled] {
                 let mut out = "before".to_owned();
                 let mut kept = Vec::new();
                 push_ops(&mut out, &fill, &[], Some(&mut kept));
@@ -1129,6 +1130,77 @@ mod tests {
         );
         assert_eq!(fill.len(), 5);
         assert_eq!(outline.stroke.expect("a stroke").len(), 16);
+    }
+
+    #[test]
+    fn a_path_fill_with_several_sub_paths_samples_the_curves_of_each() {
+        // A half circle of radius 40 around the origin, closed along its diameter, and an open
+        // corner beside it.
+        const HANDLE: f64 = 40.0 * 0.552_284_749_830_793_6;
+        let at = Point::new;
+        let outline = path(
+            &[
+                Segment::Move(at(40.0, 0.0)),
+                Segment::Curve(at(40.0, HANDLE), at(HANDLE, 40.0), at(0.0, 40.0)),
+                Segment::Curve(at(-HANDLE, 40.0), at(-40.0, HANDLE), at(-40.0, 0.0)),
+                Segment::Close,
+                Segment::Move(at(100.0, 0.0)),
+                Segment::Line(at(120.0, 0.0)),
+                Segment::Line(at(120.0, 20.0)),
+            ],
+            Paint::BOTH,
+        );
+        assert_eq!(outline.bbox, BBox::new(-40.0, 0.0, 160.0, 40.0));
+        let fill = outline.fill.expect("a fill");
+        let points: Vec<Point> = fill
+            .iter()
+            .map(|op| match *op {
+                Op::Move(point) | Op::Line(point) | Op::Curve(_, _, point) => point,
+            })
+            .collect();
+        let (circle, corner) = points.split_at(points.len() - 3);
+        assert_eq!(corner, [at(100.0, 0.0), at(120.0, 0.0), at(120.0, 20.0)]);
+        assert_eq!(circle.first(), Some(&at(40.0, 0.0)));
+        assert_eq!(circle.last(), Some(&at(40.0, 0.0)));
+        // The samples lie on the circle, and the chords between them stay within a pixel of it.
+        let arc = &circle[..circle.len() - 1];
+        assert_eq!(arc.last(), Some(&at(-40.0, 0.0)));
+        for point in arc {
+            assert!((point.distance(Point::default()) - 40.0).abs() < 0.02);
+        }
+        for pair in arc.windows(2) {
+            let middle = at((pair[0].x + pair[1].x) / 2.0, (pair[0].y + pair[1].y) / 2.0);
+            assert!(middle.distance(Point::default()) > 39.0, "{pair:?}");
+        }
+        // Each sub-path is an open polyline of its own.
+        let moves: Vec<usize> = (0..fill.len())
+            .filter(|&index| matches!(fill[index], Op::Move(_)))
+            .collect();
+        assert_eq!(moves, [0, circle.len()]);
+    }
+
+    #[test]
+    fn an_arc_becomes_curves_on_its_circle() {
+        let (from, to) = (Point::new(10.0, 0.0), Point::new(-10.0, 0.0));
+        // A radius that does not reach both ends grows until it does, as SVG scales it.
+        for radius in [10.0, 4.0] {
+            for sweep in [true, false] {
+                let curves = arc_to_cubic(from, to, radius, radius, false, sweep);
+                // The half circle is longer than 120 degrees, so it is drawn in two parts.
+                assert_eq!(curves.len(), 2);
+                let mut start = from;
+                for [c1, c2, end] in curves {
+                    let middle = evaluate(start, c1, c2, end, 0.5);
+                    for point in [middle, end] {
+                        assert!((point.distance(Point::default()) - 10.0).abs() < 0.05);
+                    }
+                    // A sweep turns toward growing angles, which is down in SVG.
+                    assert_eq!(middle.y > 0.0, sweep, "{middle:?}");
+                    start = end;
+                }
+                assert!(start.distance(to) < 1e-6, "{start:?}");
+            }
+        }
     }
 
     #[test]

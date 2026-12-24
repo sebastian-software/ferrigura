@@ -8,7 +8,8 @@ use ferrigura_model::value::Value;
 use ferrigura_render::animation::Animation;
 use ferrigura_render::context::{Context, Globals, ThemeView};
 use ferrigura_render::flowchart;
-use ferrigura_render::unified::Section;
+use ferrigura_render::unified::data::{Edge, LayoutData, Node};
+use ferrigura_render::unified::{Config, Section, pipeline};
 
 /// Lays `extra` over `base`, key by key, into nested objects.
 fn overlay(base: &mut Value, extra: serde_json::Value) {
@@ -263,6 +264,25 @@ fn cyclic_edges_and_parallel_edges_are_not_merged() {
 }
 
 #[test]
+fn an_edge_without_another_on_its_side_keeps_its_own_ends() {
+    // One edge alone, and a chain, whose nodes each meet one edge at a side.
+    for (text, ids) in [
+        ("flowchart TB\n  a --> b\n", vec!["L_a_b_0"]),
+        (
+            "flowchart TB\n  a --> b\n  b --> c\n",
+            vec!["L_a_b_0", "L_b_c_0"],
+        ),
+    ] {
+        let merged = render(serde_json::json!({}), text);
+        for id in ids {
+            assert!(element_of(&merged, id).contains("marker-end="), "{id}");
+        }
+        let unmerged = serde_json::json!({ "elk": { "mergeEdges": false } });
+        assert_eq!(merged, render(unmerged, text));
+    }
+}
+
+#[test]
 fn merged_edges_animate_and_hop() {
     let text = "flowchart LR\n  a --> t\n  b --> t\n  c --> t\n  x --> y\n  a --> y\n";
     let animated = render_animated(
@@ -293,6 +313,62 @@ fn every_direction_merges() {
         let merged = render(serde_json::json!({}), &text);
         assert_eq!(merged.matches("marker-end=").count(), 1, "{direction}");
     }
+}
+
+#[test]
+fn the_edges_of_a_shared_port_name_their_nodes_after_the_layout() {
+    let node = |id: &str| Node {
+        id: id.to_owned(),
+        dom_id: id.to_owned(),
+        label: id.to_owned(),
+        shape: "squareRect".to_owned(),
+        ..Node::default()
+    };
+    let edge = |start: &str| Edge {
+        id: format!("{start}-t"),
+        start: start.to_owned(),
+        end: "t".to_owned(),
+        arrow_type_end: "arrow_point".to_owned(),
+        ..Edge::default()
+    };
+    let data = LayoutData {
+        direction: "TB".to_owned(),
+        diagram_type: "flowchart".to_owned(),
+        nodes: vec![node("a"), node("b"), node("t")],
+        edges: vec![edge("a"), edge("b")],
+        merge_edges: true,
+        ..LayoutData::default()
+    };
+    let mut value = defaults();
+    overlay(&mut value, serde_json::json!({ "look": "neo" }));
+    let config: MermaidConfig = typed(&value).expect("a valid configuration");
+    let globals = Globals::of(&config);
+    let tokens = ThemeTokens::from_value(&Theme::ReduxColor.variables(None));
+    let unified = Config {
+        fonts: ferrigura_render::fonts::FontContext::bundled(),
+        section: Section::of(&config),
+        globals: &globals,
+        theme: &tokens,
+    };
+    let mut measured = pipeline::measure(data, &unified).expect("measures");
+    let stages = pipeline::lay_out(&mut measured, &unified).expect("lays out");
+    let [first, second] = stages.input.edges.as_slice() else {
+        panic!("two edges");
+    };
+    // The layout sees both edges end at one port, which is no node of the diagram.
+    assert_eq!(first.targets, second.targets);
+    assert_ne!(first.targets, ["t"]);
+    let ends: Vec<_> = stages
+        .output
+        .edges
+        .iter()
+        .map(|edge| {
+            assert_eq!(edge.targets, ["t"]);
+            edge.sections[0].end_point.expect("an end")
+        })
+        .collect();
+    assert_eq!(ends.len(), 2);
+    assert_eq!(ends[0], ends[1]);
 }
 
 /// The center of the node with the given id, from its group's `translate`.

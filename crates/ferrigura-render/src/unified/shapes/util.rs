@@ -572,6 +572,21 @@ mod tests {
     }
 
     #[test]
+    fn the_text_style_drops_the_outline_declarations() {
+        // `/fill:[^;]+;?/g` and its siblings take the declaration and its semicolon, wherever it
+        // stands. A key without a value does not match and stays.
+        for (style, expected) in [
+            ("fill:#fff;color:red", "fill:red"),
+            ("color:red;fill:#fff", "fill:red;"),
+            ("fill:#111;font-size:12px;fill:#222;", "font-size:12px;"),
+            ("fill:;font-size:12px", "fill:;font-size:12px"),
+            ("stroke:red;stroke:blue;stroke-width:2px;", "lineColor:red;"),
+        ] {
+            assert_eq!(node_text_style(style), expected, "{style}");
+        }
+    }
+
+    #[test]
     fn a_later_declaration_of_a_key_wins_and_keeps_its_place() {
         let node = Node {
             css_compiled_styles: vec!["fill:#111".to_owned(), "stroke:#222".to_owned()],

@@ -1599,6 +1599,22 @@ mod tests {
     }
 
     #[test]
+    fn a_path_of_more_corners_than_lengths_are_kept_has_its_whole_length() {
+        // A quadratic whose control point is halfway along a straight side is as long as the side.
+        let mut d = "M0,0".to_owned();
+        let mut x = 0.0;
+        for side in 1..=300 {
+            let side = f64::from(side);
+            d.push_str(&format!("Q{},0 {},0", x + side / 2.0, x + side));
+            x += side;
+        }
+        let mut quadratics = QuadraticLengths::default();
+        let length = PathGeometry::parse(&d).length_with(&mut quadratics);
+        assert!((length - 45_150.0).abs() < 1e-6, "{length}");
+        assert_eq!(quadratics.0.len(), QuadraticLengths::LIMIT);
+    }
+
+    #[test]
     fn explicit_cubic_routes_preserve_control_points_and_multiplicity() {
         let points = [
             Point::new(10.0, 20.0),

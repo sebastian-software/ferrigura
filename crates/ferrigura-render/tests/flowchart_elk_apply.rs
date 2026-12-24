@@ -506,3 +506,67 @@ fn apply_matches_the_reference_on_the_captured_flowcharts() {
         totals.labels
     );
 }
+
+#[test]
+fn a_node_that_only_the_result_of_elk_has_does_not_move_the_drawing() {
+    let node = |id: &str| Node {
+        id: id.to_owned(),
+        width: Some(60.0),
+        height: Some(40.0),
+        ..Node::default()
+    };
+    let data = LayoutData {
+        nodes: vec![node("A"), node("B")],
+        edges: vec![Edge {
+            id: "A-B".to_owned(),
+            start: "A".to_owned(),
+            end: "B".to_owned(),
+            arrow_type_end: "arrow_point".to_owned(),
+            ..Edge::default()
+        }],
+        ..LayoutData::default()
+    };
+    let child = |id: &str, x: f64, y: f64| serde_json::json!({ "id": id, "x": x, "y": y, "width": 60, "height": 40 });
+    let edge = |id: &str, target: &str, x: f64| {
+        serde_json::json!({
+            "id": id, "sources": ["A"], "targets": [target],
+            "sections": [{
+                "id": format!("{id}-0"),
+                "startPoint": { "x": x, "y": 40 },
+                "endPoint": { "x": x, "y": 100 },
+            }],
+        })
+    };
+    let applied = |children: Vec<Value>, edges: Vec<Value>| {
+        let mut data = data.clone();
+        let output: JsonNode = serde_json::from_value(
+            serde_json::json!({ "id": "root", "children": children, "edges": edges }),
+        )
+        .expect("a graph");
+        apply(
+            &mut data,
+            &output,
+            &ElkState::default(),
+            &HashMap::new(),
+            true,
+        );
+        data
+    };
+    let (a, b) = (child("A", 0.0, 0.0), child("B", 0.0, 100.0));
+    let plain = applied(vec![a.clone(), b.clone()], vec![edge("A-B", "B", 30.0)]);
+    // The centers of the boxes, and the line between them.
+    let centers: Vec<_> = plain.nodes.iter().map(|node| (node.x, node.y)).collect();
+    assert_eq!(
+        centers,
+        [(Some(30.0), Some(20.0)), (Some(30.0), Some(120.0))]
+    );
+    assert_eq!(
+        plain.edges[0].points,
+        [Point::new(30.0, 40.0), Point::new(30.0, 100.0)]
+    );
+    let with_guest = applied(
+        vec![a, child("Guest", 200.0, 100.0), b],
+        vec![edge("A-Guest", "Guest", 40.0), edge("A-B", "B", 30.0)],
+    );
+    assert_eq!(format!("{with_guest:?}"), format!("{plain:?}"));
+}
