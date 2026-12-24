@@ -73,15 +73,11 @@ fn parse_text(
 
     // `yy.apply` runs after the whole parse, so a DB error comes after every syntax error.
     let mut db = db::Db::new(options);
-    for (item, offset) in &parsed.items {
+    for (item, offset) in parsed.items {
         db.apply(item)
-            .map_err(|db::DbError(message)| source.error(*offset, message))?;
+            .map_err(|db::DbError(message)| source.error(offset, message))?;
     }
     // The front matter's title is set before the parse, and the body's title replaces it.
-    let title = parsed.title.as_deref().or(title);
-    Ok(db.into_model(
-        title,
-        parsed.acc_title.as_deref(),
-        parsed.acc_descr.as_deref(),
-    ))
+    let title = parsed.title.or(title);
+    Ok(db.into_model(title, parsed.acc_title, parsed.acc_descr))
 }

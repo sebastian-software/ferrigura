@@ -43,21 +43,21 @@ pub(crate) enum ActorAction {
 
 /// One item of the list the grammar gives to `yy.apply`, in the reference's `type` names.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) enum Item {
+pub(crate) enum Item<'a> {
     /// `addParticipant`, or `createParticipant` when `create` is set.
     Participant {
         create: bool,
-        actor: String,
+        actor: &'a str,
         draw: Option<&'static str>,
         description: Option<MsgText>,
-        config: Option<String>,
+        config: Option<&'a str>,
     },
     /// `destroyParticipant`.
-    Destroy(String),
+    Destroy(&'a str),
     /// `addMessage`: a message between two actors.
     Message {
-        from: String,
-        to: String,
+        from: &'a str,
+        to: &'a str,
         line_type: LineType,
         text: MsgText,
         activate: bool,
@@ -65,7 +65,7 @@ pub(crate) enum Item {
     },
     /// `addSignal` without a receiver: an activation, a central connection, or a block marker.
     Signal {
-        from: Option<String>,
+        from: Option<&'a str>,
         text: Option<MsgText>,
         line_type: LineType,
     },
@@ -77,15 +77,15 @@ pub(crate) enum Item {
     },
     /// `addNote`.
     Note {
-        from: String,
-        to: String,
+        from: &'a str,
+        to: &'a str,
         placement: Placement,
         text: MsgText,
     },
     /// `addLinks`, `addALink`, `addProperties` and `addDetails`.
     Actions {
         action: ActorAction,
-        actor: String,
+        actor: &'a str,
         text: MsgText,
     },
     /// `boxStart`.
@@ -96,22 +96,25 @@ pub(crate) enum Item {
 
 /// What the grammar read: the items in order, and the header values the parse set.
 #[derive(Debug, Default)]
-pub(crate) struct Parsed {
+pub(crate) struct Parsed<'a> {
     /// The items, each with the byte offset of its statement.
-    pub(crate) items: Vec<(Item, usize)>,
+    pub(crate) items: Vec<(Item<'a>, usize)>,
     /// The last `title` of the body, as written (sanitized by the DB).
-    pub(crate) title: Option<String>,
+    pub(crate) title: Option<&'a str>,
     /// The last `accTitle`, trimmed.
-    pub(crate) acc_title: Option<String>,
+    pub(crate) acc_title: Option<&'a str>,
     /// The last `accDescr`, trimmed.
-    pub(crate) acc_descr: Option<String>,
+    pub(crate) acc_descr: Option<&'a str>,
 }
 
 /// The deepest block nesting that the sequence parser allows.
 const MAX_DEPTH: usize = 128;
 
 /// Parses the tokens of a prepared text into the items of the DB.
-pub(crate) fn parse(source: Source<'_>, tokens: Vec<Spanned>) -> Result<Parsed, ParseError> {
+pub(crate) fn parse<'a>(
+    source: Source<'a>,
+    tokens: Vec<Spanned<'a>>,
+) -> Result<Parsed<'a>, ParseError> {
     let mut parser = Parser {
         source,
         tokens,
@@ -125,19 +128,19 @@ pub(crate) fn parse(source: Source<'_>, tokens: Vec<Spanned>) -> Result<Parsed, 
 
 struct Parser<'a> {
     source: Source<'a>,
-    tokens: Vec<Spanned>,
+    tokens: Vec<Spanned<'a>>,
     at: usize,
     depth: usize,
-    parsed: Parsed,
+    parsed: Parsed<'a>,
 }
 
 impl<'a> Parser<'a> {
-    fn peek(&self) -> Option<&Tok> {
-        self.tokens.get(self.at).map(|spanned| &spanned.tok)
+    fn peek(&self) -> Option<Tok<'a>> {
+        self.tokens.get(self.at).map(|spanned| spanned.tok)
     }
 
-    fn peek_second(&self) -> Option<&Tok> {
-        self.tokens.get(self.at + 1).map(|spanned| &spanned.tok)
+    fn peek_second(&self) -> Option<Tok<'a>> {
+        self.tokens.get(self.at + 1).map(|spanned| spanned.tok)
     }
 
     /// The byte offset of the next token, or the end of the text.
@@ -166,12 +169,12 @@ impl<'a> Parser<'a> {
         result
     }
 
-    fn push(&mut self, offset: usize, item: Item) {
+    fn push(&mut self, offset: usize, item: Item<'a>) {
         self.parsed.items.push((item, offset));
     }
 
     /// Consumes the next token when it is `expected`.
-    fn eat(&mut self, expected: &Tok) -> bool {
+    fn eat(&mut self, expected: Tok<'a>) -> bool {
         if self.peek() == Some(expected) {
             self.at += 1;
             true
@@ -182,7 +185,7 @@ impl<'a> Parser<'a> {
 
     /// `NEWLINE`: the end of a statement.
     fn newline(&mut self) -> Result<(), ParseError> {
-        if self.eat(&Tok::Newline) {
+        if self.eat(Tok::Newline) {
             Ok(())
         } else {
             Err(self.error("expected the end of the statement"))
@@ -190,8 +193,8 @@ impl<'a> Parser<'a> {
     }
 
     /// `ACTOR`, or the `link` keyword used as an actor name (the grammar's `actor`).
-    fn actor_name(&mut self) -> Result<String, ParseError> {
-        match self.peek().cloned() {
+    fn actor_name(&mut self) -> Result<&'a str, ParseError> {
+        match self.peek() {
             Some(Tok::Actor(name)) | Some(Tok::KwLink(name)) => {
                 self.at += 1;
                 Ok(name)
@@ -202,10 +205,10 @@ impl<'a> Parser<'a> {
 
     /// `TXT` as `text2`: the message text, without its colon.
     fn text2(&mut self) -> Result<MsgText, ParseError> {
-        match self.peek().cloned() {
+        match self.peek() {
             Some(Tok::Txt(text)) => {
                 self.at += 1;
-                Ok(parse_message(&js_trim(&text)[1..]))
+                Ok(parse_message(&js_trim(text)[1..]))
             }
             _ => Err(self.error("expected ':' and the text of the message")),
         }
@@ -213,12 +216,12 @@ impl<'a> Parser<'a> {
 
     /// `restOfLine`, read with `parseMessage`.
     fn rest_of_line(&mut self) -> Result<MsgText, ParseError> {
-        Ok(parse_message(&self.rest_of_line_raw()?))
+        Ok(parse_message(self.rest_of_line_raw()?))
     }
 
     /// `restOfLine` as written.
-    fn rest_of_line_raw(&mut self) -> Result<String, ParseError> {
-        match self.peek().cloned() {
+    fn rest_of_line_raw(&mut self) -> Result<&'a str, ParseError> {
+        match self.peek() {
             Some(Tok::RestOfLine(text)) => {
                 self.at += 1;
                 Ok(text)
@@ -228,7 +231,7 @@ impl<'a> Parser<'a> {
     }
 
     fn arrow(&mut self) -> Result<LineType, ParseError> {
-        match self.peek().cloned() {
+        match self.peek() {
             Some(Tok::Arrow(line_type)) => {
                 self.at += 1;
                 Ok(line_type)
@@ -239,8 +242,8 @@ impl<'a> Parser<'a> {
 
     /// `start: SD document`, with blank lines before the keyword.
     fn start(&mut self) -> Result<(), ParseError> {
-        while self.eat(&Tok::Newline) {}
-        if !self.eat(&Tok::KwSd) {
+        while self.eat(Tok::Newline) {}
+        if !self.eat(Tok::KwSd) {
             return Err(self.error("expected 'sequenceDiagram'"));
         }
         self.document()?;
@@ -265,7 +268,7 @@ impl<'a> Parser<'a> {
     }
 
     fn expect_end(&mut self) -> Result<(), ParseError> {
-        if self.eat(&Tok::KwEnd) {
+        if self.eat(Tok::KwEnd) {
             Ok(())
         } else {
             Err(self.error("expected 'end'"))
@@ -275,7 +278,7 @@ impl<'a> Parser<'a> {
     /// `statement`: one statement of a document.
     fn statement(&mut self) -> Result<(), ParseError> {
         let start = self.offset();
-        let Some(tok) = self.peek().cloned() else {
+        let Some(tok) = self.peek() else {
             return Err(self.error("expected a statement"));
         };
         match tok {
@@ -313,7 +316,7 @@ impl<'a> Parser<'a> {
                     Tok::AccTitleValue(value) => Some(value),
                     _ => None,
                 })?;
-                self.parsed.acc_title = Some(js_trim(&value).to_owned());
+                self.parsed.acc_title = Some(js_trim(value));
                 Ok(())
             }
             Tok::KwAccDescr => {
@@ -322,12 +325,12 @@ impl<'a> Parser<'a> {
                     Tok::AccDescrValue(value) => Some(value),
                     _ => None,
                 })?;
-                self.parsed.acc_descr = Some(js_trim(&value).to_owned());
+                self.parsed.acc_descr = Some(js_trim(value));
                 Ok(())
             }
             Tok::AccDescrMultiValue(value) => {
                 self.at += 1;
-                self.parsed.acc_descr = Some(js_trim(&value).to_owned());
+                self.parsed.acc_descr = Some(js_trim(value));
                 Ok(())
             }
             Tok::KwLoop
@@ -337,14 +340,17 @@ impl<'a> Parser<'a> {
             | Tok::KwPar
             | Tok::KwParOver
             | Tok::KwCritical
-            | Tok::KwBreak => self.block(start, &tok),
+            | Tok::KwBreak => self.block(start, tok),
             _ => Err(self.error("expected a statement")),
         }
     }
 
     /// The value token after an accessibility keyword.
-    fn acc_value(&mut self, pick: impl Fn(Tok) -> Option<String>) -> Result<String, ParseError> {
-        match self.peek().cloned().and_then(pick) {
+    fn acc_value(
+        &mut self,
+        pick: impl Fn(Tok<'a>) -> Option<&'a str>,
+    ) -> Result<&'a str, ParseError> {
+        match self.peek().and_then(pick) {
             Some(value) => {
                 self.at += 1;
                 Ok(value)
@@ -364,20 +370,20 @@ impl<'a> Parser<'a> {
     /// `actor signaltype actor text2`, and the forms with `+`, `-` and `()` (lines 331-356).
     fn signal(&mut self, start: usize) -> Result<(), ParseError> {
         let from = self.actor_name()?;
-        if self.eat(&Tok::CentralConnection) {
+        if self.eat(Tok::CentralConnection) {
             // `actor '()' signaltype actor` and `actor '()' signaltype '()' actor`.
             let line_type = self.arrow()?;
-            if self.eat(&Tok::CentralConnection) {
+            if self.eat(Tok::CentralConnection) {
                 let to = self.actor_name()?;
                 let text = self.text2()?;
                 self.newline()?;
-                self.push_participant(start, &from);
-                self.push_participant(start, &to);
+                self.push_participant(start, from);
+                self.push_participant(start, to);
                 self.push(
                     start,
                     Item::Message {
-                        from: from.clone(),
-                        to: to.clone(),
+                        from,
+                        to,
                         line_type,
                         text,
                         activate: true,
@@ -390,12 +396,12 @@ impl<'a> Parser<'a> {
                 let to = self.actor_name()?;
                 let text = self.text2()?;
                 self.newline()?;
-                self.push_participant(start, &from);
-                self.push_participant(start, &to);
+                self.push_participant(start, from);
+                self.push_participant(start, to);
                 self.push(
                     start,
                     Item::Message {
-                        from: from.clone(),
+                        from,
                         to,
                         line_type,
                         text,
@@ -438,13 +444,13 @@ impl<'a> Parser<'a> {
         let to = self.actor_name()?;
         let text = self.text2()?;
         self.newline()?;
-        self.push_participant(start, &from);
-        self.push_participant(start, &to);
+        self.push_participant(start, from);
+        self.push_participant(start, to);
         self.push(
             start,
             Item::Message {
-                from: from.clone(),
-                to: to.clone(),
+                from,
+                to,
                 line_type,
                 text,
                 activate,
@@ -462,12 +468,12 @@ impl<'a> Parser<'a> {
         Ok(())
     }
 
-    fn push_participant(&mut self, offset: usize, actor: &str) {
+    fn push_participant(&mut self, offset: usize, actor: &'a str) {
         self.push(
             offset,
             Item::Participant {
                 create: false,
-                actor: actor.to_owned(),
+                actor,
                 draw: None,
                 description: None,
                 config: None,
@@ -475,7 +481,7 @@ impl<'a> Parser<'a> {
         );
     }
 
-    fn push_signal(&mut self, offset: usize, from: Option<String>, line_type: LineType) {
+    fn push_signal(&mut self, offset: usize, from: Option<&'a str>, line_type: LineType) {
         self.push(
             offset,
             Item::Signal {
@@ -492,7 +498,7 @@ impl<'a> Parser<'a> {
         let actor = self.actor_name()?;
         let text = self.text2()?;
         self.newline()?;
-        self.push_participant(start, &actor);
+        self.push_participant(start, actor);
         self.push(
             start,
             Item::Actions {
@@ -516,10 +522,10 @@ impl<'a> Parser<'a> {
     /// `autonumber`, with its forms (lines 175-178).
     fn autonumber(&mut self, start: usize) -> Result<(), ParseError> {
         self.at += 1;
-        let item = match self.peek().cloned() {
+        let item = match self.peek() {
             Some(Tok::Num(first)) => {
                 self.at += 1;
-                match self.peek().cloned() {
+                match self.peek() {
                     Some(Tok::Num(second)) => {
                         self.at += 1;
                         Item::Index {
@@ -557,9 +563,9 @@ impl<'a> Parser<'a> {
     /// `note` with a side or `over` (lines 276-287).
     fn note(&mut self, start: usize) -> Result<(), ParseError> {
         self.at += 1;
-        match self.peek().cloned() {
+        match self.peek() {
             Some(Tok::KwLeftOf | Tok::KwRightOf) => {
-                let placement = if self.eat(&Tok::KwLeftOf) {
+                let placement = if self.eat(Tok::KwLeftOf) {
                     Placement::LeftOf
                 } else {
                     self.at += 1;
@@ -568,11 +574,11 @@ impl<'a> Parser<'a> {
                 let actor = self.actor_name()?;
                 let text = self.text2()?;
                 self.newline()?;
-                self.push_participant(start, &actor);
+                self.push_participant(start, actor);
                 self.push(
                     start,
                     Item::Note {
-                        from: actor.clone(),
+                        from: actor,
                         to: actor,
                         placement,
                         text,
@@ -583,19 +589,19 @@ impl<'a> Parser<'a> {
             Some(Tok::KwOver) => {
                 self.at += 1;
                 let first = self.actor_name()?;
-                let second = if self.eat(&Tok::Comma) {
+                let second = if self.eat(Tok::Comma) {
                     Some(self.actor_name()?)
                 } else {
                     None
                 };
                 let text = self.text2()?;
                 self.newline()?;
-                self.push_participant(start, &first);
-                if let Some(second) = &second {
+                self.push_participant(start, first);
+                if let Some(second) = second {
                     self.push_participant(start, second);
                 }
                 // A single actor is both ends of the note (`[].concat(actor, actor).slice(0, 2)`).
-                let to = second.clone().unwrap_or_else(|| first.clone());
+                let to = second.unwrap_or(first);
                 self.push(
                     start,
                     Item::Note {
@@ -615,7 +621,7 @@ impl<'a> Parser<'a> {
     fn box_statement(&mut self, start: usize) -> Result<(), ParseError> {
         self.at += 1;
         let raw = self.rest_of_line_raw()?;
-        self.push(start, Item::BoxStart(parse_box_data(&raw)));
+        self.push(start, Item::BoxStart(parse_box_data(raw)));
         loop {
             match self.peek() {
                 Some(Tok::Newline) => self.at += 1,
@@ -634,7 +640,7 @@ impl<'a> Parser<'a> {
 
     /// `participant_statement` (lines 263-273), with `create` (line 168) when `create` is set.
     fn participant(&mut self, start: usize, create: bool) -> Result<(), ParseError> {
-        let keyword = self.peek().cloned();
+        let keyword = self.peek();
         self.at += 1;
         if keyword == Some(Tok::KwDestroy) {
             let actor = self.actor_name()?;
@@ -659,22 +665,22 @@ impl<'a> Parser<'a> {
             "participant"
         };
         let actor = self.actor_name()?;
-        let config = if self.eat(&Tok::ConfigStart) {
-            let content = match self.peek().cloned() {
+        let config = if self.eat(Tok::ConfigStart) {
+            let content = match self.peek() {
                 Some(Tok::ConfigContent(content)) => {
                     self.at += 1;
                     content
                 }
                 _ => return Err(self.error("expected the metadata of the participant")),
             };
-            if !self.eat(&Tok::ConfigEnd) {
+            if !self.eat(Tok::ConfigEnd) {
                 return Err(self.error("expected '}' after the metadata"));
             }
-            Some(js_trim(&content).to_owned())
+            Some(js_trim(content))
         } else {
             None
         };
-        let description = if self.eat(&Tok::KwAs) {
+        let description = if self.eat(Tok::KwAs) {
             Some(self.rest_of_line()?)
         } else {
             None
@@ -694,11 +700,11 @@ impl<'a> Parser<'a> {
     }
 
     /// `loop`, `rect`, `opt`, `alt`, `par`, `par_over`, `critical` and `break` (lines 191-242).
-    fn block(&mut self, start: usize, keyword: &Tok) -> Result<(), ParseError> {
+    fn block(&mut self, start: usize, keyword: Tok<'a>) -> Result<(), ParseError> {
         self.descend(|parser| parser.block_body(start, keyword))
     }
 
-    fn block_body(&mut self, start: usize, keyword: &Tok) -> Result<(), ParseError> {
+    fn block_body(&mut self, start: usize, keyword: Tok<'a>) -> Result<(), ParseError> {
         self.at += 1;
         let text = self.rest_of_line()?;
         match keyword {
@@ -730,7 +736,7 @@ impl<'a> Parser<'a> {
             Tok::KwAlt => {
                 self.push_control(start, LineType::AltStart, Some(text));
                 self.document()?;
-                while self.eat(&Tok::KwElse) {
+                while self.eat(Tok::KwElse) {
                     let text = self.rest_of_line()?;
                     self.push_control(start, LineType::AltElse, Some(text));
                     self.document()?;
@@ -739,14 +745,14 @@ impl<'a> Parser<'a> {
                 self.push_control(start, LineType::AltEnd, None);
             }
             Tok::KwPar | Tok::KwParOver => {
-                let line_type = if keyword == &Tok::KwParOver {
+                let line_type = if keyword == Tok::KwParOver {
                     LineType::ParOverStart
                 } else {
                     LineType::ParStart
                 };
                 self.push_control(start, line_type, Some(text));
                 self.document()?;
-                while self.eat(&Tok::KwAnd) {
+                while self.eat(Tok::KwAnd) {
                     let text = self.rest_of_line()?;
                     self.push_control(start, LineType::ParAnd, Some(text));
                     self.document()?;
@@ -758,7 +764,7 @@ impl<'a> Parser<'a> {
                 // `critical` (the only keyword left).
                 self.push_control(start, LineType::CriticalStart, Some(text));
                 self.document()?;
-                while self.eat(&Tok::KwOption) {
+                while self.eat(Tok::KwOption) {
                     let text = self.rest_of_line()?;
                     self.push_control(start, LineType::CriticalOption, Some(text));
                     self.document()?;
@@ -878,7 +884,9 @@ pub(crate) fn is_css_color(value: &str) -> bool {
     let lower = value.to_ascii_lowercase();
     NAMED_COLORS.contains(&lower.as_str())
         || CSS_KEYWORDS.contains(&lower.as_str())
-        || color_function().is_some_and(|pattern| pattern.is_match(&lower))
+        || (lower.ends_with(')')
+            && (lower.starts_with("rgb") || lower.starts_with("hsl"))
+            && color_function().is_some_and(|pattern| pattern.is_match(&lower)))
 }
 
 /// The regular expression of the color functions, compiled once. It is `None` only if the

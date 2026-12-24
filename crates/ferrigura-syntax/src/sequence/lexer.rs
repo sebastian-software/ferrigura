@@ -25,17 +25,17 @@ pub(crate) enum State {
 }
 
 /// A token of the grammar. Keywords are named after the Jison token that the reference returns.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) enum Tok {
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Tok<'a> {
     /// `NEWLINE`, also `;` and the end of the text.
     Newline,
     /// `NUM`, the number as `Number` reads it.
     Num(f64),
     ConfigStart,
-    ConfigContent(String),
+    ConfigContent(&'a str),
     ConfigEnd,
     /// `ACTOR`, trimmed.
-    Actor(String),
+    Actor(&'a str),
     /// `INVALID`: a piece of text no statement can use. The grammar accepts it and drops it.
     Invalid,
     KwBox,
@@ -56,13 +56,13 @@ pub(crate) enum Tok {
     KwOption,
     KwBreak,
     /// `restOfLine`: the rest of a line, with an optional `wrap:` prefix.
-    RestOfLine(String),
+    RestOfLine(&'a str),
     KwEnd,
     KwLeftOf,
     KwRightOf,
     KwLinks,
     /// `link`, with the text it was written with, which is the actor's name in `link ->> B`.
-    KwLink(String),
+    KwLink(&'a str),
     KwProperties,
     KwDetails,
     KwOver,
@@ -70,14 +70,14 @@ pub(crate) enum Tok {
     KwActivate,
     KwDeactivate,
     /// `title`: the value after the keyword and one blank (`substring(6)`).
-    Title(String),
+    Title(&'a str),
     /// `title:` (the legacy form): the value after the keyword and one blank (`substring(7)`).
-    LegacyTitle(String),
+    LegacyTitle(&'a str),
     KwAccTitle,
-    AccTitleValue(String),
+    AccTitleValue(&'a str),
     KwAccDescr,
-    AccDescrValue(String),
-    AccDescrMultiValue(String),
+    AccDescrValue(&'a str),
+    AccDescrMultiValue(&'a str),
     KwSd,
     KwAutonumber,
     KwOff,
@@ -85,7 +85,7 @@ pub(crate) enum Tok {
     /// Every arrow token, with the line type the grammar's `signaltype` gives it.
     Arrow(LineType),
     /// `TXT`: the text of a message, a note or a link, starting with its colon.
-    Txt(String),
+    Txt(&'a str),
     Plus,
     Minus,
     /// `()`, the central connection marker.
@@ -93,9 +93,9 @@ pub(crate) enum Tok {
 }
 
 /// A token and the byte offset where it starts.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Spanned {
-    pub(crate) tok: Tok,
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Spanned<'a> {
+    pub(crate) tok: Tok<'a>,
     pub(crate) start: usize,
 }
 
@@ -107,7 +107,7 @@ pub(crate) struct LexError {
 }
 
 /// Tokenizes the prepared text of a sequence diagram.
-pub(crate) fn lex(text: &str) -> Result<Vec<Spanned>, LexError> {
+pub(crate) fn lex(text: &str) -> Result<Vec<Spanned<'_>>, LexError> {
     let mut lexer = Lexer {
         text,
         pos: 0,
@@ -169,7 +169,7 @@ struct Lexer<'a> {
     text: &'a str,
     pos: usize,
     states: StateStack<State>,
-    out: Vec<Spanned>,
+    out: Vec<Spanned<'a>>,
     /// The `ARROW_END` state of Mermaid 12.4.1's develop line and of Mermaid 13 (mermaid#8830):
     /// entered by an arrow, so that a `-` or `+` right after it is the activation shortcut and
     /// never the start of another arrow, as in `John-->>-xAlice`.
@@ -189,13 +189,13 @@ impl<'a> Lexer<'a> {
     }
 
     /// Emits `tok` for the `len` bytes at `start`, and moves past them.
-    fn take(&mut self, start: usize, len: usize, tok: Tok) {
+    fn take(&mut self, start: usize, len: usize, tok: Tok<'a>) {
         self.pos = start + len;
         self.out.push(Spanned { tok, start });
     }
 
     /// A keyword that carries a state change, when it matches at the position.
-    fn keyword(&mut self, start: usize, word: &str, tok: Tok, push: Option<State>) -> bool {
+    fn keyword(&mut self, start: usize, word: &str, tok: Tok<'a>, push: Option<State>) -> bool {
         let Some(len) = keyword_len(self.rest(), word) else {
             return false;
         };
@@ -289,93 +289,11 @@ impl<'a> Lexer<'a> {
             return Ok(());
         }
 
-        // 40-69: the keywords.
-        if self.keyword(start, "box", Tok::KwBox, Some(State::Line))
-            || self.keyword(start, "participant", Tok::KwParticipant, Some(State::Id))
-            || self.keyword(start, "actor", Tok::KwActor, Some(State::Id))
-            || self.keyword(start, "create", Tok::KwCreate, None)
-            || self.keyword(start, "destroy", Tok::KwDestroy, Some(State::Id))
-            || self.keyword(start, "loop", Tok::KwLoop, Some(State::Line))
-            || self.keyword(start, "rect", Tok::KwRect, Some(State::Line))
-            || self.keyword(start, "opt", Tok::KwOpt, Some(State::Line))
-            || self.keyword(start, "alt", Tok::KwAlt, Some(State::Line))
-            || self.keyword(start, "else", Tok::KwElse, Some(State::Line))
-            || self.keyword(start, "par", Tok::KwPar, Some(State::Line))
-            || self.keyword(start, "par_over", Tok::KwParOver, Some(State::Line))
-            || self.keyword(start, "and", Tok::KwAnd, Some(State::Line))
-            || self.keyword(start, "critical", Tok::KwCritical, Some(State::Line))
-            || self.keyword(start, "option", Tok::KwOption, Some(State::Line))
-            || self.keyword(start, "break", Tok::KwBreak, Some(State::Line))
-            || self.keyword(start, "end", Tok::KwEnd, None)
-            || self.keyword(start, "left of", Tok::KwLeftOf, None)
-            || self.keyword(start, "right of", Tok::KwRightOf, None)
-        {
+        // 40-81: the keywords, each of which starts with a letter.
+        if first.is_ascii_alphabetic() && self.word(start, rest) {
             return Ok(());
         }
-        // 62-65: `links`, `link`, `properties` and `details` need a blank and an actor after them.
-        for (word, tok) in [
-            ("links", Tok::KwLinks),
-            ("link", Tok::KwLink(String::new())),
-            ("properties", Tok::KwProperties),
-            ("details", Tok::KwDetails),
-        ] {
-            if let Some(len) =
-                keyword_len(rest, word).filter(|&len| starts_actor_after_blank(&rest[len..]))
-            {
-                let tok = match tok {
-                    Tok::KwLink(_) => Tok::KwLink(rest[..len].to_owned()),
-                    other => other,
-                };
-                self.take(start, len, tok);
-                return Ok(());
-            }
-        }
-        if self.keyword(start, "over", Tok::KwOver, None)
-            || self.keyword(start, "note", Tok::KwNote, None)
-            || self.keyword(start, "activate", Tok::KwActivate, Some(State::Id))
-            || self.keyword(start, "deactivate", Tok::KwDeactivate, Some(State::Id))
-        {
-            return Ok(());
-        }
-        // 70-71: `title` and `title:`, each with one blank (any `\s`) and a value.
-        if let Some(len) = keyword_len(rest, "title")
-            && let Some((consumed, value)) = blank_value(&rest[len..])
-        {
-            self.take(start, len + consumed, Tok::Title(value));
-            return Ok(());
-        }
-        if let Some((consumed, value)) = rest
-            .get(..6)
-            .filter(|word| word.eq_ignore_ascii_case("title:"))
-            .and_then(|_| blank_value(&rest[6..]))
-        {
-            self.take(start, 6 + consumed, Tok::LegacyTitle(value));
-            return Ok(());
-        }
-        // 72-76: `accTitle:`, `accDescr:` and `accDescr {`, with the blanks around the delimiter.
-        if let Some(len) = delimited_len(rest, "accTitle", ":") {
-            self.states.push(State::AccTitle);
-            self.take(start, len, Tok::KwAccTitle);
-            return Ok(());
-        }
-        if let Some(len) = delimited_len(rest, "accDescr", ":") {
-            self.states.push(State::AccDescr);
-            self.take(start, len, Tok::KwAccDescr);
-            return Ok(());
-        }
-        if let Some(len) = delimited_len(rest, "accDescr", "{") {
-            // Line 76 has no action: the block's value follows, with no token of its own.
-            self.states.push(State::AccDescrMulti);
-            self.pos = start + len;
-            return Ok(());
-        }
-        // 79-83: `sequenceDiagram`, `autonumber`, `off`, `,` and `;`.
-        if self.keyword(start, "sequenceDiagram", Tok::KwSd, None)
-            || self.keyword(start, "autonumber", Tok::KwAutonumber, None)
-            || self.keyword(start, "off", Tok::KwOff, None)
-        {
-            return Ok(());
-        }
+        // 82-83: `,` and `;`.
         if first == ',' {
             self.take(start, 1, Tok::Comma);
             return Ok(());
@@ -387,16 +305,18 @@ impl<'a> Lexer<'a> {
         // 84: an actor name, which may hold blanks and characters that are not arrows.
         let actor = actor_run_len(rest);
         if actor > 0 {
-            let name = js_trim(&rest[..actor]).to_owned();
+            let name = js_trim(&rest[..actor]);
             self.take(start, actor, Tok::Actor(name));
             return Ok(());
         }
         // 85-118: the arrows, in order. Each one enters `ARROW_END`.
-        for (literal, line_type) in ARROWS {
-            if rest.starts_with(literal) {
-                self.take(start, literal.len(), Tok::Arrow(*line_type));
-                self.arrow_end = true;
-                return Ok(());
+        if matches!(first, '-' | '<' | '/' | '\\') {
+            for (literal, line_type) in ARROWS {
+                if rest.starts_with(literal) {
+                    self.take(start, literal.len(), Tok::Arrow(*line_type));
+                    self.arrow_end = true;
+                    return Ok(());
+                }
             }
         }
         // 120-121: `:` and the text after it, with an optional `wrap:` prefix.
@@ -405,7 +325,7 @@ impl<'a> Lexer<'a> {
             let prefix = wrap_prefix_len(after, false).unwrap_or(0);
             let run = run_while(&after[prefix..], is_text_char);
             let len = 1 + prefix + run;
-            self.take(start, len, Tok::Txt(rest[..len].to_owned()));
+            self.take(start, len, Tok::Txt(&rest[..len]));
             return Ok(());
         }
         // 122-124: `+`, `-` and `()`.
@@ -427,6 +347,93 @@ impl<'a> Lexer<'a> {
         }
         self.take(start, first.len_utf8(), Tok::Invalid);
         Ok(())
+    }
+
+    /// The keywords of the initial state (lines 40-81), when one starts at the position.
+    fn word(&mut self, start: usize, rest: &'a str) -> bool {
+        if self.keyword(start, "box", Tok::KwBox, Some(State::Line))
+            || self.keyword(start, "participant", Tok::KwParticipant, Some(State::Id))
+            || self.keyword(start, "actor", Tok::KwActor, Some(State::Id))
+            || self.keyword(start, "create", Tok::KwCreate, None)
+            || self.keyword(start, "destroy", Tok::KwDestroy, Some(State::Id))
+            || self.keyword(start, "loop", Tok::KwLoop, Some(State::Line))
+            || self.keyword(start, "rect", Tok::KwRect, Some(State::Line))
+            || self.keyword(start, "opt", Tok::KwOpt, Some(State::Line))
+            || self.keyword(start, "alt", Tok::KwAlt, Some(State::Line))
+            || self.keyword(start, "else", Tok::KwElse, Some(State::Line))
+            || self.keyword(start, "par", Tok::KwPar, Some(State::Line))
+            || self.keyword(start, "par_over", Tok::KwParOver, Some(State::Line))
+            || self.keyword(start, "and", Tok::KwAnd, Some(State::Line))
+            || self.keyword(start, "critical", Tok::KwCritical, Some(State::Line))
+            || self.keyword(start, "option", Tok::KwOption, Some(State::Line))
+            || self.keyword(start, "break", Tok::KwBreak, Some(State::Line))
+            || self.keyword(start, "end", Tok::KwEnd, None)
+            || self.keyword(start, "left of", Tok::KwLeftOf, None)
+            || self.keyword(start, "right of", Tok::KwRightOf, None)
+        {
+            return true;
+        }
+        // 62-65: `links`, `link`, `properties` and `details` need a blank and an actor after them.
+        for (word, tok) in [
+            ("links", Tok::KwLinks),
+            ("link", Tok::KwLink("")),
+            ("properties", Tok::KwProperties),
+            ("details", Tok::KwDetails),
+        ] {
+            if let Some(len) =
+                keyword_len(rest, word).filter(|&len| starts_actor_after_blank(&rest[len..]))
+            {
+                let tok = match tok {
+                    Tok::KwLink(_) => Tok::KwLink(&rest[..len]),
+                    other => other,
+                };
+                self.take(start, len, tok);
+                return true;
+            }
+        }
+        if self.keyword(start, "over", Tok::KwOver, None)
+            || self.keyword(start, "note", Tok::KwNote, None)
+            || self.keyword(start, "activate", Tok::KwActivate, Some(State::Id))
+            || self.keyword(start, "deactivate", Tok::KwDeactivate, Some(State::Id))
+        {
+            return true;
+        }
+        // 70-71: `title` and `title:`, each with one blank (any `\s`) and a value.
+        if let Some(len) = keyword_len(rest, "title")
+            && let Some((consumed, value)) = blank_value(&rest[len..])
+        {
+            self.take(start, len + consumed, Tok::Title(value));
+            return true;
+        }
+        if let Some((consumed, value)) = rest
+            .get(..6)
+            .filter(|word| word.eq_ignore_ascii_case("title:"))
+            .and_then(|_| blank_value(&rest[6..]))
+        {
+            self.take(start, 6 + consumed, Tok::LegacyTitle(value));
+            return true;
+        }
+        // 72-76: `accTitle:`, `accDescr:` and `accDescr {`, with the blanks around the delimiter.
+        if let Some(len) = delimited_len(rest, "accTitle", ":") {
+            self.states.push(State::AccTitle);
+            self.take(start, len, Tok::KwAccTitle);
+            return true;
+        }
+        if let Some(len) = delimited_len(rest, "accDescr", ":") {
+            self.states.push(State::AccDescr);
+            self.take(start, len, Tok::KwAccDescr);
+            return true;
+        }
+        if let Some(len) = delimited_len(rest, "accDescr", "{") {
+            // Line 76 has no action: the block's value follows, with no token of its own.
+            self.states.push(State::AccDescrMulti);
+            self.pos = start + len;
+            return true;
+        }
+        // 79-81: `sequenceDiagram`, `autonumber` and `off`.
+        self.keyword(start, "sequenceDiagram", Tok::KwSd, None)
+            || self.keyword(start, "autonumber", Tok::KwAutonumber, None)
+            || self.keyword(start, "off", Tok::KwOff, None)
     }
 
     /// The `ARROW_END` state: blanks on the same line are skipped, then a `-` or `+` is the
@@ -468,12 +475,12 @@ impl<'a> Lexer<'a> {
         // 35-36: a name without blanks, before `@{` or before `as`.
         let word = run_while(rest, |c| is_name_char(c) && !is_js_space(c));
         if word > 0 && starts_config_open(&rest[word..]) {
-            self.take(start, word, Tok::Actor(rest[..word].to_owned()));
+            self.take(start, word, Tok::Actor(&rest[..word]));
             return Ok(());
         }
         if word > 0 && starts_as(&rest[word..]) {
             self.states.push(State::Alias);
-            self.take(start, word, Tok::Actor(rest[..word].to_owned()));
+            self.take(start, word, Tok::Actor(&rest[..word]));
             return Ok(());
         }
         // 37: a name with blanks, when a line break, `;` or `#` follows it (the longest such).
@@ -488,7 +495,7 @@ impl<'a> Lexer<'a> {
             };
             if let Some(end) = matched_end {
                 self.states.pop();
-                self.take(start, end, Tok::Actor(js_trim(&rest[..end]).to_owned()));
+                self.take(start, end, Tok::Actor(js_trim(&rest[..end])));
                 return Ok(());
             }
         }
@@ -561,7 +568,7 @@ impl<'a> Lexer<'a> {
         let run = run_while(&rest[prefix..], is_text_char);
         let len = prefix + run;
         self.states.pop();
-        self.take(start, len, Tok::RestOfLine(rest[..len].to_owned()));
+        self.take(start, len, Tok::RestOfLine(&rest[..len]));
     }
 
     /// The CONFIG state (lines 32-34): the metadata of an actor, up to its closing brace.
@@ -570,7 +577,7 @@ impl<'a> Lexer<'a> {
         let rest = self.rest();
         if !rest.starts_with('}') {
             let len = run_while(rest, |c| c != '}');
-            self.take(start, len, Tok::ConfigContent(rest[..len].to_owned()));
+            self.take(start, len, Tok::ConfigContent(&rest[..len]));
             return;
         }
         if starts_as_after_blanks(&rest[1..]) {
@@ -586,12 +593,12 @@ impl<'a> Lexer<'a> {
 
     /// The accessibility value states (lines 73 and 75): the rest of the line, with no
     /// lookahead, after which the state ends.
-    fn acc_value(&mut self, make: fn(String) -> Tok) {
+    fn acc_value(&mut self, make: fn(&'a str) -> Tok<'a>) {
         let start = self.pos;
         let rest = self.rest();
         let len = line_len(rest);
         self.states.pop();
-        self.take(start, len, make(rest[..len].to_owned()));
+        self.take(start, len, make(&rest[..len]));
     }
 
     /// The block state (lines 77 and 78): the text up to the closing brace, which ends the state.
@@ -604,7 +611,7 @@ impl<'a> Lexer<'a> {
             return;
         }
         let len = run_while(rest, |c| c != '}');
-        self.take(start, len, Tok::AccDescrMultiValue(rest[..len].to_owned()));
+        self.take(start, len, Tok::AccDescrMultiValue(&rest[..len]));
     }
 }
 
@@ -612,8 +619,11 @@ impl<'a> Lexer<'a> {
 /// word ends in a word character. Returns the length of the match.
 fn keyword_len(rest: &str, word: &str) -> Option<usize> {
     let len = word.len();
-    let head = rest.get(..len)?;
-    if !head.eq_ignore_ascii_case(word) {
+    // The words are ASCII, so a match ends on a character boundary.
+    let head = rest.as_bytes().get(..len)?;
+    if !head[0].eq_ignore_ascii_case(&word.as_bytes()[0])
+        || !head.eq_ignore_ascii_case(word.as_bytes())
+    {
         return None;
     }
     let ends_in_word = word.bytes().last().is_some_and(is_word_byte);
@@ -640,7 +650,7 @@ fn delimited_len(rest: &str, word: &str, delimiter: &str) -> Option<usize> {
 /// The value after `title` (or after `title:`): one blank, which may be a line break, and then one
 /// or more characters that are not `#`, a line break or `;`. Returns the bytes consumed and the
 /// value (`substring` after the blank).
-fn blank_value(after_keyword: &str) -> Option<(usize, String)> {
+fn blank_value(after_keyword: &str) -> Option<(usize, &str)> {
     let blank = after_keyword.chars().next()?;
     if !is_js_space(blank) {
         return None;
@@ -650,7 +660,7 @@ fn blank_value(after_keyword: &str) -> Option<(usize, String)> {
         return None;
     }
     let end = blank.len_utf8() + run;
-    Some((end, after_keyword[blank.len_utf8()..end].to_owned()))
+    Some((end, &after_keyword[blank.len_utf8()..end]))
 }
 
 /// `NUM`: `([0-9]+(\.[0-9]{1,2})?|\.[0-9]{1,2})(?=[ \n]+)` at the start of `rest`.
@@ -843,7 +853,7 @@ fn is_word_byte(byte: u8) -> bool {
 mod tests {
     use super::*;
 
-    fn kinds(text: &str) -> Vec<Tok> {
+    fn kinds(text: &str) -> Vec<Tok<'_>> {
         lex(text)
             .expect("lexes")
             .into_iter()
@@ -857,10 +867,10 @@ mod tests {
             kinds("sequenceDiagram  \nA->>B: x\n"),
             vec![
                 Tok::KwSd,
-                Tok::Actor("A".into()),
+                Tok::Actor("A"),
                 Tok::Arrow(LineType::Solid),
-                Tok::Actor("B".into()),
-                Tok::Txt(": x".into()),
+                Tok::Actor("B"),
+                Tok::Txt(": x"),
                 Tok::Newline,
                 Tok::Newline,
             ]
@@ -869,7 +879,7 @@ mod tests {
 
     #[test]
     fn keywords_take_a_word_boundary() {
-        assert_eq!(kinds("offline")[0], Tok::Actor("offline".into()));
+        assert_eq!(kinds("offline")[0], Tok::Actor("offline"));
         assert_eq!(kinds("off ")[0], Tok::KwOff);
     }
 
