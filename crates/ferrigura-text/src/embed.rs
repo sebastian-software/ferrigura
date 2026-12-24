@@ -795,13 +795,7 @@ fn cached_subset_parts(
     let Some(cache) = cache else {
         return subset_character_parts(face, ascii_mask, non_ascii).map(SubsetData::Uncached);
     };
-    let (data_address, data_owner) = match &face.data {
-        crate::fonts::FontData::Default(_) => (face.data().as_ptr() as usize, None),
-        crate::fonts::FontData::Registered(data) => {
-            (Arc::as_ptr(data) as usize, Some(Arc::downgrade(data)))
-        }
-    };
-    let data_len = face.data().len();
+    let (data_address, data_len) = face.data.identity();
     let lookup = LookupKey {
         data_address,
         data_len,
@@ -853,7 +847,7 @@ fn cached_subset_parts(
         state.insert(
             key,
             CacheEntry {
-                _data: data_owner,
+                _data: face.data.owner(),
                 subset: Arc::clone(&subset),
                 charge,
                 used: 0,

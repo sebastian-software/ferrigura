@@ -610,18 +610,6 @@ fn insert_local_cache(
     });
 }
 
-fn shared_face_identity(face: &Face) -> (usize, usize, Option<Weak<Vec<u8>>>) {
-    let data_len = face.data().len();
-    match &face.data {
-        FontData::Default(_) => (face.data().as_ptr() as usize, data_len, None),
-        FontData::Registered(data) => (
-            Arc::as_ptr(data) as usize,
-            data_len,
-            Some(Arc::downgrade(data)),
-        ),
-    }
-}
-
 fn local_charge(text: &str, shaped: &ShapedRun) -> usize {
     256usize.saturating_add(text.len()).saturating_add(
         shaped
@@ -641,8 +629,7 @@ pub(crate) fn shape_face_with_font(
     font: &Font,
     text: &str,
 ) -> Result<Shaped, TextError> {
-    let data = face.data();
-    let key = (data.as_ptr() as usize, data.len());
+    let key = face.data.identity();
     if let Some(hit) = CACHE.with(|cache| {
         let borrow = cache.borrow();
         let cache = borrow.as_ref()?;
@@ -654,7 +641,7 @@ pub(crate) fn shape_face_with_font(
 
     let shared_cache = ACTIVE_SHARED_CACHE.with(|active| active.borrow().clone());
     if let Some(ref shared) = shared_cache {
-        let (data_address, data_len, _) = shared_face_identity(face);
+        let (data_address, data_len) = key;
         let lookup = SharedLookupKey {
             data_address,
             data_len,
@@ -693,7 +680,8 @@ pub(crate) fn shape_face_with_font(
     if let Some(ref shared) = shared_cache
         && shared_charge <= SHARED_MAX_BYTES
     {
-        let (data_address, data_len, data_owner) = shared_face_identity(face);
+        let (data_address, data_len) = key;
+        let data_owner = face.data.owner();
         let shared_key = SharedKey {
             data_address,
             data_len,
@@ -907,8 +895,9 @@ mod tests {
             let registered = registry
                 .resolve("custom", FontWeight::Normal, FontStyle::Normal)
                 .unwrap();
-            let weak = super::shared_face_identity(&registered)
-                .2
+            let weak = registered
+                .data
+                .owner()
                 .expect("registered face has weak data owner");
             with_shape_cache(&shared, || {
                 assert_eq!(
