@@ -148,8 +148,15 @@ impl Placement for Axes {
             let chains;
             (fans, chains) = even_fans(layers, &axis);
             fans.retain(|fan| !plain.contains(&fan.ports));
-            plain.extend(center_fans(&mut layers.clone(), &weights, &axis, &fans));
-            fans.retain(|fan| !plain.contains(&fan.ports));
+            if !fans.is_empty() {
+                // A trial: the places are those from before it again.
+                let places: Vec<f64> = layers.nodes.iter().map(|node| node.place).collect();
+                plain.extend(center_fans(layers, &weights, &axis, &fans));
+                for (node, place) in layers.nodes.iter_mut().zip(places) {
+                    node.place = place;
+                }
+                fans.retain(|fan| !plain.contains(&fan.ports));
+            }
             let mut more = choose_straight_middles(layers, &mut chosen, &fans, &chains);
             for port in chains {
                 more |= chosen.insert(port);
@@ -185,6 +192,9 @@ fn forward_axis(layers: &mut Layers, moved: &mut BTreeSet<(usize, Side)>) -> Vec
             continue;
         }
         for side in [Side::Before, Side::After] {
+            if side_count(layers, node, side) != 2 {
+                continue;
+            }
             let ports = side_ports(layers, node, side);
             let [a, b] = ports.as_slice() else {
                 continue;
@@ -243,10 +253,13 @@ fn way(layers: &Layers, port: usize) -> Option<(Vec<usize>, usize)> {
 /// without making their edges straight would only move the turns to the corners of the nodes.
 /// Only twins that both carry a label are set apart.
 fn spread_twins(layers: &mut Layers) {
-    let position = positions(layers);
+    let mut position = Vec::new();
     for node in 0..layers.nodes.len() {
-        if layers.nodes[node].kind != Kind::Node {
+        if layers.nodes[node].kind != Kind::Node || side_count(layers, node, Side::After) < 2 {
             continue;
+        }
+        if position.is_empty() {
+            position = positions(layers);
         }
         let ports = side_ports(layers, node, Side::After);
         let mut index = 0;
@@ -471,6 +484,15 @@ fn weight(layers: &Layers, edge: usize) -> f64 {
     }
 }
 
+/// The number of ports of a node's side.
+fn side_count(layers: &Layers, node: usize, side: Side) -> usize {
+    layers.nodes[node]
+        .ports
+        .iter()
+        .filter(|&&port| layers.ports[port].side == side)
+        .count()
+}
+
 /// The ports of a node's side, in their order along the side.
 fn side_ports(layers: &Layers, node: usize, side: Side) -> Vec<usize> {
     let mut ports: Vec<usize> = layers.nodes[node]
@@ -687,6 +709,16 @@ fn axis_edges(
     let mut middle = vec![false; layers.ports.len()];
     for node in 0..layers.nodes.len() {
         for side in [Side::Before, Side::After] {
+            // The one port of a side is its middle.
+            let mut ports = layers.nodes[node]
+                .ports
+                .iter()
+                .copied()
+                .filter(|&port| layers.ports[port].side == side);
+            if let (Some(only), None) = (ports.next(), ports.next()) {
+                middle[only] = true;
+                continue;
+            }
             let ports = side_ports(layers, node, side);
             let moved = moved.contains(&(node, side));
             for port in middle_ports(layers, &ports, chosen, moved) {
@@ -857,10 +889,12 @@ fn center_axis_ports(layers: &mut Layers, axis: &[bool], moved: &mut BTreeSet<(u
             continue;
         }
         for side in [Side::Before, Side::After] {
+            // One port is the middle of its bundle.
+            if side_count(layers, node, side) < 2 {
+                continue;
+            }
             let ports = side_ports(layers, node, side);
-            if ports.is_empty()
-                || moved.contains(&(node, side))
-                || ports.iter().any(|&port| layers.ports[port].inside)
+            if moved.contains(&(node, side)) || ports.iter().any(|&port| layers.ports[port].inside)
             {
                 continue;
             }
@@ -904,10 +938,12 @@ fn choose_straight_middles(
     let mut pairs = Vec::new();
     for node in 0..layers.nodes.len() {
         for side in [Side::Before, Side::After] {
+            let count = side_count(layers, node, side);
+            if count == 0 || count % 2 == 1 {
+                continue;
+            }
             let ports = side_ports(layers, node, side);
-            if ports.is_empty()
-                || ports.len() % 2 == 1
-                || fans.iter().any(|fan| fan.ports == ports)
+            if fans.iter().any(|fan| fan.ports == ports)
                 || ports.iter().any(|port| chains.contains(port))
             {
                 continue;
@@ -1004,15 +1040,26 @@ fn opposite(side: Side) -> Side {
 /// Whether the edges of the ports of a side are a fan of equals: none more of a main edge than
 /// the others, each to a node of its own, one that meets no other edge on its side towards them.
 fn fan_of_equals(layers: &Layers, ports: &[usize]) -> bool {
-    let leads: Vec<(Option<usize>, i32)> = ports.iter().map(|&port| lead(layers, port)).collect();
-    let targets: BTreeSet<usize> = leads.iter().filter_map(|lead| lead.0).collect();
-    let equal = leads.iter().all(|lead| lead.1 == leads[0].1);
+    let (first, main) = lead(layers, ports[0]);
+    let mut targets = vec![first];
+    for &port in &ports[1..] {
+        let (target, of_main) = lead(layers, port);
+        if of_main != main || targets.contains(&target) {
+            return false;
+        }
+        targets.push(target);
+    }
     let facing = opposite(layers.ports[ports[0]].side);
-    let own = targets.iter().all(|&other| {
-        let facing = side_ports(layers, other, facing);
-        facing.len() == 1 && layers.ports[facing[0]].edges.len() == 1
-    });
-    targets.len() == ports.len() && equal && own
+    targets.into_iter().all(|target| {
+        target.is_some_and(|other| {
+            let mut facing = layers.nodes[other]
+                .ports
+                .iter()
+                .map(|&port| &layers.ports[port])
+                .filter(|port| port.side == facing);
+            facing.next().is_some_and(|port| port.edges.len() == 1) && facing.next().is_none()
+        })
+    })
 }
 
 /// The even fans of equals, and the ports of the chains that go on beside a branch. A side of two
@@ -1027,10 +1074,10 @@ fn even_fans(layers: &Layers, axis: &[bool]) -> (Vec<Fan>, Vec<usize>) {
             continue;
         }
         for side in [Side::Before, Side::After] {
-            let ports = side_ports(layers, node, side);
-            if ports.len() != 2 && ports.len() != 4 {
+            if !matches!(side_count(layers, node, side), 2 | 4) {
                 continue;
             }
+            let ports = side_ports(layers, node, side);
             if !fan_of_equals(layers, &ports) {
                 continue;
             }
