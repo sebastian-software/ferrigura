@@ -558,8 +558,9 @@ pub(crate) fn restore_ends(graph: &mut JsonNode, data: &LayoutData, groups: &[Gr
 /// Puts twins back in the order of the diagram text. Twins are nodes of one group and one size,
 /// side by side, whose unlabeled edges connect each of them once to the same other nodes. Where
 /// they share a port, the barycenters of the crossing minimization tie and its random noise
-/// orders them; any order draws the same lines, so each twin takes the place, and each of its
-/// edges the route, that the order of the text gives it.
+/// orders them; any order draws the same lines, so each twin takes the place that the order of the
+/// text gives it, and each of its edges the route between the places of its two ends, which may
+/// both be twins.
 fn keep_twin_order(graph: &mut JsonNode, data: &LayoutData, groups: &[Group]) {
     let numbered = Numbered::of(data);
     let ends = numbered.twin_ends(data, groups);
@@ -593,7 +594,8 @@ fn keep_twin_order(graph: &mut JsonNode, data: &LayoutData, groups: &[Group]) {
     let mut boxes: HashMap<&str, [f64; 4]> = HashMap::new();
     collect_boxes(graph, &mut boxes);
     let mut places: HashMap<&str, &str> = HashMap::new();
-    let mut routes: HashMap<&str, &str> = HashMap::new();
+    // The node whose place each node takes: its own, but for the twins that move.
+    let mut slot_of: Vec<usize> = (0..numbered.parent.len()).collect();
     for class in classes {
         // Each member: its id, its number and its box.
         type Member<'a> = (&'a str, usize, [f64; 4]);
@@ -622,18 +624,29 @@ fn keep_twin_order(graph: &mut JsonNode, data: &LayoutData, groups: &[Group]) {
                     continue;
                 }
                 places.insert(member, slot);
-                // The ends of twins stand in the same order.
-                for (own, given) in ends.of(from).iter().zip(ends.of(to)) {
-                    routes.insert(
-                        data.edges[own.edge].id.as_str(),
-                        data.edges[given.edge].id.as_str(),
-                    );
-                }
+                slot_of[from] = to;
             }
         }
     }
     if places.is_empty() {
         return;
+    }
+    // A twin has one edge at most to or from any node, and its twins have the same ones, so
+    // exactly one edge runs between the two places of an edge that moves.
+    let between: HashMap<(usize, usize), usize> = numbered
+        .edges
+        .iter()
+        .enumerate()
+        .map(|(edge, &ends)| (ends, edge))
+        .collect();
+    let mut routes: HashMap<&str, &str> = HashMap::new();
+    for (edge, &(start, end)) in numbered.edges.iter().enumerate() {
+        let slots = (slot_of[start], slot_of[end]);
+        if slots != (start, end)
+            && let Some(&given) = between.get(&slots)
+        {
+            routes.insert(data.edges[edge].id.as_str(), data.edges[given].id.as_str());
+        }
     }
     let mut copies = Copies {
         places: places.values().copied().collect(),
@@ -656,7 +669,6 @@ struct End {
     group: Option<usize>,
     /// Whether the edge is in a group at its own end.
     grouped: bool,
-    edge: usize,
 }
 
 impl End {
@@ -709,9 +721,7 @@ impl Numbered {
             }
         }
         let mut ends: Vec<End> = Vec::with_capacity(2 * self.edges.len());
-        for (edge, (&(start, end), &(at_start, at_end))) in
-            self.edges.iter().zip(&grouped).enumerate()
-        {
+        for (&(start, end), &(at_start, at_end)) in self.edges.iter().zip(&grouped) {
             for (node, leaving, other, group, own) in [
                 (end, false, start, at_start, at_end),
                 (start, true, end, at_end, at_start),
@@ -723,7 +733,6 @@ impl Numbered {
                         other,
                         group,
                         grouped: own.is_some(),
-                        edge,
                     });
                 }
             }
@@ -1553,5 +1562,50 @@ mod tests {
         };
         assert_eq!(section("pa"), "left");
         assert_eq!(section("pb"), "right");
+    }
+
+    #[test]
+    fn an_edge_between_two_twins_that_move_takes_the_route_between_their_places() {
+        // `a` and `b` have the same edges to `c` and `d`, and both pairs stand against the order
+        // of the text.
+        let data = LayoutData {
+            nodes: ["a", "b", "c", "d"]
+                .iter()
+                .map(|id| node(id, None))
+                .collect(),
+            edges: vec![
+                link("ac", "a", "c"),
+                link("ad", "a", "d"),
+                link("bc", "b", "c"),
+                link("bd", "b", "d"),
+            ],
+            ..LayoutData::default()
+        };
+        let below = |id: &str, x: f64| JsonNode {
+            y: Some(160.0),
+            ..placed(id, x, &[])
+        };
+        let mut graph = JsonNode {
+            children: vec![
+                placed("a", 100.0, &[]),
+                placed("b", 0.0, &[]),
+                below("c", 100.0),
+                below("d", 0.0),
+            ],
+            edges: ["ac", "ad", "bc", "bd"]
+                .iter()
+                .map(|id| routed(id, id))
+                .collect(),
+            ..JsonNode::default()
+        };
+        keep_twin_order(&mut graph, &data, &groups(&data));
+        let xs: Vec<Option<f64>> = graph.children.iter().map(|node| node.x).collect();
+        assert_eq!(xs, [Some(0.0), Some(100.0), Some(0.0), Some(100.0)]);
+        let routes: Vec<&str> = graph
+            .edges
+            .iter()
+            .map(|edge| edge.sections[0].id.as_str())
+            .collect();
+        assert_eq!(routes, ["bd", "bc", "ad", "ac"]);
     }
 }
