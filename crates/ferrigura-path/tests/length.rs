@@ -125,3 +125,38 @@ fn axis_aligned_paths_match_scalar_bit_for_bit() {
         );
     }
 }
+
+#[test]
+fn right_angled_corners_match_scalar_bit_for_bit() {
+    let values = [
+        0.0,
+        -0.0,
+        f64::from_bits(1),
+        -f64::MIN_POSITIVE,
+        1e-160,
+        28.284271247461902,
+        -28.28427124746304,
+        1234.5678,
+        f64::MAX / 4.0,
+    ];
+    for a in values {
+        for b in values {
+            assert_eq!(
+                quadratic_length(a, 0.0, -0.0, b).to_bits(),
+                scalar_length(|t| hypot((1.0 - t) * a, t * b)).to_bits(),
+                "{a:?}, {b:?}"
+            );
+            assert_eq!(
+                quadratic_length(-0.0, a, b, 0.0).to_bits(),
+                scalar_length(|t| hypot(t * b, (1.0 - t) * a)).to_bits(),
+                "{a:?}, {b:?}"
+            );
+            // Only the magnitudes count.
+            assert_eq!(
+                quadratic_length(a, 0.0, 0.0, b).to_bits(),
+                quadratic_length(-a, -0.0, 0.0, -b).to_bits(),
+                "{a:?}, {b:?}"
+            );
+        }
+    }
+}
