@@ -439,7 +439,7 @@ fn validate_hierarchy(data: &LayoutData) -> Result<(), RenderError> {
         .filter_map(|node| Some((node.id.as_str(), node.parent_id.as_deref()?)))
         .collect();
     let mut seen = HashSet::new();
-    for node in &data.nodes {
+    for node in data.nodes.iter().filter(|node| node.parent_id.is_some()) {
         let mut depth = 0usize;
         let mut current = node.parent_id.as_deref();
         seen.clear();
@@ -1080,6 +1080,10 @@ pub(crate) fn canonical_attr_id(raw: &str) -> String {
 /// Whether a raw node or edge ID contains a Mermaid entity placeholder, XML-normalizable
 /// whitespace, or a character that XML 1.0 replaces with U+FFFD.
 pub(crate) fn needs_id_normalization(raw: &str) -> bool {
+    // Printable ASCII, as most ids are, holds neither a placeholder nor a control character.
+    if raw.bytes().all(|byte| matches!(byte, b' '..=b'~')) {
+        return false;
+    }
     raw.contains("ﬂ°")
         || raw.contains("¶ß")
         || raw
