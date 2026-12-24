@@ -39,9 +39,11 @@ impl OptimizerSpatialIndex {
         {
             return Err(Error::WorkLimit.into());
         }
+        self.scan_table_for = None;
         if self.counted_for(arena, input.view, input.node)
             && self.scan_table.build(arena, input.view, input.node)
         {
+            self.scan_table_for = Some((input.view, input.node));
             let mark = checked.as_ref().map_or(0, |set| set.len());
             let mut counted = OptimizationWorkGuard::uncancellable(work.location(), u64::MAX);
             let original_polls = self.polls;

@@ -99,6 +99,7 @@ impl SizedMoveScratch {
                 .movement
                 .descendants_outside(arena, input.view, input.node);
         }
+        let obstacles_known = index.take_obstacles(arena, input.view, input.node) && counted;
         let leaf = counted && !moves_descendants;
         let cancellation = scoring.cancellation;
         let mut memo = scoring
@@ -112,6 +113,7 @@ impl SizedMoveScratch {
             original,
             points,
             counted,
+            obstacles_known,
             scorer: PositionedScoreSweep::new(
                 input.node,
                 SourceEdgeLengthOptions {
@@ -268,6 +270,7 @@ struct Sweep<'a, 'b> {
     original: Option<Point>,
     points: &'b [Point],
     counted: bool,
+    obstacles_known: bool,
     scorer: PositionedScoreSweep<'b>,
     symmetry: SymmetrySweep<'b>,
     pending: u64,
@@ -304,6 +307,7 @@ impl Sweep<'_, '_> {
                 self.input.view,
                 self.input.node,
                 point,
+                self.obstacles_known,
                 work.location(),
             ) {
                 self.pending += units;
