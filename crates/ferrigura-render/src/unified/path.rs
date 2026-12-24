@@ -17,7 +17,7 @@ use std::f64::consts::PI;
 use ferrigura_jsmath::{acos, atan, atan2, cos, hypot, pow, sin};
 use ferrigura_model::value::push_number_text;
 
-use super::geom::{BBox, Point};
+use super::geom::{BBox, PathBounds, Point};
 use crate::common::d3::number::d3_rounded;
 pub use crate::common::d3::number::{d3_number, js_number, js_round};
 
@@ -1268,19 +1268,10 @@ impl PathGeometry {
     /// every curve. `None` for a path without segments.
     #[must_use]
     pub fn bounds(&self) -> Option<BBox> {
-        let mut bounds: Option<(f64, f64, f64, f64)> = None;
-        let mut include = |point: Point| {
-            let x = super::geom::path_coordinate_f32(point.x);
-            let y = super::geom::path_coordinate_f32(point.y);
-            match &mut bounds {
-                Some((left, top, right, bottom)) => {
-                    *left = left.min(x);
-                    *top = top.min(y);
-                    *right = right.max(x);
-                    *bottom = bottom.max(y);
-                }
-                None => bounds = Some((x, y, x, y)),
-            }
+        let mut bounds: Option<PathBounds> = None;
+        let mut include = |point: Point| match &mut bounds {
+            Some(bounds) => bounds.include(point),
+            None => bounds = Some(PathBounds::at(point)),
         };
         for &segment in &self.segments {
             match segment {
@@ -1318,7 +1309,7 @@ impl PathGeometry {
                 }
             }
         }
-        bounds.map(|(left, top, right, bottom)| BBox::new(left, top, right - left, bottom - top))
+        bounds.map(|bounds| bounds.bbox())
     }
 
     /// The length of the path, as `getTotalLength` gives it, computed by composite Simpson rules

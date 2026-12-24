@@ -278,18 +278,81 @@ impl BBox {
     /// The points are the coordinates the reference writes into a path's `d`, so each is taken as
     /// the browser parses it ([`path_coordinate_f32`]) before the box is measured.
     pub fn from_points(points: impl IntoIterator<Item = Point>) -> Option<Self> {
-        let mut points = points
-            .into_iter()
-            .map(|point| Point::new(path_coordinate_f32(point.x), path_coordinate_f32(point.y)));
-        let first = points.next()?;
-        let (mut left, mut top, mut right, mut bottom) = (first.x, first.y, first.x, first.y);
+        let mut points = points.into_iter();
+        let mut bounds = PathBounds::at(points.next()?);
         for point in points {
-            left = left.min(point.x);
-            top = top.min(point.y);
-            right = right.max(point.x);
-            bottom = bottom.max(point.y);
+            bounds.include(point);
         }
-        Some(Self::new(left, top, right - left, bottom - top))
+        Some(bounds.bbox())
+    }
+}
+
+/// The box of the points of a path, each taken as the browser parses it.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct PathBounds {
+    x: PathSpan,
+    y: PathSpan,
+}
+
+impl PathBounds {
+    /// The box of one point.
+    pub(super) fn at(point: Point) -> Self {
+        Self {
+            x: PathSpan::at(point.x),
+            y: PathSpan::at(point.y),
+        }
+    }
+
+    pub(super) fn include(&mut self, point: Point) {
+        self.x.include(point.x);
+        self.y.include(point.y);
+    }
+
+    pub(super) fn bbox(&self) -> BBox {
+        BBox::new(
+            self.x.low,
+            self.y.low,
+            self.x.high - self.x.low,
+            self.y.high - self.y.low,
+        )
+    }
+}
+
+/// The least and the greatest of the coordinates of a path in one direction, as
+/// [`path_coordinate_f32`] reads them.
+#[derive(Debug, Clone, Copy)]
+struct PathSpan {
+    low: f64,
+    high: f64,
+    /// The coordinate read last, by its bits: a path repeats the point where two segments meet.
+    last: u64,
+}
+
+impl PathSpan {
+    fn at(value: f64) -> Self {
+        let read = path_coordinate_f32(value);
+        Self {
+            low: read,
+            high: read,
+            last: value.to_bits(),
+        }
+    }
+
+    fn include(&mut self, value: f64) {
+        // Below 2^24 every digit before the point is read exactly, and the digits after it add less
+        // than 2e-6 to the rounding of the sum. A coordinate farther than that inside the span
+        // cannot move an end of it, so it is not read.
+        let magnitude = value.abs();
+        let margin = 1e-5 + magnitude * 1e-6;
+        let inside =
+            magnitude < 16_777_216.0 && self.low + margin < value && value < self.high - margin;
+        if inside || value.to_bits() == self.last {
+            return;
+        }
+        self.last = value.to_bits();
+        let read = path_coordinate_f32(value);
+        self.low = self.low.min(read);
+        self.high = self.high.max(read);
     }
 }
 
@@ -329,6 +392,40 @@ impl CenterBox {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_path_box_is_the_box_of_every_point_as_the_browser_reads_it() {
+        let mut state = 0x9E37_79B9_7F4A_7C15_u64;
+        let mut random = || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state >> 11) as f64 / (1_u64 << 53) as f64
+        };
+        for scale in [1e-7, 1e-5, 0.01, 1.0, 300.0, 1e5, 3e7, 1e20] {
+            for _ in 0..200 {
+                let mut points: Vec<Point> = (0..12)
+                    .map(|_| Point::new((random() - 0.5) * scale, (random() - 0.3) * scale))
+                    .collect();
+                // Coordinates a few float32 steps from the end of the box, and repeated ones.
+                let left = points[0];
+                points.extend((0..6).map(|_| {
+                    Point::new(left.x * (1.0 + random() * 1e-6), left.y - random() * 1e-5)
+                }));
+                points.push(points[3]);
+                points.push(Point::new(f64::NAN, -0.0));
+                let read: Vec<Point> = points
+                    .iter()
+                    .map(|p| Point::new(path_coordinate_f32(p.x), path_coordinate_f32(p.y)))
+                    .collect();
+                let least = |of: fn(&Point) -> f64| read.iter().map(of).reduce(f64::min).unwrap();
+                let most = |of: fn(&Point) -> f64| read.iter().map(of).reduce(f64::max).unwrap();
+                let (x, y) = (least(|p| p.x), least(|p| p.y));
+                let expected = BBox::new(x, y, most(|p| p.x) - x, most(|p| p.y) - y);
+                assert_eq!(BBox::from_points(points), Some(expected));
+            }
+        }
+    }
 
     #[test]
     fn the_union_holds_both_boxes() {

@@ -953,8 +953,7 @@ pub(crate) fn with_label_gaps(
     );
     let id = escape(svg_id);
     let radius = js_number(crate::style::CHIP_RADIUS);
-    let mut out =
-        String::with_capacity(edge_paths.len() + 2 * id.len() + 320 + gaps.len() * 144);
+    let mut out = String::with_capacity(edge_paths.len() + 2 * id.len() + 320 + gaps.len() * 144);
     out.push_str("<mask id=\"");
     out.push_str(&id);
     out.push_str("-label-gaps\" maskUnits=\"userSpaceOnUse\" ");
