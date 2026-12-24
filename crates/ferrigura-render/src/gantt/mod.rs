@@ -18,13 +18,14 @@ mod time;
 
 use ferrigura_model::config::GanttDiagramConfig;
 use ferrigura_model::gantt::{GanttDiagram, GanttTask};
+use ferrigura_model::value::NumberText;
 use ferrigura_text::{EmbeddedFamily, FontStyle, FontWeight, Run, embed_runs};
 
 use crate::RenderError;
 use crate::a11y;
 use crate::chart_label::{ChartLabel, emphasis_face};
 use crate::context::{Context, ThemeView};
-use crate::svg::{escape, number, xlink_declaration};
+use crate::svg::{escape, xlink_declaration};
 
 use scale::TimeScale;
 
@@ -190,25 +191,25 @@ pub fn render_with_animation(
     let size = if chart.conf.use_max_width {
         format!(
             " width=\"100%\" style=\"max-width: {}px;\"",
-            number(chart.w)
+            NumberText(chart.w)
         )
     } else {
         format!(
             " height=\"{}\" width=\"{}\"",
-            number(chart.h + title_extra),
-            number(chart.w)
+            NumberText(chart.h + title_extra),
+            NumberText(chart.w)
         )
     };
     // The lines of a title grow up from its baseline, and the view box with them.
     let view_box = if title_extra > 0.0 {
         format!(
             "0 {} {} {}",
-            number(-title_extra),
-            number(chart.w),
-            number(chart.h + title_extra)
+            NumberText(-title_extra),
+            NumberText(chart.w),
+            NumberText(chart.h + title_extra)
         )
     } else {
-        format!("0 0 {} {}", number(chart.w), number(chart.h))
+        format!("0 0 {} {}", NumberText(chart.w), NumberText(chart.h))
     };
     let link_namespace = xlink_declaration(chart.has_links());
     Ok(format!(

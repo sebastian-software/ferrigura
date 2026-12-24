@@ -11,6 +11,7 @@
 //! (`actorBands.ts`). Under `classic` each shape keeps its legacy coordinates, and the height it
 //! reports is measured on the shape (`getBBox`); the same geometry gives those heights here.
 
+use ferrigura_model::value::NumberText;
 use ferrigura_model::value::Value;
 
 use super::Renderer;
@@ -22,7 +23,6 @@ use crate::common::Element;
 use crate::common::draw::{
     RectData, draw_embedded_image, draw_image_with_security, draw_rect, get_note_rect,
 };
-use crate::svg::number;
 
 /// `ACTOR_TYPE_WIDTH` (`svgDraw.js:17`).
 pub const ACTOR_TYPE_WIDTH: f64 = 18.0 * 2.0;
@@ -417,36 +417,36 @@ impl Renderer<'_> {
         let rx = ry / (2.5 + h / 50.0);
         let body = format!(
             "M {},{}\n    a {},{} 0 0 0 0,{}\n    h {}\n    a {},{} 0 0 0 0,-{}\n    Z\n  ",
-            number(rect.x),
-            number(rect.y + ry),
-            number(rx),
-            number(ry),
-            number(h),
-            number(rect.width - 2.0 * rx),
-            number(rx),
-            number(ry),
-            number(h),
+            NumberText(rect.x),
+            NumberText(rect.y + ry),
+            NumberText(rx),
+            NumberText(ry),
+            NumberText(h),
+            NumberText(rect.width - 2.0 * rx),
+            NumberText(rx),
+            NumberText(ry),
+            NumberText(h),
         );
         let arc = format!(
             "M {},{}\n      a {},{} 0 0 0 0,{}",
-            number(rect.x),
-            number(rect.y + ry),
-            number(rx),
-            number(ry),
-            number(h),
+            NumberText(rect.x),
+            NumberText(rect.y + ry),
+            NumberText(rx),
+            NumberText(ry),
+            NumberText(h),
         );
         let mut cylinder_group = Element::new("g").child(Element::new("path").with("d", body));
         let mut cylinder_arc = Element::new("g").child(Element::new("path").with("d", arc));
         cylinder_group.set(
             "transform",
-            format!("translate({}, {})", number(rx), number(-(h / 2.0))),
+            format!("translate({}, {})", NumberText(rx), NumberText(-(h / 2.0))),
         );
         cylinder_arc.set(
             "transform",
             format!(
                 "translate({}, {})",
-                number(rect.width - rx),
-                number(-(h / 2.0))
+                NumberText(rect.width - rx),
+                NumberText(-(h / 2.0))
             ),
         );
         if neo {
@@ -510,19 +510,19 @@ impl Renderer<'_> {
         };
         let d = format!(
             "\n  M {},{}\n  a {},{} 0 0 0 {},0\n  a {},{} 0 0 0 -{},0\n  l 0,{}\n  a {},{} 0 0 0 {},0\n  l 0,-{}\n",
-            number(rect.x),
-            number(cylinder_y + ry),
-            number(rx),
-            number(ry),
-            number(w),
-            number(rx),
-            number(ry),
-            number(w),
-            number(h - 2.0 * ry),
-            number(rx),
-            number(ry),
-            number(w),
-            number(h - 2.0 * ry),
+            NumberText(rect.x),
+            NumberText(cylinder_y + ry),
+            NumberText(rx),
+            NumberText(ry),
+            NumberText(w),
+            NumberText(rx),
+            NumberText(ry),
+            NumberText(w),
+            NumberText(h - 2.0 * ry),
+            NumberText(rx),
+            NumberText(ry),
+            NumberText(w),
+            NumberText(h - 2.0 * ry),
         );
         self.keep_rect(index, &rect);
         let mut cylinder_group =
@@ -536,7 +536,7 @@ impl Renderer<'_> {
         }
         cylinder_group.set(
             "transform",
-            format!("translate({}, {})", number(w), number(ry)),
+            format!("translate({}, {})", NumberText(w), NumberText(ry)),
         );
         let label_y = match band {
             Some(band) => band.label_centre_y - rect.height / 2.0,
@@ -663,7 +663,7 @@ impl Renderer<'_> {
             // The legacy nudge; under the band model the circle is placed exactly.
             act.set(
                 "transform",
-                format!("translate(0,{})", number(radius / 2.0 + 10.0)),
+                format!("translate(0,{})", NumberText(radius / 2.0 + 10.0)),
             );
         }
         if !footer {
@@ -750,7 +750,7 @@ impl Renderer<'_> {
                 )
                 .with(
                     "transform",
-                    format!("translate({}, {})", number(cx), number(cy - r)),
+                    format!("translate({}, {})", NumberText(cx), NumberText(cy - r)),
                 ),
         );
         if band.is_none() {
@@ -857,7 +857,7 @@ impl Renderer<'_> {
         if band.is_none() {
             // The legacy nudge; under the band model the circle is placed exactly.
             let nudge = if footer { r } else { r / 2.0 - 5.0 };
-            act.set("transform", format!("translate(0, {})", number(nudge)));
+            act.set("transform", format!("translate(0, {})", NumberText(nudge)));
         }
         if !footer {
             act.set("data-et", "participant");
@@ -1116,8 +1116,8 @@ fn draw_menu_item_text(
     // The declarations of the font, without a space after a missing family.
     let style = format!(
         "text-anchor: start; font-size: {}px; font-weight: {};{}",
-        number(size),
-        number(font.wrap.text.font_weight),
+        NumberText(size),
+        NumberText(font.wrap.text.font_weight),
         font.css_family
             .as_ref()
             .map_or_else(String::new, |family| format!(" font-family: {family};"))

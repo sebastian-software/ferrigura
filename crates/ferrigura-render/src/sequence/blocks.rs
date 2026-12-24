@@ -8,6 +8,7 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 
 use ferrigura_model::theme::ThemeTokens;
+use ferrigura_model::value::NumberText;
 
 use super::Renderer;
 use super::bounds::{get_max, js_round};
@@ -16,7 +17,6 @@ use super::text::{TextData, draw_label_by_tspan, draw_text, line_count, line_hei
 use crate::RenderError;
 use crate::common::Element;
 use crate::common::draw::{RectData, draw_rect, get_note_rect};
-use crate::svg::number;
 
 /// One side of a block's frame in the reference's drawing, or a section's divider.
 fn frame_line(x1: f64, y1: f64, x2: f64, y2: f64) -> Element {
@@ -190,9 +190,9 @@ impl<'a> Renderer<'a> {
         let opening = 7.0;
         let stroke = format!(
             "stroke-dasharray:{} {} {} 0",
-            number(LEGEND_INSET - FRAME_RADIUS - opening),
-            number(width + 2.0 * opening),
-            number(2.0 * (stopx - startx + stopy - starty))
+            NumberText(LEGEND_INSET - FRAME_RADIUS - opening),
+            NumberText(width + 2.0 * opening),
+            NumberText(2.0 * (stopx - startx + stopy - starty))
         );
         group.push_child(
             Element::new("rect")

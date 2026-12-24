@@ -7,6 +7,7 @@
 //! that the arrowheads sit on top of the activations (`:1389-1391`).
 
 use ferrigura_model::sequence::{CentralConnection, LineType};
+use ferrigura_model::value::NumberText;
 
 use super::Renderer;
 use super::bounds::get_max;
@@ -415,26 +416,26 @@ impl Renderer<'_> {
             let d = if self.conf.right_angles {
                 format!(
                     "M  {},{} H {} V {} H {}",
-                    number(line_start_x),
-                    number(line_start_y),
-                    number(
+                    NumberText(line_start_x),
+                    NumberText(line_start_y),
+                    NumberText(
                         startx
                             + get_max(&[Some(self.conf.width / 2.0), Some(text_dims.width / 2.0)])
                     ),
-                    number(line_start_y + 25.0),
-                    number(startx),
+                    NumberText(line_start_y + 25.0),
+                    NumberText(startx),
                 )
             } else {
                 format!(
                     "M {},{} C {},{} {},{} {},{}",
-                    number(line_start_x),
-                    number(line_start_y),
-                    number(line_start_x + 60.0),
-                    number(line_start_y - 10.0),
-                    number(startx + 60.0),
-                    number(line_start_y + 30.0),
-                    number(startx),
-                    number(line_start_y + 20.0),
+                    NumberText(line_start_x),
+                    NumberText(line_start_y),
+                    NumberText(line_start_x + 60.0),
+                    NumberText(line_start_y - 10.0),
+                    NumberText(startx + 60.0),
+                    NumberText(line_start_y + 30.0),
+                    NumberText(startx),
+                    NumberText(line_start_y + 20.0),
                 )
             };
             Element::new("path").with("d", d)

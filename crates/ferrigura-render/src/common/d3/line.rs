@@ -1,7 +1,8 @@
 //! `line()` of `d3-shape` 3.2.0 with its linear curve (`curve/linear.js`) and the three-digit path
 //! writer of `d3-path` (`path.js`).
 
-use crate::common::d3::d3_number;
+use crate::common::d3::d3_rounded;
+use crate::svg::push_number;
 
 /// The path of `line()(points)`: `M` to the first point, `L` to each other, with each coordinate
 /// rounded to three digits (`Math.round(v * 1000) / 1000`). A single point is closed with `Z`, as
@@ -16,9 +17,9 @@ pub fn linear_path(points: &[(f64, f64)]) -> Option<String> {
     let mut out = String::new();
     for (index, (x, y)) in points.iter().enumerate() {
         out.push(if index == 0 { 'M' } else { 'L' });
-        out.push_str(&d3_number(*x));
+        push_number(&mut out, d3_rounded(*x));
         out.push(',');
-        out.push_str(&d3_number(*y));
+        push_number(&mut out, d3_rounded(*y));
     }
     if points.len() == 1 {
         out.push('Z');

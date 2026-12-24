@@ -5,6 +5,8 @@
 //! that box. ferrigura passes the box it computed for the content (the same numbers as the browser's
 //! in the probed cases, `tests/fixtures/common-chromium.json`).
 
+use ferrigura_model::value::NumberText;
+
 use crate::svg::number;
 
 use super::Element;
@@ -33,7 +35,7 @@ pub fn calculate_svg_size_attrs(
     if use_max_width {
         vec![
             ("width", "100%".to_owned()),
-            ("style", format!("max-width: {}px;", number(width))),
+            ("style", format!("max-width: {}px;", NumberText(width))),
         ]
     } else {
         vec![("height", number(height)), ("width", number(width))]
@@ -56,10 +58,10 @@ pub fn setup_graph_viewbox(element: &mut Element, bounds: BBox, padding: f64, us
     configure_svg_size(element, height, width, use_max_width);
     let view_box = format!(
         "{} {} {} {}",
-        number(bounds.x - padding),
-        number(bounds.y - padding),
-        number(bounds.width + 2.0 * padding),
-        number(bounds.height + 2.0 * padding)
+        NumberText(bounds.x - padding),
+        NumberText(bounds.y - padding),
+        NumberText(bounds.width + 2.0 * padding),
+        NumberText(bounds.height + 2.0 * padding)
     );
     element.set("viewBox", view_box);
 }

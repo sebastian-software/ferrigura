@@ -8,6 +8,7 @@
 use std::f64::consts::PI;
 
 use ferrigura_jsmath::{cos, sin};
+use ferrigura_model::value::NumberText;
 
 use super::interfaces::{
     AxisConfig, AxisData, AxisThemeConfig, Dimension, Drawable, HorizontalPos, PathElem, Rect,
@@ -487,10 +488,10 @@ impl Axis {
                 data: vec![PathElem {
                     path: format!(
                         "M {},{} L {},{} ",
-                        js_number(x),
-                        js_number(b.y),
-                        js_number(x),
-                        js_number(b.y + b.height)
+                        NumberText(x),
+                        NumberText(b.y),
+                        NumberText(x),
+                        NumberText(b.y + b.height)
                     ),
                     fill: None,
                     stroke_fill: self.theme.axis_line_color.clone(),
@@ -532,9 +533,9 @@ impl Axis {
                     PathElem {
                         path: format!(
                             "M {},{} L {},{}",
-                            js_number(x),
+                            NumberText(x),
                             s,
-                            js_number(x - c.tick_length),
+                            NumberText(x - c.tick_length),
                             s
                         ),
                         fill: None,
@@ -577,10 +578,10 @@ impl Axis {
                 data: vec![PathElem {
                     path: format!(
                         "M {},{} L {},{}",
-                        js_number(b.x),
-                        js_number(y),
-                        js_number(b.x + b.width),
-                        js_number(y)
+                        NumberText(b.x),
+                        NumberText(y),
+                        NumberText(b.x + b.width),
+                        NumberText(y)
                     ),
                     fill: None,
                     stroke_fill: self.theme.axis_line_color.clone(),
@@ -627,9 +628,9 @@ impl Axis {
                         path: format!(
                             "M {},{} L {},{}",
                             s,
-                            js_number(y),
+                            NumberText(y),
                             s,
-                            js_number(y + c.tick_length)
+                            NumberText(y + c.tick_length)
                         ),
                         fill: None,
                         stroke_fill: self.theme.tick_color.clone(),
@@ -676,10 +677,10 @@ impl Axis {
                 data: vec![PathElem {
                     path: format!(
                         "M {},{} L {},{}",
-                        js_number(b.x),
-                        js_number(y),
-                        js_number(b.x + b.width),
-                        js_number(y)
+                        NumberText(b.x),
+                        NumberText(y),
+                        NumberText(b.x + b.width),
+                        NumberText(y)
                     ),
                     fill: None,
                     stroke_fill: self.theme.axis_line_color.clone(),
@@ -715,9 +716,9 @@ impl Axis {
                         path: format!(
                             "M {},{} L {},{}",
                             s,
-                            js_number(y + b.height - line),
+                            NumberText(y + b.height - line),
                             s,
-                            js_number(y + b.height - c.tick_length - line)
+                            NumberText(y + b.height - c.tick_length - line)
                         ),
                         fill: None,
                         stroke_fill: self.theme.tick_color.clone(),
