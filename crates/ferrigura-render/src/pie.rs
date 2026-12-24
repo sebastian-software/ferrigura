@@ -12,7 +12,7 @@
 use std::f64::consts::PI;
 use std::fmt::Write as _;
 
-use ferrigura_jsmath::{cos, sin};
+use ferrigura_jsmath::{cos, sin, sin_cos};
 use ferrigura_model::config::PieDiagramConfig;
 use ferrigura_model::pie::{PieDiagram, PieSection};
 use ferrigura_model::theme::{ThemeTokens, Token};
@@ -468,7 +468,8 @@ pub fn render_with_ring(
     }
     for (arc, text) in visible.iter().zip(&slice_labels).filter(|_| !ring) {
         let middle = (arc.start + arc.end) / 2.0 - PI / 2.0;
-        let (cx, cy) = (label_radius * cos(middle), label_radius * sin(middle));
+        let (sin, cos) = sin_cos(middle);
+        let (cx, cy) = (label_radius * cos, label_radius * sin);
         let width = layout_width(measure(&sans, text, section_size)?);
         let write_label = |out: &mut String| {
             out.push_str("<text class=\"slice\"");
