@@ -346,7 +346,7 @@ fn parse_hex(color: &str) -> Option<Channels> {
     let length = hex.len();
     let dec = u32::from_str_radix(hex, 16).ok()?;
 
-    let has_alpha = length % 4 == 0;
+    let has_alpha = length.is_multiple_of(4);
     let is_full_length = length > 4;
     let multiplier: f64 = if is_full_length { 1.0 } else { 17.0 };
     let bits: i64 = if is_full_length { 8 } else { 4 };
