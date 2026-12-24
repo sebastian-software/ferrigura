@@ -535,7 +535,8 @@ fn rule<'a>(state: State, pos: usize, rest: &'a str, index: &Index) -> Option<Hi
 }
 
 /// The `<*>` rules, after the rules of the start conditions. `initial` says whether the rules
-/// that only apply in INITIAL do apply.
+/// that only apply in INITIAL do apply. The rules of every state that gets here take the blanks
+/// before them, so `rest` does not start with one.
 fn general(initial: bool, rest: &str) -> Option<Hit<'_>> {
     // The rules that match a text which starts with a word character.
     let alpha = alpha_len(rest);
@@ -580,9 +581,6 @@ fn general(initial: bool, rest: &str) -> Option<Hit<'_>> {
     }
     if let Some(len) = after_space(rest, "*") {
         return token(len, Kind::Composition, &rest[..len], Action::Keep);
-    }
-    if let Some(len) = aggregation_len(rest) {
-        return token(len, Kind::Aggregation, &rest[..len], Action::Keep);
     }
     if let Some(len) = after_space(rest, "()") {
         return token(len, Kind::Lollipop, &rest[..len], Action::Keep);
@@ -657,12 +655,6 @@ fn general(initial: bool, rest: &str) -> Option<Hit<'_>> {
         );
     }
     None
-}
-
-/// `\s*o\b`: an aggregation marker, a standalone `o` after blanks.
-fn aggregation_len(rest: &str) -> Option<usize> {
-    let spaces = space_len(rest);
-    word_len(&rest[spaces..], "o").map(|len| spaces + len)
 }
 
 /// The lexer state: the text, the position, the start-condition stack and whether the end of the
