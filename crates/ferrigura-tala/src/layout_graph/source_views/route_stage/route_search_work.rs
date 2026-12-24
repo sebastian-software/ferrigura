@@ -259,11 +259,31 @@ impl<'work, 'aggregate, 'stage, 'context>
         self.add_units(units)
     }
 
+    /// Whether the stage sees no charge before [`Self::finish`].
+    fn charges_locally(&self) -> bool {
+        self.defer_aggregate || self.aggregate.is_none()
+    }
+
+    fn record_local(&mut self, result: Result<(), Error>) -> Result<(), Error> {
+        if matches!(result, Err(Error::WorkLimit)) {
+            self.limit_refused = Some(RouteLimit::Flavor);
+        }
+        result
+    }
+
     fn step_unit(&mut self) -> Result<(), Error> {
+        if self.charges_locally() {
+            let result = self.local.step();
+            return self.record_local(result);
+        }
         self.record_charge(|local, charge| local.step_and_charge(charge))
     }
 
     fn add_units(&mut self, units: u64) -> Result<(), Error> {
+        if self.charges_locally() {
+            let result = self.local.add(units);
+            return self.record_local(result);
+        }
         self.record_charge(|local, charge| local.add_and_charge(units, charge))
     }
 
@@ -276,9 +296,7 @@ impl<'work, 'aggregate, 'stage, 'context>
     ) -> Result<(), Error> {
         let mut locus = RouteLimit::Flavor;
         let mut charge = |units| {
-            if !self.defer_aggregate
-                && let Some(aggregate) = self.aggregate
-            {
+            if let Some(aggregate) = self.aggregate {
                 let added = aggregate.charge(units);
                 if matches!(added, Err(Error::WorkLimit)) {
                     locus = RouteLimit::Aggregate;
@@ -305,14 +323,11 @@ impl RouteScan for SourceRouteSearchWork<'_, '_, '_, '_> {
     }
 
     fn steps(&mut self, count: usize) -> Result<(), Error> {
-        if self.aggregate.is_some() && !self.defer_aggregate {
+        if !self.charges_locally() {
             return (0..count).try_for_each(|_| self.step_unit());
         }
         let result = self.local.step_many(count as u64);
-        if matches!(result, Err(Error::WorkLimit)) {
-            self.limit_refused = Some(RouteLimit::Flavor);
-        }
-        result
+        self.record_local(result)
     }
 
     fn check(&self) -> Result<(), Error> {
