@@ -1,5 +1,5 @@
-//! The hook for a node placement of the caller's (`ferrigura_elk::placement`): it runs after the
-//! network simplex placement of a graph and nowhere else, and a layout without it is ELK's.
+//! The hook for a node placement of the caller's (`ferrigura_elk::placement`): it runs for a graph
+//! with the network simplex placement and nowhere else, and a layout without it is ELK's.
 
 use ferrigura_elk::json::JsonNode;
 use ferrigura_elk::placement::{Kind, Layers, Placement, layout_with};

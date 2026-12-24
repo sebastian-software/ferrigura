@@ -1,10 +1,11 @@
-//! A node placement of the caller's, run after ELK's own. Not ported from ELK.
+//! A node placement of the caller's, in place of ELK's own. Not ported from ELK.
 //!
 //! ELK Layered decides the layers of the nodes and their order, then where each node stands along
-//! its layer, then the routes. [`layout_with`] lets the caller decide the middle step anew: after
-//! the network simplex placement of a graph, it hands a [`Placement`] the layers as plain data and
-//! takes the places back. The placement itself is the caller's code and lives outside this crate,
-//! which stays a port.
+//! its layer, then the routes. [`layout_with`] lets the caller decide the middle step: where a graph
+//! uses the network simplex placement, it hands a [`Placement`] the layers as plain data and takes
+//! the places back. ELK's placement runs first, unless the caller's can do without it
+//! ([`Placement::runs_unplaced`]). The placement itself is the caller's code and lives outside this
+//! crate, which stays a port.
 
 use std::cell::RefCell;
 
@@ -283,8 +284,8 @@ impl Layers {
     }
 }
 
-/// Lays out an elkjs JSON graph as [`crate::layout`] does, with the caller's node placement run
-/// after the network simplex placement of each graph that uses it. A graph with another placement
+/// Lays out an elkjs JSON graph as [`crate::layout`] does, with the caller's node placement for
+/// each graph that uses the network simplex placement. A graph with another placement
 /// strategy keeps that strategy's result. The caller can also opt into Brandes & Koepf for a graph
 /// through [`Placement::use_brandes_koepf`].
 ///
