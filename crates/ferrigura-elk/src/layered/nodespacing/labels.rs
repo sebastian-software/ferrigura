@@ -436,7 +436,7 @@ mod tests {
             options::NODE_LABELS_PLACEMENT,
             Some(OptionValue::EnumSet {
                 class: "NodeLabelPlacement",
-                names: vec!["H_CENTER".into(), "V_TOP".into(), "INSIDE".into()],
+                names: vec!["H_CENTER", "V_TOP", "INSIDE"],
             }),
         );
         crate::layered::graph_transformer::transpose_node_label_placement(&mut properties);
