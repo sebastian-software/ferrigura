@@ -174,25 +174,33 @@ fn is_label_style(key: &str) -> bool {
 /// styles and its label style, each as `key:value !important`, joined with `;`. Later values of a
 /// key replace earlier ones and keep their place (`styles2Map`).
 fn label_style_text(edge: &Edge) -> String {
-    let mut map: Vec<(String, Option<String>)> = Vec::new();
+    let mut map: Vec<(&str, &str)> = Vec::new();
     for style in edge
         .css_compiled_styles
         .iter()
         .chain(edge.label_style.iter())
     {
         let mut parts = style.split(':');
-        let key = parts.next().unwrap_or("").trim().to_owned();
-        let value = parts.next().map(|value| value.trim().to_owned());
+        let key = parts.next().unwrap_or("").trim();
+        let value = parts.next().unwrap_or("").trim();
         match map.iter_mut().find(|(existing, _)| *existing == key) {
             Some(entry) => entry.1 = value,
             None => map.push((key, value)),
         }
     }
-    map.iter()
-        .filter(|(key, _)| is_label_style(key))
-        .map(|(key, value)| format!("{key}:{} !important", value.as_deref().unwrap_or("")))
-        .collect::<Vec<_>>()
-        .join(";")
+    let mut out = String::new();
+    for (key, value) in map {
+        if is_label_style(key) {
+            if !out.is_empty() {
+                out.push(';');
+            }
+            out.push_str(key);
+            out.push(':');
+            out.push_str(value);
+            out.push_str(" !important");
+        }
+    }
+    out
 }
 
 /// The styles `createText` gives the background rectangle and the text of an edge label
@@ -893,14 +901,20 @@ pub(crate) fn paint_label_at(
         None => text,
     };
     let absolute = group.translate(x - text_x, y - text_y);
-    let svg = format!(
-        "<g class=\"edgeLabel\" transform=\"translate({}, {})\"><g class=\"label\" data-id=\"{}\" transform=\"translate({}, {})\">{inner}</g></g>",
-        js_number(x),
-        js_number(y),
-        escape(edge_id),
-        js_number(-text_x),
-        js_number(-text_y),
-    );
+    let mut svg = String::with_capacity(inner.len() + edge_id.len() + 200);
+    svg.push_str("<g class=\"edgeLabel\" transform=\"translate(");
+    push_number_text(&mut svg, x);
+    svg.push_str(", ");
+    push_number_text(&mut svg, y);
+    svg.push_str(")\"><g class=\"label\" data-id=\"");
+    escape_into(&mut svg, edge_id);
+    svg.push_str("\" transform=\"translate(");
+    push_number_text(&mut svg, -text_x);
+    svg.push_str(", ");
+    push_number_text(&mut svg, -text_y);
+    svg.push_str(")\">");
+    svg.push_str(&inner);
+    svg.push_str("</g></g>");
     EdgeLabel {
         svg,
         bbox: absolute,
@@ -919,32 +933,50 @@ pub(crate) fn with_label_gaps(
     gaps: &[BBox],
 ) -> String {
     const BEYOND: f64 = 100.0;
-    let (x, y) = (drawn.x - BEYOND, drawn.y - BEYOND);
-    let (width, height) = (drawn.width + 2.0 * BEYOND, drawn.height + 2.0 * BEYOND);
-    let area = format!(
-        "x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\"",
-        js_number(x),
-        js_number(y),
-        js_number(width),
-        js_number(height)
+    let push_box = |out: &mut String, bbox: BBox| {
+        for (name, value) in [
+            ("x=\"", bbox.x),
+            ("\" y=\"", bbox.y),
+            ("\" width=\"", bbox.width),
+            ("\" height=\"", bbox.height),
+        ] {
+            out.push_str(name);
+            push_number_text(out, value);
+        }
+        out.push('"');
+    };
+    let area = BBox::new(
+        drawn.x - BEYOND,
+        drawn.y - BEYOND,
+        drawn.width + 2.0 * BEYOND,
+        drawn.height + 2.0 * BEYOND,
     );
-    let radius = js_number(crate::style::CHIP_RADIUS);
-    let holes: String = gaps
-        .iter()
-        .map(|gap| {
-            format!(
-                "<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" rx=\"{radius}\" ry=\"{radius}\" fill=\"black\"/>",
-                js_number(gap.x),
-                js_number(gap.y),
-                js_number(gap.width),
-                js_number(gap.height)
-            )
-        })
-        .collect();
     let id = escape(svg_id);
-    format!(
-        "<mask id=\"{id}-label-gaps\" maskUnits=\"userSpaceOnUse\" {area}><rect {area} fill=\"white\"/>{holes}</mask><g mask=\"url(#{id}-label-gaps)\">{edge_paths}</g>"
-    )
+    let radius = js_number(crate::style::CHIP_RADIUS);
+    let mut out =
+        String::with_capacity(edge_paths.len() + 2 * id.len() + 320 + gaps.len() * 144);
+    out.push_str("<mask id=\"");
+    out.push_str(&id);
+    out.push_str("-label-gaps\" maskUnits=\"userSpaceOnUse\" ");
+    push_box(&mut out, area);
+    out.push_str("><rect ");
+    push_box(&mut out, area);
+    out.push_str(" fill=\"white\"/>");
+    for &gap in gaps {
+        out.push_str("<rect ");
+        push_box(&mut out, gap);
+        out.push_str(" rx=\"");
+        out.push_str(&radius);
+        out.push_str("\" ry=\"");
+        out.push_str(&radius);
+        out.push_str("\" fill=\"black\"/>");
+    }
+    out.push_str("</mask><g mask=\"url(#");
+    out.push_str(&id);
+    out.push_str("-label-gaps)\">");
+    out.push_str(edge_paths);
+    out.push_str("</g>");
+    out
 }
 
 /// The center of an edge label in the default rendering, moved off the frame of a group
