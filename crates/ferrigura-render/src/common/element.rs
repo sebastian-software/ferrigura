@@ -242,12 +242,6 @@ impl Element {
         self
     }
 
-    /// The children of the element, in order.
-    #[must_use]
-    pub fn children(&self) -> &[Element] {
-        &self.children
-    }
-
     /// The first child of the element, to change after it was placed.
     pub(crate) fn first_child_mut(&mut self) -> Option<&mut Element> {
         self.children.first_mut()

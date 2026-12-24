@@ -93,10 +93,7 @@ pub(super) fn state_end(input: &ShapeInput<'_>) -> Part {
     let circle = |circle: &rough::Circle, fill: Option<&str>, stroke: Option<&str>| {
         circle.attributed(&rough::Attrs {
             style: Some(style.as_str()),
-            fill: fill.map(|colour| rough::Fill {
-                colour,
-                evenodd: false,
-            }),
+            fill,
             stroke,
             stroke_width: "2",
         })

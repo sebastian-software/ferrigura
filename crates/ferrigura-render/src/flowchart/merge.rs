@@ -87,12 +87,10 @@ pub(crate) fn groups(data: &LayoutData) -> Vec<Group> {
     ends.sort_unstable();
     let mut groups: Vec<Group> = Vec::new();
     for side in ends.chunk_by(|a, b| (a.0, a.1) == (b.0, b.1)) {
-        let &[(_, leaving, first), ref others @ ..] = side else {
-            continue;
-        };
-        if others.is_empty() {
+        if side.len() < 2 {
             continue;
         }
+        let (_, leaving, first) = side[0];
         let incoming = !leaving;
         let edge = &data.edges[first];
         let mut add = |edges: Vec<usize>| {
@@ -104,7 +102,7 @@ pub(crate) fn groups(data: &LayoutData) -> Vec<Group> {
                 });
             }
         };
-        if others
+        if side[1..]
             .iter()
             .all(|&(_, _, other)| alike(edge, &data.edges[other], incoming))
         {

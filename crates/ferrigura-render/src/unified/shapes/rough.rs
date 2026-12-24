@@ -97,28 +97,18 @@ pub(super) struct Outline {
 }
 
 /// The attributes of a drawing's paths: the style they all carry, and the colors that the
-/// reference writes as presentation attributes (`fill`, `fill-rule`, `stroke`). The flowchart's
+/// reference writes as presentation attributes (`fill`, `stroke`). The flowchart's
 /// outlines take their colors from the style sheet (`docs/decisions/0011-themes-as-css-variables.md`), so they set none.
 #[derive(Debug, Clone, Copy, Default)]
 pub(super) struct Attrs<'a> {
     /// The `style` of both paths, when the node has style declarations.
     pub style: Option<&'a str>,
-    /// The fill path's color, and whether its rule is `evenodd` (`rc.polygon` gives it, `rc.rectangle`
-    /// does not).
-    pub fill: Option<Fill<'a>>,
+    /// The fill path's color.
+    pub fill: Option<&'a str>,
     /// The stroke path's color.
     pub stroke: Option<&'a str>,
     /// The stroke path's width.
     pub stroke_width: &'a str,
-}
-
-/// The fill of a path: its color, and whether its rule is `evenodd`.
-#[derive(Debug, Clone, Copy)]
-pub(super) struct Fill<'a> {
-    /// The fill color.
-    pub colour: &'a str,
-    /// Whether the fill's rule is `evenodd`.
-    pub evenodd: bool,
 }
 
 /// The box of a list of points.
@@ -524,15 +514,10 @@ impl Axis {
     }
 }
 
-/// The box of the geometry of a list of segments: its points, and the extremes of its curves.
+/// The box of the geometry of a list of segments: its points, and the extremes of its curves. A path
+/// starts with a move, so the start of every side is the end of the segment before it.
 fn segments_box(segments: &[Segment]) -> BBox {
-    // The start of a side, unless the side before it ended there.
-    let push_start = |points: &mut Vec<Point>, start: Point| {
-        if points.last() != Some(&start) {
-            points.push(start);
-        }
-    };
-    let mut points = Vec::with_capacity(segments.len() + 1);
+    let mut points = Vec::with_capacity(segments.len());
     let mut current = Point::default();
     let mut first = Point::default();
     for segment in segments {
@@ -543,7 +528,6 @@ fn segments_box(segments: &[Segment]) -> BBox {
                 points.push(point);
             }
             Segment::Line(point) => {
-                push_start(&mut points, current);
                 points.push(point);
                 current = point;
             }
@@ -551,11 +535,7 @@ fn segments_box(segments: &[Segment]) -> BBox {
                 points.extend(cubic_extremes(current, c1, c2, end));
                 current = end;
             }
-            Segment::Close => {
-                push_start(&mut points, current);
-                points.push(first);
-                current = first;
-            }
+            Segment::Close => current = first,
         }
     }
     points_box(points)
@@ -821,10 +801,7 @@ pub(super) fn coloured(
         outline,
         &Attrs {
             style,
-            fill: fill.map(|colour| Fill {
-                colour,
-                evenodd: false,
-            }),
+            fill,
             stroke,
             stroke_width,
         },
@@ -866,13 +843,10 @@ fn push_fill_path(
     out.push_str("<path d=\"");
     data(out);
     out.push_str("\" stroke=\"none\" stroke-width=\"0\"");
-    if let Some(fill_attr) = attrs.fill {
+    if let Some(colour) = attrs.fill {
         out.push_str(" fill=\"");
-        escape_into(out, fill_attr.colour);
+        escape_into(out, colour);
         out.push('"');
-        if fill_attr.evenodd {
-            out.push_str(" fill-rule=\"evenodd\"");
-        }
     }
     out.push_str(style);
     out.push_str("/>");
@@ -1106,10 +1080,7 @@ mod tests {
             assert_eq!(circle.bbox, outline.bbox);
             let attrs = Attrs {
                 style: Some("fill:\"red\""),
-                fill: Some(Fill {
-                    colour: "red",
-                    evenodd: false,
-                }),
+                fill: Some("red"),
                 stroke: Some("blue"),
                 stroke_width: "2",
             };
