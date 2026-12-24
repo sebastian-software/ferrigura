@@ -246,11 +246,42 @@ fn label_anchor_of(node: &Node, config: &Config<'_>, anchor: Anchor) -> Anchor {
     }
 }
 
+/// A node's label as it was laid out last, and the width it was wrapped at, where one was given.
+/// The measure step draws a node again when it grows, around the same label unless the label wraps
+/// at another width.
+struct KeptLabel {
+    wrap: Option<f64>,
+    label: Option<LabelLayout>,
+}
+
+impl KeptLabel {
+    /// The label of `node` wrapped at `wrap`: the kept one if it was, else laid out and kept. The
+    /// layout does not depend on the node's `size_floor`.
+    fn wrapped<'a>(
+        kept: &'a mut Option<Self>,
+        node: &Node,
+        config: &Config<'_>,
+        wrap: Option<f64>,
+        anchor: Anchor,
+    ) -> Result<Option<&'a LabelLayout>, RenderError> {
+        if !kept
+            .as_ref()
+            .is_some_and(|kept| kept.wrap.map(f64::to_bits) == wrap.map(f64::to_bits))
+        {
+            let label = shapes::node_label(node, config, wrap, anchor)?;
+            *kept = Some(Self { wrap, label });
+        }
+        Ok(kept.as_ref().and_then(|kept| kept.label.as_ref()))
+    }
+}
+
 /// Draws a node's shape around its label, wrapped at `wrap` where given. The default rendering
 /// gives a node room for the edges of its busiest side, `busiest`: it draws the shape again around
 /// the same label with that length as its size along the side, and keeps the larger drawing. A node
 /// that grows wider wraps its label again at the room inside it where that takes fewer lines. Returns
-/// the drawing and the width the label wraps at, where one is set.
+/// the drawing and the width the label wraps at, where one is set. `kept` holds the node's label
+/// between its drawings.
+#[allow(clippy::too_many_arguments)]
 fn draw_measured(
     node: &Node,
     config: &Config<'_>,
@@ -258,11 +289,12 @@ fn draw_measured(
     busiest: Option<(f64, bool)>,
     label_anchor: Anchor,
     wrap: Option<f64>,
+    kept: &mut Option<KeptLabel>,
 ) -> Result<(ShapeOutput, Option<f64>), RenderError> {
-    let label = shapes::node_label(node, config, wrap, label_anchor)?;
+    let label = KeptLabel::wrapped(kept, node, config, wrap, label_anchor)?;
     let shape = shapes::draw(&ShapeInput {
         node,
-        label: label.as_ref(),
+        label,
         config,
         dir,
     })?;
@@ -290,7 +322,7 @@ fn draw_measured(
     // outline takes around the same label.
     let redrawn = shapes::draw(&ShapeInput {
         node: &grown,
-        label: label.as_ref(),
+        label,
         config,
         dir,
     })?;
@@ -299,7 +331,7 @@ fn draw_measured(
     }
     // A node that grows wider wraps its label again at the room inside it where that takes fewer
     // lines, as a box of a wider width class does, and stays as wide as it grew.
-    if let (Some(label), Some(length)) = (label.as_ref(), grown.width) {
+    if let (Some(label), Some(length)) = (label, grown.width) {
         let drawn = shape
             .label
             .as_ref()
@@ -316,6 +348,10 @@ fn draw_measured(
                 dir,
             })?;
             if rewrapped.bbox.width <= redrawn.bbox.width + 0.5 {
+                *kept = Some(KeptLabel {
+                    wrap: Some(room),
+                    label: Some(relaid),
+                });
                 return Ok((rewrapped, Some(room)));
             }
         }
@@ -478,6 +514,8 @@ pub fn measure(mut data: LayoutData, config: &Config<'_>) -> Result<Measured, Re
     // The width each node's label wraps at, where the default rendering sets one: a node that grows
     // wider for its edges or for its width class wraps its label again at its new width.
     let mut wraps: Vec<Option<f64>> = vec![None; data.nodes.len()];
+    let mut kept: Vec<Option<KeptLabel>> = Vec::new();
+    kept.resize_with(data.nodes.len(), || None);
     for index in 0..data.nodes.len() {
         // Set the type size before measuring so wrapping, routing and painting use the same face.
         let node = &mut data.nodes[index];
@@ -534,6 +572,7 @@ pub fn measure(mut data: LayoutData, config: &Config<'_>) -> Result<Measured, Re
             busiest.get(index).copied(),
             label_anchor,
             None,
+            &mut kept[index],
         )?;
         wraps[index] = wrap;
         let id = node.id.clone();
@@ -578,6 +617,12 @@ pub fn measure(mut data: LayoutData, config: &Config<'_>) -> Result<Measured, Re
         let shape = shapes.get(&node.id)?;
         let label = shape.label.as_ref()?;
         let wrap = width - (shape.bbox.width - label.bbox.width);
+        // A label of one line holds its whole text, so one that fits the new width stays as it is.
+        if let [line] = &label.lines[..]
+            && line.width <= wrap
+        {
+            return None;
+        }
         let mut probe = node.clone();
         (probe.width, probe.height) = given[index];
         let label_anchor = label_anchor_of(&probe, config, anchor);
@@ -588,10 +633,24 @@ pub fn measure(mut data: LayoutData, config: &Config<'_>) -> Result<Measured, Re
         probe.size_floor = Some((width, 0.0));
         let dir = directions.get(index).and_then(Option::as_deref);
         let busy = busiest.get(index).copied();
-        let (redrawn, _) =
-            draw_measured(&probe, config, dir, busy, label_anchor, Some(wrap)).ok()?;
+        let lines = relaid.lines.len();
+        let mut relaid = Some(KeptLabel {
+            wrap: Some(wrap),
+            label: Some(relaid),
+        });
+        let (redrawn, _) = draw_measured(
+            &probe,
+            config,
+            dir,
+            busy,
+            label_anchor,
+            Some(wrap),
+            &mut relaid,
+        )
+        .ok()?;
         wraps[index] = Some(wrap);
-        Some((redrawn.bbox.browser().height, relaid.lines.len()))
+        kept[index] = relaid;
+        Some((redrawn.bbox.browser().height, lines))
     };
     // The label of twins wraps narrower where that keeps it within the sides of their nodes.
     let chrome = 2.0 * (crate::style::CHIP_PADDING + crate::style::CHIP_MARGIN);
@@ -629,7 +688,15 @@ pub fn measure(mut data: LayoutData, config: &Config<'_>) -> Result<Measured, Re
         let label_anchor = label_anchor_of(node, config, anchor);
         let dir = directions.get(index).and_then(Option::as_deref);
         let busy = busiest.get(index).copied();
-        let (shape, _) = draw_measured(node, config, dir, busy, label_anchor, wraps[index])?;
+        let (shape, _) = draw_measured(
+            node,
+            config,
+            dir,
+            busy,
+            label_anchor,
+            wraps[index],
+            &mut kept[index],
+        )?;
         let bbox = shape.bbox.browser();
         data.nodes[index].size_floor = Some(floor);
         data.nodes[index].width = Some(bbox.width);
