@@ -92,7 +92,10 @@ fn runtime_ownership_fixture() -> GraphArena {
         .trees
         .get_mut(entities.trees)
         .insert(Some(17), vec![TreeId(0)].into());
-    let node_to_tree = arena.tables.node_to_tree.insert([(22, TreeId(0))].into());
+    let node_to_tree = arena
+        .tables
+        .node_to_tree
+        .insert([(22, TreeId(0))].into_iter().collect());
     arena.view_mut(root).entities.node_to_tree = Some(node_to_tree);
     arena
         .tables
@@ -102,7 +105,7 @@ fn runtime_ownership_fixture() -> GraphArena {
     let siblings = arena
         .tables
         .common_uncle_siblings
-        .insert([(25, Arc::new(vec![26].into()))].into());
+        .insert([(25, Arc::new(vec![26].into()))].into_iter().collect());
     arena.view_mut(root).entities.common_uncle_siblings = Some(siblings);
     arena.directions_mut(root).insert(Some(27), Direction::Top);
 
@@ -113,7 +116,7 @@ fn runtime_ownership_fixture() -> GraphArena {
     });
     arena.node_state[0].herd = Some(HerdId(0));
     arena.hierarchy_records.push(HierarchyView {
-        levels: [(30, 1)].into(),
+        levels: [(30, 1)].into_iter().collect(),
         level_count: 2,
     });
     arena.node_state[0].hierarchy = Some(HierarchyId(0));

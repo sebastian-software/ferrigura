@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/hierarchy/{discovery,orientation,placement}.go.
 
-use std::collections::{HashMap, HashSet};
-
 use super::super::source_views::{GraphArena, HierarchyView, SourceEdgeAbduction, ViewId};
 use super::super::{Direction, LayoutEdge};
 use super::is_structural_edge;
 use crate::Error;
+use crate::fast_hash::{FastHashMap, FastHashSet};
 use crate::limits::{Cancellation, MAX_OPTIMIZATION_WORK_UNITS};
 use crate::node_shape::D2ShapeKind;
 
@@ -43,7 +42,7 @@ impl Discovery {
         arena: &GraphArena,
         view: ViewId,
         force: bool,
-        candidates: &HashSet<usize>,
+        candidates: &FastHashSet<usize>,
         edge_abductions: &[SourceEdgeAbduction],
         cancellation: Cancellation<'_>,
     ) -> Result<Option<HierarchyView>, Error> {
@@ -92,7 +91,7 @@ impl Discovery {
         }
         let arena = graph.arena;
         let nodes = &arena.view(graph.view).nodes;
-        let mut unique = HashSet::new();
+        let mut unique = FastHashSet::default();
         for &node in hierarchy.levels.keys() {
             unique.insert(node);
             unique.extend(arena.all_descendants(graph.view, Some(node), false));
@@ -202,8 +201,8 @@ impl Component<'_> {
         edge_directions(self.arena, self.view, hierarchy)
     }
 
-    fn has_excessive_degree(&self, unique: &HashSet<usize>, max_edges: usize) -> bool {
-        let mut abducted = HashMap::<usize, usize>::new();
+    fn has_excessive_degree(&self, unique: &FastHashSet<usize>, max_edges: usize) -> bool {
+        let mut abducted = FastHashMap::<usize, usize>::default();
         for abduction in self.edges {
             let edge = &self.arena.ordered_graph.edges[abduction.edge];
             if !is_structural_edge(edge) {
@@ -233,7 +232,8 @@ impl Component<'_> {
         let [[start], middle, [finish]] = nodes_by_level.each_ref().map(Vec::as_slice) else {
             return false;
         };
-        let originals: HashMap<_, _> = self.edges.iter().map(|edge| (edge.edge, edge)).collect();
+        let originals: FastHashMap<_, _> =
+            self.edges.iter().map(|edge| (edge.edge, edge)).collect();
         for &terminal in [start, finish] {
             let mut first = None;
             for (slot, edge) in self.incident_structural(terminal) {

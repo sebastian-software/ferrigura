@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/routing/{ovg_edge_router,route_search_guard}.go.
 
-use std::collections::HashSet;
-
 use super::{
     BASICALLY_INFINITY, Box, Error, Orientation, Point, RouteScan, RouteWork, WeightedHistory,
     WeightedRouter, point_key,
@@ -18,7 +16,7 @@ pub(super) struct RouteEndpoints {
     pub(super) bodies: [Box; 2],
     pub(super) overlap: bool,
     pub(super) share_ancestry: bool,
-    pub(super) clusters: [HashSet<usize>; 2],
+    pub(super) clusters: [FastHashSet<usize>; 2],
     pub(super) facing: [FastHashSet<PointKey>; 2],
     pub(super) prefer_facing: bool,
     pub(super) blocked: [FastHashSet<PointKey>; 2],

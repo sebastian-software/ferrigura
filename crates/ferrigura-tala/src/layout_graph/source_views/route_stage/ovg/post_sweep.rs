@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/routing/{ovg,ovg_resource}.go.
 
+use crate::fast_hash::{FastBuildHasher, FastHashSet};
 use crate::geometry::source_mul_add;
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::VecDeque;
 
 use super::super::{GraphArena, ViewId, tree_lane::TreeVisibility};
 use super::{OvgResource, SourceOvgBuild, SourceRouteGuard, source_ovg_distance};
@@ -158,7 +159,7 @@ pub(super) fn flag_source_vertices_near_ports(
             work.step(stage)?;
             let port = visibility.ports(owner)[index];
             let anchor = visibility.point(port);
-            let mut seen = HashSet::with_capacity(5);
+            let mut seen = FastHashSet::with_capacity_and_hasher(5, FastBuildHasher);
             seen.insert(port);
             let mut pending = VecDeque::with_capacity(5);
             collect_aligned_neighbors(visibility, port, anchor, &mut pending, work, stage)?;

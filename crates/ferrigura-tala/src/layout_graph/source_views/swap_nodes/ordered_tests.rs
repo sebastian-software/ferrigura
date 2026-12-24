@@ -6,6 +6,7 @@ use std::cell::Cell;
 use super::super::{TreeId, TreeView, tests::arena};
 use super::*;
 use crate::Point;
+use crate::fast_hash::FastHashMap;
 use crate::layout_graph::{Direction, Label};
 use crate::limits::{CancelReason, Cancellation, WorkGuard};
 
@@ -78,7 +79,7 @@ impl Case {
             arena.ordered_graph.nodes[slot].fixed_top_left = arena.node_state[slot].top_left;
         }
         if let Some(trees) = &self.trees {
-            let mut index = std::collections::HashMap::new();
+            let mut index = FastHashMap::default();
             for &node in trees {
                 let id = TreeId(arena.tree_records.len());
                 arena.tree_records.push(TreeView {

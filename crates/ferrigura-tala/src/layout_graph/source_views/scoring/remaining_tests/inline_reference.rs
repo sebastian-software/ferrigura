@@ -124,7 +124,8 @@ fn random_graph(random: &mut GoRand, clusters: bool) -> GraphArena {
             count - 4,
             Arc::new(vec![count - 4, count - 5, count - 6].into()),
         )]
-        .into(),
+        .into_iter()
+        .collect(),
     );
     graph.view_mut(root).entities.common_uncle_siblings = Some(siblings);
     graph.compute_cell_size(root);

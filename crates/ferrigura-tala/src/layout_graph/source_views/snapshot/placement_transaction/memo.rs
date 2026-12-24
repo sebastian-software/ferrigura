@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/layoutgraph/container_memo.go.
 
-use std::collections::{HashMap, HashSet};
-
 use super::commit::{Batch, ContextPoll, may_interact};
 use super::containers::FixedOrigins;
 use super::{Box, GraphArena, PlacementTransaction, WorkGuard, charge, finish};
+use crate::fast_hash::{FastBuildHasher, FastHashMap, FastHashSet};
 use crate::limits::Cancellation;
 use crate::{Error, Point};
 
@@ -16,8 +15,8 @@ type Geometry = Option<[u64; 4]>;
 
 #[derive(Default)]
 pub(super) struct ContainerMemo {
-    wraps: HashMap<usize, Wrap>,
-    checks: HashMap<usize, Check>,
+    wraps: FastHashMap<usize, Wrap>,
+    checks: FastHashMap<usize, Check>,
     reference_nodes: Vec<usize>,
     reference_geometry: Vec<Geometry>,
     valid_reference: bool,
@@ -299,7 +298,7 @@ fn evaluated_bounds(
     node: usize,
     area: Box,
     other: usize,
-    exceptions: &HashSet<usize>,
+    exceptions: &FastHashSet<usize>,
 ) -> Result<Option<Box>, Error> {
     if other == node || exceptions.contains(&other) {
         return Ok(None);
@@ -430,7 +429,7 @@ mod tests {
             }
 
             let mut memo = ContainerMemo {
-                wraps: HashMap::with_capacity(preset),
+                wraps: FastHashMap::with_capacity_and_hasher(preset, FastBuildHasher),
                 ..ContainerMemo::default()
             };
             for index in 0..preset {

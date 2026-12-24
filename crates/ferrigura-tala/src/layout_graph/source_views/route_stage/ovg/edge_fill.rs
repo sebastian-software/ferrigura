@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/routing/{ovg,ovg_fastpath,ovg_resource}.go.
 
-use std::collections::{HashMap, HashSet};
-
 use super::{
     SourceOvgBuild, SourceRouteGuard,
     fast_geometry::NearScan,
@@ -10,6 +8,7 @@ use super::{
     intersections::{PortIndex, node_bounds},
     ports::SourceOvg,
 };
+use crate::fast_hash::{FastHashMap, FastHashSet};
 use crate::layout_graph::geometry::{Bounds, go_max, go_min};
 use crate::layout_graph::source_views::{GraphArena, ViewId};
 use crate::ovg_seed::slingshot::Orientation;
@@ -22,7 +21,7 @@ impl SourceOvg {
         &mut self,
         arena: &GraphArena,
         view: ViewId,
-        ranks: &HashMap<usize, RoutingHierarchy>,
+        ranks: &FastHashMap<usize, RoutingHierarchy>,
         work: &mut SourceOvgBuild<'_>,
         stage: &mut SourceRouteGuard<'_>,
     ) -> Result<(), Error> {
@@ -37,7 +36,7 @@ impl SourceOvg {
         &mut self,
         arena: &GraphArena,
         view: ViewId,
-        ranks: &HashMap<usize, RoutingHierarchy>,
+        ranks: &FastHashMap<usize, RoutingHierarchy>,
         index: &PortIndex,
         work: &mut SourceOvgBuild<'_>,
         stage: &mut SourceRouteGuard<'_>,
@@ -137,7 +136,7 @@ impl SourceOvg {
                 }
             }
         } else {
-            let mut seen = crate::fast_hash::FastHashSet::default();
+            let mut seen = FastHashSet::default();
             for &port in ports {
                 work.step(stage)?;
                 if seen.insert(port)

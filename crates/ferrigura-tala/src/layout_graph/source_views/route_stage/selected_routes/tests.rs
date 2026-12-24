@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::*;
+use crate::fast_hash::FastHashSet;
 use crate::layout_graph::source_trees::source_fixture;
 use crate::limits::{CancelReason, Cancellation};
 use crate::ovg_seed::search::RouteSearchWork;
@@ -36,7 +37,7 @@ struct Fixture {
     edges: Vec<FixtureEdge>,
     active_edges: Vec<usize>,
     routes: Vec<Option<FixtureRoute>>,
-    selected: Option<HashSet<usize>>,
+    selected: Option<FastHashSet<usize>>,
     reorder: bool,
     limit: u64,
     poll: Option<u64>,
@@ -288,7 +289,7 @@ fn source_finalization_rejects_malformed_selected_sets_atomically() {
     arena.edge_routes.insert(0, authored.to_vec());
     let route = &arena.edge_routes[&0];
     let original = (route.as_ptr(), route.capacity());
-    let selected = HashSet::from([0]);
+    let selected = FastHashSet::from_iter([0]);
     for (mut routes, charged) in [
         (vec![None, Some(atomic_route())], 1),
         (vec![Some(atomic_route()), Some(atomic_route())], 2),

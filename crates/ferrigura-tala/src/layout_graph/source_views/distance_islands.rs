@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: pinned D2 TALA b463ea5, internal/layoutgraph/node.go.
 
-use std::collections::{BTreeMap, HashMap, hash_map::Entry};
+use std::collections::{BTreeMap, hash_map::Entry};
 
 use super::{GraphArena, ViewId};
 use crate::Error;
+use crate::fast_hash::FastHashMap;
 use crate::layout_graph::geometry::positioned_box_distance;
 use crate::limits::{WorkError, WorkGuard};
 
@@ -48,7 +49,7 @@ impl GraphArena {
             return Ok(None);
         }
 
-        let mut ids = HashMap::new();
+        let mut ids = FastHashMap::default();
         let mut next_id = 0;
         charge(work, seeds.len())?;
         for seed in seeds {
@@ -140,7 +141,7 @@ impl GraphArena {
         nodes: &[usize],
         seed: usize,
         threshold: f64,
-        ids: &mut HashMap<usize, usize>,
+        ids: &mut FastHashMap<usize, usize>,
         work: &mut WorkGuard<'_>,
     ) -> Result<(), Error> {
         charge(work, nodes.len())?;

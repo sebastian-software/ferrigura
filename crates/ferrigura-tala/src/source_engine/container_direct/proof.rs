@@ -8,6 +8,7 @@ use super::{
     OrientationContext, OrientationTrial, direct_axes, direct_component, mirror::mirror_axes,
 };
 use crate::Error;
+use crate::fast_hash::FastHashMap;
 use crate::layout_graph::Direction;
 use crate::layout_graph::source_trees::{TreePreprocessInput, source_fixture};
 use crate::layout_graph::source_views::{SequenceEdgeFacts, TreeId, TreeView};
@@ -100,7 +101,7 @@ pub fn container_direct_checkpoint(
             .loop_offsets = Some(offsets);
     }
     if !input.tree_directions.is_empty() {
-        let mut index = std::collections::HashMap::new();
+        let mut index = FastHashMap::default();
         for (node, direction) in input.tree_directions {
             if node >= arena.node_state.len() {
                 return Err(Error::InvalidGraph);

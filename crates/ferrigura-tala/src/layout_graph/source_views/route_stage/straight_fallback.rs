@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/routing/{coordinator,standalone_route_guard}.go.
 
-use std::collections::HashSet;
-
 use super::super::{RoutingCosts, edge_routes::EdgeRoute};
 use super::{
     Error, GraphArena, SourceRouteGuard, SourceRouteWork, ViewId, cost::route_distance,
     straight_line::NON_ORTHOGONAL_FACTOR,
 };
+use crate::fast_hash::FastHashSet;
 use crate::{Point, limits::Cancellation};
 
 #[cfg(test)]
@@ -31,7 +30,7 @@ impl GraphArena {
         view: ViewId,
         work: &mut impl SourceRouteWork,
     ) -> Result<(), Error> {
-        let mut grouped = HashSet::new();
+        let mut grouped = FastHashSet::default();
         for &cluster in self.clusters(view).values() {
             work.step()?;
             for &member in &self.cluster_records[cluster.0].nodes {
@@ -83,8 +82,8 @@ impl GraphArena {
     fn straight_fallback_candidate(
         &self,
         edge: usize,
-        grouped: &HashSet<usize>,
-        trees: &HashSet<usize>,
+        grouped: &FastHashSet<usize>,
+        trees: &FastHashSet<usize>,
     ) -> bool {
         let record = &self.ordered_graph.edges[edge];
         !grouped.contains(&record.from)

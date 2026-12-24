@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/layoutgraph/{graph,node,subgraph_access}.go.
 
-use std::collections::{HashMap, HashSet};
-
 use super::{GraphArena, GraphEntities, GraphView, ViewId};
+use crate::fast_hash::{FastBuildHasher, FastHashMap, FastHashSet};
 use crate::layout_graph::MAX_NODES;
 use crate::limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkError, WorkGuard};
 
@@ -62,7 +61,7 @@ impl SplitWork for WorkGuard<'_> {
 /// Prior Graph references for the source's active nodes and any extra nodes
 /// reached during the split. Restoring ownership leaves the views alive.
 #[derive(Debug)]
-pub(crate) struct NodeGraphOwnershipJournal(HashMap<usize, Option<ViewId>>);
+pub(crate) struct NodeGraphOwnershipJournal(FastHashMap<usize, Option<ViewId>>);
 
 impl NodeGraphOwnershipJournal {
     pub(crate) fn original_graph(&self, node: usize) -> Option<Option<ViewId>> {
@@ -88,8 +87,8 @@ impl GraphArena {
             arena: self,
             source: view,
             views: Vec::new(),
-            owners: HashMap::new(),
-            journal: NodeGraphOwnershipJournal(HashMap::new()),
+            owners: FastHashMap::default(),
+            journal: NodeGraphOwnershipJournal(FastHashMap::default()),
         }
         .reachable(
             start,
@@ -128,8 +127,8 @@ impl GraphArena {
             arena: self,
             source,
             views: Vec::new(),
-            owners: HashMap::new(),
-            journal: NodeGraphOwnershipJournal(HashMap::new()),
+            owners: FastHashMap::default(),
+            journal: NodeGraphOwnershipJournal(FastHashMap::default()),
         }
         .reachable_filtered(start, options, ignore, allows, work)
     }
@@ -193,13 +192,13 @@ struct Split<'a> {
     arena: &'a GraphArena,
     source: ViewId,
     views: Vec<GraphView>,
-    owners: HashMap<usize, ViewId>,
+    owners: FastHashMap<usize, ViewId>,
     journal: NodeGraphOwnershipJournal,
 }
 
 struct StagedSplit {
     views: Vec<GraphView>,
-    owners: HashMap<usize, ViewId>,
+    owners: FastHashMap<usize, ViewId>,
     journal: NodeGraphOwnershipJournal,
 }
 
@@ -210,7 +209,7 @@ impl<'a> Split<'a> {
         guard: &mut impl SplitWork,
     ) -> Result<Self, SplitError> {
         let source_nodes = &arena.view(source).nodes;
-        let mut prior = HashMap::with_capacity(source_nodes.len());
+        let mut prior = FastHashMap::with_capacity_and_hasher(source_nodes.len(), FastBuildHasher);
         for &node in source_nodes {
             guard.step()?;
             prior.insert(node, arena.node_state[node].graph);
@@ -219,7 +218,7 @@ impl<'a> Split<'a> {
             arena,
             source,
             views: Vec::new(),
-            owners: HashMap::with_capacity(source_nodes.len()),
+            owners: FastHashMap::with_capacity_and_hasher(source_nodes.len(), FastBuildHasher),
             journal: NodeGraphOwnershipJournal(prior),
         })
     }
@@ -254,7 +253,7 @@ impl<'a> Split<'a> {
                     self.add_reachable(node, view, options, guard)?;
                 }
             }
-            let mut seen = HashSet::new();
+            let mut seen = FastHashSet::default();
             for &edge in &source.edges {
                 guard.step()?;
                 if !seen.insert(edge) {
@@ -531,7 +530,7 @@ type ReachabilityFilter<'a, W> = dyn FnMut(usize, &mut W) -> bool + 'a;
 
 struct Queue<'ignore, 'filter, 'object, W> {
     nodes: Vec<usize>,
-    seen: HashSet<usize>,
+    seen: FastHashSet<usize>,
     ignore: &'ignore [usize],
     allows: Option<&'filter mut ReachabilityFilter<'object, W>>,
 }
@@ -544,7 +543,7 @@ impl<'ignore, 'filter, 'object, W> Queue<'ignore, 'filter, 'object, W> {
     ) -> Self {
         Self {
             nodes: vec![start],
-            seen: HashSet::from([start]),
+            seen: FastHashSet::from_iter([start]),
             ignore,
             allows,
         }

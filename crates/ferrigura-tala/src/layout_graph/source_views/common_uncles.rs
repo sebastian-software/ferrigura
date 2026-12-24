@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: pinned D2 TALA b463ea5, internal/proximity/common_uncle.go, internal/placement/stages.go.
 
-use std::collections::HashMap;
 use std::convert::Infallible;
 use std::sync::Arc;
 
 use super::{CommonUncleSiblings, GraphArena, ViewId};
+use crate::fast_hash::FastHashMap;
 
 impl GraphArena {
     #[cfg(test)]
@@ -18,7 +18,7 @@ impl GraphArena {
         let table = self
             .tables
             .common_uncle_siblings
-            .insert(HashMap::from([(node, Arc::new(siblings.into()))]));
+            .insert(FastHashMap::from_iter([(node, Arc::new(siblings.into()))]));
         self.view_mut(view).entities.common_uncle_siblings = Some(table);
         table
     }
@@ -61,10 +61,10 @@ impl GraphArena {
     }
 
     fn compute_common_uncle_siblings(&self, view: ViewId) -> CommonUncleSiblings {
-        let mut first_seen = HashMap::new();
-        let mut by_uncle = HashMap::<usize, Vec<usize>>::new();
+        let mut first_seen = FastHashMap::default();
+        let mut by_uncle = FastHashMap::<usize, Vec<usize>>::default();
         let mut ordered_uncles = Vec::new();
-        let mut common = CommonUncleSiblings::new();
+        let mut common = CommonUncleSiblings::default();
         let walk = self.container_rdfs_order(view, None, || Ok::<(), Infallible>(()));
         for container in walk.unwrap() {
             let parent = self.ordered_graph.nodes[container].parent;
@@ -189,7 +189,7 @@ mod tests {
         let prior = graph
             .tables
             .common_uncle_siblings
-            .insert(HashMap::from([(3, Arc::new(vec![0].into()))]));
+            .insert(FastHashMap::from_iter([(3, Arc::new(vec![0].into()))]));
         graph.view_mut(root).entities.common_uncle_siblings = Some(prior);
 
         let mut temporary = None;

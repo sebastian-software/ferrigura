@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/routing/{route_stage_guard,snapshot}.go.
 
-use std::collections::HashSet;
-
 use super::super::{RoutingCosts, edge_snapshot::EdgeMutation};
 use super::{Error, GraphArena, SourceRouteGuard, ViewId};
 use crate::Point;
+use crate::fast_hash::FastHashSet;
 
 pub(super) struct RouteMutations {
     view: ViewId,
@@ -30,9 +29,9 @@ impl RouteMutations {
         guard: &mut SourceRouteGuard<'_>,
     ) -> Result<Self, Error> {
         let mut inventory = Inventory {
-            seen_nodes: HashSet::new(),
+            seen_nodes: FastHashSet::default(),
             nodes: Vec::new(),
-            seen_edges: HashSet::new(),
+            seen_edges: FastHashSet::default(),
             edges: Vec::new(),
         };
         let graph = arena.view(view);
@@ -107,8 +106,8 @@ impl RouteMutations {
         arena: &GraphArena,
         guard: &mut SourceRouteGuard<'_>,
     ) -> Result<bool, Error> {
-        let mut nodes = HashSet::new();
-        let mut edges = HashSet::new();
+        let mut nodes = FastHashSet::default();
+        let mut edges = FastHashSet::default();
         let graph = arena.view(self.view);
         for &node in &graph.nodes {
             guard.step()?;
@@ -156,9 +155,9 @@ impl RouteMutations {
 }
 
 struct Inventory {
-    seen_nodes: HashSet<usize>,
+    seen_nodes: FastHashSet<usize>,
     nodes: Vec<usize>,
-    seen_edges: HashSet<usize>,
+    seen_edges: FastHashSet<usize>,
     edges: Vec<usize>,
 }
 

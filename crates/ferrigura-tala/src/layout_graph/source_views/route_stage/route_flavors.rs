@@ -2,10 +2,10 @@
 // Source: D2 b463ea5, internal/routing/{coordinator,ovg_edge_router}.go.
 
 use std::cmp::Ordering;
-use std::collections::{HashMap, HashSet};
 
 use super::ovg::source_ovg_distance;
 use super::{GraphArena, ViewId};
+use crate::fast_hash::{FastBuildHasher, FastHashMap, FastHashSet};
 use crate::layout_graph::geometry::{go_min, interval_gap, placement_precision_compare};
 use crate::{Error, Point};
 
@@ -70,8 +70,8 @@ impl SourceRouteFlavorError {
 /// Filters joined responses in the worker declaration order supplied by the caller.
 pub(crate) fn successful_source_route_flavor_responses<T>(
     responses: Vec<SourceRouteFlavorResponse<T>>,
-) -> Result<HashMap<SourceRouteFlavor, SourceRouteFlavorCandidate<T>>, SourceRouteFlavorError> {
-    let mut successful = HashMap::with_capacity(responses.len());
+) -> Result<FastHashMap<SourceRouteFlavor, SourceRouteFlavorCandidate<T>>, SourceRouteFlavorError> {
+    let mut successful = FastHashMap::with_capacity_and_hasher(responses.len(), FastBuildHasher);
     let mut first_error = None;
     for response in responses {
         match response.result {
@@ -98,7 +98,7 @@ pub(crate) fn successful_source_route_flavor_responses<T>(
 /// the source's optional tree-caption constraints using the winner's guard.
 pub(crate) fn select_source_route_flavor<T>(
     flavors: &[SourceRouteFlavor],
-    successful: &mut HashMap<SourceRouteFlavor, SourceRouteFlavorCandidate<T>>,
+    successful: &mut FastHashMap<SourceRouteFlavor, SourceRouteFlavorCandidate<T>>,
     mut admissible: impl FnMut(&mut T) -> Result<bool, SourceRouteFlavorError>,
 ) -> Result<Option<SourceRouteFlavor>, SourceRouteFlavorError> {
     let mut least_distance = f64::INFINITY;
@@ -136,7 +136,7 @@ impl GraphArena {
         &self,
         flavor: SourceRouteFlavor,
         edges: &mut [usize],
-        clustered: &crate::fast_hash::FastHashSet<usize>,
+        clustered: &FastHashSet<usize>,
     ) -> Result<(), Error> {
         let endpoints = |edge: usize| {
             let edge = &self.ordered_graph.edges[edge];

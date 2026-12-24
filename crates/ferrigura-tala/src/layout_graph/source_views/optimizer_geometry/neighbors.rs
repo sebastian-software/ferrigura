@@ -2,6 +2,7 @@
 // Source: D2 b463ea5, internal/placement/optimization_guard.go.
 
 use super::*;
+use crate::fast_hash::FastHashSet;
 use crate::layout_graph::MAX_EDGES;
 use crate::layout_graph::source_views::{SourceEdgeAbduction, TreeId, preflight::REFERENCE_LIMIT};
 
@@ -256,7 +257,7 @@ impl GraphArena {
         else {
             return Ok(slot);
         };
-        let mut seen = HashSet::new();
+        let mut seen = FastHashSet::default();
         while let Some(parent) = self.tree_records[tree.0].parent {
             work.step()?;
             if seen.contains(&tree) {
@@ -282,7 +283,7 @@ impl GraphArena {
         work: &mut OptimizationWorkGuard<'_>,
     ) -> Result<(), GuardedOptimizerError> {
         let mut stack = vec![tree];
-        let mut seen = HashSet::from([tree]);
+        let mut seen = FastHashSet::from_iter([tree]);
         while let Some(tree) = stack.pop() {
             work.step()?;
             let tree = &self.tree_records[tree.0];

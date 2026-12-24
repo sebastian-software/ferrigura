@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/hierarchy/{discovery,eligibility,placement}.go.
 
-use std::collections::HashSet;
-
 use super::source_views::{GraphArena, ViewId};
 use super::{LayoutEdge, Shape};
+use crate::fast_hash::FastHashSet;
 use crate::node_shape::D2ShapeKind;
 
 #[cfg(test)]
@@ -85,8 +84,8 @@ pub use proof::{
 
 /// Generates the candidate set from the current source graph. Prior
 /// hierarchy membership is derived and may be reconsidered.
-pub(crate) fn candidates(arena: &GraphArena, view: ViewId) -> HashSet<usize> {
-    let mut candidates = HashSet::new();
+pub(crate) fn candidates(arena: &GraphArena, view: ViewId) -> FastHashSet<usize> {
+    let mut candidates = FastHashSet::default();
     for &node in &arena.view(view).nodes {
         let record = &arena.ordered_graph.nodes[node];
         let state = &arena.node_state[node];

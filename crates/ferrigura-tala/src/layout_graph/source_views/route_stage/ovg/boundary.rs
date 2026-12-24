@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/routing/{ovg,ovg_resource,tuning}.go.
 
-use std::collections::HashSet;
-
 use super::{
     SourceOvgBuild, SourceRouteGuard,
     connection_sweep::{BOTTOM, LEFT, RIGHT, TOP},
@@ -11,6 +9,7 @@ use super::{
     intersections::{descends_counted, node_bounds},
     ports::SourceOvg,
 };
+use crate::fast_hash::FastHashSet;
 use crate::layout_graph::geometry::Bounds;
 use crate::layout_graph::source_views::{GraphArena, ViewId};
 use crate::{Error, Point};
@@ -119,7 +118,7 @@ impl SourceOvg {
             .collect::<Result<Vec<_>, Error>>()?;
         let near_nodes = NearScan::new(arena, &arena.view(view).nodes);
         let owners = self.ordered_port_owners(arena);
-        let mut seen = HashSet::new();
+        let mut seen = FastHashSet::default();
         for layer in LAYERS {
             work.step(stage)?;
             let offset = PADDING * f64::from(layer);
@@ -244,7 +243,7 @@ impl SourceOvg {
         stage: &mut SourceRouteGuard<'_>,
     ) -> Result<(), Error> {
         work.check()?;
-        let mut seen = HashSet::new();
+        let mut seen = FastHashSet::default();
         for index in 0..self.ports[&owner].len() {
             work.step(stage)?;
             let port = self.ports[&owner][index];

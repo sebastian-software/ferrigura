@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/routing/{coordinator,route,route_search_guard}.go.
 
-use std::collections::{HashMap, HashSet};
-
 use super::{GraphArena, ViewId, go_grow_route_points};
+use crate::fast_hash::{FastBuildHasher, FastHashMap, FastHashSet};
 use crate::go_sort;
 use crate::ovg_seed::{RouteScan, slingshot::Orientation};
 use crate::{Error, Point};
@@ -32,7 +31,7 @@ pub(crate) fn prepare_selected_routes(
     arena: &GraphArena,
     view: ViewId,
     routes: &mut [SourceRoute],
-    selected: Option<&HashSet<usize>>,
+    selected: Option<&FastHashSet<usize>>,
     work: &mut impl SelectedRouteWork,
     reorder_parallel: bool,
 ) -> Result<Vec<SourceRouteUpdate>, Error> {
@@ -60,7 +59,7 @@ fn prepare_route_entries(
     arena: &GraphArena,
     view: ViewId,
     routes: &mut [impl RouteEntry],
-    selected: Option<&HashSet<usize>>,
+    selected: Option<&FastHashSet<usize>>,
     work: &mut impl SelectedRouteWork,
     reorder_parallel: bool,
 ) -> Result<Vec<SourceRouteUpdate>, Error> {
@@ -81,14 +80,14 @@ fn prepare_updates(
     arena: &GraphArena,
     view: ViewId,
     routes: &mut [impl RouteEntry],
-    selected: Option<&HashSet<usize>>,
+    selected: Option<&FastHashSet<usize>>,
     work: &mut impl RouteScan,
     reorder_parallel: bool,
 ) -> Result<Vec<SourceRouteUpdate>, Error> {
     let mut positions = None;
     if let Some(selected) = selected {
         let mut selected_positions = Vec::with_capacity(selected.len());
-        let mut found = HashSet::with_capacity(selected.len());
+        let mut found = FastHashSet::with_capacity_and_hasher(selected.len(), FastBuildHasher);
         for (position, entry) in routes.iter().enumerate() {
             work.step()?;
             let edge = entry.route().ok_or(Error::InvalidGraph)?.edge;
@@ -180,7 +179,7 @@ fn reorder_selected_routes(
 ) -> Result<(), Error> {
     work.add(indices.len())?;
     let mut buckets = Vec::new();
-    let mut grouped = HashSet::with_capacity(indices.len());
+    let mut grouped = FastHashSet::with_capacity_and_hasher(indices.len(), FastBuildHasher);
     for (offset, index) in indices.clone().enumerate() {
         work.step()?;
         if !grouped.insert(index) {
@@ -204,7 +203,7 @@ fn reorder_selected_routes(
 
     let active = &arena.view(view).edges;
     work.add(active.len())?;
-    let mut edge_indices = HashMap::with_capacity(active.len());
+    let mut edge_indices = FastHashMap::with_capacity_and_hasher(active.len(), FastBuildHasher);
     for (index, &edge) in active.iter().enumerate() {
         work.step()?;
         edge_indices.insert(edge, index);

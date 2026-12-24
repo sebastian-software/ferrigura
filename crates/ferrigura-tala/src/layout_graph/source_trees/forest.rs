@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/trees/{layout,preprocess_helpers}.go.
 
-use std::collections::{HashMap, HashSet};
-
 use super::{EdgeDirection, Error, Preprocessing, TreeId};
+use crate::fast_hash::{FastHashMap, FastHashSet};
 
 impl Preprocessing<'_, '_, '_> {
     pub(super) fn add_child(&mut self, parent: TreeId, child: TreeId) -> Result<(), Error> {
@@ -44,7 +43,7 @@ impl Preprocessing<'_, '_, '_> {
                 stack.push(self.tree(root).children[index]);
             }
         }
-        let mut seen = HashSet::new();
+        let mut seen = FastHashSet::default();
         while let Some(current) = stack.pop() {
             self.step()?;
             if !seen.insert(current) {
@@ -65,8 +64,8 @@ impl Preprocessing<'_, '_, '_> {
     pub(super) fn roots_by_direction(
         &mut self,
         roots: &[TreeId],
-    ) -> Result<HashMap<EdgeDirection, Vec<TreeId>>, Error> {
-        let mut by_direction = HashMap::<EdgeDirection, Vec<TreeId>>::new();
+    ) -> Result<FastHashMap<EdgeDirection, Vec<TreeId>>, Error> {
+        let mut by_direction = FastHashMap::<EdgeDirection, Vec<TreeId>>::default();
         for &root in roots {
             self.step()?;
             let direction = self.dominant_direction(root, false)?;
@@ -116,7 +115,7 @@ impl Preprocessing<'_, '_, '_> {
     }
 
     fn end_of_line(&mut self, root: TreeId) -> Result<Option<TreeId>, Error> {
-        let mut seen = HashSet::new();
+        let mut seen = FastHashSet::default();
         let mut current = root;
         loop {
             self.step()?;
@@ -133,7 +132,7 @@ impl Preprocessing<'_, '_, '_> {
 
     fn reverse_chain(&mut self, root: TreeId) -> Result<(), Error> {
         let mut chain = vec![root];
-        let mut seen = HashSet::new();
+        let mut seen = FastHashSet::default();
         let mut current = root;
         while !self.tree(current).children.is_empty() {
             self.step()?;
@@ -292,12 +291,12 @@ impl Preprocessing<'_, '_, '_> {
         }
         order.sort_by_key(|&slot| self.arena.ordered_graph.nodes[slot].id);
         self.check()?;
-        let mut node_to_tree = HashMap::new();
+        let mut node_to_tree = FastHashMap::default();
         for sentinel in order {
             self.step()?;
             for index in 0..self.arena.trees(self.view)[&Some(sentinel)].len() {
                 let mut queue = vec![self.arena.trees(self.view)[&Some(sentinel)][index]];
-                let mut seen = HashSet::new();
+                let mut seen = FastHashSet::default();
                 for offset in 0.. {
                     let Some(&current) = queue.get(offset) else {
                         break;

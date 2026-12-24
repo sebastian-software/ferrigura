@@ -97,7 +97,12 @@ fn observe(input: &SourceAlignScenario) -> Result<Observation, Error> {
         arena
             .trees_mut(view)
             .insert(Some(sentinel), vec![TreeId(0)].into());
-        arena.replace_node_to_tree(view, [(root, TreeId(0)), (child, TreeId(1))].into());
+        arena.replace_node_to_tree(
+            view,
+            [(root, TreeId(0)), (child, TreeId(1))]
+                .into_iter()
+                .collect(),
+        );
     }
 
     let bits = |value: f64| format!("{:016x}", value.to_bits());

@@ -4,6 +4,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::*;
+use crate::fast_hash::FastHashMap;
 use crate::layout_graph::LayoutGraph;
 use crate::layout_graph::source_views::{HierarchyId, HierarchyView};
 use crate::{Edge, Graph, Node};
@@ -174,7 +175,7 @@ fn observe_responses(
         })
         .collect();
     let mut successful = if optional_tree_fallback && responses.is_empty() {
-        HashMap::new()
+        FastHashMap::default()
     } else {
         match successful_source_route_flavor_responses(responses) {
             Ok(successful) => successful,

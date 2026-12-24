@@ -2,6 +2,7 @@
 // Source: D2 b463ea5, internal/routing/{postprocess,balance_route_guard}.go.
 
 use super::*;
+use crate::fast_hash::FastHashSet;
 use crate::layout_graph::Arrangement;
 use crate::layout_graph::geometry::{go_max, go_min};
 
@@ -104,7 +105,7 @@ pub(super) struct BalanceAxis<'a> {
     all: Vec<Rail>,
     special: Vec<Rail>,
     moving: Vec<Rail>,
-    done: HashSet<Rail>,
+    done: FastHashSet<Rail>,
     locks: Vec<Lock>,
 }
 
@@ -115,7 +116,7 @@ impl<'a> BalanceAxis<'a> {
         axis: Axis,
         regular: &[usize],
         special: &[usize],
-        approaches: &HashSet<(usize, usize)>,
+        approaches: &FastHashSet<(usize, usize)>,
         guard: &mut SourceRouteGuard<'_>,
     ) -> Result<Self, Error> {
         let mut locks = Vec::new();
@@ -148,7 +149,7 @@ impl<'a> BalanceAxis<'a> {
             guard.step()?;
             special_locks.push(rail);
         }
-        let mut done = HashSet::new();
+        let mut done = FastHashSet::default();
         for &rail in &moving {
             for &other in &special_locks {
                 guard.step()?;
@@ -238,7 +239,7 @@ impl<'a> BalanceAxis<'a> {
     ) -> Result<Vec<Rail>, Error> {
         let anchor = seed.points(self.arena);
         let mut batch = vec![seed];
-        let mut selected = HashSet::from([seed]);
+        let mut selected = FastHashSet::from_iter([seed]);
         for &other in range_members {
             guard.step()?;
             if other == seed || self.done.contains(&other) {
@@ -315,7 +316,7 @@ impl<'a> BalanceAxis<'a> {
         range: Range,
         guard: &mut SourceRouteGuard<'_>,
     ) -> Result<(), Error> {
-        let mut distinct = HashSet::new();
+        let mut distinct = FastHashSet::default();
         for &rail in &batch {
             guard.step()?;
             let rounded = self.axis.coordinate(rail.points(self.arena)[0]).round();
@@ -388,7 +389,7 @@ impl<'a> BalanceAxis<'a> {
     fn check_order(
         &self,
         batch: &[Rail],
-        members: &HashSet<Rail>,
+        members: &FastHashSet<Rail>,
         proposed: &[f64],
         edges: &[Rail],
         guard: &mut SourceRouteGuard<'_>,

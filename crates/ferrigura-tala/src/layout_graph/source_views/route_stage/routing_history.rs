@@ -1,10 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/routing/{ovg_edge_router,route_directions,route_search_index}.go.
 
-use std::{
-    collections::{HashMap, HashSet},
-    sync::Arc,
-};
+use std::sync::Arc;
 
 use super::ovg::ports::SourceOvg;
 use super::route_caption_cost::{SourceCaptionCost, SourceCaptionHistory, SourceRouteCaption};
@@ -14,6 +11,7 @@ use super::selected_routes::segment_endpoints;
 use super::weighted::{HistoryRoute, WeightedHistory, WeightedRouter};
 use super::{Error, GraphArena};
 use crate::Point;
+use crate::fast_hash::{FastHashMap, FastHashSet};
 use crate::layout_graph::geometry::{segment_intersects_box, source_segments_intersect};
 use crate::ovg_seed::{
     RouteScan,
@@ -124,7 +122,7 @@ impl<'a> RoutingHistory<'a> {
             .vertices
             .get(usize::from(is_loop)..)
             .ok_or(Error::InvalidGraph)?;
-        let mut seen = HashSet::new();
+        let mut seen = FastHashSet::default();
         for &vertex in vertices {
             work.step()?;
             if vertex.is_some_and(|slot| !seen.insert(slot)) {
@@ -262,7 +260,7 @@ impl<'a> RoutingHistory<'a> {
             from: points[0],
             to: points[1],
         };
-        let mut seen = HashSet::new();
+        let mut seen = FastHashSet::default();
         let mut found = Vec::new();
         for overlap in self.segments.overlapping(segment, work)? {
             work.step()?;
@@ -301,7 +299,7 @@ enum VertexIdentity {
     Detached(usize, usize),
 }
 
-type DirectedLines = HashMap<(Direction, u64), Vec<(f64, f64)>>;
+type DirectedLines = FastHashMap<(Direction, u64), Vec<(f64, f64)>>;
 
 fn opposing_route_segment(
     route: &mut RoutedPath,
@@ -309,7 +307,7 @@ fn opposing_route_segment(
     work: &mut impl RouteScan,
 ) -> Result<bool, Error> {
     if route.directions.is_none() {
-        let mut lines = DirectedLines::new();
+        let mut lines = DirectedLines::default();
         for pair in route.points[..route.points.len() - 1].windows(2) {
             work.step()?;
             let [first, second] = [pair[0], pair[1]];
@@ -508,7 +506,7 @@ impl<'w, 'a, 's, 'c> SlingshotHistory<SourceRouteSearchWork<'w, 'a, 's, 'c>>
             work.check()?;
             return Ok(false);
         }
-        let empty = [HashSet::new(), HashSet::new()];
+        let empty = [FastHashSet::default(), FastHashSet::default()];
         let shareable = search
             .arena
             .source_edges_can_overlap(edge, &overlapping, &empty, work)?;

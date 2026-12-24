@@ -2,6 +2,7 @@
 // Source: D2 b463ea5, internal/layoutgraph/{geometry_image,transaction_marks}_test.go.
 
 use super::*;
+use crate::fast_hash::FastHashMap;
 use crate::go_rand::GoRand;
 use crate::layout_graph::source_views::tests::arena;
 
@@ -95,8 +96,8 @@ fn random_container_graph(rng: &mut GoRand) -> GraphArena {
 #[derive(PartialEq)]
 struct ReferenceGeometry {
     order: Vec<usize>,
-    nodes: HashMap<usize, [u64; 5]>,
-    positions: HashMap<usize, Option<u64>>,
+    nodes: FastHashMap<usize, [u64; 5]>,
+    positions: FastHashMap<usize, Option<u64>>,
 }
 
 impl ReferenceGeometry {
@@ -105,8 +106,8 @@ impl ReferenceGeometry {
         let order = graph.view(view).nodes.clone();
         let mut image = Self {
             order: order.clone(),
-            nodes: HashMap::new(),
-            positions: HashMap::new(),
+            nodes: FastHashMap::default(),
+            positions: FastHashMap::default(),
         };
         for node in order {
             image.record(graph, view, node);

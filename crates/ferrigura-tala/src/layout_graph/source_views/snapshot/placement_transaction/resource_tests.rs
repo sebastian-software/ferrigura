@@ -5,6 +5,7 @@ use std::{cell::Cell, collections::BTreeSet};
 
 use super::*;
 use crate::Point;
+use crate::fast_hash::{FastHashMap, FastHashSet};
 use crate::go_rand::GoRand;
 use crate::layout_graph::MAX_NODES;
 use crate::layout_graph::source_views::{
@@ -374,12 +375,12 @@ fn source_pairwise_overlap_import_preserves_every_directional_relation() {
     for count in [2, 3, 5, 9, 17, 40] {
         let map = (0..count)
             .map(|node| {
-                let row: HashSet<_> = (0..count)
+                let row: FastHashSet<_> = (0..count)
                     .filter(|&other| node != other && (other * 7 + node * 3) % 5 != 0)
                     .collect();
                 (node, row)
             })
-            .collect::<HashMap<_, _>>();
+            .collect::<FastHashMap<_, _>>();
         let set = ExistingOverlaps::from_near_map(&map).unwrap();
         assert_eq!(set.near.len(), set.nodes.len());
         assert_eq!(set.nodes.len(), count);
@@ -394,7 +395,7 @@ fn source_pairwise_overlap_import_preserves_every_directional_relation() {
             let actual: Vec<_> = (0..count)
                 .filter(|&other| set.contains(node, other, false))
                 .collect();
-            assert_eq!(actual.iter().copied().collect::<HashSet<_>>(), *want);
+            assert_eq!(actual.iter().copied().collect::<FastHashSet<_>>(), *want);
             let mut guard = WorkGuard::new(Cancellation::None, "Overlap", 1000).unwrap();
             assert_eq!(
                 graph.would_overlap_with_pairwise_work_guard(

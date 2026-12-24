@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 // Structural oracle checkpoint for the source AddSequences stage.
 
-use std::collections::HashMap;
-
 use serde::{Deserialize, Serialize};
 
 use super::add_sequences;
+use crate::fast_hash::FastHashMap;
 use crate::go_rand::GoRand;
 use crate::layout_graph::StepPaint;
 use crate::layout_graph::source_views::{
@@ -23,7 +22,7 @@ pub struct AddSequencesRequest {
     graph: LayoutGraph,
     node_state: Vec<SourceNode>,
     active_nodes: Vec<usize>,
-    edge_facts: HashMap<usize, SequenceEdgeFacts>,
+    edge_facts: FastHashMap<usize, SequenceEdgeFacts>,
     remembered: Vec<Remembered>,
     #[serde(default)]
     check_placement_abductions: bool,

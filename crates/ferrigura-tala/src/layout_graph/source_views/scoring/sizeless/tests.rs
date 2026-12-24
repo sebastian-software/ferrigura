@@ -2,12 +2,12 @@
 // Source: D2 b463ea5, internal/placementcost/{graph,edge_length,axis}.go.
 
 use std::cell::Cell;
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use super::super::prepare::tests::setup;
 use super::*;
 use crate::context::CancelReason;
+use crate::fast_hash::FastHashMap;
 use crate::layout_graph::Direction;
 
 pub(in crate::layout_graph::source_views::scoring) fn sized_input(
@@ -32,7 +32,7 @@ pub(in crate::layout_graph::source_views::scoring) fn sized_input(
         arena.node_state[2].nears.insert(0);
     }
     if (3..=8).contains(&case) {
-        let table = HashMap::from([
+        let table = FastHashMap::from_iter([
             (0, Arc::new(vec![0, 3, 5].into())),
             (4, Arc::new(vec![4, 8].into())),
         ]);

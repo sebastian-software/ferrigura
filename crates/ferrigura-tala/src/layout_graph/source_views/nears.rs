@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/proximity/nears.go.
 
-use std::collections::{HashMap, HashSet, hash_map::Entry};
+use std::collections::hash_map::Entry;
 
 use super::{GraphArena, NodeState, SourceEdgeAbduction, ViewId, preflight::REFERENCE_LIMIT};
+use crate::fast_hash::{FastBuildHasher, FastHashMap, FastHashSet};
 use crate::limits::{Cancellation, MAX_ENGINE_WORK_UNITS, WorkError, WorkGuard};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -61,13 +62,13 @@ impl GraphArena {
         root: Option<usize>,
         abductions: impl ExactSizeIterator<Item = Option<&'a SourceEdgeAbduction>>,
         guard: &mut WorkGuard<'_>,
-    ) -> Result<Vec<(usize, HashSet<usize>)>, AssignNearsError> {
+    ) -> Result<Vec<(usize, FastHashSet<usize>)>, AssignNearsError> {
         let children = self
             .containers(view)
             .get(&root)
             .map_or(&[][..], Vec::as_slice);
         let abduction_count = abductions.len();
-        let mut uncles = HashMap::<usize, HashSet<usize>>::new();
+        let mut uncles = FastHashMap::<usize, FastHashSet<usize>>::default();
         for abduction in abductions {
             guard.step()?;
             let abduction = abduction.ok_or(AssignNearsError::MissingAbduction)?;
@@ -190,7 +191,7 @@ impl GraphArena {
 
 #[derive(Default)]
 struct NearReplacements {
-    entries: HashMap<usize, HashSet<usize>>,
+    entries: FastHashMap<usize, FastHashSet<usize>>,
     references: usize,
 }
 
@@ -207,7 +208,7 @@ impl NearReplacements {
                 return Err(AssignNearsError::ReferenceLimit);
             }
             self.references += old.len();
-            let mut new = HashSet::with_capacity(old.len() + 1);
+            let mut new = FastHashSet::with_capacity_and_hasher(old.len() + 1, FastBuildHasher);
             for &neighbor in old {
                 guard.step()?;
                 new.insert(neighbor);
@@ -232,7 +233,7 @@ impl NearReplacements {
 
 fn commit_nears(
     states: &mut [NodeState],
-    replacements: Vec<(usize, HashSet<usize>)>,
+    replacements: Vec<(usize, FastHashSet<usize>)>,
     mut finish: impl FnMut(&[NodeState]) -> Result<(), WorkError>,
 ) -> Result<(), WorkError> {
     let mut pending = NearCommit {
@@ -250,7 +251,7 @@ fn commit_nears(
 
 struct NearCommit<'a> {
     states: &'a mut [NodeState],
-    originals: Vec<(usize, HashSet<usize>)>,
+    originals: Vec<(usize, FastHashSet<usize>)>,
 }
 
 impl Drop for NearCommit<'_> {

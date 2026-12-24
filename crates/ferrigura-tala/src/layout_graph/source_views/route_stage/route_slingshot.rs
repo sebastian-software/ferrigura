@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/routing/slingshot.go.
 
-use std::collections::{HashMap, HashSet};
-
 use super::ovg::{ports::SourceOvg, source_ovg_distance};
 use super::tree_lane::TreeVisibility;
 use super::{GraphArena, ViewId};
+use crate::fast_hash::{FastBuildHasher, FastHashMap, FastHashSet};
 use crate::ovg_seed::RouteScan;
 use crate::ovg_seed::slingshot::{Diagonal, Flight, Orientation};
 use crate::{Error, NodeGeometry, Point};
@@ -141,8 +140,8 @@ impl<'a> SourceSlingshot<'a> {
             diagonal,
             vertical,
             strong,
-            occupied: HashMap::new(),
-            crossed: HashMap::new(),
+            occupied: FastHashMap::default(),
+            crossed: FastHashMap::default(),
         })
     }
 
@@ -197,8 +196,8 @@ struct FlightSearch<'r, 'a, H> {
     diagonal: Diagonal,
     vertical: bool,
     strong: bool,
-    occupied: HashMap<[usize; 2], bool>,
-    crossed: HashMap<[usize; 2], bool>,
+    occupied: FastHashMap<[usize; 2], bool>,
+    crossed: FastHashMap<[usize; 2], bool>,
 }
 
 impl<H> FlightSearch<'_, '_, H> {
@@ -275,7 +274,7 @@ impl<H> FlightSearch<'_, '_, H> {
             let ovg = self.geometry.ovg;
             let ports = ovg.ports(slot);
             work.add(ports.len())?;
-            let mut seen = HashSet::with_capacity(ports.len());
+            let mut seen = FastHashSet::with_capacity_and_hasher(ports.len(), FastBuildHasher);
             Ok(ports
                 .iter()
                 .copied()

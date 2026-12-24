@@ -2,12 +2,11 @@
 // Source: D2 b463ea5, internal/layoutgraph/{graph,node,work_batch}.go.
 
 use std::cell::Cell;
-use std::collections::{HashMap, HashSet};
 use std::thread::LocalKey;
 
 use super::snapshot::placement_transaction::ExistingOverlaps;
 use super::{GraphArena, NodeState, ViewId};
-use crate::fast_hash::FastHashSet;
+use crate::fast_hash::{FastHashMap, FastHashSet};
 use crate::{
     Error, Point,
     geometry::Box,
@@ -91,7 +90,7 @@ impl GraphArena {
         node: usize,
         point: Point,
         exceptions: &[usize],
-        pairs: Option<&HashMap<usize, HashSet<usize>>>,
+        pairs: Option<&FastHashMap<usize, FastHashSet<usize>>>,
         work: &mut WorkGuard<'_>,
     ) -> Result<bool, Error> {
         let record = self

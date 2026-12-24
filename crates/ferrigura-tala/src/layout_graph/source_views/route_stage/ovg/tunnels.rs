@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/routing/{tunnel,ovg,ovg_resource}.go.
 
-use std::collections::HashSet;
-
 use super::super::tunnels::{TUNNEL_SPACING, TunnelRanges, TunnelWork};
 use super::{
     OvgResource, SourceOvgBuild, SourceRouteGuard, intersections::node_bounds, ports::SourceOvg,
 };
+use crate::fast_hash::FastHashSet;
 use crate::layout_graph::geometry::go_min;
 use crate::layout_graph::source_views::{GraphArena, ViewId};
 use crate::node_shape::D2ShapeKind;
@@ -91,7 +90,7 @@ pub(super) fn build_tunnels(
 ) -> Result<Vec<Tunnel>, Error> {
     work.check()?;
     let mut tunnels = Vec::new();
-    let mut special = HashSet::new();
+    let mut special = FastHashSet::default();
     for cluster in arena.clusters(view).values() {
         work.step(stage)?;
         for &node in &arena.cluster_records[cluster.0].nodes {
@@ -105,7 +104,7 @@ pub(super) fn build_tunnels(
             special.insert(node);
         }
     }
-    let mut searched = HashSet::new();
+    let mut searched = FastHashSet::default();
     for &node in &arena.view(view).nodes {
         work.step(stage)?;
         if special.contains(&node) || arena.source_shape_kind(node) == D2ShapeKind::Table {

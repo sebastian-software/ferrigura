@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use std::collections::HashMap;
-
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::{
     GraphArena, HierarchyId, RoutingHierarchy, SourceOvg, SourceOvgBuild, SourceRouteGuard,
 };
+use crate::fast_hash::FastHashMap;
 use crate::layout_graph::Direction;
 use crate::layout_graph::source_trees::{TreePreprocessInput, source_fixture};
 use crate::layout_graph::source_views::HierarchyView;
@@ -21,7 +20,7 @@ use crate::{Error, Point};
 #[derive(Deserialize)]
 struct Fixture {
     graph: TreePreprocessInput,
-    levels: HashMap<usize, usize>,
+    levels: FastHashMap<usize, usize>,
     directions: Vec<(Option<usize>, Direction)>,
     shapes: Vec<(usize, String, usize)>,
     loops: Vec<(usize, [f64; 4])>,

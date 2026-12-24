@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 
 use super::super::ovg::OvgBuildLimits;
 use super::*;
+use crate::fast_hash::FastHashSet;
 use crate::layout_graph::source_views::{TreeView, tests::arena};
 use crate::{limits::Cancellation, ovg_seed::D2ShapeKind};
 
@@ -109,7 +110,9 @@ fn graph(row: &[Value]) -> GraphArena {
         .insert(Some(0), vec![TreeId(0), TreeId(1)].into());
     arena.replace_node_to_tree(
         view,
-        [(1, TreeId(0)), (2, TreeId(1)), (3, TreeId(2))].into(),
+        [(1, TreeId(0)), (2, TreeId(1)), (3, TreeId(2))]
+            .into_iter()
+            .collect(),
     );
     arena
 }
@@ -171,7 +174,7 @@ fn source_ovg_tree_lane_matches_pinned_go() {
         let fixed = arena
             .source_add_isolated_tree_edges(view, internal.clone())
             .unwrap();
-        let sorted = |values: HashSet<usize>| {
+        let sorted = |values: FastHashSet<usize>| {
             let mut result = values.into_iter().collect::<Vec<_>>();
             result.sort_unstable();
             result
@@ -318,7 +321,7 @@ fn source_add_tree_nodes_shares_occupied_aligned_port() {
             sentinel_edge: Some(0),
             orientation: Some(Direction::Bottom),
         });
-        arena.replace_node_to_tree(view, [(1, TreeId(0))].into());
+        arena.replace_node_to_tree(view, [(1, TreeId(0))].into_iter().collect());
 
         let pre: RecordedVisibility = serde_json::from_value(expected[1].clone()).unwrap();
         let mut actual = pre.clone();

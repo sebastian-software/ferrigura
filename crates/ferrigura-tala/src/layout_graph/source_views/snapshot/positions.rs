@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/{placement/types,packing/combine_snapshot}.go.
 
-use std::collections::HashSet;
-
 use super::{GraphArena, ViewId};
+use crate::fast_hash::FastHashSet;
 use crate::layout_graph::MAX_NODES;
 use crate::limits::{WorkError, WorkGuard};
 use crate::{Error, Point};
@@ -32,7 +31,7 @@ impl SourcePositionSnapshot {
             snapshots
                 .iter()
                 .map(|snapshot| snapshot.node)
-                .collect::<HashSet<_>>()
+                .collect::<FastHashSet<_>>()
         });
         move |node| {
             indexed.as_ref().map_or_else(
@@ -58,7 +57,7 @@ impl GraphArena {
         work: &mut WorkGuard<'_>,
     ) -> Result<Vec<SourcePositionSnapshot>, Error> {
         let mut positions: Vec<SourcePositionSnapshot> = Vec::with_capacity(seeds.len());
-        let mut seen = None::<HashSet<usize>>;
+        let mut seen = None::<FastHashSet<usize>>;
         let mut queue = Vec::with_capacity(seeds.len());
         let mut enqueue = |node, view, queue: &mut Vec<_>| {
             let known = seen.as_ref().map_or_else(

@@ -5,6 +5,7 @@ use serde_json::json;
 
 use super::super::semantics_tests::{begin, point, record};
 use super::*;
+use crate::fast_hash::FastHashSet;
 use crate::go_rand::GoRand;
 use crate::layout_graph::source_views::tests::arena;
 use crate::limits::MAX_ENGINE_WORK_UNITS;
@@ -65,7 +66,7 @@ fn source_existing_overlaps_batched_scan_matches_stepped_verdict_and_work() {
             .into_iter()
             .zip(flags)
             .filter_map(|(node, changed)| changed.then_some(node))
-            .collect::<HashSet<_>>();
+            .collect::<FastHashSet<_>>();
         for affected in [Some(&dirty), None] {
             let run = |legacy| {
                 let mut guard =

@@ -2,7 +2,7 @@
 // Source: D2 b463ea5, internal/layoutgraph/transaction_snapshot.go.
 
 use super::super::edge_routes::EdgeRoute;
-use std::collections::{HashMap, HashSet};
+use crate::fast_hash::{FastBuildHasher, FastHashMap, FastHashSet};
 use std::hash::Hash;
 
 use super::{GraphArena, RuntimeObjects, SnapshotError, ViewId};
@@ -53,13 +53,14 @@ impl GraphArena {
         &mut self,
         view: ViewId,
         work: &mut WorkGuard<'_>,
-        operation: impl FnOnce(&mut Self, &mut WorkGuard<'_>, HashSet<usize>) -> Result<T, E>,
+        operation: impl FnOnce(&mut Self, &mut WorkGuard<'_>, FastHashSet<usize>) -> Result<T, E>,
     ) -> Result<T, E>
     where
         E: From<SnapshotError>,
     {
         self.mutate_topology(view, work, None, |arena, work, snapshot, _| {
-            let mut owned = HashSet::with_capacity(snapshot.nodes.values.len());
+            let mut owned =
+                FastHashSet::with_capacity_and_hasher(snapshot.nodes.values.len(), FastBuildHasher);
             for &node in &arena.view(view).nodes {
                 work.step().map_err(SnapshotError::from)?;
                 owned.insert(node);
@@ -131,7 +132,7 @@ struct GraphState {
     clusters: TableState<ClusterMap>,
     sequences: TableState<SequenceMap>,
     trees: TableState<TreeMap>,
-    node_to_tree: TableState<HashMap<usize, TreeId>>,
+    node_to_tree: TableState<FastHashMap<usize, TreeId>>,
     hubs: TableState<HubMap>,
     directions: TableState<DirectionMap>,
     common_uncle_siblings: TableState<CommonUncleSiblings>,
@@ -356,7 +357,11 @@ impl GraphState {
     }
 }
 
-fn restore_sparse<T>(map: &mut HashMap<usize, T>, extent: usize, values: Vec<(usize, Option<T>)>) {
+fn restore_sparse<T>(
+    map: &mut FastHashMap<usize, T>,
+    extent: usize,
+    values: Vec<(usize, Option<T>)>,
+) {
     map.retain(|&slot, _| slot < extent);
     for (slot, value) in values {
         if let Some(value) = value {
@@ -427,9 +432,9 @@ pub(super) fn copy_slice<T: Clone>(source: &Vec<T>) -> Vec<T> {
     working
 }
 
-fn copy_slice_map<K: Copy + Eq + Hash, V: Clone, S: std::hash::BuildHasher + Default>(
-    source: &HashMap<K, Vec<V>, S>,
-) -> HashMap<K, Vec<V>, S> {
+fn copy_slice_map<K: Copy + Eq + Hash, V: Clone>(
+    source: &FastHashMap<K, Vec<V>>,
+) -> FastHashMap<K, Vec<V>> {
     source
         .iter()
         .map(|(&key, values)| (key, copy_slice(values)))

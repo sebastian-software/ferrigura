@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/placement/{swap,swap_neighbourhood_test}.go.
 
-use std::collections::HashMap;
-
 use super::super::{HierarchyId, TreeId, tests::arena};
 use super::*;
+use crate::fast_hash::FastHashMap;
 use crate::go_rand::fixture_legacy::LegacyRand;
 
 #[test]
@@ -19,7 +18,7 @@ fn source_nearest_swaps_match_the_original_stable_sort() {
         let count = 1 + usize::try_from(random.intn(14)).unwrap();
         let mut graph = arena(count + 1, &[]);
         let view = graph.root();
-        let mut trees = HashMap::new();
+        let mut trees = FastHashMap::default();
         let siblings: Vec<_> = (0..count).collect();
         for &slot in &siblings {
             let body = &mut graph.ordered_graph.nodes[slot];

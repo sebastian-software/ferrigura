@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/routing/ovg_edge_router.go (search and bestRoute).
 
-use std::collections::HashSet;
-
 use super::ovg::{ports::SourceOvg, source_ovg_distance};
 use super::route_search_work::SourceRouteSearchWork;
 use super::{Error, GraphArena, SourceRouteWork, ViewId};
@@ -153,7 +151,7 @@ impl WeightedRouter<'_> {
         &self,
         edge: usize,
         other: &[usize],
-        clusters: &[HashSet<usize>; 2],
+        clusters: &[FastHashSet<usize>; 2],
         work: &mut RouteWork<'_, '_, '_, '_>,
     ) -> Result<bool, Error> {
         if other.is_empty() && work.has_signal() {

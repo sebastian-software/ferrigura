@@ -105,7 +105,7 @@ fn run(scenario: Scenario) -> Result<Capture, Error> {
         }
         Scenario::Cancel | Scenario::Panic => {
             arena.hierarchy_records.push(HierarchyView {
-                levels: [(0, 0), (1, 0)].into(),
+                levels: [(0, 0), (1, 0)].into_iter().collect(),
                 ..HierarchyView::default()
             });
             for node in &mut arena.node_state {

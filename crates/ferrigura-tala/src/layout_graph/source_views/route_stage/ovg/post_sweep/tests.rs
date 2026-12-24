@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use std::{cell::Cell, collections::HashMap, rc::Rc};
+use std::{cell::Cell, rc::Rc};
 
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::*;
+use crate::fast_hash::{FastHashMap, FastHashSet};
 use crate::layout_graph::{
     Direction,
     source_views::{ClusterId, ClusterView, route_stage::ovg::OvgBuildLimits, tests::arena},
@@ -33,7 +34,7 @@ struct RoutingVertex {
     owners: Vec<usize>,
     neighbors: Vec<usize>,
     container: Option<usize>,
-    near: HashSet<usize>,
+    near: FastHashSet<usize>,
     center: bool,
     index: usize,
 }
@@ -47,12 +48,12 @@ enum Mutation {
 #[derive(Default)]
 struct Visibility {
     inside: Vec<usize>,
-    occupied: HashMap<(u64, u64), usize>,
+    occupied: FastHashMap<(u64, u64), usize>,
     active: Vec<usize>,
     vertices: Vec<RoutingVertex>,
     edges: Vec<(usize, usize, f64)>,
     centers: Vec<Option<usize>>,
-    ports: HashMap<usize, Vec<usize>>,
+    ports: FastHashMap<usize, Vec<usize>>,
     mutation: Option<Rc<Cell<Option<Mutation>>>>,
 }
 

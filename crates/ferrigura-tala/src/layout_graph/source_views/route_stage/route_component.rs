@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/routing/{coordinator,ovg_edge_router,graph_stage}.go.
 
-use std::collections::{HashMap, HashSet};
 use std::{cell::OnceCell, sync::Arc};
 
 use super::graph::{GraphRouteObservers, MAX_EDGE_ROUTING_WORK, SourceGraphRoute};
@@ -28,6 +27,7 @@ use super::tree_lane::TreeVisibility;
 use super::weighted::{WeightedRouter, WeightedState};
 use super::{Error, GraphArena, SourceRouteGuard, ViewId};
 use crate::Point;
+use crate::fast_hash::{FastHashMap, FastHashSet};
 use crate::layout_graph::source_views::RoutingCosts;
 use crate::limits::Cancellation;
 use crate::ovg_seed::{
@@ -156,7 +156,7 @@ impl GraphArena {
         &mut self,
         view: ViewId,
         selected: &[usize],
-        selected_set: &HashSet<usize>,
+        selected_set: &FastHashSet<usize>,
         limits: OvgBuildLimits,
         cancellation: Cancellation<'_>,
     ) -> Result<RoutedComponent, Error> {
@@ -252,12 +252,12 @@ fn route_component(
     aggregate: &mut SourceRouteGuard<'_>,
 ) -> Result<ComponentRouteSelection, Error> {
     let tree_routes = arena.source_tree_routes(view, ovg)?;
-    let routes_by_node: HashMap<_, _> = tree_routes
+    let routes_by_node: FastHashMap<_, _> = tree_routes
         .iter()
         .map(|route| (route.node, route))
         .collect();
     let mut ready = Vec::with_capacity(tree_routes.len());
-    let mut routed = HashSet::new();
+    let mut routed = FastHashSet::default();
     for index in 0..arena.view(view).nodes.len() {
         let node = arena.view(view).nodes[index];
         if arena
@@ -367,7 +367,7 @@ fn route_component(
     }
 
     let mut candidates = if responses.is_empty() && fallback_updates.is_some() {
-        HashMap::new()
+        FastHashMap::default()
     } else {
         successful_source_route_flavor_responses(responses)
             .map_err(SourceRouteFlavorError::into_layout_error)?
@@ -585,7 +585,7 @@ fn prepare_router<'a>(
 ) -> Result<(Vec<usize>, RoutingHistory<'a>), Error> {
     let mut ordered = edges.to_vec();
     work.add(ordered.len())?;
-    let mut cluster_nodes = crate::fast_hash::FastHashSet::default();
+    let mut cluster_nodes = FastHashSet::default();
     for cluster in arena.clusters(view).values() {
         RouteScan::step(work)?;
         for &node in &arena.cluster_records[cluster.0].nodes {

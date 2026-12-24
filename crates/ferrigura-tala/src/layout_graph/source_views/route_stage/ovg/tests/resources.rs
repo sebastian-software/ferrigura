@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/routing/{ovg_resource_test,ovg_cancellation_test}.go.
 
-use std::{cell::Cell, collections::HashMap};
+use std::cell::Cell;
 
 use serde::Deserialize;
 use serde_json::json;
@@ -11,6 +11,7 @@ use super::super::{
     hierarchy::RoutingHierarchy, ports::SourceOvg, post_sweep::flag_source_vertices_near_ports,
     tunnels::build_tunnels,
 };
+use crate::fast_hash::FastHashMap;
 use crate::layout_graph::Direction;
 use crate::layout_graph::source_trees::source_fixture;
 use crate::layout_graph::source_views::{
@@ -53,7 +54,7 @@ fn small() -> OvgBuildLimits {
     }
 }
 
-fn axes(length: usize) -> HashMap<u64, f64> {
+fn axes(length: usize) -> FastHashMap<u64, f64> {
     [0.0_f64, 1.0]
         .into_iter()
         .take(length)
@@ -455,7 +456,7 @@ fn cancel_phase(name: &str, cancel_at: u32) -> Outcome {
             let view = arena.root();
             arena.directions_mut(view).insert(None, Direction::Left);
             arena.hierarchy_records.push(HierarchyView {
-                levels: HashMap::from([(0, 0), (1, 0)]),
+                levels: FastHashMap::from_iter([(0, 0), (1, 0)]),
                 level_count: 1,
             });
             for (node, state) in arena

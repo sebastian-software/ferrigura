@@ -612,7 +612,7 @@ impl<'w, 'c> Decoder<'w, 'c> {
             slot.map_or(0, |slot| self.arena.ordered_graph.nodes[slot].id)
         });
         self.work.finish()?;
-        let mut index = HashMap::new();
+        let mut index = crate::fast_hash::FastHashMap::default();
         for sentinel in order {
             self.work.step()?;
             for &tree in &rows[&sentinel] {
@@ -655,7 +655,7 @@ impl<'w, 'c> Decoder<'w, 'c> {
         for row in rows {
             self.work.step()?;
             let id = HierarchyId(self.arena.hierarchy_records.len());
-            let mut levels = HashMap::new();
+            let mut levels = crate::fast_hash::FastHashMap::default();
             for (&node, &level) in &row.levels {
                 self.work.step()?;
                 let slot = self.node(node, || {

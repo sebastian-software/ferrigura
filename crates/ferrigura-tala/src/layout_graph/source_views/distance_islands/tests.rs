@@ -3,6 +3,7 @@
 
 use super::super::{TreeId, TreeView, tests::arena};
 use super::*;
+use crate::fast_hash::FastHashMap;
 use crate::{Point, limits::Cancellation};
 
 fn work(limit: i64) -> WorkGuard<'static> {
@@ -85,7 +86,7 @@ fn near_tree(depth: usize) -> GraphArena {
             orientation: None,
         });
     }
-    graph.replace_node_to_tree(root, HashMap::from([(1, TreeId(depth))]));
+    graph.replace_node_to_tree(root, FastHashMap::from_iter([(1, TreeId(depth))]));
     graph
 }
 

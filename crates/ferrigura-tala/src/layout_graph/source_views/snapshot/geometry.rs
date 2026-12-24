@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/layoutgraph/{transaction,transaction_snapshot}.go.
 
-use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
 use super::super::edge_routes::EdgeRoute;
 use super::rollback::{copy_slice, stage};
 use super::slots::SnapshotSlots;
 use super::{ClusterId, GraphArena, SnapshotError, TreeId, ViewId};
+use crate::fast_hash::{FastBuildHasher, FastHashMap, FastHashSet};
 use crate::layout_graph::Arrangement;
 use crate::layout_graph::source_views::{
     Direction,
@@ -131,8 +131,9 @@ fn route_snapshot_slots(
     view: ViewId,
     nodes: &[usize],
     work: &mut WorkGuard<'_>,
-) -> Result<HashSet<usize>, SnapshotError> {
-    let mut edges = HashSet::with_capacity(arena.view(view).edges.len());
+) -> Result<FastHashSet<usize>, SnapshotError> {
+    let mut edges =
+        FastHashSet::with_capacity_and_hasher(arena.view(view).edges.len(), FastBuildHasher);
     for &edge in &arena.view(view).edges {
         work.step()?;
         if arena.ordered_graph.edges.get(edge).is_none() {
@@ -164,7 +165,7 @@ fn route_snapshot_slots(
 }
 
 pub(super) struct PositionedRouteValues {
-    rows: HashMap<usize, PositionedEdgeValues>,
+    rows: FastHashMap<usize, PositionedEdgeValues>,
 }
 
 struct PositionedEdgeValues {
@@ -348,7 +349,7 @@ impl GeometryValues {
     }
 
     pub(super) fn restore(&self, arena: &mut GraphArena) {
-        let mut restored_aliases = HashMap::new();
+        let mut restored_aliases = FastHashMap::default();
         for &(slot, node) in self.nodes.entries() {
             let state = &mut arena.node_state[slot];
             state.top_left = node.origin;
@@ -434,9 +435,9 @@ impl PartialEq for ClusterGeometry {
 #[derive(Default, PartialEq)]
 pub(in crate::layout_graph::source_views) struct GapGeometryImage {
     order: Vec<usize>,
-    nodes: HashMap<usize, BodyGeometry>,
-    clusters: HashMap<ClusterId, ClusterGeometry>,
-    trees: HashMap<TreeId, Option<Direction>>,
+    nodes: FastHashMap<usize, BodyGeometry>,
+    clusters: FastHashMap<ClusterId, ClusterGeometry>,
+    trees: FastHashMap<TreeId, Option<Direction>>,
 }
 
 impl GapGeometryImage {

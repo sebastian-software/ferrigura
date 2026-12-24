@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 // Source: D2 b463ea5, internal/routing/ovg_fastpath_test.go.
 
-use std::collections::HashMap;
-
 use super::super::super::{
     intersections::{PortIndex, source_proximity},
     ports::SourceOvg,
 };
 use super::*;
+use crate::fast_hash::FastHashMap;
 
 const UNLIMITED: u64 = MAX_OVG_WORK;
 
@@ -369,7 +368,7 @@ fn source_ovg_edge_fill_points_counted_matches_stepped() {
             &mut stage,
         )
         .unwrap();
-        let hierarchies = HashMap::new();
+        let hierarchies = FastHashMap::default();
         let mut total = 0;
         for attempt in 0..4 {
             let limit = if attempt == 0 {
