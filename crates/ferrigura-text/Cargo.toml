@@ -13,7 +13,6 @@ documentation = "https://docs.rs/ferrigura-text"
 keywords = ["ferrigura", "text", "font", "measurement", "svg"]
 
 [dependencies]
-serde_json.workspace = true
 sha2 = "0.11.1"
 base64 = "0.23.1"
 harfrust = "0.16.0"
@@ -26,6 +25,8 @@ unicode-segmentation = "1.13.3"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+[dev-dependencies]
+serde_json.workspace = true
 
 [package.metadata.docs.rs]
 all-features = true
