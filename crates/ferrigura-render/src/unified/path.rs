@@ -1325,12 +1325,18 @@ impl PathGeometry {
     /// over each curve. Browsers flatten curves with their own tolerance, so the digits differ.
     #[must_use]
     pub fn length(&self) -> f64 {
+        self.length_with(&mut QuadraticLengths::default())
+    }
+
+    /// [`PathGeometry::length`], with the lengths of the quadratics measured before.
+    #[must_use]
+    pub(crate) fn length_with(&self, quadratics: &mut QuadraticLengths) -> f64 {
         let mut total = 0.0;
         for &segment in &self.segments {
             total += match segment {
                 Segment::Move(_) => 0.0,
                 Segment::Line(a, b) => a.distance(b),
-                Segment::Quadratic(p0, c, p1) => ferrigura_path::quadratic_length(
+                Segment::Quadratic(p0, c, p1) => quadratics.length(
                     2.0 * (c.x - p0.x),
                     2.0 * (c.y - p0.y),
                     2.0 * (p1.x - c.x),
@@ -1356,6 +1362,36 @@ impl PathGeometry {
             };
         }
         total
+    }
+}
+
+/// The lengths of the quadratics of one drawing. The rounded corners of its edges have a radius in
+/// common, so a drawing has few different ones, and each takes 2000 steps to integrate.
+#[derive(Debug, Default)]
+pub(crate) struct QuadraticLengths(Vec<([u64; 4], f64)>);
+
+impl QuadraticLengths {
+    /// The most lengths kept, so that looking one up stays cheap beside integrating it.
+    const LIMIT: usize = 64;
+
+    /// [`ferrigura_path::quadratic_length`] of the derivatives `(ax, ay)` and `(bx, by)`.
+    fn length(&mut self, ax: f64, ay: f64, bx: f64, by: f64) -> f64 {
+        let mut derivatives = [ax, ay, bx, by];
+        // At a right angle between two axis-parallel parts, each component of the speed is one
+        // derivative times a weight, and the speed takes its magnitude: the sign, which tells the
+        // four ways a corner turns, does not count.
+        if (ay == 0.0 && bx == 0.0) || (ax == 0.0 && by == 0.0) {
+            derivatives = derivatives.map(f64::abs);
+        }
+        let key = derivatives.map(f64::to_bits);
+        if let Some((_, length)) = self.0.iter().find(|(known, _)| *known == key) {
+            return *length;
+        }
+        let length = ferrigura_path::quadratic_length(ax, ay, bx, by);
+        if self.0.len() < Self::LIMIT {
+            self.0.push((key, length));
+        }
+        length
     }
 }
 
@@ -1549,6 +1585,28 @@ fn arc_length(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn kept_quadratic_lengths_do_not_change_the_length_of_a_path() {
+        let mut quadratics = QuadraticLengths::default();
+        // Corners in every direction, one with unequal arms, and a curve at no right angle.
+        for d in [
+            "M0,0L10,0Q20,0 20,10L20,30Q20,40 10,40L0,40Q-10,40 -10,30",
+            "M0,0Q0,-10 10,-10Q15,-10 15,-3.3",
+            "M0,0Q10,5 3,20Q10,5 -3,20",
+            "M5,5Q15,5 15,15",
+        ] {
+            for _ in 0..2 {
+                let geometry = PathGeometry::parse(d);
+                assert_eq!(
+                    geometry.length_with(&mut quadratics).to_bits(),
+                    geometry.length().to_bits(),
+                    "{d}"
+                );
+            }
+        }
+        assert!(quadratics.0.len() < 9, "{quadratics:?}");
+    }
+
     #[test]
     fn explicit_cubic_routes_preserve_control_points_and_multiplicity() {
         let points = [

@@ -17,8 +17,8 @@ use super::label::{self, Anchor, LabelLayout, LabelSpec};
 use super::line_jumps::{self, EdgeGeom, JUMP_RADIUS, JumpStyle, LineJumpConfig};
 use super::markers::{self, Kind};
 use super::path::{
-    Curve, PathGeometry, apply_marker_offsets, cubic_route_path, curve_path, fix_corners,
-    js_number, line_with_offset, marker_offset2, path_bounds,
+    Curve, PathGeometry, QuadraticLengths, apply_marker_offsets, cubic_route_path, curve_path,
+    fix_corners, js_number, line_with_offset, marker_offset2, path_bounds,
 };
 use crate::RenderError;
 use crate::svg::{escape, escape_into};
@@ -537,6 +537,7 @@ pub(crate) fn prepare_paths(
     let default_curve = section.flowchart.curve.clone();
     let radius = crate::style::EDGE_RADIUS;
     let mut created = std::collections::HashSet::new();
+    let mut quadratics = QuadraticLengths::default();
     let mut painted: Vec<Painted> = edges
         .iter()
         .enumerate()
@@ -548,6 +549,7 @@ pub(crate) fn prepare_paths(
                 &default_curve,
                 radius,
                 &mut created,
+                &mut quadratics,
             );
             if let Some(path_id) = path_ids.and_then(|ids| ids.get(index)) {
                 painted.path_id.clone_from(path_id);
@@ -634,6 +636,7 @@ fn paint_edge(
     default_curve: &str,
     radius: f64,
     created: &mut std::collections::HashSet<String>,
+    quadratics: &mut QuadraticLengths,
 ) -> Painted {
     let curve_name = edge.curve.as_deref().unwrap_or(default_curve);
     let d = path_data(edge, curve_name, radius);
@@ -705,7 +708,7 @@ fn paint_edge(
     }
 
     let style = if margin {
-        let length = geometry.length();
+        let length = geometry.length_with(quadratics);
         let start_offset = marker_offset2(&edge.arrow_type_start).unwrap_or(0.0);
         let end_offset = marker_offset2(&edge.arrow_type_end).unwrap_or(0.0);
         let mut out = String::with_capacity(64 + path_style.len());
@@ -1412,6 +1415,7 @@ mod tests {
             "basis",
             5.0,
             &mut created,
+            &mut QuadraticLengths::default(),
         );
         let single_empty = paint_edge(
             &make_edge(vec![String::new()], vec![]),
@@ -1420,6 +1424,7 @@ mod tests {
             "basis",
             5.0,
             &mut created,
+            &mut QuadraticLengths::default(),
         );
         assert_eq!(single_empty.style, empty.style);
 
@@ -1430,6 +1435,7 @@ mod tests {
             "basis",
             5.0,
             &mut created,
+            &mut QuadraticLengths::default(),
         );
         let with_style_single_empty = paint_edge(
             &make_edge(vec![String::new()], vec!["stroke:red".to_owned()]),
@@ -1438,6 +1444,7 @@ mod tests {
             "basis",
             5.0,
             &mut created,
+            &mut QuadraticLengths::default(),
         );
         assert_eq!(with_style_single_empty.style, with_style_empty.style);
     }
