@@ -18,9 +18,18 @@ use crate::core::data::{JavaEnum, OptionId, OptionKind, OptionValue, option_defa
 /// An element sets few options and the layout reads them often, so the values
 /// are a vector searched by binary search. [`OptionId`] orders like the option
 /// ids, so the values are in the order of Java's string keys.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default)]
 pub struct PropertyHolder {
     values: Vec<(OptionId, OptionValue)>,
+    /// A bit for each option that was set, by the option's position modulo 64. Most reads are of
+    /// options that are not set, and a missing bit answers them without a search.
+    known: u64,
+}
+
+impl PartialEq for PropertyHolder {
+    fn eq(&self, other: &Self) -> bool {
+        self.values == other.values
+    }
 }
 
 impl PropertyHolder {
@@ -54,8 +63,16 @@ impl PropertyHolder {
         self.values.binary_search_by_key(&id, |(key, _)| *key)
     }
 
+    /// The bit of `id` in `known`.
+    fn bit(id: OptionId) -> u64 {
+        1 << (id.index() % 64)
+    }
+
     /// `setProperty(id, value)`; `None` removes the value.
     pub fn set(&mut self, id: OptionId, value: Option<OptionValue>) {
+        if value.is_some() {
+            self.known |= Self::bit(id);
+        }
         match (self.position(id), value) {
             (Ok(index), Some(value)) => self.values[index].1 = value,
             (Err(index), Some(value)) => self.values.insert(index, (id, value)),
@@ -68,11 +85,15 @@ impl PropertyHolder {
 
     /// `hasProperty(id)`: whether a value was set (defaults do not count).
     pub fn has(&self, id: OptionId) -> bool {
-        self.position(id).is_ok()
+        self.get(id).is_some()
     }
 
     /// The value set for `id`, without defaults.
+    #[inline]
     pub fn get(&self, id: OptionId) -> Option<&OptionValue> {
+        if self.known & Self::bit(id) == 0 {
+            return None;
+        }
         self.position(id).ok().map(|index| &self.values[index].1)
     }
 
@@ -157,6 +178,7 @@ impl PropertyHolder {
     pub fn copy_from(&mut self, other: &PropertyHolder) {
         if self.values.is_empty() {
             self.values.clone_from(&other.values);
+            self.known = other.known;
             return;
         }
         for (id, value) in &other.values {
