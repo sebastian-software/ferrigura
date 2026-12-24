@@ -96,28 +96,26 @@ fn decode(data: Vec<u8>) -> Result<Faces, String> {
     if data.len() != SIZE || digest(&data) != SHA256 {
         return Err("default font package integrity check failed".into());
     }
-    let mut encoded = [const { 0..0 }; FACES.len()];
     // The entries are `{"fileName":"<name>","data":"<base64>"}`. No string of an entry holds an
-    // escape, so the pieces between the quotes alternate between strings and punctuation.
-    let mut pieces = std::str::from_utf8(&data)
+    // escape, so the pieces between the quotes alternate between strings and punctuation, and the
+    // base64 text is the fourth piece after the name.
+    let pieces: Vec<(usize, &str)> = std::str::from_utf8(&data)
         .map_err(|e| e.to_string())?
         .split('"')
         .scan(0, |next, piece| {
             let start = *next;
             *next += piece.len() + 1;
             Some((start, piece))
-        });
-    while encoded.iter().any(Range::is_empty) {
-        pieces
-            .find(|(_, piece)| *piece == "fileName")
+        })
+        .collect();
+    let mut encoded = [const { 0..0 }; FACES.len()];
+    for (range, face) in encoded.iter_mut().zip(FACES) {
+        let (start, text) = pieces
+            .iter()
+            .skip_while(|(_, piece)| *piece != face.file_name())
+            .nth(4)
             .ok_or("missing default face")?;
-        let name = pieces.nth(1);
-        let text = pieces.nth(3);
-        if let (Some((_, name)), Some((start, text))) = (name, text)
-            && let Some(index) = FACES.iter().position(|face| face.file_name() == name)
-        {
-            encoded[index] = start..start + text.len();
-        }
+        *range = *start..start + text.len();
     }
     Ok(Faces {
         package: data,

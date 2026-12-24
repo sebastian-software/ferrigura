@@ -257,10 +257,8 @@ fn split_line_keeping_words_dyn<'a>(
             new_line.push(joiner);
         }
         new_line.push(next);
-        if fits(&new_line)? {
-            continue;
-        }
-        let Some(next) = new_line.pop() else {
+        let line_fits = fits(&new_line)?;
+        let Some(next) = new_line.pop_if(|_| !line_fits) else {
             continue;
         };
         if has_joiner {
