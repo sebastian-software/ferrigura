@@ -232,6 +232,8 @@ pub(super) struct Net<'a> {
     layer_sizes: Vec<usize>,
     /// Cached `PORT_CONSTRAINTS` per node; `fix_port_order` updates a node to `FIXED_ORDER`.
     constraints: Vec<PortConstraints>,
+    /// Whether the graph has a northern or southern port.
+    has_north_south_ports: bool,
 }
 
 impl<'a> Net<'a> {
@@ -250,6 +252,10 @@ impl<'a> Net<'a> {
             layer_of,
             layer_sizes: graph.layers.iter().map(Vec::len).collect(),
             constraints,
+            has_north_south_ports: graph
+                .ports
+                .iter()
+                .any(|port| matches!(port.side, PortSide::NORTH | PortSide::SOUTH)),
         }
     }
 
@@ -406,10 +412,24 @@ fn port_constraints(graph: &LGraph, node: usize) -> PortConstraints {
 /// The order the sweep works on: the nodes of each layer (`currentNodeOrder`) and the port list of
 /// each node, indexed by node, which the port distributors reorder. A copy of this is what
 /// `SweepCopy` saves.
-#[derive(Clone)]
 pub(super) struct Layout {
     pub(super) order: Vec<Vec<usize>>,
     pub(super) node_ports: Vec<Vec<usize>>,
+}
+
+impl Clone for Layout {
+    fn clone(&self) -> Self {
+        Layout {
+            order: self.order.clone(),
+            node_ports: self.node_ports.clone(),
+        }
+    }
+
+    /// Keeps the lists of the layout it overwrites, which have the lengths of the new ones.
+    fn clone_from(&mut self, source: &Self) {
+        self.order.clone_from(&source.order);
+        self.node_ports.clone_from(&source.node_ports);
+    }
 }
 
 impl Layout {

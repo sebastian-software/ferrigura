@@ -438,15 +438,12 @@ impl<'g> Hierarchy<'g> {
         if !self.holders[holder].has_external_ports {
             return false;
         }
-        let Some(best) = self.holders[holder]
-            .best
-            .as_ref()
-            .map(|best| best.order.clone())
-        else {
+        let Some(best) = self.holders[holder].best.take() else {
             return false;
         };
-        self.sort_ports_by_dummy_positions_in_last_layer(holder, &best, true);
-        self.sort_ports_by_dummy_positions_in_last_layer(holder, &best, false);
+        self.sort_ports_by_dummy_positions_in_last_layer(holder, &best.order, true);
+        self.sort_ports_by_dummy_positions_in_last_layer(holder, &best.order, false);
+        self.holders[holder].best = Some(best);
         if let Some((parent_holder, parent_node)) = self.holders[holder].parent {
             self.holders[parent_holder].net.fix_port_order(parent_node);
         }
@@ -607,6 +604,9 @@ impl<'g> Hierarchy<'g> {
         forward: bool,
         first_sweep: bool,
     ) {
+        if self.holders[holder].child_graphs.is_empty() {
+            return;
+        }
         let nodes = self.holders[holder].layout.order[layer].clone();
         for node in nodes {
             let Some(nested) = self.holders[holder].net.graph().nodes[node].nested_graph else {
@@ -654,8 +654,10 @@ impl<'g> Hierarchy<'g> {
             self.set_first_layer_order(nested, forward);
         }
         self.sweep_reducing_crossings(nested, forward, first_sweep);
-        let order = self.holders[nested].layout.order.clone();
+        // The port order changes in the graph around the nested one, which keeps its layers.
+        let order = std::mem::take(&mut self.holders[nested].layout.order);
         self.sort_ports_by_dummy_positions_in_last_layer(nested, &order, forward);
+        self.holders[nested].layout.order = order;
     }
 
     /// `sortPortDummiesByPortPositions`: the dummies of the hierarchical ports on `side` of the node,
@@ -765,15 +767,19 @@ impl<'g> Hierarchy<'g> {
     fn set_currently_best_node_orders(&mut self) {
         for &holder in &self.changed {
             let data = &mut self.holders[holder];
-            data.currently_best = Some(data.layout.clone());
+            match &mut data.currently_best {
+                Some(best) => best.clone_from(&data.layout),
+                None => data.currently_best = Some(data.layout.clone()),
+            }
         }
     }
 
-    /// `saveAllNodeOrdersOfChangedGraphs`.
+    /// `saveAllNodeOrdersOfChangedGraphs`. The current best order can go: an attempt sets it for
+    /// every changed graph before it is read again.
     fn save_all_node_orders_of_changed_graphs(&mut self) {
         for &holder in &self.changed {
             let data = &mut self.holders[holder];
-            data.best = data.currently_best.clone();
+            std::mem::swap(&mut data.best, &mut data.currently_best);
         }
     }
 }
