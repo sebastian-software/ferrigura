@@ -105,8 +105,19 @@ impl Placement for Axes {
         layered_nodes + layered_edges > MAX_SIMPLEX_PLACEMENT_SIZE
     }
 
+    /// The first pass reads the places only for the order of the ends of the edges that share a port
+    /// ([`shared_axes`]), and the next ones have those of the pass before.
+    fn runs_unplaced(&self) -> bool {
+        true
+    }
+
     fn place(&self, layers: &mut Layers) {
         let bundled = center_bundles(layers);
+        if !layers.placed && !shared_ends_ordered(layers) {
+            // A place that is no number breaks the least distances: ELK places the nodes first.
+            layers.nodes[0].place = f64::NAN;
+            return;
+        }
         // The ports a later pass puts in the middle of an even side, the sides whose bundle
         // moved, and the even fans that cannot stand symmetric and are placed as other sides.
         let mut chosen = BTreeSet::new();
@@ -226,12 +237,7 @@ fn way(layers: &Layers, port: usize) -> Option<(Vec<usize>, usize)> {
 /// without making their edges straight would only move the turns to the corners of the nodes.
 /// Only twins that both carry a label are set apart.
 fn spread_twins(layers: &mut Layers) {
-    let mut position = vec![(0, 0); layers.nodes.len()];
-    for (layer, members) in layers.layers.iter().enumerate() {
-        for (index, &node) in members.iter().enumerate() {
-            position[node] = (layer, index);
-        }
-    }
+    let position = positions(layers);
     for node in 0..layers.nodes.len() {
         if layers.nodes[node].kind != Kind::Node {
             continue;
@@ -420,6 +426,17 @@ fn spread_twins(layers: &mut Layers) {
             index += 1;
         }
     }
+}
+
+/// The layer of each node and its index there.
+fn positions(layers: &Layers) -> Vec<(usize, usize)> {
+    let mut position = vec![(0, 0); layers.nodes.len()];
+    for (layer, members) in layers.layers.iter().enumerate() {
+        for (index, &node) in members.iter().enumerate() {
+            position[node] = (layer, index);
+        }
+    }
+    position
 }
 
 /// The nodes at the two ends of an edge.
@@ -683,6 +700,35 @@ fn axis_edges(
         .collect();
     shared_axes(layers, &mut axis);
     axis
+}
+
+/// Whether the order in which [`shared_axes`] puts the ends of the edges of a port is known before
+/// the nodes have their places: the ends are in one layer, and the least distances keep them apart.
+fn shared_ends_ordered(layers: &Layers) -> bool {
+    let mut position = Vec::new();
+    layers.ports.iter().enumerate().all(|(index, port)| {
+        // The order chooses the middle one of an odd number.
+        if port.edges.len() < 2 || port.edges.len() % 2 == 0 {
+            return true;
+        }
+        if position.is_empty() {
+            position = positions(layers);
+        }
+        let mut ends: Vec<(usize, f64)> = port
+            .edges
+            .iter()
+            .map(|&edge| {
+                let other = &layers.ports[far_end(layers, edge, index)];
+                (other.node, layers.nodes[other.node].place + other.at)
+            })
+            .collect();
+        ends.sort_by(|a, b| a.1.total_cmp(&b.1));
+        ends.windows(2).all(|pair| {
+            let [(before, low), (after, high)] = [pair[0], pair[1]];
+            let ((layer, index), (other_layer, other_index)) = (position[before], position[after]);
+            before == after || (layer == other_layer && index < other_index && low < high)
+        })
+    })
 }
 
 /// Keeps one axis edge at most per port that several edges share (merged edges,
@@ -1790,6 +1836,81 @@ mod tests {
         }
         for (port, kept) in layers.ports.iter().zip(&before.ports) {
             assert_eq!(port.at, kept.at);
+        }
+    }
+
+    /// The hook runs before ELK's own placement where nobody asks for a trace of it, and after it
+    /// otherwise: both ways give the same layout.
+    #[test]
+    fn the_places_are_the_same_without_elks_own() {
+        use ferrigura_elk::placement::{layout_graph_with_owned, layout_with};
+        use serde_json::json;
+        let mut state = 7u64;
+        let mut random = |below: u64| {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (state >> 33) % below
+        };
+        for round in 0..120 {
+            let count = 4 + random(9);
+            let shared = random(3) > 0;
+            let children: Vec<_> = (0..count)
+                .map(|node| {
+                    let ports = [("in", "NORTH"), ("out", "SOUTH")].map(|(name, side)| {
+                        json!({ "id": format!("{node}{name}"), "width": 0, "height": 0,
+                            "layoutOptions": { "elk.port.side": side } })
+                    });
+                    json!({ "id": format!("{node}"), "width": 40 + random(120), "height": 40,
+                        "layoutOptions": { "elk.portAlignment.default": "CENTER" },
+                        "ports": if shared { ports.to_vec() } else { Vec::new() } })
+                })
+                .collect();
+            let edges: Vec<_> = (0..count + random(count))
+                .map(|edge| {
+                    let source = random(count - 1);
+                    let target = source + 1 + random(count - 1 - source);
+                    let labels = if random(3) == 0 {
+                        json!([{ "text": "x", "width": 20 + random(60), "height": 20,
+                            "layoutOptions": { "edgeLabels.placement": "CENTER",
+                                "edgeLabels.inline": "true" } }])
+                    } else {
+                        json!([])
+                    };
+                    let (out, into) = if shared && random(4) > 0 {
+                        ("out", "in")
+                    } else {
+                        ("", "")
+                    };
+                    json!({ "id": format!("e{edge}"), "labels": labels,
+                        "sources": [format!("{source}{out}")],
+                        "targets": [format!("{target}{into}")] })
+                })
+                .collect();
+            let graph: ferrigura_elk::json::JsonNode = serde_json::from_value(json!({
+                "id": "root",
+                "layoutOptions": {
+                    "elk.algorithm": "elk.layered",
+                    "elk.direction": "DOWN",
+                    "elk.hierarchyHandling": "INCLUDE_CHILDREN",
+                    "elk.layered.nodePlacement.strategy": "NETWORK_SIMPLEX",
+                    "elk.spacing.portPort": 20,
+                },
+                "children": children,
+                "edges": edges,
+            }))
+            .expect("a graph");
+            let axes = Axes {
+                prefer_forward: round % 4 == 0,
+                share_label_gap: true,
+            };
+            let after = layout_with(&graph, false, axes).expect("a layout").graph;
+            let before = layout_graph_with_owned(graph, axes).expect("a layout");
+            assert_eq!(
+                serde_json::to_value(&before).expect("a value"),
+                serde_json::to_value(&after).expect("a value"),
+                "round {round}"
+            );
         }
     }
 }
