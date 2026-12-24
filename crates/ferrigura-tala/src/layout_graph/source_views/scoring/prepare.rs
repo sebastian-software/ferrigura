@@ -11,7 +11,7 @@ use super::{
     super::ClusterId, GraphArena, SourceEdgeAbduction, SourceEdgeLengthOptions,
     routes::ObstructionScratch,
 };
-use crate::context::Cancelled;
+use crate::context::{Cancellation, Cancelled};
 use crate::layout_graph::{Arrangement, Direction, LayoutEdge};
 use crate::placement_cost::poll::{ScoringPoll, poll_slice};
 
@@ -74,6 +74,60 @@ impl Scratch for EdgeScratch {
     }
 }
 
+/// The static incidence of one node, prepared for the first of its scores and kept for the
+/// others while only positions change.
+pub(super) struct NodeSetup<'a> {
+    pub(super) node: usize,
+    pub(super) options: SourceEdgeLengthOptions<'a>,
+    scratch: Option<ScratchLease<EdgeScratch>>,
+    prepared: bool,
+    checks: usize,
+}
+
+impl<'a> NodeSetup<'a> {
+    pub(super) fn new(node: usize, options: SourceEdgeLengthOptions<'a>) -> Self {
+        Self {
+            node,
+            options,
+            scratch: None,
+            prepared: false,
+            checks: 0,
+        }
+    }
+
+    /// Scores another node next, with the same buffers.
+    pub(super) fn turn_to(&mut self, node: usize) {
+        self.node = node;
+        self.prepared = false;
+        self.scratch = self
+            .scratch
+            .take()
+            .and_then(|mut scratch| scratch.reset_for_pool().then_some(scratch));
+    }
+
+    /// A caller that polls on its own sees the checkpoints of the preparation at every score.
+    pub(super) fn ready(
+        &mut self,
+        arena: &GraphArena,
+        cancellation: Cancellation<'_>,
+        poll: &ScoringPoll<'_>,
+    ) -> Result<&mut EdgeScratch, Cancelled> {
+        if !self.prepared {
+            let before = poll.checkpoints();
+            let mut scratch = self.scratch.take().unwrap_or_else(ScratchLease::new);
+            arena.source_prepare_node_score_in(&mut scratch, self.node, self.options, poll)?;
+            self.scratch = Some(scratch);
+            self.prepared = true;
+            self.checks = poll.checkpoints().wrapping_sub(before);
+        } else if !matches!(cancellation, Cancellation::Signal(_)) {
+            for _ in 0..self.checks {
+                poll.check()?;
+            }
+        }
+        Ok(self.scratch.as_mut().expect("prepared source score"))
+    }
+}
+
 impl GraphArena {
     pub(super) fn source_prepare_node_score(
         &self,
@@ -82,6 +136,17 @@ impl GraphArena {
         poll: &ScoringPoll<'_>,
     ) -> Result<ScratchLease<EdgeScratch>, Cancelled> {
         let mut scratch = ScratchLease::new();
+        self.source_prepare_node_score_in(&mut scratch, node, options, poll)?;
+        Ok(scratch)
+    }
+
+    fn source_prepare_node_score_in(
+        &self,
+        scratch: &mut EdgeScratch,
+        node: usize,
+        options: SourceEdgeLengthOptions<'_>,
+        poll: &ScoringPoll<'_>,
+    ) -> Result<(), Cancelled> {
         let EdgeScratch {
             prepared,
             used,
@@ -89,7 +154,7 @@ impl GraphArena {
             vessel_order,
             label_counts,
             ..
-        } = &mut *scratch;
+        } = scratch;
         let view = self.node_state[node]
             .graph
             .expect("source scorer node owns a graph view");
@@ -181,7 +246,7 @@ impl GraphArena {
         self.source_count_labeled_pairs(edges, labeled, label_counts);
         prepared.direction = direction;
         prepared.factor = factor;
-        Ok(scratch)
+        Ok(())
     }
 
     fn source_count_labeled_pairs(
