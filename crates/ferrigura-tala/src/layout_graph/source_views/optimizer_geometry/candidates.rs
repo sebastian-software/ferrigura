@@ -24,15 +24,72 @@ pub(crate) struct SizedCandidatesScratch {
     seen: FastHashSet<[u32; 2]>,
     retained: usize,
     points: Vec<Point>,
-    rows: Vec<PlacementRow>,
+    columns: AxisPlaces,
+    rows: AxisPlaces,
 }
 
+/// One candidate coordinate on one axis.
 #[derive(Clone, Copy)]
-struct PlacementRow {
-    offset: f64,
+struct AxisPlace {
     rounded: f64,
     key: u32,
+    /// The key in the window of cells, past its size where the window does not reach.
+    within: u32,
+    /// Whether the coordinate is the offset itself.
+    at_offset: bool,
     below_floor: bool,
+}
+
+/// The coordinates each offset on one axis gives, one list after the other.
+#[derive(Default)]
+struct AxisPlaces {
+    places: Vec<AxisPlace>,
+    ends: Vec<usize>,
+}
+
+impl AxisPlaces {
+    /// Puts the offset itself first in each list, then the places of the body's extent before it.
+    fn fill(
+        &mut self,
+        input: SizedCandidateRequest,
+        [median, extent]: [f64; 2],
+        floor: Option<f64>,
+        origin: u32,
+        [cell, step]: [f64; 2],
+    ) {
+        self.places.clear();
+        self.ends.clear();
+        let distance = input.nearest + 1;
+        for index in -distance..=distance {
+            let offset = f64::from(index) * step;
+            let place = |at: f64| {
+                let rounded = rounded_coordinate(median + at, cell);
+                let key = (rounded / cell) as i64 as u32;
+                AxisPlace {
+                    rounded,
+                    key,
+                    within: key.wrapping_sub(origin),
+                    at_offset: at == offset,
+                    below_floor: floor.is_some_and(|floor| rounded < floor),
+                }
+            };
+            self.places.push(place(offset));
+            if input.minimize_self {
+                let mut at = offset - extent;
+                while at <= offset {
+                    self.places.push(place(at));
+                    at += step;
+                }
+            }
+            self.ends.push(self.places.len());
+        }
+    }
+
+    fn of(&self, offset: i32) -> &[AxisPlace] {
+        let offset = offset as usize;
+        let start = offset.checked_sub(1).map_or(0, |before| self.ends[before]);
+        &self.places[start..self.ends[offset]]
+    }
 }
 
 impl SizedCandidatesScratch {
@@ -56,7 +113,9 @@ impl SizedCandidatesScratch {
         self.clear_retained(work)?;
         self.reset(arena, input, cell);
         let mut counted = OptimizationWorkGuard::uncancellable(work.location(), u64::MAX);
-        let result = self.generate_points(arena, input, cell, &mut counted, true);
+        let result = self
+            .count_points(arena, input, cell, &mut counted)
+            .and_then(|()| self.tail(arena, input, cell, &mut counted));
         if result.is_ok()
             && let Some(units) = counted.used().checked_add(self.points.len() as u64)
         {
@@ -67,7 +126,7 @@ impl SizedCandidatesScratch {
             }
         }
         self.reset(arena, input, cell);
-        self.generate_points(arena, input, cell, work, false)?;
+        self.generate_points(arena, input, cell, work)?;
         work.add(self.points.len() as u64)?;
         Ok(&mut self.points)
     }
@@ -89,7 +148,7 @@ impl SizedCandidatesScratch {
             self.retained -= 1;
         }
         self.reset(arena, input, cell);
-        self.generate_points(arena, input, cell, work, false)?;
+        self.generate_points(arena, input, cell, work)?;
         work.add(self.points.len() as u64)?;
         Ok(&self.points)
     }
@@ -146,7 +205,6 @@ impl SizedCandidatesScratch {
         input: SizedCandidateRequest,
         cell: f64,
         work: &mut OptimizationWorkGuard<'_>,
-        counted: bool,
     ) -> Result<(), GuardedOptimizerError> {
         let distance = input.nearest + 1;
         for x in (-distance..=distance).rev() {
@@ -163,7 +221,6 @@ impl SizedCandidatesScratch {
                         },
                         cell,
                         work,
-                        counted,
                     )?;
                 }
                 self.around(
@@ -175,7 +232,6 @@ impl SizedCandidatesScratch {
                     },
                     cell,
                     work,
-                    counted,
                 )?;
             }
         }
@@ -189,7 +245,6 @@ impl SizedCandidatesScratch {
         offset: Point,
         cell: f64,
         work: &mut OptimizationWorkGuard<'_>,
-        counted: bool,
     ) -> Result<(), GuardedOptimizerError> {
         let body = &arena.ordered_graph.nodes[input.node];
         let owner = arena.node_state[input.node]
@@ -203,9 +258,6 @@ impl SizedCandidatesScratch {
         self.add(input, offset, cell, work)?;
         if !input.minimize_self {
             return Ok(());
-        }
-        if counted {
-            return self.count_around(input, offset, [body.width, body.height], [cell, step], work);
         }
         let mut x = offset.x - body.width;
         while x <= offset.x {
@@ -221,46 +273,93 @@ impl SizedCandidatesScratch {
         Ok(())
     }
 
-    // Each column visits the same Y offsets. Compute their rounding and keys
-    // once while keeping the stepped walk's column-major order and charges.
-    fn count_around(
+    /// The stepped walk of [`Self::generate_points`] with its charges added up. The offsets of
+    /// one column share their X places and those of one row their Y places, so each is rounded
+    /// once, and the points keep the order of the walk.
+    fn count_points(
         &mut self,
+        arena: &GraphArena,
         input: SizedCandidateRequest,
-        offset: Point,
-        [width, height]: [f64; 2],
-        [cell, step]: [f64; 2],
+        cell: f64,
         work: &mut OptimizationWorkGuard<'_>,
     ) -> Result<(), GuardedOptimizerError> {
-        self.rows.clear();
-        let mut current_y = offset.y - height;
-        while current_y <= offset.y {
-            let rounded = rounded_coordinate(input.median.y + current_y, cell);
-            self.rows.push(PlacementRow {
-                offset: current_y,
-                rounded,
-                key: (rounded / cell) as i64 as u32,
-                below_floor: input.fixed_origin.is_some_and(|floor| rounded < floor.y),
-            });
-            current_y += step;
-        }
-        let mut current_x = offset.x - width;
-        while current_x <= offset.x {
-            let x = rounded_coordinate(input.median.x + current_x, cell);
-            let key_x = (x / cell) as i64 as u32;
-            let below_floor = input.fixed_origin.is_some_and(|floor| x < floor.x);
-            for index in 0..self.rows.len() {
-                let row = self.rows[index];
-                if current_x == offset.x && row.offset == offset.y {
-                    continue;
-                }
-                work.step()?;
-                if !below_floor && !row.below_floor {
-                    self.remember(Point { x, y: row.rounded }, [key_x, row.key])?;
+        let body = &arena.ordered_graph.nodes[input.node];
+        let owner = arena.node_state[input.node]
+            .graph
+            .ok_or(Error::InvalidGraph)?;
+        let step = arena.view(owner).cell_size;
+        let distance = input.nearest + 1;
+        let floor = input.fixed_origin;
+        let [origin_x, origin_y] = self.window.origin;
+        let mut columns = std::mem::take(&mut self.columns);
+        columns.fill(
+            input,
+            [input.median.x, body.width],
+            floor.map(|floor| floor.x),
+            origin_x,
+            [cell, step],
+        );
+        let mut rows = std::mem::take(&mut self.rows);
+        rows.fill(
+            input,
+            [input.median.y, body.height],
+            floor.map(|floor| floor.y),
+            origin_y,
+            [cell, step],
+        );
+        let units = self.walk_places(&columns, &rows, distance);
+        self.columns = columns;
+        self.rows = rows;
+        work.add(units?)?;
+        Ok(())
+    }
+
+    fn walk_places(
+        &mut self,
+        columns: &AxisPlaces,
+        rows: &AxisPlaces,
+        distance: i32,
+    ) -> Result<u64, GuardedOptimizerError> {
+        let mut units = 0;
+        for x in (-distance..=distance).rev() {
+            units += 1;
+            let columns = columns.of(x + distance);
+            for y in 0..=distance - x.abs() {
+                units += 1;
+                for y in [-y, y].into_iter().skip(usize::from(y == 0)) {
+                    let rows = rows.of(y + distance);
+                    units += 1;
+                    self.place(columns[0], rows[0])?;
+                    for &column in &columns[1..] {
+                        for &row in &rows[1..] {
+                            if column.at_offset && row.at_offset {
+                                continue;
+                            }
+                            units += 1;
+                            self.place(column, row)?;
+                        }
+                    }
                 }
             }
-            current_x += step;
         }
-        Ok(())
+        Ok(units)
+    }
+
+    fn place(&mut self, column: AxisPlace, row: AxisPlace) -> Result<(), GuardedOptimizerError> {
+        if column.below_floor || row.below_floor {
+            return Ok(());
+        }
+        let within = self.window.bit(column.within, row.within);
+        if within.is_some_and(|(word, mask)| self.window.words[word] & mask != 0) {
+            return Ok(());
+        }
+        self.remember(
+            Point {
+                x: column.rounded,
+                y: row.rounded,
+            },
+            [column.key, row.key],
+        )
     }
 
     fn tail(
@@ -413,8 +512,14 @@ impl CellWindow {
     }
 
     fn location(&self, [x, y]: [u32; 2]) -> Option<(usize, u64)> {
-        let dx = x.wrapping_sub(self.origin[0]);
-        let dy = y.wrapping_sub(self.origin[1]);
+        self.bit(
+            x.wrapping_sub(self.origin[0]),
+            y.wrapping_sub(self.origin[1]),
+        )
+    }
+
+    /// Where the window keeps a cell, by its distance from the origin.
+    fn bit(&self, dx: u32, dy: u32) -> Option<(usize, u64)> {
         if dx >= self.size[0] || dy >= self.size[1] {
             return None;
         }
