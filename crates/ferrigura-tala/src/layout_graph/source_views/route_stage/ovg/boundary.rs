@@ -119,8 +119,15 @@ impl SourceOvg {
         let near_nodes = NearScan::new(arena, &arena.view(view).nodes);
         let owners = self.ordered_port_owners(arena);
         let mut seen = FastHashSet::default();
+        // Every layer lies outside the rectangles, so the first one tells which rays are blocked
+        // and what the test of each costs.
+        let enclosed = rectangles.iter().all(|(_, area)| area.within(bounds));
+        #[cfg(test)]
+        let enclosed = enclosed && !work.literal_steps;
+        let mut rays = Vec::new();
         for layer in LAYERS {
             work.step(stage)?;
+            let mut ray = 0;
             let offset = PADDING * f64::from(layer);
             let [[left, right], [top, bottom]] = bounds;
             for &owner in &owners {
@@ -154,14 +161,21 @@ impl SourceOvg {
                                 y: point.y,
                             },
                         ] {
-                            let (blocked, units) = self.port_boundary_ray_blocked(
-                                arena,
-                                owner,
-                                point,
-                                candidate,
-                                direction,
-                                &rectangles,
-                            );
+                            let (blocked, units) = rays.get(ray).copied().unwrap_or_else(|| {
+                                let result = self.port_boundary_ray_blocked(
+                                    arena,
+                                    owner,
+                                    point,
+                                    candidate,
+                                    direction,
+                                    &rectangles,
+                                );
+                                if enclosed {
+                                    rays.push(result);
+                                }
+                                result
+                            });
+                            ray += 1;
                             if blocked {
                                 work.step_many(stage, units + 1)?;
                                 continue;

@@ -26,6 +26,15 @@ impl SegmentBox {
         }))
     }
 
+    pub(super) fn within(self, outer: Bounds) -> bool {
+        self.0.is_some_and(|inner| {
+            inner
+                .iter()
+                .zip(outer)
+                .all(|(inner, outer)| outer[0] <= inner[0] && inner[1] <= outer[1])
+        })
+    }
+
     pub(super) fn passes_through(self, first: Point, second: Point) -> bool {
         let Some([[left, right], [top, bottom]]) = self.0 else {
             return false;
