@@ -63,8 +63,9 @@ impl ChartLabel {
     ) -> Result<Option<Self>, RenderError> {
         // The face of a plain run: the inherited weight resolves to a face of its own weight.
         let face = fonts.face(weight.unwrap_or(FontWeight::Normal), style)?;
-        // A supplied font can fail to measure the label, which is an error of the label.
-        if matches!(face, FontFace::Bundled(_)) && has_no_markup(raw) {
+        // A supplied font can fail to measure the label, which is an error of the label. At a size
+        // that is not a number, the label breaks into lines.
+        if matches!(face, FontFace::Bundled(_)) && !size.is_nan() && has_no_markup(raw) {
             return Ok(None);
         }
         let coded = ferrigura_syntax::label::decode_codes(raw);
@@ -320,5 +321,15 @@ mod tests {
         ] {
             assert!(!has_no_markup(text), "{text}");
         }
+    }
+
+    #[test]
+    fn a_label_at_a_size_that_is_not_a_number_breaks_into_lines() {
+        let read = |size| {
+            let fonts = FontContext::bundled();
+            ChartLabel::read(&fonts, "Sales", size, false, None, FontStyle::Normal).unwrap()
+        };
+        assert!(read(16.0).is_none());
+        assert_eq!(read(f64::NAN).unwrap().layout.lines.len(), 5);
     }
 }
