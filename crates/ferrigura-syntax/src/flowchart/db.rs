@@ -36,8 +36,8 @@ pub(crate) struct FlowText {
 /// `LINK_ID` gives.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct LinkData {
-    pub edge_type: String,
-    pub stroke: String,
+    pub edge_type: &'static str,
+    pub stroke: &'static str,
     pub length: Option<u32>,
     pub text: Option<FlowText>,
     pub id: Option<String>,
@@ -305,8 +305,8 @@ impl Db {
             is_user_defined_id: false,
             start: start.to_owned(),
             end: end.to_owned(),
-            edge_type: link.edge_type.clone(),
-            stroke: link.stroke.clone(),
+            edge_type: link.edge_type.to_owned(),
+            stroke: link.stroke.to_owned(),
             length: link.length.map(|length| length.min(10)),
             text: String::new(),
             label_type: LabelType::Text,
@@ -321,14 +321,18 @@ impl Db {
             edge.text = strip_quotes(&sanitize_text(js_trim(&text.text))).to_owned();
             edge.label_type = text.label_type;
         }
+        let pairs = self
+            .pair_counts
+            .entry((start.to_owned(), end.to_owned()))
+            .or_insert(0);
+        let existing = *pairs;
+        *pairs += 1;
         match id {
             Some(id) if !self.edge_index.contains_key(id) => {
                 edge.id = id.to_owned();
                 edge.is_user_defined_id = true;
             }
             _ => {
-                let key = (start.to_owned(), end.to_owned());
-                let existing = self.pair_counts.get(&key).copied().unwrap_or(0);
                 let counter = if existing == 0 { 0 } else { existing + 1 };
                 edge.id = format!("L_{start}_{end}_{counter}");
             }
@@ -340,10 +344,6 @@ impl Db {
                 self.max_edges
             )));
         }
-        *self
-            .pair_counts
-            .entry((start.to_owned(), end.to_owned()))
-            .or_insert(0) += 1;
         self.edge_index
             .entry(edge.id.clone())
             .or_insert(self.edges.len());

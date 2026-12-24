@@ -46,10 +46,13 @@ pub(crate) fn literal_len(rest: &str, literal: &str) -> Option<usize> {
 }
 
 /// Byte length of `word` if `rest` starts with it and no word character follows, as Jison's
-/// implicit `\b` after a keyword literal.
+/// implicit `\b` after a keyword literal. `word` is not empty.
 pub(crate) fn word_len(rest: &str, word: &str) -> Option<usize> {
-    let after = rest.get(word.len()..)?;
-    (rest.starts_with(word) && !after.chars().next().is_some_and(is_word)).then_some(word.len())
+    if rest.as_bytes().first() != word.as_bytes().first() {
+        return None;
+    }
+    let after = rest.strip_prefix(word)?;
+    (!after.chars().next().is_some_and(is_word)).then_some(word.len())
 }
 
 /// Byte length of the run of whitespace at the start of `rest` (JavaScript `\s`).
