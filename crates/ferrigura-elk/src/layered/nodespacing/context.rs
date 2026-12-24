@@ -57,8 +57,6 @@ pub(super) struct PortContext {
     /// Index into `LGraph::ports`.
     pub port: usize,
     pub side: PortSide,
-    /// The port's place in `LNode::ports`, which `PortContextCreator` gives as the volatile id.
-    pub volatile_id: usize,
     /// `LPort.getSize()`.
     pub size: KVector,
     /// `portPosition`: the position the placement computes, applied to the port at the end.
@@ -344,7 +342,7 @@ impl NodeContext {
         // around the inside label grid.
         let symmetry = !size_options.contains(&SizeOptions::ASYMMETRICAL);
         let tabular = size_options.contains(&SizeOptions::FORCE_TABULAR_NODE_LABELS);
-        let mut cells = CellSystem::default();
+        let mut cells = CellSystem::new();
         let node_container = cells.strip(Strip::Vertical, symmetry, 0.0);
         let middle_row = cells.strip(Strip::Horizontal, symmetry, 0.0);
         cells.set_strip_cell(node_container, Area::Center, middle_row);
@@ -392,9 +390,10 @@ impl NodeContext {
             padding.bottom = surrounding_port_margins.bottom;
         }
 
-        // `PortContextCreator.createPortContexts`: the volatile id is the port's place in the list.
+        // `PortContextCreator.createPortContexts`: the volatile id is the port's place in the list,
+        // here and in `LNode::ports`.
         let mut port_contexts = Vec::with_capacity(lnode.ports.len());
-        for (volatile_id, &port) in lnode.ports.iter().enumerate() {
+        for &port in &lnode.ports {
             let lport = &graph.ports[port];
             if lport.side == PortSide::UNDEFINED {
                 return Err(LayoutError::Format(format!(
@@ -404,7 +403,6 @@ impl NodeContext {
             port_contexts.push(PortContext {
                 port,
                 side: lport.side,
-                volatile_id,
                 size: lport.size,
                 position: lport.position,
                 margin: Spacing::default(),
@@ -462,19 +460,14 @@ impl NodeContext {
 
     /// The indices into `port_contexts` of the ports on `side`, in the order of the Java
     /// `portContexts.get(side)`: north and east by ascending volatile id, south and west by
-    /// descending volatile id. The volatile ids are unique, so the order is total.
+    /// descending volatile id. The volatile id of a port is its place in `port_contexts`.
     pub fn port_contexts_on(&self, side: PortSide) -> Vec<usize> {
-        let mut found: Vec<usize> = (0..self.port_contexts.len())
-            .filter(|&index| self.port_contexts[index].side == side)
-            .collect();
-        let ascending = matches!(side, PortSide::NORTH | PortSide::EAST);
-        found.sort_by(|&a, &b| {
-            let (x, y) = (
-                self.port_contexts[a].volatile_id,
-                self.port_contexts[b].volatile_id,
-            );
-            if ascending { x.cmp(&y) } else { y.cmp(&x) }
-        });
-        found
+        let on_side = |index: &usize| self.port_contexts[*index].side == side;
+        let indices = 0..self.port_contexts.len();
+        if matches!(side, PortSide::NORTH | PortSide::EAST) {
+            indices.filter(on_side).collect()
+        } else {
+            indices.rev().filter(on_side).collect()
+        }
     }
 }
