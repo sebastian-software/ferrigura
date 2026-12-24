@@ -270,19 +270,42 @@ pub(crate) struct PlacedGlyph {
     pub(crate) x: i64,
 }
 
+/// The outline of a glyph of a shaped run, in font units.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct GlyphInk {
+    /// The x of the glyph's origin ([`PlacedGlyph::x`]).
+    pub(crate) x: f64,
+    /// The left edge of the outline, from the origin.
+    pub(crate) x_min: f64,
+    /// The right edge of the outline, from the origin.
+    pub(crate) x_max: f64,
+}
+
 /// A shaped run: its glyphs in order and its advance, both in font units.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub(crate) struct ShapedRun {
     pub(crate) glyphs: Vec<PlacedGlyph>,
     /// The sum of the glyph advances, in font units.
     pub(crate) advance: i64,
+    /// The outlines that can bound the box of the run, set when the box is first measured
+    /// (`bbox.rs`). They do not depend on the size.
+    pub(crate) edges: OnceLock<Box<[GlyphInk]>>,
+}
+
+/// Runs are equal by what shaping gives them.
+#[cfg(test)]
+impl PartialEq for ShapedRun {
+    fn eq(&self, other: &Self) -> bool {
+        self.glyphs == other.glyphs && self.advance == other.advance
+    }
 }
 
 const MAX_ENTRIES: usize = 1024;
 const MAX_BYTES: usize = 1024 * 1024;
 const SHARED_MAX_ENTRIES: usize = 2048;
 const SHARED_MAX_BYTES: usize = 1024 * 1024;
-const SHARED_ENTRY_OVERHEAD: usize = 192;
+// The map bucket, the slot, the two Arc allocations and the edge outlines of a run, usually two.
+const SHARED_ENTRY_OVERHEAD: usize = 240;
 
 use crate::fast_hash::{FastBuildHasher, FastHashMap};
 
@@ -810,6 +833,7 @@ pub(crate) fn shape_run(
     Ok(ShapedRun {
         glyphs,
         advance: pen,
+        edges: OnceLock::new(),
     })
 }
 
@@ -967,6 +991,7 @@ mod tests {
         let shaped = Arc::new(super::ShapedRun {
             glyphs: Vec::new(),
             advance: 10,
+            edges: Default::default(),
         });
         state.insert(
             key.clone(),

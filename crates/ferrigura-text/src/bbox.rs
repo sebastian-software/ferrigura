@@ -18,7 +18,9 @@ use read_fonts::{FontData, FontRead};
 
 use crate::error::TextError;
 use crate::fonts::{Face, FaceMeta, OutlineTable};
-use crate::measure::{Run, for_each_fallback_run, layout_width, shape_face_with_font};
+use crate::measure::{
+    GlyphInk, PlacedGlyph, Run, for_each_fallback_run, layout_width, shape_face_with_font,
+};
 
 /// The horizontal extent of a line, relative to the start of its first run: the left edge and the
 /// right edge in pixels, as `getBBox` reports them (`x` and `x + width`).
@@ -35,6 +37,17 @@ impl Extent {
     #[must_use]
     pub fn width(self) -> f64 {
         self.right - self.left
+    }
+
+    /// Widens the box by the outlines of a run that starts at `origin`, at `scale` pixels per font
+    /// unit.
+    fn add(&mut self, ink: &[GlyphInk], origin: f64, scale: f64) {
+        for glyph in ink {
+            let left = origin + glyph.x * scale + glyph.x_min * scale;
+            let right = origin + glyph.x * scale + glyph.x_max * scale;
+            self.left = self.left.min(left);
+            self.right = self.right.max(right);
+        }
     }
 }
 
@@ -80,18 +93,20 @@ pub fn measure_line_metrics(runs: &[Run<'_, '_>], size: f64) -> Result<(f64, Ext
             let (font, meta) = stretch.face.font_and_meta()?;
             let units_per_em = f64::from(font.units_per_em());
             let shaped = shape_face_with_font(stretch.face, font, stretch.text)?;
-            if !shaped.glyphs.is_empty() {
-                let outlines = Outlines::of(meta, font, stretch.face.data())?;
-                for placed in &shaped.glyphs {
-                    let Some((x_min, x_max)) = outlines.bounds(placed.glyph)? else {
-                        continue;
-                    };
-                    let scale = size / units_per_em;
-                    let left = start + offset + placed.x as f64 * scale + x_min * scale;
-                    let right = start + offset + placed.x as f64 * scale + x_max * scale;
-                    extent.left = extent.left.min(left);
-                    extent.right = extent.right.max(right);
-                }
+            let scale = size / units_per_em;
+            let origin = start + offset;
+            if EDGE_SCALES.contains(&scale) && origin.abs() <= scale * MAX_EDGE_UNITS {
+                let edges = match shaped.edges.get() {
+                    Some(edges) => edges,
+                    None => {
+                        let ink = read_ink(meta, font, stretch.face, &shaped.glyphs)?;
+                        shaped.edges.get_or_init(|| edge_outlines(&ink))
+                    }
+                };
+                extent.add(edges, origin, scale);
+            } else {
+                let ink = read_ink(meta, font, stretch.face, &shaped.glyphs)?;
+                extent.add(&ink, origin, scale);
             }
             offset += shaped.advance as f64 * size / units_per_em;
             Ok(())
@@ -101,6 +116,59 @@ pub fn measure_line_metrics(runs: &[Run<'_, '_>], size: f64) -> Result<(f64, Ext
         start += advance;
     }
     Ok((start, extent))
+}
+
+/// The scales, in pixels per font unit, and the largest distance from the start of the line and
+/// in the run, in font units, for which [`edge_outlines`] bounds a run.
+const EDGE_SCALES: std::ops::Range<f64> = 1e-9..1e9;
+const MAX_EDGE_UNITS: f64 = 1e11;
+
+/// The outlines of a run that can be its leftmost or its rightmost one at some size, in order.
+///
+/// The box adds the start of the run, the origin and the bound of each glyph in pixels, and every
+/// sum rounds, so two outlines whose edges are close can swap places. Within [`EDGE_SCALES`] and
+/// [`MAX_EDGE_UNITS`] the rounding stays under 1/1000 of a font unit: an outline whose edge lies a
+/// whole unit inside another's never bounds the box.
+fn edge_outlines(ink: &[GlyphInk]) -> Box<[GlyphInk]> {
+    let left = |glyph: &GlyphInk| glyph.x + glyph.x_min;
+    let right = |glyph: &GlyphInk| glyph.x + glyph.x_max;
+    let far = |units: f64| units.abs() > MAX_EDGE_UNITS;
+    if ink
+        .iter()
+        .any(|glyph| far(glyph.x) || far(glyph.x_min) || far(glyph.x_max))
+    {
+        return ink.into();
+    }
+    let leftmost = ink.iter().map(left).fold(f64::INFINITY, f64::min);
+    let rightmost = ink.iter().map(right).fold(f64::NEG_INFINITY, f64::max);
+    ink.iter()
+        .filter(|glyph| left(glyph) < leftmost + 1.0 || right(glyph) > rightmost - 1.0)
+        .copied()
+        .collect()
+}
+
+/// The outlines of the glyphs of a run shaped in `face`, without the glyphs that have none.
+fn read_ink(
+    meta: &FaceMeta,
+    font: &Font,
+    face: &Face,
+    glyphs: &[PlacedGlyph],
+) -> Result<Vec<GlyphInk>, TextError> {
+    if glyphs.is_empty() {
+        return Ok(Vec::new());
+    }
+    let outlines = Outlines::of(meta, font, face.data())?;
+    let mut ink = Vec::with_capacity(glyphs.len());
+    for placed in glyphs {
+        if let Some((x_min, x_max)) = outlines.bounds(placed.glyph)? {
+            ink.push(GlyphInk {
+                x: placed.x as f64,
+                x_min,
+                x_max,
+            });
+        }
+    }
+    Ok(ink)
 }
 
 /// TrueType retains the reference's stated bounds; CFF/CFF2 use their interpreted charstrings.
@@ -152,5 +220,52 @@ impl<'a> Outlines<'a> {
                 Ok(Some((left, left + bounds.width.to_f64())))
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_edge_outlines_of_a_run_give_the_box_of_all_its_outlines() {
+        let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut next = |range: u64| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state % range) as f64
+        };
+        for round in 0..20_000 {
+            // Narrow glyphs on top of each other in every other run, so that edges come close.
+            let step = if round % 2 == 0 { 700 } else { 3 };
+            let mut x = 0.0;
+            let ink: Vec<GlyphInk> = (0..next(12) as usize)
+                .map(|_| {
+                    x += next(step);
+                    let x_min = next(120) - 60.0;
+                    GlyphInk {
+                        x,
+                        x_min,
+                        x_max: x_min + next(step),
+                    }
+                })
+                .collect();
+            let edges = edge_outlines(&ink);
+            for (size, units_per_em) in [(16.0, 1000.0), (11.2, 2048.0), (0.013, 16.0)] {
+                let origin = layout_width(next(100_000) / 7.0);
+                let (mut all, mut few) = (Extent::default(), Extent::default());
+                all.add(&ink, origin, size / units_per_em);
+                few.add(&edges, origin, size / units_per_em);
+                assert_eq!(all.left.to_bits(), few.left.to_bits(), "{ink:?}");
+                assert_eq!(all.right.to_bits(), few.right.to_bits(), "{ink:?}");
+            }
+        }
+        let far = [GlyphInk {
+            x: 1e13,
+            x_min: 0.0,
+            x_max: 1.0,
+        }; 3];
+        assert_eq!(edge_outlines(&far).len(), 3);
     }
 }
