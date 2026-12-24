@@ -769,8 +769,9 @@ pub(crate) fn lay_out_for_render(
 
 /// Lays out a diagram as [`lay_out_for_render`] does, with a step of the caller's between ELK's
 /// layout and its application: `adjust` gets ELK's result, the layout data and the side tables,
-/// and may change all three; of the edges it only puts back ones it took out. When it returns `false`, nothing is applied and the result is
-/// `false`; the caller then lays the diagram out another way.
+/// and may change all three; of the edges it only puts back ones it took out. When it returns
+/// `false`, nothing is applied and the result is `false`; the caller then lays the diagram out
+/// another way.
 ///
 /// Self-loops stand beside their nodes ([`loops`]): a node whose loops cannot is laid out again
 /// with its loops on the sides of the other direction, then with its loops where ELK puts them.

@@ -1120,6 +1120,8 @@ fn runs_advance(runs: &[Run<'_, '_>], size: f64) -> Result<f64, TextError> {
     Ok(total)
 }
 
+/// Computes the exact bounding box of laid-out lines at a different `size` (such as an unstyled
+/// edge-label background box) without reconstructing [`LabelLine`] runs.
 fn place_bbox(lines: &[LabelLine], size: f64, anchor: Anchor) -> Result<BBox, TextError> {
     let mut bbox: Option<BBox> = None;
     let mut last_metrics: Option<(*const Face, Script, ferrigura_text::TextBox)> = None;

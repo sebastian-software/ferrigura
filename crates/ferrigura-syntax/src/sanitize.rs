@@ -2635,8 +2635,6 @@ mod tests {
         assert_eq!(sanitize_text("a<br/>b"), "a<br>b");
     }
 
-    /// The title path: `removeScript` and then the `style` rule, which give the same text as one
-    /// DOMPurify pass on these inputs (checked as above).
     #[test]
     fn text_with_line_breaks_only_needs_no_tree() {
         for (input, expected) in [
@@ -2658,6 +2656,8 @@ mod tests {
         }
     }
 
+    /// The title path: `removeScript` and then the `style` rule, which give the same text as one
+    /// DOMPurify pass on these inputs (checked as above).
     #[test]
     fn the_strict_path_drops_an_unfinished_tag_and_keeps_equals() {
         assert_eq!(sanitize_text("a<b"), "a");
