@@ -1,5 +1,42 @@
 # Changelog
 
+## [0.18.0](https://github.com/sebastian-software/ferrigura/compare/v0.17.1...v0.18.0) (2026-12-25)
+
+
+### ⚠ BREAKING CHANGES
+
+* the `experimental-tala` Cargo feature is gone. Enable `tala` instead.
+
+### Features
+
+* make TALA a layout engine on par with ELK ([#604](https://github.com/sebastian-software/ferrigura/issues/604)) ([d2112d9](https://github.com/sebastian-software/ferrigura/commit/d2112d9d2fc3572f664c9dcd7c93db430e85cb4f))
+* read Mermaid 13's group titles, TALA pins, curves, ellipse and config keys ([#613](https://github.com/sebastian-software/ferrigura/issues/613)) ([390f324](https://github.com/sebastian-software/ferrigura/commit/390f324bb660a608a9c97fa30b8d68ee57ba10f3))
+* **render:** lay out every flowchart shape with TALA ([#617](https://github.com/sebastian-software/ferrigura/issues/617)) ([4a45753](https://github.com/sebastian-software/ferrigura/commit/4a45753c319c347fd1345d6a72d2dfc6f22f9dfb))
+* **render:** run the alike edges of a flowchart together ([#622](https://github.com/sebastian-software/ferrigura/issues/622)) ([7a1f629](https://github.com/sebastian-software/ferrigura/commit/7a1f6299bba97b69df2a256fc28a37f348c6e273))
+
+
+### Bug Fixes
+
+* **deps:** update rust crate mimalloc to v3 ([#631](https://github.com/sebastian-software/ferrigura/issues/631)) ([b6a3fab](https://github.com/sebastian-software/ferrigura/commit/b6a3fabb91f6502165c3ad34cfdfdcccab28ab80))
+* **deps:** update rust napi to v3.18.0 ([#630](https://github.com/sebastian-software/ferrigura/issues/630)) ([f144a20](https://github.com/sebastian-software/ferrigura/commit/f144a206e45e2848ecd5353cb132511982342825))
+* **layout:** draw a document's `layout: tala` with TALA ([#615](https://github.com/sebastian-software/ferrigura/issues/615)) ([823172f](https://github.com/sebastian-software/ferrigura/commit/823172f7e0832475fc2ce9921d611705485b70c8))
+* **render:** keep a hub's label whole when its node grows for its edges ([#618](https://github.com/sebastian-software/ferrigura/issues/618)) ([1a0ecca](https://github.com/sebastian-software/ferrigura/commit/1a0ecca11aac3e9b0b89cfd2cceda1573623c0b4))
+* **render:** read decorations, chart labels and code spans as Mermaid 13 does ([#614](https://github.com/sebastian-software/ferrigura/issues/614)) ([3114600](https://github.com/sebastian-software/ferrigura/commit/31146009bd4af89159734d9699b13d1cc6ee86ee))
+* **render:** read label text as Mermaid 13 does ([#610](https://github.com/sebastian-software/ferrigura/issues/610)) ([d87c25f](https://github.com/sebastian-software/ferrigura/commit/d87c25fb61437c8b1d90a7886aa4d40be734f7e5))
+* **render:** route edges between two rows of twins to the right places ([#635](https://github.com/sebastian-software/ferrigura/issues/635)) ([a54f95e](https://github.com/sebastian-software/ferrigura/commit/a54f95e7dacabcebc92a7a69e2e259be9b87a056))
+* **syntax:** accept any blank after the task id of a gantt click ([#634](https://github.com/sebastian-software/ferrigura/issues/634)) ([9168ddf](https://github.com/sebastian-software/ferrigura/commit/9168ddffc14974b01a05c3a362259ebd489bf26f))
+* **syntax:** read diagram text as Mermaid 13 does ([#606](https://github.com/sebastian-software/ferrigura/issues/606)) ([b1e49e8](https://github.com/sebastian-software/ferrigura/commit/b1e49e8b63a780cf5a6472d0c5887010d856d9d7))
+
+
+### Performance Improvements
+
+* render the fixture corpus 44% faster with identical SVGs ([#632](https://github.com/sebastian-software/ferrigura/issues/632)) ([f214a7d](https://github.com/sebastian-software/ferrigura/commit/f214a7dd40c2dd63631f61d745ed9f002b3b1979))
+
+
+### Reverts
+
+* docs(homepage): lead with the product's own drawing and the install ([#605](https://github.com/sebastian-software/ferrigura/issues/605)) ([#611](https://github.com/sebastian-software/ferrigura/issues/611)) ([8ca5687](https://github.com/sebastian-software/ferrigura/commit/8ca5687ab47261e881f427da338134935f9dc504))
+
 ## [0.17.1](https://github.com/sebastian-software/ferrigura/compare/v0.17.0...v0.17.1) (2026-12-21)
 
 
