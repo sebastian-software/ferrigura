@@ -542,11 +542,15 @@ async function verifyHeader(page, pageFile, viewport) {
 }
 async function verifyAccessibility(page, pageFile, viewport) {
   await page.addScriptTag({ content: axeSource });
-  const results = await page.evaluate(async () =>
-    globalThis.axe.run(globalThis.document, {
+  const results = await page.evaluate(async () => {
+    // A browser that styles the page before its stylesheets arrive fades the buttons in from
+    // its default gray, and axe would measure the contrast against that color.
+    for (const animation of globalThis.document.getAnimations())
+      if (animation instanceof globalThis.CSSTransition) animation.finish();
+    return globalThis.axe.run(globalThis.document, {
       runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] },
-    })
-  );
+    });
+  });
   if (results.violations.length === 0) return;
   const details = results.violations
     .map((violation) => {
