@@ -22,6 +22,15 @@ files = [
   { path = "LICENSE", license = "MIT", start = "Portions of", checksum = "0b512aeac715d343ca1f8ea61a586f48831d8ada8c42e616dc8cc101b66c0700" },
 ]
 
+# The mimalloc crate ships no license file and records no commit; this is the commit of its release
+# tag, whose license is also the one in libmimalloc-sys.
+[mimalloc.clarify]
+license = "MIT"
+override-git-commit = "b6d7aea7fb5715860553ed358d8beccab6de7902"
+git = [
+  { path = "LICENSE", checksum = "82ade5d7d9b029044b5fbbc326207fc47c2d44ee4dd71e8a559c36d728217de9" },
+]
+
 # Napi-rs publishes the common license at the root of its source repository.
 # Cargo-about reads the commit recorded in each crate's .cargo_vcs_info.json.
 [napi.clarify]
