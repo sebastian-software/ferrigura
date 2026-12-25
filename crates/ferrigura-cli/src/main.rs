@@ -904,6 +904,44 @@ mod tests {
         );
     }
 
+    /// TALA's workers resize buffers that another worker allocated before it ended. The mimalloc v3
+    /// in the mimalloc crate 0.1.52 crashed on this.
+    #[test]
+    fn the_allocator_survives_workers_that_resize_buffers_of_ended_workers() {
+        let mut buffers: Vec<Vec<u64>> = (0..256).map(|tag| vec![tag; 1]).collect();
+        for round in 0..75_u64 {
+            let slots: Vec<_> = buffers.iter_mut().map(std::sync::Mutex::new).collect();
+            std::thread::scope(|scope| {
+                for worker in 1..=8_u64 {
+                    let slots = &slots;
+                    scope.spawn(move || {
+                        let mut random = (round + 1) * worker * 0x9e37_79b9;
+                        for _ in 0..400 {
+                            random ^= random << 13;
+                            random ^= random >> 7;
+                            random ^= random << 17;
+                            let slot = &slots[usize::try_from(random % 256).unwrap()];
+                            let mut buffer = slot.lock().unwrap();
+                            let tag = buffer[0];
+                            assert_eq!(buffer.last(), Some(&tag));
+                            let size: usize = match random >> 60 {
+                                0 => 200_000,
+                                1..=3 => 9_000,
+                                4..=8 => 700,
+                                _ => 30,
+                            };
+                            buffer.resize(size, tag);
+                            buffer.shrink_to_fit();
+                            if random & 0x700 == 0 {
+                                **buffer = vec![random; 1 + size % 5000];
+                            }
+                        }
+                    });
+                }
+            });
+        }
+    }
+
     #[test]
     fn diagram_input_limit_tracks_max_text_size_with_hard_ceiling() {
         assert_eq!(
