@@ -119,7 +119,7 @@ function verifyHomepage(html) {
     'id="homepage-flowchart"',
     'id="homepage-sequence"',
     'id="homepage-xychart"',
-    'src="/renderer-comparison/hierarchy-pipeline-ferrigura.svg"',
+    'src="/renderer-comparison/hierarchy-decision-ferrigura.svg"',
     'id="homepage-scheme-light"',
     'id="homepage-scheme-dark"',
     // Today's figures, recomputed from the coverage table and the snapshot manifest.

@@ -24,7 +24,7 @@ export function RendererSupportMatrix() {
   return (
     // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- A scrollable table needs focus.
     <div
-      className="fgr-table"
+      className="fgr-table fgr-matrix"
       role="region"
       aria-label="Diagram type support across the six renderers"
       tabIndex={0}

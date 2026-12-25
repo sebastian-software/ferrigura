@@ -49,11 +49,21 @@
   background: #ffffff;
 }
 
-/* The opening drawing is tall; beside eight lines of text it stays within one screen. */
-@media (min-width: 961px) {
-  .fgr-opening .fgr-drawing svg {
+/* The homepage's drawings show the look at a glance; the comparison pages give them more room. */
+.fgr-site,
+.fgr-docs {
+  --fgr-drawing-height: 400px;
+}
+.fgr-stacked {
+  --fgr-drawing-height: 260px;
+}
+@media (min-width: 641px) {
+  .fgr-site {
+    --fgr-drawing-height: 240px;
+  }
+  .fgr-site .fgr-drawing svg {
     width: auto;
-    max-height: 520px;
+    max-height: var(--fgr-drawing-height);
   }
 }
 .fgr-scroll {
@@ -99,6 +109,7 @@
 }
 /* The type choices wrap on a phone instead of widening the page. */
 .fgr-site .mono-wide .mono-seg,
+.fgr-compare-controls .mono-seg,
 .fgr-renderers-page .mono-seg {
   flex-wrap: wrap;
   max-width: 100%;
@@ -156,6 +167,8 @@
 .fgr-compare-drawing {
   display: block;
   max-width: 100%;
+  max-height: var(--fgr-drawing-height);
+  object-fit: contain;
   height: auto;
   margin: 0 auto;
   border: 0;
@@ -286,22 +299,24 @@
   display: block;
   width: 100%;
   height: auto;
+  max-height: 320px;
+  object-fit: contain;
+  object-position: left;
   margin: 16px 0 12px;
   border: 0;
   border-radius: 0;
   box-shadow: none;
 }
 
-/* The long return routes need the full page width to keep their labels readable. */
-.fgr-layout-pair[data-layout='delivery-cycle'] > .mono-facing {
-  grid-template-columns: minmax(0, 1fr);
-}
 /* The layout comparison uses standalone SVG files, sized independently. */
 .fgr-layout-pair .fgr-layout-drawing {
   display: block;
+  flex: none;
   max-width: 100%;
   height: auto;
-  margin: 0 auto;
+  max-height: 400px;
+  object-fit: contain;
+  margin: auto;
   border: 0;
   border-radius: 0;
   box-shadow: none;
@@ -333,7 +348,7 @@
   background: #ffffff;
   color: #28374b;
   border: 1px solid #dcdedc;
-  padding: clamp(12px, 2.2vw, 24px);
+  padding: 14px clamp(12px, 2vw, 24px) 16px;
 }
 .fgr-cycle-row + .fgr-cycle-row {
   border-top: 0;
@@ -344,9 +359,7 @@
   border-top: 2px solid #0969c3;
 }
 .fgr-cycle-label {
-  font:
-    13px/1.5 ui-monospace,
-    monospace;
+  font: 400 13px/1.5 var(--mono-mono);
 }
 .fgr-cycle-name {
   display: flex;
@@ -366,7 +379,7 @@
 }
 .fgr-cycle-paper {
   overflow-x: auto;
-  padding-block: 1rem 0.25rem;
+  padding-top: 12px;
 }
 .fgr-cycle .fgr-cycle-paper img {
   display: block;
@@ -379,8 +392,22 @@
 .fgr-cycle:has(input:checked) .fgr-cycle-paper img {
   max-width: none;
 }
+/* All drawings of one comparison share one scale: --fgr-share is a drawing's width as a part of
+   the widest one, so a compact layout also looks compact. A phone has no width to share; each
+   drawing fills its row there. */
+@media (min-width: 641px) {
+  .fgr-cycle:not(:has(input:checked)) .fgr-cycle-paper img {
+    width: calc(var(--fgr-share) * min(100%, 800px));
+  }
+}
 .fgr-cycle details {
   margin-top: 1rem;
+}
+.fgr-side-source summary {
+  width: max-content;
+  cursor: pointer;
+  font: 400 14px/1.5 var(--mono-sans);
+  color: var(--mono-oxide);
 }
 .fgr-cycle pre {
   overflow: auto;
@@ -390,12 +417,13 @@
 .fgr-renderers-page {
   margin-top: 1.5rem;
 }
-.fgr-renderer-section {
+/* The section stands on the text column's edges, against the page system's section padding. */
+.fgr-renderers-page .fgr-renderer-section {
   margin-top: 2.75rem;
-  padding-top: 1.75rem;
+  padding: 1.75rem 0 0;
   border-top: 1px solid var(--mono-hair);
 }
-.fgr-renderer-section:first-of-type {
+.fgr-renderers-page .fgr-renderer-section:first-of-type {
   margin-top: 1.5rem;
   padding-top: 0;
   border-top: 0;
@@ -464,6 +492,8 @@
   display: block;
   max-width: 100%;
   height: auto;
+  max-height: var(--fgr-drawing-height);
+  object-fit: contain;
   margin: auto;
   border: 0;
   border-radius: 0;
@@ -491,4 +521,31 @@
   .fgr-renderer-grid {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* ---------- Documentation pages ---------- */
+/* The page title keeps clear of the first paragraph. */
+.fgr-docs .ardo-content > header {
+  margin-bottom: 20px;
+}
+/* The outline's title is a label beside the text, set like the page's other small labels. */
+.fgr-docs .ardo-toc h3 {
+  font: 600 12.5px/1.5 var(--mono-sans);
+  letter-spacing: 0.12em;
+}
+/* The reading layout sets its own paragraph margins; a sheet's file link and a caption keep theirs. */
+.fgr-docs .mono-sheet > .fgr-open {
+  margin: 16px 0 0;
+}
+.fgr-docs .fgr-renderers-page > .mono-caption {
+  margin-top: 28px;
+}
+/* A size such as 1056 × 207 stays on one line. */
+.fgr-matrix .mono-table .mono-num {
+  padding-inline: 6px;
+  white-space: nowrap;
+  font-size: 12.5px;
+}
+.fgr-matrix .mono-table thead .mono-num {
+  white-space: normal;
 }

@@ -3,6 +3,7 @@ import {
   MonoCapabilityGrid,
   MonoChapter,
   MonoCredit,
+  MonoFacing,
   MonoLayerStack,
   MonoSheet,
   MonoSpread,
@@ -12,10 +13,10 @@ import { draft, type as lettering, light, route } from 'ferramenta-family/photog
 import benchmark from '../data/benchmark.json';
 import coverage from '../data/coverage.json';
 import samples from '../data/diagram-samples.json';
+import comparisons from '../data/renderer-comparison.json';
 import { BenchmarkRace } from './benchmark-race';
 import { DiagramWorkbench } from './diagram-workbench';
 import { FoundrySource } from './foundry-source';
-import { HierarchySheets } from './hierarchy-specimens';
 import { grouped } from './homepage-data';
 import { OpeningSpecimen } from './opening-specimen';
 import { SchemeSheets } from './scheme-sheets';
@@ -312,6 +313,41 @@ export function Types() {
   );
 }
 
+const paths = [
+  { label: 'A decision and its branches', example: exampleOf(comparisons.hierarchy, 'decision') },
+  { label: 'A loop in two rows', example: exampleOf(comparisons.cycles, 'delivery-cycle') },
+];
+
+function exampleOf<Example extends { id: string }>(examples: Example[], id: string): Example {
+  const example = examples.find((entry) => entry.id === id);
+  if (example === undefined) throw new Error(`No ${id} in the renderer comparison`);
+  return example;
+}
+
+/** One small drawing under each of the chapter's two claims; other renderers have their own page. */
+function PathDrawings() {
+  return (
+    <figure className="mono-wide">
+      <MonoFacing>
+        {paths.map(({ label, example }) => (
+          <MonoSheet key={example.id} label={label} className="fgr-sheet-paper">
+            <div className="fgr-compare-paper">
+              <img
+                className="fgr-compare-drawing"
+                src={`/renderer-comparison/${example.fileBase}-ferrigura.svg`}
+                alt={`${example.description} Drawn by Ferrigura.`}
+                width={example.results.ferrigura.width}
+                height={example.results.ferrigura.height}
+                loading="lazy"
+              />
+            </div>
+          </MonoSheet>
+        ))}
+      </MonoFacing>
+    </figure>
+  );
+}
+
 export function VisualHierarchy() {
   return (
     <MonoChapter
@@ -347,15 +383,15 @@ export function VisualHierarchy() {
           <h3>Loops that fold</h3>
           <p>
             For small feedback loops, Ferrigura tries ELK Layered and TALA and keeps TALA when it
-            finds a compact grid with shorter routes. Choose “Software delivery” below: six steps
-            fold into two rows. In Rust, this needs the <code>tala</code> feature.
+            finds a compact grid with shorter routes. In Rust, this needs the <code>tala</code>{' '}
+            feature.
           </p>
           <Link to="/guide/layout-engines/">Choose a layout engine</Link>
         </div>
       </MonoSpread>
-      <HierarchySheets />
+      <PathDrawings />
       <MonoCredit>
-        <Link to="/comparisons/renderers/">Compare all ten types across six renderers</Link>
+        <Link to="/comparisons/visual-hierarchy/">Compare six renderers</Link>
         {' · '}
         <Link to="/comparisons/feedback-loops/">Compare feedback loops</Link>
         {' · '}

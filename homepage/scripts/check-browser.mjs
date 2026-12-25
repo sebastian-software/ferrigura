@@ -69,8 +69,8 @@ try {
   await verifyExample(page, origin);
   await verifyTypes(page, origin);
   await verifyDialogs(page);
-  await verifyHierarchyComparison(page);
   await verifyMagazine(page);
+  await verifyHierarchyComparison(page, origin);
   await verifyRenderersPage(page, origin);
   await verifyCycle(page, origin);
   await verifyLayouts(page, origin);
@@ -210,8 +210,9 @@ async function verifySourceColors(example, label) {
     .evaluateAll((spans) => new Set(spans.map((span) => getComputedStyle(span).color)).size);
   assert(colors > 1, `Missing syntax colors for ${label}`);
 }
-async function verifyHierarchyComparison(page) {
-  const section = page.locator('#visual-hierarchy');
+async function verifyHierarchyComparison(page, origin) {
+  await page.goto(new URL('/comparisons/visual-hierarchy/', origin).href, { waitUntil: 'load' });
+  const section = page.locator('.fgr-hierarchy');
   const compareChoice = section.getByRole('group', { name: 'Compare with', exact: true });
   for (const [id, label] of [
     ['mermaid13', 'Mermaid 13'],

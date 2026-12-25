@@ -245,7 +245,7 @@ The Ardo site in `homepage/` uses the shared Ferramenta page systems from
 `ferramenta-family`: the dark Foundry edition of Monografie for the homepage, the
 light Monografie header and footer on every other page, and the Ferra reading
 layout for the documentation. Its only local stylesheet holds the homepage's
-specimens, every rule under an `fgr-` class.
+specimens and the largest height of a drawing, every rule under an `fgr-` class.
 Its documentation routes are generated from the repository's canonical Markdown;
 edit those source files rather than the ignored generated routes. The authored
 entry guide lives in `homepage/content/`. The figures of the homepage's
