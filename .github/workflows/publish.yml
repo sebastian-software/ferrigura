@@ -198,6 +198,10 @@ jobs:
         needs.npm-matrix.result == 'success' }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
+    env:
+      # From 1.101.0, Rust passes `-mfix-cortex-a53-843419` when it links for this target. Zig rejects
+      # the option, and only cargo-zigbuild 0.25.0 and later drop it; the build action installs 0.23.3.
+      RUSTUP_TOOLCHAIN: ${{ matrix.target == 'aarch64-unknown-linux-musl' && '1.100.1' || 'stable' }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.npm-matrix.outputs.matrix) }}
@@ -221,6 +225,7 @@ jobs:
         with:
           target: ${{ matrix.target }}
           libc: ${{ matrix.libc }}
+          rust-toolchain: ${{ env.RUSTUP_TOOLCHAIN }}
           platform-id: ${{ matrix.id }}
           source-sha: ${{ needs.npm-release-source.outputs.sha }}
           command: pnpm build
