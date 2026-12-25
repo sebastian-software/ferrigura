@@ -2197,7 +2197,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-### MIT — napi 3.17.0, napi-derive 3.8.0, napi-derive-backend 9.0.0, napi-sys 3.4.1
+### MIT — napi 3.18.0, napi-derive 3.9.0, napi-derive-backend 9.0.0, napi-sys 3.4.1
 
 MIT License
 
