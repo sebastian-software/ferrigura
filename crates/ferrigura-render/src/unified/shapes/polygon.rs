@@ -169,10 +169,11 @@ pub(super) fn lean_right(input: &ShapeInput<'_>) -> Part {
     };
     let label = label_helper(input, false);
     let (width, height) = slanted_size(&label, node, pad_x, node.padding);
+    let lean = lean(node, width, height);
     let points = [
-        Point::new(-3.0 * height / 6.0, 0.0),
+        Point::new(-lean, 0.0),
         Point::new(width, 0.0),
-        Point::new(width + 3.0 * height / 6.0, -height),
+        Point::new(width + lean, -height),
         Point::new(0.0, -height),
     ];
     polygon_part(input, label, &points, width, height)
@@ -188,11 +189,12 @@ pub(super) fn lean_left(input: &ShapeInput<'_>) -> Part {
     };
     let label = label_helper(input, false);
     let (width, height) = slanted_size(&label, node, pad_x, node.padding);
+    let lean = lean(node, width, height);
     let points = [
         Point::new(0.0, 0.0),
-        Point::new(width + 3.0 * height / 6.0, 0.0),
+        Point::new(width + lean, 0.0),
         Point::new(width, -height),
-        Point::new(-3.0 * height / 6.0, -height),
+        Point::new(-lean, -height),
     ];
     polygon_part(input, label, &points, width, height)
 }
@@ -207,9 +209,10 @@ pub(super) fn trapezoid(input: &ShapeInput<'_>) -> Part {
     };
     let label = label_helper(input, false);
     let (width, height) = slanted_size(&label, node, pad_x, node.padding);
+    let lean = lean(node, width, height);
     let points = [
-        Point::new(-3.0 * height / 6.0, 0.0),
-        Point::new(width + 3.0 * height / 6.0, 0.0),
+        Point::new(-lean, 0.0),
+        Point::new(width + lean, 0.0),
         Point::new(width, -height),
         Point::new(0.0, -height),
     ];
@@ -226,11 +229,12 @@ pub(super) fn inv_trapezoid(input: &ShapeInput<'_>) -> Part {
     };
     let label = label_helper(input, false);
     let (width, height) = slanted_size(&label, node, 2.0 * pad_x, 2.0 * node.padding);
+    let lean = lean(node, width, height);
     let points = [
         Point::new(0.0, 0.0),
         Point::new(width, 0.0),
-        Point::new(width + 3.0 * height / 6.0, -height),
-        Point::new(-3.0 * height / 6.0, -height),
+        Point::new(width + lean, -height),
+        Point::new(-lean, -height),
     ];
     polygon_part(input, label, &points, width, height)
 }
@@ -467,6 +471,14 @@ fn slanted_size(label: &LabelLayout, node: &Node, pad_x: f64, pad_y: f64) -> (f6
     (width, height)
 }
 
+/// How far each slanted side leans beyond the `width` between them: half of the height, or less
+/// where the node may not be as wide.
+fn lean(node: &Node, width: f64, height: f64) -> f64 {
+    let half = 3.0 * height / 6.0;
+    node.widest
+        .map_or(half, |widest| half.min((widest - width) / 2.0))
+}
+
 /// `Math.max` for two numbers: a NaN in either makes the result NaN, where `f64::max` keeps the other.
 fn js_max(a: f64, b: f64) -> f64 {
     if a.is_nan() || b.is_nan() {
@@ -580,6 +592,23 @@ mod tests {
                 Point::new(x.parse().unwrap(), y.parse().unwrap())
             })
             .collect()
+    }
+
+    // The sides of the slanted shapes lean by half of the height, and less in a box that is too
+    // narrow for that. The shape keeps its height.
+    #[test]
+    fn a_slanted_side_leans_less_where_the_node_may_not_be_as_wide() {
+        let label = LabelLayout::of_box(BBox::new(-30.0, 0.0, 60.0, 117.0));
+        for shape in ["lean_right", "lean_left", "trapezoid", "inv_trapezoid"] {
+            let mut node = node(shape, "neo");
+            let own = draw_box(&node, &label).bbox;
+            node.widest = Some(own.width + 1.0);
+            assert_eq!(draw_box(&node, &label).bbox, own, "{shape}");
+            node.widest = Some(own.width - 40.0);
+            let narrow = draw_box(&node, &label).bbox;
+            assert!((narrow.width - (own.width - 40.0)).abs() < 1e-4, "{shape}");
+            assert_eq!(narrow.height, own.height, "{shape}");
+        }
     }
 
     #[test]

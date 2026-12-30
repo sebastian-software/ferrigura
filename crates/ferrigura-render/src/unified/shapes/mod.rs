@@ -69,6 +69,14 @@ pub(crate) fn is_choice(node: &Node) -> bool {
     registry::resolve_node(node) == Some(Kind::Choice)
 }
 
+/// Whether the shape is a trapezoid or a parallelogram, whose sides lean by half of its height.
+pub(crate) fn is_slanted(node: &Node) -> bool {
+    matches!(
+        registry::resolve_node(node),
+        Some(Kind::LeanRight | Kind::LeanLeft | Kind::Trapezoid | Kind::InvTrapezoid)
+    )
+}
+
 /// Stands for the diagram's id in a shape's markup, for the inline filter of a small shape. The
 /// id is not known when a shape is drawn, so `node_svg` replaces it. It is not a valid identifier
 /// character, so it cannot clash with an id.

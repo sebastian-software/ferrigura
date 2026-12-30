@@ -310,9 +310,10 @@ const FIT: f64 = 0.01;
 /// for a node with a longer label, and the label keeps its text at the center of the room.
 ///
 /// Each shape adds the room in its own way (a circle by its diagonal, a parallelogram with its
-/// slant), so the room is corrected until the drawn box meets TALA's. A shape whose width follows
-/// its height, such as the stadium, cannot fill a box that is taller than its proportions allow:
-/// it grows as far as the box allows. `None` when the shape cannot grow by a pixel.
+/// slant), so the room is corrected until the drawn box meets TALA's. In a box too tall for its
+/// slant, a trapezoid or a parallelogram leans less. Another shape whose width follows its height,
+/// such as the stadium, cannot fill a box that is taller than its proportions allow: it grows as
+/// far as the box allows. `None` when the shape cannot grow by a pixel.
 fn redraw(
     node: &crate::unified::data::Node,
     shape: &ShapeOutput,
@@ -321,7 +322,7 @@ fn redraw(
     width: f64,
     height: f64,
 ) -> Result<Option<ShapeOutput>, RenderError> {
-    let room = Room::new(node, shape, label, config);
+    let mut room = Room::new(node, shape, label, config);
     let wanted = (width - shape.bbox.width, height - shape.bbox.height);
     let mut given = wanted;
     let mut slope = (1.0, 1.0);
@@ -364,6 +365,12 @@ fn redraw(
             (given.0 + gap.0 / slope.0).max(room.narrowest),
             (given.1 + gap.1 / slope.1).max(0.0),
         );
+    }
+    if shapes::is_slanted(node) {
+        // The sides lean by half of the height, which the box has no room for beside the label.
+        // They lean as far as the text allows instead.
+        room.node.widest = Some(width);
+        return room.draw((room.narrowest, given.1)).map(Some);
     }
     // The box cannot be met: grow the room in proportion, then along each axis alone, as far as
     // the drawn box still fits.
@@ -1302,6 +1309,47 @@ mod tests {
             assert!(drawn.height > own.height + 1.0, "{own:?} {drawn:?}");
             assert!(drawn.height < own.height + 60.0, "{own:?} {drawn:?}");
             assert_ends_on_outlines(&measured, &["S"]);
+        });
+    }
+
+    // The sides of a trapezoid or a parallelogram lean by half of its height. In a box too tall for
+    // that they lean less, so that the shape fills the box and its text still fits between them.
+    #[test]
+    fn a_slanted_shape_leans_less_to_fill_a_tall_box() {
+        // The measure step makes `R` taller already, for the edges on its side.
+        let source = "flowchart LR\n  R[/A hub whose label takes more than one line/] --> L[\\Hub\\]\n  \
+                      L --> T[/Hub\\]\n  T --> I[\\Hub/]\n  I --> R\n  R --> A & B & C & D & E & F";
+        let grown = |(width, height): (f64, f64)| (width + 10.0, height + 90.0);
+        with_measured(source, |mut measured, config| {
+            let before = measured.shapes.clone();
+            let (layout, _) = diagonal(&measured, |_, own| grown(own));
+            apply(&mut measured, layout, config, true).expect("applies");
+            for id in ["R", "L", "T", "I"] {
+                let own = &before[id];
+                let (drawn, own_box) = (&measured.shapes[id], own.bbox.browser());
+                let (width, height) = grown((own_box.width, own_box.height));
+                let bounds = drawn.bbox.browser();
+                assert!(
+                    (bounds.width - width).abs() <= FIT && (bounds.height - height).abs() <= FIT,
+                    "{id} draws {}x{} in {width}x{height}",
+                    bounds.width,
+                    bounds.height
+                );
+                assert_eq!(drawn.label, own.label, "{id}");
+                // The text stands between the sides, at its first line's top and bottom too.
+                let text = own.label.as_ref().expect("a label").lines[0].width / 2.0;
+                let outline = drawn_outline(drawn, Point::new(0.0, 0.0));
+                let middle = drawn.bbox.center();
+                for y in [middle.y - 10.0, middle.y + 10.0] {
+                    for outside in [-500.0, 500.0] {
+                        let side = outline
+                            .meets(Point::new(outside, y), Point::new(middle.x, y))
+                            .expect("a side");
+                        assert!((side.x - middle.x).abs() > text, "{id}: {side:?}");
+                    }
+                }
+            }
+            assert_ends_on_outlines(&measured, &["R", "L", "T", "I"]);
         });
     }
 

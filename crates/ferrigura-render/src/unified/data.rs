@@ -263,6 +263,10 @@ pub struct Node {
     /// is.
     #[serde(skip)]
     pub size_floor: Option<(f64, f64)>,
+    /// The most width a trapezoid or a parallelogram takes in a box of its own
+    /// (`crate::flowchart::pilot`): its sides lean by less than half of its height for it.
+    #[serde(skip)]
+    pub widest: Option<f64>,
 }
 
 /// Styling that the flowchart assigns after resolving its graph.
