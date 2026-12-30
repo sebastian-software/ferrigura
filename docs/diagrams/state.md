@@ -97,6 +97,7 @@ Quirks of the reference that are kept on purpose:
 - **`layout: dagre`** is laid out with ELK ([0012](../decisions/0012-layout-engines-ported-exactly.md)); `look: handDrawn` in the site configuration takes the classic geometry.
 - **One `extract`.** The reference runs `extract` at the parse and again when it draws, and `docTranslator` twice during the parse; the second runs give the same states, relations, classes and links, so the port runs it once. The exception is the trimmed-id case above, which the parse reproduces.
 - **Clicked state links.** Unless `securityLevel` is `loose`, disallowed URL schemes are replaced with `about:blank` at render time while accepted URLs stay verbatim.
+- **A note before its state.** A state that a note names first (`note right of A : hello`, then `A --> B`) is a plain state. Mermaid leaves its shape undefined and fails with `No such shape: undefined`.
 - **Callbacks** are not kept ([0006](../decisions/0006-rust-only-no-browser.md)).
 - **Curves.** `state.curve` and the top-level `curve` are accepted and draw nothing differently: ELK routes every transition, and the default rendering draws it rounded or straight ([0023](../decisions/0023-the-default-rendering.md)).
 

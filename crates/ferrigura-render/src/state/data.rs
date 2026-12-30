@@ -58,8 +58,8 @@ enum Label {
 /// The node of `nodeDb`: what the first visit of a state set, and what later visits build on.
 #[derive(Debug, Clone)]
 struct Entry {
-    /// The shape. `None` when the first visit had no type, which the reference leaves undefined.
-    shape: Option<String>,
+    /// The shape.
+    shape: String,
     /// The description, sanitized.
     description: Label,
     /// The class attribute: the classes of the state, then `statediagram-state`.
@@ -310,21 +310,18 @@ impl Fetcher<'_> {
         let user_styled = !class_str.trim().is_empty() || !style.is_empty();
 
         if item_id != ROOT {
-            // The shape of a first visit: a start or an end, then the statement's type, which
-            // replaces the shape even when it is missing (`dataFetcher.ts` 272-281).
+            // The shape of a first visit: the statement's type, else a start, an end or a plain
+            // state. A note has no type, and the reference fails on a state that a note names first
+            // (`dataFetcher.ts` 272-281); here it is a plain state.
             let (id, mut entry) = self.node_db.remove_entry(item_id).unwrap_or_else(|| {
-                let shape = if item.kind.as_deref() == Some("default") {
-                    let shape = match item.start {
-                        Some(true) => "stateStart",
-                        Some(false) => "stateEnd",
-                        None => SHAPE_STATE,
-                    };
-                    Some(shape.to_owned())
-                } else {
-                    item.kind.clone()
-                };
+                let kind = item.kind.as_deref().filter(|kind| *kind != "default");
+                let shape = kind.unwrap_or(match item.start {
+                    Some(true) => "stateStart",
+                    Some(false) => "stateEnd",
+                    None => SHAPE_STATE,
+                });
                 let entry = Entry {
-                    shape,
+                    shape: shape.to_owned(),
                     description: Label::Text(sanitize_state_id(item_id)),
                     css_classes: format!("{class_str} statediagram-state"),
                     css_styles: style.to_vec(),
@@ -344,17 +341,13 @@ impl Fetcher<'_> {
             {
                 add_description(&mut entry, item_id, description);
             }
-            if label_len(&entry.description) == 1
-                && entry.shape.as_deref() == Some(SHAPE_STATE_WITH_DESC)
-            {
-                entry.shape = Some(
-                    if entry.kind.as_deref() == Some("group") {
-                        SHAPE_GROUP
-                    } else {
-                        SHAPE_STATE
-                    }
-                    .to_owned(),
-                );
+            if label_len(&entry.description) == 1 && entry.shape == SHAPE_STATE_WITH_DESC {
+                entry.shape = if entry.kind.as_deref() == Some("group") {
+                    SHAPE_GROUP
+                } else {
+                    SHAPE_STATE
+                }
+                .to_owned();
             }
 
             // A composite: the first statement with a `doc` makes the node a group (`dataFetcher.ts`
@@ -368,7 +361,7 @@ impl Fetcher<'_> {
                 } else {
                     SHAPE_GROUP
                 };
-                entry.shape = Some(shape.to_owned());
+                entry.shape = shape.to_owned();
                 entry.color_index = self.color_slot(shape, item_id, parent, user_styled);
                 entry.css_classes = format!(
                     "{} statediagram-cluster {}",
@@ -378,7 +371,7 @@ impl Fetcher<'_> {
             }
 
             let count = self.graph_item_count;
-            let is_divider = entry.shape.as_deref() == Some(SHAPE_DIVIDER);
+            let is_divider = entry.shape == SHAPE_DIVIDER;
             let label = if is_divider {
                 // A region's label is empty (`dataFetcher.ts` 371-373).
                 Label::Text(String::new())
@@ -398,9 +391,7 @@ impl Fetcher<'_> {
                 dir: entry.dir.clone(),
                 look: self.look.clone(),
                 is_group: entry.kind.as_deref() == Some("group"),
-                // The reference leaves an undefined shape undefined, and the renderer names it
-                // in its error (`nodes.ts` 31-35); an empty string stands for it here.
-                shape: entry.shape.clone().unwrap_or_default(),
+                shape: entry.shape.clone(),
                 color_index: entry.color_index,
                 rx: Some(STATE_RADIUS),
                 ry: Some(STATE_RADIUS),
@@ -577,12 +568,12 @@ impl Fetcher<'_> {
 fn add_description(entry: &mut Entry, item_id: &str, description: &Description) {
     let next = match std::mem::replace(&mut entry.description, Label::Text(String::new())) {
         Label::List(mut list) => {
-            entry.shape = Some(SHAPE_STATE_WITH_DESC.to_owned());
+            entry.shape = SHAPE_STATE_WITH_DESC.to_owned();
             list.extend(parts(description));
             Label::List(list)
         }
         Label::Text(text) if !text.is_empty() => {
-            entry.shape = Some(SHAPE_STATE_WITH_DESC.to_owned());
+            entry.shape = SHAPE_STATE_WITH_DESC.to_owned();
             if text == item_id {
                 // A label that is the id itself is replaced by the first description.
                 Label::List(parts(description))
@@ -593,7 +584,7 @@ fn add_description(entry: &mut Entry, item_id: &str, description: &Description) 
             }
         }
         Label::Text(_) => {
-            entry.shape = Some(SHAPE_STATE.to_owned());
+            entry.shape = SHAPE_STATE.to_owned();
             match description {
                 Description::Text(text) => Label::Text(text.clone()),
                 Description::List(list) => Label::List(list.clone()),

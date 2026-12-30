@@ -762,8 +762,6 @@ fn role_attribute(input: &ShapeInput<'_>, kind: Kind) -> String {
 
 /// The error for a shape name that the registry does not know.
 fn unknown_shape(name: &str) -> RenderError {
-    // A node without a shape reads `undefined` in the reference's message (`nodes.ts` 31-35).
-    let name = if name.is_empty() { "undefined" } else { name };
     RenderError::Options(format!("No such shape: {name}. Please check your syntax."))
 }
 
