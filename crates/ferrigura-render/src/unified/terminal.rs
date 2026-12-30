@@ -108,7 +108,7 @@ pub struct Box4 {
 }
 
 /// `labelBox` (`render.ts` 1850).
-fn label_box(centre: Point, width: f64, height: f64) -> Box4 {
+pub(crate) fn label_box(centre: Point, width: f64, height: f64) -> Box4 {
     Box4 {
         x1: centre.x - width / 2.0,
         y1: centre.y - height / 2.0,
@@ -124,7 +124,7 @@ fn boxes_overlap(a: Box4, b: Box4) -> bool {
 
 /// `segmentHitsBox` (`render.ts` 1826-1848): a Liang-Barsky clip of the segment against the box,
 /// with the same comparisons, so that a segment that only touches the box does not hit it.
-fn segment_hits_box(a: Point, b: Point, bounds: Box4) -> bool {
+pub(crate) fn segment_hits_box(a: Point, b: Point, bounds: Box4) -> bool {
     let mut t0 = 0.0_f64;
     let mut t1 = 1.0_f64;
     let dx = b.x - a.x;

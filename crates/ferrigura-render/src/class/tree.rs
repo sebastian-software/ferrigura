@@ -8,8 +8,10 @@
 //! side of the same class, of the same line pattern (an inheritance and a realization are not
 //! merged), and moves their ends to the middle of that side. Each route runs on past its last turn
 //! to the bus, the line where the edge that turns closest to the class turns, along the bus to the
-//! middle, and into the class. Where another edge runs along that line, the bus takes the line
-//! where the next one turns. Where one child stands straight below its parent, its line takes the
+//! middle, and into the class. Where a class, a label or another edge is in the way, the bus takes
+//! the line where the next one turns. Where no line is free for every child, one that cannot reach
+//! the bus, such as one whose edge leads around a class, meets the line into the parent where its
+//! own edge turns. Where one child stands straight below its parent, its line takes the
 //! place of the middle, so that the bus meets it without a step. Where another edge meets the class
 //! near the middle of the side, the triangle stands in the middle of its edges' ends instead; a
 //! side where that place or every line for the bus is taken, a route that is not orthogonal, and an
@@ -20,6 +22,7 @@ use std::collections::BTreeMap;
 
 use crate::unified::data::{Edge, Node};
 use crate::unified::geom::Point;
+use crate::unified::terminal::{label_box, segment_hits_box};
 
 /// How close two coordinates must be to count as one.
 const EPSILON: f64 = 0.5;
@@ -30,6 +33,9 @@ const CLEARANCE: f64 = 16.0;
 
 /// How close to the line of the bus another edge may run beside it: closer, the two read as one.
 const APART: f64 = 8.0;
+
+/// The room a line keeps to the classes, namespaces and labels it passes.
+const GAP: f64 = 4.0;
 
 /// Merges the generalizations that meet one side of a class into one triangle and one line.
 pub fn merge_generalizations(edges: &mut [Edge], nodes: &[Node]) {
@@ -121,40 +127,46 @@ pub fn merge_generalizations(edges: &mut [Edge], nodes: &[Node]) {
         } else {
             continue;
         };
-        // The bus runs where the edge that turns closest to the class turns, unless another edge
-        // runs there: the two would read as one line.
+        // The bus runs where the edge that turns closest to the class turns, unless something stands
+        // in the way of the new lines there.
         let mut buses: Vec<(f64, f64)> = routes
             .iter()
             .filter_map(|route| last_turn(route, side))
             .collect();
         buses.sort_by(|a, b| a.1.total_cmp(&b.1));
-        let taken = |bus: f64, span: (f64, f64)| {
-            edges.iter().enumerate().any(|(index, edge)| {
-                !members.iter().any(|&(member, _)| member == index)
-                    && edge.points.windows(2).any(|part| {
-                        let (a, b) = (side.across(part[0]), side.across(part[1]));
-                        (side.along(part[0]) - bus).abs() < APART
-                            && (side.along(part[1]) - bus).abs() < APART
-                            && a.min(b) < span.1 + CLEARANCE
-                            && a.max(b) > span.0 - CLEARANCE
-                    })
-            })
+        let others: Vec<&Edge> = edges
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| !members.iter().any(|(member, _)| member == index))
+            .map(|(_, edge)| edge)
+            .collect();
+        let onto = |bus: f64, index: usize, route: &[Point]| {
+            let (from, merged) = merge(route, side, bus, middle)?;
+            let clear = merged[from..].windows(2).all(|part| {
+                !crosses(&edges[index], (part[0], part[1]), edges, nodes)
+                    && !beside(side, (part[0], part[1]), &others)
+            });
+            clear.then(|| simplify(merged))
         };
-        let Some(merged) = buses.iter().find_map(|&(bus, _)| {
-            let merged = routes
+        let tree = |bus: f64, apart: bool| {
+            let route = |(&(index, _), route): (&(usize, bool), &Vec<Point>)| {
+                onto(bus, index, route).or_else(|| {
+                    let (own, _) = last_turn(route, side).filter(|_| apart)?;
+                    onto(own, index, route)
+                })
+            };
+            members
                 .iter()
-                .map(|route| merge(route, side, bus, middle))
-                .collect::<Option<Vec<_>>>()?;
-            let on_bus = |point: &&Point| (side.along(**point) - bus).abs() < EPSILON;
-            let span = merged.iter().flatten().filter(on_bus).fold(
-                (middle, middle),
-                |(from, to), point| {
-                    let at = side.across(*point);
-                    (from.min(at), to.max(at))
-                },
-            );
-            (!taken(bus, span)).then_some(merged)
-        }) else {
+                .zip(&routes)
+                .map(route)
+                .collect::<Option<Vec<_>>>()
+        };
+        // Where no line is free for all of them, an edge that cannot reach the bus meets the line
+        // into the class where it turns itself.
+        let Some(merged) = [false, true]
+            .into_iter()
+            .find_map(|apart| buses.iter().find_map(|&(bus, _)| tree(bus, apart)))
+        else {
             continue;
         };
         for (&(index, at_start), route) in members.iter().zip(merged) {
@@ -266,14 +278,15 @@ fn last_turn(route: &[Point], side: Side) -> Option<(f64, f64)> {
     Some((along, (along - side.along(end)).abs()))
 }
 
-/// The route with its end moved to `middle` of the side: the part before its last turn runs to the
-/// bus, along it to the middle, and into the class. A straight route turns onto the bus. `None`
-/// where that part starts between the bus and the class.
-fn merge(route: &[Point], side: Side, bus: f64, middle: f64) -> Option<Vec<Point>> {
+/// The route with its end moved to `middle` of the side, and the index of the point where it
+/// leaves the old one: the part before its last turn runs to the bus, along it to the middle, and
+/// into the class. A straight route turns onto the bus. `None` where that part starts between the
+/// bus and the class.
+fn merge(route: &[Point], side: Side, bus: f64, middle: f64) -> Option<(usize, Vec<Point>)> {
     let end = route[route.len() - 1];
     let start = run_start(route, side);
     if start == 0 && (side.across(end) - middle).abs() < EPSILON {
-        return Some(route.to_vec());
+        return Some((0, route.to_vec()));
     }
     let turn = start.saturating_sub(1);
     let first = run_start(&route[..=turn], side);
@@ -285,7 +298,75 @@ fn merge(route: &[Point], side: Side, bus: f64, middle: f64) -> Option<Vec<Point
     out.push(side.point(side.across(route[first]), bus));
     out.push(side.point(middle, bus));
     out.push(side.point(middle, side.along(end)));
-    Some(simplify(out))
+    Some((first, out))
+}
+
+/// Whether a part of the route of `edge` runs through a class or a namespace that is no end of the
+/// edge and holds none, or through a label.
+fn crosses(edge: &Edge, part: (Point, Point), edges: &[Edge], nodes: &[Node]) -> bool {
+    let hit = |x: Option<f64>, y: Option<f64>, width: Option<f64>, height: Option<f64>| {
+        let (Some(x), Some(y), Some(width), Some(height)) = (x, y, width, height) else {
+            return false;
+        };
+        let bounds = label_box(Point::new(x, y), width + 2.0 * GAP, height + 2.0 * GAP);
+        segment_hits_box(part.0, part.1, bounds)
+    };
+    let own = |node: &Node| {
+        [&edge.start, &edge.end]
+            .into_iter()
+            .any(|end| *end == node.id || (node.is_group && holds(node, end, nodes)))
+    };
+    nodes
+        .iter()
+        .any(|node| hit(node.x, node.y, node.width, node.height) && !own(node))
+        || edges.iter().any(|other| {
+            !other.label.is_empty() && hit(other.x, other.y, other.width, other.height)
+        })
+}
+
+/// Whether the node `id` stands in `group`, or in a group inside it.
+fn holds(group: &Node, id: &str, nodes: &[Node]) -> bool {
+    let parent = |id: &str| {
+        nodes
+            .iter()
+            .find(|node| node.id == id)?
+            .parent_id
+            .as_deref()
+    };
+    let mut at = parent(id);
+    for _ in nodes {
+        match at {
+            Some(inside) if inside != group.id => at = parent(inside),
+            _ => break,
+        }
+    }
+    at == Some(&group.id)
+}
+
+/// Whether one of `others` runs along a part of a route, so close that the two read as one line.
+/// Along the bus, it also keeps the room of a marker beside its ends.
+fn beside(side: Side, part: (Point, Point), others: &[&Edge]) -> bool {
+    let bus = (side.along(part.0) - side.along(part.1)).abs() < EPSILON;
+    let room = if bus { CLEARANCE } else { 0.0 };
+    // A point as its place along the part and its distance from it.
+    let place = |point: Point| {
+        if bus {
+            (side.across(point), side.along(point) - side.along(part.0))
+        } else {
+            (side.along(point), side.across(point) - side.across(part.0))
+        }
+    };
+    let (from, to) = (place(part.0).0, place(part.1).0);
+    others
+        .iter()
+        .flat_map(|edge| edge.points.windows(2))
+        .any(|run| {
+            let ((a, near), (b, far)) = (place(run[0]), place(run[1]));
+            near.abs() < APART
+                && far.abs() < APART
+                && a.min(b) < from.max(to) + room
+                && a.max(b) > from.min(to) - room
+        })
 }
 
 /// Whether the route is orthogonal: every segment runs along or across the side.
@@ -461,26 +542,105 @@ mod tests {
         assert_eq!(beside(across), [(-30.0, 50.0), (-10.0, 70.0)]);
     }
 
+    /// The points of the routes of `edges` after the step.
+    fn merged(mut edges: Vec<Edge>, nodes: &[Node]) -> Vec<Vec<(f64, f64)>> {
+        merge_generalizations(&mut edges, nodes);
+        edges
+            .iter()
+            .map(|edge| edge.points.iter().map(|point| (point.x, point.y)).collect())
+            .collect()
+    }
+
     #[test]
     fn a_child_does_not_run_back_to_a_bus() {
-        // The first child stands at 60, so it cannot turn at 70, where the second one does, and
-        // the line at 50 is taken.
+        // The first child stands at 60, so it cannot turn at 70, where the second one does, and the
+        // second one cannot turn at 50, where another edge runs on its side: each keeps its turn.
+        let routes = merged(
+            vec![
+                edge(
+                    "P",
+                    "A",
+                    &[(-30.0, 20.0), (-30.0, 50.0), (-80.0, 50.0), (-80.0, 60.0)],
+                ),
+                edge(
+                    "P",
+                    "B",
+                    &[(-10.0, 20.0), (-10.0, 70.0), (80.0, 70.0), (80.0, 100.0)],
+                ),
+                part(30.0, 50.0, 160.0),
+            ],
+            &[node("P", 0.0, 0.0)],
+        );
+        assert_eq!(
+            routes[..2],
+            [
+                [(0.0, 20.0), (0.0, 50.0), (-80.0, 50.0), (-80.0, 60.0)],
+                [(0.0, 20.0), (0.0, 70.0), (80.0, 70.0), (80.0, 100.0)],
+            ]
+        );
+    }
+
+    /// Where the edge of `B` turns, which leads around the place of `A`, from x = -130 to -30 and
+    /// y = 100 to 140, beside `nodes` and a label with its center at `label`.
+    fn around(nodes: &[Node], label: Option<(f64, f64)>) -> f64 {
+        let mut all = vec![node("P", 0.0, 0.0)];
+        all.extend_from_slice(nodes);
         let mut edges = vec![
             edge(
                 "P",
                 "A",
-                &[(-30.0, 20.0), (-30.0, 50.0), (-80.0, 50.0), (-80.0, 60.0)],
+                &[(-10.0, 20.0), (-10.0, 50.0), (-80.0, 50.0), (-80.0, 100.0)],
             ),
             edge(
                 "P",
                 "B",
-                &[(-10.0, 20.0), (-10.0, 70.0), (80.0, 70.0), (80.0, 100.0)],
+                &[(10.0, 20.0), (10.0, 160.0), (-60.0, 160.0), (-60.0, 200.0)],
             ),
-            part(30.0, 50.0, 160.0),
         ];
-        let before: Vec<Vec<Point>> = edges.iter().map(|edge| edge.points.clone()).collect();
-        merge_generalizations(&mut edges, &[node("P", 0.0, 0.0)]);
-        assert!(edges.iter().map(|edge| &edge.points).eq(&before));
+        edges.extend(label.map(|(x, y)| Edge {
+            label: "label".to_owned(),
+            x: Some(x),
+            y: Some(y),
+            width: Some(40.0),
+            height: Some(20.0),
+            ..Edge::default()
+        }));
+        let routes = merged(edges, &all);
+        assert_eq!(routes[0][..2], [(0.0, 20.0), (0.0, 50.0)]);
+        assert_eq!(routes[1][0], (0.0, 20.0));
+        assert_eq!(routes[1][2], (-60.0, routes[1][1].1));
+        routes[1][1].1
+    }
+
+    #[test]
+    fn an_edge_around_a_class_or_a_label_does_not_run_through_it() {
+        // Nothing stands in the way of the line of `B` up to the bus.
+        assert_eq!(around(&[], None), 50.0);
+        assert_eq!(around(&[], Some((-90.0, 120.0))), 50.0);
+        // The class or the label it leads around does.
+        assert_eq!(around(&[node("A", -80.0, 120.0)], None), 160.0);
+        assert_eq!(around(&[], Some((-80.0, 120.0))), 160.0);
+    }
+
+    #[test]
+    fn an_edge_leaves_only_the_namespaces_of_its_ends() {
+        let group = |id: &str, parent: Option<&str>| Node {
+            is_group: true,
+            parent_id: parent.map(str::to_owned),
+            width: Some(30.0),
+            ..node(id, -60.0, 120.0)
+        };
+        let child = |parent: &str| Node {
+            parent_id: Some(parent.to_owned()),
+            ..node("B", -60.0, 220.0)
+        };
+        let (outer, inner) = (group("outer", None), group("inner", Some("outer")));
+        assert_eq!(around(&[outer.clone(), child("outer")], None), 50.0);
+        assert_eq!(
+            around(&[outer.clone(), inner.clone(), child("inner")], None),
+            50.0
+        );
+        assert_eq!(around(&[outer, inner, child("outer")], None), 160.0);
     }
 
     #[test]
