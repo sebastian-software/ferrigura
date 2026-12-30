@@ -1,14 +1,13 @@
 //! The parsers against Mermaid's own verdicts, on the texts of its conformance suite: whether each
 //! text of `tests/corpus/mermaid.json`, written by `tools/port/mermaid-corpus.ts`, is accepted.
 //!
-//! `tests/corpus/known-differences.json` lists the texts on which ferrigura differs, each with its
-//! reason. The list is checked exactly, so a new difference, or a difference that goes away, fails
-//! the test.
+//! `tests/corpus/known-differences.json` lists the texts on which ferrigura differs, under the reason
+//! they differ for. The list is checked exactly, so a new difference, or a difference that goes away,
+//! fails the test.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
-use ferrigura_syntax::Diagram;
 use serde_json::Value;
 
 fn corpus_file(name: &str) -> Value {
@@ -19,33 +18,38 @@ fn corpus_file(name: &str) -> Value {
     serde_json::from_str(&text).expect("the corpus file is JSON")
 }
 
-/// Whether ferrigura takes the text. An XY chart without a plot parses and fails when it is drawn,
-/// where Mermaid already rejects the text (`docs/diagrams/xychart.md`).
-fn verdict(source: &str) -> Result<(), String> {
-    match ferrigura_syntax::parse(source) {
-        Ok(Diagram::XyChart(chart)) if chart.plots.is_empty() => Err("no plot".to_owned()),
-        Ok(_) => Ok(()),
-        Err(error) => Err(error.to_string()),
+/// The reason of each known difference by the id of its text.
+fn known_differences() -> BTreeMap<String, String> {
+    let groups: BTreeMap<String, Vec<String>> =
+        serde_json::from_value(corpus_file("known-differences.json")).expect("ids by reason");
+    let mut known = BTreeMap::new();
+    for (reason, ids) in groups {
+        for id in ids {
+            let other = known.insert(id.clone(), reason.clone());
+            assert!(other.is_none(), "{id}: listed twice");
+        }
     }
+    known
 }
 
 #[test]
 fn every_verdict_is_mermaids_but_for_the_known_differences() {
     let corpus = corpus_file("mermaid.json");
     let cases = corpus["cases"].as_array().expect("the cases");
-    assert!(cases.len() >= 2800, "the corpus is the floor of the cases");
-    let mut known: BTreeMap<String, String> =
-        serde_json::from_value(corpus_file("known-differences.json")).expect("reasons by id");
+    assert!(cases.len() >= 4800, "the corpus is the floor of the cases");
+    let mut known = known_differences();
+    let mut seen = BTreeSet::new();
     let mut failures = Vec::new();
     for case in cases {
         let id = case["id"].as_str().expect("an id");
+        assert!(seen.insert(id), "{id}: two texts have this id");
         let source = case["source"].as_str().expect("a source");
         let accepts = case["accepts"].as_bool().expect("a verdict");
-        let taken = verdict(source);
-        let differs = taken.is_ok() != accepts;
+        let parsed = ferrigura_syntax::parse(source);
+        let differs = parsed.is_ok() != accepts;
         match (differs, known.remove(id)) {
-            (true, None) => failures.push(match taken {
-                Ok(()) => format!("{id}: accepted, and Mermaid rejects it"),
+            (true, None) => failures.push(match parsed {
+                Ok(_) => format!("{id}: accepted, and Mermaid rejects it"),
                 Err(error) => format!("{id}: rejected, and Mermaid accepts it: {error}"),
             }),
             (false, Some(reason)) => {

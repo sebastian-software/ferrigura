@@ -115,14 +115,14 @@ limit or cancellation inside `render`; services can apply their own process limi
 
 ### Mermaid's conformance suite
 
-`crates/ferrigura-syntax/tests/mermaid_corpus.rs` compares the parsers with Mermaid's verdicts on the texts of its conformance suite. To move to another version of Mermaid, check it out and write the texts again:
+`crates/ferrigura-syntax/tests/mermaid_corpus.rs` compares the parsers with Mermaid's verdicts on the texts of its conformance suite and its `e2e/diagrams`. To move to another version of Mermaid, check it out and write the texts again:
 
 ```bash
 pnpm -C tools/port port:mermaid-corpus <Mermaid checkout>
 cargo test -p ferrigura-syntax --test mermaid_corpus
 ```
 
-The test names every text on which ferrigura newly differs or no longer differs. Fix the parser, or edit `known-differences.json` beside the texts and give the reason. The version in [docs/diagrams/README.md](./diagrams/README.md#mermaids-version) follows the texts.
+The test names every text on which ferrigura newly differs or no longer differs. Fix the parser, or edit `known-differences.json` beside the texts and give the reason. The version and the numbers in [docs/diagrams/README.md](./diagrams/README.md#version-of-mermaid) follow the texts.
 
 ### Public API
 

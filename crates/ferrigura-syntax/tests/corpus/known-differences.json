@@ -1,26 +1,110 @@
 {
-  "flowchart-cases/swimlane, blank before shape data: no blank": "Ferrigura does not draw swimlane diagrams.",
-  "flowchart-cases/swimlane, blank before shape data: space": "Ferrigura does not draw swimlane diagrams.",
-  "flowchart-cases/swimlane, blank before shape data: tab": "Ferrigura does not draw swimlane diagrams.",
-  "flowchart-cases/swimlane, blank before shape data: edge target": "Ferrigura does not draw swimlane diagrams.",
-  "flowchart-cases/swimlane, blank before shape data: ampersand chain": "Ferrigura does not draw swimlane diagrams.",
-  "v12-specs/parser/flow-style.spec.js#7": "Mermaid reads the color `#…;` as an entity, which takes the semicolon that ends the statement; ferrigura keeps the color and the end.",
-  "v12-specs/parser/flow-style.spec.js#8": "Mermaid reads the color `#…;` as an entity, which takes the semicolon that ends the statement; ferrigura keeps the color and the end.",
-  "v12-specs/parser/flow-style.spec.js#15": "Mermaid reads the color `#…;` as an entity, which takes the semicolon that ends the statement; ferrigura keeps the color and the end.",
-  "state-cases/edge/floating note": "Mermaid reads one floating note and fails on the next; ferrigura reads both.",
-  "class-cases/lexer case 10": "Ferrigura passes over an `accDescr {` with nothing after it.",
-  "class-cases/lexer case 14": "Ferrigura passes over the open parenthesis of a callback with nothing after it.",
-  "class-cases/lexer case 21": "Mermaid reads the color `#…;` as an entity, so no semicolon is left; ferrigura keeps the color, and a semicolon between the declarations of this type's styles is an error.",
-  "er-cases/preprocessing 4": "Mermaid reads the color `#…;` as an entity, so no semicolon is left; ferrigura keeps the color, and a semicolon between the declarations of this type's styles is an error.",
-  "er-cases/preprocessing 5": "Mermaid reads the color `#…;` as an entity, so no semicolon is left; ferrigura keeps the color, and a semicolon between the declarations of this type's styles is an error.",
-  "er-cases/preprocessing 7": "Mermaid reads the color `#…;` as an entity, so no semicolon is left; ferrigura keeps the color, and a semicolon between the declarations of this type's styles is an error.",
-  "sequence-cases/edge case 9": "A single `%` starts a comment in Mermaid's sequence diagrams; ferrigura takes two.",
-  "sequence-cases/edge case 35": "An empty `accTitle:` at the end of the text is an error.",
-  "sequence-cases/deactivation before x actor: line break after the arrow": "A receiver on the line after its arrow is an error.",
-  "pie-cases/line separators 6": "A line separator (U+2028) at the start of a line is an error.",
-  "pie-cases/line separators 9": "A line separator (U+2028) at the start of a line is an error.",
-  "pie-cases/quirk 57": "A directive after a value takes the line break with it, so the next section is an error.",
-  "pie-cases/quirk 58": "Ferrigura reads the text after a directive that follows a value as a comment.",
-  "xychart-cases/md-string-dead-rule-text": "The text spells out a rule of Mermaid's lexer that only matches its own source.",
-  "xychart-cases/md-string-dead-rule-upper": "The text spells out a rule of Mermaid's lexer that only matches its own source."
+  "Ferrigura does not draw swimlane diagrams.": [
+    "flowchart/flowchart-cases/swimlane, blank before shape data: no blank",
+    "flowchart/flowchart-cases/swimlane, blank before shape data: space",
+    "flowchart/flowchart-cases/swimlane, blank before shape data: tab",
+    "flowchart/flowchart-cases/swimlane, blank before shape data: edge target",
+    "flowchart/flowchart-cases/swimlane, blank before shape data: ampersand chain"
+  ],
+  "Mermaid reads the color `#…;` as an entity, which takes the semicolon that ends the statement; ferrigura keeps the color and the end.": [
+    "flowchart/v12-specs/parser/flow-style.spec.js#7",
+    "flowchart/v12-specs/parser/flow-style.spec.js#8",
+    "flowchart/v12-specs/parser/flow-style.spec.js#15"
+  ],
+  "Mermaid reads one floating note and fails on the next; ferrigura reads both.": [
+    "state/state-cases/edge/floating note"
+  ],
+  "Ferrigura passes over an `accDescr {` with nothing after it.": [
+    "class/class-cases/lexer case 10"
+  ],
+  "Ferrigura passes over the open parenthesis of a callback with nothing after it.": [
+    "class/class-cases/lexer case 14"
+  ],
+  "Mermaid reads the color `#…;` as an entity, so no semicolon is left; ferrigura keeps the color, and a semicolon between the declarations of this type's styles is an error.": [
+    "class/class-cases/lexer case 21",
+    "er/er-cases/preprocessing 4",
+    "er/er-cases/preprocessing 7"
+  ],
+  "A single `%` starts a comment in Mermaid's sequence diagrams; ferrigura takes two.": [
+    "sequence/sequence-cases/edge case 9"
+  ],
+  "An empty `accTitle:` at the end of the text is an error.": [
+    "sequence/sequence-cases/edge case 35"
+  ],
+  "A receiver on the line after its arrow is an error.": [
+    "sequence/sequence-cases/deactivation before x actor: line break after the arrow"
+  ],
+  "A line separator (U+2028) at the start of a line is an error.": [
+    "pie/pie-cases/line separators 6",
+    "pie/pie-cases/line separators 9"
+  ],
+  "A directive after a value takes the line break with it, so the next section is an error.": [
+    "pie/pie-cases/quirk 57"
+  ],
+  "Ferrigura reads the text after a directive that follows a value as a comment.": [
+    "pie/pie-cases/quirk 58"
+  ],
+  "The text spells out a rule of Mermaid's lexer that only matches its own source.": [
+    "xychart/xychart-cases/md-string-dead-rule-text",
+    "xychart/xychart-cases/md-string-dead-rule-upper"
+  ],
+  "Ferrigura does not read diagrams inside the blocks of a flowchart or a state diagram.": [
+    "e2e/flowchart/baseline/embedded/class-untitled.mmd",
+    "e2e/flowchart/baseline/embedded/eventmodeling-data-indented.mmd",
+    "e2e/flowchart/baseline/embedded/folded-in-subgraph.mmd",
+    "e2e/flowchart/baseline/embedded/folded.mmd",
+    "e2e/flowchart/baseline/embedded/in-subgraph.mmd",
+    "e2e/flowchart/baseline/embedded/mindmap-and-pie.mmd",
+    "e2e/flowchart/baseline/embedded/nested-four-deep.mmd",
+    "e2e/flowchart/baseline/embedded/nested-three-levels.mmd",
+    "e2e/flowchart/baseline/embedded/sequence-titled.mmd",
+    "e2e/flowchart/baseline/embedded/state-braces.mmd",
+    "e2e/flowchart/nightly-check/embedded/987-unmentioned-node.mmd",
+    "e2e/state-diagram-v2/baseline/embedded/eventmodeling-data-indented.mmd",
+    "e2e/state-diagram-v2/baseline/embedded/flowchart-nested.mmd",
+    "e2e/state-diagram-v2/baseline/embedded/folded-in-composite.mmd",
+    "e2e/state-diagram-v2/baseline/embedded/folded.mmd",
+    "e2e/state-diagram-v2/baseline/embedded/in-composite.mmd",
+    "e2e/state-diagram-v2/baseline/embedded/sequence-titled.mmd"
+  ],
+  "The text is an info diagram, which ferrigura does not draw.": [
+    "e2e/state-diagram-v2/nightly-check/v2-should-render-a-simple-info.mmd"
+  ],
+  "Ferrigura reads an XY chart without a plot, or with nothing but its header, and reports the missing plot when it draws the chart.": [
+    "xychart/xychart-cases/header-alone",
+    "xychart/xychart-cases/header-no-newline-after",
+    "xychart/xychart-cases/acc-descr-multiline-unclosed",
+    "xychart/xychart-cases/acc-title-empty",
+    "xychart/xychart-cases/unclosed-directive-after-range",
+    "xychart/xychart-cases/unclosed-directive-in-title",
+    "xychart/v12-specs/parser/xychart.jison.spec.ts#3",
+    "xychart/v12-specs/parser/xychart.jison.spec.ts#4",
+    "xychart/v12-specs/parser/xychart.jison.spec.ts#5",
+    "xychart/v12-specs/parser/xychart.jison.spec.ts#6",
+    "xychart/v12-specs/parser/xychart.jison.spec.ts#8",
+    "xychart/v12-specs/parser/xychart.jison.spec.ts#9",
+    "xychart/v12-specs/parser/xychart.jison.spec.ts#10",
+    "xychart/v12-specs/parser/xychart.jison.spec.ts#11",
+    "xychart/v12-specs/parser/xychart.jison.spec.ts#12",
+    "xychart/v12-specs/parser/xychart.jison.spec.ts#14",
+    "xychart/v12-specs/parser/xychart.jison.spec.ts#15",
+    "xychart/v12-specs/parser/xychart.jison.spec.ts#16",
+    "xychart/v12-specs/parser/xychart.jison.spec.ts#17",
+    "xychart/v12-specs/parser/xychart.jison.spec.ts#20",
+    "xychart/v12-specs/parser/xychart.jison.spec.ts#21",
+    "xychart/v12-specs/parser/xychart.jison.spec.ts#22",
+    "xychart/v12-specs/parser/xychart.jison.spec.ts#23",
+    "xychart/v12-specs/parser/xychart.jison.spec.ts#24",
+    "xychart/v12-specs/parser/xychart.jison.spec.ts#25",
+    "xychart/v12-specs/parser/xychart.jison.spec.ts#26",
+    "xychart/v12-specs/parser/xychart.jison.spec.ts#27",
+    "xychart/v12-specs/parser/xychart.jison.spec.ts#28",
+    "xychart/v12-specs/parser/xychart.jison.spec.ts#29",
+    "xychart/v12-specs/parser/xychart.jison.spec.ts#32",
+    "xychart/xychart-recovery/no-plot-at-all",
+    "xychart/xychart-recovery/an-unclosed-directive-that-took-every-plot-leaves-no-plot"
+  ],
+  "Mermaid reads the color `#f00;` as an entity, which leaves one semicolon at the end; ferrigura keeps the color, and the second semicolon is an error.": [
+    "er/er-cases/preprocessing 5"
+  ]
 }

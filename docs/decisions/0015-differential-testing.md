@@ -7,7 +7,7 @@
 ferrigura verifies each layer independently in Rust and in targeted browser checks (`tools/port`).
 
 1. **Ported specs and parser tests.** Every supported diagram type carries Rust parser and model tests covering Mermaid syntax, front matter, directives, configuration, theme variables, YAML, and Markdown.
-2. **Mermaid's conformance suite.** The texts of Mermaid's own suite for the supported types are committed with Mermaid's verdict on each (`crates/ferrigura-syntax/tests/corpus/mermaid.json`), and the parsers must accept and reject what Mermaid does. Texts on which ferrigura differs are listed with their reasons, and the list is checked exactly.
+2. **Mermaid's conformance suite.** The texts of Mermaid's own suite for the supported types are committed with Mermaid's verdict on each (`crates/ferrigura-syntax/tests/corpus/mermaid.json`), and the parsers must accept and reject what Mermaid does. Texts on which ferrigura differs are listed under their reasons, and the list is checked exactly.
 3. **Captured layout and math corpora.** Each ported engine (`ferrigura-elk`, `ferrigura-cose`, `ferrigura-path`, `ferrigura-jsmath`, `ferrigura-text`) is checked against its committed input/output corpus in its crate ([0012](./0012-layout-engines-ported-exactly.md)).
 4. **Browser font checks.** Chromium on macOS verifies registered font metrics, placeholder fallback, supplied font families across custom renderers, and host font aliases against ferrigura's Rust text engine.
 5. **Visual regression.** Pull requests render the visual corpus (`tools/port/visual/corpus.txt`) with the base and proposed CLI in Chromium and report exact pixel differences.
