@@ -3,10 +3,16 @@
 
 use ferrigura_syntax::preprocess::prepare;
 use ferrigura_syntax::url::SecurityLevel;
-use ferrigura_syntax::{flowchart, gantt, state};
+use ferrigura_syntax::{class, flowchart, gantt, state};
 
 fn of_flowchart(text: &str) -> Vec<String> {
     let parsed = flowchart::parse_with_warnings(text, flowchart::Options::default());
+    parsed.unwrap_or_else(|error| panic!("{text}\n{error}")).1
+}
+
+fn of_class(text: &str) -> Vec<String> {
+    let options = class::Options::default();
+    let parsed = class::parse_prepared_with_warnings(&prepare(text).unwrap(), options);
     parsed.unwrap_or_else(|error| panic!("{text}\n{error}")).1
 }
 
@@ -52,6 +58,12 @@ fn a_click_callback_is_named_also_beside_a_link() {
     assert_eq!(
         of_flowchart("flowchart LR\nA --> B\nclick A run\nclick B href \"https://example.com\""),
         [callback("A")]
+    );
+    assert_eq!(
+        of_class(
+            "classDiagram\ncallback A \"run\"\nA <|-- B\nclick B call run()\nlink C \"https://example.com\""
+        ),
+        [callback("A"), callback("B")]
     );
     let gantt = "gantt\ndateFormat YYYY-MM-DD\nA :a, 2024-01-01, 3d\nB :b, 2024-01-02, 3d";
     let link = "href \"https://example.com\"";

@@ -230,7 +230,7 @@ pub fn class() -> Plugin {
         kind: DiagramType::Class,
         read: read_class,
         render: render_class,
-        warnings: |prepared, found| parse_class(prepared).map(|diagram| found.class(&diagram)),
+        warnings: |prepared, found| parse_class(prepared).map(|(_, parsed)| found.parsed(parsed)),
     }
 }
 
@@ -238,8 +238,8 @@ fn read_class(value: &Value, config: &mut MermaidConfig) {
     read_unified(value, config);
 }
 
-fn parse_class(prepared: &Prepared<'_>) -> Result<ClassDiagram, RenderError> {
-    Ok(class::parse_prepared(
+fn parse_class(prepared: &Prepared<'_>) -> Result<(ClassDiagram, Vec<String>), RenderError> {
+    Ok(class::parse_prepared_with_warnings(
         &prepared.source,
         class::Options::from_config(&prepared.view.effective),
     )?)
@@ -250,9 +250,10 @@ fn render_class(prepared: &Prepared<'_>, _options: &RenderOptions) -> Result<Str
     let mut section = Section::of(&prepared.view.config);
     section.tone = prepared.tone;
     section.roles = ferrigura_render::style::Roles::Class;
+    let (diagram, _) = parse_class(prepared)?;
     class_render::render(&Context {
         fonts: prepared.fonts,
-        diagram: &parse_class(prepared)?,
+        diagram: &diagram,
         section: &section,
         globals: &prepared.view.globals,
         theme: prepared.theme(),

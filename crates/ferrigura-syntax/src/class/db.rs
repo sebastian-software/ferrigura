@@ -16,7 +16,7 @@ use ferrigura_model::class::{
 use super::member::{Member, parse_member};
 use super::{Options, SecurityLevel};
 use crate::sanitize::{sanitize_text_once, sanitized};
-use crate::text::{is_js_space, js_trim};
+use crate::text::{callback_warning, is_js_space, js_trim};
 use crate::url::format_url;
 
 /// The prefix the reference puts on an id that starts with a digit (`MERMAID_DOM_ID_PREFIX`).
@@ -102,6 +102,8 @@ pub(crate) struct ClassDb {
     namespaces: OrderedMap<ClassNamespace>,
     namespace_stack: Vec<String>,
     style_classes: OrderedMap<ClassStyle>,
+    /// What the text sets and the model does not keep.
+    warnings: Vec<String>,
 }
 
 impl ClassDb {
@@ -120,6 +122,7 @@ impl ClassDb {
             namespaces: OrderedMap::new(),
             namespace_stack: Vec::new(),
             style_classes: OrderedMap::new(),
+            warnings: Vec::new(),
         }
     }
 
@@ -479,6 +482,7 @@ impl ClassDb {
             if let Some(class) = self.classes.get_mut(&name) {
                 class.have_callback = Some(true);
             }
+            self.warnings.push(callback_warning(&name));
         }
         self.set_css_class(ids, "clickable");
     }
@@ -605,7 +609,7 @@ impl ClassDb {
     }
 
     /// The model of the DB's state.
-    pub(crate) fn into_model(self) -> ClassDiagram {
+    pub(crate) fn into_model(self) -> (ClassDiagram, Vec<String>) {
         let mut diagram = ClassDiagram::new();
         diagram.title = self.title;
         diagram.acc_title = self.acc_title;
@@ -617,7 +621,7 @@ impl ClassDb {
         diagram.interfaces = self.interfaces;
         diagram.namespaces = self.namespaces.into_values();
         diagram.style_classes = self.style_classes.into_values();
-        diagram
+        (diagram, self.warnings)
     }
 }
 

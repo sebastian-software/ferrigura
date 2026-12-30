@@ -40,6 +40,7 @@ runs out.
 - click callbacks, which an SVG does not run;
 - edge curves (`curve`, `linkStyle … interpolate`), since the layout decides how an edge bends;
 - layouts, layout algorithms of a subgraph, and themes that ferrigura does not have;
+- a `layout` in the section of a diagram type while the top level has none;
 - icons: a mindmap's are not drawn, a flowchart's are placeholders, and an actor's `@icon` needs the security level `loose` or `sandbox`;
 - `scale` and `hide empty description` in a state diagram, and the parent end `u` of an ER relationship;
 - settings that only the host can make: `look`, `htmlLabels` and the like, and the keys that the site lists in `secure`;

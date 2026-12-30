@@ -791,14 +791,21 @@ fn add_host_only(
     depth: usize,
     found: &mut Vec<String>,
 ) {
-    let Value::Object(map) = value else {
-        return;
-    };
     let fixed = match depth {
         0 => HOST_ONLY_KEYS,
         1 => host_only_keys_of(path),
         MAX_DEPTH.. => return,
         _ => &[],
+    };
+    let map = match value {
+        Value::Array(items) => {
+            for item in items {
+                add_host_only(item, secure, path, depth + 1, found);
+            }
+            return;
+        }
+        Value::Object(map) => map,
+        _ => return,
     };
     for (key, value) in map {
         let path = if path.is_empty() {
@@ -1398,6 +1405,7 @@ mod tests {
             "maxEdges": 5,
             "elk": { "deeper": { "nodePlacement": 1 } },
             "flowchart": { "theme": "dark", "curve": "linear" },
+            "themeVariables": [{ "theme": 1 }],
         });
         assert_eq!(
             site.host_only_settings(&directive),
@@ -1405,7 +1413,8 @@ mod tests {
                 "elk.deeper.nodePlacement",
                 "flowchart.theme",
                 "maxEdges",
-                "theme"
+                "theme",
+                "themeVariables.theme"
             ]
         );
         // What lies deeper than a configuration can is not read, so it is not named either.

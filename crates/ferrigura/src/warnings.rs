@@ -7,7 +7,6 @@
 use std::collections::HashSet;
 use std::fmt;
 
-use ferrigura_model::class::ClassDiagram;
 use ferrigura_model::config::SiteConfig;
 use ferrigura_model::er::{Cardinality, ErDiagram};
 use ferrigura_model::flowchart::FlowchartDiagram;
@@ -63,12 +62,6 @@ impl Warnings {
         }
     }
 
-    fn callback(&mut self, id: &str) {
-        self.add(format!(
-            "the click callback of {id:?} has no effect: the SVG runs no script"
-        ));
-    }
-
     /// The settings of the text's front matter and directives.
     pub(crate) fn settings(&mut self, directive: &Value, site: &SiteConfig, kind: DiagramType) {
         let host_only = site.host_only_settings(directive);
@@ -102,12 +95,21 @@ impl Warnings {
         ) {
             return;
         }
-        for layout in texts("layout") {
-            if !has_layout(kind, layout) {
-                self.add(format!(
-                    "the layout {layout:?} is not available: ferrigura uses another one"
-                ));
+        // A layout in the section replaces the one of the top level, and nothing where that has none.
+        let open = directive.get("layout").filter(|_| is_open("layout"));
+        let is_set = |layout: &Value| !layout.is_null();
+        if open.is_some_and(is_set) || site.settings().get("layout").is_some_and(is_set) {
+            for layout in texts("layout") {
+                if !has_layout(kind, layout) {
+                    self.add(format!(
+                        "the layout {layout:?} is not available: ferrigura uses another one"
+                    ));
+                }
             }
+        } else if !texts("layout").is_empty() {
+            self.add(format!(
+                "the setting \"{section}.layout\" has no effect without a \"layout\" on the top level"
+            ));
         }
         if kind != DiagramType::Mindmap {
             for curve in texts("curve") {
@@ -169,16 +171,6 @@ impl Warnings {
             .any(|relationship| ends(&relationship.rel_spec))
         {
             self.add("the parent end \"u\" of a relationship is drawn without a marker".to_owned());
-        }
-    }
-
-    pub(crate) fn class(&mut self, diagram: &ClassDiagram) {
-        for class in diagram
-            .classes
-            .iter()
-            .filter(|class| class.have_callback == Some(true))
-        {
-            self.callback(&class.id);
         }
     }
 

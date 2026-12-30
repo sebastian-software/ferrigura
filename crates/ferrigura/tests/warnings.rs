@@ -45,6 +45,7 @@ fn a_text_that_is_drawn_as_written_has_no_warnings() {
         "quadrantChart\n  A: [0.1, 0.2]",
         "---\nconfig:\n  theme: dark\n  layout: elk\n  curve: rounded\n---\nflowchart LR\n  A --> B",
         "---\nconfig:\n  layout: tidy-tree\n---\nmindmap\n  root\n    a",
+        "---\nconfig:\n  layout: elk\n  mindmap: {layout: tidy-tree}\n---\nmindmap\n  root\n    a",
         "%%{init: {\"theme\": \"base\", \"layout\": \"dagre\", \"curve\": \"basis\"}}%%\npie\n  \"a\" : 1",
     ] {
         assert_eq!(warnings(text), [""; 0], "{text}");
@@ -117,6 +118,16 @@ fn what_a_warning_names_does_not_change_the_drawing() {
             "the layout \"tala\" is not available: ferrigura uses another one",
         ),
         (
+            front("mindmap: {layout: tidy-tree}", mindmap),
+            mindmap,
+            "the setting \"mindmap.layout\" has no effect without a \"layout\" on the top level",
+        ),
+        (
+            front("flowchart: {layout: tala}", flowchart),
+            flowchart,
+            "the setting \"flowchart.layout\" has no effect without a \"layout\" on the top level",
+        ),
+        (
             front("layout: dagre", mindmap),
             mindmap,
             "the layout \"dagre\" is not available: ferrigura uses another one",
@@ -139,6 +150,10 @@ fn a_click_callback_is_named_by_its_target() {
         (
             "classDiagram\n  A <|-- B\n  callback B \"run\"\n  link A \"https://example.com\"",
             &["B"],
+        ),
+        (
+            "classDiagram\n  callback A \"run\"\n  A <|-- B\n  click B call run()",
+            &["A", "B"],
         ),
         (
             "gantt\n  dateFormat YYYY-MM-DD\n  A : a, 2024-01-01, 3d\n  B : b, 2024-01-02, 3d\n  click a call run()\n  click b href \"https://example.com\"",

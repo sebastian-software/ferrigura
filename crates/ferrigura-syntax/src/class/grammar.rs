@@ -18,12 +18,13 @@ use crate::text::js_trim;
 /// The deepest namespace nesting that the class parser allows.
 const MAX_DEPTH: usize = 128;
 
-/// Parses the prepared text of a class diagram into the DB's state, and returns the model.
+/// Parses the prepared text of a class diagram into the DB's state, and returns the model with the
+/// warnings.
 pub(crate) fn parse(
     text: &str,
     line_offset: usize,
     db: ClassDb,
-) -> Result<ClassDiagram, ParseError> {
+) -> Result<(ClassDiagram, Vec<String>), ParseError> {
     let source = Source::new(text, line_offset);
     let tokens = tokenize(text).map_err(|error| source.error(error.offset, "Unrecognized text"))?;
     let mut parser = Parser {

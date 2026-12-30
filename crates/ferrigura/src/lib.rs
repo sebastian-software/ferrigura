@@ -332,9 +332,12 @@ impl Renderer {
         let (source, kind) = detect_source(text)?;
         let plugin = self.plugin(kind)?;
         let options = RenderOptions::default();
+        // The settings as the text has them, with those that the site keeps to itself. Where they
+        // cannot be read, `prepare` returns the error.
+        let settings = read_settings(&source, kind).unwrap_or_default();
         let prepared = self.prepare(text, source, &options, plugin, max_edges, None)?;
         let mut found = Warnings::default();
-        found.settings(&prepared.directive, prepared.site, kind);
+        found.settings(&settings, &self.site, kind);
         plugin.warnings(&prepared, &mut found)?;
         Ok(found.into_vec())
     }
@@ -656,8 +659,7 @@ impl Renderer {
         source: &preprocess::Prepared,
         kind: DiagramType,
     ) -> Result<Value, ParseError> {
-        let mut directive = config::read_prepared(source, Some(kind))?;
-        ferrigura_model::config::bound_layout_sizes(&mut directive);
+        let mut directive = read_settings(source, kind)?;
         self.site.drop_secure_keys(&mut directive);
         Ok(directive)
     }
@@ -1396,6 +1398,13 @@ fn resolve_tone(scheme: Option<ColorScheme>, view: &View) -> Tone {
             Theme::ReduxColor => Tone::Light,
         },
     }
+}
+
+/// The settings of a text's front matter and directives, as the text has them.
+fn read_settings(source: &preprocess::Prepared, kind: DiagramType) -> Result<Value, ParseError> {
+    let mut settings = config::read_prepared(source, Some(kind))?;
+    ferrigura_model::config::bound_layout_sizes(&mut settings);
+    Ok(settings)
 }
 
 /// Whether a value is an object without keys, which is what a text without directives gives.
