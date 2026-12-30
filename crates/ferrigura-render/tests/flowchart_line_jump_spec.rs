@@ -17,7 +17,7 @@ use ferrigura_render::unified::line_jumps::{
     EdgeGeom, JumpStyle, LineJumpConfig, Rewrite, apply_jumps, curve_supports_line_hops,
     find_edge_intersections, rewrite_dash_array,
 };
-use ferrigura_render::unified::markers::FLOWCHART;
+use ferrigura_render::unified::markers::{CLASS, FLOWCHART};
 
 const ARC: LineJumpConfig = LineJumpConfig {
     jump_radius: 1.0,
@@ -299,6 +299,26 @@ fn returns_plain_polylines_for_every_edge_when_disabled() {
         plain[0].svg
     );
     assert_eq!(d_attribute(&plain[1].svg), d_attribute(&hopped[1].svg));
+}
+
+#[test]
+fn a_hop_leaves_the_markers_of_a_relation_where_they_stand() {
+    // Ours: the markers of a class or an ER relation stop short of the card, with a hop or not.
+    let mut related = painted_edge("h", &[(0.0, 50.0), (200.0, 50.0)]);
+    "extension".clone_into(&mut related.arrow_type_start);
+    "composition".clone_into(&mut related.arrow_type_end);
+    let edges = [related, painted_edge("v", &[(100.0, 0.0), (100.0, 100.0)])];
+    let ends = |edges: &[Edge]| {
+        let config = MermaidConfig::default();
+        let painted = paint_paths(edges, "svg", CLASS, &Section::of(&config));
+        let d = d_attribute(&painted[0].svg).to_owned();
+        let first = d[1..].split([' ', 'L']).next().unwrap_or("").to_owned();
+        let last = d.rsplit('L').next().unwrap_or("").to_owned();
+        (d.contains('A'), first, last)
+    };
+    let (hops, first, last) = ends(&edges);
+    assert!(hops);
+    assert_eq!(ends(&edges[..1]), (false, first, last));
 }
 
 #[test]
