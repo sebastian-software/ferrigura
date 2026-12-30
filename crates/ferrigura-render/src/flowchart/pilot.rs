@@ -472,7 +472,7 @@ impl<'a> Room<'a> {
 
 /// The outline edges meet, for a node at `position`, as the shape is drawn: a circle or an
 /// ellipse around the node's origin, every other outline around the center of the shape's box.
-fn drawn_outline(shape: &ShapeOutput, position: Point) -> Vec<Point> {
+fn drawn_outline(shape: &ShapeOutput, position: Point) -> Outline {
     let center = match shape.intersect {
         Intersect::Circle { .. } | Intersect::Ellipse { .. } => position,
         _ => {
@@ -480,10 +480,94 @@ fn drawn_outline(shape: &ShapeOutput, position: Point) -> Vec<Point> {
             Point::new(position.x + drawn.x, position.y + drawn.y)
         }
     };
-    outline(&shape.intersect, shape.bbox.width, shape.bbox.height)
-        .into_iter()
-        .map(|point| Point::new(center.x + point.x, center.y + point.y))
-        .collect()
+    Outline::new(
+        &shape.intersect,
+        shape.bbox.width,
+        shape.bbox.height,
+        center,
+    )
+}
+
+/// The lines the edges of a node end on.
+struct Outline {
+    /// The outline of the drawing, a closed line.
+    drawing: Vec<Point>,
+    /// The box of the caption below the drawing, if it has one. No edge ends on its upper side,
+    /// which faces the drawing: beside a narrow drawing, that end would point at nothing.
+    caption: Option<BBox>,
+}
+
+impl Outline {
+    /// The outline of an intersect around `center`, for a box of this size.
+    fn new(intersect: &Intersect, width: f64, height: f64, center: Point) -> Self {
+        let (drawing, caption) = match intersect {
+            Intersect::Captioned {
+                outline: drawing,
+                size,
+                caption,
+            } => (outline(drawing, size.0, size.1), Some(*caption)),
+            _ => (outline(intersect, width, height), None),
+        };
+        Self {
+            drawing: drawing
+                .into_iter()
+                .map(|point| Point::new(center.x + point.x, center.y + point.y))
+                .collect(),
+            caption: caption.map(|caption| {
+                BBox::new(
+                    center.x + caption.x,
+                    center.y + caption.y,
+                    caption.width,
+                    caption.height,
+                )
+            }),
+        }
+    }
+
+    /// Where the line from `from` through `to` first meets the drawing or the caption.
+    fn meets(&self, from: Point, to: Point) -> Option<Point> {
+        let drawing = crossing(&self.drawing, from, to);
+        let caption = self.caption.and_then(|caption| {
+            let corners = [
+                Point::new(caption.x, caption.y),
+                Point::new(caption.right(), caption.y),
+                Point::new(caption.right(), caption.bottom()),
+                Point::new(caption.x, caption.bottom()),
+            ];
+            crossing(&corners, from, to).filter(|_| from.y > caption.y)
+        });
+        match (drawing, caption) {
+            (Some(drawing), Some(caption)) if from.distance(caption) < from.distance(drawing) => {
+                Some(caption)
+            }
+            (Some(drawing), _) => Some(drawing),
+            (None, caption) => caption,
+        }
+    }
+
+    /// The distance of a point from the lines an edge may end on.
+    #[cfg(any(test, feature = "tala"))]
+    fn distance(&self, point: Point) -> f64 {
+        let drawing = self
+            .drawing
+            .iter()
+            .zip(self.drawing.iter().cycle().skip(1))
+            .map(|(&first, &second)| segment_distance(point, first, second))
+            .fold(f64::INFINITY, f64::min);
+        let Some(caption) = self.caption else {
+            return drawing;
+        };
+        let sides = [
+            Point::new(caption.x, caption.y),
+            Point::new(caption.x, caption.bottom()),
+            Point::new(caption.right(), caption.bottom()),
+            Point::new(caption.right(), caption.y),
+        ];
+        sides
+            .windows(2)
+            .map(|side| segment_distance(point, side[0], side[1]))
+            .fold(drawing, f64::min)
+    }
 }
 
 // TALA places ports on the box or on its own outline for a shape. Move the end of the route
@@ -491,12 +575,12 @@ fn drawn_outline(shape: &ShapeOutput, position: Point) -> Vec<Point> {
 // the port stops short of the outline, before the painter pulls back the arrowhead. When the
 // extension misses the outline, the route continues from the port to the outline towards the
 // center. A cubic route keeps its control points and only moves its end.
-fn attach(points: &mut Vec<Point>, outline: &[Point], center: Point, is_curve: bool) {
+fn attach(points: &mut Vec<Point>, outline: &Outline, center: Point, is_curve: bool) {
     let last = points.len() - 1;
     let (adjacent, end) = (points[last - 1], points[last]);
-    if let Some(attachment) = crossing(outline, adjacent, end) {
+    if let Some(attachment) = outline.meets(adjacent, end) {
         points[last] = attachment;
-    } else if let Some(attachment) = crossing(outline, end, center) {
+    } else if let Some(attachment) = outline.meets(end, center) {
         if is_curve {
             points[last] = attachment;
         } else {
@@ -573,29 +657,12 @@ fn outline(intersect: &Intersect, width: f64, height: f64) -> Vec<Point> {
         Intersect::Cylinder { rx, ry } => arc(0.0, -h + ry, *rx, *ry, half, 2.0 * half)
             .chain(arc(0.0, h - ry, *rx, *ry, 0.0, half))
             .collect(),
-        // One closed line through the drawing and the caption below it: around the drawing from its
-        // lowest point, then around the caption. The gap between them counts as the caption's, so
-        // that no route ends inside it.
+        // The drawing's own outline, in its own size; [`Outline`] holds the caption.
         Intersect::Captioned {
             outline: drawing,
             size,
-            caption,
-        } => {
-            let mut points = outline(drawing, size.0, size.1);
-            let lowest = (0..points.len())
-                .max_by(|&a, &b| points[a].y.total_cmp(&points[b].y))
-                .unwrap_or_default();
-            points.rotate_left(lowest);
-            points.extend(points.first().copied());
-            let top = size.1 / 2.0;
-            points.extend([
-                Point::new(caption.right(), top),
-                Point::new(caption.right(), caption.bottom()),
-                Point::new(caption.x, caption.bottom()),
-                Point::new(caption.x, top),
-            ]);
-            points
-        }
+            ..
+        } => outline(drawing, size.0, size.1),
         Intersect::TiltedCylinder { rx, ry } => arc(w - rx, 0.0, *rx, *ry, -half / 2.0, half / 2.0)
             .chain(arc(-w + rx, 0.0, *rx, *ry, half / 2.0, 1.5 * half))
             .collect(),
@@ -931,12 +998,7 @@ fn outline_gaps(measured: &Measured) -> Vec<(String, String, f64)> {
                 continue;
             }
             let center = Point::new(node.x.unwrap_or_default(), node.y.unwrap_or_default());
-            let outline = drawn_outline(shape, center);
-            let gap = outline
-                .iter()
-                .zip(outline.iter().cycle().skip(1))
-                .map(|(&first, &second)| segment_distance(end, first, second))
-                .fold(f64::INFINITY, f64::min);
+            let gap = drawn_outline(shape, center).distance(end);
             gaps.push((edge.id.clone(), id.clone(), gap));
         }
     }
@@ -1151,12 +1213,7 @@ mod tests {
     fn gap(measured: &Measured, id: &str, point: Point) -> f64 {
         let node = vertex(measured, id);
         let position = Point::new(node.x.unwrap(), node.y.unwrap());
-        let outline = drawn_outline(&measured.shapes[id], position);
-        outline
-            .iter()
-            .zip(outline.iter().cycle().skip(1))
-            .map(|(&first, &second)| segment_distance(point, first, second))
-            .fold(f64::INFINITY, f64::min)
+        drawn_outline(&measured.shapes[id], position).distance(point)
     }
 
     /// Asserts that every edge end at a node of `ids` lies on its drawn outline.
@@ -1413,22 +1470,23 @@ mod tests {
             ),
         ] {
             let center = CenterBox::new(200.0, 100.0, width, height);
-            let outline = outline(&intersect, width, height)
-                .into_iter()
-                .map(|point| Point::new(point.x + 200.0, point.y + 100.0))
-                .collect::<Vec<_>>();
+            let outline = Outline::new(&intersect, width, height, Point::new(200.0, 100.0));
             for step in 0..72 {
                 let angle = f64::from(step) * std::f64::consts::PI / 36.0 + 0.01;
                 let (sin, cos) = ferrigura_jsmath::sin_cos(angle);
                 let far = Point::new(200.0 + 500.0 * cos, 100.0 + 500.0 * sin);
                 let crossing = intersect.intersect(center, far);
-                let gap = outline
-                    .iter()
-                    .zip(outline.iter().cycle().skip(1))
-                    .map(|(&first, &second)| segment_distance(crossing, first, second))
-                    .fold(f64::INFINITY, f64::min);
+                let gap = outline.distance(crossing);
                 assert!(gap < 0.02, "{intersect:?} at {angle}: {gap}");
             }
+        }
+    }
+
+    /// The outline of a drawing without a caption.
+    fn plain(drawing: &[Point]) -> Outline {
+        Outline {
+            drawing: drawing.to_vec(),
+            caption: None,
         }
     }
 
@@ -1443,7 +1501,7 @@ mod tests {
         let center = Point::new(0.0, 0.0);
         // A port on the box above the diamond's right half moves down onto its side.
         let mut points = vec![Point::new(15.0, -60.0), Point::new(15.0, -20.0)];
-        attach(&mut points, &diamond, center, false);
+        attach(&mut points, &plain(&diamond), center, false);
         assert_eq!(points, [Point::new(15.0, -60.0), Point::new(15.0, -10.0)]);
         // A port beside a narrow outline continues to it towards the center.
         let dot = [
@@ -1453,10 +1511,66 @@ mod tests {
             Point::new(-2.0, 0.0),
         ];
         let mut points = vec![Point::new(10.0, -60.0), Point::new(10.0, -20.0)];
-        attach(&mut points, &dot, center, false);
+        attach(&mut points, &plain(&dot), center, false);
         assert_eq!(points.len(), 3);
         assert_eq!(points[1], Point::new(10.0, -20.0));
         assert!((points[2].x - 2.0 / 3.0).abs() < 1e-9 && (points[2].y + 4.0 / 3.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_route_ends_at_the_drawing_or_at_the_caption_and_never_between_them() {
+        let captioned = Outline::new(
+            &Intersect::Captioned {
+                outline: Box::new(Intersect::Circle { radius: 18.0 }),
+                size: (36.0, 36.0),
+                caption: BBox::new(-50.0, 24.0, 100.0, 17.0),
+            },
+            100.0,
+            82.0,
+            Point::new(0.0, 0.0),
+        );
+        let end = |from: (f64, f64), port: (f64, f64)| {
+            let mut points = vec![Point::new(from.0, from.1), Point::new(port.0, port.1)];
+            attach(&mut points, &captioned, Point::new(0.0, 0.0), false);
+            points[points.len() - 1]
+        };
+        // From below: at the caption's lower side.
+        assert_eq!(end((0.0, 90.0), (0.0, 41.0)), Point::new(0.0, 41.0));
+        assert_eq!(end((30.0, 90.0), (30.0, 41.0)), Point::new(30.0, 41.0));
+        // From the side: at the drawing, or at the caption at its own height.
+        assert!(end((90.0, 0.0), (50.0, 0.0)).distance(Point::new(18.0, 0.0)) < 1e-2);
+        assert_eq!(end((90.0, 30.0), (50.0, 30.0)), Point::new(50.0, 30.0));
+        // From above beside the drawing, and from the side below it: on to the drawing.
+        for (from, port) in [
+            ((-22.0, -90.0), (-22.0, -41.0)),
+            ((-90.0, 21.0), (-50.0, 21.0)),
+        ] {
+            let end = end(from, port);
+            assert!(
+                (end.distance(Point::new(0.0, 0.0)) - 18.0).abs() < 0.01,
+                "{from:?}: {end:?}"
+            );
+        }
+    }
+
+    // Several edges into one side spread over it, up to a corner the drawing cuts off.
+    #[test]
+    fn elk_ends_the_edges_of_captioned_shapes_on_their_drawings() {
+        for shape in ["bpmn-start", "bpmn-gateway", "bpmn-data", "bpmn-data-store"] {
+            for direction in ["TB", "BT", "LR", "RL"] {
+                let source = format!(
+                    "flowchart {direction}\n  X@{{ shape: {shape}, label: \"A long caption\" }}\n  \
+                     A -->|A| X\n  B -->|B| X\n  C -->|C| X\n  D -->|D| X\n  E -->|E| X\n  \
+                     X --> F\n  X --> G"
+                );
+                with_measured(&source, |mut measured, config| {
+                    crate::unified::pipeline::lay_out_for_render(&mut measured, config)
+                        .expect("lays out");
+                    assert_eq!(measured.data.edges.len(), 7);
+                    assert_ends_on_outlines(&measured, &["X"]);
+                });
+            }
+        }
     }
 
     #[test]
@@ -1470,17 +1584,22 @@ mod tests {
         let center = Point::new(0.0, 0.0);
         // A route along the sides meets the side across it.
         let mut points = vec![Point::new(5.0, -60.0), Point::new(5.0, -20.0)];
-        attach(&mut points, &square, center, false);
+        attach(&mut points, &plain(&square), center, false);
         assert_eq!(points, [Point::new(5.0, -60.0), Point::new(5.0, -10.0)]);
         // A route that meets the outline neither ahead nor on its way to a center beyond the
         // outline keeps its end.
         let beside = vec![Point::new(50.0, -60.0), Point::new(50.0, -20.0)];
         let mut points = beside.clone();
-        attach(&mut points, &square, Point::new(100.0, 100.0), false);
+        attach(
+            &mut points,
+            &plain(&square),
+            Point::new(100.0, 100.0),
+            false,
+        );
         assert_eq!(points, beside);
         // A route without a last segment keeps its end.
         let mut points = vec![Point::new(30.0, 0.0), Point::new(30.0, 0.0)];
-        attach(&mut points, &square, center, false);
+        attach(&mut points, &plain(&square), center, false);
         assert_eq!(points, [Point::new(30.0, 0.0), Point::new(30.0, 0.0)]);
     }
 
@@ -1498,7 +1617,7 @@ mod tests {
             Point::new(10.0, -40.0),
             Point::new(10.0, -20.0),
         ];
-        attach(&mut points, &dot, Point::new(0.0, 0.0), true);
+        attach(&mut points, &plain(&dot), Point::new(0.0, 0.0), true);
         assert_eq!(points.len(), 4);
         assert_eq!(points[2], Point::new(10.0, -40.0));
         assert!((points[3].x - 2.0 / 3.0).abs() < 1e-9 && (points[3].y + 4.0 / 3.0).abs() < 1e-9);

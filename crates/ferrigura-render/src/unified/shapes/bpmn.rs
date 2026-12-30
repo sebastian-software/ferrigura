@@ -152,7 +152,16 @@ pub(super) fn data_object(input: &ShapeInput<'_>) -> Part {
         attribute("style", &styles.node),
         attribute("style", &unfilled(&styles.node)),
     );
-    captioned(input, svg, DATA_SIZE, Intersect::Rect)
+    let outline = Intersect::Polygon {
+        points: vec![
+            Point::new(-right, -bottom),
+            Point::new(right - DATA_FOLD, -bottom),
+            Point::new(right, DATA_FOLD - bottom),
+            Point::new(right, bottom),
+            Point::new(-right, bottom),
+        ],
+    };
+    captioned(input, svg, DATA_SIZE, outline)
 }
 
 /// `bpmnDataStore.ts`: a drum with three rings at its top.
@@ -173,15 +182,23 @@ pub(super) fn data_store(input: &ShapeInput<'_>) -> Part {
             number(offset - cap),
         ));
     }
-    captioned(
-        input,
-        svg,
-        (STORE_SIZE, STORE_SIZE),
-        Intersect::Cylinder {
-            rx: half,
-            ry: STORE_CAP,
-        },
-    )
+    // The caps as chords, from the left end of the upper one around the drum. The intersect of the
+    // cylinder shape (`Intersect::Cylinder`) is off by some units beside the caps of a drum as
+    // small as this one.
+    const CHORDS: u8 = 16;
+    let arc = |center: f64, from: f64| {
+        (0..=CHORDS).map(move |step| {
+            let angle = from + std::f64::consts::PI * f64::from(step) / f64::from(CHORDS);
+            let (sin, cos) = ferrigura_jsmath::sin_cos(angle);
+            Point::new(half * cos, center + STORE_CAP * sin)
+        })
+    };
+    let outline = Intersect::Polygon {
+        points: arc(-cap, std::f64::consts::PI)
+            .chain(arc(cap, 0.0))
+            .collect(),
+    };
+    captioned(input, svg, (STORE_SIZE, STORE_SIZE), outline)
 }
 
 /// `bpmnAnnotation.ts`: a bracket at the left of the text. It has no outline of its own, so edges
@@ -343,6 +360,19 @@ mod tests {
         let data = labeled("bpmn-data", 300.0, 17.0);
         assert_eq!(at(&data, -1000.0, 0.0), Point::new(-18.0, 0.0));
         assert_eq!(at(&data, 0.0, -1000.0), Point::new(0.0, -25.0));
+        // Towards the folded corner, the edge ends on the fold and not in the corner cut off.
+        let corner = at(&data, 700.0, -1000.0);
+        assert!((corner.x - corner.y - 33.0).abs() < 1e-9, "{corner:?}");
+        // The drum's side ends 6 before its top, where the cap starts.
+        let store = labeled("bpmn-data-store", 300.0, 17.0);
+        for (towards, end) in [
+            ((0.0, -1000.0), (0.0, -25.0)),
+            ((-1000.0, 0.0), (-25.0, 0.0)),
+            ((2500.0, -1900.0), (25.0, -19.0)),
+        ] {
+            let met = at(&store, towards.0, towards.1);
+            assert!(met.distance(Point::new(end.0, end.1)) < 1e-9, "{met:?}");
+        }
     }
 
     #[test]

@@ -592,6 +592,34 @@ fn tala_ends_edges_on_outlines_in_every_direction_and_in_groups() {
 
 #[cfg(feature = "tala")]
 #[test]
+fn tala_ends_edges_on_the_drawings_and_captions_of_bpmn_shapes() {
+    for direction in ["TB", "BT", "LR", "RL"] {
+        let text = format!(
+            r#"flowchart {direction}
+  S@{{ shape: bpmn-start, label: "Order received" }} -->|again| S
+  S --> T@{{ shape: bpmn-activity, label: "Check stock" }}
+  subgraph P[Warehouse]
+    T --> G@{{ shape: bpmn-gateway, label: "Is it still in stock?" }}
+    G -->|again| G
+    G --> W@{{ shape: bpmn-intermediate, label: "Wait for pickup" }}
+    G --> B@{{ shape: bpmn-boundary, label: "Supplier timeout" }}
+  end
+  W --> E@{{ shape: bpmn-end, label: "Order shipped" }}
+  B --> E
+  T -.-> D@{{ shape: bpmn-data, label: "Order" }}
+  W -.-> D
+  T -.-> I@{{ shape: bpmn-data-store, label: "Inventory" }}
+  I -.-> I
+  N@{{ shape: bpmn-annotation, label: "Once per hour" }} -.- T"#
+        );
+        let gaps = outline_gaps(&text);
+        assert_eq!(gaps.len(), 26, "{direction}");
+        assert_on_outline(&text, &gaps);
+    }
+}
+
+#[cfg(feature = "tala")]
+#[test]
 fn tala_renders_a_chain_past_the_probe_limits() {
     use std::fmt::Write as _;
 
