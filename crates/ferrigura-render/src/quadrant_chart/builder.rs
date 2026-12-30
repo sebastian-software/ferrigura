@@ -16,6 +16,9 @@ use crate::common::d3::LinearScale;
 /// The color of a point when its style gives no `strokeWidth` (`builder` 509).
 const DEFAULT_STROKE_WIDTH: &str = "0px";
 
+/// The part of its span an axis or quadrant text fills before it wraps, as in Mermaid 13.
+const WRAP_RATIO: f64 = 0.9;
+
 /// `verticalPos` of a text: `left` is written as the text-anchor `start`, `center` as `middle`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VerticalPos {
@@ -55,6 +58,13 @@ pub struct Text {
     pub horizontal_pos: HorizontalPos,
     /// The rotation in degrees: 0, or -90 for the y axis.
     pub rotation: f64,
+    /// The width at which the text wraps, in pixels along the text. The title and the labels of the
+    /// points never wrap (`f64::INFINITY`).
+    pub wrap_width: f64,
+    /// Whether the lines after the first push the text up from its point, away from the quadrants:
+    /// the title, the x-axis texts above the quadrants and the y-axis texts left of them (up in
+    /// their turned frame). Any other text grows down, or about its middle.
+    pub grows_up: bool,
 }
 
 /// The colors of the chart (`QuadrantBuilderThemeConfig`), read from the theme variables. A
@@ -314,6 +324,8 @@ fn points(
                     horizontal_pos: HorizontalPos::Top,
                     font_size: config.point_label_font_size,
                     rotation: 0.0,
+                    wrap_width: f64::INFINITY,
+                    grows_up: false,
                 },
                 // The default stroke is the theme's point fill, not the point's own color.
                 stroke_color: style
@@ -385,6 +397,8 @@ fn quadrants(
                     vertical_pos: VerticalPos::Center,
                     horizontal_pos,
                     rotation: 0.0,
+                    wrap_width: wrap_width(half_width),
+                    grows_up: false,
                 },
                 x,
                 y,
@@ -394,6 +408,12 @@ fn quadrants(
             }
         })
         .collect()
+}
+
+/// The width at which a text with `span` pixels of room wraps. A chart smaller than its axes leaves
+/// no room.
+fn wrap_width(span: f64) -> f64 {
+    span.max(0.0) * WRAP_RATIO
 }
 
 /// `getAxisLabels` (`builder` 286-382): the x texts, then the y texts, each when it is shown and
@@ -430,6 +450,17 @@ fn axis_labels(
     } else {
         0.0
     };
+    // Two texts share the side of the quadrants; a text on its own has all of it.
+    let x_wrap = wrap_width(if x_middle {
+        space.half_width
+    } else {
+        space.width
+    });
+    let y_wrap = wrap_width(if y_middle {
+        space.half_height
+    } else {
+        space.height
+    });
     let left_side = config.y_axis_position == "left";
 
     // The x labels: at the top under the title, or at the bottom under the quadrants.
@@ -454,6 +485,8 @@ fn axis_labels(
         vertical_pos: x_vertical,
         horizontal_pos: HorizontalPos::Top,
         rotation: 0.0,
+        wrap_width: x_wrap,
+        grows_up: x_position == "top",
     };
     let y_text = |text: &str, y: f64| Text {
         text: text.to_owned(),
@@ -464,6 +497,8 @@ fn axis_labels(
         vertical_pos: y_vertical,
         horizontal_pos: HorizontalPos::Top,
         rotation: -90.0,
+        wrap_width: y_wrap,
+        grows_up: left_side,
     };
 
     let mut labels = Vec::new();
@@ -554,6 +589,8 @@ fn title(config: &QuadrantChartConfig, data: &QuadrantChartDiagram, theme: &Them
         vertical_pos: VerticalPos::Center,
         horizontal_pos: HorizontalPos::Top,
         rotation: 0.0,
+        wrap_width: f64::INFINITY,
+        grows_up: true,
     }
 }
 
@@ -657,6 +694,51 @@ mod tests {
         // label is at (372.5, 127.5), as the reference writes `should-render-if-only-chart-type`.
         assert_eq!(chart.quadrants[0].text.x, Some(372.5));
         assert_eq!(chart.quadrants[0].text.y, Some(127.5));
+    }
+
+    #[test]
+    fn the_axis_and_quadrant_texts_wrap_at_nine_tenths_of_their_span() {
+        let wraps = |chart: &Chart| -> (Vec<f64>, Vec<f64>) {
+            (
+                chart
+                    .axis_labels
+                    .iter()
+                    .map(|text| text.wrap_width)
+                    .collect(),
+                chart
+                    .quadrants
+                    .iter()
+                    .map(|quadrant| quadrant.text.wrap_width)
+                    .collect(),
+            )
+        };
+        let mut data = complete_chart();
+        data.x_axis_right_text = "High Reach".to_owned();
+        data.y_axis_top_text = "High Engagement".to_owned();
+        data.points = vec![point(0.5, 0.5)];
+        let chart = build(&configuration(), &data, &theme());
+        // The quadrants take 464 by 424 pixels: two texts share each side.
+        assert_eq!(
+            wraps(&chart),
+            (vec![208.8, 208.8, 190.8, 190.8], vec![208.8; 4])
+        );
+        assert_eq!(chart.points[0].text.wrap_width, f64::INFINITY);
+        assert_eq!(chart.title.expect("the title").wrap_width, f64::INFINITY);
+
+        // A text on its own has the whole side.
+        data.title.clear();
+        data.points.clear();
+        data.x_axis_right_text.clear();
+        data.y_axis_top_text.clear();
+        let chart = build(&configuration(), &data, &theme());
+        assert_eq!(wraps(&chart), (vec![417.6; 2], vec![208.8; 4]));
+
+        // A chart smaller than its axes leaves no room.
+        let mut small = configuration();
+        small.chart_width = 20.0;
+        small.chart_height = 20.0;
+        let chart = build(&small, &data, &theme());
+        assert_eq!(wraps(&chart), (vec![0.0; 2], vec![0.0; 4]));
     }
 
     #[test]
