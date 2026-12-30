@@ -56,6 +56,11 @@ use registry::Kind;
 
 /// Whether the shape uses its resolved layout direction.
 pub(super) fn uses_direction(node: &Node) -> bool {
+    is_fork_or_join(node)
+}
+
+/// Whether the shape is the bar of a fork or a join.
+pub(crate) fn is_fork_or_join(node: &Node) -> bool {
     registry::resolve_node(node) == Some(Kind::ForkJoin)
 }
 

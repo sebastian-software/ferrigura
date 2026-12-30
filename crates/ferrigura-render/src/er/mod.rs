@@ -73,6 +73,7 @@ fn measure(
     );
     // `erRenderer-unified.ts` 22: the diagram type of the layout data, which names the markers.
     data.diagram_type = markers::ER.to_owned();
+    data.merge_edges = crate::flowchart::merge::wanted(config);
     pipeline::measure(data, config)
 }
 

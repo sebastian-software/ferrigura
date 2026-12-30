@@ -100,7 +100,7 @@ pub(crate) struct Notes {
 }
 
 /// Whether an edge is a note's connector.
-fn is_connector(edge: &Edge) -> bool {
+pub(crate) fn is_connector(edge: &Edge) -> bool {
     edge.classes
         .split_whitespace()
         .any(|class| class == "note-edge")

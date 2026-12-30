@@ -15,6 +15,7 @@ use ferrigura_model::flowchart::LabelType;
 
 use crate::RenderError;
 use crate::flowchart::merge::Group;
+use crate::state::notes::is_connector;
 use crate::unified::data::{Edge, LayoutData, Node};
 use crate::unified::geom::BBox;
 use crate::unified::label::{Anchor, LabelLayout};
@@ -374,19 +375,10 @@ fn busiest_sides(data: &LayoutData, aside: Option<usize>) -> Vec<(f64, bool)> {
         .map(|node| (node.id.as_str(), node))
         .collect();
     let mut degrees: HashMap<&str, (usize, usize)> = HashMap::new();
-    // The connector of a state's note is no transition: the note stands beside its state, and its
-    // connector meets a side that no transition does.
-    let is_note = |id: &str| {
-        by_id
-            .get(id)
-            .is_some_and(|node| node.css_classes.contains("statediagram-note"))
-    };
     for (index, edge) in data.edges.iter().enumerate() {
-        if edge.start == edge.end
-            || is_note(&edge.start)
-            || is_note(&edge.end)
-            || aside == Some(index)
-        {
+        // The connector of a state's note is no transition: the note stands beside its state, and
+        // its connector meets a side that no transition does.
+        if edge.start == edge.end || is_connector(edge) || aside == Some(index) {
             continue;
         }
         degrees.entry(edge.start.as_str()).or_default().1 += 1;
@@ -994,13 +986,17 @@ fn apply_layout(
     );
     // Take the branch of a decision or a choice to a node beside it out of the side tip.
     crate::flowchart::turns::side_exits(&mut measured.data);
+    let class = measured.data.diagram_type == super::markers::CLASS;
+    // The tree reads where the other edges meet a class, so it comes before they are joined.
+    if class {
+        crate::class::tree::merge_generalizations(&mut measured.data.edges, &measured.data.nodes);
+    }
     // The edges of a merged group draw the line they share once.
     if measured.data.merge_edges {
         crate::flowchart::merge::join(&mut measured.data.edges, merged);
     }
     // A class relation's cardinalities stand beside its ends.
-    if measured.data.diagram_type == super::markers::CLASS {
-        crate::class::tree::merge_generalizations(&mut measured.data.edges, &measured.data.nodes);
+    if class {
         super::terminal::place_beside_ends(&mut measured.data.edges, &measured.data.nodes);
     }
 }

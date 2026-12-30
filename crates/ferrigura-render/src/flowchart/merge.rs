@@ -27,9 +27,11 @@ use std::collections::{HashMap, HashSet};
 use ferrigura_elk::json::{JsonNode, JsonPort, LayoutOptions};
 use serde_json::Value as Json;
 
+use crate::state::notes::is_connector;
 use crate::unified::Config;
-use crate::unified::data::{Edge, LayoutData};
+use crate::unified::data::{Edge, LayoutData, Node};
 use crate::unified::geom::Point;
+use crate::unified::{markers, shapes, terminal};
 
 /// How close two coordinates must be to count as one.
 const EPSILON: f64 = 0.5;
@@ -46,7 +48,10 @@ const SPREAD_MARGIN: f64 = 12.0;
 /// an edge that turns only once.
 const SHARED_RUN: f64 = 12.0;
 
-/// Whether a flowchart's edges merge in this view: in the default look, unless `elk.mergeEdges`
+/// The length of a marker that [`JOIN_ROOM`] has room for: an arrowhead's.
+const ARROW_LENGTH: f64 = 10.0;
+
+/// Whether a diagram's edges merge in this view: in the default look, unless `elk.mergeEdges`
 /// is `false`. The classic and hand-drawn looks leave the option to ELK, as Mermaid does.
 #[must_use]
 pub(crate) fn wanted(config: &Config<'_>) -> bool {
@@ -72,6 +77,10 @@ pub(crate) fn groups(data: &LayoutData) -> Vec<Group> {
     let graph = &Numbered::of(data);
     let alone = graph.edges_without_twin();
     let cyclic = graph.cyclic_edges();
+    // The bar of a fork or a join stands for several lines, which it draws one by one.
+    let bars = graph.shaped(data, shapes::is_fork_or_join);
+    let choices = graph.shaped(data, shapes::is_choice);
+    let relations = matches!(data.diagram_type.as_str(), markers::CLASS | markers::ER);
     // Each end of each eligible edge: its node, whether the edge leaves there, and the edge. In
     // order, the ends that meet a node on one side stand together.
     let mut ends: Vec<(usize, bool, usize)> = Vec::with_capacity(2 * data.edges.len());
@@ -82,11 +91,14 @@ pub(crate) fn groups(data: &LayoutData) -> Vec<Group> {
             && graph.leaf[end]
             && alone[index]
             && !cyclic[index]
-            && edge.terminals.is_empty()
+            && terminal::texts(edge).next().is_none()
+            && !is_connector(edge)
             && edge.thickness != "invisible"
-            && edge.label.trim().is_empty();
+            && edge.label.trim().is_empty()
+            && !(relations && is_generalization(edge));
         if eligible {
-            ends.extend([(start, true, index), (end, false, index)]);
+            let both = [(start, true, index), (end, false, index)];
+            ends.extend(both.into_iter().filter(|&(node, ..)| !bars[node]));
         }
     }
     ends.sort_unstable();
@@ -109,14 +121,14 @@ pub(crate) fn groups(data: &LayoutData) -> Vec<Group> {
         };
         if side[1..]
             .iter()
-            .all(|&(_, _, other)| alike(edge, &data.edges[other], incoming))
+            .all(|&(_, _, other)| alike(edge, &data.edges[other], incoming, relations))
         {
             add(side.iter().map(|&(_, _, index)| index).collect());
         } else {
             let mut by_style: HashMap<String, Vec<usize>> = HashMap::new();
             for &(_, _, index) in side {
                 by_style
-                    .entry(style_key(&data.edges[index], incoming))
+                    .entry(style_key(&data.edges[index], incoming, relations))
                     .or_default()
                     .push(index);
             }
@@ -124,7 +136,16 @@ pub(crate) fn groups(data: &LayoutData) -> Vec<Group> {
         }
     }
     groups.sort_unstable_by_key(|group| (group.edges[0], !group.incoming));
-    truthful(graph, groups)
+    // The branches of a choice run together only where all of them are alike. Else each branch
+    // without a guard shows as one of its own.
+    let whole = |group: &Group| {
+        let (node, _) = graph.edges[group.edges[0]];
+        group.incoming || !choices[node] || group.edges.len() == graph.leaving(data, node)
+    };
+    groups.retain(whole);
+    let mut groups = truthful(graph, groups);
+    groups.retain(whole);
+    groups
 }
 
 /// The groups whose lines tell no lies. ELK routes the edges that share ports through one
@@ -199,38 +220,41 @@ fn chains(groups: &[Group], edges: usize) -> Vec<usize> {
     (0..groups.len()).map(|at| root(&mut chain, at)).collect()
 }
 
+/// Whether an edge has a triangle at one of its ends. The generalizations of a class diagram have a
+/// tree of their own (`crate::class::tree`).
+fn is_generalization(edge: &Edge) -> bool {
+    [&edge.arrow_type_start, &edge.arrow_type_end]
+        .into_iter()
+        .any(|arrow| arrow == "extension")
+}
+
 /// Whether two edges agree in everything [`style_key`] tells apart.
-fn alike(edge: &Edge, other: &Edge, incoming: bool) -> bool {
+fn alike(edge: &Edge, other: &Edge, incoming: bool, relations: bool) -> bool {
     edge.thickness == other.thickness
         && edge.pattern == other.pattern
         && edge.classes == other.classes
         && edge.css_compiled_styles == other.css_compiled_styles
         && edge.style == other.style
-        && if incoming {
-            edge.arrow_type_end == other.arrow_type_end
-        } else {
-            edge.arrow_type_start == other.arrow_type_start
-        }
+        && (edge.arrow_type_end == other.arrow_type_end || !(incoming || relations))
+        && (edge.arrow_type_start == other.arrow_type_start || (incoming && !relations))
         && edge.animate == other.animate
         && edge.animation == other.animation
         && edge.look == other.look
 }
 
 /// What must be equal for two ends to share a port: the line, the classes, the styles, the
-/// animation and the arrowhead at that end.
-fn style_key(edge: &Edge, incoming: bool) -> String {
-    let arrow = if incoming {
-        &edge.arrow_type_end
-    } else {
-        &edge.arrow_type_start
-    };
+/// animation and the arrowhead at that end. The two markers of a relation, in a class or an ER
+/// diagram, together say what it is, so `relations` compares the marker of the other end too.
+fn style_key(edge: &Edge, incoming: bool, relations: bool) -> String {
+    let arrow = |at_end: bool, arrow| if at_end || relations { arrow } else { "" };
     [
         edge.thickness.as_str(),
         edge.pattern.as_str(),
         edge.classes.as_str(),
         &edge.css_compiled_styles.join(";"),
         &edge.style.join(";"),
-        arrow,
+        arrow(!incoming, &edge.arrow_type_start),
+        arrow(incoming, &edge.arrow_type_end),
         &format!("{:?}", edge.animate),
         edge.animation.as_deref().unwrap_or(""),
         edge.look.as_str(),
@@ -300,6 +324,26 @@ impl Numbered {
             parent,
             edges,
         }
+    }
+
+    /// Whether each number is a node of a shape that `is` tells.
+    fn shaped(&self, data: &LayoutData, is: impl Fn(&Node) -> bool) -> Vec<bool> {
+        let mut shaped = vec![false; self.parent.len()];
+        for (node, &at) in data.nodes.iter().zip(&self.nodes) {
+            shaped[at] = is(node);
+        }
+        shaped
+    }
+
+    /// How many edges lead from a node to another one, apart from the connector of a note. The
+    /// layout runs without the self-loops and without the notes it places itself, so counting
+    /// either would give it other groups than the drawing.
+    fn leaving(&self, data: &LayoutData, node: usize) -> usize {
+        self.edges
+            .iter()
+            .zip(&data.edges)
+            .filter(|&(&(start, end), edge)| start == node && end != node && !is_connector(edge))
+            .count()
     }
 
     /// Whether each edge is the only one from its start to its end.
@@ -477,8 +521,8 @@ pub(crate) fn share_ports(graph: &mut JsonNode, data: &LayoutData, groups: &[Gro
             "elk.port.side".to_owned(),
             Json::from(if group.incoming { into } else { out_of }),
         );
-        // A port into a node reaches out from it along the flow, so that the layout keeps the
-        // junction that far further off: the joins then end clear of the arrowhead. A node too
+        // A port with a marker reaches out from its node along the flow, so that the layout keeps
+        // the junction that far further off: the joins then end clear of the marker. A node too
         // small to spread its ports over its side (a start or stop circle) keeps a flat port:
         // the drawing moves such a node onto the port's end, which must then lie on its border.
         let across = matches!(data.direction.as_str(), "LR" | "RL");
@@ -488,8 +532,14 @@ pub(crate) fn share_ports(graph: &mut JsonNode, data: &LayoutData, groups: &[Gro
             .find(|node| node.id == group.node)
             .and_then(|node| if across { node.height } else { node.width })
             .unwrap_or(0.0);
-        let depth = if group.incoming && side >= 2.0 * SPREAD_MARGIN {
-            JOIN_ROOM
+        let edge = &data.edges[group.edges[0]];
+        let marker = markers::length(if group.incoming {
+            &edge.arrow_type_end
+        } else {
+            &edge.arrow_type_start
+        });
+        let depth = if (group.incoming || marker > 0.0) && side >= 2.0 * SPREAD_MARGIN {
+            JOIN_ROOM + (marker - ARROW_LENGTH).max(0.0)
         } else {
             0.0
         };
@@ -1698,6 +1748,156 @@ mod tests {
             Numbered::of(&data).cyclic_edges(),
             vec![false, true, true, false]
         );
+    }
+
+    /// The groups of a diagram of the type `kind`: for each its node, whether the edges run into it,
+    /// and the edges, which are given as their start, their end, and the markers there.
+    fn grouped(
+        kind: &str,
+        shaped: Option<(&str, &str)>,
+        edges: &[(&str, &str, &str, &str)],
+    ) -> Vec<(String, bool, Vec<usize>)> {
+        let mut ids: Vec<&str> = edges.iter().flat_map(|edge| [edge.0, edge.1]).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        let shape = |id: &str| shaped.filter(|(at, _)| *at == id).map(|(_, shape)| shape);
+        let data = LayoutData {
+            diagram_type: kind.to_owned(),
+            nodes: ids
+                .into_iter()
+                .map(|id| Node {
+                    shape: shape(id).unwrap_or("rect").to_owned(),
+                    ..node(id, None)
+                })
+                .collect(),
+            edges: edges
+                .iter()
+                .enumerate()
+                .map(|(index, &(start, end, at_start, at_end))| Edge {
+                    arrow_type_start: at_start.to_owned(),
+                    arrow_type_end: at_end.to_owned(),
+                    ..link(&index.to_string(), start, end)
+                })
+                .collect(),
+            ..LayoutData::default()
+        };
+        groups(&data)
+            .into_iter()
+            .map(|group| (group.node, group.incoming, group.edges))
+            .collect()
+    }
+
+    #[test]
+    fn a_relation_merges_only_with_its_own_kind() {
+        // Two relations of `x` have the same marker there, and a third one differs at its far end.
+        let edges = [
+            ("x", "a", "only_one", "zero_or_more"),
+            ("x", "b", "only_one", "zero_or_more"),
+            ("x", "c", "only_one", "one_or_more"),
+        ];
+        let two = [("x".to_owned(), false, vec![0, 1])];
+        assert_eq!(grouped(markers::ER, None, &edges), two);
+        assert_eq!(grouped(markers::CLASS, None, &edges), two);
+        // The far end of any other edge says nothing about the end it shares.
+        let all = [("x".to_owned(), false, vec![0, 1, 2])];
+        assert_eq!(grouped(markers::FLOWCHART, None, &edges), all);
+    }
+
+    #[test]
+    fn a_generalization_is_left_to_the_tree() {
+        let edges = [
+            ("x", "a", "extension", "none"),
+            ("x", "b", "extension", "none"),
+            ("x", "c", "composition", "none"),
+            ("x", "d", "composition", "none"),
+        ];
+        let parts = [("x".to_owned(), false, vec![2, 3])];
+        assert_eq!(grouped(markers::CLASS, None, &edges), parts);
+    }
+
+    #[test]
+    fn the_bar_of_a_fork_keeps_its_lines_apart() {
+        let edges = [
+            ("a", "bar", "none", "arrow_barb"),
+            ("b", "bar", "none", "arrow_barb"),
+            ("bar", "c", "none", "arrow_barb"),
+            ("bar", "d", "none", "arrow_barb"),
+            ("c", "e", "none", "arrow_barb"),
+            ("d", "e", "none", "arrow_barb"),
+        ];
+        let at_e = [("e".to_owned(), true, vec![4, 5])];
+        for shape in ["fork", "join"] {
+            assert_eq!(grouped("stateDiagram", Some(("bar", shape)), &edges), at_e);
+        }
+        assert_eq!(grouped("stateDiagram", None, &edges).len(), 3);
+    }
+
+    #[test]
+    fn the_branches_of_a_choice_run_together_only_where_all_are_alike() {
+        let choice = Some(("c", "choice"));
+        let arrow = "arrow_barb";
+        let alike = [
+            ("a", "c", "none", arrow),
+            ("b", "c", "none", arrow),
+            ("c", "d", "none", arrow),
+            ("c", "e", "none", arrow),
+        ];
+        let into = ("c".to_owned(), true, vec![0, 1]);
+        let both = [into.clone(), ("c".to_owned(), false, vec![2, 3])];
+        assert_eq!(grouped("stateDiagram", choice, &alike), both);
+        // A third branch of another kind takes a corner of its own, and so do these two.
+        let mixed = [&alike[..], &[("c", "f", "arrow_point", arrow)]].concat();
+        assert_eq!(grouped("stateDiagram", choice, &mixed), [into]);
+        assert_eq!(grouped("stateDiagram", None, &mixed), both);
+        // Nor does the line of a state that other states reach too leave the choice two of three.
+        let shared = ["d", "e", "f"].map(|end| ("c", end, "none", arrow));
+        let others = ["g", "h", "i"].map(|start| (start, "d", "none", arrow));
+        let edges = [shared, others].concat();
+        let into = ("d".to_owned(), true, vec![0, 3, 4, 5]);
+        let both = [into, ("c".to_owned(), false, vec![1, 2])];
+        assert_eq!(grouped("stateDiagram", choice, &edges), both[..1]);
+        assert_eq!(grouped("stateDiagram", None, &edges), both);
+    }
+
+    #[test]
+    fn a_port_reaches_past_the_marker_of_its_edges() {
+        let depth = |incoming: bool, start: &str, end: &str, width: f64| {
+            let data = LayoutData {
+                nodes: vec![Node {
+                    width: Some(width),
+                    ..node("x", None)
+                }],
+                edges: vec![Edge {
+                    arrow_type_start: start.to_owned(),
+                    arrow_type_end: end.to_owned(),
+                    ..Edge::default()
+                }],
+                ..LayoutData::default()
+            };
+            let group = Group {
+                node: "x".to_owned(),
+                incoming,
+                edges: vec![0],
+            };
+            let mut graph = JsonNode {
+                children: vec![placed("x", 0.0, &[])],
+                ..JsonNode::default()
+            };
+            share_ports(&mut graph, &data, &[group]);
+            graph.children[0].ports[0].height.expect("a height")
+        };
+        let near = |a: f64, b: f64| (a - b).abs() < 1e-9;
+        // The room of an arrowhead, whether or not there is one, and none where the edges leave
+        // without a marker or the node is too small.
+        assert!(near(depth(true, "none", "arrow_point", 100.0), JOIN_ROOM));
+        assert!(near(depth(true, "none", "none", 100.0), JOIN_ROOM));
+        assert!(near(depth(false, "none", "arrow_point", 100.0), 0.0));
+        assert!(near(depth(true, "none", "arrow_point", 14.0), 0.0));
+        // A longer marker takes as much more room, at either end.
+        let diamond = JOIN_ROOM + markers::length("composition") - ARROW_LENGTH;
+        assert!(diamond > JOIN_ROOM + 7.0);
+        assert!(near(depth(false, "composition", "none", 100.0), diamond));
+        assert!(near(depth(true, "none", "composition", 100.0), diamond));
     }
 
     fn placed(id: &str, x: f64, ports: &[f64]) -> JsonNode {

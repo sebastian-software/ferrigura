@@ -29,6 +29,7 @@ use std::collections::HashMap;
 
 use super::data::{Edge, FlowchartStyle, LayoutData, Node};
 use super::pipeline::node_dir;
+use crate::state::notes::is_connector;
 use crate::style::Roles;
 
 /// The step of the width classes.
@@ -367,7 +368,6 @@ impl Lines {
             })
             .collect();
         // The edges between two different nodes; a state's note is no step of the flow.
-        let is_note = |node: usize| data.nodes[node].css_classes.contains("statediagram-note");
         let mut successors: Vec<Vec<usize>> = vec![Vec::new(); count];
         let mut steps_of_flow: Vec<(usize, usize, &Edge)> = Vec::new();
         for edge in &data.edges {
@@ -376,7 +376,7 @@ impl Lines {
             else {
                 continue;
             };
-            if from == to || is_note(from) || is_note(to) {
+            if from == to || is_connector(edge) {
                 continue;
             }
             steps_of_flow.push((from, to, edge));
