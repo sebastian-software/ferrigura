@@ -1096,24 +1096,27 @@ fn contact(route: &[Point], drawn: &[(Point, Point)]) -> Option<Contact> {
         }
     }
     let (mut at, mut from) = start?;
-    if at == 0 && from <= EPSILON {
+    // Whether the route reaches the line at one of its own turns.
+    let mut turns = from <= EPSILON;
+    if at == 0 && turns {
         from = route[0].distance(route[1]) / 2.0;
+        turns = false;
     } else {
         while at + 2 < route.len() && route[at].distance(route[at + 1]) - from < SHARED_RUN {
-            (at, from) = (at + 1, 0.0);
+            (at, from, turns) = (at + 1, 0.0, true);
         }
     }
     let (a, b) = (route[at], route[at + 1]);
     let mut kept = route[..=at].to_vec();
-    if from > EPSILON {
+    if !turns {
         let along = unit(a, b);
         kept.push(Point::new(
             along.x.mul_add(from, a.x),
             along.y.mul_add(from, a.y),
         ));
     }
-    // A route that reaches the line at one of its own turns turns onto it there.
-    let turn = (from <= EPSILON)
+    // Such a route turns onto the line there.
+    let turn = turns
         .then(|| {
             let before = kept[kept.len() - 2];
             let (incoming, outgoing) = (unit(before, a), unit(a, b));
@@ -1581,6 +1584,11 @@ mod tests {
         assert_eq!(edges[0].arrow_type_end, "arrow_point");
         assert_eq!(edges[1].points, vec![p(0.0, -50.0), p(0.0, 25.0)]);
         assert_eq!(edges[1].arrow_type_end, "none");
+        // However short its first part is.
+        let drawn = [(p(0.0, 0.0), p(0.75, 0.0)), (p(0.75, 0.0), p(0.75, 50.0))];
+        let contact = contact(&[drawn[0].0, drawn[0].1, drawn[1].1], &drawn).unwrap();
+        assert_eq!(contact.kept, [p(0.0, 0.0), p(0.375, 0.0)]);
+        assert_eq!(contact.turn, None);
     }
 
     #[test]
