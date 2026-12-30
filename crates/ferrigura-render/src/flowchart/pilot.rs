@@ -1317,7 +1317,7 @@ mod tests {
     #[test]
     fn a_slanted_shape_leans_less_to_fill_a_tall_box() {
         // The measure step makes `R` taller already, for the edges on its side.
-        let source = "flowchart LR\n  R[/A hub whose label takes more than one line/] --> L[\\Hub\\]\n  \
+        let source = "flowchart LR\n  R[/Hub<br>A second line, much wider/] --> L[\\Hub\\]\n  \
                       L --> T[/Hub\\]\n  T --> I[\\Hub/]\n  I --> R\n  R --> A & B & C & D & E & F";
         let grown = |(width, height): (f64, f64)| (width + 10.0, height + 90.0);
         with_measured(source, |mut measured, config| {
@@ -1336,16 +1336,22 @@ mod tests {
                     bounds.height
                 );
                 assert_eq!(drawn.label, own.label, "{id}");
-                // The text stands between the sides, at its first line's top and bottom too.
-                let text = own.label.as_ref().expect("a label").lines[0].width / 2.0;
+                // The widest line would stand between the sides at the label's top and bottom too.
+                let label = own.label.as_ref().expect("a label");
+                let widest = label
+                    .lines
+                    .iter()
+                    .map(|line| line.width)
+                    .fold(0.0, f64::max);
                 let outline = drawn_outline(drawn, Point::new(0.0, 0.0));
                 let middle = drawn.bbox.center();
-                for y in [middle.y - 10.0, middle.y + 10.0] {
+                for y in [-label.bbox.height / 2.0, label.bbox.height / 2.0].map(|y| middle.y + y) {
                     for outside in [-500.0, 500.0] {
                         let side = outline
                             .meets(Point::new(outside, y), Point::new(middle.x, y))
                             .expect("a side");
-                        assert!((side.x - middle.x).abs() > text, "{id}: {side:?}");
+                        let room = (side.x - middle.x).abs() - widest / 2.0;
+                        assert!(room > 0.0, "{id}: {side:?} leaves {room}");
                     }
                 }
             }
