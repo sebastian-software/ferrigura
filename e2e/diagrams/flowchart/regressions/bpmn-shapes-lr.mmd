@@ -1,0 +1,15 @@
+---
+description: >-
+  The nine BPMN shapes from left to right: the labels of the events, the gateway
+  and the data shapes stand below them, and the edges meet the drawings.
+---
+flowchart LR
+  s@{ shape: bpmn-start, label: "Order received" } --> a@{ shape: bpmn-activity, label: "Check stock" }
+  a --> g@{ shape: bpmn-gateway, label: "In stock?" }
+  g -- yes --> w@{ shape: bpmn-intermediate, label: "Wait for pickup" }
+  g -- no --> b@{ shape: bpmn-boundary, label: "Supplier timeout" }
+  w --> e@{ shape: bpmn-end, label: "Order shipped" }
+  b --> e
+  a -.-> d@{ shape: bpmn-data, label: "Order" }
+  a -.-> t@{ shape: bpmn-data-store, label: "Inventory" }
+  n@{ shape: bpmn-annotation, label: "Checked once per hour by the nightly inventory job" } -.- a

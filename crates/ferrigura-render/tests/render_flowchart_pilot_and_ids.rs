@@ -148,6 +148,96 @@ flowchart TD
 }
 
 #[test]
+fn edges_end_on_the_drawings_and_captions_of_bpmn_shapes() {
+    let source = "\
+flowchart TB
+    s@{ shape: bpmn-start, label: \"Order received\" } --> a@{ shape: bpmn-activity, label: \"Check\" }
+    a --> g@{ shape: bpmn-gateway, label: \"In stock?\" }
+    a --> i@{ shape: bpmn-intermediate, label: \"Wait for pickup\" }
+    a --> b@{ shape: bpmn-boundary, label: \"Supplier timeout\" }
+    a --> d@{ shape: bpmn-data, label: \"Order\" }
+    a --> t@{ shape: bpmn-data-store, label: \"Inventory\" }
+    n@{ shape: bpmn-annotation, label: \"Checked once per hour by the nightly inventory job\" } --- a
+    a --> e@{ shape: bpmn-end, label: \"Order shipped\" }
+";
+    let diagram = parse_flowchart(source).expect("parse flowchart");
+    let (config, globals, light) = make_setup(|_| {});
+    let section = Section::of(&config);
+    let ctx = Context {
+        fonts: None,
+        diagram: &diagram,
+        id: "bpmn",
+        theme: ThemeView {
+            light: &light,
+            dark: None,
+        },
+        globals: &globals,
+        section: &section,
+    };
+    let svg = flowchart::render(&ctx).expect("render the shapes");
+    for class in [
+        "bpmn-gateway-diamond",
+        "bpmn-activity-rect",
+        "bpmn-data-page",
+        "bpmn-store-body",
+        "bpmn-annotation-bracket",
+    ] {
+        assert!(svg.contains(class), "{class}");
+    }
+
+    let exported = pilot::elk_geometry(&ctx).expect("elk_geometry");
+    let number = |value: &JsonValue| value.as_f64().expect("a number");
+    let node = exported["nodes"]
+        .as_array()
+        .and_then(|nodes| nodes.iter().find(|node| node["id"] == "e"))
+        .expect("the end event");
+    let half = number(&node["width"]) / 2.0;
+    let x = number(&node["x"]) + half;
+    let y = number(&node["y"]) + number(&node["height"]) / 2.0;
+    let lower = number(&node["y"]) + number(&node["height"]);
+    // The caption is wider than the ring of radius 18, and stands under it.
+    assert!(half > 30.0 && lower > y + 40.0, "{half} {lower}");
+    let ends_at = |from: (f64, f64), to: (f64, f64)| {
+        let mut capture = exported.clone();
+        let edge = capture["edges"]
+            .as_array_mut()
+            .and_then(|edges| edges.last_mut())
+            .expect("the edge to the end event");
+        edge["points"] = json!([{"x": from.0, "y": from.1}, {"x": to.0, "y": to.1}]);
+        let painted = pilot::captured_geometry(&ctx, capture).expect("captured_geometry");
+        let points = painted["edges"]
+            .as_array()
+            .and_then(|edges| edges.last())
+            .expect("the edge")["points"]
+            .as_array()
+            .expect("its points")
+            .clone();
+        let end = points.last().expect("its end");
+        (number(&end["x"]), number(&end["y"]))
+    };
+    let close = |end: (f64, f64), expected: (f64, f64)| {
+        assert!(
+            (end.0 - expected.0).abs() < 0.1 && (end.1 - expected.1).abs() < 0.1,
+            "{end:?} {expected:?}"
+        );
+    };
+    // From above on the ring, from below on the caption, and from the side on the ring or, at the
+    // height of the caption, on its side.
+    close(ends_at((x, y - 200.0), (x, y - 41.0)), (x, y - 18.0));
+    close(ends_at((x, y + 200.0), (x, lower)), (x, lower));
+    close(ends_at((x + 200.0, y), (x + half, y)), (x + 18.0, y));
+    close(
+        ends_at((x + 200.0, lower - 5.0), (x + half + 9.0, lower - 5.0)),
+        (x + half, lower - 5.0),
+    );
+    // A route that passes over the caption ends on neither of them and turns to the ring.
+    close(
+        ends_at((x + 200.0, y + 20.0), (x + 60.0, y + 20.0)),
+        (x + 17.08, y + 5.69),
+    );
+}
+
+#[test]
 fn flowchart_retry_layout_and_side_exits_all_directions() {
     let (config, globals, light) = make_setup(|_| {});
     let mut section = Section::of(&config);

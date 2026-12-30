@@ -3,7 +3,7 @@
 //! `intersect-circle.js`, `intersect-polygon.js`, `intersect-line.js` and the cylinder's intersect
 //! in `shapes/cylinder.ts`.
 
-use crate::unified::geom::{CenterBox, Point};
+use crate::unified::geom::{BBox, CenterBox, Point};
 
 /// The tolerance of the segment test in `intersectLine`.
 const EPSILON: f64 = 1e-6;
@@ -143,6 +143,34 @@ pub(super) fn tilted_cylinder(node: CenterBox, rx: f64, ry: f64, point: Point) -
     position
 }
 
+/// How far a layout's port may be from the edge of a caption it belongs on: a node's size has the
+/// precision of the browser's boxes, which is less than that of the caption's.
+const PORT_TOLERANCE: f64 = 0.01;
+
+/// Where the line from the center of a node towards a `point` leaves the text of the caption below
+/// its drawing: at a side or at the lower edge. The box of the text, `caption`, is in the node's
+/// coordinates. `None` when the point is above the text or the line passes beside it.
+#[must_use]
+pub(super) fn past_caption(node: CenterBox, caption: BBox, point: Point) -> Option<Point> {
+    let (dx, dy) = (point.x - node.x, point.y - node.y);
+    if dy < caption.y || !(caption.x..=caption.right()).contains(&(caption.y * dx / dy)) {
+        return None;
+    }
+    let down = caption.bottom();
+    let x = down * dx / dy;
+    let end = if x > caption.right() {
+        Point::new(caption.right(), caption.right() * dy / dx)
+    } else if x < caption.x {
+        Point::new(caption.x, caption.x * dy / dx)
+    } else {
+        Point::new(x, down)
+    };
+    if end.distance(Point::new(dx, dy)) < PORT_TOLERANCE {
+        return Some(point);
+    }
+    Some(Point::new(node.x + end.x, node.y + end.y))
+}
+
 /// `intersectLine` (`intersect-line.js`): where the segment `q1`-`q2` crosses the line `p1`-`p2`,
 /// by the Graphics Gems formula. Returns `None` when the segments do not meet or are collinear.
 ///
@@ -192,6 +220,40 @@ mod tests {
 
     fn p(x: f64, y: f64) -> Point {
         Point::new(x, y)
+    }
+
+    #[test]
+    fn an_edge_ends_at_the_caption_where_it_would_run_through_the_text() {
+        let node = CenterBox::new(100.0, 50.0, 80.0, 82.0);
+        let caption = BBox::new(-40.0, 24.0, 80.0, 17.0);
+        // Straight down, and from the port at the lower edge itself.
+        for y in [400.0, 91.0] {
+            assert_eq!(
+                past_caption(node, caption, p(100.0, y)),
+                Some(p(100.0, 91.0))
+            );
+        }
+        // From the ports of a side at the height of the text.
+        for port in [p(140.0, 82.0), p(60.0, 82.0)] {
+            assert_eq!(past_caption(node, caption, port), Some(port));
+        }
+        // A port that is off by the precision of the node's size is on the edge.
+        let port = p(100.0, 91.000_004);
+        assert_eq!(past_caption(node, caption, port), Some(port));
+        // A point in the text is inside the node: the line leaves the text further out.
+        assert_eq!(
+            past_caption(node, caption, p(100.0, 80.0)),
+            Some(p(100.0, 91.0))
+        );
+        // Past the text at its side, and above it.
+        for point in [
+            p(400.0, 60.0),
+            p(400.0, 100.0),
+            p(140.0, 70.0),
+            p(100.0, -200.0),
+        ] {
+            assert_eq!(past_caption(node, caption, point), None);
+        }
     }
 
     // intersect-line.spec.ts, "intersectLine".
