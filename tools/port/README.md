@@ -27,6 +27,7 @@ pnpm -C tools/port exec playwright install chromium
 - `pnpm -C tools/port port:cut-fonts` — cuts font faces into `crates/ferrigura-text/tests/fixtures/defaults/fonts`.
 - `pnpm -C tools/port port:jsmath` — probes `ferrigura-jsmath` against V8 `Math`.
 - `pnpm -C tools/port port:path-bounds` — regenerates `crates/ferrigura-path/tests/corpus/paths.json` from Chromium's `getBBox()`.
+- `pnpm -C tools/port port:mermaid-corpus <Mermaid checkout>` — regenerates `crates/ferrigura-syntax/tests/corpus/mermaid.json` from the conformance suite of a Mermaid checkout.
 - `pnpm -C tools/port port:compare-bench` — benchmarks ferrigura, Pele, and Mermaid on the `pr-check` fixtures.
 
 ## Other directories

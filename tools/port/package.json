@@ -24,6 +24,7 @@
     "port:text-fixture": "tsx text/chromium-fixture.ts",
     "port:cut-fonts": "tsx fonts/cut-faces.ts",
     "port:path-bounds": "tsx path-bounds.ts",
+    "port:mermaid-corpus": "tsx mermaid-corpus.ts",
     "port:compare-bench": "tsx compare-bench.ts"
   },
   "repository": {
