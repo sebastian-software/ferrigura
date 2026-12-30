@@ -235,15 +235,74 @@ fn a_long_quadrant_text_wraps_in_its_quadrant() {
 #[test]
 fn the_title_makes_room_for_the_lines_of_an_x_axis_text_below_it() {
     let title = |x_axis: &str| {
-        let svg = draw(&format!(
-            "quadrantChart\n  title Reach\n  x-axis {x_axis} --> High\n"
-        ));
-        let end = svg.find(">Reach</text>").expect("the title");
-        let start = svg[..end].rfind("translate(8, ").expect("its place") + "translate(8, ".len();
-        let y = &svg[start..start + svg[start..].find(')').expect("its end")];
-        y.parse::<f64>().expect("a number")
+        let text = format!("quadrantChart\n  title Reach\n  x-axis {x_axis} --> High\n");
+        place(&draw(&text), "Reach").1
     };
     // The text wraps to two lines, one line pitch (1.1 times 16 pixels) higher than one line.
+    let lifted = title("Low reach among the readers of the newspapers");
+    assert!((title("Low") - lifted - 17.6).abs() < 1e-9, "{lifted}");
+}
+
+/// The place of the label `text`: its element's `translate`.
+fn place(svg: &str, text: &str) -> (f64, f64) {
+    let end = svg.find(&format!(">{text}</text>")).expect("the label");
+    let start = svg[..end].rfind("translate(").expect("its place") + "translate(".len();
+    let (x, y) = svg[start..start + svg[start..].find(')').expect("its end")]
+        .split_once(", ")
+        .expect("two numbers");
+    (x.parse().expect("an x"), y.parse().expect("a y"))
+}
+
+/// The left, top, width and height of the view box.
+fn view_box(svg: &str) -> [f64; 4] {
+    let start = svg.find("viewBox=\"").expect("a view box") + "viewBox=\"".len();
+    let numbers: Vec<f64> = svg[start..start + svg[start..].find('"').expect("its end")]
+        .split(' ')
+        .map(|number| number.parse().expect("a number"))
+        .collect();
+    numbers.try_into().expect("four numbers")
+}
+
+#[test]
+fn a_point_label_stands_below_the_wrapped_text_its_point_lies_in() {
+    let svg = draw(
+        "quadrantChart\n  quadrant-1 We should expand these campaigns into more regions soon\n  \
+         Near: [0.75, 0.93]\n",
+    );
+    // Three lines of 17.6 pixels hang from 21, so the last one ends above 74.
+    assert_eq!(label_lines(&svg, "campaigns").len(), 3);
+    let (_, y) = place(&svg, "Near");
+    assert!(y - 6.0 >= 74.0, "{y}");
+}
+
+#[test]
+fn a_text_wider_than_the_chart_widens_the_view_box_and_the_drawing() {
+    let long = "A title that is a good deal wider than the five hundred pixels of the chart";
+    let svg = draw(&format!("quadrantChart\n  title {long}\n"));
+    let [left, top, width, height] = view_box(&svg);
+    assert_eq!((left, top, height), (0.0, 0.0, 500.0));
+    assert!(width > 600.0, "{width}");
+    assert!(svg.contains(&format!("max-width: {width}px")), "{svg}");
+    // A point outside the chart is out of view, and so is its label.
+    let svg = draw("quadrantChart\n  Far away: [0x5, 0.5]\n");
+    assert_eq!(view_box(&svg), [0.0, 0.0, 500.0, 500.0]);
+}
+
+#[test]
+fn a_chart_too_small_for_its_texts_keeps_them_in_view_and_apart() {
+    let size = |name: &'static str, value: u32| [(name, Value::from(serde_json::json!(value)))];
+    // Each letter has a line of its own, wider than the room it has.
+    let svg = draw_with(
+        "quadrantChart\n  x-axis WWW --> WWW\n",
+        &size("chartWidth", 12),
+    );
+    let [left, _, width, _] = view_box(&svg);
+    assert!(left <= -2.0 && left + width >= 14.0, "{left} {width}");
+    // The height is less than the title and the axis take, and the title still moves up.
+    let title = |x_axis: &str| {
+        let text = format!("quadrantChart\n  title Reach\n  x-axis {x_axis} --> High\n");
+        place(&draw_with(&text, &size("chartHeight", 22)), "Reach").1
+    };
     let lifted = title("Low reach among the readers of the newspapers");
     assert!((title("Low") - lifted - 17.6).abs() < 1e-9, "{lifted}");
 }

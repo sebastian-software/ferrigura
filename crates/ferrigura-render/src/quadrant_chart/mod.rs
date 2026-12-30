@@ -56,7 +56,7 @@ pub fn render(
     let quadrants = quadrants_group(&chart.quadrants, &font_face, &rich.quadrants);
     let border = border_group(&chart.borders);
     let data_points = data_points_group(&chart.points, &font_face, &rich.points);
-    let labels = labels_group(&chart.axis_labels, &font_face, &rich.axis, &chart);
+    let labels = labels_group(&chart.axis_labels, &font_face, &rich.axis);
     let title = title_group(chart.title.as_ref(), &font_face, rich.title.as_ref());
 
     // The fonts: every character the chart shows, in the sans face (regular); the labels of
@@ -108,13 +108,13 @@ pub fn render(
     let title_text = &input.diagram.acc_title;
     let description = &input.diagram.acc_descr;
     let mut root = Element::new("svg").with("id", input.id.to_owned());
+    // The quadrants keep their size; the view box grows by what a text adds past the chart's edges
+    // (D225), and the drawing with it.
+    let (left, top, right, bottom) =
+        rich.bounds(&chart, &font_face, config.chart_width, config.chart_height)?;
     // `configureSvgSize(svg, height, width, useMaxWidth)` (`quadrantRenderer.ts` 49-52). The
     // reference's root takes the width first, then the namespace, then the other size attribute.
-    let sizes = calculate_svg_size_attrs(
-        config.chart_height,
-        config.chart_width,
-        config.use_max_width,
-    );
+    let sizes = calculate_svg_size_attrs(bottom - top, right - left, config.use_max_width);
     for (name, value) in sizes.iter().filter(|(name, _)| *name == "width") {
         root.set(*name, value.clone());
     }
@@ -122,26 +122,15 @@ pub fn render(
     for (name, value) in sizes.into_iter().filter(|(name, _)| *name != "width") {
         root.set(name, value);
     }
-    // The quadrants keep their size; the view box grows by what the lines of a label add
-    // past its edges (D225).
-    let (left, top, right, bottom) = rich.bounds(&chart, config.chart_width, config.chart_height);
     root.set(
         "viewBox",
-        if (left, top, right, bottom) == (0.0, 0.0, config.chart_width, config.chart_height) {
-            format!(
-                "0 0 {} {}",
-                NumberText(config.chart_width),
-                NumberText(config.chart_height)
-            )
-        } else {
-            format!(
-                "{} {} {} {}",
-                NumberText(left),
-                NumberText(top),
-                NumberText(right - left),
-                NumberText(bottom - top)
-            )
-        },
+        format!(
+            "{} {} {} {}",
+            NumberText(left),
+            NumberText(top),
+            NumberText(right - left),
+            NumberText(bottom - top)
+        ),
     );
     root.set("role", a11y::SVG_ROLE);
     root.set("aria-roledescription", "quadrantChart");
@@ -275,93 +264,92 @@ impl Rich {
             .chain(self.points.iter().flatten())
     }
 
-    /// The left, top, right and bottom of the view box: the chart, and every label of several
-    /// lines where its lines reach past the chart.
-    fn bounds(&self, chart: &Chart, width: f64, height: f64) -> (f64, f64, f64, f64) {
+    /// The left, top, right and bottom of the view box: the chart, grown to whole pixels where a
+    /// text reaches past it. The label of a point outside the chart does not count, since the
+    /// point itself is out of view.
+    fn bounds(
+        &self,
+        chart: &Chart,
+        face: &ferrigura_text::Face,
+        width: f64,
+        height: f64,
+    ) -> Result<(f64, f64, f64, f64), RenderError> {
         let (mut left, mut top, mut right, mut bottom) = (0.0_f64, 0.0_f64, width, height);
-        // A title of one plain line above an x-axis text of several lines.
-        if let (Some(title), None) = (&chart.title, &self.title)
-            && let Some(y) = title.y
-        {
-            top = top.min(y);
-        }
-        let texts =
-            chart
-                .title
-                .iter()
-                .zip(self.title.iter())
-                .chain(
-                    chart
-                        .axis_labels
-                        .iter()
-                        .zip(&self.axis)
-                        .filter_map(|(text, rich)| rich.as_ref().map(|rich| (text, rich))),
-                )
-                .chain(chart.quadrants.iter().zip(&self.quadrants).filter_map(
-                    |(quadrant, rich)| rich.as_ref().map(|rich| (&quadrant.text, rich)),
-                ))
-                .chain(
-                    chart
-                        .points
-                        .iter()
-                        .zip(&self.points)
-                        .filter_map(|(point, rich)| rich.as_ref().map(|rich| (&point.text, rich))),
-                );
+        let on_chart = |point: &Point| {
+            point.x.is_some_and(|x| (0.0..=width).contains(&x))
+                && point.y.is_some_and(|y| (0.0..=height).contains(&y))
+        };
+        let texts = chart
+            .title
+            .iter()
+            .map(|title| (title, &self.title))
+            .chain(chart.axis_labels.iter().zip(&self.axis))
+            .chain(
+                chart
+                    .quadrants
+                    .iter()
+                    .map(|quadrant| &quadrant.text)
+                    .zip(&self.quadrants),
+            )
+            .chain(
+                chart
+                    .points
+                    .iter()
+                    .zip(&self.points)
+                    .filter(|(point, _)| on_chart(point))
+                    .map(|(point, rich)| (&point.text, rich)),
+            );
         for (text, rich) in texts {
             let (Some(x), Some(y)) = (text.x, text.y) else {
                 continue;
             };
-            let (from, to) = across(text, rich, grows_up(text, chart));
-            if text.rotation == 0.0 {
-                top = top.min(y + from);
-                bottom = bottom.max(y + to);
+            let (length, (above, below)) = match rich {
+                Some(rich) => (rich.width(), across(text, rich)),
+                // A text that wraps and has one line fits its span.
+                None if text.text.is_empty() || text.wrap_width.is_finite() => continue,
+                None => {
+                    let shown = shown_text(&text.text);
+                    let length = ferrigura_text::measure_box(face, &shown, text.font_size)?.width();
+                    let across = match text.horizontal_pos {
+                        HorizontalPos::Top => (0.0, text.font_size),
+                        HorizontalPos::Middle => (-text.font_size / 2.0, text.font_size / 2.0),
+                    };
+                    (length, across)
+                }
+            };
+            let (from, to) = match text.vertical_pos {
+                VerticalPos::Left => (0.0, length),
+                VerticalPos::Center => (-length / 2.0, length / 2.0),
+            };
+            // Turned a quarter to the left, the text runs up the page and its down is the page's
+            // right.
+            let (x_from, x_to, y_from, y_to) = if text.rotation == 0.0 {
+                (from, to, above, below)
             } else {
-                // Turned a quarter to the left, the text's down is the page's right.
-                left = left.min(x + from);
-                right = right.max(x + to);
-            }
+                (above, below, -to, -from)
+            };
+            left = left.min((x + x_from).floor());
+            right = right.max((x + x_to).ceil());
+            top = top.min((y + y_from).floor());
+            bottom = bottom.max((y + y_to).ceil());
         }
-        (left, top, right, bottom)
-    }
-}
-
-/// Whether a label's lines grow up from its first line, away from the quadrants: the title, the
-/// x-axis labels above the quadrants, and the y-axis labels left of them (up in their turned
-/// frame), as Mermaid 13 grows them. Any other label grows down, or about its middle.
-fn grows_up(text: &Text, chart: &Chart) -> bool {
-    let square_left = chart
-        .quadrants
-        .iter()
-        .map(|quadrant| quadrant.x)
-        .fold(f64::INFINITY, f64::min);
-    let square_top = chart
-        .quadrants
-        .iter()
-        .map(|quadrant| quadrant.y)
-        .fold(f64::INFINITY, f64::min);
-    if text.horizontal_pos != HorizontalPos::Top {
-        return false;
-    }
-    if text.rotation == 0.0 {
-        text.y.is_some_and(|y| y < square_top)
-    } else {
-        text.x.is_some_and(|x| x < square_left)
+        Ok((left, top, right, bottom))
     }
 }
 
 /// Where the first line of a label sits from its point, across the text: the label's lines grow
 /// up from it, down from it, or about it.
-fn first_line(text: &Text, rich: &ChartLabel, up: bool) -> f64 {
+fn first_line(text: &Text, rich: &ChartLabel) -> f64 {
     match text.horizontal_pos {
-        HorizontalPos::Top if up => -rich.extra_height(),
+        HorizontalPos::Top if text.grows_up => -rich.extra_height(),
         HorizontalPos::Top => 0.0,
         HorizontalPos::Middle => -rich.extra_height() / 2.0,
     }
 }
 
 /// How far a label reaches across its text from its point, above and below.
-fn across(text: &Text, rich: &ChartLabel, up: bool) -> (f64, f64) {
-    let first = first_line(text, rich, up);
+fn across(text: &Text, rich: &ChartLabel) -> (f64, f64) {
+    let first = first_line(text, rich);
     let block = rich.height();
     match text.horizontal_pos {
         HorizontalPos::Top => (first, first + block),
@@ -387,7 +375,7 @@ fn place_labels(
         .axis_labels
         .iter()
         .zip(&rich.axis)
-        .filter(|(label, _)| label.rotation == 0.0 && grows_up(label, chart))
+        .filter(|(label, _)| label.rotation == 0.0 && label.grows_up)
         .filter_map(|(_, rich)| rich.as_ref())
         .map(ChartLabel::extra_height)
         .fold(0.0, f64::max);
@@ -405,6 +393,25 @@ fn place_labels(
             q.text.y = Some(q.y + 14.0);
         }
     }
+    // Half the width, the top and the bottom of each quadrant's own text.
+    let headings = chart
+        .quadrants
+        .iter()
+        .zip(&rich.quadrants)
+        .map(|(q, rich)| {
+            let text = &q.text;
+            let (width, height) = match rich {
+                Some(rich) => (rich.width(), rich.height()),
+                None if text.text.is_empty() => return Ok(None),
+                None => {
+                    let shown = shown_text(&text.text);
+                    let drawn = ferrigura_text::measure_box(face, &shown, text.font_size)?;
+                    (drawn.width(), text.font_size)
+                }
+            };
+            Ok(text.y.map(|top| (width / 2.0, top, top + height)))
+        })
+        .collect::<Result<Vec<_>, RenderError>>()?;
     // Bound the search on large inputs. A crowded label can use a side
     // position, but the marker always stays at the original data coordinate.
     let mut occupied = Vec::new();
@@ -420,7 +427,7 @@ fn place_labels(
         let (Some(x), Some(y)) = (point.x, point.y) else {
             continue;
         };
-        let Some((q, heading)) = chart.quadrants.iter().zip(&rich.quadrants).find(|(q, _)| {
+        let Some((index, q)) = chart.quadrants.iter().enumerate().find(|(_, q)| {
             x >= q.x - 2.0
                 && x <= q.x + q.width + 2.0
                 && y >= q.y - 2.0
@@ -454,15 +461,31 @@ fn place_labels(
             + if q.text.text.is_empty() {
                 6.0
             } else {
-                q.text.font_size + 20.0 + heading.as_ref().map_or(0.0, ChartLabel::extra_height)
+                q.text.font_size
+                    + 20.0
+                    + rich.quadrants[index]
+                        .as_ref()
+                        .map_or(0.0, ChartLabel::extra_height)
             };
         let bottom = q.y + q.height - h - 7.0;
         let side = point.radius + half + 10.0;
+        // Below the marker; below the quadrant's text too when the label would run into it.
+        let in_heading = headings[index].is_some_and(|(half_heading, from, to)| {
+            (center - (q.x + q.width / 2.0)).abs() < half + half_heading
+                && y + margin - h < to
+                && y + margin + h > from
+        });
+        let below = if in_heading && top <= bottom {
+            top
+        } else {
+            y + margin
+        };
         let choices = [
             (center, y + margin),
             (center, y - margin),
             (x + side, y),
             (x - side, y),
+            (center, below),
         ];
         let (tx, ty) = choices
             .into_iter()
@@ -480,7 +503,7 @@ fn place_labels(
                 if y + margin > bottom {
                     y - margin
                 } else {
-                    y + margin
+                    below
                 },
             ));
         if check_collisions {
@@ -515,7 +538,7 @@ fn quadrants_group(
                         .with_optional("fill", quadrant.fill.as_deref()),
                 )
                 .child(
-                    text_element(&quadrant.text, face, rich.as_ref(), false)
+                    text_element(&quadrant.text, face, rich.as_ref())
                         .with("font-weight", crate::svg::chart_emphasis(face)),
                 ),
         );
@@ -676,7 +699,7 @@ fn data_points_group(
             Element::new("g")
                 .with("class", "data-point")
                 .child(circle)
-                .child(text_element(&point.text, face, rich.as_ref(), false)),
+                .child(text_element(&point.text, face, rich.as_ref())),
         );
     }
     group
@@ -687,7 +710,6 @@ fn labels_group(
     labels: &[Text],
     face: &ferrigura_text::Face,
     rich: &[Option<ChartLabel>],
-    chart: &Chart,
 ) -> Element {
     let mut group = Element::new("g").with("class", "labels");
     for (label, rich) in labels.iter().zip(rich) {
@@ -695,7 +717,6 @@ fn labels_group(
             label,
             face,
             rich.as_ref(),
-            grows_up(label, chart),
         )));
     }
     group
@@ -709,21 +730,16 @@ fn title_group(
 ) -> Element {
     let mut group = Element::new("g").with("class", "title");
     if let Some(title) = title {
-        group.push_child(text_element(title, face, rich, true));
+        group.push_child(text_element(title, face, rich));
     }
     group
 }
 
 /// A text as `quadrantRenderer.ts` writes it: `x` and `y` at 0, then the fill, the font size, the
 /// baseline, the anchor, and the transform, which places it (`getTransformation`). A label of
-/// several lines or styled runs keeps the baseline and places its lines from the first, which
-/// grows `up` or down from the text's point, or about it.
-fn text_element(
-    text: &Text,
-    face: &ferrigura_text::Face,
-    rich: Option<&ChartLabel>,
-    up: bool,
-) -> Element {
+/// several lines or styled runs keeps the baseline and places its lines from the first
+/// ([`first_line`]).
+fn text_element(text: &Text, face: &ferrigura_text::Face, rich: Option<&ChartLabel>) -> Element {
     let anchor = match text.vertical_pos {
         VerticalPos::Left => "start",
         VerticalPos::Center => "middle",
@@ -745,7 +761,7 @@ fn text_element(
             VerticalPos::Center => TextAnchor::Middle,
         };
         let mut lines = String::new();
-        rich.write_lines(&mut lines, lines_anchor, 0.0, first_line(text, rich, up));
+        rich.write_lines(&mut lines, lines_anchor, 0.0, first_line(text, rich));
         return Element::new("text")
             .with_optional("fill", text.fill.as_deref())
             .with_num("font-size", text.font_size)

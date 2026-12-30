@@ -61,6 +61,10 @@ pub struct Text {
     /// The width at which the text wraps, in pixels along the text. The title and the labels of the
     /// points never wrap (`f64::INFINITY`).
     pub wrap_width: f64,
+    /// Whether the lines after the first push the text up from its point, away from the quadrants:
+    /// the title, the x-axis texts above the quadrants and the y-axis texts left of them (up in
+    /// their turned frame). Any other text grows down, or about its middle.
+    pub grows_up: bool,
 }
 
 /// The colors of the chart (`QuadrantBuilderThemeConfig`), read from the theme variables. A
@@ -321,6 +325,7 @@ fn points(
                     font_size: config.point_label_font_size,
                     rotation: 0.0,
                     wrap_width: f64::INFINITY,
+                    grows_up: false,
                 },
                 // The default stroke is the theme's point fill, not the point's own color.
                 stroke_color: style
@@ -393,6 +398,7 @@ fn quadrants(
                     horizontal_pos,
                     rotation: 0.0,
                     wrap_width: wrap_width(half_width),
+                    grows_up: false,
                 },
                 x,
                 y,
@@ -480,6 +486,7 @@ fn axis_labels(
         horizontal_pos: HorizontalPos::Top,
         rotation: 0.0,
         wrap_width: x_wrap,
+        grows_up: x_position == "top",
     };
     let y_text = |text: &str, y: f64| Text {
         text: text.to_owned(),
@@ -491,6 +498,7 @@ fn axis_labels(
         horizontal_pos: HorizontalPos::Top,
         rotation: -90.0,
         wrap_width: y_wrap,
+        grows_up: left_side,
     };
 
     let mut labels = Vec::new();
@@ -582,6 +590,7 @@ fn title(config: &QuadrantChartConfig, data: &QuadrantChartDiagram, theme: &Them
         horizontal_pos: HorizontalPos::Top,
         rotation: 0.0,
         wrap_width: f64::INFINITY,
+        grows_up: true,
     }
 }
 
