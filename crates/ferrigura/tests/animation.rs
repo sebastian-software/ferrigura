@@ -66,6 +66,42 @@ fn enabling_animation_preserves_geometry_styles_links_and_font_subsets() {
 }
 
 #[test]
+fn a_mask_follows_the_whole_route_of_an_edge_that_shares_its_line() {
+    let animation = Some(Animation::new(1.0).unwrap());
+    let options = RenderOptions {
+        animation,
+        ..RenderOptions::default()
+    };
+    let svg = Renderer::new(&Value::empty_object())
+        .render_with("flowchart TD\n A & B --> C & D & E\n", &options)
+        .unwrap();
+    // The edge leaves out the run that another draws. A dash array starts anew at each part, so the
+    // mask goes through all of them in one stroke.
+    let (_, broken, _) = paths(&svg)
+        .into_iter()
+        .find(|(id, ..)| id == "L_B_C_0")
+        .unwrap();
+    assert_eq!(broken.matches('M').count(), 2, "{broken}");
+    let (start, end) = (
+        &broken[..broken.find('Q').unwrap()],
+        &broken[broken.rfind('Q').unwrap()..],
+    );
+    let xml = roxmltree::Document::parse(&svg).unwrap();
+    let masks: Vec<&str> = xml
+        .descendants()
+        .filter(|node| node.attribute("data-draw-part") == Some("mask"))
+        .map(|node| node.attribute("d").unwrap())
+        .collect();
+    assert!(masks.iter().all(|d| d.matches('M').count() == 1));
+    assert!(
+        masks
+            .iter()
+            .any(|d| d.starts_with(start) && d.ends_with(end)),
+        "{broken} in {masks:?}"
+    );
+}
+
+#[test]
 fn unsupported_types_are_explicit_and_speed_overflow_is_an_option_error() {
     let renderer = Renderer::new(&Value::empty_object());
     let mut options = RenderOptions {

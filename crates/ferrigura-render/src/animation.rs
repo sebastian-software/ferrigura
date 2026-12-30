@@ -277,7 +277,7 @@ impl Animator {
     ) -> Result<Self, RenderError> {
         let lengths = paths
             .iter()
-            .map(|path| path.d.as_deref().map_or(0.0, path_length))
+            .map(|path| path.course().map_or(0.0, path_length))
             .collect();
         let mut animator = Self::from_lengths(id, nodes, edges, lengths, options)?;
         animator.occupied_mask_ids = occupied_mask_ids;
@@ -352,7 +352,7 @@ impl Animator {
     }
 
     pub(crate) fn path(&mut self, index: usize, path: &mut Painted) -> String {
-        let Some(d) = path.d.clone() else {
+        let (Some(d), Some(course)) = (path.d.clone(), path.course().map(str::to_owned)) else {
             return format_path(path);
         };
         let timing = self.plan.edges[index];
@@ -386,7 +386,13 @@ impl Animator {
         }
         format!(
             "{}{arrows}",
-            self.masked(&format_path(path), &d, timing, 32.0, self.lengths[index])
+            self.masked(
+                &format_path(path),
+                &course,
+                timing,
+                32.0,
+                self.lengths[index]
+            )
         )
     }
 

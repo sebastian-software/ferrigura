@@ -23,6 +23,7 @@ pub mod path;
 pub mod pipeline;
 pub(crate) mod room;
 pub mod shapes;
+mod shared_lines;
 pub mod size_classes;
 pub mod terminal;
 pub mod tidy_tree;

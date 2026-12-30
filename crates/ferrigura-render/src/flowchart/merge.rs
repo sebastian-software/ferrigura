@@ -41,6 +41,11 @@ const JOIN_ROOM: f64 = 12.0;
 /// The margin ELK keeps around the ports of a side (`PORTS_SURROUNDING_MARGIN` of the drawing).
 const SPREAD_MARGIN: f64 = 12.0;
 
+/// The shortest run between two turns that an edge shares with a drawn line. On a shorter one the
+/// drawn line has either left the run to round its next corner, or rounds a corner too small for
+/// an edge that turns only once.
+const SHARED_RUN: f64 = 12.0;
+
 /// Whether a flowchart's edges merge in this view: in the default look, unless `elk.mergeEdges`
 /// is `false`. The classic and hand-drawn looks leave the option to ELK, as Mermaid does.
 #[must_use]
@@ -129,40 +134,16 @@ pub(crate) fn groups(data: &LayoutData) -> Vec<Group> {
 /// edge one group at most: the larger groups first, the groups into a node before the groups
 /// out of one, and a group left with fewer than two edges goes.
 fn truthful(graph: &Numbered, mut groups: Vec<Group>) -> Vec<Group> {
-    fn root(chain: &mut [usize], mut at: usize) -> usize {
-        while chain[at] != at {
-            chain[at] = chain[chain[at]];
-            at = chain[at];
-        }
-        at
-    }
     let distinct = |mut numbers: Vec<usize>| {
         numbers.sort_unstable();
         numbers.dedup();
         numbers.len()
     };
-    let mut chain: Vec<usize> = (0..groups.len()).collect();
-    let mut first_group: Vec<Option<usize>> = vec![None; graph.edges.len()];
-    let mut chained = false;
-    for (at, group) in groups.iter().enumerate() {
-        for &edge in &group.edges {
-            if let Some(other) = first_group[edge] {
-                let (a, b) = (root(&mut chain, at), root(&mut chain, other));
-                chain[a] = b;
-                chained = true;
-            } else {
-                first_group[edge] = Some(at);
-            }
-        }
+    let mut chained: Vec<Vec<usize>> = vec![Vec::new(); groups.len()];
+    for (at, chain) in chains(&groups, graph.edges.len()).into_iter().enumerate() {
+        chained[chain].push(at);
     }
-    if !chained {
-        return groups;
-    }
-    let mut chains: Vec<Vec<usize>> = vec![Vec::new(); groups.len()];
-    for at in 0..groups.len() {
-        chains[root(&mut chain, at)].push(at);
-    }
-    for mut members in chains.into_iter().filter(|members| members.len() > 1) {
+    for mut members in chained.into_iter().filter(|members| members.len() > 1) {
         let mut edges: Vec<usize> = members
             .iter()
             .flat_map(|&at| groups[at].edges.iter().copied())
@@ -192,6 +173,30 @@ fn truthful(graph: &Numbered, mut groups: Vec<Group>) -> Vec<Group> {
     }
     groups.retain(|group| group.edges.len() > 1);
     groups
+}
+
+/// The chain of each group, by number: groups that have an edge in common are in one chain.
+fn chains(groups: &[Group], edges: usize) -> Vec<usize> {
+    fn root(chain: &mut [usize], mut at: usize) -> usize {
+        while chain[at] != at {
+            chain[at] = chain[chain[at]];
+            at = chain[at];
+        }
+        at
+    }
+    let mut chain: Vec<usize> = (0..groups.len()).collect();
+    let mut first_group: Vec<Option<usize>> = vec![None; edges];
+    for (at, group) in groups.iter().enumerate() {
+        for &edge in &group.edges {
+            if let Some(other) = first_group[edge] {
+                let (a, b) = (root(&mut chain, at), root(&mut chain, other));
+                chain[a] = b;
+            } else {
+                first_group[edge] = Some(at);
+            }
+        }
+    }
+    (0..groups.len()).map(|at| root(&mut chain, at)).collect()
 }
 
 /// Whether two edges agree in everything [`style_key`] tells apart.
@@ -834,11 +839,19 @@ fn collect_owners(graph: &JsonNode, owners: &mut HashMap<String, String>) {
 }
 
 /// Lets the members of each group that run on a line another member draws stop where they meet
-/// it: the ends into nodes first, then the ends out of them.
+/// it: the ends into nodes first, then the ends out of them. The groups of a chain run on one line
+/// ([`Edge::line`]).
 pub(crate) fn join(edges: &mut [Edge], groups: &[Group]) {
+    let lines = chains(groups, edges.len());
+    let mut sizes = vec![0; groups.len()];
+    for &line in &lines {
+        sizes[line] += 1;
+    }
     for incoming in [true, false] {
-        for group in groups.iter().filter(|group| group.incoming == incoming) {
-            join_group(edges, &group.edges, incoming);
+        for (group, &line) in groups.iter().zip(&lines) {
+            if group.incoming == incoming {
+                join_group(edges, group, line, sizes[line] > 1);
+            }
         }
     }
 }
@@ -861,7 +874,16 @@ struct Contact {
     room: f64,
 }
 
-fn join_group(edges: &mut [Edge], members: &[usize], incoming: bool) {
+impl Route {
+    fn end(&self) -> Point {
+        self.points[self.points.len() - 1]
+    }
+}
+
+/// Joins the members of a group that meet its node in one point. A branch of a decision that has
+/// left from a side tip (`super::turns`) runs on its own.
+fn join_group(edges: &mut [Edge], group: &Group, line: usize, chained: bool) {
+    let incoming = group.incoming;
     let toward = |edge: &Edge| -> Vec<Point> {
         let points: Vec<Point> = if incoming {
             edge.points.clone()
@@ -870,7 +892,8 @@ fn join_group(edges: &mut [Edge], members: &[usize], incoming: bool) {
         };
         straighten_steps(simplify(&points))
     };
-    let mut routes: Vec<Route> = members
+    let mut routes: Vec<Route> = group
+        .edges
         .iter()
         .map(|&index| Route {
             index,
@@ -878,36 +901,50 @@ fn join_group(edges: &mut [Edge], members: &[usize], incoming: bool) {
         })
         .filter(|route| route.points.len() >= 2)
         .collect();
-    let Some(end) = routes
-        .first()
-        .and_then(|route| route.points.last().copied())
-    else {
-        return;
-    };
-    if routes.len() < 2
-        || routes
-            .iter()
-            .any(|route| route.points[route.points.len() - 1].distance(end) > EPSILON)
-    {
+    while !routes.is_empty() {
+        let first = routes.remove(0);
+        let end = first.end();
+        let (near, apart): (Vec<Route>, Vec<Route>) = routes
+            .into_iter()
+            .partition(|route| route.end().distance(end) <= EPSILON);
+        let together = std::iter::once(first).chain(near).collect();
+        join_routes(edges, together, incoming, line, chained);
+        routes = apart;
+    }
+}
+
+/// Joins routes that end in one point.
+fn join_routes(
+    edges: &mut [Edge],
+    mut routes: Vec<Route>,
+    incoming: bool,
+    line: usize,
+    chained: bool,
+) {
+    if routes.len() < 2 {
         return;
     }
+    let end = routes[0].end();
     // The lead draws the route with the fewest turns, the longest of those: a route that runs
     // straight through a junction draws it, and the routes that turn there join it with their
-    // corners. The others stop where they meet what is drawn, the one that runs longest on its
-    // own first, so that each meets a line where it turns onto it.
+    // corners. In a chain it is the shortest of those: the leads of a chain keep their arrowheads
+    // and so draw their routes whole, and the shortest have no run in common. The others stop where
+    // they meet what is drawn, the one that runs longest on its own first, so that each meets a
+    // line where it turns onto it.
     let lead = (0..routes.len())
         .min_by(|&a, &b| {
             let (x, y) = (&routes[a].points, &routes[b].points);
+            let longer = length(y).total_cmp(&length(x));
             x.len()
                 .cmp(&y.len())
-                .then(length(y).total_cmp(&length(x)))
+                .then(if chained { longer.reverse() } else { longer })
                 .then(a.cmp(&b))
         })
         .unwrap_or(0);
     let lead = routes.remove(lead);
-    edges[lead.index].merged = true;
+    edges[lead.index].line = Some(line);
     for route in &routes {
-        edges[route.index].merged = true;
+        edges[route.index].line = Some(line);
     }
     // The lead draws its route without the steps taken out of it.
     edges[lead.index].points = if incoming {
@@ -1041,7 +1078,11 @@ fn corner_reach(last: Point, along: Point, drawn: &[(Point, Point)]) -> Option<f
 }
 
 /// Where a route meets the drawn lines `drawn` such that it runs on them up to its end; `None`
-/// where its last part is not drawn, or where all of it is.
+/// where its last part is not drawn.
+///
+/// Where the route turns again less than [`SHARED_RUN`] behind that point, it goes on to that turn.
+/// Where all of the route is drawn, it has only its marker to lose, and stops halfway through its
+/// first part.
 fn contact(route: &[Point], drawn: &[(Point, Point)]) -> Option<Contact> {
     let mut start = None;
     for at in (0..route.len() - 1).rev() {
@@ -1054,26 +1095,28 @@ fn contact(route: &[Point], drawn: &[(Point, Point)]) -> Option<Contact> {
             break;
         }
     }
-    let (at, from) = start?;
-    let (a, b) = (route[at], route[at + 1]);
-    let run = a.distance(b);
-    let point = if from <= EPSILON {
-        a
+    let (mut at, mut from) = start?;
+    // Whether the route reaches the line at one of its own turns.
+    let mut turns = from <= EPSILON;
+    if at == 0 && turns {
+        from = route[0].distance(route[1]) / 2.0;
+        turns = false;
     } else {
-        Point::new(
-            (b.x - a.x).mul_add(from / run, a.x),
-            (b.y - a.y).mul_add(from / run, a.y),
-        )
-    };
+        while at + 2 < route.len() && route[at].distance(route[at + 1]) - from < SHARED_RUN {
+            (at, from, turns) = (at + 1, 0.0, true);
+        }
+    }
+    let (a, b) = (route[at], route[at + 1]);
     let mut kept = route[..=at].to_vec();
-    if from > EPSILON {
-        kept.push(point);
+    if !turns {
+        let along = unit(a, b);
+        kept.push(Point::new(
+            along.x.mul_add(from, a.x),
+            along.y.mul_add(from, a.y),
+        ));
     }
-    if kept.len() < 2 {
-        return None;
-    }
-    // A route that reaches the line at one of its own turns turns onto it there.
-    let turn = (from <= EPSILON)
+    // Such a route turns onto the line there.
+    let turn = turns
         .then(|| {
             let before = kept[kept.len() - 2];
             let (incoming, outgoing) = (unit(before, a), unit(a, b));
@@ -1085,7 +1128,7 @@ fn contact(route: &[Point], drawn: &[(Point, Point)]) -> Option<Contact> {
         length: length(&kept),
         kept,
         turn,
-        room: run,
+        room: a.distance(b),
     })
 }
 
@@ -1238,6 +1281,16 @@ mod tests {
         }
     }
 
+    /// Joins the edges of one group.
+    fn join_all(edges: &mut [Edge], incoming: bool) {
+        let group = Group {
+            node: "N".to_owned(),
+            incoming,
+            edges: (0..edges.len()).collect(),
+        };
+        join(edges, &[group]);
+    }
+
     #[test]
     fn members_stop_where_they_turn_onto_the_drawn_line() {
         let mut edges = vec![
@@ -1245,8 +1298,8 @@ mod tests {
             edge(&[(212.0, 58.0), (212.0, 114.0)]),
             edge(&[(384.0, 58.0), (384.0, 88.0), (212.0, 88.0), (212.0, 114.0)]),
         ];
-        join_group(&mut edges, &[0, 1, 2], true);
-        assert!(edges.iter().all(|edge| edge.merged));
+        join_all(&mut edges, true);
+        assert!(edges.iter().all(|edge| edge.line == Some(0)));
         // The straight member leads; the others turn onto its line with a rounded join.
         assert_eq!(edges[1].points.len(), 2);
         assert_eq!(edges[1].arrow_type_end, "arrow_point");
@@ -1263,8 +1316,109 @@ mod tests {
             edge(&[(0.0, 0.0), (0.0, 100.0)]),
             edge(&[(50.0, 0.0), (50.0, 100.0)]),
         ];
-        join_group(&mut edges, &[0, 1], true);
-        assert!(edges.iter().all(|edge| !edge.merged));
+        join_all(&mut edges, true);
+        assert!(edges.iter().all(|edge| edge.line.is_none()));
+    }
+
+    #[test]
+    fn the_branches_left_at_one_corner_of_a_decision_run_together() {
+        // The first branch has moved to a side tip; the other two still leave from the bottom.
+        let mut edges = vec![
+            edge(&[(-50.0, 0.0), (-100.0, 0.0), (-100.0, 90.0)]),
+            edge(&[(0.0, 20.0), (0.0, 90.0)]),
+            edge(&[(0.0, 20.0), (0.0, 50.0), (100.0, 50.0), (100.0, 90.0)]),
+        ];
+        join_all(&mut edges, false);
+        assert_eq!(edges[0].line, None);
+        assert_eq!((edges[1].line, edges[2].line), (Some(0), Some(0)));
+        assert_eq!(edges[2].joins, (true, false));
+    }
+
+    /// The edges from two sources at the top to three targets at the bottom, with the bus at 50,
+    /// by source and target.
+    fn connect(sources: [f64; 2], targets: [f64; 3]) -> (Vec<Edge>, Vec<Group>) {
+        let mut edges = Vec::new();
+        for from in sources {
+            for to in targets {
+                edges.push(edge(&[(from, 0.0), (from, 50.0), (to, 50.0), (to, 100.0)]));
+            }
+        }
+        let group = |incoming, edges| Group {
+            node: String::new(),
+            incoming,
+            edges,
+        };
+        let groups = vec![
+            group(true, vec![0, 3]),
+            group(true, vec![1, 4]),
+            group(true, vec![2, 5]),
+            group(false, vec![0, 1, 2]),
+            group(false, vec![3, 4, 5]),
+        ];
+        (edges, groups)
+    }
+
+    /// The indices of the edges that keep their arrowheads.
+    fn leads(edges: &[Edge]) -> Vec<usize> {
+        (0..edges.len())
+            .filter(|&index| edges[index].arrow_type_end != "none")
+            .collect()
+    }
+
+    #[test]
+    fn the_leads_of_a_chain_have_no_run_in_common() {
+        // The outer targets stand beyond the sources: each takes the arrowhead of the edge from
+        // the nearer one, though the other runs longer.
+        let (mut edges, groups) = connect([100.0, 200.0], [0.0, 150.0, 300.0]);
+        join(&mut edges, &groups);
+        assert_eq!(leads(&edges), [0, 1, 5]);
+        assert!(edges.iter().all(|edge| edge.line == edges[0].line));
+        assert!(edges[0].line.is_some());
+    }
+
+    #[test]
+    fn a_member_goes_on_past_a_run_too_short_to_share() {
+        // The lead comes down x = 0 and turns right at y = 100. The member meets it just above
+        // that turn.
+        let meet = |above: f64| {
+            let y = 100.0 - above;
+            let mut edges = vec![
+                edge(&[(0.0, 0.0), (0.0, 100.0), (200.0, 100.0)]),
+                edge(&[
+                    (-50.0, 0.0),
+                    (-50.0, y),
+                    (0.0, y),
+                    (0.0, 100.0),
+                    (200.0, 100.0),
+                ]),
+            ];
+            join_all(&mut edges, true);
+            edges[1].points.clone()
+        };
+        // On a short run it draws the turn too, up to where the corner of the lead ends.
+        assert_eq!(
+            meet(8.0)[2..],
+            [
+                p(0.0, 92.0),
+                p(0.0, 100.0),
+                p(crate::style::TURN_ROOM / 2.0, 100.0)
+            ]
+        );
+        // On a longer one it stops where its first corner ends.
+        assert_eq!(
+            meet(60.0)[2..],
+            [p(0.0, 40.0), p(0.0, 40.0 + crate::style::TURN_ROOM)]
+        );
+        // One that comes straight down onto the line goes on as well.
+        let lead = [
+            (p(-50.0, 92.0), p(0.0, 92.0)),
+            (p(0.0, 92.0), p(0.0, 100.0)),
+        ];
+        let last = (p(0.0, 100.0), p(200.0, 100.0));
+        let route = [p(0.0, 0.0), last.0, last.1];
+        let contact = contact(&route, &[lead[0], lead[1], last]).expect("a contact");
+        assert_eq!(contact.kept, route[..2]);
+        assert_eq!(contact.turn, Some(p(1.0, 0.0)));
     }
 
     #[test]
@@ -1310,7 +1464,7 @@ mod tests {
                 edge(&lead),
                 edge(&[(0.0, 0.0), (60.0, 0.0), (60.0, step), (100.0, step)]),
             ];
-            join_group(&mut edges, &[0, 1], false);
+            join_all(&mut edges, false);
             assert_eq!(edges[0].points.len(), 4);
             (edges[1].points[0], edges[1].joins)
         };
@@ -1343,7 +1497,7 @@ mod tests {
                 edge
             })
             .collect();
-        join_group(&mut edges, &[0, 1, 2], false);
+        join_all(&mut edges, false);
         assert_eq!(edges[1].points, vec![p(212.0, 114.0), p(212.0, 58.0)]);
         assert_eq!(edges[1].arrow_type_start, "arrow_point");
         for (turned, x) in [(0, 64.0), (2, 384.0)] {
@@ -1367,7 +1521,7 @@ mod tests {
                 "stroke-width: 4px".to_owned(),
             ];
         }
-        join_group(&mut edges, &[0, 1, 2], true);
+        join_all(&mut edges, true);
         for (turned, x) in [(0, 210.0), (2, 214.0)] {
             assert_eq!(edges[turned].joins, (false, false));
             assert_eq!(edges[turned].arrow_type_end, "none");
@@ -1379,7 +1533,7 @@ mod tests {
             edge(&[(209.0, 58.0), (209.0, 88.0), (212.0, 88.0), (212.0, 114.0)]),
         ];
         edges[1].style = vec!["opacity: 0.5".to_owned(), "stroke-width: 4".to_owned()];
-        join_group(&mut edges, &[0, 1], true);
+        join_all(&mut edges, true);
         assert_eq!(edges[1].points.last(), Some(&p(212.0, 88.0)));
     }
 
@@ -1405,7 +1559,7 @@ mod tests {
             edge(&[(100.0, 0.0), (100.0, 40.0), (0.0, 40.0), (0.0, 100.0)]),
             edge(&[(-20.0, -10.0), (-20.0, 0.0), (0.0, 0.0), (0.0, 100.0)]),
         ];
-        join_group(&mut edges, &[0, 1], true);
+        join_all(&mut edges, true);
         assert_eq!(edges[0].arrow_type_end, "arrow_point");
         assert_eq!(edges[1].arrow_type_end, "none");
         assert_eq!(edges[1].joins, (false, false));
@@ -1416,19 +1570,46 @@ mod tests {
             edge(&[(0.0, 40.0), (0.0, 100.0)]),
             edge(&[(-20.0, -10.0), (-20.0, 0.0), (0.0, 0.0), (0.0, 100.0)]),
         ];
-        join_group(&mut edges, &[0, 1], true);
+        join_all(&mut edges, true);
         assert_eq!(edges[1].points.last(), Some(&p(0.0, 40.0)));
     }
 
     #[test]
-    fn a_member_the_lead_covers_whole_keeps_its_route() {
+    fn a_member_the_drawn_line_covers_whole_loses_its_marker() {
         let mut edges = vec![
             edge(&[(0.0, -80.0), (0.0, 100.0)]),
             edge(&[(0.0, -50.0), (0.0, 100.0)]),
         ];
-        join_group(&mut edges, &[0, 1], true);
-        assert_eq!(edges[1].points, vec![p(0.0, -50.0), p(0.0, 100.0)]);
+        join_all(&mut edges, true);
+        assert_eq!(edges[0].arrow_type_end, "arrow_point");
+        assert_eq!(edges[1].points, vec![p(0.0, -50.0), p(0.0, 25.0)]);
+        assert_eq!(edges[1].arrow_type_end, "none");
+        // However short its first part is.
+        let drawn = [(p(0.0, 0.0), p(0.75, 0.0)), (p(0.75, 0.0), p(0.75, 50.0))];
+        let contact = contact(&[drawn[0].0, drawn[0].1, drawn[1].1], &drawn).unwrap();
+        assert_eq!(contact.kept, [p(0.0, 0.0), p(0.375, 0.0)]);
+        assert_eq!(contact.turn, None);
+    }
+
+    #[test]
+    fn a_member_that_comes_from_another_side_keeps_its_marker() {
+        let across = [(80.0, 100.0), (0.0, 100.0)];
+        let mut edges = vec![edge(&[(0.0, 0.0), (0.0, 100.0)]), edge(&across)];
+        join_all(&mut edges, true);
+        assert_eq!(edges[1].points, across.map(|(x, y)| p(x, y)));
         assert_eq!(edges[1].arrow_type_end, "arrow_point");
+    }
+
+    #[test]
+    fn a_route_without_a_finite_end_runs_on_its_own() {
+        let mut edges = vec![
+            edge(&[(0.0, 0.0), (f64::NAN, 100.0)]),
+            edge(&[(0.0, 0.0), (0.0, 100.0)]),
+            edge(&[(50.0, 0.0), (50.0, 40.0), (0.0, 40.0), (0.0, 100.0)]),
+        ];
+        join_all(&mut edges, true);
+        let lines: Vec<_> = edges.iter().map(|edge| edge.line).collect();
+        assert_eq!(lines, [None, Some(0), Some(0)]);
     }
 
     #[test]
@@ -1438,8 +1619,13 @@ mod tests {
             edge(&[(50.0, 0.0), (50.0, 100.0)]),
         ];
         let before = edges.clone();
-        join_group(&mut edges, &[], true);
-        join_group(&mut edges, &[0, 1], true);
+        let group = Group {
+            node: "N".to_owned(),
+            incoming: true,
+            edges: Vec::new(),
+        };
+        join(&mut edges, &[group]);
+        join_all(&mut edges, true);
         assert_eq!(
             edges.iter().map(|edge| &edge.points).collect::<Vec<_>>(),
             before.iter().map(|edge| &edge.points).collect::<Vec<_>>()
