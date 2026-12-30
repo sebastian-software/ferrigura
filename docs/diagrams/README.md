@@ -32,3 +32,15 @@ The parsers are ports of the grammars of Mermaid 12.4.1. Where Mermaid 13 reads 
 For text outside the registered faces, the [font tests](../../crates/ferrigura/tests/fonts.rs)
 check fallback selection. A viewer can substitute a different glyph when the fallback chain
 runs out.
+
+## Warnings
+
+`Renderer::diagram_warnings` reports what a text sets without an effect on its drawing, and the command line prints it on standard error:
+
+- click callbacks, which an SVG does not run;
+- edge curves (`curve`, `linkStyle … interpolate`), since the layout decides how an edge bends;
+- layouts, layout algorithms of a subgraph, and themes that ferrigura does not have;
+- icons: a mindmap's are not drawn, a flowchart's are placeholders, and an actor's `@icon` needs the security level `loose` or `sandbox`;
+- `scale` and `hide empty description` in a state diagram, and the parent end `u` of an ER relationship;
+- settings that only the host can make, such as `look` and `htmlLabels`;
+- a style for a flowchart node that no other statement names.

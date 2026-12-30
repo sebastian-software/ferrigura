@@ -111,6 +111,10 @@ name = "robustness"
 path = "crates/ferrigura/tests/robustness.rs"
 
 [[test]]
+name = "warnings"
+path = "crates/ferrigura/tests/warnings.rs"
+
+[[test]]
 name = "well_formed"
 path = "crates/ferrigura/tests/well_formed.rs"
 

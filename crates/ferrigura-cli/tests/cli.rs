@@ -9,6 +9,17 @@ use std::process::{Command, Output, Stdio};
 const PIE: &str = "pie title Pets\n  \"Dogs\" : 386\n  \"Cats\" : 85\n";
 
 #[test]
+fn warns_about_what_a_diagram_sets_without_an_effect() {
+    let output = run(&[], "flowchart LR\n  A --> B\n  click A callback\n");
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(stdout(&output).starts_with("<svg "));
+    assert_eq!(
+        stderr(&output),
+        "warning: the click callback of \"A\" has no effect: the SVG runs no script\n"
+    );
+}
+
+#[test]
 fn reports_notices_for_the_layout_engines_in_this_build() {
     let output = run(&["--licenses"], "");
     assert!(output.status.success(), "{}", stderr(&output));
@@ -136,7 +147,10 @@ fn a_document_that_names_tala_falls_back_when_tala_declines() {
     let tala = named("tala");
     let document = run(&["--id", "document"], &tala);
     assert!(document.status.success(), "{}", stderr(&document));
-    assert!(stderr(&document).is_empty());
+    // A build with TALA tried it; one without says that it is missing.
+    let missing = "warning: the layout \"tala\" is not available: ferrigura uses another one\n";
+    let expected = if cfg!(feature = "tala") { "" } else { missing };
+    assert_eq!(stderr(&document), expected);
     let elk = run(&["--id", "document"], &named("elk"));
     assert_eq!(stdout(&document), stdout(&elk));
     if cfg!(feature = "tala") {

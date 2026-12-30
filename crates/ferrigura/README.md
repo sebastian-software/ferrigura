@@ -228,6 +228,14 @@ Two themes ship: `redux-color` (light) and `redux-dark-color` (dark), which are 
 
 Use literal `true` and `false` for boolean options. A value such as `yes`, `"true"`, or `1` falls back to the option's default when the renderer reads it. Call `Renderer::config_warnings(text)` to check the merged configuration for a diagram. Each warning gives the option path, expected type, value found, and how the renderer handled it.
 
+Call `Renderer::diagram_warnings(text)` to see what a diagram sets without an effect on its drawing. It lists click callbacks, edge curves, icons, layouts and themes that are not available, and settings such as `look` that only the host can make.
+
+```rust
+let renderer = ferrigura::Renderer::new(&ferrigura::Value::empty_object());
+let warnings = renderer.diagram_warnings("mindmap\n  root\n    ::icon(fa fa-book)\n").unwrap();
+assert_eq!(warnings[0].to_string(), "the icon \"fa fa-book\" of a node is not drawn");
+```
+
 ## Diagram types
 
 ferrigura draws ten Mermaid diagram types. The [diagram reference](https://github.com/sebastian-software/ferrigura/blob/main/docs/diagrams/README.md) documents the settings, test coverage and known gaps for each type.

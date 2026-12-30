@@ -745,9 +745,10 @@ pub fn sanitize_directive(args: &mut Value) {
     sanitize_directive_inner(args, 0, None);
 }
 
-/// The keys only the integrator sets: diagram text can never set them, whatever `secure` says
-/// (Mermaid 13's `INTEGRATOR_ONLY_KEYS`, of which the others are not configuration keys here).
-const INTEGRATOR_ONLY_KEYS: &[&str] = &[
+/// The keys only the host sets: diagram text can never set them, whatever `secure` says. These are
+/// Mermaid 13's `INTEGRATOR_ONLY_KEYS`, of which the others are not configuration keys here, the keys
+/// it removed (`htmlLabels` and `themeCSS`), and `look`.
+const HOST_ONLY_KEYS: &[&str] = &[
     "secure",
     "securityLevel",
     "startOnLoad",
@@ -755,20 +756,46 @@ const INTEGRATOR_ONLY_KEYS: &[&str] = &[
     "maxEdges",
     "suppressErrorRendering",
     "imageLabels",
+    "htmlLabels",
+    "themeCSS",
+    "look",
 ];
 
-/// Drops from diagram text what Mermaid 13 drops from it: the integrator-only keys, the keys it
-/// removed (`htmlLabels`, also in the flowchart and class sections, `themeCSS`, and the
-/// `sectionFills` of journey and timeline diagrams), and `look`, at the top level and in every
-/// section.
+/// The keys only the host sets in a section: `look`, the `htmlLabels` of the flowchart and class
+/// sections, and the `sectionFills` of journey and timeline diagrams.
+fn host_only_keys_of(section: &str) -> &'static [&'static str] {
+    match section {
+        "flowchart" | "class" => &["htmlLabels", "look"],
+        "journey" | "timeline" => &["sectionFills", "look"],
+        "themeVariables" => &[],
+        _ => &["look"],
+    }
+}
+
+/// The settings of a diagram text that [`sanitize_directive`] drops because only the host can make
+/// them, as paths such as `look` and `flowchart.htmlLabels`.
+#[must_use]
+pub fn host_only_settings(args: &Value) -> Vec<String> {
+    let Value::Object(map) = args else {
+        return Vec::new();
+    };
+    let top = HOST_ONLY_KEYS.iter().filter(|key| map.contains_key(**key));
+    let mut found: Vec<String> = top.map(|key| (*key).to_owned()).collect();
+    for (section, value) in map {
+        let keys = host_only_keys_of(section).iter();
+        let set = keys.filter(|key| value.get(key).is_some());
+        found.extend(set.map(|key| format!("{section}.{key}")));
+    }
+    found
+}
+
+/// Drops from diagram text what Mermaid 13 drops from it: the keys only the host sets, at the top
+/// level and in every section.
 fn drop_text_only_keys(args: &mut Value) {
     let Value::Object(map) = args else {
         return;
     };
-    let top = INTEGRATOR_ONLY_KEYS
-        .iter()
-        .chain(&["htmlLabels", "themeCSS", "look"]);
-    for key in top {
+    for key in HOST_ONLY_KEYS {
         if let Some(removed) = map.remove(*key) {
             drop_iterative(removed);
         }
@@ -777,13 +804,7 @@ fn drop_text_only_keys(args: &mut Value) {
         let Value::Object(fields) = value else {
             continue;
         };
-        let removed: &[&str] = match section.as_str() {
-            "flowchart" | "class" => &["htmlLabels", "look"],
-            "journey" | "timeline" => &["sectionFills", "look"],
-            "themeVariables" => &[],
-            _ => &["look"],
-        };
-        for key in removed {
+        for key in host_only_keys_of(section) {
             if let Some(value) = fields.remove(*key) {
                 drop_iterative(value);
             }
@@ -1312,7 +1333,20 @@ mod tests {
             "journey": { "sectionFills": ["#fff"] },
             "themeVariables": { "look": "kept" },
         });
+        assert_eq!(
+            host_only_settings(&directive),
+            [
+                "htmlLabels",
+                "themeCSS",
+                "look",
+                "class.htmlLabels",
+                "flowchart.htmlLabels",
+                "flowchart.look",
+                "journey.sectionFills",
+            ]
+        );
         sanitize_directive(&mut directive);
+        assert_eq!(host_only_settings(&directive), [""; 0]);
         assert_eq!(
             directive,
             json!({
@@ -1325,6 +1359,7 @@ mod tests {
         );
         // A directive that is not an object has no keys to lose.
         let mut text = json!("look: classic");
+        assert_eq!(host_only_settings(&text), [""; 0]);
         sanitize_directive(&mut text);
         assert_eq!(text, json!("look: classic"));
     }

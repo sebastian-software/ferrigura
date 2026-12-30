@@ -142,6 +142,9 @@ When a visible character is unavailable in the selected fonts, the CLI warns on 
 error and still writes the SVG. Embedded output uses the primary face's missing glyph.
 With `--no-embed-fonts`, the viewer can choose its own fallback.
 
+The CLI also warns about what a diagram sets without an effect on its drawing, such as a
+click callback, an edge curve, or a layout that is not available.
+
 ## Examples
 
 Render a file to standard output:

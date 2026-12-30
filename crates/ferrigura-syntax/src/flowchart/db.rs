@@ -454,6 +454,11 @@ impl Db {
     /// `setClickEvent`: the callback itself is not in the model (it runs in a browser, and only
     /// under `securityLevel: loose`); the classes the reference adds are.
     pub(crate) fn set_click_event(&mut self, ids: &str) {
+        for id in ids.split(',') {
+            self.warnings.push(format!(
+                "the click callback of {id:?} has no effect: the SVG runs no script"
+            ));
+        }
         self.set_class(ids, "clickable");
     }
 

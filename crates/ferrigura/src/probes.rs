@@ -65,7 +65,7 @@ pub fn with_flowchart_engine_probe<T>(
             message: "not a flowchart".to_owned(),
         }));
     };
-    let prepared = renderer.prepare(
+    let prepared = renderer.prepare_with_fonts(
         text,
         source,
         options,

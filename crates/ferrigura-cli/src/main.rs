@@ -539,11 +539,15 @@ fn render_input(
     if job.fonts.is_empty() && job.font_lock.is_none() {
         default_fonts::ensure()?;
     }
-    let (svg, warnings) = renderer
+    let (svg, missing) = renderer
         .render_with_warnings(&text, options, job.layout_engine)
         .map_err(|error| error.to_string())?;
-    for warning in warnings {
+    let ignored = renderer.diagram_warnings(&text);
+    for warning in ignored.map_err(|error| error.to_string())? {
         eprintln!("warning: {warning}");
+    }
+    for glyph in missing {
+        eprintln!("warning: {glyph}");
     }
     #[cfg(unix)]
     {
