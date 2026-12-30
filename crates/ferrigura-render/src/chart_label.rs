@@ -3,9 +3,10 @@
 //!
 //! Mermaid 13 reads a chart's labels as it reads every label (`readLabel` and `layoutLabel` in
 //! `packages/core/src/text`): a written `\n` and `<br>` break the line, the drawn tags style their
-//! runs, and a quoted markdown string (or every label, with `markdownAlwaysOn`) is Markdown. No
-//! chart label wraps. A label that reads as one line of plain text stays with its chart's own
-//! one-line drawing ([`ChartLabel::read`] gives `None`); any other label is laid out by the unified label
+//! runs, and a quoted markdown string (or every label, with `markdownAlwaysOn`) is Markdown. Only
+//! the axis and quadrant texts of a quadrant chart wrap ([`ChartLabel::read_wrapped`]). A label that
+//! reads as one line of plain text stays with its chart's own one-line drawing
+//! ([`ChartLabel::read`] gives `None`); any other label is laid out by the unified label
 //! layout ([`crate::unified::label`]) and drawn with each run at its own `x` and baseline, as every
 //! label is (decision 0010). Each chart places the block: which line keeps the place of a one-line
 //! label, and how far the space around it grows.
@@ -61,11 +62,33 @@ impl ChartLabel {
         weight: Option<FontWeight>,
         style: FontStyle,
     ) -> Result<Option<Self>, RenderError> {
+        Self::read_wrapped(fonts, raw, size, markdown, weight, style, f64::INFINITY)
+    }
+
+    /// [`Self::read`] for a label that wraps at `width` pixels. A word wider than that breaks
+    /// between two characters, since a chart does not grow with its labels.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::read`].
+    pub(crate) fn read_wrapped(
+        fonts: &FontContext,
+        raw: &str,
+        size: f64,
+        markdown: bool,
+        weight: Option<FontWeight>,
+        style: FontStyle,
+        width: f64,
+    ) -> Result<Option<Self>, RenderError> {
         // The face of a plain run: the inherited weight resolves to a face of its own weight.
         let face = fonts.face(weight.unwrap_or(FontWeight::Normal), style)?;
         // A supplied font can fail to measure the label, which is an error of the label. At a size
         // that is not a number, the label breaks into lines.
-        if matches!(face, FontFace::Bundled(_)) && !size.is_nan() && has_no_markup(raw) {
+        if matches!(face, FontFace::Bundled(_))
+            && !size.is_nan()
+            && width == f64::INFINITY
+            && has_no_markup(raw)
+        {
             return Ok(None);
         }
         let coded = ferrigura_syntax::label::decode_codes(raw);
@@ -81,7 +104,7 @@ impl ChartLabel {
             } else {
                 LabelType::String
             },
-            width: f64::INFINITY,
+            width,
             is_node: false,
             anchor: Anchor::Start,
             wrap_in_style: false,

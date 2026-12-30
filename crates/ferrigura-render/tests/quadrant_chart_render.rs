@@ -188,6 +188,66 @@ fn the_borders_carry_their_stroke_as_the_browser_writes_it() {
     );
 }
 
+/// The texts of the lines of the label that holds `word`, without their markup.
+fn label_lines(svg: &str, word: &str) -> Vec<String> {
+    let at = svg.find(word).expect("the label");
+    let start = svg[..at].rfind("<text").expect("its text element");
+    let end = start + svg[start..].find("</text>").expect("its end");
+    svg[start..end]
+        .split("<tspan x=")
+        .skip(1)
+        .map(|line| {
+            let mut text = String::new();
+            let mut inside = true;
+            for character in line.chars() {
+                match character {
+                    '<' => inside = true,
+                    '>' => inside = false,
+                    _ if !inside => text.push(character),
+                    _ => {}
+                }
+            }
+            text
+        })
+        .collect()
+}
+
+#[test]
+fn a_long_quadrant_text_wraps_in_its_quadrant() {
+    let svg = draw(
+        "quadrantChart\n  quadrant-1 We should expand these campaigns into more regions soon\n  \
+         quadrant-2 Need to promote\n  A point label that is far wider than its quadrant is: [0.5, 0.5]\n",
+    );
+    let lines = label_lines(&svg, "campaigns");
+    assert!(lines.len() > 1, "{lines:?}");
+    assert_eq!(
+        lines.join(" "),
+        "We should expand these campaigns into more regions soon"
+    );
+    // A text that fits and the label of a point stay one line.
+    assert!(svg.contains(">Need to promote</text>"), "{svg}");
+    assert!(
+        svg.contains(">A point label that is far wider than its quadrant is</text>"),
+        "{svg}"
+    );
+}
+
+#[test]
+fn the_title_makes_room_for_the_lines_of_an_x_axis_text_below_it() {
+    let title = |x_axis: &str| {
+        let svg = draw(&format!(
+            "quadrantChart\n  title Reach\n  x-axis {x_axis} --> High\n"
+        ));
+        let end = svg.find(">Reach</text>").expect("the title");
+        let start = svg[..end].rfind("translate(8, ").expect("its place") + "translate(8, ".len();
+        let y = &svg[start..start + svg[start..].find(')').expect("its end")];
+        y.parse::<f64>().expect("a number")
+    };
+    // The text wraps to two lines, one line pitch (1.1 times 16 pixels) higher than one line.
+    let lifted = title("Low reach among the readers of the newspapers");
+    assert!((title("Low") - lifted - 17.6).abs() < 1e-9, "{lifted}");
+}
+
 #[test]
 fn a_bare_chart_writes_its_empty_texts_and_groups() {
     // `quadrantChart` alone: the four quadrant texts are empty and centered, and the point, label

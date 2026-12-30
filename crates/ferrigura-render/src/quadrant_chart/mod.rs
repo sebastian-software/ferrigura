@@ -50,7 +50,7 @@ pub fn render(
     let theme = Theme::new(tokens);
     let mut chart = builder::build(config, input.diagram, &theme);
     let rich = Rich::read(&input.text_fonts(), &chart, input, &font_face)?;
-    place_labels(&mut chart, &font_face, &rich.points)?;
+    place_labels(&mut chart, &font_face, &rich)?;
 
     // The groups of `g.main` (`quadrantRenderer.ts` 64-68), filled in the reference's order.
     let quadrants = quadrants_group(&chart.quadrants, &font_face, &rich.quadrants);
@@ -207,8 +207,9 @@ fn drawn_text(chart: &Chart, rich: &Rich) -> String {
 
 /// The labels Mermaid 13 draws on several lines or with styled runs (D225): a written `\n` or
 /// `<br>` breaks the line, the drawn tags style their runs, and a text written as a markdown
-/// string, or any text under `markdownAlwaysOn`, is Markdown. `None` for a label of one plain
-/// line, which the chart draws as 12.4.1 did. No label wraps.
+/// string, or any text under `markdownAlwaysOn`, is Markdown. An axis or quadrant text also wraps
+/// at its [`Text::wrap_width`]. `None` for a label of one plain line, which the chart draws as
+/// 12.4.1 did.
 struct Rich {
     title: Option<ChartLabel>,
     quadrants: Vec<Option<ChartLabel>>,
@@ -233,13 +234,14 @@ impl Rich {
                     return Ok(None);
                 }
                 let markdown = always_on || marked.contains(&text.text);
-                ChartLabel::read(
+                ChartLabel::read_wrapped(
                     fonts,
                     &text.text,
                     text.font_size,
                     markdown,
                     weight,
                     FontStyle::Normal,
+                    text.wrap_width,
                 )
             };
         Ok(Self {
@@ -277,6 +279,12 @@ impl Rich {
     /// lines where its lines reach past the chart.
     fn bounds(&self, chart: &Chart, width: f64, height: f64) -> (f64, f64, f64, f64) {
         let (mut left, mut top, mut right, mut bottom) = (0.0_f64, 0.0_f64, width, height);
+        // A title of one plain line above an x-axis text of several lines.
+        if let (Some(title), None) = (&chart.title, &self.title)
+            && let Some(y) = title.y
+        {
+            top = top.min(y);
+        }
         let texts =
             chart
                 .title
@@ -372,9 +380,19 @@ fn markup(text: &str) -> String {
 fn place_labels(
     chart: &mut Chart,
     face: &ferrigura_text::Face,
-    rich: &[Option<ChartLabel>],
+    rich: &Rich,
 ) -> Result<(), RenderError> {
+    // The lines of an x-axis text above the quadrants grow up, so the title makes room for them.
+    let lift = chart
+        .axis_labels
+        .iter()
+        .zip(&rich.axis)
+        .filter(|(label, _)| label.rotation == 0.0 && grows_up(label, chart))
+        .filter_map(|(_, rich)| rich.as_ref())
+        .map(ChartLabel::extra_height)
+        .fold(0.0, f64::max);
     if let Some(title) = &mut chart.title {
+        title.y = title.y.map(|y| y - lift);
         title.x = Some(8.0);
         title.vertical_pos = VerticalPos::Left;
     }
@@ -398,11 +416,11 @@ fn place_labels(
             }
         }
     }
-    for (point, rich) in chart.points.iter_mut().zip(rich) {
+    for (point, label_rich) in chart.points.iter_mut().zip(&rich.points) {
         let (Some(x), Some(y)) = (point.x, point.y) else {
             continue;
         };
-        let Some(q) = chart.quadrants.iter().find(|q| {
+        let Some((q, heading)) = chart.quadrants.iter().zip(&rich.quadrants).find(|(q, _)| {
             x >= q.x - 2.0
                 && x <= q.x + q.width + 2.0
                 && y >= q.y - 2.0
@@ -411,7 +429,7 @@ fn place_labels(
             continue;
         };
         let label = &mut point.text;
-        let half = match rich {
+        let half = match label_rich {
             Some(rich) => rich.width() / 2.0,
             None => {
                 ferrigura_text::measure_box(face, &shown_text(&label.text), label.font_size)?
@@ -419,7 +437,7 @@ fn place_labels(
                     / 2.0
             }
         };
-        let h = match rich {
+        let h = match label_rich {
             Some(rich) => (label.font_size + rich.extra_height()) / 2.0,
             None => label.font_size / 2.0,
         };
@@ -436,7 +454,7 @@ fn place_labels(
             + if q.text.text.is_empty() {
                 6.0
             } else {
-                q.text.font_size + 20.0
+                q.text.font_size + 20.0 + heading.as_ref().map_or(0.0, ChartLabel::extra_height)
             };
         let bottom = q.y + q.height - h - 7.0;
         let side = point.radius + half + 10.0;
