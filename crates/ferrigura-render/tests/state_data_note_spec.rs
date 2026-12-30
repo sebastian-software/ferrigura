@@ -53,6 +53,45 @@ mod note_nodes {
     }
 }
 
+mod notes_before_their_state {
+    use super::*;
+
+    /// The shape of a state's node, and whether the node is a group.
+    fn state(text: &str, id: &str) -> (String, bool) {
+        let data = layout(text);
+        let node = data
+            .nodes
+            .iter()
+            .find(|node| node.id == id)
+            .unwrap_or_else(|| panic!("{text}: no node `{id}`"));
+        (node.shape.clone(), node.is_group)
+    }
+
+    /// Not in the specs: Mermaid leaves the shape undefined and fails to draw the diagram.
+    #[test]
+    fn a_state_that_a_note_names_first_is_a_plain_state() {
+        for text in [
+            "stateDiagram-v2\nnote right of A : hello",
+            "stateDiagram-v2\nnote right of A : hello\nA --> B",
+            "stateDiagram-v2\nstate C {\nnote left of A : hello\nA --> B\n}",
+        ] {
+            assert_eq!(state(text, "A"), ("rect".to_owned(), false), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_later_statement_still_gives_the_state_its_shape() {
+        for (rest, expected) in [
+            ("A : one\nA : two", ("rectWithTitle", false)),
+            ("state A {\nB --> C\n}", ("roundedWithTitle", true)),
+        ] {
+            let text = format!("stateDiagram-v2\nnote right of A : hello\n{rest}");
+            let (shape, is_group) = state(&text, "A");
+            assert_eq!((shape.as_str(), is_group), expected, "{text}");
+        }
+    }
+}
+
 mod note_edges {
     use super::*;
 
