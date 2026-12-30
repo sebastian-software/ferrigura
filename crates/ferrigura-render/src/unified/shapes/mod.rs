@@ -151,8 +151,8 @@ pub enum Intersect {
         ry: f64,
     },
     /// A drawing at the node's center with a caption below it (the BPMN events, gateway and data
-    /// shapes): edges meet the drawing's own outline, and an edge that comes from below the
-    /// caption ends at the caption instead of running through its text.
+    /// shapes): edges meet the drawing's own outline, and an edge that would run through the
+    /// caption, from below or at its height, ends at the caption's text.
     Captioned {
         /// How edges meet the drawing, whose box has `size`.
         outline: Box<Intersect>,
@@ -179,7 +179,7 @@ impl Intersect {
                 outline,
                 size: (width, height),
                 caption,
-            } => intersect::below_caption(node, *caption, point).unwrap_or_else(|| {
+            } => intersect::past_caption(node, *caption, point).unwrap_or_else(|| {
                 outline.intersect(CenterBox::new(node.x, node.y, *width, *height), point)
             }),
         }

@@ -1553,22 +1553,55 @@ mod tests {
         }
     }
 
-    // Several edges into one side spread over it, up to a corner the drawing cuts off.
+    // Several edges into one side spread over it, up to a corner the drawing cuts off and beside
+    // the lines of the caption.
     #[test]
-    fn elk_ends_the_edges_of_captioned_shapes_on_their_drawings() {
+    fn elk_ends_the_edges_of_captioned_shapes_on_their_drawings_and_captions() {
         for shape in ["bpmn-start", "bpmn-gateway", "bpmn-data", "bpmn-data-store"] {
-            for direction in ["TB", "BT", "LR", "RL"] {
-                let source = format!(
-                    "flowchart {direction}\n  X@{{ shape: {shape}, label: \"A long caption\" }}\n  \
-                     A -->|A| X\n  B -->|B| X\n  C -->|C| X\n  D -->|D| X\n  E -->|E| X\n  \
-                     X --> F\n  X --> G"
-                );
-                with_measured(&source, |mut measured, config| {
-                    crate::unified::pipeline::lay_out_for_render(&mut measured, config)
-                        .expect("lays out");
-                    assert_eq!(measured.data.edges.len(), 7);
-                    assert_ends_on_outlines(&measured, &["X"]);
-                });
+            for label in [
+                "OK",
+                "A long caption",
+                "One line<br/>and one more<br/>below it",
+            ] {
+                for direction in ["TB", "BT", "LR", "RL"] {
+                    let source = format!(
+                        "flowchart {direction}\n  X@{{ shape: {shape}, label: \"{label}\" }}\n  \
+                         A -->|A| X\n  B -->|B| X\n  C -->|C| X\n  D -->|D| X\n  E -->|E| X\n  \
+                         X --> F\n  X --> G\n  X --> H"
+                    );
+                    with_measured(&source, |mut measured, config| {
+                        crate::unified::pipeline::lay_out_for_render(&mut measured, config)
+                            .expect("lays out");
+                        assert_eq!(measured.data.edges.len(), 8);
+                        assert_ends_on_outlines(&measured, &["X"]);
+                        assert_clear_of_caption(&measured, "X", &source);
+                    });
+                }
+            }
+        }
+    }
+
+    /// Asserts that no edge runs through the caption of node `id`.
+    fn assert_clear_of_caption(measured: &Measured, id: &str, source: &str) {
+        let node = vertex(measured, id);
+        let Intersect::Captioned { caption, .. } = &measured.shapes[id].intersect else {
+            panic!("{id} has no caption");
+        };
+        // The edge may touch the text's box.
+        let (left, right) = (caption.x + 0.05, caption.right() - 0.05);
+        let (top, bottom) = (caption.y + 0.05, caption.bottom() - 0.05);
+        for edge in &measured.data.edges {
+            for ends in edge.points.windows(2) {
+                for step in 0..=100 {
+                    let at = f64::from(step) / 100.0;
+                    let x = ends[0].x + (ends[1].x - ends[0].x) * at - node.x.unwrap();
+                    let y = ends[0].y + (ends[1].y - ends[0].y) * at - node.y.unwrap();
+                    assert!(
+                        x < left || x > right || y < top || y > bottom,
+                        "{} runs through the caption at {x}, {y}\n{source}",
+                        edge.id
+                    );
+                }
             }
         }
     }

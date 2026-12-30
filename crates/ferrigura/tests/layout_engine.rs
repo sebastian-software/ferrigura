@@ -599,7 +599,7 @@ fn tala_ends_edges_on_the_drawings_and_captions_of_bpmn_shapes() {
   S@{{ shape: bpmn-start, label: "Order received" }} -->|again| S
   S --> T@{{ shape: bpmn-activity, label: "Check stock" }}
   subgraph P[Warehouse]
-    T --> G@{{ shape: bpmn-gateway, label: "Is it still in stock?" }}
+    T --> G@{{ shape: bpmn-gateway, label: "Is it still<br/>in stock?" }}
     G -->|again| G
     G --> W@{{ shape: bpmn-intermediate, label: "Wait for pickup" }}
     G --> B@{{ shape: bpmn-boundary, label: "Supplier timeout" }}

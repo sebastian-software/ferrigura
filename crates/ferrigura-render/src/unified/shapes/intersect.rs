@@ -143,21 +143,32 @@ pub(super) fn tilted_cylinder(node: CenterBox, rx: f64, ry: f64, point: Point) -
     position
 }
 
-/// Where the line from the center of a node to a `point` at or below the end of its caption leaves
-/// the caption's text, whose box `caption` is in the node's coordinates; `None` when the line does
-/// not leave it at its lower edge.
+/// How far a layout's port may be from the edge of a caption it belongs on: a node's size has the
+/// precision of the browser's boxes, which is less than that of the caption's.
+const PORT_TOLERANCE: f64 = 0.01;
+
+/// Where the line from the center of a node towards a `point` leaves the text of the caption below
+/// its drawing: at a side or at the lower edge. The box of the text, `caption`, is in the node's
+/// coordinates. `None` when the point is above the text or the line passes beside it.
 #[must_use]
-pub(super) fn below_caption(node: CenterBox, caption: BBox, point: Point) -> Option<Point> {
-    let down = caption.bottom();
+pub(super) fn past_caption(node: CenterBox, caption: BBox, point: Point) -> Option<Point> {
     let (dx, dy) = (point.x - node.x, point.y - node.y);
-    // The layout's port is at the end of the caption, give or take the last bits of the sums.
-    if dy < down - EPSILON {
+    if dy < caption.y || !(caption.x..=caption.right()).contains(&(caption.y * dx / dy)) {
         return None;
     }
+    let down = caption.bottom();
     let x = down * dx / dy;
-    (caption.x..=caption.right())
-        .contains(&x)
-        .then(|| Point::new(node.x + x, node.y + down))
+    let end = if x > caption.right() {
+        Point::new(caption.right(), caption.right() * dy / dx)
+    } else if x < caption.x {
+        Point::new(caption.x, caption.x * dy / dx)
+    } else {
+        Point::new(x, down)
+    };
+    if end.distance(Point::new(dx, dy)) < PORT_TOLERANCE {
+        return Some(point);
+    }
+    Some(Point::new(node.x + end.x, node.y + end.y))
 }
 
 /// `intersectLine` (`intersect-line.js`): where the segment `q1`-`q2` crosses the line `p1`-`p2`,
@@ -212,24 +223,36 @@ mod tests {
     }
 
     #[test]
-    fn an_edge_from_below_ends_at_the_caption_and_every_other_edge_at_the_drawing() {
+    fn an_edge_ends_at_the_caption_where_it_would_run_through_the_text() {
         let node = CenterBox::new(100.0, 50.0, 80.0, 82.0);
         let caption = BBox::new(-40.0, 24.0, 80.0, 17.0);
         // Straight down, and from the port at the lower edge itself.
         for y in [400.0, 91.0] {
             assert_eq!(
-                below_caption(node, caption, p(100.0, y)),
+                past_caption(node, caption, p(100.0, y)),
                 Some(p(100.0, 91.0))
             );
         }
-        // Towards a point to the side the line leaves the caption at its side, or misses it.
+        // From the ports of a side at the height of the text.
+        for port in [p(140.0, 82.0), p(60.0, 82.0)] {
+            assert_eq!(past_caption(node, caption, port), Some(port));
+        }
+        // A port that is off by the precision of the node's size is on the edge.
+        let port = p(100.0, 91.000_004);
+        assert_eq!(past_caption(node, caption, port), Some(port));
+        // A point in the text is inside the node: the line leaves the text further out.
+        assert_eq!(
+            past_caption(node, caption, p(100.0, 80.0)),
+            Some(p(100.0, 91.0))
+        );
+        // Past the text at its side, and above it.
         for point in [
             p(400.0, 60.0),
             p(400.0, 100.0),
+            p(140.0, 70.0),
             p(100.0, -200.0),
-            p(100.0, 80.0),
         ] {
-            assert_eq!(below_caption(node, caption, point), None);
+            assert_eq!(past_caption(node, caption, point), None);
         }
     }
 
