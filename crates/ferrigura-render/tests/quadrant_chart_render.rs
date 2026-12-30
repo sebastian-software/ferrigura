@@ -301,6 +301,25 @@ fn a_point_label_keeps_off_its_own_marker_in_a_chart_of_many_points() {
 }
 
 #[test]
+fn a_label_wider_than_its_quadrant_stands_between_its_text_and_the_marker() {
+    let label = "A point label that is wider than the whole quadrant it is in";
+    let svg = draw(&format!(
+        "quadrantChart\n  quadrant-1 We should expand these campaigns into more regions soon\n  \
+         {label}: [0.75, 0.93]\n"
+    ));
+    let marker: f64 = tags(&svg, "circle")[0]
+        .split_once("cy=\"")
+        .and_then(|(_, rest)| rest.split_once('"'))
+        .expect("the marker's y")
+        .0
+        .parse()
+        .expect("a number");
+    let (_, y) = place(&svg, label);
+    assert!(y - 6.0 >= 74.0, "{y}");
+    assert!((y - marker).abs() >= 6.0 + 5.0, "{y} {marker}");
+}
+
+#[test]
 fn the_spaces_that_svg_collapses_take_no_room() {
     let svg = draw(&format!("quadrantChart\n  x-axis A{}B\n", " ".repeat(200)));
     assert_eq!(view_box(&svg), [0.0, 0.0, 500.0, 500.0]);
