@@ -389,3 +389,37 @@ fn missing_default_fonts_returns_a_text_error() {
         String::from_utf8_lossy(&output.stderr)
     );
 }
+
+#[test]
+fn a_key_that_the_site_secures_is_closed_to_every_reader_of_the_text() {
+    let mindmap =
+        "mindmap\n  root{{Some very long text to wrap}}\n    leaf((Another long line of text))\n";
+    let options = RenderOptions {
+        id: Some("d".to_owned()),
+        ..RenderOptions::default()
+    };
+    let draw = |text: &str, site: &str| render_with(text, &value(site), &options).unwrap();
+    for (key, settings, text) in [
+        // The mindmap's parser reads its settings from the text.
+        ("padding", r#"{"mindmap":{"padding":80}}"#, mindmap),
+        (
+            "maxNodeWidth",
+            r#"{"mindmap":{"maxNodeWidth":60}}"#,
+            mindmap,
+        ),
+        // The top-level layout replaces a mindmap's own.
+        ("layout", r#"{"layout":"tidy-tree"}"#, mindmap),
+        // The default rendering keeps a font size that the user sets.
+        ("fontSize", r#"{"fontSize":30}"#, SEQUENCE),
+        (
+            "lineColor",
+            r##"{"themeVariables":[{"lineColor":"#123456"}]}"##,
+            FLOWCHART,
+        ),
+    ] {
+        let directed = format!("%%{{init: {settings}}}%%\n{text}");
+        let secured = format!(r#"{{"secure":["{key}"]}}"#);
+        assert_eq!(draw(&directed, &secured), draw(text, "{}"), "{key}");
+        assert_ne!(draw(&directed, "{}"), draw(text, "{}"), "{key}");
+    }
+}
