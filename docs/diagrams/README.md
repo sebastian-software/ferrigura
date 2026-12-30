@@ -23,6 +23,12 @@ A diagram type is a module inside the crates, not a crate of its own ([ARCHITECT
 
 **Specs** counts the Rust tests ported from Mermaid's own spec files for each type, passing over all, with ignored tests carrying `#[ignore = "port: <reason>"]` when they cover out-of-scope features ([0005](../decisions/0005-quality-gates.md)). **Parse** counts the inputs, from Mermaid's tests, its documentation examples and project fixtures, that the type's parser reads into the same structure as Mermaid 12.4.1 or rejects as Mermaid does; the ported specs keep that agreement. The drawing is ferrigura's own and differs from Mermaid's on purpose ([0023](../decisions/0023-the-default-rendering.md)): the engine corpora, the browser font checks, visual regression and the snapshots check it ([0015](../decisions/0015-differential-testing.md)).
 
+## Mermaid's version
+
+The parsers are ports of the grammars of Mermaid 12.4.1. Where Mermaid 13 reads a text differently, ferrigura follows it for label text ([0028](../decisions/0028-label-text-as-mermaid-13-reads-it.md)) and for the syntax that a type's page names. A test compares the parsers with the conformance suite of Mermaid 13.0.0: ferrigura accepts and rejects its 2,804 texts of these ten types as Mermaid does, except for the [known differences](../../crates/ferrigura-syntax/tests/corpus/known-differences.json), which are listed with their reasons.
+
+## Fonts
+
 For text outside the registered faces, the [font tests](../../crates/ferrigura/tests/fonts.rs)
 check fallback selection. A viewer can substitute a different glyph when the fallback chain
 runs out.

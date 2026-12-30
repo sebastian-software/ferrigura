@@ -113,6 +113,17 @@ The parent kills and reaps a child on timeout. This is a bounded regression chec
 limit or cancellation inside `render`; services can apply their own process limits
 ([architecture](./ARCHITECTURE.md#limits)).
 
+### Mermaid's conformance suite
+
+`crates/ferrigura-syntax/tests/mermaid_corpus.rs` compares the parsers with Mermaid's verdicts on the texts of its conformance suite. To move to another version of Mermaid, check it out and write the texts again:
+
+```bash
+pnpm -C tools/port port:mermaid-corpus <Mermaid checkout>
+cargo test -p ferrigura-syntax --test mermaid_corpus
+```
+
+The test names every text on which ferrigura newly differs or no longer differs. Fix the parser, or edit `known-differences.json` beside the texts and give the reason. The version in [docs/diagrams/README.md](./diagrams/README.md#mermaids-version) follows the texts.
+
 ### Public API
 
 The [1.x contract](./decisions/0022-stable-public-api.md) lists the supported

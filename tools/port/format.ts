@@ -38,6 +38,8 @@ const generated = [
   'crates/ferrigura-elk/tests/corpus/**',
   // Generated from Chromium captures of Mermaid 12.2.0's cose-bilkent layout
   'crates/ferrigura-cose/tests/corpus/**',
+  // Generated from Mermaid's conformance suite by tools/port/mermaid-corpus.ts
+  'crates/ferrigura-syntax/tests/corpus/mermaid.json',
   // Generated from Chromium's getBBox() by tools/port/path-bounds.ts
   'crates/ferrigura-path/tests/corpus/**',
   // Generated from reference captures by the M5 port tools (tools/port/)
