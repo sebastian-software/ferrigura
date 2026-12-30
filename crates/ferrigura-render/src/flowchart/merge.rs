@@ -932,12 +932,24 @@ fn join_group(edges: &mut [Edge], members: &[usize], incoming: bool) {
         match (contact.turn, translucent_width(edge)) {
             (Some(direction), None) => {
                 let corner = *kept.last().unwrap_or(&end);
-                let reach = crate::style::TURN_ROOM.min(contact.room);
+                let mut reach = crate::style::TURN_ROOM.min(contact.room);
+                joined = true;
+                // Where the drawn line turns at the same point, it starts only where its own corner
+                // ends. A member that comes from a short step aside has a smaller corner, and
+                // draws the piece between the two, but no more: dashes would show on dashes.
+                let step = kept[..]
+                    .last_chunk::<2>()
+                    .map_or(0.0, |[a, b]| a.distance(*b));
+                if let Some(gap) = corner_reach(corner, direction, &drawn)
+                    && step / 2.0 < gap - EPSILON
+                {
+                    reach = reach.min(gap);
+                    joined = false;
+                }
                 kept.push(Point::new(
                     direction.x.mul_add(reach, corner.x),
                     direction.y.mul_add(reach, corner.y),
                 ));
-                joined = true;
             }
             (Some(_), Some(width)) => {
                 // A translucent stroke would show where a rounded join runs on the line it joins:
@@ -954,10 +966,10 @@ fn join_group(edges: &mut [Edge], members: &[usize], incoming: bool) {
                 }
             }
             (None, _) => {
-                if let Some(reach) = corner_reach(&kept, &drawn)
-                    && let [.., before, last] = kept.as_mut_slice()
+                if let [.., before, last] = kept.as_mut_slice()
+                    && let along = unit(*before, *last)
+                    && let Some(reach) = corner_reach(*last, along, &drawn)
                 {
-                    let along = unit(*before, *last);
                     *last = Point::new(
                         along.x.mul_add(reach, last.x),
                         along.y.mul_add(reach, last.y),
@@ -980,24 +992,30 @@ fn join_group(edges: &mut [Edge], members: &[usize], incoming: bool) {
     }
 }
 
-/// How far a route that runs straight onto the drawn lines `drawn` must go on past its last point
-/// to meet them: where it stops at a turn of a drawn line, that line rounds the turn and starts
-/// on the route's own line only where its corner ends. `None` where the route stops at no turn.
-fn corner_reach(kept: &[Point], drawn: &[(Point, Point)]) -> Option<f64> {
-    let [.., before, last] = kept else {
-        return None;
-    };
-    let along = unit(*before, *last);
+/// How far a route that runs on along `along` from its point `last` on the drawn lines `drawn` must
+/// go past that point to meet them: where a drawn line turns there, it rounds the turn and starts
+/// on the route's own line only where its corner ends. `None` where no drawn line turns there, or
+/// where one runs straight on.
+fn corner_reach(last: Point, along: Point, drawn: &[(Point, Point)]) -> Option<f64> {
     let off = |p: Point| {
         (p.x - last.x)
             .mul_add(along.y, -((p.y - last.y) * along.x))
             .abs()
     };
     let ahead = |p: Point| (p.x - last.x).mul_add(along.x, (p.y - last.y) * along.y);
+    let through = |(c, d): &(Point, Point)| {
+        off(*c) <= EPSILON
+            && off(*d) <= EPSILON
+            && ahead(*c).min(ahead(*d)) < -EPSILON
+            && ahead(*c).max(ahead(*d)) > EPSILON
+    };
+    if drawn.iter().any(through) {
+        return None;
+    }
     let from_last = |(c, d): &(Point, Point)| {
-        if c.distance(*last) <= EPSILON {
+        if c.distance(last) <= EPSILON {
             Some((*c, *d))
-        } else if d.distance(*last) <= EPSILON {
+        } else if d.distance(last) <= EPSILON {
             Some((*d, *c))
         } else {
             None
@@ -1269,12 +1287,41 @@ mod tests {
             (p(252.0, 506.0), p(206.0, 506.0)),
             (p(206.0, 506.0), p(206.0, 578.0)),
         ];
-        let kept = [p(206.0, 300.0), p(206.0, 506.0)];
-        let reach = corner_reach(&kept, &drawn).expect("a reach");
+        let (last, down) = (p(206.0, 506.0), p(0.0, 1.0));
+        let reach = corner_reach(last, down, &drawn).expect("a reach");
         assert!((reach - crate::style::TURN_ROOM / 2.0).abs() < 1e-9);
         // A member that meets the drawn line away from a turn stops where it meets it.
-        let straight = [(p(206.0, 400.0), p(206.0, 578.0))];
-        assert_eq!(corner_reach(&kept, &straight), None);
+        let straight = (p(206.0, 400.0), p(206.0, 578.0));
+        assert_eq!(corner_reach(last, down, &[straight]), None);
+        // So does one where another line turns onto a drawn line that runs straight on.
+        assert_eq!(
+            corner_reach(last, down, &[drawn[0], drawn[1], straight]),
+            None
+        );
+    }
+
+    #[test]
+    fn a_member_from_a_short_step_draws_the_line_up_to_the_corner_of_the_other() {
+        // Both leave (0, 0) to the right and turn at (60, 0): the lead far up, the other a step of
+        // 10 down. The corner of the step takes 5 of the shared line, that of the lead 14.
+        let lead = [(0.0, 0.0), (60.0, 0.0), (60.0, -80.0), (120.0, -80.0)];
+        let stepped = |step: f64| {
+            let mut edges = vec![
+                edge(&lead),
+                edge(&[(0.0, 0.0), (60.0, 0.0), (60.0, step), (100.0, step)]),
+            ];
+            join_group(&mut edges, &[0, 1], false);
+            assert_eq!(edges[0].points.len(), 4);
+            (edges[1].points[0], edges[1].joins)
+        };
+        let corner = crate::style::TURN_ROOM / 2.0;
+        assert_eq!(stepped(10.0), (p(60.0 - corner, 0.0), (false, false)));
+        assert_eq!(stepped(20.0), (p(60.0 - corner, 0.0), (false, false)));
+        // A step with the room for a whole corner joins the line where that ends.
+        assert_eq!(
+            stepped(40.0),
+            (p(60.0 - crate::style::TURN_ROOM, 0.0), (true, false))
+        );
     }
 
     /// Three edges into `(212, 114)`: one straight down, two that turn onto its line at y = 88.
@@ -1401,7 +1448,7 @@ mod tests {
 
     #[test]
     fn degenerate_routes_meet_nothing() {
-        assert_eq!(corner_reach(&[p(0.0, 0.0)], &[]), None);
+        assert_eq!(corner_reach(p(0.0, 0.0), p(1.0, 0.0), &[]), None);
         assert_eq!(covered_tail(p(1.0, 1.0), p(1.0, 1.0), &[]), None);
         assert_eq!(unit(p(1.0, 1.0), p(1.0, 1.0)), Point::default());
     }

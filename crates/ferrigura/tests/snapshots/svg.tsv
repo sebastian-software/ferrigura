@@ -460,8 +460,8 @@ e2e/diagrams/er-diagram/visual-check/simple-er-diagram-without-htmllabels-defaul
 e2e/diagrams/er-diagram/visual-check/simple-er-diagram-without-htmllabels-elk-layout.mmd	04a20925ca58e65b
 e2e/diagrams/er-diagram/visual-check/simple-er-diagram-without-htmllabels-handdrawn-look.mmd	204fb26d0eb7ff41
 e2e/diagrams/flowchart/baseline/edges/curve-step-after.mmd	325ede3923a88563
-e2e/diagrams/flowchart/baseline/edges/line-hops-off.mmd	afa4a9fbcfb8077b
-e2e/diagrams/flowchart/baseline/edges/line-hops-on.mmd	3909102f78f03f9f
+e2e/diagrams/flowchart/baseline/edges/line-hops-off.mmd	e1c19447da28fe89
+e2e/diagrams/flowchart/baseline/edges/line-hops-on.mmd	5a5e7ce2363068e9
 e2e/diagrams/flowchart/baseline/shapes/bracket-ellipse.mmd	bfcc1bd792173d2d
 e2e/diagrams/flowchart/baseline/subgraphs/title-position-config.mmd	0ace09d28f871d69
 e2e/diagrams/flowchart/baseline/subgraphs/title-position-edge-from-above.mmd	ffd083c8228f2589
@@ -482,7 +482,7 @@ e2e/diagrams/flowchart/nightly-check/6088-4-should-handle-diamond-shape-intersec
 e2e/diagrams/flowchart/nightly-check/6088-5-should-handle-diamond-shape-intersections.mmd	332d0aa8d8445ccd
 e2e/diagrams/flowchart/nightly-check/6088-6-should-handle-diamond-shape-intersections.mmd	042293a3a27a6745
 e2e/diagrams/flowchart/nightly-check/6647-should-keep-node-order-when-using-layout-unless-it-would-add-crossings.mmd	bfa490dd7b559893
-e2e/diagrams/flowchart/nightly-check/7213-should-render-edges-with-right-angles-not-curves.mmd	87fe8f247b0e3031
+e2e/diagrams/flowchart/nightly-check/7213-should-render-edges-with-right-angles-not-curves.mmd	41330e80d52dc487
 e2e/diagrams/flowchart/nightly-check/8292-elk-edge-label-jog.mmd	d85004d77f90721f
 e2e/diagrams/flowchart/nightly-check/8326-should-merge-repeated-subgraph-id-with-nested-subgraph.mmd	00a0853d60bdada3
 e2e/diagrams/flowchart/nightly-check/8326-should-merge-repeated-subgraph-ids.mmd	9e5922f5f9d5589d
@@ -523,9 +523,9 @@ e2e/diagrams/flowchart/nightly-check/handdrawn/should-be-able-to-style-default-n
 e2e/diagrams/flowchart/nightly-check/handdrawn/should-honor-minimum-edge-length-as-specified-by-the-user.mmd	6da18e007d74064b
 e2e/diagrams/flowchart/nightly-check/handdrawn/should-not-slice-off-edges-that-are-to-the-left-of-the-left-most-vertex.mmd	5546858d654201a1
 e2e/diagrams/flowchart/nightly-check/handdrawn/should-redirect-a-collapsed-subgraph-using-the-handdrawn-look.mmd	1026be0a2bcfd879
-e2e/diagrams/flowchart/nightly-check/handdrawn/should-render-a-flowchart-full-of-circles.mmd	8266074122d0c405
-e2e/diagrams/flowchart/nightly-check/handdrawn/should-render-a-flowchart-full-of-icons.mmd	eb3ad10568ae9aed
-e2e/diagrams/flowchart/nightly-check/handdrawn/should-render-a-flowchart-with-long-names-and-class-definitions.mmd	98e68bf19ed78a8b
+e2e/diagrams/flowchart/nightly-check/handdrawn/should-render-a-flowchart-full-of-circles.mmd	9cdd036f6051e6eb
+e2e/diagrams/flowchart/nightly-check/handdrawn/should-render-a-flowchart-full-of-icons.mmd	246bd16cc1bea401
+e2e/diagrams/flowchart/nightly-check/handdrawn/should-render-a-flowchart-with-long-names-and-class-definitions.mmd	6bdf7b5b09ad99af
 e2e/diagrams/flowchart/nightly-check/handdrawn/should-render-a-simple-flowchart-no-htmllabels.mmd	fdfe379598dc09c9
 e2e/diagrams/flowchart/nightly-check/handdrawn/should-render-a-simple-flowchart-with-comments.mmd	15477e3b069bfac9
 e2e/diagrams/flowchart/nightly-check/handdrawn/should-render-a-simple-flowchart-with-diagrampadding-set-to-0.mmd	b406022e516ce31b
@@ -668,7 +668,7 @@ e2e/diagrams/flowchart/nightly-check/v2/05-should-wrap-edge-labels-markdownautow
 e2e/diagrams/flowchart/nightly-check/v2/06-should-wrap-edge-labels-markdownautowrap-true-htmllabels-false.mmd	f75a0bc9d2e49e01
 e2e/diagrams/flowchart/nightly-check/v2/07-should-wrap-edge-labels-markdownautowrap-false-htmllabels-true.mmd	2910a984f1ddf5bf
 e2e/diagrams/flowchart/pr-check/1-shapes-layout-default.mmd	1f3a505b72716eaf
-e2e/diagrams/flowchart/pr-check/12-should-render-a-flowchart-with-long-names-and-class-definitions.mmd	c91cd5624886f269
+e2e/diagrams/flowchart/pr-check/12-should-render-a-flowchart-with-long-names-and-class-definitions.mmd	0ec1423dce845ad5
 e2e/diagrams/flowchart/pr-check/3-layout-elk-subgraphs.mmd	62d5a315d12c5ba7
 e2e/diagrams/flowchart/pr-check/4-classdef-style.mmd	413677319f110a4f
 e2e/diagrams/flowchart/pr-check/5-icon-shape-bundled.mmd	381a3e19439b1882
@@ -678,9 +678,9 @@ e2e/diagrams/flowchart/pr-check/60-handle-styling-for-all-node-shapes.mmd	899f92
 e2e/diagrams/flowchart/pr-check/7-markdown-label-html-false.mmd	d8a848e8039e21f7
 e2e/diagrams/flowchart/pr-check/8368-elk-label-parallel-edge.mmd	2f69df7017cbba8f
 e2e/diagrams/flowchart/pr-check/circle-content-sizing.mmd	7eef9efa77444b8b
-e2e/diagrams/flowchart/regressions/bpmn-shapes-lr.mmd	422f11deec04081d
+e2e/diagrams/flowchart/regressions/bpmn-shapes-lr.mmd	dd56ddc5fcc2bc03
 e2e/diagrams/flowchart/regressions/bpmn-shapes-tala.mmd	c31bf22d6541a9f5
-e2e/diagrams/flowchart/regressions/bpmn-shapes-tb.mmd	c30cb166c062e0af
+e2e/diagrams/flowchart/regressions/bpmn-shapes-tb.mmd	8537931d0603bd01
 e2e/diagrams/flowchart/regressions/hexagon-hub-decorated-label-lr.mmd	1c4889febdaeeaff
 e2e/diagrams/flowchart/regressions/hexagon-hub-decorated-label-tala.mmd	6d7060841d9b7f97
 e2e/diagrams/flowchart/regressions/nested-subgraph-without-direction.mmd	66f0e65f4a527f23
@@ -761,7 +761,7 @@ e2e/diagrams/flowchart/visual-check/5824-should-be-able-to-render-string-and-mar
 e2e/diagrams/flowchart/visual-check/59-handle-styling-of-subgraphs-and-links.mmd	169cba6b961eb6db
 e2e/diagrams/flowchart/visual-check/5a-should-render-flowchart-with-edge-labels-centered-when-htmllabels-is-false.mmd	9e14dc1df6ccb461
 e2e/diagrams/flowchart/visual-check/5b-angle-brackets-should-be-work-without-html-labels.mmd	d740cee1d4d22b3d
-e2e/diagrams/flowchart/visual-check/6-should-render-a-flowchart-full-of-circles.mmd	bfd37847963d4ea5
+e2e/diagrams/flowchart/visual-check/6-should-render-a-flowchart-full-of-circles.mmd	4d444e77343bdc93
 e2e/diagrams/flowchart/visual-check/6-should-render-non-escaped-with-html-labels.mmd	6a747769df571869
 e2e/diagrams/flowchart/visual-check/60-handle-styling-for-all-node-shapes-v2.mmd	bb74fee1c05c4d81
 e2e/diagrams/flowchart/visual-check/61-fontawesome-icons-in-edge-labels-2.mmd	7e9e490bf5513f73
@@ -783,7 +783,7 @@ e2e/diagrams/flowchart/visual-check/69-more-nested-subgraph-cases-lr.mmd	5ba4609
 e2e/diagrams/flowchart/visual-check/69-should-inherit-global-direction-when-inheritdir-is-true.mmd	114b2eb1146801e3
 e2e/diagrams/flowchart/visual-check/69-should-render-subgraphs-with-adhoc-list-headings.mmd	023c8dfd7330b1d1
 e2e/diagrams/flowchart/visual-check/6a-should-render-complex-html-in-labels-with-sandbox-security.mmd	a63a419ada995aab
-e2e/diagrams/flowchart/visual-check/7-should-render-a-flowchart-full-of-icons.mmd	4fe0b416f2787505
+e2e/diagrams/flowchart/visual-check/7-should-render-a-flowchart-full-of-icons.mmd	69d78e385e35fa81
 e2e/diagrams/flowchart/visual-check/70-handle-nested-subgraph-cases-tb-link-out-and-link-between-subgraphs.mmd	2d9e9cabce345ee5
 e2e/diagrams/flowchart/visual-check/70-should-render-a-subgraph-with-direction-td.mmd	528d2d1ba93ecacb
 e2e/diagrams/flowchart/visual-check/70-should-render-subgraphs-with-markdown-headings.mmd	e6ea8304cb5bd79d
@@ -1403,12 +1403,12 @@ e2e/platform/dev-diagrams/layout-tests/elk-edge-cases/flowchart-edge-styling.mmd
 e2e/platform/dev-diagrams/layout-tests/elk-edge-cases/full-class-diagram.mmd	8df445dd1c44ff86
 e2e/platform/dev-diagrams/layout-tests/elk-edge-cases/nested-subgraphs-reverse-order.mmd	b7cf6d4a116aab77
 e2e/platform/dev-diagrams/layout-tests/elk-edge-cases/non-rect-intersections.mmd	91700120ee76a6a7
-e2e/platform/dev-diagrams/layout-tests/elk-edge-cases/right-angles-not-curves.mmd	e6ecf8cc8f94d5a5
+e2e/platform/dev-diagrams/layout-tests/elk-edge-cases/right-angles-not-curves.mmd	4c23af96d2b7f817
 e2e/platform/dev-diagrams/layout-tests/elk-edge-cases/styled-edge-labels.mmd	5da0a276ce370631
 e2e/platform/dev-diagrams/layout-tests/identical-edges-in-subgraph.mmd	0180248d9339a523
 e2e/platform/dev-diagrams/layout-tests/identical-edges.mmd	772eda18c70d12db
-e2e/platform/dev-diagrams/layout-tests/labels-long.mmd	4eb964e1139f6b37
-e2e/platform/dev-diagrams/layout-tests/life-choices.mmd	623f66e809e6f39b
+e2e/platform/dev-diagrams/layout-tests/labels-long.mmd	775f893d5e044935
+e2e/platform/dev-diagrams/layout-tests/life-choices.mmd	4429980f424df7eb
 e2e/platform/dev-diagrams/layout-tests/multiple-edges.mmd	5b8a1f363b351477
 e2e/platform/dev-diagrams/layout-tests/nested-incoming.mmd	e48ca9787fe2fea7
 e2e/platform/dev-diagrams/layout-tests/nested-outgoing-edges.mmd	1dae7e2d5fe6cbfb
@@ -1439,7 +1439,7 @@ e2e/platform/dev-diagrams/layout-tests/subgraph-variation.mmd	46ec5d517e2f6301
 e2e/platform/dev-diagrams/performance/flowcharts/huge1.mmd	c3905ec16bdd4bb3
 e2e/platform/dev-diagrams/performance/flowcharts/huge2.mmd	34816452cf8b8656
 e2e/platform/dev-diagrams/performance/flowcharts/huge3.mmd	f69e51b2e9cfbab5
-e2e/platform/dev-diagrams/performance/flowcharts/huge5.mmd	7932e8da5e7e1233
+e2e/platform/dev-diagrams/performance/flowcharts/huge5.mmd	33be3ef119fa95ff
 e2e/platform/dev-diagrams/performance/flowcharts/large1.mmd	1802890ac6c118ec
 e2e/platform/dev-diagrams/performance/flowcharts/large2.mmd	05fc16ecd74f2b3b
 e2e/platform/dev-diagrams/performance/flowcharts/large4.mmd	863d8fa038833277
@@ -1447,7 +1447,7 @@ e2e/platform/dev-diagrams/performance/flowcharts/large5.mmd	ff613cc33396b25e
 e2e/platform/dev-diagrams/performance/flowcharts/medium1.mmd	c99e17e1eee0dfb9
 e2e/platform/dev-diagrams/performance/flowcharts/medium2.mmd	ff55168057423f9b
 e2e/platform/dev-diagrams/performance/flowcharts/medium3.mmd	eb2a1b135be1e9b1
-e2e/platform/dev-diagrams/performance/flowcharts/medium4.mmd	c5fd961e623842d3
+e2e/platform/dev-diagrams/performance/flowcharts/medium4.mmd	6381cef7ca737a19
 e2e/platform/dev-diagrams/performance/flowcharts/medium5.mmd	5a98ef46ddaf281b
 tools/port/geometry/probes/mindmap/p01-rounded-tree.mmd	96619a7e825b1264
 tools/port/geometry/probes/mindmap/p02-rect-tree.mmd	03af3d92cc6064da
