@@ -135,7 +135,7 @@ e2e/diagrams/class-diagram/nightly-check/handdrawn/should-render-a-simple-class-
 e2e/diagrams/class-diagram/nightly-check/handdrawn/should-render-a-simple-class-diagram-with-styles-and-the-handdrawn-look.mmd	c7ea62ec8a934bb6
 e2e/diagrams/class-diagram/nightly-check/handdrawn/should-render-a-simple-class-diagram-with-the-handdrawn-look.mmd	953cb514e91a1216
 e2e/diagrams/class-diagram/nightly-check/has-a-label-with-char-sequence-graph.mmd	560caa043b12ea98
-e2e/diagrams/class-diagram/nightly-check/line-hops-close-crossings.mmd	adbb964e47accb7e
+e2e/diagrams/class-diagram/nightly-check/line-hops-close-crossings.mmd	247e1784264c263e
 e2e/diagrams/class-diagram/nightly-check/namespace-title-position-auto.mmd	4a4168d832bc326a
 e2e/diagrams/class-diagram/nightly-check/renders-a-class-diagram-with-a-generic-class-in-a-namespace.mmd	d9ab7d8e40d82c32
 e2e/diagrams/class-diagram/nightly-check/renders-a-class-diagram-with-multiple-classes-and-relationships-in-a-namespace.mmd	8950c58c02097a9c
@@ -202,7 +202,7 @@ e2e/diagrams/class-diagram/pr-check/2-should-render-a-simple-class-diagrams-with
 e2e/diagrams/class-diagram/pr-check/5-1-should-render-a-simple-class-diagram-with-abstract-method-without-htmllabels.mmd	1e6425db5c870cba
 e2e/diagrams/class-diagram/pr-check/6-should-render-a-simple-class-diagram-with-static-method.mmd	03c047bf22a9eff6
 e2e/diagrams/class-diagram/pr-check/hd-8-should-render-a-simple-class-diagram-with-generic-class-and-relations.mmd	c4ef6c7232b51408
-e2e/diagrams/class-diagram/pr-check/line-hops.mmd	573c17fe6576b7ac
+e2e/diagrams/class-diagram/pr-check/line-hops.mmd	cd760aaeea1690ec
 e2e/diagrams/class-diagram/visual-check/all-relationships-classic-look-neo-dark-theme.mmd	dbed42dbd44674f4
 e2e/diagrams/class-diagram/visual-check/all-relationships-classic-look-neo-theme.mmd	f6e3fcd6f942d325
 e2e/diagrams/class-diagram/visual-check/all-relationships-classic-look-redux-color-theme.mmd	7686066654750fb9

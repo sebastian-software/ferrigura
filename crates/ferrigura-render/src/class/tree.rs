@@ -8,11 +8,12 @@
 //! side of the same class, of the same line pattern (an inheritance and a realization are not
 //! merged), and moves their ends to the middle of that side. Each route runs on past its last turn
 //! to the bus, the line where the edge that turns closest to the class turns, along the bus to the
-//! middle, and into the class. Where one child stands straight below its parent, its line takes the
+//! middle, and into the class. Where another edge runs along that line, the bus takes the line
+//! where the next one turns. Where one child stands straight below its parent, its line takes the
 //! place of the middle, so that the bus meets it without a step. Where another edge meets the class
 //! near the middle of the side, the triangle stands in the middle of its edges' ends instead; a
-//! side where that place is taken too, a route that is not orthogonal, and an end with a
-//! cardinality or an edge with a label are left alone.
+//! side where that place or every line for the bus is taken, a route that is not orthogonal, and an
+//! end with a cardinality or an edge with a label are left alone.
 //! The step runs on the applied layout, in the renderer, not in the ELK port.
 
 use std::collections::BTreeMap;
@@ -23,9 +24,12 @@ use crate::unified::geom::Point;
 /// How close two coordinates must be to count as one.
 const EPSILON: f64 = 0.5;
 
-/// The half width of the room that another edge's end keeps around the middle of the side: an
-/// end there would run on the merged line.
-const CLEARANCE: f64 = 10.0;
+/// The half width of the room that another edge's end keeps around the middle of the side: closer
+/// than this, its marker would touch the triangle.
+const CLEARANCE: f64 = 16.0;
+
+/// How close to the line of the bus another edge may run beside it: closer, the two read as one.
+const APART: f64 = 8.0;
 
 /// Merges the generalizations that meet one side of a class into one triangle and one line.
 pub fn merge_generalizations(edges: &mut [Edge], nodes: &[Node]) {
@@ -117,23 +121,48 @@ pub fn merge_generalizations(edges: &mut [Edge], nodes: &[Node]) {
         } else {
             continue;
         };
-        // The bus runs where the edge that turns closest to the class turns.
-        let Some(bus) = routes
+        // The bus runs where the edge that turns closest to the class turns, unless another edge
+        // runs there: the two would read as one line.
+        let mut buses: Vec<(f64, f64)> = routes
             .iter()
             .filter_map(|route| last_turn(route, side))
-            .min_by(|a, b| a.1.total_cmp(&b.1))
-            .map(|(along, _)| along)
-        else {
+            .collect();
+        buses.sort_by(|a, b| a.1.total_cmp(&b.1));
+        let taken = |bus: f64, span: (f64, f64)| {
+            edges.iter().enumerate().any(|(index, edge)| {
+                !members.iter().any(|&(member, _)| member == index)
+                    && edge.points.windows(2).any(|part| {
+                        let (a, b) = (side.across(part[0]), side.across(part[1]));
+                        (side.along(part[0]) - bus).abs() < APART
+                            && (side.along(part[1]) - bus).abs() < APART
+                            && a.min(b) < span.1 + CLEARANCE
+                            && a.max(b) > span.0 - CLEARANCE
+                    })
+            })
+        };
+        let Some(merged) = buses.iter().find_map(|&(bus, _)| {
+            let merged = routes
+                .iter()
+                .map(|route| merge(route, side, bus, middle))
+                .collect::<Option<Vec<_>>>()?;
+            let on_bus = |point: &&Point| (side.along(**point) - bus).abs() < EPSILON;
+            let span = merged.iter().flatten().filter(on_bus).fold(
+                (middle, middle),
+                |(from, to), point| {
+                    let at = side.across(*point);
+                    (from.min(at), to.max(at))
+                },
+            );
+            (!taken(bus, span)).then_some(merged)
+        }) else {
             continue;
         };
-        for (&(index, at_start), route) in members.iter().zip(routes) {
-            let merged = merge(&route, side, bus, middle);
-            let points = if at_start {
-                merged.into_iter().rev().collect()
+        for (&(index, at_start), route) in members.iter().zip(merged) {
+            edges[index].points = if at_start {
+                route.into_iter().rev().collect()
             } else {
-                merged
+                route
             };
-            edges[index].points = points;
         }
     }
 }
@@ -237,20 +266,26 @@ fn last_turn(route: &[Point], side: Side) -> Option<(f64, f64)> {
     Some((along, (along - side.along(end)).abs()))
 }
 
-/// The route with its end moved to `middle` of the side: the part before its last turn runs on to
-/// the bus, along it to the middle, and into the class. A straight route turns onto the bus.
-fn merge(route: &[Point], side: Side, bus: f64, middle: f64) -> Vec<Point> {
+/// The route with its end moved to `middle` of the side: the part before its last turn runs to the
+/// bus, along it to the middle, and into the class. A straight route turns onto the bus. `None`
+/// where that part starts between the bus and the class.
+fn merge(route: &[Point], side: Side, bus: f64, middle: f64) -> Option<Vec<Point>> {
     let end = route[route.len() - 1];
-    if (side.across(end) - middle).abs() < EPSILON {
-        return route.to_vec();
-    }
     let start = run_start(route, side);
-    let mut out: Vec<Point> = route[..start.max(1)].to_vec();
-    let last = out[out.len() - 1];
-    out.push(side.point(side.across(last), bus));
+    if start == 0 && (side.across(end) - middle).abs() < EPSILON {
+        return Some(route.to_vec());
+    }
+    let turn = start.saturating_sub(1);
+    let first = run_start(&route[..=turn], side);
+    let far = |along: f64| (along - side.along(end)).abs();
+    if far(side.along(route[first])) < far(bus) - EPSILON {
+        return None;
+    }
+    let mut out: Vec<Point> = route[..=first].to_vec();
+    out.push(side.point(side.across(route[first]), bus));
     out.push(side.point(middle, bus));
     out.push(side.point(middle, side.along(end)));
-    simplify(out)
+    Some(simplify(out))
 }
 
 /// Whether the route is orthogonal: every segment runs along or across the side.
@@ -364,5 +399,147 @@ mod tests {
         let nodes = [node("P", 0.0, 0.0)];
         merge_generalizations(&mut edges, &nodes);
         assert_eq!(edges[0].points, before);
+    }
+
+    /// A part of `P` that hangs at `x` and turns at `along` on its way to `far`.
+    fn part(x: f64, along: f64, far: f64) -> Edge {
+        Edge {
+            arrow_type_start: "composition".to_owned(),
+            ..edge(
+                "P",
+                "C",
+                &[(x, 20.0), (x, along), (far, along), (far, 100.0)],
+            )
+        }
+    }
+
+    /// The ends at `P` and the lines the bus turns on, of the two children of `P` whose edges meet
+    /// it 20 apart, at -30 and -10, and turn at 50 and 70, beside `other`.
+    fn beside(other: Edge) -> [(f64, f64); 2] {
+        let mut edges = vec![
+            edge(
+                "P",
+                "A",
+                &[(-30.0, 20.0), (-30.0, 50.0), (-80.0, 50.0), (-80.0, 100.0)],
+            ),
+            edge(
+                "P",
+                "B",
+                &[(-10.0, 20.0), (-10.0, 70.0), (80.0, 70.0), (80.0, 100.0)],
+            ),
+            other,
+        ];
+        merge_generalizations(&mut edges, &[node("P", 0.0, 0.0)]);
+        [0, 1].map(|at: usize| (edges[at].points[0].x, edges[at].points[1].y))
+    }
+
+    #[test]
+    fn a_triangle_keeps_clear_of_the_marker_beside_it() {
+        // The part meets the class 20 from the middle, then 10 from it, where the triangle in the
+        // middle would touch its diamond: the triangle goes to the middle of its own ends.
+        assert_eq!(beside(part(20.0, 90.0, 160.0)), [(0.0, 50.0); 2]);
+        assert_eq!(beside(part(10.0, 90.0, 160.0)), [(-20.0, 50.0); 2]);
+    }
+
+    #[test]
+    fn the_bus_leaves_a_line_another_edge_runs_on() {
+        // The line at 50, where the first child turns, is taken: the bus runs where the second
+        // turns.
+        assert_eq!(beside(part(30.0, 50.0, 160.0)), [(0.0, 70.0); 2]);
+        // The other edge stands far off on that line, or runs a line's distance beside it.
+        assert_eq!(beside(part(100.0, 50.0, 160.0)), [(0.0, 50.0); 2]);
+        assert_eq!(beside(part(30.0, 40.0, 160.0)), [(0.0, 50.0); 2]);
+        // Both lines are taken: the children keep their own.
+        let across = Edge {
+            arrow_type_start: "none".to_owned(),
+            ..edge(
+                "X",
+                "Y",
+                &[(-200.0, 50.0), (0.0, 50.0), (0.0, 70.0), (200.0, 70.0)],
+            )
+        };
+        assert_eq!(beside(across), [(-30.0, 50.0), (-10.0, 70.0)]);
+    }
+
+    #[test]
+    fn a_child_does_not_run_back_to_a_bus() {
+        // The first child stands at 60, so it cannot turn at 70, where the second one does, and
+        // the line at 50 is taken.
+        let mut edges = vec![
+            edge(
+                "P",
+                "A",
+                &[(-30.0, 20.0), (-30.0, 50.0), (-80.0, 50.0), (-80.0, 60.0)],
+            ),
+            edge(
+                "P",
+                "B",
+                &[(-10.0, 20.0), (-10.0, 70.0), (80.0, 70.0), (80.0, 100.0)],
+            ),
+            part(30.0, 50.0, 160.0),
+        ];
+        let before: Vec<Vec<Point>> = edges.iter().map(|edge| edge.points.clone()).collect();
+        merge_generalizations(&mut edges, &[node("P", 0.0, 0.0)]);
+        assert!(edges.iter().map(|edge| &edge.points).eq(&before));
+    }
+
+    #[test]
+    fn the_children_of_a_class_at_the_right_meet_its_left_side() {
+        // From left to right: two children stand left of their parent, whose left side is at 100;
+        // the edges end there.
+        let child = |points: &[(f64, f64)]| Edge {
+            arrow_type_start: "none".to_owned(),
+            arrow_type_end: "extension".to_owned(),
+            ..edge("A", "P", points)
+        };
+        let mut edges = vec![
+            child(&[(0.0, -50.0), (40.0, -50.0), (40.0, -10.0), (100.0, -10.0)]),
+            child(&[(0.0, 50.0), (60.0, 50.0), (60.0, 10.0), (100.0, 10.0)]),
+        ];
+        merge_generalizations(&mut edges, &[node("P", 150.0, 0.0)]);
+        for (edge, y) in edges.iter().zip([-50.0, 50.0]) {
+            let points: Vec<(f64, f64)> = edge.points.iter().map(|p| (p.x, p.y)).collect();
+            assert_eq!(points, [(0.0, y), (60.0, y), (60.0, 0.0), (100.0, 0.0)]);
+        }
+    }
+
+    #[test]
+    fn a_child_straight_below_is_the_trunk() {
+        let mut edges = vec![
+            edge("P", "A", &[(10.0, 20.0), (10.0, 100.0)]),
+            edge(
+                "P",
+                "B",
+                &[(-10.0, 20.0), (-10.0, 50.0), (-80.0, 50.0), (-80.0, 100.0)],
+            ),
+        ];
+        merge_generalizations(&mut edges, &[node("P", 0.0, 0.0)]);
+        let points = |edge: &Edge| -> Vec<(f64, f64)> {
+            edge.points.iter().map(|point| (point.x, point.y)).collect()
+        };
+        assert_eq!(points(&edges[0]), [(10.0, 20.0), (10.0, 100.0)]);
+        assert_eq!(
+            points(&edges[1]),
+            [(10.0, 20.0), (10.0, 50.0), (-80.0, 50.0), (-80.0, 100.0)]
+        );
+    }
+
+    #[test]
+    fn a_child_whose_edge_ends_in_the_middle_takes_the_bus_too() {
+        let mut edges = vec![
+            edge(
+                "P",
+                "A",
+                &[(-20.0, 20.0), (-20.0, 50.0), (-80.0, 50.0), (-80.0, 100.0)],
+            ),
+            edge(
+                "P",
+                "B",
+                &[(0.0, 20.0), (0.0, 70.0), (-40.0, 70.0), (-40.0, 100.0)],
+            ),
+        ];
+        merge_generalizations(&mut edges, &[node("P", 0.0, 0.0)]);
+        let turns: Vec<f64> = edges.iter().map(|edge| edge.points[1].y).collect();
+        assert_eq!(turns, [50.0, 50.0]);
     }
 }

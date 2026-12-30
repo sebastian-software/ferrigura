@@ -584,23 +584,26 @@ pub(crate) fn prepare_paths(
         if indices.len() >= 2 {
             let jumping: Vec<EdgeGeom> = indices
                 .iter()
-                .map(|&index| EdgeGeom {
-                    id: edges[index].id.clone(),
+                .map(|&index| {
+                    let edge = &edges[index];
                     // The hops are cut into the path that `path_data` drew.
-                    points: if edges[index].curve.as_deref().unwrap_or(&default_curve) == "rounded"
-                    {
-                        without_points_on_a_line(&edges[index].points)
-                    } else {
-                        edges[index].points.clone()
-                    },
-                    curve: edges[index].curve.clone(),
-                    arrow_type_start: edges[index].arrow_type_start.clone(),
-                    arrow_type_end: edges[index].arrow_type_end.clone(),
-                    style: painted[index].style.clone(),
-                    corner_radius: radius,
-                    from_ends: true,
-                    joins: edges[index].joins,
-                    merged: edges[index].merged,
+                    let mut points = edge.points.clone();
+                    inset_card_markers(&mut points, &edge.arrow_type_start, &edge.arrow_type_end);
+                    if edge.curve.as_deref().unwrap_or(&default_curve) == "rounded" {
+                        points = without_points_on_a_line(&points);
+                    }
+                    EdgeGeom {
+                        id: edge.id.clone(),
+                        points,
+                        curve: edge.curve.clone(),
+                        arrow_type_start: edge.arrow_type_start.clone(),
+                        arrow_type_end: edge.arrow_type_end.clone(),
+                        style: painted[index].style.clone(),
+                        corner_radius: radius,
+                        from_ends: true,
+                        joins: edge.joins,
+                        merged: edge.merged,
+                    }
                 })
                 .collect();
             let config = LineJumpConfig {
