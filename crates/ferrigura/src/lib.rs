@@ -21,13 +21,16 @@ use ferrigura_syntax::{config, preprocess};
 pub mod diagrams;
 #[doc(hidden)]
 pub mod probes;
+mod warnings;
 
 use diagrams::Plugin;
+use warnings::Warnings;
 
 pub use ferrigura_text::MissingGlyph;
 pub use ferrigura_text::{
     FontRegistry, FontSource, FontStyle, FontWeight, TextError, defaults as default_fonts,
 };
+pub use warnings::DiagramWarning;
 
 pub use ferrigura_render::animation::{Animation, AnimationOrder};
 /// The diagram types, as the detector names them: what a [`diagrams::Plugin`] draws.
@@ -301,6 +304,44 @@ impl Renderer {
         Ok(type_warnings(&view.effective))
     }
 
+    /// Reports what the diagram's text sets without an effect on the drawing, and what is drawn in
+    /// another way than the text asks for: a click callback, an edge curve, a layout, theme or icon
+    /// that is not available, or a setting that only the host can make. Each is reported once.
+    ///
+    /// This parses the diagram without loading fonts or rendering SVG. [`Self::config_warnings`]
+    /// checks the types of the configuration's values, and [`Self::render_with_warnings`] the
+    /// characters that no font covers.
+    ///
+    /// ```
+    /// use ferrigura::{Renderer, Value};
+    ///
+    /// let renderer = Renderer::new(&Value::empty_object());
+    /// let warnings = renderer.diagram_warnings("flowchart LR\n  A --> B\n  click A callback\n")?;
+    /// assert_eq!(
+    ///     warnings[0].to_string(),
+    ///     "the click callback of \"A\" has no effect: the SVG runs no script"
+    /// );
+    /// # Ok::<(), ferrigura::Error>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::render`] for a text or configuration that cannot be read.
+    pub fn diagram_warnings(&self, text: &str) -> Result<Vec<DiagramWarning>, RenderError> {
+        let max_edges = self.limits(text)?;
+        let (source, kind) = detect_source(text)?;
+        let plugin = self.plugin(kind)?;
+        let options = RenderOptions::default();
+        // The settings as the text has them, with those that the site keeps to itself. Where they
+        // cannot be read, `prepare` returns the error.
+        let settings = read_settings(&source, kind).unwrap_or_default();
+        let prepared = self.prepare(text, source, &options, plugin, max_edges, None)?;
+        let mut found = Warnings::default();
+        found.settings(&settings, &self.site, kind);
+        plugin.warnings(&prepared, &mut found)?;
+        Ok(found.into_vec())
+    }
+
     fn with_caches<T>(&self, render: impl FnOnce() -> T) -> T {
         ferrigura_text::with_subset_cache(&self.subset_cache, || {
             ferrigura_text::with_shape_cache(&self.shape_cache, render)
@@ -382,7 +423,7 @@ impl Renderer {
                 "draw animation is not supported for this diagram type".to_owned(),
             ));
         }
-        let prepared = self.prepare(text, source, options, plugin, max_edges, engine)?;
+        let prepared = self.prepare_with_fonts(text, source, options, plugin, max_edges, engine)?;
         // A `layout: tala` in the document or the site configuration is a preference: when TALA
         // declines the measured graph, the flowchart draws as it would without an engine named.
         #[cfg(feature = "tala")]
@@ -530,6 +571,24 @@ impl Renderer {
         (light, dark)
     }
 
+    /// [`Self::prepare`] for a render, which also needs the default fonts when the host registered
+    /// none.
+    fn prepare_with_fonts(
+        &self,
+        text: &str,
+        source: preprocess::Prepared,
+        options: &RenderOptions,
+        plugin: Plugin,
+        max_edges: usize,
+        engine: Option<LayoutEngine>,
+    ) -> Result<Prepared<'_>, RenderError> {
+        let prepared = self.prepare(text, source, options, plugin, max_edges, engine)?;
+        if self.fonts.is_none() {
+            default_fonts::ensure_local()?;
+        }
+        Ok(prepared)
+    }
+
     /// What a render needs besides its diagram, as `mermaidAPI` resolves it before it calls the
     /// diagram's renderer: the id, the configuration in the diagram's scope, and the tokens of the
     /// schemes that the render draws.
@@ -552,9 +611,6 @@ impl Renderer {
             Some(id) => return Err(RenderError::Options(format!("invalid id {id:?}"))),
             None => derived_id(text, &self.configuration, options, engine),
         };
-        if self.fonts.is_none() {
-            default_fonts::ensure_local()?;
-        }
         let directive = self.read_directive(&source, plugin.kind())?;
         let scheme = options.color_scheme;
         if is_empty_object(&directive) {
@@ -603,8 +659,7 @@ impl Renderer {
         source: &preprocess::Prepared,
         kind: DiagramType,
     ) -> Result<Value, ParseError> {
-        let mut directive = config::read_prepared(source, Some(kind))?;
-        ferrigura_model::config::bound_layout_sizes(&mut directive);
+        let mut directive = read_settings(source, kind)?;
         self.site.drop_secure_keys(&mut directive);
         Ok(directive)
     }
@@ -1345,6 +1400,13 @@ fn resolve_tone(scheme: Option<ColorScheme>, view: &View) -> Tone {
     }
 }
 
+/// The settings of a text's front matter and directives, as the text has them.
+fn read_settings(source: &preprocess::Prepared, kind: DiagramType) -> Result<Value, ParseError> {
+    let mut settings = config::read_prepared(source, Some(kind))?;
+    ferrigura_model::config::bound_layout_sizes(&mut settings);
+    Ok(settings)
+}
+
 /// Whether a value is an object without keys, which is what a text without directives gives.
 fn is_empty_object(value: &Value) -> bool {
     matches!(value, Value::Object(map) if map.is_empty())
@@ -1368,19 +1430,26 @@ fn sequence_wrap(effective: &Value) -> bool {
         )
 }
 
-/// Parses a flowchart and hands it, with its sections, globals and theme, to `step`.
-fn with_flowchart<T>(
+/// Parses a flowchart, with the warnings of its parser.
+fn parse_flowchart(
     prepared: &Prepared<'_>,
-    step: impl FnOnce(&Context<'_, FlowchartDiagram, Section<'_>>) -> Result<T, RenderError>,
-) -> Result<T, RenderError> {
-    let diagram = ferrigura_syntax::flowchart::parse_prepared_with_security(
+) -> Result<(FlowchartDiagram, Vec<String>), RenderError> {
+    ferrigura_syntax::flowchart::parse_prepared_with_warnings_and_security(
         &prepared.source,
         ferrigura_syntax::flowchart::Options {
             max_edges: prepared.max_edges,
         },
         ferrigura_syntax::url::SecurityLevel::from_config(&prepared.view.globals.security_level),
     )
-    .map_err(|ferrigura_syntax::flowchart::FlowchartError::Syntax(error)| error)?;
+    .map_err(|ferrigura_syntax::flowchart::FlowchartError::Syntax(error)| error.into())
+}
+
+/// Parses a flowchart and hands it, with its sections, globals and theme, to `step`.
+fn with_flowchart<T>(
+    prepared: &Prepared<'_>,
+    step: impl FnOnce(&Context<'_, FlowchartDiagram, Section<'_>>) -> Result<T, RenderError>,
+) -> Result<T, RenderError> {
+    let (diagram, _) = parse_flowchart(prepared)?;
     let mut section = Section::of(&prepared.view.config);
     section.tone = prepared.tone;
     step(&Context {

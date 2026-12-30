@@ -88,6 +88,17 @@ pub fn parse_prepared_with_security(
     options: Options,
     security_level: SecurityLevel,
 ) -> Result<GanttDiagram, ParseError> {
+    parse_prepared_with_warnings_and_security(prepared, options, security_level)
+        .map(|(diagram, _)| diagram)
+}
+
+/// Parses an already prepared source with its warnings, which name the click callbacks: they are
+/// not part of the model.
+pub fn parse_prepared_with_warnings_and_security(
+    prepared: &crate::preprocess::Prepared,
+    options: Options,
+    security_level: SecurityLevel,
+) -> Result<(GanttDiagram, Vec<String>), ParseError> {
     // `Diagram.fromText`: the directives and comment lines go, then the entities are encoded and a
     // line break is added for the grammar.
     let without_directives = remove_directives(&prepared.text);

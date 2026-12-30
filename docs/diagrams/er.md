@@ -91,7 +91,7 @@ Quirks of the reference that are kept on purpose:
 
 - **Labels are SVG text**, also with `htmlLabels: true` ([0009](../decisions/0009-svg-text-labels.md)). The entity box follows the setting only for the padding scale described under Learnings.
 - **`layout: dagre`** is laid out with ELK ([0012](../decisions/0012-layout-engines-ported-exactly.md)); `look: handDrawn` in the site configuration takes the classic geometry.
-- **`md_parent`** has no marker, as in the reference, which logs a warning that ferrigura does not.
+- **`md_parent`** has no marker, as in the reference. `Renderer::diagram_warnings` reports it ([warnings](./README.md#warnings)).
 - **`er.nodeSpacing` and `rankSpacing`** are not read: the reference writes them to the flowchart section, where no ELK code reads them.
 
 ## Known gaps

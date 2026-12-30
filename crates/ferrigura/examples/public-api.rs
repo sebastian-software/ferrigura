@@ -1,8 +1,8 @@
 //! Uses only documented paths from the ferrigura package.
 
 use ferrigura::{
-    Animation, AnimationOrder, ColorScheme, ConfigWarning, ConfigWarningOutcome, Error,
-    LayoutEngine, ParseError, RenderOptions, Renderer, TextError, Value, diagrams,
+    Animation, AnimationOrder, ColorScheme, ConfigWarning, ConfigWarningOutcome, DiagramWarning,
+    Error, LayoutEngine, ParseError, RenderOptions, Renderer, TextError, Value, diagrams,
 };
 
 const DIAGRAM: &str = "flowchart LR\n  A[Prepare] --> B[Publish]\n";
@@ -28,6 +28,9 @@ fn main() -> Result<(), Error> {
             .iter()
             .all(|warning| !matches!(warning.outcome, ConfigWarningOutcome::Dropped))
     );
+
+    let ignored: Vec<DiagramWarning> = renderer.diagram_warnings(DIAGRAM)?;
+    assert!(ignored.iter().all(|warning| !warning.message.is_empty()));
 
     let unsupported = renderer.render("pie\n  \"Dogs\" : 386\n").unwrap_err();
     assert_eq!(category(&unsupported), "unsupported diagram");

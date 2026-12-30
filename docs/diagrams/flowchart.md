@@ -129,7 +129,7 @@ What the model keeps from the DB's quirks:
 - **Header texts.** `accTitle` is trimmed with its leading blanks removed. `accDescr`, block or single line, is trimmed and each line break with the blanks after it becomes one line break. Blank lines are not collapsed.
 - **Sanitized texts.** The DB runs the text of a node, an edge and a subgraph title through the sanitizer (`sanitize.rs`, a port of the part of DOMPurify that these texts reach), so the model holds `AT&amp;T <b>bold</b>` for `AT&T <b>bold</b>`. The `@{ label }` text is not sanitized, as in the reference. Entities are encoded before the parse, so the model keeps the placeholder form (`ﬂ°quot¶ß` for `#quot;`).
 - **`dir` is subgraph-only.** The grammar never passes a direction to a vertex.
-- **`click`.** A link is kept for the vertices that exist when the statement runs, so a `click` before the node is declared sets no link. A callback is not in the model, and only the `clickable` class it adds is.
+- **`click`.** A link is kept for the vertices that exist when the statement runs, so a `click` before the node is declared sets no link. A callback is not in the model, and only the `clickable` class it adds is; the parser returns a warning for it.
 
 Left out of the model: `maxEdges` (`Options::max_edges`, 500) and `securityLevel` (`parse_with_security`, `strict` by default), which are parser options, and `htmlLabels`, `inheritDir` and `curve`, which act at render time and are read from the configuration.
 
@@ -334,7 +334,7 @@ Terminal labels, `slideTerminalLabelsOffFrames` and the like are in `terminal.rs
 - **Colors are custom properties with attribute fallbacks** ([0011](../decisions/0011-themes-as-css-variables.md)), and only the themes `redux-color` and `redux-dark-color` ship.
 - **Merged edges.** In the default look, alike edges run together unless `elk.mergeEdges` is `false` ([merged edges](#merged-edges)). Mermaid leaves `mergeEdges` off and, when it is on, merges every edge that ELK can.
 - **`look: handDrawn`** in the site configuration is drawn with the classic geometry and plain elements.
-- **ELK algorithms.** On the ELK path, `layout: dagre`, the other `elk.*` algorithms and a container's `algorithm` other than layered are laid out with Layered, with a warning ([0012](../decisions/0012-layout-engines-ported-exactly.md)).
+- **ELK algorithms.** On the ELK path, `layout: dagre`, the other `elk.*` algorithms and a container's `algorithm` other than layered are laid out with Layered, with a [warning](./README.md#warnings) ([0012](../decisions/0012-layout-engines-ported-exactly.md)).
 - **Inherited shape names** such as `constructor` are rejected.
 - **Error messages** from the grammar are ferrigura's own ([0007](../decisions/0007-hand-written-parsers.md)).
 - **Image URLs** (`imageSquare` `href`) are validated at render time against `securityLevel`: unless `securityLevel` is `loose`, permitted URI schemes, relative URLs, and embedded raster `data:image/...` URIs stay verbatim while disallowed schemes and active `data:` payloads (such as `data:image/svg+xml` and `data:text/html`) are replaced with `about:blank`.

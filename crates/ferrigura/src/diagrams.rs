@@ -10,8 +10,17 @@
 
 use std::fmt;
 
+use ferrigura_model::class::ClassDiagram;
 use ferrigura_model::config::{MermaidConfig, typed_section};
+use ferrigura_model::er::ErDiagram;
+use ferrigura_model::gantt::GanttDiagram;
+use ferrigura_model::mindmap::MindmapDiagram;
+use ferrigura_model::pie::PieDiagram;
+use ferrigura_model::quadrant_chart::QuadrantChartDiagram;
+use ferrigura_model::sequence::SequenceDiagram;
+use ferrigura_model::state::StateDiagram;
 use ferrigura_model::value::Value;
+use ferrigura_model::xychart::XyChartDiagram;
 
 use ferrigura_render::RenderError;
 use ferrigura_render::context::Context;
@@ -28,10 +37,14 @@ use ferrigura_syntax::{
     DiagramType, class, er, gantt, mindmap, pie, quadrant_chart, sequence, state, xychart,
 };
 
-use crate::{Prepared, RenderOptions, sequence_wrap, with_flowchart};
+use crate::warnings::Warnings;
+use crate::{Prepared, RenderOptions, parse_flowchart, sequence_wrap, with_flowchart};
 
 /// The parse-and-render step of one diagram type.
 type RenderFn = fn(&Prepared<'_>, &RenderOptions) -> Result<String, RenderError>;
+
+/// Parses a diagram of one type and lists what its text sets without an effect on the drawing.
+type WarningsFn = fn(&Prepared<'_>, &mut Warnings) -> Result<(), RenderError>;
 
 /// Reads the sections of the configuration that one diagram type's renderer takes into a
 /// configuration whose other sections keep their defaults.
@@ -45,6 +58,7 @@ pub struct Plugin {
     kind: DiagramType,
     read: ReadFn,
     render: RenderFn,
+    warnings: WarningsFn,
 }
 
 impl Plugin {
@@ -67,6 +81,15 @@ impl Plugin {
         options: &RenderOptions,
     ) -> Result<String, RenderError> {
         ferrigura_text::measure::render_scope(|| (self.render)(prepared, options))
+    }
+
+    /// Parses the prepared source and lists what it sets without an effect on the drawing.
+    pub(crate) fn warnings(
+        &self,
+        prepared: &Prepared<'_>,
+        found: &mut Warnings,
+    ) -> Result<(), RenderError> {
+        (self.warnings)(prepared, found)
     }
 }
 
@@ -103,11 +126,16 @@ pub fn pie() -> Plugin {
         kind: DiagramType::Pie,
         read: read_pie,
         render: render_pie,
+        warnings: |prepared, _| parse_pie(prepared).map(drop),
     }
 }
 
 fn read_pie(value: &Value, config: &mut MermaidConfig) {
     config.pie = typed_section(value, "pie").expect("lenient schema matches PieDiagramConfig");
+}
+
+fn parse_pie(prepared: &Prepared<'_>) -> Result<PieDiagram, RenderError> {
+    Ok(pie::parse_prepared(&prepared.source)?)
 }
 
 fn render_pie(prepared: &Prepared<'_>, options: &RenderOptions) -> Result<String, RenderError> {
@@ -116,7 +144,7 @@ fn render_pie(prepared: &Prepared<'_>, options: &RenderOptions) -> Result<String
     render_pie_diagram(
         &Context {
             fonts: prepared.fonts,
-            diagram: &pie::parse_prepared(&prepared.source)?,
+            diagram: &parse_pie(prepared)?,
             section: &typed_config.pie,
             globals: &prepared.view.globals,
             theme: prepared.theme(),
@@ -140,6 +168,9 @@ pub fn flowchart() -> Plugin {
         kind: DiagramType::Flowchart,
         read: read_flowchart,
         render: render_flowchart,
+        warnings: |prepared, found| {
+            parse_flowchart(prepared).map(|(diagram, parsed)| found.flowchart(&diagram, parsed))
+        },
     }
 }
 
@@ -166,11 +197,16 @@ pub fn er() -> Plugin {
         kind: DiagramType::Er,
         read: read_er,
         render: render_er,
+        warnings: |prepared, found| parse_er(prepared).map(|diagram| found.er(&diagram)),
     }
 }
 
 fn read_er(value: &Value, config: &mut MermaidConfig) {
     read_unified(value, config);
+}
+
+fn parse_er(prepared: &Prepared<'_>) -> Result<ErDiagram, RenderError> {
+    Ok(er::parse_prepared(&prepared.source)?)
 }
 
 fn render_er(prepared: &Prepared<'_>, _options: &RenderOptions) -> Result<String, RenderError> {
@@ -179,7 +215,7 @@ fn render_er(prepared: &Prepared<'_>, _options: &RenderOptions) -> Result<String
     section.tone = prepared.tone;
     er_render::render(&Context {
         fonts: prepared.fonts,
-        diagram: &er::parse_prepared(&prepared.source)?,
+        diagram: &parse_er(prepared)?,
         section: &section,
         globals: &prepared.view.globals,
         theme: prepared.theme(),
@@ -194,6 +230,7 @@ pub fn class() -> Plugin {
         kind: DiagramType::Class,
         read: read_class,
         render: render_class,
+        warnings: |prepared, found| parse_class(prepared).map(|(_, parsed)| found.parsed(parsed)),
     }
 }
 
@@ -201,17 +238,22 @@ fn read_class(value: &Value, config: &mut MermaidConfig) {
     read_unified(value, config);
 }
 
+fn parse_class(prepared: &Prepared<'_>) -> Result<(ClassDiagram, Vec<String>), RenderError> {
+    Ok(class::parse_prepared_with_warnings(
+        &prepared.source,
+        class::Options::from_config(&prepared.view.effective),
+    )?)
+}
+
 fn render_class(prepared: &Prepared<'_>, _options: &RenderOptions) -> Result<String, RenderError> {
     let id = prepared.id.as_str();
     let mut section = Section::of(&prepared.view.config);
     section.tone = prepared.tone;
     section.roles = ferrigura_render::style::Roles::Class;
+    let (diagram, _) = parse_class(prepared)?;
     class_render::render(&Context {
         fonts: prepared.fonts,
-        diagram: &class::parse_prepared(
-            &prepared.source,
-            class::Options::from_config(&prepared.view.effective),
-        )?,
+        diagram: &diagram,
         section: &section,
         globals: &prepared.view.globals,
         theme: prepared.theme(),
@@ -226,12 +268,25 @@ pub fn sequence() -> Plugin {
         kind: DiagramType::Sequence,
         read: read_sequence,
         render: render_sequence,
+        warnings: |prepared, found| {
+            let security_level = &prepared.view.globals.security_level;
+            parse_sequence(prepared).map(|diagram| found.sequence(&diagram, security_level))
+        },
     }
 }
 
 fn read_sequence(value: &Value, config: &mut MermaidConfig) {
     config.sequence =
         typed_section(value, "sequence").expect("lenient schema matches SequenceDiagramConfig");
+}
+
+fn parse_sequence(prepared: &Prepared<'_>) -> Result<SequenceDiagram, RenderError> {
+    Ok(sequence::parse_prepared(
+        &prepared.source,
+        sequence::Options {
+            wrap: sequence_wrap(&prepared.view.effective),
+        },
+    )?)
 }
 
 fn render_sequence(
@@ -245,12 +300,7 @@ fn render_sequence(
     sequence_render::render_with_overrides(
         &Context {
             fonts: prepared.fonts,
-            diagram: &sequence::parse_prepared(
-                &prepared.source,
-                sequence::Options {
-                    wrap: sequence_wrap(&prepared.view.effective),
-                },
-            )?,
+            diagram: &parse_sequence(prepared)?,
             section: &typed_config.sequence,
             globals: &prepared.view.globals,
             theme: prepared.theme(),
@@ -279,6 +329,7 @@ pub fn state() -> Plugin {
         kind: DiagramType::State,
         read: read_state,
         render: render_state,
+        warnings: |prepared, found| parse_state(prepared).map(|(_, parsed)| found.parsed(parsed)),
     }
 }
 
@@ -286,14 +337,19 @@ fn read_state(value: &Value, config: &mut MermaidConfig) {
     read_unified(value, config);
 }
 
+fn parse_state(prepared: &Prepared<'_>) -> Result<(StateDiagram, Vec<String>), RenderError> {
+    Ok(state::parse_prepared_with_warnings(&prepared.source)?)
+}
+
 fn render_state(prepared: &Prepared<'_>, _options: &RenderOptions) -> Result<String, RenderError> {
     let id = prepared.id.as_str();
     let mut section = Section::of(&prepared.view.config);
     section.tone = prepared.tone;
     section.roles = ferrigura_render::style::Roles::State;
+    let (diagram, _) = parse_state(prepared)?;
     state_render::render(&Context {
         fonts: prepared.fonts,
-        diagram: &state::parse_prepared(&prepared.source)?,
+        diagram: &diagram,
         section: &section,
         globals: &prepared.view.globals,
         theme: prepared.theme(),
@@ -308,6 +364,9 @@ pub fn gantt() -> Plugin {
         kind: DiagramType::Gantt,
         read: read_gantt,
         render: render_gantt,
+        warnings: |prepared, found| {
+            parse_gantt(prepared, gantt::Options::default()).map(|(_, parsed)| found.parsed(parsed))
+        },
     }
 }
 
@@ -316,20 +375,26 @@ fn read_gantt(value: &Value, config: &mut MermaidConfig) {
         typed_section(value, "gantt").expect("lenient schema matches GanttDiagramConfig");
 }
 
+fn parse_gantt(
+    prepared: &Prepared<'_>,
+    options: gantt::Options,
+) -> Result<(GanttDiagram, Vec<String>), RenderError> {
+    Ok(gantt::parse_prepared_with_warnings_and_security(
+        &prepared.source,
+        options,
+        ferrigura_syntax::url::SecurityLevel::from_config(&prepared.view.globals.security_level),
+    )?)
+}
+
 fn render_gantt(prepared: &Prepared<'_>, options: &RenderOptions) -> Result<String, RenderError> {
     let typed_config = &prepared.view.config;
     let id = prepared.id.as_str();
     let now = options.now.unwrap_or_else(|| gantt::Options::default().now);
+    let (diagram, _) = parse_gantt(prepared, gantt::Options { now })?;
     gantt_render::render_with_animation(
         &Context {
             fonts: prepared.fonts,
-            diagram: &gantt::parse_prepared_with_security(
-                &prepared.source,
-                gantt::Options { now },
-                ferrigura_syntax::url::SecurityLevel::from_config(
-                    &prepared.view.globals.security_level,
-                ),
-            )?,
+            diagram: &diagram,
             section: &gantt_render::GanttSection {
                 config: &typed_config.gantt,
                 now,
@@ -350,6 +415,7 @@ pub fn mindmap() -> Plugin {
         kind: DiagramType::Mindmap,
         read: read_mindmap,
         render: render_mindmap,
+        warnings: |prepared, found| parse_mindmap(prepared).map(|diagram| found.mindmap(&diagram)),
     }
 }
 
@@ -357,6 +423,13 @@ fn read_mindmap(value: &Value, config: &mut MermaidConfig) {
     read_unified(value, config);
     config.mindmap =
         typed_section(value, "mindmap").expect("lenient schema matches MindmapDiagramConfig");
+}
+
+fn parse_mindmap(prepared: &Prepared<'_>) -> Result<MindmapDiagram, RenderError> {
+    Ok(mindmap::parse_prepared(
+        &prepared.source,
+        &prepared.directive,
+    )?)
 }
 
 fn render_mindmap(prepared: &Prepared<'_>, options: &RenderOptions) -> Result<String, RenderError> {
@@ -373,7 +446,7 @@ fn render_mindmap(prepared: &Prepared<'_>, options: &RenderOptions) -> Result<St
     mindmap_render::render_with_overrides(
         &Context {
             fonts: prepared.fonts,
-            diagram: &mindmap::parse_prepared(&prepared.source, &prepared.directive)?,
+            diagram: &parse_mindmap(prepared)?,
             section: &MindmapSection {
                 mindmap: &typed_config.mindmap,
                 unified: section,
@@ -395,6 +468,7 @@ pub fn xy_chart() -> Plugin {
         kind: DiagramType::XyChart,
         read: read_xy_chart,
         render: render_xy_chart,
+        warnings: |prepared, _| parse_xy_chart(prepared).map(drop),
     }
 }
 
@@ -403,27 +477,39 @@ fn read_xy_chart(value: &Value, config: &mut MermaidConfig) {
         typed_section(value, "xyChart").expect("lenient schema matches XYChartConfig");
 }
 
-fn render_xy_chart(
-    prepared: &Prepared<'_>,
-    options: &RenderOptions,
-) -> Result<String, RenderError> {
-    let section = &prepared.view.config.xy_chart;
-    let theme = prepared.theme();
-    let palette = theme
+fn parse_xy_chart(prepared: &Prepared<'_>) -> Result<XyChartDiagram, RenderError> {
+    let palette = prepared
+        .theme()
         .light
         .xy_chart
         .as_ref()
         .and_then(|xy| xy.plot_color_palette.value())
         .and_then(Value::as_str);
-    let orientation = section.chart_orientation.as_ref().and_then(Value::as_str);
-    let diagram = xychart::parse_prepared_with_config(&prepared.source, orientation, palette)?;
+    let orientation = prepared
+        .view
+        .config
+        .xy_chart
+        .chart_orientation
+        .as_ref()
+        .and_then(Value::as_str);
+    Ok(xychart::parse_prepared_with_config(
+        &prepared.source,
+        orientation,
+        palette,
+    )?)
+}
+
+fn render_xy_chart(
+    prepared: &Prepared<'_>,
+    options: &RenderOptions,
+) -> Result<String, RenderError> {
     xychart_render::render_with_tone(
         &Context {
             fonts: prepared.fonts,
-            diagram: &diagram,
-            section,
+            diagram: &parse_xy_chart(prepared)?,
+            section: &prepared.view.config.xy_chart,
             globals: &prepared.view.globals,
-            theme,
+            theme: prepared.theme(),
             id: &prepared.id,
         },
         options.animation,
@@ -438,12 +524,17 @@ pub fn quadrant_chart() -> Plugin {
         kind: DiagramType::QuadrantChart,
         read: read_quadrant_chart,
         render: render_quadrant_chart,
+        warnings: |prepared, _| parse_quadrant_chart(prepared).map(drop),
     }
 }
 
 fn read_quadrant_chart(value: &Value, config: &mut MermaidConfig) {
     config.quadrant_chart =
         typed_section(value, "quadrantChart").expect("lenient schema matches QuadrantChartConfig");
+}
+
+fn parse_quadrant_chart(prepared: &Prepared<'_>) -> Result<QuadrantChartDiagram, RenderError> {
+    Ok(quadrant_chart::parse_prepared(&prepared.source)?)
 }
 
 fn render_quadrant_chart(
@@ -454,7 +545,7 @@ fn render_quadrant_chart(
     let id = prepared.id.as_str();
     quadrant_chart_render::render(&Context {
         fonts: prepared.fonts,
-        diagram: &quadrant_chart::parse_prepared(&prepared.source)?,
+        diagram: &parse_quadrant_chart(prepared)?,
         section: &typed_config.quadrant_chart,
         globals: &prepared.view.globals,
         theme: prepared.theme(),

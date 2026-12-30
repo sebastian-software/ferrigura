@@ -31,6 +31,14 @@ pub fn parse(raw: &str) -> Result<StateDiagram, ParseError> {
 
 /// Parses an already prepared source.
 pub fn parse_prepared(prepared: &crate::preprocess::Prepared) -> Result<StateDiagram, ParseError> {
+    parse_prepared_with_warnings(prepared).map(|(diagram, _)| diagram)
+}
+
+/// Parses an already prepared source with its warnings: the statements that the grammar takes and
+/// that have no effect. The warnings are not part of the model.
+pub fn parse_prepared_with_warnings(
+    prepared: &crate::preprocess::Prepared,
+) -> Result<(StateDiagram, Vec<String>), ParseError> {
     let without_directives = remove_directives(&prepared.text);
     let cleaned = cleanup_comments(&without_directives);
     let text = encode_entities(&cleaned) + "\n";
@@ -48,11 +56,15 @@ pub fn parse_prepared(prepared: &crate::preprocess::Prepared) -> Result<StateDia
 /// removal, no entity encoding, no line break. It is the entry point of the ported specs, which
 /// call the reference's parser directly. [`parse`] is the entry point for diagram text.
 pub fn parse_grammar(text: &str) -> Result<StateDiagram, ParseError> {
-    build(text, 0, String::new())
+    build(text, 0, String::new()).map(|(diagram, _)| diagram)
 }
 
-/// The grammar and the DB over prepared text.
-fn build(text: &str, line_offset: usize, title: String) -> Result<StateDiagram, ParseError> {
+/// The grammar and the DB over prepared text, with the warnings of the grammar.
+fn build(
+    text: &str,
+    line_offset: usize,
+    title: String,
+) -> Result<(StateDiagram, Vec<String>), ParseError> {
     let source = Source::new(text, line_offset);
     let tokens = scanner::tokenize(text).map_err(|error| grammar::scan_error(&source, error))?;
     let parsed = grammar::Parser::new(source, tokens).start()?;
@@ -96,5 +108,5 @@ fn build(text: &str, line_offset: usize, title: String) -> Result<StateDiagram, 
     diagram.relations = db.relations;
     diagram.classes = db.classes;
     diagram.links = db.links;
-    Ok(diagram)
+    Ok((diagram, parsed.warnings))
 }

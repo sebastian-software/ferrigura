@@ -104,6 +104,14 @@ pub fn parse_prepared(
     prepared: &crate::preprocess::Prepared,
     options: Options,
 ) -> Result<ClassDiagram, ParseError> {
+    parse_prepared_with_warnings(prepared, options).map(|(diagram, _)| diagram)
+}
+
+/// Parses an already prepared source with its warnings, which name the click callbacks.
+pub fn parse_prepared_with_warnings(
+    prepared: &crate::preprocess::Prepared,
+    options: Options,
+) -> Result<(ClassDiagram, Vec<String>), ParseError> {
     let cleaned = clean_comments(&remove_directives(&prepared.text));
     let encoded = encode_entities(&cleaned);
     let mut db = db::ClassDb::new(options);
@@ -126,5 +134,5 @@ pub fn class_member(input: &str, is_method: bool) -> Option<ClassMember> {
 /// (no front matter, directive or comment removal). The ported parser specs call the reference's
 /// parser this way.
 pub fn parse_grammar(text: &str) -> Result<ClassDiagram, ParseError> {
-    grammar::parse(text, 0, db::ClassDb::new(Options::default()))
+    grammar::parse(text, 0, db::ClassDb::new(Options::default())).map(|(diagram, _)| diagram)
 }

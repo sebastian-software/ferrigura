@@ -523,6 +523,11 @@ fn diagram_input_limit(config: &Value) -> u64 {
     max_text.saturating_mul(3).min(HARD_INPUT_LIMIT)
 }
 
+/// Prints a warning. The SVG is written also when nobody reads the standard error.
+fn warn(warning: &dyn std::fmt::Display) {
+    let _ = writeln!(io::stderr().lock(), "warning: {warning}");
+}
+
 /// Renders one input, and writes its SVG where the job says.
 fn render_input(
     renderer: &Renderer,
@@ -539,11 +544,15 @@ fn render_input(
     if job.fonts.is_empty() && job.font_lock.is_none() {
         default_fonts::ensure()?;
     }
-    let (svg, warnings) = renderer
+    let (svg, missing) = renderer
         .render_with_warnings(&text, options, job.layout_engine)
         .map_err(|error| error.to_string())?;
-    for warning in warnings {
-        eprintln!("warning: {warning}");
+    let ignored = renderer.diagram_warnings(&text);
+    for warning in ignored.map_err(|error| error.to_string())? {
+        warn(&warning);
+    }
+    for glyph in missing {
+        warn(&glyph);
     }
     #[cfg(unix)]
     {

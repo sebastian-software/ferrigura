@@ -102,8 +102,9 @@ pub fn clean_comments(text: &str) -> String {
     cleanup_comments(text).into_owned()
 }
 
-/// Parses a flowchart and returns the warnings the reference would log while parsing, such as a
-/// style given to a node that does not exist yet. The warnings are not part of the model.
+/// Parses a flowchart and returns its warnings: those the reference would log while parsing, such as
+/// a style given to a node that does not exist yet, and the click callbacks, which have no effect. The
+/// warnings are not part of the model.
 pub fn parse_with_warnings(
     raw: &str,
     options: Options,
