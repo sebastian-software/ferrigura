@@ -637,6 +637,28 @@ pub fn er_markers(svg_id: &str) -> String {
     out
 }
 
+/// How far the marker of an arrow type reaches from its tip along the edge, and 0 for an arrow type
+/// without a marker.
+#[must_use]
+pub(crate) fn length(arrow: &str) -> f64 {
+    let ring = 2.0 * ER_RING_RADIUS;
+    match Kind::from_arrow(arrow) {
+        Some(Kind::Point | Kind::Circle | Kind::Cross | Kind::Barb) => 10.0,
+        Some(Kind::OnlyOne) => ER_NEAR + ER_BAR_GAP,
+        Some(Kind::ZeroOrOne) => ER_NEAR + ER_BAR_GAP + ring,
+        Some(Kind::OneOrMore) => ER_FOOT_LENGTH + ER_BAR_GAP,
+        Some(Kind::ZeroOrMore) => ER_FOOT_LENGTH + ER_RING_GAP + ring,
+        None => match ClassKind::from_arrow(arrow) {
+            Some(ClassKind::Aggregation | ClassKind::Extension | ClassKind::Composition) => {
+                CLASS_MARKER_OFFSET
+            }
+            Some(ClassKind::Dependency) => CLASS_ARROW_LENGTH,
+            Some(ClassKind::Lollipop) => CLASS_LOLLIPOP_OFFSET,
+            None => 0.0,
+        },
+    }
+}
+
 /// How far from the endpoint the nearest bar of an ER marker stands.
 const ER_NEAR: f64 = 3.0;
 
@@ -707,6 +729,26 @@ mod tests {
         assert_eq!(Kind::from_arrow("zero_or_more"), Some(Kind::ZeroOrMore));
         // `md_parent` has no marker in the reference (`edgeMarker.ts` 92-94).
         assert_eq!(Kind::from_arrow("md_parent"), None);
+    }
+
+    #[test]
+    fn a_marker_reaches_as_far_as_its_last_part() {
+        for (arrow, reach) in [
+            ("arrow_point", 10.0),
+            ("arrow_barb", 10.0),
+            ("only_one", 8.0),
+            ("zero_or_one", 16.5),
+            ("one_or_more", 18.0),
+            ("zero_or_more", 22.5),
+            ("composition", 17.25),
+            ("extension", 17.25),
+            ("dependency", 9.0),
+            ("lollipop", 13.5),
+            ("md_parent", 0.0),
+            ("none", 0.0),
+        ] {
+            assert!((length(arrow) - reach).abs() < 1e-9, "{arrow}");
+        }
     }
 
     #[test]

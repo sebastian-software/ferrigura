@@ -55,6 +55,7 @@ pub fn render(input: &Context<'_, ClassDiagram, Section<'_>>) -> Result<String, 
     data.diagram_type = markers::CLASS.to_owned();
     let tone = input.section.tone;
     orient_relations(&mut data);
+    data.merge_edges = crate::flowchart::merge::wanted(&config);
     let mut measured = pipeline::measure(data, &config)?;
     pipeline::lay_out_for_render(&mut measured, &config)?;
     let painted = pipeline::paint_with_animation(

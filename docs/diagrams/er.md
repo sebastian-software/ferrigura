@@ -30,6 +30,8 @@ The renderer uses the [shared layout pipeline](./flowchart.md#default-look) and 
 
 The line stops 4 px short of the outline. The three prongs of a crow's foot meet 13 px back from that endpoint. The ring has a radius of 4.25 px and a fill matching the page background.
 
+Relationships of one entity with the same cardinalities at both ends, the same line and no label run together and share the marker at that entity, as the [merged edges](./flowchart.md#merged-edges) of a flowchart do.
+
 Entities share one header color. Key labels keep their meaning when printed in grayscale.
 
 The neo look, the ER diagram's default, writes a dash array on every relation's path; the default's rule for a dashed relation is `!important`, so its 5 and 4 win. An ER relation has no style of its own in the syntax, so no user style is overruled.
@@ -91,6 +93,7 @@ Quirks of the reference that are kept on purpose:
 
 - **Labels are SVG text**, also with `htmlLabels: true` ([0009](../decisions/0009-svg-text-labels.md)). The entity box follows the setting only for the padding scale described under Learnings.
 - **`layout: dagre`** is laid out with ELK ([0012](../decisions/0012-layout-engines-ported-exactly.md)); `look: handDrawn` in the site configuration takes the classic geometry.
+- **Merged edges.** In the default look, alike relationships run together unless `elk.mergeEdges` is `false` ([merged edges](./flowchart.md#merged-edges)). Mermaid leaves `mergeEdges` off and, when it is on, merges every edge that ELK can.
 - **`md_parent`** has no marker, as in the reference. `Renderer::diagram_warnings` reports it ([warnings](./README.md#warnings)).
 - **`er.nodeSpacing` and `rankSpacing`** are not read: the reference writes them to the flowchart section, where no ELK code reads them.
 

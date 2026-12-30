@@ -29,8 +29,18 @@ const TERMINAL_FONT_SIZE: f64 = 11.0;
 /// The space a slid label keeps off a group's frame (`TERMINAL_LABEL_FRAME_CLEARANCE`, `render.ts` 2268).
 const FRAME_CLEARANCE: f64 = 2.0;
 
-/// The terminal labels of an edge, measured as `insertEdgeLabel` creates them: the start-right text,
-/// then the end-left text, each only when it is not empty (`edges.js` 139-223). A diagram whose
+/// The texts of an edge's terminal labels: the start-right text, then the end-left text, each only
+/// when it is not empty.
+pub(crate) fn texts(edge: &Edge) -> impl Iterator<Item = (TerminalKey, &str)> {
+    [
+        (TerminalKey::StartRight, edge.start_label_right.as_deref()),
+        (TerminalKey::EndLeft, edge.end_label_left.as_deref()),
+    ]
+    .into_iter()
+    .filter_map(|(key, text)| Some((key, text.filter(|text| !text.is_empty())?)))
+}
+
+/// The terminal labels of an edge, measured as `insertEdgeLabel` creates them (`edges.js` 139-223). A diagram whose
 /// stylesheet sets no terminal font size passes the theme's size instead.
 ///
 /// # Errors
@@ -40,15 +50,8 @@ pub fn measure(
     edge: &Edge,
     fonts: &crate::fonts::FontContext,
 ) -> Result<Vec<Terminal>, RenderError> {
-    let candidates = [
-        (TerminalKey::StartRight, edge.start_label_right.as_deref()),
-        (TerminalKey::EndLeft, edge.end_label_left.as_deref()),
-    ];
     let mut terminals = Vec::new();
-    for (key, text) in candidates {
-        let Some(text) = text.filter(|text| !text.is_empty()) else {
-            continue;
-        };
+    for (key, text) in texts(edge) {
         let spec = LabelSpec {
             fonts: fonts.clone(),
             text,

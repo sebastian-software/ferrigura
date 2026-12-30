@@ -53,11 +53,18 @@ The subroutine and the other polygons keep the look's outline. The shapes a flow
 
 In the default look, edges that meet one side of a node alike run together: the edges into a side join into one line with one arrowhead, and the edges out of a side leave as one line and split later. Edges are alike when they carry no label and share their line, their classes, their styles, their animation and the arrowhead at that end. `elk.mergeEdges: false` turns this off. In the classic and the hand-drawn look, `elk.mergeEdges` is off unless it is `true`, and then ELK merges every edge, as Mermaid does. TALA does not merge edges.
 
-The layout does the merging (`flowchart/merge.rs`). Each group of alike edges gets one port of its node, and ELK routes the edges of a port as one hyperedge, with one shared segment. A port into a node reaches 12 out from its side, so that a join ends clear of the arrowhead; a node narrower than its ports' margins, such as a start or stop circle, keeps a flat port. Some edges stay out of every group:
+The transitions of a state diagram and the relations of a class or an ER diagram run together by the same rules, with these of their own:
+
+- a relation says what it is with the markers at both of its ends, so two are alike only where both markers are, and one with a cardinality in quotes stays alone as a labeled edge does;
+- the generalizations and realizations of a class diagram share their triangle in the [inheritance tree](./class.md#default-look);
+- the bar of a fork or a join keeps a line for each of its transitions, on both sides;
+- the branches of a choice run together only where all of them are alike; its transition to itself is no branch. A branch that can leave from a side tip of the choice still does, and the others share the corner they leave from.
+
+The layout does the merging (`flowchart/merge.rs`). Each group of alike edges gets one port of its node, and ELK routes the edges of a port as one hyperedge, with one shared segment. A port with a marker, and every port into a node, reaches 12 out from its side, so that a join ends clear of the arrowhead, and further for a marker longer than that, such as a diamond or a crow's foot; a node narrower than its ports' margins, such as a start or stop circle, keeps a flat port. Some edges stay out of every group:
 
 - an edge on a cycle, which ELK would turn around and give the other end of its port;
 - an edge between two nodes that another edge connects too;
-- a self-loop, an edge to or from a subgraph, and an invisible edge.
+- a self-loop, an edge to or from a subgraph, an invisible edge, and the connector of a state's note.
 
 Edges that share a port at one end and a port at the other chain their groups into one line, and that line claims each of its sources reaches each of its targets. A chain keeps all its groups only where that holds. Otherwise each edge keeps one group at most: the larger groups first, and the groups into a node before the groups out of one. Siblings that share a port tie in ELK's crossing minimization, which breaks the tie at random. Nodes of one size, side by side, whose edges connect each of them the same way are therefore put back in the order of the diagram text, each with the routes of its new place.
 
@@ -65,7 +72,7 @@ Every edge keeps its own path element, with its id, its classes, its `linkStyle`
 
 A line of chained groups forks at both ends of its edges. An edge in the middle of it needs its two corners, but not the run between them where another edge draws that: its path leaves the run out and goes on after it with a new subpath (`unified/shared_lines.rs`). The path of an edge whose whole route the others draw is its start point alone; `data-points` keeps the route of every edge up to its joins, and the [draw animation](../animation.md) uncovers a path along its unbroken route. Two strokes on one run would show, since the dots or dashes of one fill the gaps of the other. The exception is an edge with a `point`, `circle` or `cross` marker. It stays whole, because its dash array counts from the ends of an unbroken path. Line hops work on the drawn paths, with three rules of ferrigura's own where merged edges take part ([line hops](#edges)).
 
-The draw animation draws each path as it stands: the lead draws the shared line with its own route, and every other edge draws up to its join. Mermaid's moving dashes (`animate`) run along each path the same way, and edges with different animations do not merge.
+In the draw animation, the lead draws the shared line with its own route, and every other edge draws up to its join. Mermaid's moving dashes (`animate`) run along each path the same way, and edges with different animations do not merge.
 
 ## Draw animation
 

@@ -3,7 +3,7 @@
 //! `styles.js`). See `docs/diagrams/state.md#layout-and-rendering`.
 
 pub mod data;
-mod notes;
+pub(crate) mod notes;
 pub mod style;
 
 use ferrigura_model::state::{Link, StateDiagram};
@@ -46,6 +46,7 @@ fn measure(
     // `stateRenderer-v3-unified.ts` 59 sets the diagram type on the layout data after `getData`.
     data.diagram_type = DIAGRAM_TYPE.to_owned();
     split_end_states(&mut data);
+    data.merge_edges = crate::flowchart::merge::wanted(unified);
     pipeline::measure(data, unified)
 }
 
@@ -88,12 +89,7 @@ fn lay_out_with_notes_beside(
     measured: &mut Measured,
     config: &Config<'_>,
 ) -> Result<(), RenderError> {
-    if !measured
-        .data
-        .nodes
-        .iter()
-        .any(|node| node.css_classes.contains("statediagram-note"))
-    {
+    if !measured.data.edges.iter().any(notes::is_connector) {
         return pipeline::lay_out_for_render(measured, config);
     }
     let original = measured.data.clone();
