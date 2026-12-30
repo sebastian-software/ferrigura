@@ -1134,7 +1134,7 @@ fn sign_of(delta: f64) -> f64 {
 
 /// A segment of a path as the geometry of `getBBox` and `getTotalLength` reads it.
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum Segment {
+pub(super) enum Segment {
     Move(Point),
     Line(Point, Point),
     Quadratic(Point, Point, Point),
@@ -1151,6 +1151,60 @@ enum Segment {
     },
 }
 
+impl Segment {
+    /// The points where the segment starts and ends.
+    pub(super) const fn ends(self) -> (Point, Point) {
+        match self {
+            Self::Move(p) => (p, p),
+            Self::Line(from, to)
+            | Self::Quadratic(from, _, to)
+            | Self::Cubic(from, _, _, to)
+            | Self::Arc { from, to, .. } => (from, to),
+        }
+    }
+
+    /// Writes the command that draws the segment from where the pen stands.
+    pub(super) fn write(self, d: &mut String) {
+        let point = |d: &mut String, p: Point| {
+            push_number_text(d, p.x);
+            d.push(',');
+            push_number_text(d, p.y);
+        };
+        match self {
+            Self::Move(_) => d.push('M'),
+            Self::Line(..) => d.push('L'),
+            Self::Quadratic(_, control, _) => {
+                d.push('Q');
+                point(d, control);
+                d.push(' ');
+            }
+            Self::Cubic(_, first, second, _) => {
+                d.push('C');
+                point(d, first);
+                d.push(' ');
+                point(d, second);
+                d.push(' ');
+            }
+            Self::Arc {
+                rx,
+                ry,
+                rotation,
+                large,
+                sweep,
+                ..
+            } => {
+                d.push('A');
+                point(d, Point::new(rx, ry));
+                d.push(' ');
+                push_number_text(d, rotation);
+                d.push_str(if large { " 1" } else { " 0" });
+                d.push_str(if sweep { " 1 " } else { " 0 " });
+            }
+        }
+        point(d, self.ends().1);
+    }
+}
+
 /// A path's `d` read back into segments, to be measured by [`PathGeometry::bounds`] and
 /// [`PathGeometry::length`].
 ///
@@ -1158,7 +1212,7 @@ enum Segment {
 /// from, so a path is parsed from its `d`; parsing it once serves every measure taken of it.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct PathGeometry {
-    segments: Vec<Segment>,
+    pub(super) segments: Vec<Segment>,
 }
 
 impl PathGeometry {

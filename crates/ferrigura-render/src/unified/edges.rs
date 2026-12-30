@@ -602,7 +602,7 @@ pub(crate) fn prepare_paths(
                         corner_radius: radius,
                         from_ends: true,
                         joins: edge.joins,
-                        merged: edge.merged,
+                        line: edge.line,
                     }
                 })
                 .collect();
@@ -621,6 +621,7 @@ pub(crate) fn prepare_paths(
         }
     }
 
+    super::shared_lines::draw_once(edges, &mut painted, &mut geometries, &mut quadratics);
     for (path, geometry) in painted.iter_mut().zip(&geometries) {
         path.bbox = geometry.bounds().unwrap_or_default();
     }

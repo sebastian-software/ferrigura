@@ -410,6 +410,90 @@ fn a_line_shared_by_several_sources_reaches_each_of_their_targets() {
     );
 }
 
+/// Every straight run of a drawing, with the edge it belongs to.
+fn all_runs(svg: &str, ids: &[String]) -> Vec<(usize, Run)> {
+    ids.iter()
+        .enumerate()
+        .flat_map(|(index, id)| {
+            runs(path_of(svg, id))
+                .into_iter()
+                .map(move |run| (index, run))
+        })
+        .collect()
+}
+
+#[test]
+fn a_fully_connected_line_is_painted_once_and_forks_without_hops() {
+    for (direction, sources, targets) in [
+        ("TD", "AB", "DE"),
+        ("LR", "ABC", "DEF"),
+        ("BT", "AB", "DEF"),
+        ("RL", "ABCG", "DEF"),
+    ] {
+        let list = |names: &str| {
+            let names: Vec<String> = names.chars().map(String::from).collect();
+            names.join(" & ")
+        };
+        let text = format!(
+            "flowchart {direction}\n  {} -.-> {}\n",
+            list(sources),
+            list(targets)
+        );
+        let svg = render(serde_json::json!({}), &text);
+        let ids: Vec<String> = sources
+            .chars()
+            .flat_map(|from| targets.chars().map(move |to| format!("L_{from}_{to}_0")))
+            .collect();
+        assert_eq!(svg.matches("marker-end=").count(), targets.len(), "{text}");
+        let drawn = all_runs(&svg, &ids);
+        for (at, &(edge, run)) in drawn.iter().enumerate() {
+            for &(other_edge, other) in &drawn[at + 1..] {
+                assert!(
+                    overlap(run, other) < 0.5,
+                    "{} and {} both draw {run:?} in {text}",
+                    ids[edge],
+                    ids[other_edge]
+                );
+            }
+        }
+        // The dots stay dots: a hop would have rewritten the dash array.
+        for id in &ids {
+            let element = element_of(&svg, id);
+            assert!(!path_of(&svg, id).contains('A'), "{element}");
+            assert!(
+                element.contains("stroke-dasharray: 0 0 2 2 2 2"),
+                "{element}"
+            );
+        }
+        // One bus from the first stub to the last, without a gap.
+        let across = usize::from(matches!(direction, "LR" | "RL"));
+        let at = |point: (f64, f64)| {
+            if across == 0 {
+                point
+            } else {
+                (point.1, point.0)
+            }
+        };
+        let mut bus: Vec<(f64, f64)> = drawn
+            .iter()
+            .map(|&(_, (from, to))| (at(from), at(to)))
+            .filter(|(from, to)| (from.1 - to.1).abs() < 0.01)
+            .map(|(from, to)| (from.0.min(to.0), from.0.max(to.0)))
+            .collect();
+        bus.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let ends = bus.iter().map(|run| run.1).fold(f64::MIN, f64::max);
+        let mut reached = bus[0].1;
+        for &(from, to) in &bus {
+            assert!(
+                from <= reached + 0.5,
+                "a gap from {reached} to {from} in {text}"
+            );
+            reached = reached.max(to);
+        }
+        assert!((reached - ends).abs() < 0.01);
+    }
+}
+
 #[test]
 fn siblings_that_share_a_port_keep_the_order_of_the_text() {
     let text =
@@ -513,14 +597,14 @@ mod hops {
             corner_radius: ferrigura_render::style::EDGE_RADIUS,
             from_ends: true,
             joins: (false, false),
-            merged: false,
+            line: None,
         }
     }
 
     fn merged(id: &str, points: &[(f64, f64)], joins: (bool, bool)) -> EdgeGeom {
         EdgeGeom {
             joins,
-            merged: true,
+            line: Some(0),
             ..line(id, points, "rounded")
         }
     }

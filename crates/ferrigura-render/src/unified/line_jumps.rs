@@ -6,9 +6,10 @@
 //! style, which the reference recomputes from the new length.
 //!
 //! Merged edges (`crate::flowchart::merge`) are ours: the reference has none. Where they are
-//! involved, two rules of our own apply on top of the port ([`apply_jumps`]): a crossing of a
-//! shared line counts once, however many edges run on it, and the corners next to a hop give way
-//! so that the hop is drawn whole on a straight run, clear of the bend.
+//! involved, three rules of our own apply on top of the port ([`apply_jumps`]): edges that run on one
+//! line meet at its forks and never hop over each other, a crossing of a shared line counts once,
+//! however many edges run on it, and the corners next to a hop give way so that the hop is drawn
+//! whole on a straight run, clear of the bend.
 
 use ferrigura_model::value::push_number_text;
 
@@ -81,15 +82,20 @@ pub struct EdgeGeom {
     /// where the corner next to that end does
     /// ([`generate_rounded_path_joined`](super::path::generate_rounded_path_joined)).
     pub joins: (bool, bool),
-    /// Whether the edge runs on a line together with others: a merged edge, which takes the rules
-    /// of our own (see the module documentation).
-    pub merged: bool,
+    /// The line a merged edge runs on together with others, by number. Such an edge takes the
+    /// rules of our own (see the module documentation).
+    pub line: Option<usize>,
 }
 
 impl EdgeGeom {
     /// Whether the hops treat this edge by the rules of merged drawings.
     fn in_merged_drawing(&self) -> bool {
-        self.merged || self.joins.0 || self.joins.1
+        self.line.is_some() || self.joins.0 || self.joins.1
+    }
+
+    /// Whether the two edges run on one line: where they cross, the line forks.
+    fn on_one_line(&self, other: &Self) -> bool {
+        self.line.is_some() && self.line == other.line
     }
 }
 
@@ -723,7 +729,10 @@ fn apply_jumps_normalized(
     config: &LineJumpConfig,
     quadratics: &mut QuadraticLengths,
 ) -> Vec<Rewrite> {
-    let crossings = find_edge_intersections(rendered);
+    let mut crossings = find_edge_intersections(rendered);
+    crossings.retain(|crossing| {
+        !rendered[crossing.jump_edge].on_one_line(&rendered[crossing.other_edge])
+    });
     if crossings.is_empty() {
         return Vec::new();
     }
@@ -926,7 +935,7 @@ mod tests {
             corner_radius: crate::unified::path::ROUNDED_RADIUS,
             from_ends: false,
             joins: (false, false),
-            merged: false,
+            line: None,
         }
     }
 
@@ -935,7 +944,7 @@ mod tests {
     fn merged(id: &str, points: Vec<Point>, joins: (bool, bool)) -> EdgeGeom {
         EdgeGeom {
             joins,
-            merged: true,
+            line: Some(0),
             corner_radius: crate::style::EDGE_RADIUS,
             from_ends: true,
             ..edge(id, points, Some("rounded"))
@@ -960,7 +969,7 @@ mod tests {
         );
         if !merging {
             for edge in [&mut lead, &mut member] {
-                edge.merged = false;
+                edge.line = None;
                 edge.joins = (false, false);
             }
         }
@@ -973,6 +982,24 @@ mod tests {
             jump_radius: JUMP_RADIUS,
             jump_style: style,
         }
+    }
+
+    #[test]
+    fn the_edges_of_one_line_do_not_hop_over_each_other() {
+        let bus = merged("bus", vec![p(-50.0, 40.0), p(50.0, 40.0)], (false, false));
+        let through = merged("through", vec![p(0.0, 0.0), p(0.0, 100.0)], (false, false));
+        assert_eq!(
+            find_edge_intersections(&[bus.clone(), through.clone()]).len(),
+            1
+        );
+        let config = config(JumpStyle::Arc);
+        assert!(apply_jumps(&[bus.clone(), through.clone()], &config).is_empty());
+        // The edges of another line do.
+        let other = EdgeGeom {
+            line: Some(1),
+            ..through
+        };
+        assert_eq!(apply_jumps(&[bus, other], &config).len(), 1);
     }
 
     #[test]
@@ -1263,7 +1290,7 @@ mod tests {
         let down = edge("down", vec![p(82.0, -50.0), p(82.0, 50.0)], Some("linear"));
         // The port has no room for a hop 18 before a corner of 14.142, and drops it.
         let plain = EdgeGeom {
-            merged: false,
+            line: None,
             ..merged("plain", turn.clone(), (false, false))
         };
         let rewrites = apply_jumps(&[plain, down.clone()], &config);

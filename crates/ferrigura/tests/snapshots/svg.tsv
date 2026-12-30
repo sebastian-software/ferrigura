@@ -618,7 +618,7 @@ e2e/diagrams/flowchart/nightly-check/shape-themes/01-connect-all-shapes-with-eac
 e2e/diagrams/flowchart/nightly-check/shape-themes/02-connect-all-shapes-with-each-other.mmd	56bd25ea98c951de
 e2e/diagrams/flowchart/nightly-check/shape-themes/03-connect-all-shapes-with-each-other.mmd	6a501444d66916ce
 e2e/diagrams/flowchart/nightly-check/shape-themes/04-connect-all-shapes-with-each-other.mmd	c5b6f4b93e5f5c7c
-e2e/diagrams/flowchart/nightly-check/shape-themes/05-connect-all-shapes-with-each-other.mmd	9eba7281115c9ab0
+e2e/diagrams/flowchart/nightly-check/shape-themes/05-connect-all-shapes-with-each-other.mmd	6268a209972f1aca
 e2e/diagrams/flowchart/nightly-check/shape-themes/06-connect-all-shapes-with-each-other.mmd	f43d071dba913334
 e2e/diagrams/flowchart/nightly-check/shape-themes/07-connect-all-shapes-with-each-other.mmd	bc30f836c4f9eac4
 e2e/diagrams/flowchart/nightly-check/shape-themes/08-connect-all-shapes-with-each-other.mmd	9519a1f4d5c64b50
@@ -627,7 +627,7 @@ e2e/diagrams/flowchart/nightly-check/shape-themes/10-connect-all-shapes-with-eac
 e2e/diagrams/flowchart/nightly-check/shape-themes/11-connect-all-shapes-with-each-other.mmd	c60e7f0fb5f12322
 e2e/diagrams/flowchart/nightly-check/shape-themes/12-connect-all-shapes-with-each-other.mmd	fe3bc2616c3cc99e
 e2e/diagrams/flowchart/nightly-check/shape-themes/13-connect-all-shapes-with-each-other.mmd	ab6187043dca8b88
-e2e/diagrams/flowchart/nightly-check/shape-themes/14-connect-all-shapes-with-each-other.mmd	8b19a89c8779a206
+e2e/diagrams/flowchart/nightly-check/shape-themes/14-connect-all-shapes-with-each-other.mmd	123d9f199f430b98
 e2e/diagrams/flowchart/nightly-check/shape-themes/15-connect-all-shapes-with-each-other.mmd	7b62f4b937d9e1d6
 e2e/diagrams/flowchart/nightly-check/shape-themes/16-connect-all-shapes-with-each-other.mmd	75ccbe76d6bd1024
 e2e/diagrams/flowchart/nightly-check/shape-themes/17-connect-all-shapes-with-each-other.mmd	edf780fd2dae9d8c
@@ -638,7 +638,7 @@ e2e/diagrams/flowchart/nightly-check/shape-themes/21-connect-all-shapes-with-eac
 e2e/diagrams/flowchart/nightly-check/shape-themes/22-connect-all-shapes-with-each-other.mmd	3d50b90b124c6f2a
 e2e/diagrams/flowchart/nightly-check/shape-themes/23-connect-all-shapes-with-each-other.mmd	ea45ad3dfbed2ec8
 e2e/diagrams/flowchart/nightly-check/shape-themes/24-connect-all-shapes-with-each-other.mmd	7cd7e89c817eb8c8
-e2e/diagrams/flowchart/nightly-check/shape-themes/25-connect-all-shapes-with-each-other.mmd	2e72af1e8682af60
+e2e/diagrams/flowchart/nightly-check/shape-themes/25-connect-all-shapes-with-each-other.mmd	1cc7f5c976a10e26
 e2e/diagrams/flowchart/nightly-check/shape-themes/26-connect-all-shapes-with-each-other.mmd	2debc0358481e6e2
 e2e/diagrams/flowchart/nightly-check/shape-themes/27-connect-all-shapes-with-each-other.mmd	c4e3609b513d7b6c
 e2e/diagrams/flowchart/nightly-check/shape-themes/28-connect-all-shapes-with-each-other.mmd	cfac81b9d9ea5eea
@@ -648,7 +648,7 @@ e2e/diagrams/flowchart/nightly-check/shape-themes/31-connect-all-shapes-with-eac
 e2e/diagrams/flowchart/nightly-check/shape-themes/32-connect-all-shapes-with-each-other.mmd	fa57e6e53c95746a
 e2e/diagrams/flowchart/nightly-check/shape-themes/33-connect-all-shapes-with-each-other.mmd	832abdb07d59908c
 e2e/diagrams/flowchart/nightly-check/shape-themes/34-connect-all-shapes-with-each-other.mmd	ac3f53bf08e9b89a
-e2e/diagrams/flowchart/nightly-check/shape-themes/35-connect-all-shapes-with-each-other.mmd	73aeafb0eef0ba5e
+e2e/diagrams/flowchart/nightly-check/shape-themes/35-connect-all-shapes-with-each-other.mmd	1e6ee36928faf744
 e2e/diagrams/flowchart/nightly-check/shape-themes/36-connect-all-shapes-with-each-other.mmd	426afe10ed090c70
 e2e/diagrams/flowchart/nightly-check/shape-themes/37-connect-all-shapes-with-each-other.mmd	8d4493a17364a67c
 e2e/diagrams/flowchart/nightly-check/shape-themes/38-connect-all-shapes-with-each-other.mmd	c2d0734a4c3d1f78
@@ -1407,7 +1407,7 @@ e2e/platform/dev-diagrams/layout-tests/elk-edge-cases/right-angles-not-curves.mm
 e2e/platform/dev-diagrams/layout-tests/elk-edge-cases/styled-edge-labels.mmd	5da0a276ce370631
 e2e/platform/dev-diagrams/layout-tests/identical-edges-in-subgraph.mmd	0180248d9339a523
 e2e/platform/dev-diagrams/layout-tests/identical-edges.mmd	772eda18c70d12db
-e2e/platform/dev-diagrams/layout-tests/labels-long.mmd	775f893d5e044935
+e2e/platform/dev-diagrams/layout-tests/labels-long.mmd	42821f786e8804c7
 e2e/platform/dev-diagrams/layout-tests/life-choices.mmd	4429980f424df7eb
 e2e/platform/dev-diagrams/layout-tests/multiple-edges.mmd	5b8a1f363b351477
 e2e/platform/dev-diagrams/layout-tests/nested-incoming.mmd	e48ca9787fe2fea7
@@ -1446,8 +1446,8 @@ e2e/platform/dev-diagrams/performance/flowcharts/large4.mmd	863d8fa038833277
 e2e/platform/dev-diagrams/performance/flowcharts/large5.mmd	ff613cc33396b25e
 e2e/platform/dev-diagrams/performance/flowcharts/medium1.mmd	c99e17e1eee0dfb9
 e2e/platform/dev-diagrams/performance/flowcharts/medium2.mmd	ff55168057423f9b
-e2e/platform/dev-diagrams/performance/flowcharts/medium3.mmd	eb2a1b135be1e9b1
-e2e/platform/dev-diagrams/performance/flowcharts/medium4.mmd	6381cef7ca737a19
+e2e/platform/dev-diagrams/performance/flowcharts/medium3.mmd	30b2b15398214139
+e2e/platform/dev-diagrams/performance/flowcharts/medium4.mmd	58a0de47d574f87d
 e2e/platform/dev-diagrams/performance/flowcharts/medium5.mmd	5a98ef46ddaf281b
 tools/port/geometry/probes/mindmap/p01-rounded-tree.mmd	96619a7e825b1264
 tools/port/geometry/probes/mindmap/p02-rect-tree.mmd	03af3d92cc6064da
