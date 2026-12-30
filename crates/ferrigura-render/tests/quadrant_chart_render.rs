@@ -273,6 +273,15 @@ fn a_point_label_stands_below_the_wrapped_text_its_point_lies_in() {
     assert_eq!(label_lines(&svg, "campaigns").len(), 3);
     let (_, y) = place(&svg, "Near");
     assert!(y - 6.0 >= 74.0, "{y}");
+    // A lower quadrant has no room under the marker, so the label stands beside it.
+    let svg = draw_with(
+        "quadrantChart\n  quadrant-1 We should expand these campaigns into more regions soon\n  \
+         Near: [0.75, 0.64]\n",
+        &[("chartHeight", Value::from(serde_json::json!(220)))],
+    );
+    let (x, y) = place(&svg, "Near");
+    assert!(y - 6.0 >= 74.0 && y + 6.0 <= 110.0, "{y}");
+    assert!((x - 372.5).abs() > 20.0, "{x}");
 }
 
 #[test]
@@ -296,6 +305,10 @@ fn a_chart_too_small_for_its_texts_keeps_them_in_view_and_apart() {
         "quadrantChart\n  x-axis WWW --> WWW\n",
         &size("chartWidth", 12),
     );
+    let [left, _, width, _] = view_box(&svg);
+    assert!(left <= -2.0 && left + width >= 14.0, "{left} {width}");
+    // A single letter has nothing to wrap and is as wide.
+    let svg = draw_with("quadrantChart\n  x-axis W --> W\n", &size("chartWidth", 12));
     let [left, _, width, _] = view_box(&svg);
     assert!(left <= -2.0 && left + width >= 14.0, "{left} {width}");
     // The height is less than the title and the axis take, and the title still moves up.

@@ -305,8 +305,7 @@ impl Rich {
             };
             let (length, (above, below)) = match rich {
                 Some(rich) => (rich.width(), across(text, rich)),
-                // A text that wraps and has one line fits its span.
-                None if text.text.is_empty() || text.wrap_width.is_finite() => continue,
+                None if text.text.is_empty() => continue,
                 None => {
                     let shown = shown_text(&text.text);
                     let length = ferrigura_text::measure_box(face, &shown, text.font_size)?.width();
@@ -469,43 +468,62 @@ fn place_labels(
             };
         let bottom = q.y + q.height - h - 7.0;
         let side = point.radius + half + 10.0;
-        // Below the marker; below the quadrant's text too when the label would run into it.
-        let in_heading = headings[index].is_some_and(|(half_heading, from, to)| {
-            (center - (q.x + q.width / 2.0)).abs() < half + half_heading
-                && y + margin - h < to
-                && y + margin + h > from
-        });
-        let below = if in_heading && top <= bottom {
-            top
-        } else {
-            y + margin
+        let in_heading = |(a, b): (f64, f64)| {
+            headings[index].is_some_and(|(half_heading, from, to)| {
+                (a - (q.x + q.width / 2.0)).abs() < half + half_heading
+                    && b - h < to
+                    && b + h > from
+            })
         };
+        let fits = |(a, b): (f64, f64)| a >= left && a <= right && b >= top && b <= bottom;
+        // The place of a label no side has room for: below the marker, or above it at the bottom.
+        let crowded = (
+            center,
+            if y + margin > bottom {
+                y - margin
+            } else {
+                y + margin
+            },
+        );
         let choices = [
             (center, y + margin),
             (center, y - margin),
             (x + side, y),
             (x - side, y),
-            (center, below),
         ];
+        // The room below the quadrant's text, for a label that would run into that text: right below
+        // it, beside the marker, or squeezed under the marker.
+        let below_heading = if in_heading(crowded) && top <= bottom {
+            let beside = y.clamp(top, bottom);
+            vec![
+                (center, top),
+                (x + side, beside),
+                (x - side, beside),
+                (center, (y + margin).min(bottom)),
+            ]
+        } else {
+            Vec::new()
+        };
         let (tx, ty) = choices
-            .into_iter()
+            .iter()
+            .chain(&below_heading)
+            .copied()
             .find(|&(a, b)| {
-                a >= left
-                    && a <= right
-                    && b >= top
-                    && b <= bottom
+                fits((a, b))
                     && occupied.iter().all(|&(px, py, w, r)| {
                         (a - px).abs() >= half + w + 2.0 || (b - py).abs() >= h + r + 2.0
                     })
             })
-            .unwrap_or((
-                center,
-                if y + margin > bottom {
-                    y - margin
-                } else {
-                    below
-                },
-            ));
+            .or_else(|| {
+                // Among other labels, a place that is clear of the text and the point's own marker.
+                // A label wider than the quadrant is centered in it.
+                below_heading.iter().copied().find(|&(a, b)| {
+                    (fits((a, b)) || (left > right && a == center))
+                        && ((a - x).abs() >= half + point.radius + 2.0
+                            || (b - y).abs() >= h + point.radius + 2.0)
+                })
+            })
+            .unwrap_or(crowded);
         if check_collisions {
             occupied.push((tx, ty, half, h));
         }
