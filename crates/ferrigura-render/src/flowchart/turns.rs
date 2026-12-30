@@ -196,11 +196,16 @@ fn parts_meet(a: Point, b: Point, c: Point, d: Point) -> bool {
         || (d4.abs() < 1e-9 && within(a, b, d))
 }
 
-/// How many parts of the other edges' routes a route meets.
+/// How many parts of the other edges' routes a route meets. The edges that leave where it does do
+/// not count: merged branches (`super::merge`) share a line up to where they part.
 fn crossings(route: &[Point], edges: &[Edge], own: usize) -> usize {
+    let shares_start = |edge: &Edge| {
+        let mut starts = route.iter().zip(&edge.points).take(1);
+        starts.any(|(a, b)| (a.x - b.x).abs() < EPSILON && (a.y - b.y).abs() < EPSILON)
+    };
     let mut count = 0;
     for (index, edge) in edges.iter().enumerate() {
-        if index == own {
+        if index == own || shares_start(edge) {
             continue;
         }
         for other in edge.points.windows(2) {
@@ -947,6 +952,18 @@ mod tests {
             routes[1],
             vec![(325.0, 100.0), (200.0, 100.0), (200.0, 230.0)]
         );
+    }
+
+    #[test]
+    fn of_two_merged_branches_the_farther_one_takes_the_tip() {
+        // They leave as one line, which is no crossing: the nearer one would cross the farther one.
+        let far = [(390.0, 130.0), (390.0, 190.0), (60.0, 190.0), (60.0, 230.0)];
+        let routes = two_on_one_side(&far).routes();
+        assert_eq!(
+            routes[0],
+            vec![(325.0, 100.0), (60.0, 100.0), (60.0, 230.0)]
+        );
+        assert_eq!(routes[1], NEAR.to_vec());
     }
 
     #[test]
