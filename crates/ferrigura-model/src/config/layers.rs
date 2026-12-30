@@ -391,6 +391,13 @@ impl SiteConfig {
         overrides
     }
 
+    /// Takes the keys that this site lists in `secure` out of the settings of a diagram text, at
+    /// every depth. The merge of the layers does it too; this is for what reads the text's own
+    /// settings beside it.
+    pub fn drop_secure_keys(&self, directive: &mut Value) {
+        drop_keys(directive, &self.secure, 0);
+    }
+
     fn sanitized_directive(&self, directive: &Value) -> Value {
         let mut directive = directive.clone_bounded(MAX_DEPTH);
         sanitize_directive(&mut directive);
@@ -905,10 +912,36 @@ fn sanitize_theme_variables(value: &mut Value, depth: usize) {
 /// Removes what a diagram may not take from the text, as `sanitize` in `config.ts` does: the
 /// secure keys, prototype keys, and strings with markup or `url(data:`, at every depth.
 fn sanitize(options: &mut Value, secure: &[String]) {
-    sanitize_inner(options, secure, 0);
+    drop_keys(options, secure, 0);
+    sanitize_inner(options, 0);
 }
 
-fn sanitize_inner(options: &mut Value, secure: &[String], depth: usize) {
+/// Removes the keys from a value and everything in it, as deep as a configuration can go.
+fn drop_keys(value: &mut Value, keys: &[String], depth: usize) {
+    if depth >= MAX_DEPTH {
+        return;
+    }
+    match value {
+        Value::Array(items) => {
+            for item in items {
+                drop_keys(item, keys, depth + 1);
+            }
+        }
+        Value::Object(map) => {
+            for key in keys {
+                if let Some(removed) = map.remove(key) {
+                    drop_iterative(removed);
+                }
+            }
+            for value in map.values_mut() {
+                drop_keys(value, keys, depth + 1);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn sanitize_inner(options: &mut Value, depth: usize) {
     if depth >= MAX_DEPTH {
         drop_iterative(std::mem::take(options));
         return;
@@ -916,7 +949,7 @@ fn sanitize_inner(options: &mut Value, secure: &[String], depth: usize) {
     let map = match options {
         Value::Array(items) => {
             for item in items {
-                sanitize_inner(item, secure, depth + 1);
+                sanitize_inner(item, depth + 1);
             }
             return;
         }
@@ -925,11 +958,6 @@ fn sanitize_inner(options: &mut Value, secure: &[String], depth: usize) {
     };
     if let Some(removed) = map.remove("secure") {
         drop_iterative(removed);
-    }
-    for key in secure {
-        if let Some(removed) = map.remove(key) {
-            drop_iterative(removed);
-        }
     }
     let dunder: Vec<String> = map
         .keys()
@@ -951,7 +979,7 @@ fn sanitize_inner(options: &mut Value, secure: &[String], depth: usize) {
         if markup {
             map.remove(&key);
         } else if let Some(child @ (Value::Object(_) | Value::Array(_))) = map.get_mut(&key) {
-            sanitize_inner(child, secure, depth + 1);
+            sanitize_inner(child, depth + 1);
         }
     }
 }
@@ -1224,6 +1252,32 @@ mod tests {
         );
         assert_eq!(directive["themeVariables"]["primaryColor"], json!("#fff"));
         assert_eq!(directive["themeVariables"]["lineColor"], json!(""));
+    }
+
+    #[test]
+    fn the_secure_keys_leave_a_directive_at_every_depth() {
+        let site = SiteConfig::new(Some(&json!({ "secure": ["padding", "theme"] })));
+        let mut directive = json!({
+            "theme": "dark",
+            "mindmap": { "padding": 80, "maxNodeWidth": 60 },
+            "themeVariables": [{ "padding": 1, "lineColor": "red" }],
+        });
+        site.drop_secure_keys(&mut directive);
+        assert_eq!(
+            directive,
+            json!({
+                "mindmap": { "maxNodeWidth": 60 },
+                "themeVariables": [{ "lineColor": "red" }],
+            })
+        );
+        // The merge cuts what lies deeper than a configuration can, so the walk ends there.
+        let mut deep = json!({ "theme": "dark" });
+        for _ in 0..MAX_DEPTH {
+            deep = json!({ "a": deep });
+        }
+        let before = deep.clone();
+        site.drop_secure_keys(&mut deep);
+        assert_eq!(deep, before);
     }
 
     #[test]

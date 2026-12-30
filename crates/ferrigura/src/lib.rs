@@ -292,7 +292,7 @@ impl Renderer {
         self.limits(text)?;
         let (source, kind) = detect_source(text)?;
         let plugin = self.plugin(kind)?;
-        let directive = read_directive(&source, kind)?;
+        let directive = self.read_directive(&source, kind)?;
         let view = if is_empty_object(&directive) {
             self.view(plugin)
         } else {
@@ -555,7 +555,7 @@ impl Renderer {
         if self.fonts.is_none() {
             default_fonts::ensure_local()?;
         }
-        let directive = read_directive(&source, plugin.kind())?;
+        let directive = self.read_directive(&source, plugin.kind())?;
         let scheme = options.color_scheme;
         if is_empty_object(&directive) {
             let view = self.view(plugin);
@@ -594,6 +594,19 @@ impl Renderer {
             scheme,
             fonts: self.fonts.as_ref(),
         })
+    }
+
+    /// The settings of a text's front matter and directives, without the keys that the site keeps to
+    /// itself.
+    fn read_directive(
+        &self,
+        source: &preprocess::Prepared,
+        kind: DiagramType,
+    ) -> Result<Value, ParseError> {
+        let mut directive = config::read_prepared(source, Some(kind))?;
+        ferrigura_model::config::bound_layout_sizes(&mut directive);
+        self.site.drop_secure_keys(&mut directive);
+        Ok(directive)
     }
 
     /// The view of a diagram type with a directive: a kept one, or one resolved now and kept. The
@@ -1341,12 +1354,6 @@ fn detect_source(text: &str) -> Result<(preprocess::Prepared, DiagramType), Rend
     ferrigura_syntax::prepare_and_detect(text).map_err(|error| {
         ferrigura_syntax::detect_unsupported(text).map_or(RenderError::Parse(error), unsupported)
     })
-}
-
-fn read_directive(source: &preprocess::Prepared, kind: DiagramType) -> Result<Value, ParseError> {
-    let mut directive = config::read_prepared(source, Some(kind))?;
-    ferrigura_model::config::bound_layout_sizes(&mut directive);
-    Ok(directive)
 }
 
 /// `autoWrap()` of the sequence diagram after `init`: a truthy top-level `wrap` is copied into
