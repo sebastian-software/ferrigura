@@ -230,16 +230,16 @@ pub fn node_label(
             .or(width)
             .or_else(|| node.width.filter(|width| *width != 0.0))
             .unwrap_or(default_width),
-        Some(Kind::BpmnAnnotation) => width
-            .or_else(|| node.width.filter(|width| *width != 0.0))
-            .unwrap_or(bpmn::ANNOTATION_WRAP),
         Some(Kind::Cylinder) => cylinder::narrowed_width(node)
             .or(width)
             .or_else(|| node.width.filter(|width| *width != 0.0))
             .unwrap_or(default_width),
         _ => width
             .or_else(|| node.width.filter(|width| *width != 0.0))
-            .unwrap_or(default_width),
+            .unwrap_or(match kind {
+                Some(Kind::BpmnAnnotation) => bpmn::ANNOTATION_WRAP,
+                _ => default_width,
+            }),
     };
     // The label's own style declarations: the wrap sees them, as `createText` does for nodes.
     let styles = util::label_styles(node);

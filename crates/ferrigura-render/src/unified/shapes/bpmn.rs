@@ -223,9 +223,9 @@ pub(super) fn annotation(input: &ShapeInput<'_>) -> Part {
     );
     let mut part = Part::with_centered_label(svg, bbox, Intersect::Rect, label);
     // The text is centered in the room to the right of the bracket.
-    if let Some(offset) = &mut part.label_offset {
-        offset.x += ANNOTATION_ARM / 2.0;
-    }
+    part.label_offset = part
+        .label_offset
+        .map(|offset| Point::new(offset.x + ANNOTATION_ARM / 2.0, offset.y));
     part
 }
 

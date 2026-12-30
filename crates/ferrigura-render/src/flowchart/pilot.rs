@@ -500,16 +500,12 @@ struct Outline {
 impl Outline {
     /// The outline of an intersect around `center`, for a box of this size.
     fn new(intersect: &Intersect, width: f64, height: f64, center: Point) -> Self {
-        let (drawing, caption) = match intersect {
-            Intersect::Captioned {
-                outline: drawing,
-                size,
-                caption,
-            } => (outline(drawing, size.0, size.1), Some(*caption)),
-            _ => (outline(intersect, width, height), None),
+        let caption = match intersect {
+            Intersect::Captioned { caption, .. } => Some(*caption),
+            _ => None,
         };
         Self {
-            drawing: drawing
+            drawing: outline(intersect, width, height)
                 .into_iter()
                 .map(|point| Point::new(center.x + point.x, center.y + point.y))
                 .collect(),
