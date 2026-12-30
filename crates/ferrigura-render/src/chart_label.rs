@@ -273,7 +273,7 @@ pub(crate) fn emphasis_face<'a>(
 }
 
 /// `text` with its white space collapsed and trimmed, as a label's line is read.
-fn collapsed(text: &str) -> String {
+pub(crate) fn collapsed(text: &str) -> String {
     text.split_ascii_whitespace().collect::<Vec<_>>().join(" ")
 }
 

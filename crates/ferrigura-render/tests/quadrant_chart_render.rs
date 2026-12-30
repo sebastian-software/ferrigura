@@ -285,6 +285,28 @@ fn a_point_label_stands_below_the_wrapped_text_its_point_lies_in() {
 }
 
 #[test]
+fn a_point_label_keeps_off_its_own_marker_in_a_chart_of_many_points() {
+    // Above 512 points, the labels are no longer kept apart from one another.
+    let near = |others: usize| {
+        let mut text = String::from(
+            "quadrantChart\n  quadrant-1 We should expand these campaigns into more regions soon\n  \
+             Near: [0.75, 0.64]\n",
+        );
+        text.push_str(&"  Other: [0.2, 0.2]\n".repeat(others));
+        let height = [("chartHeight", Value::from(serde_json::json!(220)))];
+        place(&draw_with(&text, &height), "Near")
+    };
+    assert_eq!(near(511), near(512));
+    assert!((near(512).0 - 372.5).abs() > 20.0);
+}
+
+#[test]
+fn the_spaces_that_svg_collapses_take_no_room() {
+    let svg = draw(&format!("quadrantChart\n  x-axis A{}B\n", " ".repeat(200)));
+    assert_eq!(view_box(&svg), [0.0, 0.0, 500.0, 500.0]);
+}
+
+#[test]
 fn a_text_wider_than_the_chart_widens_the_view_box_and_the_drawing() {
     let long = "A title that is a good deal wider than the five hundred pixels of the chart";
     let svg = draw(&format!("quadrantChart\n  title {long}\n"));

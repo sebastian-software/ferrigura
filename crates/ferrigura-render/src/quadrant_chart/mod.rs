@@ -22,7 +22,7 @@ use ferrigura_text::{EmbeddedFamily, FontStyle, FontWeight, Run, embed_runs};
 
 use crate::RenderError;
 use crate::a11y;
-use crate::chart_label::{ChartLabel, TextAnchor, emphasis_face};
+use crate::chart_label::{ChartLabel, TextAnchor, collapsed, emphasis_face};
 use crate::common::d3::js_number;
 use crate::common::style::base_style_sheet;
 use crate::common::viewbox::calculate_svg_size_attrs;
@@ -307,8 +307,7 @@ impl Rich {
                 Some(rich) => (rich.width(), across(text, rich)),
                 None if text.text.is_empty() => continue,
                 None => {
-                    let shown = shown_text(&text.text);
-                    let length = ferrigura_text::measure_box(face, &shown, text.font_size)?.width();
+                    let length = plain_width(face, text)?;
                     let across = match text.horizontal_pos {
                         HorizontalPos::Top => (0.0, text.font_size),
                         HorizontalPos::Middle => (-text.font_size / 2.0, text.font_size / 2.0),
@@ -334,6 +333,12 @@ impl Rich {
         }
         Ok((left, top, right, bottom))
     }
+}
+
+/// The width of a text of one plain line, with its white space collapsed as SVG draws it.
+fn plain_width(face: &ferrigura_text::Face, text: &Text) -> Result<f64, RenderError> {
+    let shown = collapsed(&shown_text(&text.text));
+    Ok(ferrigura_text::measure_box(face, &shown, text.font_size)?.width())
 }
 
 /// Where the first line of a label sits from its point, across the text: the label's lines grow
@@ -402,11 +407,7 @@ fn place_labels(
             let (width, height) = match rich {
                 Some(rich) => (rich.width(), rich.height()),
                 None if text.text.is_empty() => return Ok(None),
-                None => {
-                    let shown = shown_text(&text.text);
-                    let drawn = ferrigura_text::measure_box(face, &shown, text.font_size)?;
-                    (drawn.width(), text.font_size)
-                }
+                None => (plain_width(face, text)?, text.font_size),
             };
             Ok(text.y.map(|top| (width / 2.0, top, top + height)))
         })
@@ -437,11 +438,7 @@ fn place_labels(
         let label = &mut point.text;
         let half = match label_rich {
             Some(rich) => rich.width() / 2.0,
-            None => {
-                ferrigura_text::measure_box(face, &shown_text(&label.text), label.font_size)?
-                    .width()
-                    / 2.0
-            }
+            None => plain_width(face, label)? / 2.0,
         };
         let h = match label_rich {
             Some(rich) => (label.font_size + rich.extra_height()) / 2.0,
@@ -504,12 +501,18 @@ fn place_labels(
         } else {
             Vec::new()
         };
+        let off_marker = |(a, b): (f64, f64)| {
+            (a - x).abs() >= half + point.radius + 2.0 || (b - y).abs() >= h + point.radius + 2.0
+        };
         let (tx, ty) = choices
             .iter()
             .chain(&below_heading)
             .copied()
             .find(|&(a, b)| {
+                // `occupied` is empty in a chart of many points, whose labels still keep off their
+                // own markers.
                 fits((a, b))
+                    && off_marker((a, b))
                     && occupied.iter().all(|&(px, py, w, r)| {
                         (a - px).abs() >= half + w + 2.0 || (b - py).abs() >= h + r + 2.0
                     })
@@ -518,9 +521,7 @@ fn place_labels(
                 // Among other labels, a place that is clear of the text and the point's own marker.
                 // A label wider than the quadrant is centered in it.
                 below_heading.iter().copied().find(|&(a, b)| {
-                    (fits((a, b)) || (left > right && a == center))
-                        && ((a - x).abs() >= half + point.radius + 2.0
-                            || (b - y).abs() >= h + point.radius + 2.0)
+                    (fits((a, b)) || (left > right && a == center)) && off_marker((a, b))
                 })
             })
             .unwrap_or(crowded);
