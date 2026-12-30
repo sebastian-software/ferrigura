@@ -509,6 +509,9 @@ pub(crate) struct Painted {
     /// The `data-points` of the path: its points before the marker offsets, as [`data_points`].
     points: String,
     pub(crate) d: Option<String>,
+    /// The `d` before the parts that another edge of its line draws were left out
+    /// (`super::shared_lines`), where `d` still draws something. The draw animation follows it.
+    pub(super) whole: Option<String>,
     /// The tight box of `d`, taken when the line hops are cut.
     bbox: BBox,
     pub(crate) style: String,
@@ -626,6 +629,13 @@ pub(crate) fn prepare_paths(
         path.bbox = geometry.bounds().unwrap_or_default();
     }
     painted
+}
+
+impl Painted {
+    /// The unbroken path that the draw animation follows.
+    pub(crate) fn course(&self) -> Option<&str> {
+        self.whole.as_deref().or(self.d.as_deref())
+    }
 }
 
 /// Finishes a path, optionally with an animated serialization of the same geometry.
@@ -773,6 +783,7 @@ fn paint_edge(
         path_id: format!("{svg_id}-{}", edge.id),
         points: data_points(&edge.points),
         d,
+        whole: None,
         bbox: BBox::default(),
         style,
         class,

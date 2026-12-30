@@ -424,18 +424,19 @@ fn all_runs(svg: &str, ids: &[String]) -> Vec<(usize, Run)> {
 
 #[test]
 fn a_fully_connected_line_is_painted_once_and_forks_without_hops() {
-    for (direction, sources, targets) in [
-        ("TD", "AB", "DE"),
-        ("LR", "ABC", "DEF"),
-        ("BT", "AB", "DEF"),
-        ("RL", "ABCG", "DEF"),
+    for (direction, sources, link, targets) in [
+        ("TD", "AB", "-.->", "DE"),
+        ("LR", "ABC", "-.->", "DEF"),
+        ("BT", "AB", "-.->", "DEF"),
+        ("RL", "ABCG", "-.->", "DEF"),
+        ("TD", "ABCG", "<-.->", "DEF"),
     ] {
         let list = |names: &str| {
             let names: Vec<String> = names.chars().map(String::from).collect();
             names.join(" & ")
         };
         let text = format!(
-            "flowchart {direction}\n  {} -.-> {}\n",
+            "flowchart {direction}\n  {} {link} {}\n",
             list(sources),
             list(targets)
         );
@@ -445,6 +446,8 @@ fn a_fully_connected_line_is_painted_once_and_forks_without_hops() {
             .flat_map(|from| targets.chars().map(move |to| format!("L_{from}_{to}_0")))
             .collect();
         assert_eq!(svg.matches("marker-end=").count(), targets.len(), "{text}");
+        let starts = if link.starts_with('<') { sources } else { "" };
+        assert_eq!(svg.matches("marker-start=").count(), starts.len(), "{text}");
         let drawn = all_runs(&svg, &ids);
         for (at, &(edge, run)) in drawn.iter().enumerate() {
             for &(other_edge, other) in &drawn[at + 1..] {
@@ -460,10 +463,7 @@ fn a_fully_connected_line_is_painted_once_and_forks_without_hops() {
         for id in &ids {
             let element = element_of(&svg, id);
             assert!(!path_of(&svg, id).contains('A'), "{element}");
-            assert!(
-                element.contains("stroke-dasharray: 0 0 2 2 2 2"),
-                "{element}"
-            );
+            assert!(element.contains(" 2 2 2 2"), "{element}");
         }
         // One bus from the first stub to the last, without a gap.
         let across = usize::from(matches!(direction, "LR" | "RL"));

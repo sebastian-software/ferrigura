@@ -1407,7 +1407,7 @@ e2e/platform/dev-diagrams/layout-tests/elk-edge-cases/right-angles-not-curves.mm
 e2e/platform/dev-diagrams/layout-tests/elk-edge-cases/styled-edge-labels.mmd	5da0a276ce370631
 e2e/platform/dev-diagrams/layout-tests/identical-edges-in-subgraph.mmd	0180248d9339a523
 e2e/platform/dev-diagrams/layout-tests/identical-edges.mmd	772eda18c70d12db
-e2e/platform/dev-diagrams/layout-tests/labels-long.mmd	42821f786e8804c7
+e2e/platform/dev-diagrams/layout-tests/labels-long.mmd	012cd4b0b36a769d
 e2e/platform/dev-diagrams/layout-tests/life-choices.mmd	4429980f424df7eb
 e2e/platform/dev-diagrams/layout-tests/multiple-edges.mmd	5b8a1f363b351477
 e2e/platform/dev-diagrams/layout-tests/nested-incoming.mmd	e48ca9787fe2fea7

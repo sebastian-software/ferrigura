@@ -47,7 +47,10 @@ pub(super) fn draw_once(
         for &(breaks, _, index) in members.iter() {
             if breaks && let Some(d) = left_to_draw(&geometries[index].segments, &drawn) {
                 geometries[index] = PathGeometry::parse(&d);
-                painted[index].d = Some(d);
+                let whole = painted[index].d.replace(d);
+                if geometries[index].segments.len() > 1 {
+                    painted[index].whole = whole;
+                }
             }
             drawn.extend_from_slice(&geometries[index].segments);
         }
