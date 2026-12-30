@@ -3,7 +3,7 @@
 //! `intersect-circle.js`, `intersect-polygon.js`, `intersect-line.js` and the cylinder's intersect
 //! in `shapes/cylinder.ts`.
 
-use crate::unified::geom::{CenterBox, Point};
+use crate::unified::geom::{BBox, CenterBox, Point};
 
 /// The tolerance of the segment test in `intersectLine`.
 const EPSILON: f64 = 1e-6;
@@ -143,6 +143,23 @@ pub(super) fn tilted_cylinder(node: CenterBox, rx: f64, ry: f64, point: Point) -
     position
 }
 
+/// Where the line from the center of a node to a `point` at or below the end of its caption leaves
+/// the caption's text, whose box `caption` is in the node's coordinates; `None` when the line does
+/// not leave it at its lower edge.
+#[must_use]
+pub(super) fn below_caption(node: CenterBox, caption: BBox, point: Point) -> Option<Point> {
+    let down = caption.bottom();
+    let (dx, dy) = (point.x - node.x, point.y - node.y);
+    // The layout's port is at the end of the caption, give or take the last bits of the sums.
+    if dy < down - EPSILON {
+        return None;
+    }
+    let x = down * dx / dy;
+    (caption.x..=caption.right())
+        .contains(&x)
+        .then(|| Point::new(node.x + x, node.y + down))
+}
+
 /// `intersectLine` (`intersect-line.js`): where the segment `q1`-`q2` crosses the line `p1`-`p2`,
 /// by the Graphics Gems formula. Returns `None` when the segments do not meet or are collinear.
 ///
@@ -192,6 +209,28 @@ mod tests {
 
     fn p(x: f64, y: f64) -> Point {
         Point::new(x, y)
+    }
+
+    #[test]
+    fn an_edge_from_below_ends_at_the_caption_and_every_other_edge_at_the_drawing() {
+        let node = CenterBox::new(100.0, 50.0, 80.0, 82.0);
+        let caption = BBox::new(-40.0, 24.0, 80.0, 17.0);
+        // Straight down, and from the port at the lower edge itself.
+        for y in [400.0, 91.0] {
+            assert_eq!(
+                below_caption(node, caption, p(100.0, y)),
+                Some(p(100.0, 91.0))
+            );
+        }
+        // Towards a point to the side the line leaves the caption at its side, or misses it.
+        for point in [
+            p(400.0, 60.0),
+            p(400.0, 100.0),
+            p(100.0, -200.0),
+            p(100.0, 80.0),
+        ] {
+            assert_eq!(below_caption(node, caption, point), None);
+        }
     }
 
     // intersect-line.spec.ts, "intersectLine".

@@ -13,6 +13,7 @@
 //! geometry with plain elements.
 
 mod arcs;
+mod bpmn;
 mod braces;
 mod circle;
 mod class_box;
@@ -149,6 +150,17 @@ pub enum Intersect {
         /// The cap's vertical radius.
         ry: f64,
     },
+    /// A drawing at the node's center with a caption below it (the BPMN events, gateway and data
+    /// shapes): edges meet the drawing's own outline, and an edge that comes from below the
+    /// caption ends at the caption instead of running through its text.
+    Captioned {
+        /// How edges meet the drawing, whose box has `size`.
+        outline: Box<Intersect>,
+        /// The width and the height of the drawing.
+        size: (f64, f64),
+        /// The box of the caption's text, in the node's coordinates.
+        caption: BBox,
+    },
 }
 
 impl Intersect {
@@ -163,6 +175,13 @@ impl Intersect {
             Self::Polygon { points } => intersect::polygon(node, points, point),
             Self::Cylinder { rx, ry } => intersect::cylinder(node, *rx, *ry, point),
             Self::TiltedCylinder { rx, ry } => intersect::tilted_cylinder(node, *rx, *ry, point),
+            Self::Captioned {
+                outline,
+                size: (width, height),
+                caption,
+            } => intersect::below_caption(node, *caption, point).unwrap_or_else(|| {
+                outline.intersect(CenterBox::new(node.x, node.y, *width, *height), point)
+            }),
         }
     }
 }
@@ -211,6 +230,9 @@ pub fn node_label(
             .or(width)
             .or_else(|| node.width.filter(|width| *width != 0.0))
             .unwrap_or(default_width),
+        Some(Kind::BpmnAnnotation) => width
+            .or_else(|| node.width.filter(|width| *width != 0.0))
+            .unwrap_or(bpmn::ANNOTATION_WRAP),
         Some(Kind::Cylinder) => cylinder::narrowed_width(node)
             .or(width)
             .or_else(|| node.width.filter(|width| *width != 0.0))
@@ -575,6 +597,15 @@ pub fn draw(input: &ShapeInput<'_>) -> Result<ShapeOutput, RenderError> {
         Kind::IconRounded => icon::icon_rounded(input),
         Kind::IconCircle => icon::icon_circle(input),
         Kind::ImageSquare => icon::image_square(input)?,
+        Kind::BpmnStart => bpmn::start(input),
+        Kind::BpmnIntermediate => bpmn::intermediate(input),
+        Kind::BpmnBoundary => bpmn::boundary(input),
+        Kind::BpmnEnd => bpmn::end(input),
+        Kind::BpmnGateway => bpmn::gateway(input),
+        Kind::BpmnActivity => bpmn::activity(input),
+        Kind::BpmnData => bpmn::data_object(input),
+        Kind::BpmnDataStore => bpmn::data_store(input),
+        Kind::BpmnAnnotation => bpmn::annotation(input),
         Kind::ErBox => return er_box::er_box(input),
         Kind::Composite => composite::composite(input),
         Kind::ClassBox => {
@@ -675,6 +706,17 @@ pub(crate) fn tala_ports(node: &Node) -> TalaPorts {
         Some(Kind::ForkJoin | Kind::Anchor | Kind::Hourglass | Kind::LightningBolt) => {
             TalaPorts::Symbol("rect")
         }
+        // The drawing of a BPMN event, gateway or data shape has a fixed size, with its caption
+        // below it.
+        Some(
+            Kind::BpmnStart
+            | Kind::BpmnIntermediate
+            | Kind::BpmnBoundary
+            | Kind::BpmnEnd
+            | Kind::BpmnGateway
+            | Kind::BpmnData
+            | Kind::BpmnDataStore,
+        ) => TalaPorts::Symbol("rect"),
         Some(Kind::LinedCylinder) => TalaPorts::Outline("cylinder"),
         Some(_) => TalaPorts::Outline("rect"),
     }
@@ -976,6 +1018,15 @@ mod tests {
             ("anchor", TalaPorts::Symbol("rect")),
             ("hourglass", TalaPorts::Symbol("rect")),
             ("bolt", TalaPorts::Symbol("rect")),
+            ("bpmn-start", TalaPorts::Symbol("rect")),
+            ("bpmn-intermediate", TalaPorts::Symbol("rect")),
+            ("bpmn-boundary", TalaPorts::Symbol("rect")),
+            ("bpmn-end", TalaPorts::Symbol("rect")),
+            ("bpmn-gateway", TalaPorts::Symbol("rect")),
+            ("bpmn-data", TalaPorts::Symbol("rect")),
+            ("bpmn-data-store", TalaPorts::Symbol("rect")),
+            ("bpmn-activity", TalaPorts::Outline("rect")),
+            ("bpmn-annotation", TalaPorts::Outline("rect")),
         ] {
             assert_eq!(ports(shape), expected, "{shape}");
         }

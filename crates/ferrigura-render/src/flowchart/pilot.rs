@@ -573,6 +573,29 @@ fn outline(intersect: &Intersect, width: f64, height: f64) -> Vec<Point> {
         Intersect::Cylinder { rx, ry } => arc(0.0, -h + ry, *rx, *ry, half, 2.0 * half)
             .chain(arc(0.0, h - ry, *rx, *ry, 0.0, half))
             .collect(),
+        // One closed line through the drawing and the caption below it: around the drawing from its
+        // lowest point, then around the caption. The gap between them counts as the caption's, so
+        // that no route ends inside it.
+        Intersect::Captioned {
+            outline: drawing,
+            size,
+            caption,
+        } => {
+            let mut points = outline(drawing, size.0, size.1);
+            let lowest = (0..points.len())
+                .max_by(|&a, &b| points[a].y.total_cmp(&points[b].y))
+                .unwrap_or_default();
+            points.rotate_left(lowest);
+            points.extend(points.first().copied());
+            let top = size.1 / 2.0;
+            points.extend([
+                Point::new(caption.right(), top),
+                Point::new(caption.right(), caption.bottom()),
+                Point::new(caption.x, caption.bottom()),
+                Point::new(caption.x, top),
+            ]);
+            points
+        }
         Intersect::TiltedCylinder { rx, ry } => arc(w - rx, 0.0, *rx, *ry, -half / 2.0, half / 2.0)
             .chain(arc(-w + rx, 0.0, *rx, *ry, half / 2.0, 1.5 * half))
             .collect(),
@@ -1379,6 +1402,15 @@ mod tests {
             (polygon, 100.0, 40.0),
             (Intersect::Cylinder { rx: 40.0, ry: 8.0 }, 80.0, 70.0),
             (Intersect::TiltedCylinder { rx: 8.0, ry: 20.0 }, 120.0, 40.0),
+            (
+                Intersect::Captioned {
+                    outline: Box::new(Intersect::Circle { radius: 18.0 }),
+                    size: (36.0, 36.0),
+                    caption: BBox::new(-50.0, 24.0, 100.0, 17.0),
+                },
+                100.0,
+                82.0,
+            ),
         ] {
             let center = CenterBox::new(200.0, 100.0, width, height);
             let outline = outline(&intersect, width, height)
