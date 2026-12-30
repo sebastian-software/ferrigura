@@ -328,7 +328,7 @@ pub fn state() -> Plugin {
         kind: DiagramType::State,
         read: read_state,
         render: render_state,
-        warnings: |prepared, found| parse_state(prepared).map(|diagram| found.state(&diagram)),
+        warnings: |prepared, found| parse_state(prepared).map(|(_, parsed)| found.parsed(parsed)),
     }
 }
 
@@ -336,8 +336,8 @@ fn read_state(value: &Value, config: &mut MermaidConfig) {
     read_unified(value, config);
 }
 
-fn parse_state(prepared: &Prepared<'_>) -> Result<StateDiagram, RenderError> {
-    Ok(state::parse_prepared(&prepared.source)?)
+fn parse_state(prepared: &Prepared<'_>) -> Result<(StateDiagram, Vec<String>), RenderError> {
+    Ok(state::parse_prepared_with_warnings(&prepared.source)?)
 }
 
 fn render_state(prepared: &Prepared<'_>, _options: &RenderOptions) -> Result<String, RenderError> {
@@ -345,9 +345,10 @@ fn render_state(prepared: &Prepared<'_>, _options: &RenderOptions) -> Result<Str
     let mut section = Section::of(&prepared.view.config);
     section.tone = prepared.tone;
     section.roles = ferrigura_render::style::Roles::State;
+    let (diagram, _) = parse_state(prepared)?;
     state_render::render(&Context {
         fonts: prepared.fonts,
-        diagram: &parse_state(prepared)?,
+        diagram: &diagram,
         section: &section,
         globals: &prepared.view.globals,
         theme: prepared.theme(),
@@ -363,7 +364,7 @@ pub fn gantt() -> Plugin {
         read: read_gantt,
         render: render_gantt,
         warnings: |prepared, found| {
-            parse_gantt(prepared, gantt::Options::default()).map(|diagram| found.gantt(&diagram))
+            parse_gantt(prepared, gantt::Options::default()).map(|(_, parsed)| found.parsed(parsed))
         },
     }
 }
@@ -376,8 +377,8 @@ fn read_gantt(value: &Value, config: &mut MermaidConfig) {
 fn parse_gantt(
     prepared: &Prepared<'_>,
     options: gantt::Options,
-) -> Result<GanttDiagram, RenderError> {
-    Ok(gantt::parse_prepared_with_security(
+) -> Result<(GanttDiagram, Vec<String>), RenderError> {
+    Ok(gantt::parse_prepared_with_warnings_and_security(
         &prepared.source,
         options,
         ferrigura_syntax::url::SecurityLevel::from_config(&prepared.view.globals.security_level),
@@ -388,10 +389,11 @@ fn render_gantt(prepared: &Prepared<'_>, options: &RenderOptions) -> Result<Stri
     let typed_config = &prepared.view.config;
     let id = prepared.id.as_str();
     let now = options.now.unwrap_or_else(|| gantt::Options::default().now);
+    let (diagram, _) = parse_gantt(prepared, gantt::Options { now })?;
     gantt_render::render_with_animation(
         &Context {
             fonts: prepared.fonts,
-            diagram: &parse_gantt(prepared, gantt::Options { now })?,
+            diagram: &diagram,
             section: &gantt_render::GanttSection {
                 config: &typed_config.gantt,
                 now,

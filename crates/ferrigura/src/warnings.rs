@@ -4,15 +4,15 @@
 //! Each function reads one diagram type, and only its [`Plugin`](crate::diagrams::Plugin) refers to
 //! it, so a program links the ones of the types it registers (decision 0020).
 
+use std::collections::HashSet;
 use std::fmt;
 
 use ferrigura_model::class::ClassDiagram;
+use ferrigura_model::config::SiteConfig;
 use ferrigura_model::er::{Cardinality, ErDiagram};
 use ferrigura_model::flowchart::FlowchartDiagram;
-use ferrigura_model::gantt::GanttDiagram;
 use ferrigura_model::mindmap::MindmapDiagram;
 use ferrigura_model::sequence::SequenceDiagram;
-use ferrigura_model::state::{StateDiagram, Statement};
 use ferrigura_model::value::Value;
 use ferrigura_syntax::DiagramType;
 
@@ -33,17 +33,25 @@ impl fmt::Display for DiagramWarning {
 
 /// The warnings of one diagram in the order of the text, each once.
 #[derive(Debug, Default)]
-pub(crate) struct Warnings(Vec<DiagramWarning>);
+pub(crate) struct Warnings {
+    list: Vec<DiagramWarning>,
+    messages: HashSet<String>,
+}
 
 impl Warnings {
     fn add(&mut self, message: String) {
-        if self.0.iter().all(|known| known.message != message) {
-            self.0.push(DiagramWarning { message });
+        if self.messages.insert(message.clone()) {
+            self.list.push(DiagramWarning { message });
         }
     }
 
     pub(crate) fn into_vec(self) -> Vec<DiagramWarning> {
-        self.0
+        self.list
+    }
+
+    /// The warnings of a parser.
+    pub(crate) fn parsed(&mut self, messages: Vec<String>) {
+        messages.into_iter().for_each(|message| self.add(message));
     }
 
     /// A curve of an edge: the layout decides how an edge bends, and its corners are round.
@@ -62,18 +70,24 @@ impl Warnings {
     }
 
     /// The settings of the text's front matter and directives.
-    pub(crate) fn settings(&mut self, directive: &Value, kind: DiagramType) {
-        for path in ferrigura_model::config::host_only_settings(directive) {
+    pub(crate) fn settings(&mut self, directive: &Value, site: &SiteConfig, kind: DiagramType) {
+        let host_only = site.host_only_settings(directive);
+        for path in &host_only {
             self.add(format!(
                 "the setting {path:?} has no effect in a diagram: only the host can set it"
             ));
         }
-        let section = directive.get(kind.config_key());
-        let texts = |key| {
-            [Some(directive), section]
-                .into_iter()
-                .flatten()
-                .filter_map(move |settings| settings.get(key).and_then(Value::as_str))
+        let is_open = |path: &str| host_only.iter().all(|closed| closed != path);
+        let section = kind.config_key();
+        let fields = directive.get(section).filter(|_| is_open(section));
+        // The texts a key has on the top level and in the diagram's section, where the diagram may
+        // set it.
+        let texts = |key: &str| -> Vec<&str> {
+            let own = directive.get(key).filter(|_| is_open(key));
+            let of_section = fields.and_then(|fields| fields.get(key));
+            let of_section = of_section.filter(|_| is_open(&format!("{section}.{key}")));
+            let values = own.into_iter().chain(of_section);
+            values.filter_map(Value::as_str).collect()
         };
         for theme in texts("theme") {
             self.theme(theme);
@@ -88,13 +102,17 @@ impl Warnings {
         ) {
             return;
         }
-        for layout in texts("layout").filter(|name| !has_layout(kind, name)) {
-            self.add(format!(
-                "the layout {layout:?} is not available: ferrigura uses another one"
-            ));
+        for layout in texts("layout") {
+            if !has_layout(kind, layout) {
+                self.add(format!(
+                    "the layout {layout:?} is not available: ferrigura uses another one"
+                ));
+            }
         }
         if kind != DiagramType::Mindmap {
-            texts("curve").for_each(|curve| self.curve(curve));
+            for curve in texts("curve") {
+                self.curve(curve);
+            }
         }
     }
 
@@ -105,7 +123,7 @@ impl Warnings {
             "base" | "default" | "neo" | "null" | "redux" | "redux-color" => {}
             "dark" | "neo-dark" | "redux-dark" | "redux-dark-color" => {}
             "forest" | "neutral" => self.add(format!(
-                "the theme {name:?} is not available: the light theme is used"
+                "the theme {name:?} is not available: ferrigura uses another one"
             )),
             _ => self.add(format!("the theme {name:?} is unknown and has no effect")),
         }
@@ -113,17 +131,18 @@ impl Warnings {
 
     /// The warnings of a flowchart, `parsed` being those of its parser.
     pub(crate) fn flowchart(&mut self, diagram: &FlowchartDiagram, parsed: Vec<String>) {
-        for message in parsed {
-            self.add(message);
-        }
-        for icon in diagram
-            .vertices
-            .iter()
-            .filter_map(|node| node.icon.as_ref())
-        {
-            self.add(format!(
-                "the icon {icon:?} is drawn as a placeholder: ferrigura has no icon packs"
-            ));
+        self.parsed(parsed);
+        let is_set = |text: &&String| !text.is_empty();
+        for node in &diagram.vertices {
+            let Some(icon) = node.icon.as_ref().filter(is_set) else {
+                continue;
+            };
+            // The renderer draws the image of a node that has both.
+            self.add(if node.img.as_ref().is_some_and(|img| is_set(&img)) {
+                format!("the icon {icon:?} has no effect: the node shows its image")
+            } else {
+                format!("the icon {icon:?} is drawn as a placeholder: ferrigura has no icon packs")
+            });
         }
         let of_edges = diagram.edges.iter().map(|edge| &edge.interpolate);
         for curve in std::iter::once(&diagram.default_interpolate).chain(of_edges) {
@@ -175,33 +194,6 @@ impl Warnings {
                     "the icon {icon:?} of an actor is not drawn under the security level \
                      {security_level:?}"
                 ));
-            }
-        }
-    }
-
-    pub(crate) fn state(&mut self, diagram: &StateDiagram) {
-        // Inside a composite state the two are names of states, not statements.
-        for statement in &diagram.document {
-            let Statement::Text(text) = statement else {
-                continue;
-            };
-            let text = text.to_ascii_lowercase();
-            // The keyword keeps the blanks behind it, which tells it from an accessibility text.
-            if text.trim_end() == "scale" && text != "scale" {
-                self.add("a \"scale\" line has no effect".to_owned());
-            } else if text == "hide empty description" {
-                self.add("\"hide empty description\" has no effect".to_owned());
-            }
-        }
-    }
-
-    pub(crate) fn gantt(&mut self, diagram: &GanttDiagram) {
-        for task in &diagram.tasks {
-            // Only `click` gives a task this class, with a link or with a callback.
-            if task.classes.iter().any(|class| class == "clickable")
-                && !diagram.links.contains_key(&task.id)
-            {
-                self.callback(&task.id);
             }
         }
     }

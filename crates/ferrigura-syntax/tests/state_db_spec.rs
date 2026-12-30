@@ -122,7 +122,7 @@ fn should_have_functions_used_in_flow_jison_as_own_property() {
 
 /// From Mermaid 13's `packages/diagram-state/src/parser/parse.spec.ts` (D115): a composite whose
 /// last region is empty (`--` right before `}`) loses its dividers and is drawn without regions.
-/// Mermaid 13 also warns (`EMPTY_REGION`); ferrigura's parse has no warnings.
+/// Mermaid 13 also warns (`EMPTY_REGION`); ferrigura does not.
 mod mermaid_13_trailing_empty_region {
     use super::*;
     use ferrigura_model::state::Statement;

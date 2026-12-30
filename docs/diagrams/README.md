@@ -42,5 +42,5 @@ runs out.
 - layouts, layout algorithms of a subgraph, and themes that ferrigura does not have;
 - icons: a mindmap's are not drawn, a flowchart's are placeholders, and an actor's `@icon` needs the security level `loose` or `sandbox`;
 - `scale` and `hide empty description` in a state diagram, and the parent end `u` of an ER relationship;
-- settings that only the host can make, such as `look` and `htmlLabels`;
+- settings that only the host can make: `look`, `htmlLabels` and the like, and the keys that the site lists in `secure`;
 - a style for a flowchart node that no other statement names.

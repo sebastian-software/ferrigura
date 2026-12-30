@@ -20,6 +20,26 @@ fn warns_about_what_a_diagram_sets_without_an_effect() {
 }
 
 #[test]
+fn writes_the_drawing_when_nobody_reads_the_warnings() {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_ferrigura"))
+        .arg("-")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the binary runs");
+    // The reader goes before the diagram comes, so the warning meets a closed pipe.
+    drop(child.stderr.take());
+    let mut stdin = child.stdin.take().expect("the input is a pipe");
+    let text = b"flowchart LR\n  A --> B\n  click A callback\n";
+    stdin.write_all(text).expect("the binary reads its input");
+    drop(stdin);
+    let output = child.wait_with_output().expect("the binary ends");
+    assert!(output.status.success(), "{}", output.status);
+    assert!(stdout(&output).starts_with("<svg "));
+}
+
+#[test]
 fn reports_notices_for_the_layout_engines_in_this_build() {
     let output = run(&["--licenses"], "");
     assert!(output.status.success(), "{}", stderr(&output));

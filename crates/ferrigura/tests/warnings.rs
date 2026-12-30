@@ -30,6 +30,10 @@ fn a_text_that_is_drawn_as_written_has_no_warnings() {
         "flowchart LR\n  A[One] -->|label| B{Two}\n  click A \"https://example.com\" \"A tooltip\"\n  linkStyle 0 stroke:red\n  style A fill:#eee",
         "flowchart LR\n  A --> B\n  linkStyle default interpolate rounded",
         "flowchart LR\n  subgraph G\n    A --> B\n  end\n  G@{ algorithm: \"elk.layered\" }",
+        "flowchart LR\n  subgraph G\n    A --> B\n  end\n  style G fill:#eee",
+        "flowchart LR\n  style A fill:#eee\n  A --> B",
+        "flowchart LR\n  A[One]\n  A@{ icon: \"\" }",
+        "stateDiagram-v2\n  accTitle: hide empty description\n  accDescr: scale 3 width\n  [*] --> s",
         "stateDiagram-v2\n  accTitle: scale\n  state \"scale\" as s\n  [*] --> s",
         "classDiagram\n  A <|-- B\n  link A \"https://example.com\"",
         "erDiagram\n  A ||--o{ B : has",
@@ -83,13 +87,13 @@ fn what_a_warning_names_does_not_change_the_drawing() {
         (
             format!("{state}\n  scale 350 width"),
             state,
-            "a \"scale\" line has no effect",
+            "the statement \"scale\" has no effect",
         ),
         (
             "stateDiagram-v2\n  hide empty description\n  [*] --> A\n  state A {\n    B --> C\n  }"
                 .to_owned(),
             state,
-            "\"hide empty description\" has no effect",
+            "the statement \"hide empty description\" has no effect",
         ),
         (
             format!("{sequence}\n  properties A: {{\"icon\": \"@user\"}}"),
@@ -140,6 +144,10 @@ fn a_click_callback_is_named_by_its_target() {
             "gantt\n  dateFormat YYYY-MM-DD\n  A : a, 2024-01-01, 3d\n  B : b, 2024-01-02, 3d\n  click a call run()\n  click b href \"https://example.com\"",
             &["a"],
         ),
+        (
+            "gantt\n  dateFormat YYYY-MM-DD\n  A : a, 2024-01-01, 3d\n  B : b, 2024-01-02, 3d\n  click a call run() href \"https://example.com\"\n  click b href \"https://example.com\" call run()",
+            &["a", "b"],
+        ),
     ] {
         let expected: Vec<String> = ids.iter().map(|id| message(id)).collect();
         assert_eq!(warnings(text), expected, "{text}");
@@ -152,6 +160,10 @@ fn what_is_drawn_in_another_way_is_named() {
         (
             "flowchart LR\n  A@{ icon: \"fa:user\", form: \"square\" }",
             "the icon \"fa:user\" is drawn as a placeholder: ferrigura has no icon packs",
+        ),
+        (
+            "flowchart LR\n  A@{ icon: \"fa:user\", img: \"https://example.com/a.png\", w: 50, h: 50 }",
+            "the icon \"fa:user\" has no effect: the node shows its image",
         ),
         (
             "flowchart LR\n  subgraph G\n    A --> B\n  end\n  G@{ algorithm: \"elk.force\" }",
@@ -169,7 +181,7 @@ fn what_is_drawn_in_another_way_is_named() {
         ),
         (
             "---\nconfig:\n  theme: forest\n---\nflowchart LR\n  A --> B",
-            "the theme \"forest\" is not available: the light theme is used",
+            "the theme \"forest\" is not available: ferrigura uses another one",
         ),
         (
             "erDiagram\n  A u--o{ B : has",
@@ -187,8 +199,8 @@ fn each_warning_is_reported_once_and_the_settings_come_first() {
     assert_eq!(
         warnings(text),
         [
-            "the setting \"look\" has no effect in a diagram: only the host can set it",
             "the setting \"flowchart.htmlLabels\" has no effect in a diagram: only the host can set it",
+            "the setting \"look\" has no effect in a diagram: only the host can set it",
             "the curve \"basis\" has no effect: edges are drawn with rounded corners",
             "the curve \"step\" has no effect: edges are drawn with rounded corners",
         ]
@@ -203,6 +215,39 @@ fn the_host_decides_what_has_an_effect() {
         Value::from(json!({ "securityLevel": "loose", "look": "handDrawn", "curve": "basis" }));
     // The security level lets the icon through, and the host's own settings are not the text's.
     assert_eq!(Renderer::new(&site).diagram_warnings(text).unwrap(), []);
+}
+
+#[test]
+fn a_setting_that_the_host_keeps_to_itself_is_named_once() {
+    let host = |secure: &[&str]| Renderer::new(&Value::from(json!({ "secure": secure })));
+    let message = |path: &str| {
+        format!("the setting {path:?} has no effect in a diagram: only the host can set it")
+    };
+    let text = "---\nconfig:\n  theme: forest\n  flowchart: {curve: basis, theme: neutral}\n---\n\
+                flowchart LR\n  A --> B";
+    let warnings = |renderer: Renderer| -> Vec<String> {
+        let found = renderer.diagram_warnings(text).unwrap();
+        found.iter().map(ToString::to_string).collect()
+    };
+    let curve = "the curve \"basis\" has no effect: edges are drawn with rounded corners";
+    let theme =
+        |name: &str| format!("the theme {name:?} is not available: ferrigura uses another one");
+    assert_eq!(
+        warnings(host(&["theme"])),
+        [
+            message("flowchart.theme"),
+            message("theme"),
+            curve.to_owned()
+        ]
+    );
+    assert_eq!(
+        warnings(host(&["flowchart"])),
+        [message("flowchart"), theme("forest")]
+    );
+    assert_eq!(
+        warnings(host(&[])),
+        [theme("forest"), theme("neutral"), curve.to_owned()]
+    );
 }
 
 #[test]

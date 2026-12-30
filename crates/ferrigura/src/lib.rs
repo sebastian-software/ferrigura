@@ -334,7 +334,7 @@ impl Renderer {
         let options = RenderOptions::default();
         let prepared = self.prepare(text, source, &options, plugin, max_edges, None)?;
         let mut found = Warnings::default();
-        found.settings(&prepared.directive, kind);
+        found.settings(&prepared.directive, prepared.site, kind);
         plugin.warnings(&prepared, &mut found)?;
         Ok(found.into_vec())
     }

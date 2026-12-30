@@ -398,6 +398,16 @@ impl SiteConfig {
         drop_keys(directive, &self.secure, 0);
     }
 
+    /// The settings of a diagram text that have no effect because only the host can make them, as
+    /// paths such as `look` and `flowchart.htmlLabels`: the keys that no text can set, and the ones
+    /// that this site lists in `secure`.
+    #[must_use]
+    pub fn host_only_settings(&self, directive: &Value) -> Vec<String> {
+        let mut found = Vec::new();
+        add_host_only(directive, &self.secure, "", 0, &mut found);
+        found
+    }
+
     fn sanitized_directive(&self, directive: &Value) -> Value {
         let mut directive = directive.clone_bounded(MAX_DEPTH);
         sanitize_directive(&mut directive);
@@ -772,21 +782,36 @@ fn host_only_keys_of(section: &str) -> &'static [&'static str] {
     }
 }
 
-/// The settings of a diagram text that [`sanitize_directive`] drops because only the host can make
-/// them, as paths such as `look` and `flowchart.htmlLabels`.
-#[must_use]
-pub fn host_only_settings(args: &Value) -> Vec<String> {
-    let Value::Object(map) = args else {
-        return Vec::new();
+/// Adds the paths of the settings in `value`, itself the value at `path`, that only the host can
+/// make: the fixed keys of the top level and of the sections, and the `secure` keys at every depth.
+fn add_host_only(
+    value: &Value,
+    secure: &[String],
+    path: &str,
+    depth: usize,
+    found: &mut Vec<String>,
+) {
+    let Value::Object(map) = value else {
+        return;
     };
-    let top = HOST_ONLY_KEYS.iter().filter(|key| map.contains_key(**key));
-    let mut found: Vec<String> = top.map(|key| (*key).to_owned()).collect();
-    for (section, value) in map {
-        let keys = host_only_keys_of(section).iter();
-        let set = keys.filter(|key| value.get(key).is_some());
-        found.extend(set.map(|key| format!("{section}.{key}")));
+    let fixed = match depth {
+        0 => HOST_ONLY_KEYS,
+        1 => host_only_keys_of(path),
+        MAX_DEPTH.. => return,
+        _ => &[],
+    };
+    for (key, value) in map {
+        let path = if path.is_empty() {
+            key.clone()
+        } else {
+            format!("{path}.{key}")
+        };
+        if fixed.contains(&key.as_str()) || secure.contains(key) {
+            found.push(path);
+        } else {
+            add_host_only(value, secure, &path, depth + 1, found);
+        }
     }
-    found
 }
 
 /// Drops from diagram text what Mermaid 13 drops from it: the keys only the host sets, at the top
@@ -1333,20 +1358,21 @@ mod tests {
             "journey": { "sectionFills": ["#fff"] },
             "themeVariables": { "look": "kept" },
         });
+        let site = SiteConfig::new(None);
         assert_eq!(
-            host_only_settings(&directive),
+            site.host_only_settings(&directive),
             [
-                "htmlLabels",
-                "themeCSS",
-                "look",
                 "class.htmlLabels",
                 "flowchart.htmlLabels",
                 "flowchart.look",
+                "htmlLabels",
                 "journey.sectionFills",
+                "look",
+                "themeCSS",
             ]
         );
         sanitize_directive(&mut directive);
-        assert_eq!(host_only_settings(&directive), [""; 0]);
+        assert_eq!(site.host_only_settings(&directive), [""; 0]);
         assert_eq!(
             directive,
             json!({
@@ -1359,9 +1385,35 @@ mod tests {
         );
         // A directive that is not an object has no keys to lose.
         let mut text = json!("look: classic");
-        assert_eq!(host_only_settings(&text), [""; 0]);
+        assert_eq!(site.host_only_settings(&text), [""; 0]);
         sanitize_directive(&mut text);
         assert_eq!(text, json!("look: classic"));
+    }
+
+    #[test]
+    fn the_secure_keys_of_a_site_are_host_only_at_every_depth() {
+        let site = SiteConfig::new(Some(&json!({ "secure": ["theme", "nodePlacement"] })));
+        let directive = json!({
+            "theme": "dark",
+            "maxEdges": 5,
+            "elk": { "deeper": { "nodePlacement": 1 } },
+            "flowchart": { "theme": "dark", "curve": "linear" },
+        });
+        assert_eq!(
+            site.host_only_settings(&directive),
+            [
+                "elk.deeper.nodePlacement",
+                "flowchart.theme",
+                "maxEdges",
+                "theme"
+            ]
+        );
+        // What lies deeper than a configuration can is not read, so it is not named either.
+        let mut deep = json!({ "theme": "dark" });
+        for _ in 0..MAX_DEPTH {
+            deep = json!({ "a": deep });
+        }
+        assert_eq!(site.host_only_settings(&deep), [""; 0]);
     }
 
     #[test]

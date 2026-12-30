@@ -303,6 +303,11 @@ fn radix_number(digits: &str, radix: u32) -> f64 {
     mantissa as f64 * scale
 }
 
+/// The warning for a click callback: the model does not keep it, and no script runs in an SVG.
+pub(crate) fn callback_warning(id: &str) -> String {
+    format!("the click callback of {id:?} has no effect: the SVG runs no script")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

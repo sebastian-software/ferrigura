@@ -22,6 +22,8 @@ pub(crate) struct Parsed {
     pub document: Vec<Statement>,
     pub acc_title: String,
     pub acc_descr: String,
+    /// The statements that the grammar takes and that have no effect.
+    pub warnings: Vec<String>,
 }
 
 /// Maps a scanner error to a parse error at its position.
@@ -58,6 +60,7 @@ pub(crate) struct Parser<'a> {
     divider_count: usize,
     acc_title: String,
     acc_descr: String,
+    warnings: Vec<String>,
 }
 
 impl<'a> Parser<'a> {
@@ -70,6 +73,7 @@ impl<'a> Parser<'a> {
             divider_count: 0,
             acc_title: String::new(),
             acc_descr: String::new(),
+            warnings: Vec::new(),
         }
     }
 
@@ -99,6 +103,7 @@ impl<'a> Parser<'a> {
             document,
             acc_title: self.acc_title,
             acc_descr: self.acc_descr,
+            warnings: self.warnings,
         })
     }
 
@@ -431,6 +436,9 @@ impl<'a> Parser<'a> {
         if keyword.kind == Kind::Scale {
             self.expect(Kind::Width, "the width after 'scale'")?;
         }
+        let name = js_trim(keyword.value).to_ascii_lowercase();
+        self.warnings
+            .push(format!("the statement {name:?} has no effect"));
         Ok(Statement::Text(keyword.value.to_owned()))
     }
 }

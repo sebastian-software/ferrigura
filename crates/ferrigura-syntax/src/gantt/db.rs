@@ -13,7 +13,9 @@ use ferrigura_model::gantt::{GanttDiagram, GanttTask};
 
 use super::date::{self, Time, Unit};
 use crate::sanitize::sanitize_text;
-use crate::text::{is_js_space, js_trim, newline_then_space_to_newline, strip_leading_space};
+use crate::text::{
+    callback_warning, is_js_space, js_trim, newline_then_space_to_newline, strip_leading_space,
+};
 use crate::url::{SecurityLevel, format_url, sanitize_url};
 
 /// A rejection of the diagram by the DB, with the offset of the statement it comes from.
@@ -100,6 +102,7 @@ pub(crate) struct Db {
     last_task_id: Option<String>,
     last_order: i64,
     task_count: u64,
+    warnings: Vec<String>,
 }
 
 impl Db {
@@ -129,6 +132,7 @@ impl Db {
             last_task_id: None,
             last_order: 0,
             task_count: 0,
+            warnings: Vec::new(),
         }
     }
 
@@ -282,6 +286,9 @@ impl Db {
 
     /// `setClickEvent` in strict mode: no callback is stored, the classes are set.
     pub(crate) fn set_click_event(&mut self, ids: &str) {
+        for id in ids.split(',') {
+            self.warnings.push(callback_warning(id));
+        }
         self.set_class(ids, "clickable");
     }
 
@@ -585,8 +592,8 @@ impl Db {
     }
 
     /// The model of the DB after `getTasks`. Dates are the epoch milliseconds, and an unresolved
-    /// or Invalid Date is `null`.
-    pub(crate) fn into_model(self) -> GanttDiagram {
+    /// or Invalid Date is `null`. The warnings of the parse come with it.
+    pub(crate) fn into_model(self) -> (GanttDiagram, Vec<String>) {
         let mut diagram = GanttDiagram::new();
         diagram.title = self.title;
         diagram.acc_title = self.acc_title;
@@ -623,7 +630,7 @@ impl Db {
                 render_end_time: model_time(task.render_end),
             })
             .collect();
-        diagram
+        (diagram, self.warnings)
     }
 }
 

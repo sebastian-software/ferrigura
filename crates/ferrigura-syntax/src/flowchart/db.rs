@@ -18,7 +18,7 @@ use ferrigura_model::flowchart::{
 use ferrigura_model::value::Value;
 
 use crate::sanitize::sanitize_text;
-use crate::text::{is_js_space, js_trim};
+use crate::text::{callback_warning, is_js_space, js_trim};
 use crate::url::{SecurityLevel, format_url};
 use crate::yaml::Yaml;
 
@@ -90,7 +90,18 @@ pub(crate) struct Db {
     tooltip_index: HashMap<String, usize>,
     default_style: Option<Vec<String>>,
     default_interpolate: Option<String>,
-    warnings: Vec<String>,
+    warnings: Vec<Warning>,
+    /// The vertices that only `style` statements have named so far.
+    only_styled: HashSet<String>,
+}
+
+/// Something the DB logs while parsing. Its text is written at the end, when all ids are known.
+#[derive(Debug)]
+enum Warning {
+    /// A `style` statement for this id, which was unknown at the time.
+    UnknownNode(String),
+    /// A click callback of this id.
+    Callback(String),
 }
 
 impl Db {
@@ -118,11 +129,24 @@ impl Db {
             default_style: None,
             default_interpolate: None,
             warnings: Vec::new(),
+            only_styled: HashSet::new(),
         }
     }
 
-    /// The model the DB holds, and the warnings it logged while parsing.
+    /// The model the DB holds, and the warnings it logged while parsing. The reference also warns
+    /// about a style in front of the node or the subgraph it is for; that one is drawn as written.
     pub(crate) fn into_model(self, title: String) -> (FlowchartDiagram, Vec<String>) {
+        let unknown =
+            |id: &str| self.only_styled.contains(id) && !self.subgraph_index.contains_key(id);
+        let warnings = self.warnings.iter().filter_map(|warning| match warning {
+            Warning::UnknownNode(id) => unknown(id).then(|| {
+                format!(
+                    "Style applied to unknown node \"{id}\". This may indicate a typo. The node will be created automatically."
+                )
+            }),
+            Warning::Callback(id) => Some(callback_warning(id)),
+        });
+        let warnings = warnings.collect();
         let mut model = FlowchartDiagram::new();
         model.title = title;
         model.acc_title = self.acc_title;
@@ -135,7 +159,7 @@ impl Db {
         model.tooltips = self.tooltips;
         model.default_style = self.default_style;
         model.default_interpolate = self.default_interpolate;
-        (model, self.warnings)
+        (model, warnings)
     }
 
     /// `setAccTitle`: the grammar's trimmed value without leading whitespace. The sanitizing step
@@ -210,13 +234,16 @@ impl Db {
             return Ok(());
         }
 
+        let only_styles = text.is_none() && shape.is_none() && styles.is_some();
+        if !only_styles {
+            self.only_styled.remove(id);
+        }
         let index = match self.vertex_index.get(id) {
             Some(&index) => index,
             None => {
-                if text.is_none() && shape.is_none() && styles.is_some() {
-                    self.warnings.push(format!(
-                        "Style applied to unknown node \"{id}\". This may indicate a typo. The node will be created automatically."
-                    ));
+                if only_styles {
+                    self.warnings.push(Warning::UnknownNode(id.to_owned()));
+                    self.only_styled.insert(id.to_owned());
                 }
                 self.vertices.push(FlowVertex {
                     id: id.to_owned(),
@@ -454,11 +481,8 @@ impl Db {
     /// `setClickEvent`: the callback itself is not in the model (it runs in a browser, and only
     /// under `securityLevel: loose`); the classes the reference adds are.
     pub(crate) fn set_click_event(&mut self, ids: &str) {
-        for id in ids.split(',') {
-            self.warnings.push(format!(
-                "the click callback of {id:?} has no effect: the SVG runs no script"
-            ));
-        }
+        let callbacks = ids.split(',').map(|id| Warning::Callback(id.to_owned()));
+        self.warnings.extend(callbacks);
         self.set_class(ids, "clickable");
     }
 
