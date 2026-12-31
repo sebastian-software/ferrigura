@@ -43,10 +43,11 @@ const PAGE_COLORS: [&str; 20] = [
 ];
 
 /// The color spaces that `color()` takes.
-const SPACES: [&str; 9] = [
+const SPACES: [&str; 10] = [
     "srgb",
     "srgb-linear",
     "display-p3",
+    "display-p3-linear",
     "a98-rgb",
     "prophoto-rgb",
     "rec2020",
@@ -160,47 +161,26 @@ pub(super) fn pixels(text: &str) -> Option<f64> {
     }
 }
 
-/// Whether a text says which lines a text has.
+/// Whether a text says which lines a text has: the lines one after the other, and before or after
+/// them a style, a thickness and a color.
 pub(super) fn is_decoration(text: &str) -> bool {
     reads(text, |value| {
-        let mut lines: Vec<String> = Vec::new();
-        let (mut style, mut thickness, mut color) = (false, false, false);
+        let mut parts: Vec<Decoration> = Vec::new();
         loop {
-            let word = match value.peek() {
-                Some(Token::Word(word)) => word.to_ascii_lowercase(),
-                _ => String::new(),
+            let part = value.decoration()?;
+            let is_line = |part: &Decoration| matches!(part, Decoration::Line(_));
+            let fits = match part {
+                Decoration::Line(line) if parts.iter().any(is_line) => {
+                    line != "none"
+                        && parts.last().is_some_and(is_line)
+                        && !parts.contains(&Decoration::Line("none"))
+                }
+                _ => true,
             };
-            let is_new = match word.as_str() {
-                "none" | "underline" | "overline" | "line-through" => {
-                    let is_new = !lines.contains(&word) && !lines.iter().any(|line| line == "none");
-                    let is_new = is_new && (word != "none" || lines.is_empty());
-                    lines.push(word);
-                    value.at += 1;
-                    is_new
-                }
-                "solid" | "double" | "dotted" | "dashed" | "wavy" => {
-                    value.at += 1;
-                    !std::mem::replace(&mut style, true)
-                }
-                "auto" | "from-font" => {
-                    value.at += 1;
-                    !std::mem::replace(&mut thickness, true)
-                }
-                _ => {
-                    let start = value.at;
-                    if value.color().is_some() {
-                        !std::mem::replace(&mut color, true)
-                    } else {
-                        value.at = start;
-                        let kind = value.quantity()?.kind;
-                        matches!(kind, Kind::Length | Kind::Percent)
-                            && !std::mem::replace(&mut thickness, true)
-                    }
-                }
-            };
-            if !is_new {
+            if !fits || parts.contains(&part) {
                 return None;
             }
+            parts.push(part);
             if value.is_at_end() {
                 return Some(());
             }
@@ -208,6 +188,19 @@ pub(super) fn is_decoration(text: &str) -> bool {
         }
     })
 }
+
+/// A part of a `text-decoration`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Decoration {
+    Line(&'static str),
+    Style,
+    Thickness,
+    Color,
+}
+
+/// The lines and the styles of a `text-decoration`.
+const DECORATION_LINES: [&str; 4] = ["none", "underline", "overline", "line-through"];
+const DECORATION_STYLES: [&str; 5] = ["solid", "double", "dotted", "dashed", "wavy"];
 
 fn is_one_of(text: &str, words: &[&str]) -> bool {
     words.iter().any(|word| text.eq_ignore_ascii_case(word))
@@ -442,6 +435,35 @@ impl<'a> Value<'a> {
             if name.len() > 2 && name.starts_with("--"));
         self.blank();
         is_name && matches!(self.peek(), Some(Token::Comma | Token::Close))
+    }
+
+    /// The next part of a `text-decoration`.
+    fn decoration(&mut self) -> Option<Decoration> {
+        let start = self.at;
+        if let Some(word) = self.word() {
+            let line = DECORATION_LINES
+                .iter()
+                .find(|line| word.eq_ignore_ascii_case(line));
+            if let Some(line) = line {
+                return Some(Decoration::Line(line));
+            }
+            if is_one_of(word, &DECORATION_STYLES) {
+                return Some(Decoration::Style);
+            }
+            if is_one_of(word, &["auto", "from-font"]) {
+                return Some(Decoration::Thickness);
+            }
+        }
+        self.at = start;
+        if self.color().is_some() {
+            return Some(Decoration::Color);
+        }
+        self.at = start;
+        let thickness = self.quantity()?;
+        // Only the number 0 is a length.
+        let is_length = matches!(thickness.kind, Kind::Length | Kind::Percent)
+            || (thickness.kind == Kind::Number && thickness.value == Some(0.0));
+        is_length.then_some(Decoration::Thickness)
     }
 
     fn width(&mut self) -> Option<()> {
@@ -930,6 +952,8 @@ mod tests {
                     "none solid",
                     "underline wavy rgb(1, 2, 3) 2px",
                     "red from-font underline",
+                    "wavy underline overline red",
+                    "overline 0",
                 ],
                 &[
                     "",
@@ -942,6 +966,9 @@ mod tests {
                     "red blue",
                     "auto 2px",
                     "underline 2",
+                    "underline red overline",
+                    "none red none",
+                    "red red",
                 ],
             ),
         ] {

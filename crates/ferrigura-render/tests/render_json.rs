@@ -581,6 +581,11 @@ fn a_value_that_css_does_not_read_leaves_the_one_before_it() {
     ] {
         assert!(svg.contains(part), "{part}");
     }
+    // `none` is a paint and no color.
+    let svg = draw(
+        "json\nstyle $ fill:red,background-color:none,stroke:blue,border-color:none\n{\"a\": 1}",
+    );
+    assert!(svg.contains("--jsonFill:red;--jsonStroke:blue;"));
 }
 
 #[test]

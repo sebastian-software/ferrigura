@@ -102,8 +102,10 @@ impl<'a> Look<'a> {
         // Nothing is painted, and what is mixed from the color still has one.
         let paint = color.or(value.eq_ignore_ascii_case("none").then_some("transparent"));
         match property.as_str() {
-            "fill" | "background" | "background-color" => self.fill = paint.or(self.fill),
-            "stroke" | "border-color" => self.stroke = paint.or(self.stroke),
+            "fill" | "background" => self.fill = paint.or(self.fill),
+            "background-color" => self.fill = color.or(self.fill),
+            "stroke" => self.stroke = paint.or(self.stroke),
+            "border-color" => self.stroke = color.or(self.stroke),
             "color" => self.color = color.or(self.color),
             "text-decoration" => {
                 if value::is_decoration(value) {

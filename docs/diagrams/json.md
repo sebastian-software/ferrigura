@@ -49,7 +49,7 @@ A comma ends a declaration, except in the brackets of a function: `rgb(1, 2, 3)`
 - **A string that is a color**, `#rgb` or `#rrggbb`, has a swatch before it.
 - **Texts** keep their blanks. A character that a line cannot hold is drawn as its JSON escape (`\n`, `\t`, `\u0001`). A text wider than `json.maxValueWidth` wraps at blanks, and a word wider than that is broken. This holds for keys and headers as well.
 - **Classes and styles on a value with a box** apply to the box: `fill`, `stroke` and the other properties of the outline, and `color`, `font-weight`, `font-style`, `font-size` and `text-decoration` for all of its texts. On a value without one (a scalar, an empty or folded value, or an array with a box for each item) they apply to its row, whose fill and outline are a band behind it. `classDef default` is under the classes of every box. Later declarations win. `none` as a `fill` or `stroke` paints nothing.
-- **A value that is not one of its property**, or is longer than 200 bytes, is left out, so the declaration before it stays. The values are those of CSS Values 4 and CSS Color 4 and 5: colors by name, as `#rgb` to `#rrggbbaa` or by a function (`rgb()`, `hsl()`, `hwb()`, `lab()`, `lch()`, `oklab()`, `oklch()`, `color()`, `color-mix()`, `light-dark()`), numbers and lengths, also of `calc()`, `min()`, `max()` and `clamp()`, and `var()` in all of them. `font-size` is a number of pixels, and `font-weight` and `font-style` are words or a number, because the texts are measured.
+- **These values are read**, as CSS writes them: colors by name, as `#rgb` to `#rrggbbaa` or by a function (`rgb()`, `hsl()`, `hwb()`, `lab()`, `lch()`, `oklab()`, `oklch()`, `color()`, `color-mix()`, `light-dark()`); numbers and lengths, also of `calc()`, `min()`, `max()` and `clamp()`; and `var()` with a name of ASCII letters, digits, `-` and `_`. `font-size` is 1 to 200 pixels, and `font-weight` and `font-style` are words or a whole number, because the texts are measured. Any other value, and one that is longer than 200 bytes, is left out, so the declaration before it stays.
 
 ## Settings
 
@@ -110,7 +110,7 @@ The time grows with the number of values times the depth of the document at most
 ## Known gaps
 
 - `font-family` and the properties that space letters or words have no effect in a class or a style.
-- These values are left out of a class or a style though CSS reads them: a color from another one (`rgb(from red r g b)`), `color-mix()` without its space or with more than two colors, the constants and the other functions of `calc()`, the words that every property takes (`inherit`, `unset`), and a value with a comment. `!important` is read and does not change which declaration wins.
+- A class or a style reads fewer values than CSS has. Left out are, for example, a color from another one (`rgb(from red r g b)`), `contrast-color()`, `color-mix()` without its space or with more than two colors, the constants of `calc()`, the words that every property takes (`inherit`, `unset`), and a value with a comment. `!important` is read and does not change which declaration wins.
 - The [draw animation](../animation.md) does not support the type.
 - Scripts the default faces do not cover (CJK, kana, Arabic) need a registered fallback font ([0010](../decisions/0010-text-measurement-and-fonts.md)).
 
