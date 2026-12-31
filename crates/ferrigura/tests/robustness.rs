@@ -927,6 +927,19 @@ fn issue_254_quadratic_hotspots_stay_linear() {
     let long_er = format!("erDiagram\nE {{\n  {} x\n}}\n", "a~".repeat(15_000));
     let _ = ferrigura_syntax::parse(&long_er);
 
+    // 6. Long runs of blanks and dots in the texts of a flowchart's links and ellipses.
+    let blanks = " ".repeat(40_000);
+    let dots = ".".repeat(40_000);
+    for line in [
+        format!("A -- a{blanks}b --> B"),
+        format!("A == a{blanks}b ==> B"),
+        format!("A -. a{blanks}b .-> B"),
+        format!("A -. a{dots}b .-> B"),
+        format!("A(-a{blanks}b-)"),
+    ] {
+        ferrigura_syntax::parse(&format!("flowchart LR\n{line}\n")).expect("the line parses");
+    }
+
     assert_eq!(renderer.render(CONTROL).expect("control renders"), control);
 }
 
