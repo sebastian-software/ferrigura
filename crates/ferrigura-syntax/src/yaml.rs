@@ -1138,7 +1138,7 @@ impl State {
             if indent_status == 1 {
                 // An anchor on the line of a flow collection is that of a first key where a `:`
                 // follows, which `js-yaml` reads only before a scalar.
-                let is_flow = [b'[', b'{'].map(unit).contains(&self.ch());
+                let is_flow = b"[{".map(unit).contains(&self.ch());
                 let block = if let Some(start) = property_start.clone()
                     && self.mode == Mode::Document
                     && is_flow
