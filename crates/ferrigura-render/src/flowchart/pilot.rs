@@ -988,8 +988,10 @@ pub fn tala_report(input: &Flowchart<'_, '_>) -> Result<TalaReport, RenderError>
             ))
         })
         .collect();
-    let svg = super::paint_measured(input, &measured, &config, None, &|_| false)?;
-    Ok((svg, outline_gaps(&measured), boxes))
+    // Of the routes as TALA has them, before the painting joins them.
+    let gaps = outline_gaps(&measured);
+    let svg = paint(input, &mut measured, &config, None, &|_| false)?;
+    Ok((svg, gaps, boxes))
 }
 
 #[cfg(feature = "tala")]
