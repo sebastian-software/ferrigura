@@ -301,6 +301,7 @@ impl embed::Along for Along {
             states: std::mem::replace(&mut self.states, StateStack::new(State::Initial)),
             first_graph: self.first_graph,
             blanks_end: 0,
+            dots_end: 0,
             index: Index::new(text, self.pos),
             dialect: &FLOWCHART,
         };
@@ -360,6 +361,7 @@ pub(crate) fn tokenize<'a>(
         states: StateStack::new(State::Initial),
         first_graph: true,
         blanks_end: 0,
+        dots_end: 0,
         index: Index::new(text, 0),
         dialect,
     };
@@ -489,6 +491,8 @@ struct Lexer {
     first_graph: bool,
     /// The end of the last run of blanks that [`Lexer::blanks`] found.
     blanks_end: usize,
+    /// The end of the last run of dots that [`Lexer::dots`] found.
+    dots_end: usize,
     index: Index,
     dialect: &'static Dialect,
 }
@@ -503,6 +507,34 @@ impl Lexer {
             self.blanks_end = self.pos + space_len(rest);
         }
         self.blanks_end - self.pos
+    }
+
+    /// The length of the dots at the start of `text`, which is the text from the place `at`.
+    ///
+    /// The rule for the end of a dotted link looks ahead to them from every blank and every dot
+    /// before their end, so that end is kept too. The places it asks for never go back.
+    fn dots(&mut self, at: usize, text: &str) -> usize {
+        if at >= self.dots_end {
+            self.dots_end = at + text.len() - text.trim_start_matches('.').len();
+        }
+        self.dots_end - at
+    }
+
+    /// `[xo<]?\-?\.+\-[xo>]?\s*`: the end of a dotted link, which starts at the place `at`.
+    fn dotted_link_end_len(&mut self, at: usize, link: &str) -> Option<usize> {
+        let mut p = head_len(link);
+        if link[p..].starts_with("-.") {
+            p += 1;
+        }
+        let dots = self.dots(at + p, &link[p..]);
+        if dots == 0 || !link[p + dots..].starts_with('-') {
+            return None;
+        }
+        let mut end = p + dots + 1;
+        if link[end..].starts_with(['x', 'o', '>']) {
+            end += 1;
+        }
+        Some(end + space_len(&link[end..]))
     }
 
     /// Whether a block can start here: nothing in one follows the rules of this grammar.
@@ -827,7 +859,7 @@ impl Lexer {
         }
         if (state == Initial || state == DottedEdgeText)
             && matches!(bar, Some(b'-' | b'.'))
-            && let Some(len) = dotted_link_end_len(link)
+            && let Some(len) = self.dotted_link_end_len(self.pos + blanks, link)
         {
             self.states.pop();
             return hit(blanks + len, Kind::Link);
@@ -1190,23 +1222,6 @@ fn head_len(link: &str) -> usize {
     usize::from(link.starts_with(['x', 'o', '<']))
 }
 
-/// `[xo<]?\-?\.+\-[xo>]?\s*`: the end of a dotted link.
-fn dotted_link_end_len(link: &str) -> Option<usize> {
-    let mut p = head_len(link);
-    if link[p..].starts_with("-.") {
-        p += 1;
-    }
-    let dots = link[p..].find(|c: char| c != '.').unwrap_or(link.len() - p);
-    if dots == 0 || !link[p + dots..].starts_with('-') {
-        return None;
-    }
-    let mut end = p + dots + 1;
-    if link[end..].starts_with(['x', 'o', '>']) {
-        end += 1;
-    }
-    Some(end + space_len(&link[end..]))
-}
-
 /// `[xo<]?\-\.\s*`: the start of a dotted link.
 fn dotted_link_start_len(link: &str) -> Option<usize> {
     link_start_len(link, "-.")
@@ -1216,20 +1231,16 @@ fn dotted_link_start_len(link: &str) -> Option<usize> {
 /// `[^.]|\.(?!-)` in the dotted one: a character that is not `bar`, or a `bar` without `after`.
 ///
 /// The grammar's token is one character, and its action joins the run. The characters that follow
-/// are taken along up to one that can start another rule: a quote, or the end of a link. A run of
-/// dots is one text, since it either ends the link as a whole or not at all.
+/// are taken along up to one that can start another rule: a quote, or the end of a link.
 fn edge_text_len(rest: &str, bar: char, after: char) -> Option<usize> {
-    let first = rest.chars().next()?;
+    let mut chars = rest.char_indices();
+    let (_, first) = chars.next()?;
     if first == bar && rest[1..].starts_with(after) {
         return None;
     }
-    let taken = match first {
-        '.' => rest.len() - rest.trim_start_matches('.').len(),
-        _ => first.len_utf8(),
-    };
-    let end = rest[taken..]
-        .find(|c| is_js_space(c) || matches!(c, '"' | 'x' | 'o' | '<' | '-' | '=' | '.'));
-    Some(end.map_or(rest.len(), |end| taken + end))
+    let end = chars
+        .find(|&(_, c)| is_js_space(c) || matches!(c, '"' | 'x' | 'o' | '<' | '-' | '=' | '.'));
+    Some(end.map_or(rest.len(), |(index, _)| index))
 }
 
 /// `~~[~]+\s*`: an invisible link.

@@ -935,6 +935,8 @@ fn issue_254_quadratic_hotspots_stay_linear() {
         format!("A == a{blanks}b ==> B"),
         format!("A -. a{blanks}b .-> B"),
         format!("A -. a{dots}b .-> B"),
+        format!("A -. a{blanks}{dots}b .-> B"),
+        format!("A -. a{blanks}x-{dots}b .-> B"),
         format!("A(-a{blanks}b-)"),
     ] {
         ferrigura_syntax::parse(&format!("flowchart LR\n{line}\n")).expect("the line parses");
