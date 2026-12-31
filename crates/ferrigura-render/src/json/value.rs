@@ -13,6 +13,11 @@ pub(super) type Check = fn(&str) -> bool;
 /// The longest value, in bytes. A value is written once for each box and row that it applies to.
 pub(super) const LONGEST: usize = 200;
 
+/// The colors by name that the table of khroma does not have, which is that of the themes, and the
+/// name in it that is no color.
+const OTHER_COLORS: [&str; 3] = ["cyan", "steelblue", "tomato"];
+const NO_COLOR: &str = "cyanaqua";
+
 /// The colors by name that depend on the page.
 const PAGE_COLORS: [&str; 20] = [
     "currentcolor",
@@ -520,7 +525,9 @@ impl<'a> Value<'a> {
     fn color(&mut self) -> Option<()> {
         match self.next()? {
             Token::Word(name) => {
-                (khroma::is_color(name) || is_one_of(name, &PAGE_COLORS)).then_some(())
+                let is_known = khroma::is_color(name) && !name.eq_ignore_ascii_case(NO_COLOR);
+                (is_known || is_one_of(name, &OTHER_COLORS) || is_one_of(name, &PAGE_COLORS))
+                    .then_some(())
             }
             Token::Hash(digits) => (matches!(digits.len(), 3 | 4 | 6 | 8)
                 && digits.bytes().all(|byte| byte.is_ascii_hexdigit()))
@@ -718,6 +725,34 @@ fn common(one: Kind, other: Kind) -> Option<Kind> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_color_name_of_css_is_a_color() {
+        let names = "\
+            aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue \
+            blueviolet brown burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk \
+            crimson cyan darkblue darkcyan darkgoldenrod darkgray darkgreen darkgrey darkkhaki \
+            darkmagenta darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen \
+            darkslateblue darkslategray darkslategrey darkturquoise darkviolet deeppink deepskyblue \
+            dimgray dimgrey dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro \
+            ghostwhite gold goldenrod gray green greenyellow grey honeydew hotpink indianred indigo \
+            ivory khaki lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan \
+            lightgoldenrodyellow lightgray lightgreen lightgrey lightpink lightsalmon lightseagreen \
+            lightskyblue lightslategray lightslategrey lightsteelblue lightyellow lime limegreen \
+            linen magenta maroon mediumaquamarine mediumblue mediumorchid mediumpurple \
+            mediumseagreen mediumslateblue mediumspringgreen mediumturquoise mediumvioletred \
+            midnightblue mintcream mistyrose moccasin navajowhite navy oldlace olive olivedrab \
+            orange orangered orchid palegoldenrod palegreen paleturquoise palevioletred papayawhip \
+            peachpuff peru pink plum powderblue purple rebeccapurple red rosybrown royalblue \
+            saddlebrown salmon sandybrown seagreen seashell sienna silver skyblue slateblue \
+            slategray slategrey snow springgreen steelblue tan teal thistle tomato turquoise violet \
+            wheat white whitesmoke yellow yellowgreen";
+        assert_eq!(names.split(' ').count(), 148);
+        for name in names.split(' ') {
+            assert!(is_color(name), "{name}");
+        }
+        assert!(!is_color("cyanaqua"));
+    }
 
     #[test]
     fn a_color_is_what_css_reads_as_one() {
