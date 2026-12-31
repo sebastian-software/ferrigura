@@ -25,7 +25,7 @@ A diagram type is a module inside the crates, not a crate of its own ([ARCHITECT
 
 ## Version of Mermaid
 
-The parsers are ports of the grammars of Mermaid 12.4.1. Where Mermaid 13 reads a text differently, ferrigura follows it for label text ([0028](../decisions/0028-label-text-as-mermaid-13-reads-it.md)) and for the syntax that a type's page names. A test compares the parsers with the conformance suite of Mermaid 13.0.0: ferrigura accepts and rejects its 4,814 texts of these ten types as Mermaid does, except for the 74 [known differences](../../crates/ferrigura-syntax/tests/corpus/known-differences.json), which are listed under their reasons. Most of them are diagrams inside the blocks of a flowchart or a state diagram, which ferrigura does not read, and XY charts without a plot, which it rejects when it draws them. The variants that Mermaid's suite builds in code from these texts are not part of the comparison.
+The parsers are ports of the grammars of Mermaid 12.4.1. Where Mermaid 13 reads a text differently, ferrigura follows it for label text ([0028](../decisions/0028-label-text-as-mermaid-13-reads-it.md)) and for the syntax that a type's page names. A test compares the parsers with the conformance suite of Mermaid 13.0.0: ferrigura accepts and rejects its 4,814 texts of these ten types as Mermaid does, except for the 57 [known differences](../../crates/ferrigura-syntax/tests/corpus/known-differences.json), which are listed under their reasons. Most of them are XY charts without a plot, which ferrigura rejects when it draws them. The variants that Mermaid's suite builds in code from these texts are not part of the comparison.
 
 ## Fonts
 
@@ -44,4 +44,5 @@ runs out.
 - icons: a mindmap's are not drawn, a flowchart's are placeholders, and an actor's `@icon` needs the security level `loose` or `sandbox`;
 - `scale` and `hide empty description` in a state diagram, and the parent end `u` of an ER relationship;
 - settings that only the host can make: `look`, `htmlLabels` and the like, and the keys that the site lists in `secure`;
-- a style for a flowchart node that no other statement names.
+- a style for a flowchart node that no other statement names;
+- what an [embedded diagram](./flowchart.md#embedded-diagrams) sets beyond the sections of the diagram types, since the rest comes from the diagram around it. Its other warnings are reported with those of the diagram around it.

@@ -12,9 +12,7 @@ mod lexer;
 use ferrigura_model::sequence::SequenceDiagram;
 
 use crate::error::{ParseError, Source};
-use crate::preprocess::{
-    cleanup_comments, encode_entities, prepare, remap_encoded_error, remove_directives,
-};
+use crate::preprocess::{Visible, prepare};
 
 /// Options of the parser. The defaults are the reference's defaults.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -43,23 +41,14 @@ pub fn parse_prepared(
 ) -> Result<SequenceDiagram, ParseError> {
     // `preprocessDiagram` removes the directives and the comment lines; `Diagram.fromText` encodes
     // the entities and adds the line break that the grammar expects at the end.
-    let directives_removed = remove_directives(&prepared.text);
-    let cleaned = cleanup_comments(&directives_removed);
-    // `cleanupComments` trims the start of the text, which removes the line breaks before the first
-    // statement. They count towards the line of an error. The comment lines it removes do not, so
-    // a position after a removed comment line is one line too small (a known limit, see `docs/diagrams/sequence.md#parsing`).
-    let leading_breaks = directives_removed
-        .len()
-        .saturating_sub(directives_removed.trim_start().len());
-    let leading_line_breaks = directives_removed[..leading_breaks].matches('\n').count();
-    let text = encode_entities(&cleaned) + "\n";
-    let line_offset = prepared.line_offset + leading_line_breaks;
+    let visible = Visible::new(prepared);
+    let text = visible.encoded() + "\n";
     parse_text(
-        Source::new(&text, line_offset),
+        Source::new(&text, prepared.line_offset),
         options,
         prepared.title.as_deref(),
     )
-    .map_err(|error| remap_encoded_error(&cleaned, line_offset, error))
+    .map_err(|error| visible.error(error))
 }
 
 fn parse_text(

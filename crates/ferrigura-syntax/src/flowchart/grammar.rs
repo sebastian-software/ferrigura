@@ -12,6 +12,7 @@ use ferrigura_model::flowchart::{FlowchartDiagram, LabelType};
 use super::db::{BodyItem, Db, DbError, FlowText, LinkData, LinkPosition};
 use super::scanner::{Kind, Token};
 use super::{FlowchartError, Options, SecurityLevel};
+use crate::embed::{Bodies, Body, Host};
 use crate::error::Source;
 
 /// What a statement gives its enclosing document: the grammar's value of the statement.
@@ -42,6 +43,7 @@ pub(crate) struct Parser<'a> {
     pos: usize,
     depth: usize,
     db: Db,
+    bodies: Bodies<'a>,
 }
 
 /// Parses the prepared flowchart text: the header, the document, and the DB's model.
@@ -49,18 +51,20 @@ pub(crate) fn parse_text(
     text: &str,
     line_offset: usize,
     title: String,
+    blocks: Option<&[Body]>,
     options: Options,
     security_level: SecurityLevel,
 ) -> Result<(FlowchartDiagram, Vec<String>), FlowchartError> {
     let source = Source::new(text, line_offset);
     let tokens = super::scanner::tokenize(text, &super::scanner::FLOWCHART)
-        .map_err(|error| FlowchartError::Syntax(source.error(error.offset, "unrecognized text")))?;
+        .map_err(|error| FlowchartError::Syntax(source.error(error.offset, error.message())))?;
     let mut parser = Parser {
         source,
         tokens,
         pos: 0,
         depth: 0,
         db: Db::new(options, security_level),
+        bodies: Bodies::new(Host::Flowchart, blocks, source),
     };
     parser.graph_config()?;
     parser.document(false)?;
@@ -83,6 +87,16 @@ fn is_id_token(kind: Kind) -> bool {
             | Kind::Mult
             | Kind::UnicodeText
     )
+}
+
+/// Whether a node statement that starts with `id` reads all of it as the id.
+pub(crate) fn reads_id(id: &str) -> bool {
+    let statement = format!("{id} --> x");
+    let tokens = super::scanner::tokenize(&statement, &super::scanner::FLOWCHART);
+    tokens.is_ok_and(|tokens| {
+        let ids = tokens.iter().take_while(|token| is_id_token(token.kind));
+        ids.map(|token| token.value.len()).sum::<usize>() == id.len()
+    })
 }
 
 /// The kinds that make up an alphanumeric word: `alphaNumToken`.
@@ -272,6 +286,7 @@ impl<'a> Parser<'a> {
     /// accessibility line.
     fn statement(&mut self) -> Result<Statement, FlowchartError> {
         match self.kind() {
+            Kind::Block => self.block(),
             Kind::Subgraph => self.subgraph(),
             Kind::DirectionTb => self.direction("TB"),
             Kind::DirectionBt => self.direction("BT"),
@@ -331,6 +346,23 @@ impl<'a> Parser<'a> {
         }
     }
 
+    /// An embedded diagram, which makes the node of its id.
+    fn block(&mut self) -> Result<Statement, FlowchartError> {
+        let token = &self.tokens[self.pos];
+        let block = self.bodies.block(&token.value, token.start);
+        let block = block
+            .map_err(|message| FlowchartError::Syntax(self.source.error(token.start, message)))?;
+        let id = block.id.clone();
+        let added = self.db.add_block(block);
+        self.db(added)?;
+        self.take();
+        while self.kind() == Kind::Space {
+            self.take();
+        }
+        self.separator()?;
+        Ok(Statement::Nodes(vec![id]))
+    }
+
     /// `direction`: the statement only; it has no separator of its own.
     fn direction(&mut self, dir: &str) -> Result<Statement, FlowchartError> {
         self.take();
@@ -356,6 +388,7 @@ impl<'a> Parser<'a> {
     }
 
     fn subgraph_body(&mut self) -> Result<Statement, FlowchartError> {
+        let start = self.offset();
         self.take();
         let id: String;
         let id_is_title: bool;
@@ -399,6 +432,11 @@ impl<'a> Parser<'a> {
         let body = self.document(true)?;
         self.expect(Kind::End, "'end'")?;
         let subgraph_id = self.db.add_subgraph(Some(&id), id_is_title, &title, &body);
+        self.db
+            .check_subgraph(&subgraph_id)
+            .map_err(|DbError(message)| {
+                FlowchartError::Syntax(self.source.error(start, message))
+            })?;
         Ok(Statement::Subgraph(subgraph_id))
     }
 

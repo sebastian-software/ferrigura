@@ -36,6 +36,19 @@ _Avoid_: optimized or adaptive mode; theme or look (a theme sets colors, a look 
 **Role**:
 What a node or a part stands for in the default rendering, read from its shape and its diagram type: `terminal`, `decision` or `data` in a flowchart, for example. A role gives it its color ([0023](./0023-the-default-rendering.md)).
 
+**Embedded diagram**:
+A diagram that a flowchart or a state diagram draws in one of its nodes ([0029](./0029-embedded-diagrams.md)).
+_Avoid_: inner diagram, subdiagram, child
+
+**Block**:
+The statement `mermaid <id>["Title"] { … }` that holds the text of an embedded diagram. A folded block (`view: collapsed`) shows only the title and the type.
+
+**Host diagram**:
+The flowchart or the state diagram around a block, `host` in the code of the blocks. Everywhere else, the host is the program that calls ferrigura.
+
+**Panel**:
+The opaque ground on which an embedded diagram stands inside the frame of its node.
+
 **Draw animation**:
 A one-time reveal of a diagram's nodes, connections, bars, or sectors, following a drawing order.
 It is separate from a moving-dash animation on an already visible edge ([0021](./0021-optional-svg-draw-animation.md)).

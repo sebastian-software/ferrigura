@@ -6,6 +6,7 @@
 //! The lexer runs over the whole prepared text before the parser. Its state changes depend only on
 //! the text, so the token sequence is the same as the reference's lazy one.
 
+use crate::embed::{self, Host, Unclosed, block_at, opener_at};
 use crate::scan::{StateStack, line_len};
 use crate::text::{is_js_space, is_line_term, is_word, js_trim};
 
@@ -153,6 +154,11 @@ pub(crate) enum Kind {
     StyleSeparator,
     /// `INVALID`: a character no rule takes. The grammar never accepts it.
     Invalid,
+    /// A whole `mermaid <id> { … }` block, which is not in `stateDiagram.jison`.
+    Block,
+    /// `<id>@{ … }`, which folds a block and is not in `stateDiagram.jison`. It ends with the line
+    /// when no `}` follows.
+    Fold,
 }
 
 /// One token: its kind, its value as the lexer's `yytext` gives it after the rule's action, and its
@@ -172,6 +178,8 @@ pub(crate) enum ScanError {
     /// The rule `\w+\s+\w+.*?\{` in the `STATE` condition: a state name of more than one word.
     /// `text` is the matched text, which the reference's message quotes trimmed.
     TwoWordName { offset: usize, text: String },
+    /// The block at `offset` has no closing `}`.
+    UnclosedBlock { offset: usize, block: Unclosed },
 }
 
 /// What a matching rule does: how far it reads, the token it gives, and its change of state. The
@@ -308,13 +316,15 @@ struct Index {
 }
 
 impl Index {
-    fn new(text: &str) -> Self {
+    /// The positions in `text` from `start` on.
+    fn new(text: &str, start: usize) -> Self {
         let mut line_breaks = Vec::new();
         let mut directions: [Vec<(usize, usize)>; 4] = Default::default();
         let mut markers: [Vec<usize>; 6] = Default::default();
         let mut open_braces = Vec::new();
         let bytes = text.as_bytes();
-        for (index, c) in text.char_indices() {
+        for (index, c) in text[start..].char_indices() {
+            let index = start + index;
             if is_line_term(c) {
                 line_breaks.push(index);
             } else if c == '{' {
@@ -442,13 +452,15 @@ fn descr_len(rest: &str) -> Option<usize> {
 /// `[\s\S]*?\n\s*"end note"`: the lazy match up to the first line break that is followed by blanks
 /// and the words `end note`. Returns the length, which ends with `end note`.
 fn end_note_len(rest: &str) -> Option<usize> {
-    rest.char_indices()
-        .filter(|&(_, c)| c == '\n')
-        .find_map(|(index, _)| {
-            let after = index + 1;
-            let at_word = after + ws_len(&rest[after..]);
-            ci_word(&rest[at_word..], "end note").map(|len| at_word + len)
-        })
+    let mut at = 0;
+    loop {
+        at += rest[at..].find('\n')?;
+        // The other line breaks of a run of blanks lead to the same word.
+        at += ws_len(&rest[at..]);
+        if let Some(len) = ci_word(&rest[at..], "end note") {
+            return Some(at + len);
+        }
+    }
 }
 
 /// The lexer. It reads the prepared text from the start and yields the tokens of the grammar.
@@ -510,6 +522,78 @@ fn class_ids_len(rest: &str, word: usize) -> usize {
 }
 
 impl<'a> Lexer<'a> {
+    fn new(text: &str) -> Self {
+        Self {
+            pos: 0,
+            states: StateStack::new(State::Initial),
+            done: false,
+            tokens: Vec::new(),
+            index: Index::new(text, 0),
+        }
+    }
+
+    /// Reads `text` to its end. On an error, the tokens before it are there.
+    ///
+    /// This follows Jison's `next()`: the input is marked done when it is empty, the rules are
+    /// tried once more on the empty input (which can still give a zero-length token), and then EOF
+    /// follows.
+    fn run(&mut self, text: &'a str) -> Result<(), ScanError> {
+        loop {
+            if self.done {
+                self.push(Kind::Eof, "", text.len());
+                break;
+            }
+            if self.pos == text.len() {
+                self.done = true;
+            }
+            self.token(text)?;
+        }
+        Ok(())
+    }
+
+    /// Whether a block can start here: nothing in one follows the rules of this grammar.
+    fn takes_block(&self) -> bool {
+        when(self.states.top(), &[State::Initial, State::Struct])
+    }
+
+    /// Reads the next token of `text`, if the text there gives one.
+    fn token(&mut self, text: &'a str) -> Result<(), ScanError> {
+        let start = self.pos;
+        if self.takes_block()
+            && let Some(block) = block_at(text, start, Host::State)
+        {
+            let len = block.map_err(|block| ScanError::UnclosedBlock {
+                offset: start,
+                block,
+            })?;
+            self.pos += len;
+            self.push(Kind::Block, &text[start..self.pos], start);
+            return Ok(());
+        }
+        let Some(hit) = self.rule(&text[start..], self.states.top())? else {
+            if self.pos == text.len() {
+                return Ok(());
+            }
+            return Err(ScanError::Unrecognized { offset: start });
+        };
+        // A zero-length match that changes no state would repeat forever; the grammar's rules
+        // never produce one away from the end, so this is a bug if it happens.
+        if hit.len == 0 && !hit.pop && hit.push.is_none() && start < text.len() {
+            return Err(ScanError::Unrecognized { offset: start });
+        }
+        self.pos += hit.len;
+        if hit.pop {
+            self.states.pop();
+        }
+        if let Some(state) = hit.push {
+            self.states.push(state);
+        }
+        if let Some((kind, value)) = hit.token {
+            self.push(kind, value, start);
+        }
+        Ok(())
+    }
+
     fn push(&mut self, kind: Kind, value: &'a str, start: usize) {
         self.tokens.push(Token { kind, value, start });
     }
@@ -897,6 +981,12 @@ impl<'a> Lexer<'a> {
             let len = run_len(rest, |c| {
                 !matches!(c, ':' | '\n' | '-' | '{') && !is_js_space(c)
             });
+            if len > 1 && rest[..len].ends_with('@') && rest[len..].starts_with('{') {
+                let end = rest.find(['}', '\n']).map_or(rest.len(), |end| {
+                    end + usize::from(rest[end..].starts_with('}'))
+                });
+                return found(Hit::token(end, Kind::Fold, &rest[..end]));
+            }
             if len > 0 {
                 return found(id_hit(&rest[..len], false, None));
             }
@@ -954,49 +1044,112 @@ const MARKERS: [(&str, Kind); 6] = [
     ("[[choice]]", Kind::Choice),
 ];
 
+/// Whether a statement that starts with `id` reads all of it as the id.
+pub(crate) fn reads_id(id: &str) -> bool {
+    let statement = format!("{id} --> x");
+    tokenize(&statement).is_ok_and(|tokens| {
+        tokens
+            .first()
+            .is_some_and(|token| token.kind == Kind::Id && token.value == id)
+    })
+}
+
 /// Tokenizes the prepared text. The last token is always [`Kind::Eof`].
-///
-/// This follows Jison's `next()`: the input is marked done when it is empty, the rules are tried
-/// once more on the empty input (which can still give a zero-length token), and then EOF follows.
 pub(crate) fn tokenize(text: &str) -> Result<Vec<Token<'_>>, ScanError> {
-    let mut lexer = Lexer {
-        pos: 0,
-        states: StateStack::new(State::Initial),
-        done: false,
-        tokens: Vec::new(),
-        index: Index::new(text),
-    };
-    loop {
-        if lexer.done {
-            lexer.push(Kind::Eof, "", text.len());
-            break;
-        }
-        if lexer.pos == text.len() {
-            lexer.done = true;
-        }
-        let start = lexer.pos;
-        let state = lexer.states.top();
-        let Some(hit) = lexer.rule(&text[start..], state)? else {
-            if lexer.pos == text.len() {
-                continue;
-            }
-            return Err(ScanError::Unrecognized { offset: start });
-        };
-        // A zero-length match that changes no state would repeat forever; the grammar's rules
-        // never produce one away from the end, so this is a bug if it happens.
-        if hit.len == 0 && !hit.pop && hit.push.is_none() && start < text.len() {
-            return Err(ScanError::Unrecognized { offset: start });
-        }
-        lexer.pos += hit.len;
-        if hit.pop {
-            lexer.states.pop();
-        }
-        if let Some(state) = hit.push {
-            lexer.states.push(state);
-        }
-        if let Some((kind, value)) = hit.token {
-            lexer.push(kind, value, start);
+    let mut lexer = Lexer::new(text);
+    lexer.run(text)?;
+    Ok(lexer.tokens)
+}
+
+/// The scanner as [`split`](crate::embed::split) uses it.
+pub(crate) struct Along {
+    pos: usize,
+    states: StateStack<State>,
+    /// The opener that the last call returned.
+    opener: Option<usize>,
+    stop: Stop,
+}
+
+/// Why [`Along`] stopped, which says what it takes to go on.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Stop {
+    /// Before a token that the next lines can be a part of. Its start condition says how it ends.
+    Open,
+    /// Before the quote of a string that is not closed so far. Without an end, the quote is a part
+    /// of an id.
+    OpenString,
+    /// No rule takes the text.
+    Error,
+}
+
+impl Along {
+    pub(crate) fn new() -> Self {
+        Self {
+            pos: 0,
+            states: StateStack::new(State::Initial),
+            opener: None,
+            stop: Stop::Open,
         }
     }
-    Ok(lexer.tokens)
+}
+
+impl embed::Along for Along {
+    fn next_opener(&mut self, text: &str) -> Option<usize> {
+        let mut lexer = Lexer {
+            pos: self.pos,
+            states: std::mem::replace(&mut self.states, StateStack::new(State::Initial)),
+            done: false,
+            tokens: Vec::new(),
+            index: Index::new(text, self.pos),
+        };
+        let found = loop {
+            let start = lexer.pos;
+            if self.opener != Some(start)
+                && lexer.takes_block()
+                && opener_at(text, start, Host::State).is_some()
+            {
+                self.opener = Some(start);
+                break self.opener;
+            }
+            let (depth, state) = (lexer.states.depth(), lexer.states.top());
+            if state == State::Initial
+                && let Some(string) = text[start..].strip_prefix('"')
+                && !string.contains('"')
+            {
+                self.stop = Stop::OpenString;
+                break None;
+            }
+            if lexer.token(text).is_err() {
+                // The parser finds the error again and reports it. A note without its end is none
+                // yet.
+                self.stop = if state == State::NoteText {
+                    Stop::Open
+                } else {
+                    Stop::Error
+                };
+                break None;
+            }
+            if lexer.pos == text.len() {
+                lexer.pos = start;
+                lexer.states.undo_rule(depth, state);
+                self.stop = Stop::Open;
+                break None;
+            }
+        };
+        self.pos = lexer.pos;
+        self.states = lexer.states;
+        found
+    }
+
+    fn goes_on_after(&self, line: &str) -> bool {
+        match (self.stop, self.states.top()) {
+            (Stop::Error, _) => false,
+            (Stop::OpenString, _) | (_, State::Quoted | State::FloatingNote) => line.contains('"'),
+            (_, State::AccDescrMultiline) => line.contains('}'),
+            (_, State::NoteText) => {
+                ci_word(line.trim_start_matches(is_js_space), "end note").is_some()
+            }
+            _ => true,
+        }
+    }
 }

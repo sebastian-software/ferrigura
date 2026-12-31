@@ -14,10 +14,7 @@ mod scanner;
 use ferrigura_model::er::ErDiagram;
 
 use crate::error::{ParseError, Source};
-use crate::preprocess::prepare;
-use crate::preprocess::{
-    cleanup_comments, encode_entities, remap_encoded_error, remove_directives,
-};
+use crate::preprocess::{Visible, prepare};
 
 pub use db::{ErDb, Member};
 
@@ -29,15 +26,13 @@ pub fn parse(raw: &str) -> Result<ErDiagram, ParseError> {
 
 /// Parses an already prepared source.
 pub fn parse_prepared(prepared: &crate::preprocess::Prepared) -> Result<ErDiagram, ParseError> {
-    let without_directives = remove_directives(&prepared.text);
-    let cleaned = cleanup_comments(&without_directives);
-    let text = encode_entities(&cleaned) + "\n";
+    let visible = Visible::new(prepared);
+    let text = visible.encoded() + "\n";
     let mut db = ErDb::new();
     if let Some(title) = &prepared.title {
         db.set_diagram_title(title);
     }
-    parse_text(&text, prepared.line_offset, db)
-        .map_err(|error| remap_encoded_error(&cleaned, prepared.line_offset, error))
+    parse_text(&text, prepared.line_offset, db).map_err(|error| visible.error(error))
 }
 
 /// Parses ER text with the grammar and the DB alone: no front matter, no directives, no comments,

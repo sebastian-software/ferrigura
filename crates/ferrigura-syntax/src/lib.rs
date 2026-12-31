@@ -17,6 +17,7 @@
 
 mod common;
 mod cursor;
+mod embed;
 mod entities;
 mod error;
 pub mod flowchart;
@@ -183,6 +184,17 @@ pub fn requests_elk(prepared: &preprocess::Prepared) -> bool {
     with_header(prepared, |header| header.starts_with("flowchart-elk"))
 }
 
+/// The word at the place of the header, for the message about a text that names no diagram type.
+#[must_use]
+pub fn header_word(prepared: &preprocess::Prepared) -> String {
+    with_header(prepared, |rest| {
+        rest.split(|c: char| text::is_js_space(c) || "{[(;:".contains(c))
+            .next()
+            .unwrap_or_default()
+            .to_owned()
+    })
+}
+
 /// Calls `read` with the text from the diagram's header on: the prepared text without its
 /// directives, comment lines and front matter, from its first line that is not one of them.
 fn with_header<T>(prepared: &preprocess::Prepared, read: impl FnOnce(&str) -> T) -> T {
@@ -255,7 +267,7 @@ pub fn detect_unsupported(text: &str) -> Option<&'static str> {
 /// # Errors
 /// Returns a positioned error for invalid YAML front matter or an unrecognized diagram header.
 pub fn prepare_and_detect(text: &str) -> Result<(preprocess::Prepared, DiagramType), ParseError> {
-    let source = preprocess::prepare(text)?;
+    let mut source = preprocess::prepare(text)?;
     let Some(kind) = detect_prepared(&source) else {
         return Err(ParseError {
             line: 1,
@@ -263,7 +275,18 @@ pub fn prepare_and_detect(text: &str) -> Result<(preprocess::Prepared, DiagramTy
             message: "no diagram type detected".to_owned(),
         });
     };
+    split_blocks(&mut source, kind);
     Ok((source, kind))
+}
+
+/// Takes the embedded diagrams out of the text of a type that has them. Their directives are their
+/// own, so this comes before anything reads the directives of the text.
+fn split_blocks(source: &mut preprocess::Prepared, kind: DiagramType) {
+    match kind {
+        DiagramType::Flowchart => flowchart::split_blocks(source),
+        DiagramType::State => state::split_blocks(source),
+        _ => {}
+    }
 }
 
 /// Parses a diagram of any type this crate covers, detecting its type first.

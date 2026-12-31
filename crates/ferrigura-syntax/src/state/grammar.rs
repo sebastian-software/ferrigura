@@ -6,15 +6,20 @@
 //! The DB calls that the actions make at parse time are made here as well, in source order: the
 //! divider counter (`getDividerId`) and the accessibility setters.
 
+use std::collections::HashMap;
+
+use ferrigura_model::embed::EmbeddedDiagram;
 use ferrigura_model::state::{
     ApplyClassStmt, ClassDefStmt, ClickStmt, Description, DirStmt, Note, RelationStmt, StateStmt,
     Statement, StyleStmt,
 };
 
 use super::scanner::{Kind, ScanError, Token};
+use crate::embed::{Bodies, Body, Host};
 use crate::error::{ParseError, Source};
 use crate::sanitize::sanitize_text;
 use crate::text::{js_trim, newline_then_space_to_newline, strip_leading_space};
+use crate::yaml::{self, Yaml};
 
 /// What the grammar gives for a whole diagram: the root statements and the header values the DB
 /// holds after the parse.
@@ -24,6 +29,10 @@ pub(crate) struct Parsed {
     pub acc_descr: String,
     /// The statements that the grammar takes and that have no effect.
     pub warnings: Vec<String>,
+    /// The embedded diagrams, in source order.
+    pub blocks: Vec<EmbeddedDiagram>,
+    /// The offset of the opener of each of them.
+    pub openers: Vec<usize>,
 }
 
 /// Maps a scanner error to a parse error at its position.
@@ -37,6 +46,7 @@ pub(crate) fn scan_error(source: &Source<'_>, error: ScanError) -> ParseError {
                 js_trim(&text)
             ),
         ),
+        ScanError::UnclosedBlock { offset, block } => source.error(offset, block.message()),
     }
 }
 
@@ -61,19 +71,43 @@ pub(crate) struct Parser<'a> {
     acc_title: String,
     acc_descr: String,
     warnings: Vec<String>,
+    /// Whether the text has a block at all, before or after the current token.
+    has_blocks: bool,
+    bodies: Bodies<'a>,
+    blocks: Vec<EmbeddedDiagram>,
+    /// The offset of the opener of each of `blocks`.
+    openers: Vec<usize>,
+    /// The index in `blocks` of each block id.
+    block_index: HashMap<String, usize>,
+    /// The ids that a `@{ view: collapsed }` statement names, with its offset.
+    folds: Vec<(&'a str, usize)>,
+    /// The states that a statement gives a description, a body or a kind, with its offset.
+    described: Vec<(String, usize)>,
 }
 
 impl<'a> Parser<'a> {
-    pub(crate) fn new(source: Source<'a>, tokens: Vec<Token<'a>>) -> Self {
+    pub(crate) fn new(
+        source: Source<'a>,
+        tokens: Vec<Token<'a>>,
+        bodies: Option<&'a [Body]>,
+    ) -> Self {
+        let has_blocks = tokens.iter().any(|token| token.kind == Kind::Block);
         Self {
             source,
             tokens,
+            has_blocks,
             pos: 0,
             depth: 0,
             divider_count: 0,
             acc_title: String::new(),
             acc_descr: String::new(),
             warnings: Vec::new(),
+            bodies: Bodies::new(Host::State, bodies, source),
+            blocks: Vec::new(),
+            openers: Vec::new(),
+            block_index: HashMap::new(),
+            folds: Vec::new(),
+            described: Vec::new(),
         }
     }
 
@@ -99,12 +133,40 @@ impl<'a> Parser<'a> {
         }
         self.expect(Kind::Sd, "'stateDiagram' at the start of the diagram")?;
         let document = self.document(false)?;
+        self.finish_blocks()?;
         Ok(Parsed {
             document,
             acc_title: self.acc_title,
             acc_descr: self.acc_descr,
             warnings: self.warnings,
+            blocks: self.blocks,
+            openers: self.openers,
         })
+    }
+
+    /// What needs the whole text, since a block may come after the statements that name it: the
+    /// folds, and the ids that belong to a block and to another state.
+    fn finish_blocks(&mut self) -> Result<(), ParseError> {
+        for &(id, offset) in &self.folds {
+            let Some(&index) = self.block_index.get(id) else {
+                return Err(self.source.error(
+                    offset,
+                    format!("`@{{ view: collapsed }}` folds a `mermaid` block, and `{id}` is not one. Folding other states is not supported."),
+                ));
+            };
+            self.blocks[index].folded = true;
+        }
+        match self
+            .described
+            .iter()
+            .find(|(id, _)| self.block_index.contains_key(id))
+        {
+            Some((id, offset)) => Err(self.source.error(
+                *offset,
+                format!("Duplicate id `{id}`: it names the `mermaid {id}` block, so it cannot also be a composite state or a state with a description. Rename the state, or drop its description and body to refer to the block."),
+            )),
+            None => Ok(()),
+        }
     }
 
     fn token(&self) -> Token<'a> {
@@ -173,8 +235,11 @@ impl<'a> Parser<'a> {
                 }
                 Kind::StructStop if in_composite => return Ok(document),
                 Kind::Eof if !in_composite => return Ok(document),
+                Kind::Fold => self.fold()?,
                 _ => {
+                    let start = self.token().start;
                     let statement = self.statement()?;
+                    self.note_described(&statement, start);
                     if !matches!(&statement, Statement::Text(text) if text == "nl") {
                         document.push(statement);
                     }
@@ -187,6 +252,7 @@ impl<'a> Parser<'a> {
     /// statements.
     fn statement(&mut self) -> Result<Statement, ParseError> {
         match self.kind() {
+            Kind::Block => self.block(),
             Kind::ClassDef => self.class_def(),
             Kind::Style => self.style(),
             Kind::Class => self.css_class(),
@@ -228,6 +294,74 @@ impl<'a> Parser<'a> {
             Kind::Click => self.click(),
             Kind::HideEmpty | Kind::Scale => self.keyword_line(),
             _ => Err(self.error_here("a statement")),
+        }
+    }
+
+    /// An embedded diagram: a state with the id of the block.
+    fn block(&mut self) -> Result<Statement, ParseError> {
+        let token = self.token();
+        let block = self.bodies.block(token.value, token.start);
+        let error = |message: String| self.source.error(token.start, message);
+        let block = block.map_err(error)?;
+        let id = block.id.clone();
+        if id == "root" {
+            return Err(error("The id `root` belongs to the diagram itself. Give the `mermaid root` block another id.".to_owned()));
+        }
+        if self.block_index.contains_key(&id) {
+            return Err(error(format!(
+                "Duplicate block id `{id}`: another `mermaid {id}` block has it. Give each block its own id."
+            )));
+        }
+        self.bump();
+        self.block_index.insert(id.clone(), self.blocks.len());
+        self.blocks.push(block);
+        self.openers.push(token.start);
+        let mut state = StateStmt::new(id, Some("default"));
+        state.description = Some(Description::Text(String::new()));
+        Ok(Statement::State(state))
+    }
+
+    /// `<id>@{ view: collapsed }`, which folds a block and does nothing else.
+    fn fold(&mut self) -> Result<(), ParseError> {
+        let token = self.bump();
+        let (id, data) = token.value.split_once("@{").unwrap_or((token.value, ""));
+        let Some(data) = data.strip_suffix('}') else {
+            return Err(self.source.error(
+                token.start,
+                "Unclosed `@{`: add `}` at the end of the line to close it.",
+            ));
+        };
+        let folds = matches!(
+            yaml::load_without_properties(&format!("{{\n{data}\n}}")),
+            Ok(Some(Yaml::Mapping(pairs))) if matches!(
+                pairs.as_slice(),
+                [(key, Yaml::String(view))] if key == "view" && view == "collapsed"
+            )
+        );
+        if !folds {
+            return Err(self.source.error(
+                token.start,
+                "`@{ … }` in a state diagram takes only `view: collapsed`, which folds a `mermaid` block.",
+            ));
+        }
+        self.folds.push((id, token.start));
+        Ok(())
+    }
+
+    /// Keeps the id of a statement that says what a state is, for the check against the blocks.
+    fn note_described(&mut self, statement: &Statement, offset: usize) {
+        let Statement::State(state) = statement else {
+            return;
+        };
+        let described = state.doc.is_some()
+            || match &state.description {
+                Some(Description::Text(text)) => !text.is_empty(),
+                Some(Description::List(_)) => true,
+                None => false,
+            }
+            || matches!(state.kind.as_deref(), Some("fork" | "join" | "choice"));
+        if described && self.has_blocks {
+            self.described.push((js_trim(&state.id).to_owned(), offset));
         }
     }
 

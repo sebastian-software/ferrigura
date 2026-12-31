@@ -169,7 +169,9 @@ pub fn flowchart() -> Plugin {
         read: read_flowchart,
         render: render_flowchart,
         warnings: |prepared, found| {
-            parse_flowchart(prepared).map(|(diagram, parsed)| found.flowchart(&diagram, parsed))
+            let (diagram, parsed) = parse_flowchart(prepared)?;
+            found.flowchart(&diagram, parsed);
+            prepared.block_warnings(&diagram.blocks, found)
         },
     }
 }
@@ -329,7 +331,11 @@ pub fn state() -> Plugin {
         kind: DiagramType::State,
         read: read_state,
         render: render_state,
-        warnings: |prepared, found| parse_state(prepared).map(|(_, parsed)| found.parsed(parsed)),
+        warnings: |prepared, found| {
+            let (diagram, parsed) = parse_state(prepared)?;
+            found.parsed(parsed);
+            prepared.block_warnings(&diagram.blocks, found)
+        },
     }
 }
 
@@ -347,6 +353,7 @@ fn render_state(prepared: &Prepared<'_>, _options: &RenderOptions) -> Result<Str
     section.tone = prepared.tone;
     section.roles = ferrigura_render::style::Roles::State;
     let (diagram, _) = parse_state(prepared)?;
+    section.blocks = prepared.blocks(&diagram.blocks)?;
     state_render::render(&Context {
         fonts: prepared.fonts,
         diagram: &diagram,

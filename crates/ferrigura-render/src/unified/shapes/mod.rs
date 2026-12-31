@@ -22,6 +22,7 @@ mod composite;
 mod containers;
 mod cylinder;
 mod decorated;
+mod embedded;
 mod er_box;
 mod icon;
 mod intersect;
@@ -247,6 +248,8 @@ pub fn node_label(
             .or(width)
             .or_else(|| node.width.filter(|width| *width != 0.0))
             .unwrap_or(default_width),
+        // The title of a block stays on one line.
+        Some(Kind::Embedded) => f64::INFINITY,
         _ => width
             .or_else(|| node.width.filter(|width| *width != 0.0))
             .unwrap_or(match kind {
@@ -393,16 +396,8 @@ pub(crate) fn write_node_svg_with_resolved(
     let y = node.y.unwrap_or(0.0);
     let group_attributes = &shape.group_attributes;
 
-    let resolved_link = if remapped_link.is_some() {
-        None
-    } else {
-        node.link
-            .as_deref()
-            .map(ferrigura_syntax::url::resolve_url_entity_placeholders)
-    };
-    let link = remapped_link
-        .or(resolved_link.as_deref())
-        .map(|link| guard_url(link, loose));
+    let address = link_address(node, remapped_link);
+    let link = address.as_deref().map(|link| guard_url(link, loose));
 
     let push_transform = |out: &mut String| {
         out.push_str(" transform=\"translate(");
@@ -438,9 +433,7 @@ pub(crate) fn write_node_svg_with_resolved(
         // 80-133): the anchor has no transform, and the tooltip is on the anchor and on the node.
         Some(link) if links == LinkForm::PostRender => {
             close_anchor = true;
-            out.push_str("<a xlink:href=\"");
-            escape_url_attr_into(out, link);
-            out.push('"');
+            write_anchor(out, link, None);
             push_title(out);
             out.push_str("><g class=\"");
             escape_into(out, &class);
@@ -453,14 +446,7 @@ pub(crate) fn write_node_svg_with_resolved(
         // With a link the `<a>` takes the look and the position, and the `<g>` the class and id.
         Some(link) => {
             close_anchor = true;
-            out.push_str("<a xlink:href=\"");
-            escape_url_attr_into(out, link);
-            out.push('"');
-            if let Some(target) = node.link_target.as_deref() {
-                out.push_str(" target=\"");
-                escape_into(out, target);
-                out.push('"');
-            }
+            write_anchor(out, link, node.link_target.as_deref());
             push_data_look(out);
             push_transform(out);
             out.push_str("><g class=\"");
@@ -526,6 +512,50 @@ pub enum LinkForm {
     Flowchart,
     /// The state diagram's: `<a>` around the node, with the tooltip.
     PostRender,
+}
+
+/// The address that the link of a node opens; `remapped_link` replaces the author's.
+fn link_address<'a>(
+    node: &'a Node,
+    remapped_link: Option<&'a str>,
+) -> Option<std::borrow::Cow<'a, str>> {
+    remapped_link.map(std::borrow::Cow::Borrowed).or_else(|| {
+        node.link
+            .as_deref()
+            .map(ferrigura_syntax::url::resolve_url_entity_placeholders)
+    })
+}
+
+/// Opens the start tag of a link, which the caller closes.
+fn write_anchor(out: &mut String, link: &str, target: Option<&str>) {
+    out.push_str("<a xlink:href=\"");
+    escape_url_attr_into(out, link);
+    out.push('"');
+    if let Some(target) = target {
+        out.push_str(" target=\"");
+        escape_into(out, target);
+        out.push('"');
+    }
+}
+
+/// The start tag of a link beside the node's own one, for what a node with a link draws outside its
+/// group (`crate::unified::embed`); `None` for a node without a link.
+pub(crate) fn link_open(
+    node: &Node,
+    links: LinkForm,
+    loose: bool,
+    remapped_link: Option<&str>,
+) -> Option<String> {
+    let address = link_address(node, remapped_link)?;
+    let target = node.link_target.as_deref();
+    let mut out = String::new();
+    write_anchor(
+        &mut out,
+        guard_url(&address, loose),
+        target.filter(|_| links == LinkForm::Flowchart),
+    );
+    out.push('>');
+    Some(out)
 }
 
 /// Draws a node's shape, as `insertNode` does with the shape's handler.
@@ -620,6 +650,11 @@ pub fn draw(input: &ShapeInput<'_>) -> Result<ShapeOutput, RenderError> {
         Kind::BpmnDataStore => bpmn::data_store(input),
         Kind::BpmnAnnotation => bpmn::annotation(input),
         Kind::ErBox => return er_box::er_box(input),
+        Kind::Embedded => {
+            let (part, more) = embedded::embedded(input)?;
+            texts = more;
+            part
+        }
         Kind::Composite => composite::composite(input),
         Kind::ClassBox => {
             let class_box::ClassBoxOutput { part, texts: rows } = class_box::class_box(input)?;

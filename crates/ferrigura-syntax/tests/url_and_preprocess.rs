@@ -132,6 +132,15 @@ fn url_sanitization_handles_placeholders_ports_ipv4_schemes_and_obfuscations() {
 }
 
 #[test]
+fn a_flowchart_text_loses_its_comment_lines() {
+    let text = "\n%% a comment\nflowchart LR\n\n\n  %% another\n  A --> B %% stays\n%%{init: {}}%%";
+    assert_eq!(
+        ferrigura_syntax::flowchart::clean_comments(text),
+        "flowchart LR\n  A --> B %% stays\n%%{init: {}}%%"
+    );
+}
+
+#[test]
 fn preprocess_covers_front_matter_utf16_errors_comments_and_diagram_scanners() {
     // Leading "---" that is NOT a closed front matter block returns Prepared untouched.
     let unclosed = preprocess::prepare("---\nflowchart TD\nA --> B\n").expect("unclosed fence");

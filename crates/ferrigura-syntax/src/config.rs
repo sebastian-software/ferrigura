@@ -17,21 +17,27 @@ use ferrigura_model::value::Value;
 
 use crate::text::{is_js_space, is_line_term, is_word};
 use crate::yaml::Yaml;
-use crate::{DiagramType, ParseError, detect_prepared, preprocess};
+use crate::{DiagramType, ParseError, detect_prepared, embed, preprocess, split_blocks};
 
 /// Reads the configuration that the text carries; see the module documentation. An `init` directive
 /// with arguments, in a text that no diagram type is detected in, is an error.
 pub fn read(text: &str) -> Result<Value, ParseError> {
     let prepared = preprocess::prepare(text)?;
-    let diagram = detect_prepared(&prepared);
-    read_prepared(&prepared, diagram)
+    read_prepared(&prepared, detect_prepared(&prepared))
 }
 
-/// Reads configuration from a prepared source and its detected diagram type.
+/// Reads configuration from a prepared source and its detected diagram type. The directives of its
+/// embedded diagrams are not a part of it.
 pub fn read_prepared(
     prepared: &preprocess::Prepared,
     diagram: Option<DiagramType>,
 ) -> Result<Value, ParseError> {
+    let prepared = match diagram {
+        Some(kind @ (DiagramType::Flowchart | DiagramType::State)) => {
+            &*embed::ready(prepared, |source| split_blocks(source, kind))
+        }
+        _ => prepared,
+    };
     let front_matter = front_matter_config(&prepared.front_matter);
     let diagram = diagram.map(DiagramType::config_key);
     let found = directives(&prepared.text);

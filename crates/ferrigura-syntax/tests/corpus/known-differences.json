@@ -48,25 +48,6 @@
     "xychart/xychart-cases/md-string-dead-rule-text",
     "xychart/xychart-cases/md-string-dead-rule-upper"
   ],
-  "Ferrigura does not read diagrams inside the blocks of a flowchart or a state diagram.": [
-    "e2e/flowchart/baseline/embedded/class-untitled.mmd",
-    "e2e/flowchart/baseline/embedded/eventmodeling-data-indented.mmd",
-    "e2e/flowchart/baseline/embedded/folded-in-subgraph.mmd",
-    "e2e/flowchart/baseline/embedded/folded.mmd",
-    "e2e/flowchart/baseline/embedded/in-subgraph.mmd",
-    "e2e/flowchart/baseline/embedded/mindmap-and-pie.mmd",
-    "e2e/flowchart/baseline/embedded/nested-four-deep.mmd",
-    "e2e/flowchart/baseline/embedded/nested-three-levels.mmd",
-    "e2e/flowchart/baseline/embedded/sequence-titled.mmd",
-    "e2e/flowchart/baseline/embedded/state-braces.mmd",
-    "e2e/flowchart/nightly-check/embedded/987-unmentioned-node.mmd",
-    "e2e/state-diagram-v2/baseline/embedded/eventmodeling-data-indented.mmd",
-    "e2e/state-diagram-v2/baseline/embedded/flowchart-nested.mmd",
-    "e2e/state-diagram-v2/baseline/embedded/folded-in-composite.mmd",
-    "e2e/state-diagram-v2/baseline/embedded/folded.mmd",
-    "e2e/state-diagram-v2/baseline/embedded/in-composite.mmd",
-    "e2e/state-diagram-v2/baseline/embedded/sequence-titled.mmd"
-  ],
   "The text is an info diagram, which ferrigura does not draw.": [
     "e2e/state-diagram-v2/nightly-check/v2-should-render-a-simple-info.mmd"
   ],

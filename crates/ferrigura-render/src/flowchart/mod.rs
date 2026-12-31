@@ -34,7 +34,7 @@ use crate::RenderError;
 use crate::context::Context;
 use crate::unified::geom::BBox;
 use crate::unified::pipeline::{self, Measured, cover};
-use crate::unified::{Config, Section, edges, markers};
+use crate::unified::{Config, Section, edges, embed, markers};
 
 pub use crate::unified::pipeline::ElkStages;
 
@@ -46,6 +46,7 @@ fn measure(
     merge: bool,
 ) -> Result<Measured, RenderError> {
     let mut data = data::get_data(input.diagram, input.section, input.globals);
+    embed::attach(&mut data, &input.diagram.blocks, input.section.blocks);
     // Mermaid 13 reads a flowchart's labels as plain text unless they are markdown strings.
     data.read_labels(
         input
@@ -196,6 +197,7 @@ fn paint_measured(
         input.section.tone,
         overridden,
     );
+    let style = embed::scoped(style, &painted, id, input.theme);
     let markers = edges::markers(id);
     let defs = style::shadow_defs(id, input.section.tone);
     Ok(pipeline::assemble_svg(&pipeline::SvgDocument {

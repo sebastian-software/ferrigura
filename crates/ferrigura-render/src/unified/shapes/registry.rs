@@ -94,6 +94,8 @@ pub(super) enum Kind {
     ErBox,
     // The composite (`composite.ts`).
     Composite,
+    // The node of an embedded diagram.
+    Embedded,
 }
 
 /// The shape a name stands for, with `rect` taken as `roundedRect` when it has both radii
@@ -193,6 +195,7 @@ pub(super) fn resolve_with_radii(name: &str, rounded: bool) -> Option<Kind> {
         "bpmn-annotation" => Kind::BpmnAnnotation,
         "erBox" => Kind::ErBox,
         "composite" => Kind::Composite,
+        crate::unified::embed::SHAPE => Kind::Embedded,
         _ => return None,
     })
 }

@@ -16,10 +16,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use ferrigura_model::gantt::GanttDiagram;
 
 use crate::error::{ParseError, Source};
-use crate::preprocess::prepare;
-use crate::preprocess::{
-    cleanup_comments, encode_entities, remap_encoded_error, remove_directives,
-};
+use crate::preprocess::{Visible, prepare};
 use crate::url::SecurityLevel;
 
 /// Options of the parser.
@@ -101,9 +98,8 @@ pub fn parse_prepared_with_warnings_and_security(
 ) -> Result<(GanttDiagram, Vec<String>), ParseError> {
     // `Diagram.fromText`: the directives and comment lines go, then the entities are encoded and a
     // line break is added for the grammar.
-    let without_directives = remove_directives(&prepared.text);
-    let cleaned = cleanup_comments(&without_directives);
-    let text = encode_entities(&cleaned) + "\n";
+    let visible = Visible::new(prepared);
+    let text = visible.encoded() + "\n";
     let source = Source::new(&text, prepared.line_offset);
 
     let mut db = db::Db::new(options.now as f64, security_level);
@@ -116,6 +112,6 @@ pub fn parse_prepared_with_warnings_and_security(
             db.get_tasks()
                 .map_err(|error| source.error(error.offset, error.message))
         })
-        .map_err(|error| remap_encoded_error(&cleaned, prepared.line_offset, error))?;
+        .map_err(|error| visible.error(error))?;
     Ok(db.into_model())
 }

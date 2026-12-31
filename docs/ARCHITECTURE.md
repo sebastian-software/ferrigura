@@ -18,6 +18,8 @@ The addon catches unwinding Rust panics at the Node.js boundary and throws JavaS
 
 The facade, `ferrigura`, ties it together: `Renderer::new(config)` resolves the configuration once, `renderer.render(text)` returns the SVG, and `ferrigura::render(text, config)` is the shorthand. Each diagram type is a plugin of the renderer: `Renderer::new` registers all of them, and `Renderer::builder(config).with(diagrams::sequence())` registers only the types a program draws, so that it links only those; the Node addon picks them with one cargo feature per type, all by default ([0020](./decisions/0020-diagram-types-as-plugins.md)).
 
+A flowchart or a state diagram can [embed other diagrams](./decisions/0029-embedded-diagrams.md) in its nodes. Its parser keeps the text of each block unread. The facade draws it through the plugin of its type, with the configuration of the diagram around it, and passes the finished drawing to the renderer, which sets it into the node.
+
 Render options are separate from Mermaid configuration. Every diagram type is drawn in ferrigura's own look and with its own measures ([0023](./decisions/0023-the-default-rendering.md)): its colors are laid under the user's theme variables, the style sheet and shapes add hairline outlines, roles, rounded corners and soft shadows, and for the graphs nodes, spacings and group paddings are sized anew before the unchanged layout engine runs, with steps of its own around the engine; sequence diagrams and mindmaps have a layout of their own, and the charts take the look on their layout. Render options are passed to each plugin per render and do not change the cached configuration.
 
 Flowchart, Gantt, mind map, pie, and XY chart accept optional
@@ -67,7 +69,7 @@ Licenses follow the sources of the ported code ([0013](./decisions/0013-licenses
 
 What ferrigura does not do, on purpose or not yet:
 
-Rendering is synchronous. The host-controlled `maxTextSize` and `maxEdges` limits bound input size and flowchart edges, but do not impose a time or memory deadline. A service accepting untrusted diagrams can run renders in a separate process with its own time and memory limits and terminate that process when needed.
+Rendering is synchronous. The host-controlled `maxTextSize` and `maxEdges` limits bound input size and flowchart edges, those of embedded diagrams included, but do not impose a time or memory deadline. A service accepting untrusted diagrams can run renders in a separate process with its own time and memory limits and terminate that process when needed.
 
 - **Out of scope:** the diagram types of Mermaid other than the ten ferrigura draws, which give an error that names them ([0024](./decisions/0024-a-fixed-list-of-diagram-types.md)); browsers and WebAssembly, raster output, Mermaid's JavaScript API and callbacks ([0006](./decisions/0006-rust-only-no-browser.md)); HTML labels and math in labels ([0009](./decisions/0009-svg-text-labels.md)); `look: handDrawn`; the dagre layout and the ELK algorithms other than Layered ([0012](./decisions/0012-layout-engines-ported-exactly.md)); Mermaid's classic themes ([0011](./decisions/0011-themes-as-css-variables.md)).
 - **Font coverage:** hosts can register primary and fallback faces beyond the verified defaults. For uncovered characters, embedded SVG uses the primary missing glyph and carries the original label for accessibility. In name-only mode, viewers may substitute another font. Character coverage alone does not establish complete shaping or bidirectional layout for every writing system. See [font inputs](./fonts.md).

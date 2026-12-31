@@ -81,9 +81,9 @@ pub fn footer_band(actor_y: f64, text_height: f64) -> Band {
 
 /// The lifeline of an actor: a `line` from its center down to `y2 = 2000`, which
 /// `fixLifeLineHeights` clips later (`svgDraw.js:400-412`).
-fn lifeline(actor_cnt: i64, centre: f64, center_y: f64, name: &str) -> Element {
+fn lifeline(id: &str, actor_cnt: i64, centre: f64, center_y: f64, name: &str) -> Element {
     Element::new("line")
-        .with("id", format!("actor{actor_cnt}"))
+        .with("id", format!("{id}-actor{actor_cnt}"))
         .with_num("x1", centre)
         .with_num("y1", center_y)
         .with_num("x2", centre)
@@ -94,6 +94,21 @@ fn lifeline(actor_cnt: i64, centre: f64, center_y: f64, name: &str) -> Element {
         .with("name", name)
         .with("data-et", "life-line")
         .with("data-id", name)
+}
+
+/// The arrowhead on the circle of a control actor.
+fn control_marker(id: &str) -> Element {
+    Element::new("defs").child(
+        Element::new("marker")
+            .with("id", format!("{}-filled-head-control", id))
+            .with("refX", "11")
+            .with("refY", "5.8")
+            .with("markerWidth", "20")
+            .with("markerHeight", "28")
+            .with("orient", "172.5")
+            .with("stroke-width", "1.2")
+            .child(Element::new("path").with("d", "M 14.4 5.6 L 7.2 10.4 L 8.8 5.6 L 7.2 0.8 Z")),
+    )
 }
 
 /// A property of the actor, when it is a non-empty string (`actor.properties?.class`).
@@ -296,8 +311,8 @@ impl Renderer<'_> {
         if !footer {
             let cnt = self.next_lifeline(index);
             let centre = actor.x + actor.width / 2.0;
-            lifeline_element = lifeline(cnt, centre, actor_y + actor.height, actor.name);
-            group = Element::new("g").with("id", format!("root-{cnt}"));
+            lifeline_element = lifeline(self.id, cnt, centre, actor_y + actor.height, actor.name);
+            group = Element::new("g").with("id", format!("{}-root-{cnt}", self.id));
             if neo {
                 group.set("data-look", "neo");
             }
@@ -355,8 +370,8 @@ impl Renderer<'_> {
         if !footer {
             let cnt = self.next_lifeline(index);
             let centre = actor.x + actor.width / 2.0;
-            lifeline_element = lifeline(cnt, centre, actor_y + actor.height, actor.name);
-            group = Element::new("g").with("id", format!("root-{cnt}"));
+            lifeline_element = lifeline(self.id, cnt, centre, actor_y + actor.height, actor.name);
+            group = Element::new("g").with("id", format!("{}-root-{cnt}", self.id));
             if neo {
                 group.set("data-look", "neo");
             }
@@ -401,8 +416,8 @@ impl Renderer<'_> {
         if !footer {
             let cnt = self.next_lifeline(index);
             let centre = actor.x + actor.width / 2.0;
-            lifeline_element = lifeline(cnt, centre, actor_y + actor.height, actor.name);
-            group = Element::new("g").with("id", format!("root-{cnt}"));
+            lifeline_element = lifeline(self.id, cnt, centre, actor_y + actor.height, actor.name);
+            group = Element::new("g").with("id", format!("{}-root-{cnt}", self.id));
             if neo {
                 group.set("data-look", "neo");
             }
@@ -488,8 +503,8 @@ impl Renderer<'_> {
                 Some(band) => band.lifeline_start_y,
                 None => actor_y + actor.height + 2.0 * self.conf.box_text_margin,
             };
-            lifeline_element = lifeline(cnt, centre, center_y, actor.name);
-            group = Element::new("g").with("id", format!("root-{cnt}"));
+            lifeline_element = lifeline(self.id, cnt, centre, center_y, actor.name);
+            group = Element::new("g").with("id", format!("{}-root-{cnt}", self.id));
             if neo {
                 group.set("data-look", "neo");
             }
@@ -589,22 +604,16 @@ impl Renderer<'_> {
             Some(band) => band.glyph_bottom_y - radius,
             None => actor_y + 12.0,
         };
-        let mut lifeline_element = None;
-        let cnt = if footer {
-            self.actor_cnt
-        } else {
-            self.next_lifeline(index)
-        };
-        if !footer {
-            let centre = actor.x + actor.width / 2.0;
-            let center_y = match band {
-                Some(band) => band.lifeline_start_y,
-                None => actor_y + 80.0,
-            };
-            lifeline_element = Some(lifeline(cnt, centre, center_y, actor.name));
-        }
-        self.place_beside(lifeline_element);
         let centre = actor.x + actor.width / 2.0;
+        let center_y = match band {
+            Some(band) => band.lifeline_start_y,
+            None => actor_y + 80.0,
+        };
+        let lifeline_element = (!footer).then(|| {
+            let cnt = self.next_lifeline(index);
+            lifeline(self.id, cnt, centre, center_y, actor.name)
+        });
+        self.place_beside(lifeline_element);
         let mut act = Element::new("g")
             .with(
                 "class",
@@ -616,7 +625,6 @@ impl Renderer<'_> {
             .with("name", actor.name);
         act.push_child(
             Element::new("line")
-                .with("id", format!("actor-man-torso{cnt}"))
                 .with_num("x1", centre - radius * 2.5)
                 .with_num("y1", icon_center_y)
                 .with_num("x2", centre - 15.0)
@@ -624,7 +632,6 @@ impl Renderer<'_> {
         );
         act.push_child(
             Element::new("line")
-                .with("id", format!("actor-man-arms{cnt}"))
                 .with_num("x1", centre - radius * 2.5)
                 .with_num("y1", icon_center_y - 10.0)
                 .with_num("x2", centre - radius * 2.5)
@@ -696,30 +703,12 @@ impl Renderer<'_> {
             None => actor_y + 32.0,
         };
         let r = 22.0;
-        let mut lifeline_element = None;
-        let cnt = if footer {
-            self.actor_cnt
-        } else {
-            self.next_lifeline(index)
-        };
-        if !footer {
-            lifeline_element = Some(lifeline(cnt, centre, center_y, actor.name));
-        }
+        let lifeline_element = (!footer).then(|| {
+            let cnt = self.next_lifeline(index);
+            lifeline(self.id, cnt, centre, center_y, actor.name)
+        });
         self.place_beside(lifeline_element);
 
-        let marker = Element::new("defs").child(
-            Element::new("marker")
-                .with("id", format!("{}-filled-head-control", self.id))
-                .with("refX", "11")
-                .with("refY", "5.8")
-                .with("markerWidth", "20")
-                .with("markerHeight", "28")
-                .with("orient", "172.5")
-                .with("stroke-width", "1.2")
-                .child(
-                    Element::new("path").with("d", "M 14.4 5.6 L 7.2 10.4 L 8.8 5.6 L 7.2 0.8 Z"),
-                ),
-        );
         let mut act = Element::new("g")
             .with(
                 "class",
@@ -728,8 +717,11 @@ impl Renderer<'_> {
                     if footer { "actor-bottom" } else { "actor-top" }
                 ),
             )
-            .with("name", actor.name)
-            .child(marker);
+            .with("name", actor.name);
+        // One marker serves every control actor.
+        if !std::mem::replace(&mut self.control_marker, true) {
+            act.push_child(control_marker(self.id));
+        }
         let filter = if neo {
             format!("url(#{}-drop-shadow)", self.id)
         } else {
@@ -829,15 +821,10 @@ impl Renderer<'_> {
             // Classic: the circle's extent plus the label box's height (`:936-937`).
             self.layout.actors[index].height = 2.0 * r + self.conf.label_box_height;
         }
-        let mut lifeline_element = None;
-        let cnt = if footer {
-            self.actor_cnt
-        } else {
-            self.next_lifeline(index)
-        };
-        if !footer {
-            lifeline_element = Some(lifeline(cnt, centre, center_y, actor.name));
-        }
+        let lifeline_element = (!footer).then(|| {
+            let cnt = self.next_lifeline(index);
+            lifeline(self.id, cnt, centre, center_y, actor.name)
+        });
         self.place_beside(lifeline_element);
         let label_y = match band {
             Some(band) => band.label_centre_y - row_height / 2.0,
@@ -875,15 +862,10 @@ impl Renderer<'_> {
         let band = self.bands(index, footer, actor_y);
         let centre = actor.x + actor.width / 2.0;
         let center_y = band.map_or(actor_y + 80.0, |band| band.lifeline_start_y);
-        let mut lifeline_element = None;
-        let cnt = if footer {
-            self.actor_cnt
-        } else {
-            self.next_lifeline(index)
-        };
-        if !footer {
-            lifeline_element = Some(lifeline(cnt, centre, center_y, actor.name));
-        }
+        let lifeline_element = (!footer).then(|| {
+            let cnt = self.next_lifeline(index);
+            lifeline(self.id, cnt, centre, center_y, actor.name)
+        });
         self.place_beside(lifeline_element);
         let mut act = Element::new("g")
             .with(
@@ -913,7 +895,6 @@ impl Renderer<'_> {
         let half = ACTOR_TYPE_WIDTH / 2.0;
         act.push_child(
             Element::new("line")
-                .with("id", format!("actor-man-torso{cnt}"))
                 .with_num("x1", centre)
                 .with_num("y1", gy(25.0))
                 .with_num("x2", centre)
@@ -921,7 +902,6 @@ impl Renderer<'_> {
         );
         act.push_child(
             Element::new("line")
-                .with("id", format!("actor-man-arms{cnt}"))
                 .with_num("x1", gx(-half))
                 .with_num("y1", gy(33.0))
                 .with_num("x2", gx(half))
@@ -1061,7 +1041,7 @@ impl Renderer<'_> {
         panel.set_num("rx", rect.rx.unwrap_or(0.0));
         panel.set_num("ry", rect.ry.unwrap_or(0.0));
         let mut group = Element::new("g")
-            .with("id", format!("actor{cnt}_popup"))
+            .with("id", format!("{}-actor{cnt}_popup", self.id))
             .with("class", "actorPopupMenu")
             .with("display", display);
         let mut link_y = 20.0_f64;

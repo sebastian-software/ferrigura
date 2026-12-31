@@ -6,7 +6,7 @@ The model is ours, not a dump of the JS DB: where the DB holds something that th
 
 ## Shape
 
-- Every model has `"version": 2`, the constant `CANONICAL_VERSION`. It changes when a field is added, removed or changes meaning; the change is described in this page before the code changes.
+- Every model has `"version": 3`, the constant `CANONICAL_VERSION`. It changes when a field is added, removed or changes meaning; the change is described in this page before the code changes.
 - Keys are camelCase (`showData`, `accTitle`, `accDescr`), as serde writes them with `rename_all = "camelCase"`.
 - Strings are always present. An absent header text is `""`, not `null`, because the DB defaults to `''`.
 - Numbers are JSON numbers.
@@ -51,7 +51,7 @@ Where the title comes from differs by type, because the types set it through dif
 
 ## Front matter
 
-Only the front matter `title` is read. The `config` block and every other key belong to the configuration ([0008](./decisions/0008-canonical-model-and-typed-views.md)) and are not in any model. The front matter itself is removed before lexing. The number of lines it occupied is kept only to report error positions against the original input.
+Only the front matter `title` is read. The `config` block and every other key belong to the configuration ([0008](./decisions/0008-canonical-model-and-typed-views.md)) and are not in any model. The front matter itself is removed before lexing. The number of lines it occupied is kept only to report error positions against the original input. The parsers also map the position of an error back over the directives and the comment lines that they leave out.
 
 ## Pie
 
@@ -70,6 +70,17 @@ The flowchart model is the DB state after parsing (`flowDb.ts`), with the names 
 - **Order.** Vertices are in creation order, edges in creation order (the order of the DB's `edges` array), subgraphs in closing order (a nested subgraph closes first), with a repeated id merged into its first position. Subgraph `nodes` keep the grammar's order, in which a chain's later nodes come first (`A --> B --> C` gives `[C, B, A]`).
 - **Edge ids.** The `id` is always present: the user's `e1@` id, or the generated `L_<start>_<end>_<n>`, where `n` counts the edges already drawn between the same pair. Tooltips are kept by id even when no vertex has that id.
 - **Config is not in the model.** `maxEdges` (default 500) and `securityLevel` (default `strict`, used by `formatUrl` when storing `click` links) are parser options. `htmlLabels`, `inheritDir` and `curve` act at render time and are not in the model.
+
+## Embedded diagrams
+
+A flowchart and a state diagram list the blocks that embed a diagram ([0029](./decisions/0029-embedded-diagrams.md)) as `blocks`, in source order. The key is left out when there are none. An entry has:
+
+- `id`, the id of the block and of the node that draws it, which the model holds like any other node: a vertex of a flowchart, a state;
+- `title`, sanitized as a node label, `""` when the block has none, and its `labelType`;
+- `text`, the text between the opening line and the closing `}`, without the indentation that its lines have in common. It is not parsed: comments, directives and front matter are part of it;
+- `folded`, whether shape data with `view: collapsed` names the block.
+
+The line of the block and the indentation it lost serve the error positions and are not in the JSON.
 
 ## XyChart
 

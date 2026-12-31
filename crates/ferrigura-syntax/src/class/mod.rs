@@ -20,8 +20,7 @@ use ferrigura_model::class::{ClassDiagram, ClassMember};
 use ferrigura_model::value::Value;
 
 use crate::error::ParseError;
-use crate::flowchart::clean_comments;
-use crate::preprocess::{encode_entities, prepare, remap_encoded_error, remove_directives};
+use crate::preprocess::{Visible, prepare};
 use crate::text::js_trim;
 
 /// The options of the parser, which change how the DB sanitizes its texts. The defaults are the
@@ -112,15 +111,14 @@ pub fn parse_prepared_with_warnings(
     prepared: &crate::preprocess::Prepared,
     options: Options,
 ) -> Result<(ClassDiagram, Vec<String>), ParseError> {
-    let cleaned = clean_comments(&remove_directives(&prepared.text));
-    let encoded = encode_entities(&cleaned);
+    let visible = Visible::new(prepared);
+    let encoded = visible.encoded();
     let mut db = db::ClassDb::new(options);
     // `Diagram.ts` sets the front matter's title before the parser runs, and only when it is set.
     if let Some(title) = prepared.title.as_deref().filter(|title| !title.is_empty()) {
         db.set_diagram_title(title);
     }
-    grammar::parse(&encoded, prepared.line_offset, db)
-        .map_err(|error| remap_encoded_error(&cleaned, prepared.line_offset, error))
+    grammar::parse(&encoded, prepared.line_offset, db).map_err(|error| visible.error(error))
 }
 
 /// `new ClassMember(input, type)` of the reference, with the default options: the text is

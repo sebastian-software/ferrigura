@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::CANONICAL_VERSION;
+use crate::embed::EmbeddedDiagram;
 use crate::value::Value;
 
 /// The kind of a label: plain text, a quoted string, or a Markdown string.
@@ -55,6 +56,9 @@ pub struct FlowchartDiagram {
     pub default_style: Option<Vec<String>>,
     /// Interpolation of `linkStyle default interpolate`, `None` if none was given.
     pub default_interpolate: Option<String>,
+    /// The embedded diagrams, in source order; the key is left out when there are none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub blocks: Vec<EmbeddedDiagram>,
 }
 
 /// Placement keys that `getData` forwards to layout for vertices and expanded subgraphs.
@@ -202,6 +206,7 @@ impl FlowchartDiagram {
             tooltips: Vec::new(),
             default_style: None,
             default_interpolate: None,
+            blocks: Vec::new(),
         }
     }
 }

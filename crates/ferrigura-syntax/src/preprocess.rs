@@ -9,6 +9,8 @@
 use std::borrow::Cow;
 
 use crate::ParseError;
+use crate::embed::Body;
+use crate::error::Source;
 use crate::text::{is_js_space, is_line_term, is_word};
 use crate::yaml::{self, Yaml};
 
@@ -25,6 +27,19 @@ pub struct Prepared {
     /// Number of lines removed with the front matter, so positions can be reported against the
     /// original input.
     pub(crate) line_offset: usize,
+    /// The embedded diagrams that were taken out of the text, or `None` when nothing has looked for
+    /// them yet ([`crate::embed::split`]).
+    pub(crate) blocks: Option<Vec<Body>>,
+}
+
+impl Prepared {
+    /// Whether the text embeds diagrams. [`crate::prepare_and_detect`] looks for them.
+    #[must_use]
+    pub fn has_blocks(&self) -> bool {
+        self.blocks
+            .as_ref()
+            .is_some_and(|blocks| !blocks.is_empty())
+    }
 }
 
 /// Normalizes CRLF and CR to LF without allocating when `\r` is absent.
@@ -67,6 +82,7 @@ pub fn prepare(raw: &str) -> Result<Prepared, ParseError> {
             title: None,
             front_matter: Vec::new(),
             line_offset: 0,
+            blocks: None,
         });
     }
     let Some(front_matter) = scan_front_matter(&normalized) else {
@@ -75,6 +91,7 @@ pub fn prepare(raw: &str) -> Result<Prepared, ParseError> {
             title: None,
             front_matter: Vec::new(),
             line_offset: 0,
+            blocks: None,
         });
     };
 
@@ -96,6 +113,7 @@ pub fn prepare(raw: &str) -> Result<Prepared, ParseError> {
         title,
         front_matter: fields,
         line_offset: removed.matches('\n').count(),
+        blocks: None,
     })
 }
 
@@ -473,6 +491,24 @@ pub(crate) fn loose_directive_len(text: &str) -> Option<usize> {
 
 /// Removes the `%%{ … }%%` directives, as `removeDirectives` does.
 pub(crate) fn remove_directives(text: &str) -> Cow<'_, str> {
+    without_directives(text, &mut Vec::new())
+}
+
+/// A part that is missing in a text: its length, and the offset where it stood.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Cut {
+    pub at: usize,
+    pub len: usize,
+}
+
+/// The offset in a text of the character at `offset` of that text without `cuts`.
+pub(crate) fn uncut(offset: usize, cuts: &[Cut]) -> usize {
+    let before = cuts.partition_point(|cut| cut.at <= offset);
+    offset + cuts[..before].iter().map(|cut| cut.len).sum::<usize>()
+}
+
+/// `text` without its directives, which are added to `cuts`.
+fn without_directives<'a>(text: &'a str, cuts: &mut Vec<Cut>) -> Cow<'a, str> {
     if !text.contains("%%{") {
         return Cow::Borrowed(text);
     }
@@ -481,7 +517,10 @@ pub(crate) fn remove_directives(text: &str) -> Cow<'_, str> {
     while let Some(start) = rest.find("%%{") {
         out.push_str(&rest[..start]);
         match loose_directive_len(&rest[start..]) {
-            Some(len) => rest = &rest[start + len..],
+            Some(len) => {
+                cuts.push(Cut { at: out.len(), len });
+                rest = &rest[start + len..];
+            }
             None => {
                 out.push_str("%%{");
                 rest = &rest[start + 3..];
@@ -495,8 +534,34 @@ pub(crate) fn remove_directives(text: &str) -> Cow<'_, str> {
 /// Removes the comment lines, as `cleanupComments` does: `^\s*%%(?!{)[^\n]+\n?` with the
 /// multi-line flag, then the leading whitespace of the text.
 pub(crate) fn cleanup_comments(text: &str) -> Cow<'_, str> {
+    without_leading_space(without_comments(text, false, &mut Vec::new())).0
+}
+
+/// `text` without the whitespace at its start, and the length of that.
+fn without_leading_space(text: Cow<'_, str>) -> (Cow<'_, str>, usize) {
+    let lead = text.len() - text.trim_start_matches(is_js_space).len();
+    let text = match text {
+        Cow::Borrowed(text) => Cow::Borrowed(&text[lead..]),
+        Cow::Owned(mut text) => {
+            text.drain(..lead);
+            Cow::Owned(text)
+        }
+    };
+    (text, lead)
+}
+
+/// `text` without its comment lines, which are added to `cuts`.
+///
+/// The reference takes the line break after a comment along, also when the comment comes after
+/// U+2028 or U+2029, which end a line for its pattern only. The next line then goes on in the one
+/// before the comment. With `keep_lines` that line break stays, and no line joins another.
+pub(crate) fn without_comments<'a>(
+    text: &'a str,
+    keep_lines: bool,
+    cuts: &mut Vec<Cut>,
+) -> Cow<'a, str> {
     if !text.contains("%%") {
-        return Cow::Borrowed(text.trim_start_matches(is_js_space));
+        return Cow::Borrowed(text);
     }
     let mut out = String::with_capacity(text.len());
     let mut copied = 0;
@@ -504,26 +569,107 @@ pub(crate) fn cleanup_comments(text: &str) -> Cow<'_, str> {
     loop {
         if let Some(end) = comment_match_end(text, at) {
             out.push_str(&text[copied..at]);
-            copied = end;
+            let joins = text[..at].ends_with(['\u{2028}', '\u{2029}']);
+            copied = end - usize::from(keep_lines && joins && text[..end].ends_with('\n'));
+            cuts.push(Cut {
+                at: out.len(),
+                len: copied - at,
+            });
             at = end;
             continue;
         }
         // The next position where `^` matches with the multi-line flag: after the next line
-        // terminator, which is U+2028 and U+2029 as well as the line breaks.
+        // terminator, which is U+2028 and U+2029 as well as the line breaks. The blank lines from
+        // here on lead to the same text, which is no comment.
+        at += ws_len(&text[at..]);
         match text[at..].char_indices().find(|&(_, c)| is_line_term(c)) {
             Some((index, c)) => at += index + c.len_utf8(),
             None => break,
         }
     }
     if copied == 0 {
-        return Cow::Borrowed(text.trim_start_matches(is_js_space));
+        return Cow::Borrowed(text);
     }
     out.push_str(&text[copied..]);
-    let lead = out.len() - out.trim_start_matches(is_js_space).len();
-    if lead > 0 {
-        out.drain(..lead);
-    }
     Cow::Owned(out)
+}
+
+/// The text that a parser reads, as `preprocessDiagram` leaves it: without its directives, its
+/// comment lines and the whitespace at its start. It knows where each part of it stood, so that an
+/// error names the position in the text as written.
+pub(crate) struct Visible<'a> {
+    prepared: &'a Prepared,
+    text: Cow<'a, str>,
+    directives: Vec<Cut>,
+    comments: Vec<Cut>,
+    lead: usize,
+}
+
+impl<'a> Visible<'a> {
+    pub(crate) fn new(prepared: &'a Prepared) -> Self {
+        let (mut directives, mut comments) = (Vec::new(), Vec::new());
+        // The reader of the blocks goes line by line and joins none.
+        let keep_lines = prepared.has_blocks();
+        let text = match without_directives(&prepared.text, &mut directives) {
+            Cow::Borrowed(text) => without_comments(text, keep_lines, &mut comments),
+            Cow::Owned(text) => {
+                Cow::Owned(without_comments(&text, keep_lines, &mut comments).into_owned())
+            }
+        };
+        let (text, lead) = without_leading_space(text);
+        Self {
+            prepared,
+            text,
+            directives,
+            comments,
+            lead,
+        }
+    }
+
+    /// The text with its entities encoded, which is what a grammar reads.
+    pub(crate) fn encoded(&self) -> String {
+        encode_entities(&self.text)
+    }
+
+    /// The offset in the prepared text of the character at `offset` of this one.
+    fn written_offset(&self, offset: usize) -> usize {
+        [&self.comments, &self.directives]
+            .into_iter()
+            .fold(offset + self.lead, |offset, cuts| uncut(offset, cuts))
+    }
+
+    /// An error of a grammar that read [`encoded`](Self::encoded), at its place in the text as
+    /// written.
+    pub(crate) fn error(&self, error: ParseError) -> ParseError {
+        let line_offset = self.prepared.line_offset;
+        let mut error = remap_encoded_error(&self.text, line_offset, error);
+        if self.lead == 0 && self.comments.is_empty() && self.directives.is_empty() {
+            return error;
+        }
+        let Some(line) = error.line.checked_sub(1 + line_offset) else {
+            return error;
+        };
+        let source = Source::new(&self.prepared.text, line_offset);
+        let mut starts = std::iter::once(0).chain(
+            self.text
+                .match_indices('\n')
+                .map(|(newline, _)| newline + 1),
+        );
+        let Some(start) = starts.nth(line) else {
+            // The grammar reads one more line break at the end of the text, which starts a line
+            // that the text does not have.
+            let lines = self.text.matches('\n').count();
+            error.line = source.error(self.prepared.text.len(), "").line + line - lines;
+            return error;
+        };
+        let rest = &self.text[start..];
+        let written = rest.split('\n').next().unwrap_or_default();
+        let column = written
+            .char_indices()
+            .nth(error.column.saturating_sub(1))
+            .map_or(written.len(), |(index, _)| index);
+        source.error(self.written_offset(start + column), error.message)
+    }
 }
 
 /// The end of a comment match that starts at the line start `start`, if there is one.
@@ -849,12 +995,56 @@ pub(crate) fn encode_entities(text: &str) -> String {
     }
     let dialects = EncodeDialects::of(text);
     let mut text = Cow::Borrowed(text);
-    for word in ["style", "classDef"] {
+    for word in STYLE_WORDS {
         if text.contains(word) {
-            text = Cow::Owned(drop_color_semicolons(&text, word, dialects));
+            let mut state = MultilineScanState::default();
+            text = Cow::Owned(drop_color_semicolons(&text, word, &mut state, dialects));
         }
     }
-    encode_hash_entities(&text, dialects)
+    encode_hash_entities(&text, &mut MultilineScanState::default(), dialects)
+}
+
+/// The statements whose color can end in a semicolon.
+const STYLE_WORDS: [&str; 2] = ["style", "classDef"];
+
+/// [`encode_entities`] line by line.
+pub(crate) struct LineEncoder {
+    dialects: EncodeDialects,
+    /// Whether the text has something to encode.
+    needed: bool,
+    /// What the lines so far leave open, for each of the [`STYLE_WORDS`].
+    styles: [MultilineScanState; STYLE_WORDS.len()],
+    /// The same for the entities.
+    entities: MultilineScanState,
+}
+
+impl LineEncoder {
+    /// An encoder for the lines of `text`, which is a diagram with the keyword `header`.
+    pub(crate) fn new(text: &str, header: &str) -> Self {
+        Self {
+            dialects: EncodeDialects::of(header),
+            needed: has_hash_before_semicolon(text),
+            styles: Default::default(),
+            entities: MultilineScanState::default(),
+        }
+    }
+
+    /// Adds the next line, which ends in its line break, to `out`.
+    pub(crate) fn push(&mut self, line: &str, out: &mut String) {
+        if !self.needed {
+            out.push_str(line);
+            return;
+        }
+        let mut line = Cow::Borrowed(line);
+        for (word, state) in STYLE_WORDS.into_iter().zip(&mut self.styles) {
+            line = Cow::Owned(drop_color_semicolons(&line, word, state, self.dialects));
+        }
+        out.push_str(&encode_hash_entities(
+            &line,
+            &mut self.entities,
+            self.dialects,
+        ));
+    }
 }
 
 /// Whether a line has a `;` after a `#`, as every text that [`encode_entities`] changes has: the
@@ -872,14 +1062,10 @@ fn has_hash_before_semicolon(text: &str) -> bool {
     false
 }
 
-/// Maps a [`ParseError`](crate::error::ParseError) produced on `encode_entities(cleaned)` back to
+/// Maps a [`ParseError`] produced on `encode_entities(cleaned)` back to
 /// its 1-based column in `cleaned`. `encode_entities` never adds or removes line breaks, so
 /// `error.line` already identifies the exact line in `cleaned`.
-pub(crate) fn remap_encoded_error(
-    cleaned: &str,
-    line_offset: usize,
-    mut error: crate::error::ParseError,
-) -> crate::error::ParseError {
+fn remap_encoded_error(cleaned: &str, line_offset: usize, mut error: ParseError) -> ParseError {
     if !cleaned.contains('#') {
         return error;
     }
@@ -1707,12 +1893,16 @@ fn color_semicolon_byte(
 }
 
 /// `<word> .*:\S*#.*;` with the color-terminating semicolon removed on each JavaScript line.
-fn drop_color_semicolons(text: &str, word: &str, dialects: EncodeDialects) -> String {
+fn drop_color_semicolons(
+    text: &str,
+    word: &str,
+    state: &mut MultilineScanState,
+    dialects: EncodeDialects,
+) -> String {
     let mut out = String::with_capacity(text.len());
-    let mut state = MultilineScanState::default();
     for line in text.split_inclusive(JS_LINE_TERMINATORS) {
         let content = line.strip_suffix(JS_LINE_TERMINATORS).unwrap_or(line);
-        if let Some(semicolon) = color_semicolon_byte(content, word, &mut state, dialects) {
+        if let Some(semicolon) = color_semicolon_byte(content, word, state, dialects) {
             out.push_str(&line[..semicolon]);
             out.push_str(&line[semicolon + 1..]);
         } else {
@@ -1764,10 +1954,6 @@ struct StyleStmtTracker {
 }
 
 impl StyleStmtTracker {
-    fn new(dialects: EncodeDialects) -> Self {
-        Self::with_state(MultilineScanState::default(), dialects)
-    }
-
     fn with_state(state: MultilineScanState, dialects: EncodeDialects) -> Self {
         Self {
             kind: StmtKind::Start,
@@ -2192,9 +2378,13 @@ impl StyleStmtTracker {
 
 /// `#\w+;` becomes `ﬂ°°<digits>¶ß` for a number and `ﬂ°<name>¶ß` for a name, except for CSS hex
 /// colors inside the current `style` / `classDef` statement.
-fn encode_hash_entities(text: &str, dialects: EncodeDialects) -> String {
+fn encode_hash_entities(
+    text: &str,
+    state: &mut MultilineScanState,
+    dialects: EncodeDialects,
+) -> String {
     let mut out = String::with_capacity(text.len());
-    let mut tracker = StyleStmtTracker::new(dialects);
+    let mut tracker = StyleStmtTracker::with_state(*state, dialects);
     let mut cursor = 0;
     let mut chars = text.char_indices();
     while let Some((at, ch)) = chars.next() {
@@ -2235,6 +2425,7 @@ fn encode_hash_entities(text: &str, dialects: EncodeDialects) -> String {
         tracker.push(text, at, ch);
     }
     out.push_str(&text[cursor..]);
+    *state = tracker.state;
     out
 }
 
