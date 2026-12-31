@@ -142,6 +142,7 @@ fn missing_glyph_warnings_follow_visible_text_and_font_output() {
         "xychart\n title \"漢漢\"\n bar [1, 2]",
         "pie\n \"漢漢\": 1",
         "json\n{\"漢漢\": 1}",
+        "yaml\n漢漢: 1",
     ] {
         let (embedded, warnings) = renderer
             .render_with_warnings(source, &RenderOptions::default(), None)
@@ -398,6 +399,7 @@ fn name_only_changes_only_the_stylesheet_across_diagram_types() {
         "xychart\n title \"Alpha\"\n x-axis [Alpha, Beta]\n y-axis 0 --> 10\n line [3,7]",
         "quadrantChart\n title Alpha\n x-axis A --> B\n y-axis C --> D\n Beta: [0.3, 0.6]",
         "json\n{\"Alpha\": {\"Beta\": null}}",
+        "yaml\nAlpha: {Beta: ~}",
     ] {
         let mut options = RenderOptions {
             id: Some("example".to_owned()),

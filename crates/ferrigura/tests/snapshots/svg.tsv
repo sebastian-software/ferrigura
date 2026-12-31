@@ -1387,6 +1387,11 @@ e2e/diagrams/xychart/pr-check/should-render-horizontal-bar-chart-with-labels.mmd
 e2e/diagrams/xychart/pr-check/should-render-multiple-bar-plots-vertically-with-labels-correctly.mmd	66b31514dbdaf6ef
 e2e/diagrams/xychart/pr-check/should-render-negative-and-decimal-values-with-correct-labels-for-horizontal-xy-chart.mmd	28652b29bae9b59f
 e2e/diagrams/xychart/pr-check/should-render-vertical-bar-chart-with-labels.mmd	36687c0739de8921
+e2e/diagrams/yaml/baseline/scalars.mmd	0ff9d7218086d12b
+e2e/diagrams/yaml/nightly-check/alias-cycle-fold.mmd	4ee014a861f8d415
+e2e/diagrams/yaml/pr-check/aliases.mmd	7875bc2e10082723
+e2e/diagrams/yaml/pr-check/person-tb.mmd	6586d83d12c97d61
+e2e/diagrams/yaml/pr-check/services.mmd	4d81af811f859457
 e2e/platform/dev-diagrams/diagrams/sequence-fixes/01-actor-vs-database.mmd	68d81d3b56c96d3b
 e2e/platform/dev-diagrams/diagrams/sequence-fixes/02-actor-among-all-participant-types.mmd	966eb723efef779d
 e2e/platform/dev-diagrams/diagrams/sequence-fixes/03-note-font-weight.mmd	6b80f75f4c0b8d3d
@@ -1525,3 +1530,12 @@ tools/port/geometry/probes/quadrantChart/p14-empty-quadrant-texts-with-points.mm
 tools/port/geometry/probes/quadrantChart/p15-a-chart-too-small-for-its-axes.mmd	d90c2aa6a9a46103
 tools/port/geometry/probes/quadrantChart/p16-border-in-hsl.mmd	5dcbb94476626cd1
 tools/port/geometry/probes/state/p01-flowchart-curve.mmd	11b2e4fdd3ee7b98
+tools/port/geometry/probes/yaml/p01-aliases-to-the-right.mmd	442d172410689679
+tools/port/geometry/probes/yaml/p02-aliases-to-the-left.mmd	1e21919081086c0d
+tools/port/geometry/probes/yaml/p03-aliases-down.mmd	28ee98b24ee8f197
+tools/port/geometry/probes/yaml/p04-aliases-up.mmd	9cd577355c3dae87
+tools/port/geometry/probes/yaml/p05-aliases-across-depths.mmd	2077c147058544a3
+tools/port/geometry/probes/yaml/p06-aliases-across-depths-down.mmd	eff82092bb437551
+tools/port/geometry/probes/yaml/p07-an-alias-of-the-document.mmd	54a884d3f2a2bf01
+tools/port/geometry/probes/yaml/p08-aliases-of-folded-values.mmd	aaee50d6a2f61529
+tools/port/geometry/probes/yaml/p09-scalars-and-blocks.mmd	76b9691cb500d36f

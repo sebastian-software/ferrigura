@@ -7,7 +7,7 @@ use ferrigura::{
 use serde_json::json;
 
 /// One text per diagram type, each drawable on its own.
-const TEXTS: [(DiagramType, &str); 11] = [
+const TEXTS: [(DiagramType, &str); 12] = [
     (
         DiagramType::Flowchart,
         "flowchart LR\n  A[One] -->|go| B{Two}",
@@ -37,6 +37,7 @@ const TEXTS: [(DiagramType, &str); 11] = [
     (DiagramType::Pie, "pie\n  \"a\" : 1\n  \"b\" : 2"),
     (DiagramType::QuadrantChart, "quadrantChart\n  A: [0.1, 0.2]"),
     (DiagramType::Json, "json\n{\"a\": [1, {\"b\": null}]}"),
+    (DiagramType::Yaml, "yaml\na: &a\n  b: 1\nc: *a"),
 ];
 
 fn renderer() -> Renderer {
@@ -151,6 +152,7 @@ fn no_two_elements_of_a_host_share_an_id() {
         "pie\n  \"a\" : 1\n  \"b\" : 2",
         "quadrantChart\n  x-axis Low --> High\n  A: [0.3, 0.6]",
         "json\n{\"a\": {\"b\": [1, 2]}, \"c\": \"#f90\"}",
+        "yaml\na: &a\n  b: [1, 2]\nc: *a",
     ];
     let renderer = site(serde_json::json!({ "sequence": { "mirrorActors": true } }));
     for text in texts {
@@ -308,7 +310,7 @@ fn blocks_of_types_that_are_not_drawn_are_listed_in_one_error() {
     assert!(matches!(all, Error::Unsupported(_)), "{all:?}");
     assert_eq!(
         all.to_string(),
-        "cannot draw the embedded diagrams `a` (Git graph) and `c` (user journey): this renderer draws flowchart, state, class, ER, mindmap, sequence, gantt, JSON, XY chart, pie and quadrant chart diagrams"
+        "cannot draw the embedded diagrams `a` (Git graph) and `c` (user journey): this renderer draws flowchart, state, class, ER, mindmap, sequence, gantt, JSON, YAML, XY chart, pie and quadrant chart diagrams"
     );
     let few = Renderer::builder(&Value::empty_object())
         .with(diagrams::flowchart())

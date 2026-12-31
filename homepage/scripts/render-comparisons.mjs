@@ -222,8 +222,8 @@ const cycles = await Promise.all(
   }))
 );
 
-// Only Mermaid 13 and Ferrigura draw this type, so it is not compared.
-const onlyInMermaid13 = new Set(['json']);
+// Only Mermaid 13 and Ferrigura draw these types, so they are not compared.
+const onlyInMermaid13 = new Set(['json', 'yaml']);
 
 const groups = [
   {

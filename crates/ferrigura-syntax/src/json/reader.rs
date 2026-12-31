@@ -32,6 +32,37 @@ impl<'a> Reader<'a> {
         }
     }
 
+    /// Reads the header, `keyword` or its `-beta` form alone on its line. `document` is what follows
+    /// on the next one.
+    pub(super) fn header(&mut self, keyword: &str, document: &str) -> Result<(), ParseError> {
+        self.skip_front_matter();
+        let word = self.word();
+        if word.strip_suffix("-beta").unwrap_or(word) != keyword {
+            return Err(self.expected(&format!("`{keyword}` or `{keyword}-beta`")));
+        }
+        self.at += word.len();
+        if self.at_line_end() {
+            return Ok(());
+        }
+        let found = self.found();
+        Err(self.error(format!(
+            "The header stands alone on its line: start the {document} on the next line, not with {found} here."
+        )))
+    }
+
+    /// The text without what is data in it.
+    pub(super) fn without_data(&self) -> String {
+        let text = self.source.text();
+        let mut out = String::with_capacity(text.len());
+        let mut end = 0;
+        for data in &self.data {
+            out.push_str(&text[end..data.start]);
+            end = data.end;
+        }
+        out.push_str(&text[end..]);
+        out
+    }
+
     pub(super) fn at(&self) -> usize {
         self.at
     }

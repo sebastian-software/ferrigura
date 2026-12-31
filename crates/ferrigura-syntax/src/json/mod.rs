@@ -1,5 +1,6 @@
 //! The JSON diagram parser, written by hand after the grammar of Mermaid 13
-//! (`packages/diagram-json/src/parser`). The rules are in `docs/diagrams/json.md`.
+//! (`packages/diagram-json/src/parser`). The rules are in `docs/diagrams/json.md`. The YAML diagram,
+//! which has the same model and the same statements, is in [`yaml`].
 //!
 //! A text is the header on a line of its own, one JSON value, and statements before or after the
 //! value, each on a line of its own. The value is strict JSON (RFC 8259) and is read as written:
@@ -9,6 +10,7 @@
 mod path;
 mod reader;
 mod statements;
+pub mod yaml;
 
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -47,18 +49,10 @@ pub fn parse_prepared_with_warnings(
 ) -> Result<(JsonDiagram, Vec<String>), ParseError> {
     let source = Source::new(&prepared.text, prepared.line_offset);
     let mut parser = Parser::new(source);
-    let mut root = parser.document()?;
-    let Parser {
-        statements,
-        mut warnings,
-        ..
-    } = parser;
-    let mut diagram = JsonDiagram {
-        title: prepared.title.clone().unwrap_or_default(),
-        ..JsonDiagram::new()
-    };
-    statements.finish(&mut diagram, &mut root, &mut warnings);
-    diagram.root = root;
+    let root = parser.document()?;
+    let title = prepared.title.clone();
+    let mut warnings = parser.warnings;
+    let diagram = parser.statements.finish(title, root, &mut warnings);
     Ok((diagram, warnings))
 }
 
@@ -69,17 +63,10 @@ pub(crate) fn without_data(text: &str) -> Cow<'_, str> {
         return Cow::Borrowed(text);
     }
     let mut parser = Parser::new(Source::new(text, 0));
-    if parser.document().is_err() {
-        return Cow::Borrowed(text);
+    match parser.document() {
+        Ok(_) => Cow::Owned(parser.reader.without_data()),
+        Err(_) => Cow::Borrowed(text),
     }
-    let mut out = String::with_capacity(text.len());
-    let mut end = 0;
-    for data in &parser.reader.data {
-        out.push_str(&text[end..data.start]);
-        end = data.end;
-    }
-    out.push_str(&text[end..]);
-    Cow::Owned(out)
 }
 
 struct Parser<'a> {
@@ -99,7 +86,7 @@ impl<'a> Parser<'a> {
 
     /// The whole text: the header, then the statements and the value, which is returned.
     fn document(&mut self) -> Result<JsonValue, ParseError> {
-        self.header()?;
+        self.reader.header("json", "JSON document")?;
         let mut value = None;
         loop {
             self.reader.skip_hidden_lines();
@@ -107,11 +94,6 @@ impl<'a> Parser<'a> {
                 return value.ok_or_else(|| self.reader.expected("a JSON value"));
             }
             if self.statements.read(&mut self.reader)? {
-                if !self.reader.at_line_end() {
-                    return Err(self
-                        .reader
-                        .expected("the end of the line after the statement"));
-                }
                 continue;
             }
             if value.is_some() {
@@ -125,22 +107,6 @@ impl<'a> Parser<'a> {
                 return Err(self.after_value());
             }
         }
-    }
-
-    fn header(&mut self) -> Result<(), ParseError> {
-        self.reader.skip_front_matter();
-        let word = self.reader.word();
-        if !matches!(word, "json" | "json-beta") {
-            return Err(self.reader.expected("`json` or `json-beta`"));
-        }
-        self.reader.advance(word.len());
-        if self.reader.at_line_end() {
-            return Ok(());
-        }
-        let found = self.reader.found();
-        Err(self.reader.error(format!(
-            "The header stands alone on its line: start the JSON document on the next line, not with {found} here."
-        )))
     }
 
     fn after_value(&self) -> ParseError {
@@ -222,7 +188,7 @@ impl<'a> Parser<'a> {
                 break;
             }
         }
-        self.warn_of_repeated_keys(&members);
+        warn_of_repeated_keys(&members, &mut self.warnings);
         Ok(JsonContent::Object(members))
     }
 
@@ -252,15 +218,15 @@ impl<'a> Parser<'a> {
         }
         error
     }
+}
 
-    fn warn_of_repeated_keys(&mut self, members: &[JsonMember]) {
-        let mut seen = HashSet::with_capacity(members.len());
-        for JsonMember { key, .. } in members {
-            if !seen.insert(key.as_str()) {
-                self.warnings.push(format!(
-                    "the key {key:?} is used more than once in an object: every row is drawn, and a path names the first one"
-                ));
-            }
+pub(crate) fn warn_of_repeated_keys(members: &[JsonMember], warnings: &mut Vec<String>) {
+    let mut seen = HashSet::with_capacity(members.len());
+    for JsonMember { key, .. } in members {
+        if !seen.insert(key.as_str()) {
+            warnings.push(format!(
+                "the key {key:?} is used more than once in an object: every row is drawn, and a path names the first one"
+            ));
         }
     }
 }

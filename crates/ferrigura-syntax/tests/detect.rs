@@ -24,6 +24,8 @@ fn detects_every_header_of_the_types_that_ferrigura_draws() {
         ("quadrantChart\n  title T", DiagramType::QuadrantChart),
         ("json\n{\"a\": 1}", DiagramType::Json),
         ("json-beta\n{}", DiagramType::Json),
+        ("yaml\na: 1", DiagramType::Yaml),
+        ("yaml-beta\na: 1", DiagramType::Yaml),
     ];
     for (text, expected) in cases {
         assert_eq!(detect(text), Some(expected), "{text:?}");
@@ -334,7 +336,7 @@ fn unknown_state_version_reports_the_whole_header() {
 }
 
 /// Mermaid 13 (D946, mermaid-js/mermaid#9374) accepts the bare keywords of the types that were
-/// `-beta` only and adds `yaml` and `zenuml`; each is a type ferrigura does not draw.
+/// `-beta` only and adds `zenuml`; each is a type ferrigura does not draw.
 #[test]
 fn names_the_bare_keywords_mermaid_13_accepts() {
     let cases = [
@@ -352,8 +354,6 @@ fn names_the_bare_keywords_mermaid_13_accepts() {
         ("railroad-ebnf\n  rule", "railroad"),
         ("railroad-abnf\n  rule", "railroad"),
         ("RAILROAD-PEG\n  rule", "railroad"),
-        ("yaml\na: 1", "YAML"),
-        ("yaml-beta\na: 1", "YAML"),
         ("zenuml\n  A.method()", "ZenUML"),
     ];
     for (text, name) in cases {

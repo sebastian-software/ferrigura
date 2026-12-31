@@ -86,11 +86,11 @@ A mindmap uses hierarchy and branch color to make an indented outline readable a
 
 The layout is deterministic ([0018](./0018-deterministic-output.md)). An explicit tidy tree or ELK layout keeps that engine's routes.
 
-A JSON diagram is a tree of cards with a layout of its own ([JSON diagram](../diagrams/json.md#default-look), [0030](./0030-the-json-diagram-is-a-tree-of-boxes.md)):
+A JSON diagram and a YAML diagram are trees of cards with a layout of their own ([JSON diagram](../diagrams/json.md#default-look), [YAML diagram](../diagrams/yaml.md#default-look), [0030](./0030-the-json-diagram-is-a-tree-of-boxes.md)):
 
 - **A box is the card of an ER diagram**, with a tinted header, a hairline outline and no shadow. All boxes have the same neutral colors, since the place of a box already says its depth.
 - **Color says what kind of value a row holds.** Strings are green, numbers blue, `true` and `false` brown, and `null`, the indexes and the sizes of nested values are muted.
-- **Lines have no arrowheads.** A dot marks the row that a line leaves, and every line leads away from the document's box.
+- **Lines have no arrowheads.** A dot marks the row that a line leaves, and every line leads away from the document's box. The line of a YAML alias is dashed and leads to the box that the alias refers to.
 
 A sequence diagram has no layout engine: the renderer's own pass places its parts, as the reference's does. The default gives it the look of the others and its own measures ([sequence diagram](../diagrams/sequence.md#default-look)):
 

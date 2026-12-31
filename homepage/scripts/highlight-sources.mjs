@@ -27,9 +27,9 @@ export function foundrySources() {
     ...diagrams.hierarchy.samples,
     ...comparisons.cycles,
   ];
-  // The text of a JSON diagram is a JSON document after its first line.
+  // The text of a JSON or a YAML diagram is such a document after its header.
   const inputs = new Map(
-    sources.map(({ id, source }) => [source, id === 'json' ? 'json' : 'mermaid'])
+    sources.map(({ id, source }) => [source, id === 'json' || id === 'yaml' ? id : 'mermaid'])
   );
   inputs.set(diagrams.file.label, 'xml');
   for (const [language, text] of Object.entries(runtimes)) inputs.set(text, language);
@@ -39,10 +39,13 @@ export function foundrySources() {
 async function highlight(inputs, theme) {
   const output = [];
   for (const [text, language] of inputs) {
-    const rendered = await highlightCode(text, language, { theme });
+    // In YAML, the header would be the start of a text that goes on to the end.
+    const header = language === 'yaml' ? text.slice(0, text.indexOf('\n') + 1) : '';
+    const rendered = await highlightCode(text.slice(header.length), language, { theme });
     const html = rendered.split('<code>')[1]?.split('</code>')[0];
     if (!html?.includes('color:')) throw new Error(`Missing syntax colors for ${language}`);
-    output.push({ text, html });
+    const headerLine = header && `<span class="line">${header.trimEnd()}</span>\n`;
+    output.push({ text, html: headerLine + html });
   }
   return output;
 }

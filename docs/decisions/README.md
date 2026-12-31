@@ -39,13 +39,13 @@ A new decision that is hard to reverse gets the next free number. Code comments 
 | [0020](./0020-diagram-types-as-plugins.md)        | Diagram types are plugins of the renderer; a program links only the types it registers                                |
 | [0021](./0021-optional-svg-draw-animation.md)     | Supported diagrams can carry optional, script-free draw animation with length-based speed and per-section easing      |
 | [0023](./0023-the-default-rendering.md)           | The default rendering draws every type in ferrigura's own look with its own measures, through the same layout engines |
-| [0024](./0024-a-fixed-list-of-diagram-types.md)   | ferrigura draws a fixed list of eleven diagram types and names any other type in its error                               |
+| [0024](./0024-a-fixed-list-of-diagram-types.md)   | ferrigura draws a fixed list of twelve diagram types and names any other type in its error                               |
 | [0025](./0025-tala-pilot.md)                      | The TALA pilot compares measured flowcharts with ELK and keeps the Rust port in an isolated MPL-2.0 crate             |
 | [0026](./0026-tala-selection.md)                  | Automatic and explicit TALA selection, its Rust feature and release notices                                           |
 | [0027](./0027-layout-stages.md)                  | The renderer owns layout stages around the ELK port                                                                  |
 | [0028](./0028-label-text-as-mermaid-13-reads-it.md) | Label text is read as Mermaid 13 reads it: references, formatting tags, written line breaks, Markdown and style commas |
 | [0029](./0029-embedded-diagrams.md)               | A block of a flowchart or a state diagram draws another diagram, which is read on its own and takes the configuration of the one around it |
-| [0030](./0030-the-json-diagram-is-a-tree-of-boxes.md) | The JSON diagram of Mermaid 13 is drawn as a tree of boxes, with a renderer and a layout of its own |
+| [0030](./0030-the-json-diagram-is-a-tree-of-boxes.md) | The JSON and the YAML diagram of Mermaid 13 are drawn as trees of boxes, with a renderer and a layout of their own |
 
 ## Verification
 

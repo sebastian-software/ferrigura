@@ -144,6 +144,7 @@ The JSON model is the document with what the statements say about its values, wi
 - **Strings are the values of their JSON escapes.** `\u0041` is `A`, and half of a surrogate pair is the replacement character U+FFFD.
 - **Paths are resolved.** The classes, styles and views that statements give to a path are on the value it names, and the keys `classes`, `styles` and `view` are there only when a statement names the value.
 - **Class names that no `classDef` defines** stay in the `classes` of a value.
+- **A YAML diagram has the same model**, with the kinds of content that only YAML has: `literal` for the text of a `|` block, and `alias` ([its page](./diagrams/yaml.md#model)). A key is the text that the source has for it, and a text has its folding and its escapes resolved.
 
 ## Left out, and why
 

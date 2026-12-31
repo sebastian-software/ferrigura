@@ -183,7 +183,7 @@ Supported platforms: macOS arm64; Linux x64/arm64 with glibc or musl; Windows
 x64/arm64. Node.js 22.13.0 or newer is required. The main package contains no
 native addon. See `NOTICE.md` for layout engine licenses. The separate default font package includes its own licenses and attribution.
 
-The published addon draws all eleven diagram types that ferrigura draws; a text of
+The published addon draws all twelve diagram types that ferrigura draws; a text of
 any other Mermaid type throws an error that names it. To ship fewer, build the
 [addon crate](https://github.com/sebastian-software/ferrigura/blob/main/crates/ferrigura-node/README.md)
 with the features of the types you draw.

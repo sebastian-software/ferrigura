@@ -36,6 +36,7 @@ fn top_level_detect_dispatch_names_and_elk_detection() {
             "quadrantChart",
         ),
         (DiagramType::Json, "JSON", "json"),
+        (DiagramType::Yaml, "YAML", "json"),
     ];
     assert_eq!(DiagramType::ALL.len(), expected.len());
     for (kind, name, key) in expected {
@@ -76,6 +77,7 @@ fn top_level_detect_dispatch_names_and_elk_detection() {
             DiagramType::QuadrantChart,
         ),
         ("json\n{\"a\": [1, {\"b\": null}]}\n", DiagramType::Json),
+        ("yaml\na: &a [1, {b: ~}]\nc: *a\n", DiagramType::Yaml),
     ];
     for (src, kind) in samples {
         assert_eq!(detect(src), Some(*kind), "detect failed for {src}");
@@ -92,6 +94,7 @@ fn top_level_detect_dispatch_names_and_elk_detection() {
             Diagram::XyChart(_) => DiagramType::XyChart,
             Diagram::QuadrantChart(_) => DiagramType::QuadrantChart,
             Diagram::Json(_) => DiagramType::Json,
+            Diagram::Yaml(_) => DiagramType::Yaml,
         };
         assert_eq!(parsed_kind, *kind);
     }

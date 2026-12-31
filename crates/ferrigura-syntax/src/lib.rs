@@ -4,7 +4,7 @@
 //! and returns the diagram model of `ferrigura-model`. See `docs/decisions/0007-hand-written-parsers.md` for why the
 //! parsers are written by hand on one lexer base.
 //!
-//! The crate parses the eleven diagram types that ferrigura draws ([`DiagramType::ALL`],
+//! The crate parses the twelve diagram types that ferrigura draws ([`DiagramType::ALL`],
 //! `docs/diagrams/README.md`). It also knows the headers of Mermaid's other diagram types, so that
 //! a text of one of them is told apart from a text without a header ([`detect_unsupported`]); the
 //! headers Mermaid 13 added or widened are worded as in Mermaid 13.
@@ -84,15 +84,17 @@ pub enum DiagramType {
     QuadrantChart,
     /// The JSON diagram, written `json`.
     Json,
+    /// The YAML diagram, written `yaml`.
+    Yaml,
 }
 
 impl DiagramType {
     /// The diagram types ferrigura draws, in three groups: the graphs (flowchart, state, class, ER),
-    /// the single types (mindmap, sequence, gantt, JSON) and the charts (XY chart, pie, quadrant
-    /// chart).
+    /// the single types (mindmap, sequence, gantt, JSON, YAML) and the charts (XY chart, pie,
+    /// quadrant chart).
     /// The facade registers one plugin for each, and a text of any other type is refused with an
     /// error that lists these (`docs/decisions/0024-a-fixed-list-of-diagram-types.md`).
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Flowchart,
         Self::State,
         Self::Class,
@@ -101,6 +103,7 @@ impl DiagramType {
         Self::Sequence,
         Self::Gantt,
         Self::Json,
+        Self::Yaml,
         Self::XyChart,
         Self::Pie,
         Self::QuadrantChart,
@@ -121,6 +124,7 @@ impl DiagramType {
             Self::XyChart => "XY chart",
             Self::QuadrantChart => "quadrant chart",
             Self::Json => "JSON",
+            Self::Yaml => "YAML",
         }
     }
 
@@ -138,7 +142,8 @@ impl DiagramType {
             Self::Mindmap => "mindmap",
             Self::XyChart => "xyChart",
             Self::QuadrantChart => "quadrantChart",
-            Self::Json => "json",
+            // Both draw a document as boxes, with the same settings.
+            Self::Json | Self::Yaml => "json",
         }
     }
 }
@@ -168,6 +173,8 @@ pub enum Diagram {
     QuadrantChart(QuadrantChartDiagram),
     /// A JSON diagram.
     Json(JsonDiagram),
+    /// A YAML diagram, which has the model of the JSON diagram.
+    Yaml(JsonDiagram),
 }
 
 /// Decides the diagram type from the start of the text, as the detectors of the reference do.
@@ -250,12 +257,14 @@ fn detect_header(rest: &str) -> Option<DiagramType> {
         Some(DiagramType::XyChart)
     } else if has_keyword_alone(rest, "json") {
         Some(DiagramType::Json)
+    } else if has_keyword_alone(rest, "yaml") {
+        Some(DiagramType::Yaml)
     } else {
         None
     }
 }
 
-/// `^\s*<keyword>(-beta)?(?![\w-])`, the header test for `sankey`, `packet`, `xychart`, `block` and `json`:
+/// `^\s*<keyword>(-beta)?(?![\w-])`, the header test for `sankey`, `packet`, `xychart`, `block`, `json` and `yaml`:
 /// the keyword or its `-beta` form, as upstream Mermaid takes both, not followed by a word character
 /// or a hyphen. Upstream's detectors end without that boundary (`^\s*sankey(-beta)?`), so they also
 /// take `sankeyfoo`; ferrigura enforces the word boundary.
@@ -318,6 +327,7 @@ pub fn parse(text: &str) -> Result<Diagram, ParseError> {
         DiagramType::XyChart => xychart::parse(text).map(Diagram::XyChart),
         DiagramType::QuadrantChart => quadrant_chart::parse(text).map(Diagram::QuadrantChart),
         DiagramType::Json => json::parse(text).map(Diagram::Json),
+        DiagramType::Yaml => json::yaml::parse(text).map(Diagram::Yaml),
     }
 }
 

@@ -119,6 +119,7 @@ async function verifyTypes(page, origin) {
         ['gantt', 'Gantt'],
         ['mindmap', 'Mindmap'],
         ['json', 'JSON'],
+        ['yaml', 'YAML'],
         ['sequence', 'Sequence'],
       ],
     ],

@@ -86,6 +86,15 @@ impl CardRow<'_> {
 }
 
 impl Card<'_> {
+    /// Where the line of an alias enters the box at its side: in the header, or under the first row,
+    /// where no line leaves.
+    pub fn reference(&self) -> f64 {
+        match self.rows.first() {
+            Some(row) if self.title.is_none() => row.y + row.height,
+            _ => self.title_height / 2.0,
+        }
+    }
+
     /// Where a line enters the header at its side.
     pub fn title_middle(&self) -> f64 {
         if self.title.is_some() {
@@ -153,7 +162,7 @@ pub(super) fn set<'a>(
             ..plain
         }));
         let value = setter.set(&row.text, value_setting)?;
-        let swatch = (row.kind == Kind::String && is_hex_color(&row.text)).then(|| &*row.text);
+        let swatch = row.swatch.filter(|text| is_hex_color(text));
         key_width = key.as_ref().map_or(0.0, Text::width).max(key_width);
         let swatch_width = swatch.map_or(0.0, |_| SWATCH + SWATCH_GAP);
         value_width = value_width.max(value.width() + swatch_width);

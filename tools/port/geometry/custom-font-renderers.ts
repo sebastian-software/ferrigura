@@ -38,6 +38,7 @@ const expected = [
   'sequence',
   'gantt',
   'json',
+  'yaml',
   'xychart',
   'quadrant',
   'gantt-rich',

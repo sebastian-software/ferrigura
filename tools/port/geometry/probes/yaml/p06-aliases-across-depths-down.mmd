@@ -1,0 +1,15 @@
+yaml
+direction TB
+a:
+  - b:
+      - c:
+          d: &deep {x: 1}
+      - *deep
+  - e: *deep
+f: *deep
+g: &g
+  h: {i: {j: {k: *g, l: *deep}}}
+m: {n: 1, o: *g}
+self: &self
+  me: *self
+  you: 1

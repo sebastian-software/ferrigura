@@ -5,8 +5,13 @@
 //! depth start at the same place along, which leaves a channel between two depths for the lines.
 //! Across, the boxes under a box keep its order, take the least room that their own trees need, and
 //! move as close to the rows that lead to them as that room allows.
+//!
+//! The lines of aliases (`alias`) go around the boxes and do not move them. The channels grow by the
+//! tracks that these lines need.
 
 use std::collections::BinaryHeap;
+
+use super::alias::{self, Channels, Part, Reference};
 
 /// The least room across between two boxes of the same depth.
 const SIBLING_GAP: f64 = 24.0;
@@ -76,11 +81,13 @@ pub(super) struct Places {
     pub along: Vec<f64>,
     /// For each box, where each of its lines runs across in the channel after it.
     pub tracks: Vec<Vec<f64>>,
+    /// The parts of the line of each reference.
+    pub references: Vec<Vec<Part>>,
 }
 
 /// Arranges the boxes. They come in document order: a box before the boxes under it, and the boxes
 /// under one before those under the next one of the same depth.
-pub(super) fn arrange(nodes: &[Node]) -> Places {
+pub(super) fn arrange(nodes: &[Node], references: &[Reference]) -> Places {
     let across = across(nodes);
     let depths = nodes.iter().map(|node| node.depth + 1).max().unwrap_or(0);
     let mut lengths = vec![0.0_f64; depths];
@@ -89,6 +96,7 @@ pub(super) fn arrange(nodes: &[Node]) -> Places {
         lengths[node.depth] = lengths[node.depth].max(node.length);
         by_depth[node.depth].push(index);
     }
+    let routes = alias::route(nodes, &across, &by_depth, references);
     let mut along = Vec::with_capacity(depths);
     let mut tracks: Vec<Vec<f64>> = nodes.iter().map(|_| Vec::new()).collect();
     let mut start = 0.0;
@@ -99,8 +107,9 @@ pub(super) fn arrange(nodes: &[Node]) -> Places {
         let most = levels.iter().copied().max().unwrap_or(1).max(1);
         let gaps = (most - 1) as f64;
         let used = (gaps * TRACK_PITCH).min(TRACKS_LENGTH);
-        let channel = CHANNEL.max(used + 2.0 * CHANNEL_MARGIN);
-        let first = end + (channel - used) / 2.0;
+        let own = CHANNEL.max(used + 2.0 * CHANNEL_MARGIN);
+        let [before, after] = routes.tracks[depth].map(alias::tracks_length);
+        let first = end + before + (own - used) / 2.0;
         let pitch = if most > 1 { used / gaps } else { 0.0 };
         let mut levels = levels.into_iter();
         for &index in members {
@@ -110,12 +119,24 @@ pub(super) fn arrange(nodes: &[Node]) -> Places {
                 .map(|level| first + level.saturating_sub(1) as f64 * pitch)
                 .collect();
         }
-        start = end + channel;
+        start = end + before + own + after;
     }
+    let channels = Channels {
+        along: &along,
+        lengths: &lengths,
+        tracks: &routes.tracks,
+    };
+    let references = routes
+        .routes
+        .iter()
+        .zip(references)
+        .map(|(route, reference)| route.parts(reference, nodes, &channels))
+        .collect();
     Places {
         across,
         along,
         tracks,
+        references,
     }
 }
 
@@ -356,7 +377,7 @@ mod tests {
 
     #[test]
     fn one_box_under_a_row_is_entered_straight() {
-        let places = arrange(&[node(0, 80.0, &[(60.0, &[1])]), node(1, 40.0, &[])]);
+        let places = arrange(&[node(0, 80.0, &[(60.0, &[1])]), node(1, 40.0, &[])], &[]);
         assert_eq!(places.across, [0.0, 40.0]);
         assert_eq!(places.along, [0.0, 100.0 + CHANNEL]);
         assert_eq!(places.tracks[0].len(), 1);
@@ -372,7 +393,7 @@ mod tests {
             node(1, 40.0, &[(30.0, &[4])]),
             node(2, 300.0, &[]),
         ];
-        let places = arrange(&nodes);
+        let places = arrange(&nodes, &[]);
         assert!(places.across[4] - places.across[2] >= 300.0 + SIBLING_GAP);
         // The line of the first middle tree is straight.
         assert_eq!(places.across[1] + 20.0, 50.0);
@@ -387,7 +408,7 @@ mod tests {
             node(1, 200.0, &[]),
             node(1, 200.0, &[]),
         ];
-        let places = arrange(&nodes);
+        let places = arrange(&nodes, &[]);
         let targets: Vec<f64> = (1..4).map(|child| places.across[child] + 20.0).collect();
         assert_eq!(targets[1], 40.0, "the middle line is straight");
         assert_eq!(levels(&nodes, &places.across, &[0]), [1, 0, 1]);
@@ -427,7 +448,7 @@ mod tests {
             ..node(0, 1000.0, &[])
         }];
         nodes.extend((0..count).map(|_| node(1, 200.0, &[])));
-        let places = arrange(&nodes);
+        let places = arrange(&nodes, &[]);
         assert_eq!(
             places.along[1],
             100.0 + TRACKS_LENGTH + 2.0 * CHANNEL_MARGIN

@@ -30,12 +30,19 @@
 //! Numbers are `f64`, as in JavaScript, so `.inf` and `.nan` are numbers too. A lone UTF-16
 //! surrogate (a `\u` escape of one) is not a character, and a Rust string cannot hold it: it is read
 //! as U+FFFD, which is what the reference's output (UTF-8) writes for it.
+//!
+//! The YAML diagram shows a document as it is written, which `document` reads in a mode of its own.
+
+mod document;
 
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fmt;
 
 use ferrigura_model::value::Value;
+
+pub(crate) use document::document;
+use document::{NO_COMPLEX_KEYS, NO_TAGS, Written};
 
 /// A YAML value as `js-yaml` with `JSON_SCHEMA` reads it.
 #[derive(Debug, Clone, PartialEq)]
@@ -139,7 +146,7 @@ impl Yaml {
 /// Loads the single document of `text`, as `js-yaml`'s `load` does. `None` is a stream with no
 /// document to read, which `load` returns as `undefined`.
 pub fn load(text: &str) -> Result<Option<Yaml>, YamlError> {
-    load_with(text, false)
+    load_with(text, Mode::Resolved)
 }
 
 /// The error for a tag, an anchor or an alias in [`load_without_properties`], in Mermaid 13's
@@ -150,10 +157,38 @@ pub const NO_PROPERTIES: &str = "tags, anchors and aliases (`!`, `&`, `*`) are n
 /// error. Mermaid 13 reads front matter and flowchart shape data with a YAML reader of its own that
 /// rejects them, where Mermaid 12's `js-yaml` accepted them.
 pub fn load_without_properties(text: &str) -> Result<Option<Yaml>, YamlError> {
-    load_with(text, true)
+    load_with(text, Mode::Refused)
 }
 
-fn load_with(text: &str, no_properties: bool) -> Result<Option<Yaml>, YamlError> {
+/// What becomes of the tags, the anchors and the aliases, and of how a value is written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    /// They are resolved, as in `js-yaml`.
+    Resolved,
+    /// Each one is an error ([`load_without_properties`]).
+    Refused,
+    /// The document keeps how it is written ([`document`]): its aliases, the spelling of its numbers
+    /// and repeated keys. A tag and a `?` key are errors.
+    Document,
+}
+
+fn load_with(text: &str, mode: Mode) -> Result<Option<Yaml>, YamlError> {
+    let mut state = open(text, mode)?;
+    while state.position + 1 < state.length {
+        state.read_document()?;
+    }
+    match state.documents.len() {
+        0 => Ok(None),
+        1 => {
+            let document = state.documents.pop().unwrap_or(Node::Null);
+            state.to_yaml(document).map(Some)
+        }
+        _ => Err(state.error("expected a single document in the stream, but found more")),
+    }
+}
+
+/// The reader at the first character of `text` that is no space.
+fn open(text: &str, mode: Mode) -> Result<State, YamlError> {
     // `loadDocuments`: a line break is added at the end when there is none, and a byte order mark
     // is removed.
     let mut input: Vec<u16> = text.encode_utf16().collect();
@@ -177,23 +212,12 @@ fn load_with(text: &str, no_properties: bool) -> Result<Option<Yaml>, YamlError>
             message: "null byte is not allowed in input".to_owned(),
         });
     }
-    let mut state = State::new(input, text.len());
-    state.no_properties = no_properties;
+    let mut state = State::new(input, text.len(), mode);
     while state.at(state.position) == SPACE {
         state.line_indent += 1;
         state.position += 1;
     }
-    while state.position + 1 < state.length {
-        state.read_document()?;
-    }
-    match state.documents.len() {
-        0 => Ok(None),
-        1 => {
-            let document = state.documents.pop().unwrap_or(Node::Null);
-            state.to_yaml(document).map(Some)
-        }
-        _ => Err(state.error("expected a single document in the stream, but found more")),
-    }
+    Ok(state)
 }
 
 const CYCLIC: &str = "a collection that contains itself has no tree";
@@ -291,7 +315,7 @@ enum Chomping {
     Keep,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum CollectionId {
     Sequence(usize),
     Mapping(usize),
@@ -334,6 +358,8 @@ enum Node {
     String(usize),
     Sequence(usize),
     Mapping(usize),
+    /// A value of which [`Mode::Document`] keeps how it is written.
+    Written(usize),
 }
 
 impl Node {
@@ -406,6 +432,20 @@ fn find_type(tag: &str, kind: Option<Kind>) -> Option<TypeId> {
 type Span = (usize, usize);
 type SequenceItem = (Node, Span);
 
+/// A place in the input.
+#[derive(Clone, Copy)]
+struct Mark {
+    position: usize,
+    line: usize,
+    line_start: usize,
+}
+
+impl Mark {
+    fn span(self) -> Span {
+        (self.line + 1, self.position.saturating_sub(self.line_start))
+    }
+}
+
 #[derive(Clone, Copy)]
 struct MappingEntry {
     key: usize,
@@ -429,8 +469,9 @@ struct State {
     version_seen: bool,
     tag_map: HashMap<String, String>,
     anchor_map: HashMap<String, Node>,
-    transactions: Vec<Vec<(String, Option<Node>)>>,
+    transactions: Vec<HashMap<String, Option<Node>>>,
     strings: Vec<String>,
+    written: Vec<Written>,
     sequences: Vec<Vec<SequenceItem>>,
     sequence_spans: Vec<Span>,
     sequence_keys: Vec<Option<(usize, usize)>>,
@@ -443,8 +484,11 @@ struct State {
     kind: Option<Kind>,
     result: Node,
     last_node_span: Span,
-    /// Whether a tag, an anchor or an alias is an error ([`load_without_properties`]).
-    no_properties: bool,
+    last_node_start: usize,
+    mode: Mode,
+    /// The mappings that were started for an anchor before a node that is none, and that node. In
+    /// the order of the mappings.
+    stand_ins: Vec<(usize, Node)>,
 }
 
 /// The reader's state, saved and restored by `js-yaml` when it reads a node twice.
@@ -466,7 +510,7 @@ type Res<T> = Result<T, YamlError>;
 
 impl State {
     /// `input` ends with the line break that `load` adds; the terminating NUL is read past its end.
-    fn new(mut input: Vec<u16>, input_bytes: usize) -> Self {
+    fn new(mut input: Vec<u16>, input_bytes: usize, mode: Mode) -> Self {
         let length = input.len();
         input.push(0);
         Self {
@@ -484,6 +528,7 @@ impl State {
             anchor_map: HashMap::new(),
             transactions: Vec::new(),
             strings: Vec::new(),
+            written: Vec::new(),
             sequences: Vec::new(),
             sequence_spans: Vec::new(),
             sequence_keys: Vec::new(),
@@ -496,7 +541,9 @@ impl State {
             kind: None,
             result: Node::Null,
             last_node_span: (1, 0),
-            no_properties: false,
+            last_node_start: 0,
+            mode,
+            stand_ins: Vec::new(),
         }
     }
 
@@ -609,7 +656,7 @@ impl State {
         };
         budget.take_node().map_err(|msg| err(msg, span))?;
         Ok(match node {
-            Node::Null => Yaml::Null,
+            Node::Null | Node::Written(_) => Yaml::Null,
             Node::Bool(flag) => Yaml::Bool(flag),
             Node::Number(number) => Yaml::Number(number),
             Node::String(id) => {
@@ -680,6 +727,15 @@ impl State {
         self.at(self.position)
     }
 
+    /// Where the reader is.
+    fn mark(&self) -> Mark {
+        Mark {
+            position: self.position,
+            line: self.line,
+            line_start: self.line_start,
+        }
+    }
+
     fn error(&self, message: &str) -> YamlError {
         YamlError {
             line: self.line + 1,
@@ -730,38 +786,42 @@ impl State {
     /// `storeAnchor`: the first store in a transaction records what the name held before it.
     fn store_anchor(&mut self, name: &str, value: Node) {
         if let Some(transaction) = self.transactions.last_mut()
-            && !transaction.iter().any(|(recorded, _)| recorded == name)
+            && !transaction.contains_key(name)
         {
-            transaction.push((name.to_owned(), self.anchor_map.get(name).copied()));
+            transaction.insert(name.to_owned(), self.anchor_map.get(name).copied());
         }
         self.anchor_map.insert(name.to_owned(), value);
     }
 
     /// Stores the node that holds the anchor of the current node, if it has one.
     fn store_current_anchor(&mut self) {
+        // A collection had its anchor from its start. An entry can have taken the name since, and
+        // the last one before an alias counts, which `js-yaml` does not heed.
+        let is_collection = matches!(self.result, Node::Sequence(_) | Node::Mapping(_));
+        if self.mode == Mode::Document && is_collection {
+            return;
+        }
         if let Some(name) = self.anchor.clone() {
             self.store_anchor(&name, self.result);
         }
     }
 
     fn begin_transaction(&mut self) {
-        self.transactions.push(Vec::new());
+        self.transactions.push(HashMap::new());
     }
 
     fn commit_transaction(&mut self) {
         let transaction = self.transactions.pop().unwrap_or_default();
         if let Some(parent) = self.transactions.last_mut() {
             for (name, previous) in transaction {
-                if !parent.iter().any(|(recorded, _)| *recorded == name) {
-                    parent.push((name, previous));
-                }
+                parent.entry(name).or_insert(previous);
             }
         }
     }
 
     fn rollback_transaction(&mut self) {
         let transaction = self.transactions.pop().unwrap_or_default();
-        for (name, previous) in transaction.into_iter().rev() {
+        for (name, previous) in transaction {
             match previous {
                 Some(node) => {
                     self.anchor_map.insert(name, node);
@@ -1066,7 +1126,7 @@ impl State {
         }
 
         let mut plain_resolved = false;
-        let node_span = (self.line + 1, self.position.saturating_sub(self.line_start));
+        let start = self.mark();
         if indent_status == 1 || context == Context::BlockOut {
             let flow_indent = if matches!(context, Context::FlowIn | Context::FlowOut) {
                 parent_indent
@@ -1076,10 +1136,27 @@ impl State {
             let block_indent = self.position as isize - self.line_start as isize;
 
             if indent_status == 1 {
-                let block = allow_block_collections
-                    && (self.read_block_sequence(block_indent)?
-                        || self.read_block_mapping(block_indent, flow_indent)?);
-                if block || self.read_flow_collection(flow_indent)? {
+                // An anchor on the line of a flow collection is that of a first key where a `:`
+                // follows, which `js-yaml` reads only before a scalar.
+                let is_flow = b"[{".map(unit).contains(&self.ch());
+                let block = if let Some(start) = property_start.clone()
+                    && self.mode == Mode::Document
+                    && is_flow
+                    && allow_block_styles
+                    && !allow_block_collections
+                    && (at_new_line || allow_compact)
+                {
+                    self.try_read_block_mapping_from_property(start, flow_indent)?
+                } else {
+                    allow_block_collections
+                        && (self.read_block_sequence(block_indent)?
+                            || self.read_block_mapping(block_indent, flow_indent)?)
+                };
+                if block
+                    || self
+                        .read_flow_collection(flow_indent)
+                        .map_err(|error| self.unclosed_flow(error, start, flow_indent, context))?
+                {
                     has_content = true;
                 } else {
                     let ch = self.ch();
@@ -1092,8 +1169,12 @@ impl State {
                     {
                         has_content = true;
                     } else if (allow_block_scalars && self.read_block_scalar(flow_indent)?)
-                        || self.read_single_quoted()?
-                        || self.read_double_quoted()?
+                        || self
+                            .read_single_quoted()
+                            .map_err(|error| self.unclosed(error, start))?
+                        || self
+                            .read_double_quoted()
+                            .map_err(|error| self.unclosed(error, start))?
                     {
                         has_content = true;
                     } else if self.read_alias()? {
@@ -1107,7 +1188,12 @@ impl State {
                         has_content = true;
                         if self.tag.is_none() {
                             if let Some((t, value)) = Self::resolve_plain_text(&text) {
-                                self.result = value;
+                                self.result = match value {
+                                    Node::Number(_) if self.mode == Mode::Document => {
+                                        self.write(Written::Number(text))
+                                    }
+                                    value => value,
+                                };
                                 self.tag = Some(Cow::Borrowed(t.tag()));
                             } else {
                                 self.result = self.intern_string(text);
@@ -1117,6 +1203,8 @@ impl State {
                         } else {
                             self.result = self.intern_string(text);
                         }
+                    } else if self.mode == Mode::Document {
+                        self.check_value_start(context)?;
                     }
                     self.store_current_anchor();
                 }
@@ -1164,7 +1252,8 @@ impl State {
             }
         }
 
-        self.last_node_span = node_span;
+        self.last_node_span = start.span();
+        self.last_node_start = start.position;
         self.depth -= 1;
         Ok(self.tag.is_some() || self.anchor.is_some() || has_content)
     }
@@ -1179,6 +1268,7 @@ impl State {
         let node_indent = start.position as isize - start.line_start as isize;
         let fallback = self.snapshot();
         let strings_len = self.strings.len();
+        let written_len = self.written.len();
         let sequences_len = self.sequences.len();
         let mappings_len = self.mappings.len();
         let remaining_key_bytes = self.remaining_key_bytes;
@@ -1194,11 +1284,14 @@ impl State {
         }
         self.rollback_transaction();
         self.strings.truncate(strings_len);
+        self.written.truncate(written_len);
         self.sequences.truncate(sequences_len);
         self.sequence_spans.truncate(sequences_len);
         self.sequence_keys.truncate(sequences_len);
         self.mappings.truncate(mappings_len);
         self.mapping_spans.truncate(mappings_len);
+        let kept = self.stand_ins.partition_point(|(id, _)| *id < mappings_len);
+        self.stand_ins.truncate(kept);
         self.remaining_key_bytes = remaining_key_bytes;
         self.restore(fallback);
         Ok(false)
@@ -1209,8 +1302,10 @@ impl State {
         if self.ch() != unit(b'!') {
             return Ok(false);
         }
-        if self.no_properties {
-            return Err(self.error(NO_PROPERTIES));
+        match self.mode {
+            Mode::Resolved => {}
+            Mode::Refused => return Err(self.error(NO_PROPERTIES)),
+            Mode::Document => return Err(self.error(NO_TAGS)),
         }
         if self.tag.is_some() {
             return Err(self.error("duplication of a tag property"));
@@ -1300,7 +1395,7 @@ impl State {
         if self.ch() != unit(b'&') {
             return Ok(false);
         }
-        if self.no_properties {
+        if self.mode == Mode::Refused {
             return Err(self.error(NO_PROPERTIES));
         }
         if self.anchor.is_some() {
@@ -1325,9 +1420,10 @@ impl State {
         if self.ch() != unit(b'*') {
             return Ok(false);
         }
-        if self.no_properties {
+        if self.mode == Mode::Refused {
             return Err(self.error(NO_PROPERTIES));
         }
+        let mark = self.mark();
         self.position += 1;
         let start = self.position;
         let mut ch = self.ch();
@@ -1340,9 +1436,13 @@ impl State {
         }
         let name = String::from_utf16_lossy(&self.input[start..self.position]);
         let Some(&node) = self.anchor_map.get(&name) else {
-            return Err(self.error(&format!("unidentified alias \"{name}\"")));
+            return Err(self.no_anchor(&name, mark));
         };
-        self.result = node;
+        self.result = if self.mode == Mode::Document {
+            self.write_alias(name, node, mark)?
+        } else {
+            node
+        };
         self.skip_separation_space(true);
         Ok(true)
     }
@@ -1444,6 +1544,9 @@ impl State {
 
             if (ch == unit(b'?') || ch == unit(b':')) && is_ws_or_eol(following) {
                 if ch == unit(b'?') {
+                    if self.mode == Mode::Document {
+                        return Err(self.error(NO_COMPLEX_KEYS));
+                    }
                     if at_explicit_key {
                         let pairs_id = *pairs.get_or_insert_with(|| self.alloc_mapping());
                         self.store_pair(pairs_id, key_node, Node::Null, key_span, key_span)?;
@@ -1466,10 +1569,12 @@ impl State {
                 self.position += 1;
                 ch = following;
             } else {
+                let start = self.mark();
                 if !self.compose_node(flow_indent, Context::FlowOut, false, true)? {
                     break;
                 }
                 let composed_span = self.last_node_span;
+                let composed = self.last_node_start..self.position;
                 if self.line == line {
                     ch = self.ch();
                     while is_whitespace(ch) {
@@ -1493,26 +1598,21 @@ impl State {
                         pairs.get_or_insert_with(|| self.alloc_mapping_at(composed_span));
                         at_explicit_key = false;
                         allow_compact = false;
-                        key_node = self.result;
+                        key_node = self.key_as_written(self.result, composed)?;
                         key_span = composed_span;
                     } else if detected {
                         return Err(
                             self.error("can not read an implicit mapping pair; a colon is missed")
                         );
                     } else {
-                        // A plain node, not a mapping: its result is the node's.
-                        self.tag = saved_tag;
-                        self.anchor = saved_anchor;
-                        return Ok(true);
+                        return self.end_without_mapping(saved_tag, saved_anchor, pairs, start);
                     }
                 } else if detected {
                     return Err(self.error(
                         "can not read a block mapping entry; a multiline key may not be an implicit key",
                     ));
                 } else {
-                    self.tag = saved_tag;
-                    self.anchor = saved_anchor;
-                    return Ok(true);
+                    return self.end_without_mapping(saved_tag, saved_anchor, pairs, start);
                 }
             }
 
@@ -1555,8 +1655,31 @@ impl State {
             self.anchor = saved_anchor;
             self.kind = Some(Kind::Mapping);
             self.result = Node::Mapping(pairs_id);
+        } else if self.mode == Mode::Document {
+            // What stands here is no key, such as a block scalar, and the anchor is still to be
+            // given to it. `js-yaml` leaves it to the mapping.
+            self.anchor = saved_anchor;
         }
         Ok(detected)
+    }
+
+    /// The end of [`State::read_block_mapping`] at a node that is no key: the result is that node's.
+    /// `pairs` is the mapping that was started for the anchor.
+    fn end_without_mapping(
+        &mut self,
+        tag: Option<Cow<'static, str>>,
+        anchor: Option<String>,
+        pairs: Option<usize>,
+        start: Mark,
+    ) -> Res<bool> {
+        if self.mode == Mode::Document
+            && let Some((name, pairs)) = anchor.as_ref().zip(pairs)
+        {
+            self.give_anchor_to_node(name, pairs, start)?;
+        }
+        self.tag = tag;
+        self.anchor = anchor;
+        Ok(true)
     }
 
     /// `storeMappingPair`: the key as an interned string ID, and the pair if the key is new.
@@ -1614,9 +1737,10 @@ impl State {
             }
         };
         let key_text = &self.strings[key_id];
-        if self.mappings[pairs]
-            .iter()
-            .any(|entry| self.strings[entry.key] == *key_text)
+        if self.mode != Mode::Document
+            && self.mappings[pairs]
+                .iter()
+                .any(|entry| self.strings[entry.key] == *key_text)
         {
             return Err(self.error("duplicated mapping key"));
         }
@@ -1683,6 +1807,9 @@ impl State {
             let mut is_pair = false;
             let mut is_explicit_pair = false;
             if ch == unit(b'?') && is_ws_or_eol(self.at(self.position + 1)) {
+                if self.mode == Mode::Document {
+                    return Err(self.error(NO_COMPLEX_KEYS));
+                }
                 is_pair = true;
                 is_explicit_pair = true;
                 self.position += 1;
@@ -1692,7 +1819,8 @@ impl State {
             let line = self.line;
             self.compose_node(node_indent, Context::FlowIn, false, true)?;
             let key_span = self.last_node_span;
-            let key_node = std::mem::replace(&mut self.result, Node::Null);
+            let key = self.last_node_start..self.position;
+            let mut key_node = std::mem::replace(&mut self.result, Node::Null);
             self.skip_separation_space(true);
             ch = self.ch();
 
@@ -1705,6 +1833,9 @@ impl State {
                 self.compose_node(node_indent, Context::FlowIn, false, true)?;
                 value_span = self.last_node_span;
                 value_node = std::mem::replace(&mut self.result, Node::Null);
+            }
+            if is_mapping || is_pair {
+                key_node = self.key_as_written(key_node, key)?;
             }
 
             match collection {
@@ -1894,7 +2025,11 @@ impl State {
         }
 
         let text = self.text(&out);
-        self.result = self.intern_string(text);
+        self.result = if self.mode == Mode::Document && !folding {
+            self.write(Written::Literal(text))
+        } else {
+            self.intern_string(text)
+        };
         Ok(true)
     }
 
@@ -2227,7 +2362,7 @@ fn key_string(
         Ok(())
     };
     Ok(match key {
-        Node::Null => {
+        Node::Null | Node::Written(_) => {
             take(remaining_bytes, 4)?;
             "null".to_owned()
         }
@@ -2262,7 +2397,7 @@ fn key_string(
                     Node::Sequence(_) => {
                         return Err("nested arrays are not supported inside keys");
                     }
-                    Node::Null => {}
+                    Node::Null | Node::Written(_) => {}
                     Node::Bool(flag) => {
                         let text = if flag { "true" } else { "false" };
                         take(remaining_bytes, text.len())?;
