@@ -10,6 +10,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::CANONICAL_VERSION;
+use crate::embed::EmbeddedDiagram;
 
 /// A parsed state diagram: the header texts, the directions, the root document, and the DB's
 /// states, relations, classes and links.
@@ -40,6 +41,9 @@ pub struct StateDiagram {
     pub classes: Vec<ClassDef>,
     /// One entry per `click` statement of the root document, in source order.
     pub links: Vec<Link>,
+    /// The embedded diagrams, in source order; the key is left out when there are none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub blocks: Vec<EmbeddedDiagram>,
 }
 
 /// A statement of a document. A string is a statement the DB ignores but the document keeps.
@@ -294,6 +298,7 @@ impl StateDiagram {
             relations: Vec::new(),
             classes: Vec::new(),
             links: Vec::new(),
+            blocks: Vec::new(),
         }
     }
 }

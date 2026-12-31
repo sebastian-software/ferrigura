@@ -15,30 +15,37 @@ pub use db::sanitize_state_id;
 
 use ferrigura_model::state::{StateDiagram, Statement};
 
+use crate::embed::{Body, Host, ready, split};
 use crate::error::{ParseError, Source};
-use crate::preprocess::prepare;
 use crate::preprocess::{
-    cleanup_comments, encode_entities, remap_encoded_error, remove_directives,
+    Prepared, cleanup_comments, encode_entities, prepare, remap_encoded_error, remove_directives,
 };
 use crate::sanitize::sanitize_text;
 
 /// Parses a state diagram with its front matter, directives and comments, as the reference's
 /// `Diagram.fromText` gives the text to the parser, and returns its model.
 pub fn parse(raw: &str) -> Result<StateDiagram, ParseError> {
-    let prepared = prepare(raw)?;
+    let mut prepared = prepare(raw)?;
+    split_blocks(&mut prepared);
     parse_prepared(&prepared)
 }
 
+/// Takes the embedded diagrams out of the text of a state diagram.
+pub(crate) fn split_blocks(prepared: &mut Prepared) {
+    split(prepared, Host::State, scanner::blocks);
+}
+
 /// Parses an already prepared source.
-pub fn parse_prepared(prepared: &crate::preprocess::Prepared) -> Result<StateDiagram, ParseError> {
+pub fn parse_prepared(prepared: &Prepared) -> Result<StateDiagram, ParseError> {
     parse_prepared_with_warnings(prepared).map(|(diagram, _)| diagram)
 }
 
 /// Parses an already prepared source with its warnings: the statements that the grammar takes and
 /// that have no effect. The warnings are not part of the model.
 pub fn parse_prepared_with_warnings(
-    prepared: &crate::preprocess::Prepared,
+    prepared: &Prepared,
 ) -> Result<(StateDiagram, Vec<String>), ParseError> {
+    let prepared = ready(prepared, split_blocks);
     let without_directives = remove_directives(&prepared.text);
     let cleaned = cleanup_comments(&without_directives);
     let text = encode_entities(&cleaned) + "\n";
@@ -48,7 +55,8 @@ pub fn parse_prepared_with_warnings(
         .as_deref()
         .map(sanitize_text)
         .unwrap_or_default();
-    build(&text, prepared.line_offset, title)
+    let blocks = prepared.blocks.as_deref().unwrap_or_default();
+    build(&text, prepared.line_offset, title, blocks)
         .map_err(|error| remap_encoded_error(&cleaned, prepared.line_offset, error))
 }
 
@@ -56,7 +64,7 @@ pub fn parse_prepared_with_warnings(
 /// removal, no entity encoding, no line break. It is the entry point of the ported specs, which
 /// call the reference's parser directly. [`parse`] is the entry point for diagram text.
 pub fn parse_grammar(text: &str) -> Result<StateDiagram, ParseError> {
-    build(text, 0, String::new()).map(|(diagram, _)| diagram)
+    build(text, 0, String::new(), &[]).map(|(diagram, _)| diagram)
 }
 
 /// The grammar and the DB over prepared text, with the warnings of the grammar.
@@ -64,10 +72,11 @@ fn build(
     text: &str,
     line_offset: usize,
     title: String,
+    blocks: &[Body],
 ) -> Result<(StateDiagram, Vec<String>), ParseError> {
     let source = Source::new(text, line_offset);
     let tokens = scanner::tokenize(text).map_err(|error| grammar::scan_error(&source, error))?;
-    let parsed = grammar::Parser::new(source, tokens).start()?;
+    let parsed = grammar::Parser::new(source, tokens, blocks).start()?;
 
     let mut document = parsed.document;
     // The reference translates the document twice during the parse: `setRootDoc` calls
@@ -108,5 +117,6 @@ fn build(
     diagram.relations = db.relations;
     diagram.classes = db.classes;
     diagram.links = db.links;
+    diagram.blocks = parsed.blocks;
     Ok((diagram, parsed.warnings))
 }

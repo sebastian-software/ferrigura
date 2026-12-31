@@ -7,7 +7,7 @@
 use std::collections::HashSet;
 use std::fmt;
 
-use ferrigura_model::config::SiteConfig;
+use ferrigura_model::config::{ConfigWarning, SiteConfig, type_warnings};
 use ferrigura_model::er::{Cardinality, ErDiagram};
 use ferrigura_model::flowchart::FlowchartDiagram;
 use ferrigura_model::mindmap::MindmapDiagram;
@@ -35,6 +35,9 @@ impl fmt::Display for DiagramWarning {
 pub(crate) struct Warnings {
     list: Vec<DiagramWarning>,
     messages: HashSet<String>,
+    /// The values of the wrong type in the configurations, which
+    /// [`Renderer::config_warnings`](crate::Renderer::config_warnings) returns.
+    types: Vec<ConfigWarning>,
 }
 
 impl Warnings {
@@ -46,6 +49,32 @@ impl Warnings {
 
     pub(crate) fn into_vec(self) -> Vec<DiagramWarning> {
         self.list
+    }
+
+    /// The values of the wrong type in one more configuration. An embedded diagram has the
+    /// configuration of its host as well, whose warnings are not repeated.
+    pub(crate) fn types(&mut self, effective: &Value) {
+        for warning in type_warnings(effective) {
+            if !self.types.contains(&warning) {
+                self.types.push(warning);
+            }
+        }
+    }
+
+    pub(crate) fn into_types(self) -> Vec<ConfigWarning> {
+        self.types
+    }
+
+    /// The settings of an embedded diagram that the diagram around it decides.
+    pub(crate) fn ignored_in_block(&mut self, settings: &[String]) {
+        if settings.is_empty() {
+            return;
+        }
+        let names: Vec<String> = settings.iter().map(|name| format!("`{name}`")).collect();
+        self.add(format!(
+            "an embedded diagram can set only diagram sections (such as `sequence`), not {}: the rest, theme and font included, comes from the diagram around it",
+            names.join(", ")
+        ));
     }
 
     /// The warnings of a parser.

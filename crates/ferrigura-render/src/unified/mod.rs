@@ -11,6 +11,7 @@ pub mod elk_build;
 pub mod elk_geometry;
 pub mod elk_straighten;
 pub mod elk_tree;
+pub mod embed;
 pub mod geom;
 pub mod label;
 pub mod line_jumps;
@@ -64,6 +65,8 @@ pub struct Section<'a> {
     pub tala: Option<&'a MermaidConfigTala>,
     /// The top-level `lineHops`, when the configuration sets it.
     pub line_hops: Option<&'a ferrigura_model::value::Value>,
+    /// What the blocks of a flowchart or a state diagram show ([`embed`]).
+    pub blocks: &'a [embed::Block],
 }
 
 impl<'a> Section<'a> {
@@ -80,6 +83,7 @@ impl<'a> Section<'a> {
             state: &config.state,
             tala: config.tala.as_ref(),
             line_hops: config.line_hops.as_ref(),
+            blocks: &[],
         }
     }
 }

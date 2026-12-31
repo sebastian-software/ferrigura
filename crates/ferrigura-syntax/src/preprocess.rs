@@ -9,6 +9,7 @@
 use std::borrow::Cow;
 
 use crate::ParseError;
+use crate::embed::Body;
 use crate::text::{is_js_space, is_line_term, is_word};
 use crate::yaml::{self, Yaml};
 
@@ -25,6 +26,19 @@ pub struct Prepared {
     /// Number of lines removed with the front matter, so positions can be reported against the
     /// original input.
     pub(crate) line_offset: usize,
+    /// The embedded diagrams that were taken out of the text, or `None` when nothing has looked for
+    /// them yet ([`crate::embed::split`]).
+    pub(crate) blocks: Option<Vec<Body>>,
+}
+
+impl Prepared {
+    /// Whether the text embeds diagrams. [`crate::prepare_and_detect`] looks for them.
+    #[must_use]
+    pub fn has_blocks(&self) -> bool {
+        self.blocks
+            .as_ref()
+            .is_some_and(|blocks| !blocks.is_empty())
+    }
 }
 
 /// Normalizes CRLF and CR to LF without allocating when `\r` is absent.
@@ -67,6 +81,7 @@ pub fn prepare(raw: &str) -> Result<Prepared, ParseError> {
             title: None,
             front_matter: Vec::new(),
             line_offset: 0,
+            blocks: None,
         });
     }
     let Some(front_matter) = scan_front_matter(&normalized) else {
@@ -75,6 +90,7 @@ pub fn prepare(raw: &str) -> Result<Prepared, ParseError> {
             title: None,
             front_matter: Vec::new(),
             line_offset: 0,
+            blocks: None,
         });
     };
 
@@ -96,6 +112,7 @@ pub fn prepare(raw: &str) -> Result<Prepared, ParseError> {
         title,
         front_matter: fields,
         line_offset: removed.matches('\n').count(),
+        blocks: None,
     })
 }
 
@@ -473,6 +490,11 @@ pub(crate) fn loose_directive_len(text: &str) -> Option<usize> {
 
 /// Removes the `%%{ … }%%` directives, as `removeDirectives` does.
 pub(crate) fn remove_directives(text: &str) -> Cow<'_, str> {
+    without_directives(text, false)
+}
+
+/// `text` without its directives. With `keep_lines`, the line breaks of a directive stay.
+fn without_directives(text: &str, keep_lines: bool) -> Cow<'_, str> {
     if !text.contains("%%{") {
         return Cow::Borrowed(text);
     }
@@ -481,7 +503,12 @@ pub(crate) fn remove_directives(text: &str) -> Cow<'_, str> {
     while let Some(start) = rest.find("%%{") {
         out.push_str(&rest[..start]);
         match loose_directive_len(&rest[start..]) {
-            Some(len) => rest = &rest[start + len..],
+            Some(len) => {
+                if keep_lines {
+                    out.extend(rest[start..start + len].matches('\n'));
+                }
+                rest = &rest[start + len..];
+            }
             None => {
                 out.push_str("%%{");
                 rest = &rest[start + 3..];
@@ -495,8 +522,23 @@ pub(crate) fn remove_directives(text: &str) -> Cow<'_, str> {
 /// Removes the comment lines, as `cleanupComments` does: `^\s*%%(?!{)[^\n]+\n?` with the
 /// multi-line flag, then the leading whitespace of the text.
 pub(crate) fn cleanup_comments(text: &str) -> Cow<'_, str> {
+    let lead = |text: &str| text.len() - text.trim_start_matches(is_js_space).len();
+    match without_comments(text, false) {
+        Cow::Borrowed(text) => Cow::Borrowed(&text[lead(text)..]),
+        Cow::Owned(mut text) => {
+            let lead = lead(&text);
+            if lead > 0 {
+                text.drain(..lead);
+            }
+            Cow::Owned(text)
+        }
+    }
+}
+
+/// `text` without its comment lines. With `keep_lines`, their line breaks stay.
+fn without_comments(text: &str, keep_lines: bool) -> Cow<'_, str> {
     if !text.contains("%%") {
-        return Cow::Borrowed(text.trim_start_matches(is_js_space));
+        return Cow::Borrowed(text);
     }
     let mut out = String::with_capacity(text.len());
     let mut copied = 0;
@@ -504,6 +546,9 @@ pub(crate) fn cleanup_comments(text: &str) -> Cow<'_, str> {
     loop {
         if let Some(end) = comment_match_end(text, at) {
             out.push_str(&text[copied..at]);
+            if keep_lines {
+                out.extend(text[at..end].matches('\n'));
+            }
             copied = end;
             at = end;
             continue;
@@ -516,14 +561,16 @@ pub(crate) fn cleanup_comments(text: &str) -> Cow<'_, str> {
         }
     }
     if copied == 0 {
-        return Cow::Borrowed(text.trim_start_matches(is_js_space));
+        return Cow::Borrowed(text);
     }
     out.push_str(&text[copied..]);
-    let lead = out.len() - out.trim_start_matches(is_js_space).len();
-    if lead > 0 {
-        out.drain(..lead);
-    }
     Cow::Owned(out)
+}
+
+/// The text that the parser reads, before its entities are encoded, with every line at its place:
+/// the lines of the directives and the comments are empty instead of gone.
+pub(crate) fn blank_hidden_lines(text: &str) -> String {
+    without_comments(&without_directives(text, true), true).into_owned()
 }
 
 /// The end of a comment match that starts at the line start `start`, if there is one.

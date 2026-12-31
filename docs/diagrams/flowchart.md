@@ -74,6 +74,33 @@ A line of chained groups forks at both ends of its edges. An edge in the middle 
 
 In the draw animation, the lead draws the shared line with its own route, and every other edge draws up to its join. Mermaid's moving dashes (`animate`) run along each path the same way, and edges with different animations do not merge.
 
+## Embedded diagrams
+
+A `mermaid` block draws another diagram in a node, as in Mermaid 13 ([0029](../decisions/0029-embedded-diagrams.md)):
+
+```text
+flowchart LR
+  Start --> login
+  mermaid login["Login flow"] {
+    sequenceDiagram
+      User->>Server: credentials
+      Server-->>User: token
+  }
+  login --> Done
+```
+
+- **The opening line** is `mermaid`, the id of the node, an optional title in brackets and `{`. It starts a statement, at the start of a line or after a `;`, and nothing follows the `{`. The id starts with a letter, a digit or `_`. The title is a node label: plain, in quotes, or a Markdown string between backticks.
+- **The closing line** starts with `}`. Braces inside the block are matched by line: a line that ends in `{` outside of quotes opens a level, and a line that starts with `}` closes one. A block without its closing line is an error at the opening line.
+- **The text between them** is any of the ten diagram types, with its own comments, directives and front matter. The indentation that its lines have in common is dropped first. A flowchart or a state diagram in it can hold blocks again, four deep.
+- **Everything else names the block by its id,** before or after it: edges, `subgraph` members, `class`, `style`, `classDef` and `click`. The id cannot be that of another block, a subgraph or an edge, and the node cannot take a shape or a label of its own.
+- **`login@{ view: collapsed }` folds the block.** Its text is not read then.
+
+The node is a frame with the corner radius of 8 and the outline of the default look. The title stands in a band at its top, 6 from the frame and from the panel. It never wraps, and a title wider than the drawing widens the frame. The drawing keeps its own size and stands on a panel 8 inside the frame, in the background color of the theme. Mermaid's `themeVariables.embedBkg` sets another color. `style` and `classDef` reach the frame. A link of a `click` covers the drawing too, unless that has links of its own.
+
+A folded block is a small box without a fill, with marks in its corners: the title, or the id without one, above a line, and below it a small picture and the type of the diagram in capitals. A text without a known type leaves only the picture.
+
+The configuration of the flowchart applies to the diagrams in it, its theme included. A block's own front matter and directives set diagram sections only, such as `sequence.mirrorActors`; the rest has no effect and gives a [warning](./README.md#warnings).
+
 ## Draw animation
 
 `RenderOptions::animation` optionally adds a one-time draw effect ([0021](../decisions/0021-optional-svg-draw-animation.md)).
@@ -116,6 +143,7 @@ The model, `FlowchartDiagram`, is the state of the reference's flowchart DB (`fl
 | `classes`                            | The `classDef` entries, in the order they are first named.                                                 |
 | `tooltips`                           | The tooltips set by `click`, in the order they are first set, keyed by id (the id need not name a vertex). |
 | `defaultStyle`, `defaultInterpolate` | The styles and the interpolation of `linkStyle default`, `null` when none was given.                       |
+| `blocks`                             | The [embedded diagrams](../canonical-model.md#embedded-diagrams), left out when there are none.            |
 
 A vertex has:
 
@@ -151,6 +179,8 @@ The parser is hand-written in `crates/ferrigura-syntax/src/flowchart/` ([0007](.
 **Scanner.** `scanner.rs` runs the rule table of `flow.jison` over the whole prepared text before parsing. A state stack holds the start conditions (`string`, `md_string`, the text states, the edge text states, `click`, `shapeData` and the accessibility states). The first rule of the current state that matches wins; a keyword literal matches only at a word boundary, which Jison's rule order gives implicitly. The grammar's actions never change the lexer's state, so the token sequence does not depend on the parser, except that the scanner decides itself which `graph` word is the first. The characters of `UNICODE_TEXT` come from a table generated from the grammar's rule (`unicode.rs`), not from Rust's `char::is_alphabetic`. `scanner.rs` takes the header words and the keyword literals as a `Dialect`, `FLOWCHART`; the header words are those of `flow.jison`, `swimlane-beta` included, although such a header is detected as a type ferrigura does not draw before the flowchart parser runs.
 
 **Parser.** `grammar.rs` is recursive descent over the tokens, one function per production of the grammar, and it calls the DB where the grammar's actions run, in the same order. That order matters: a vertex is created when its node reduces, which happens after the next token is read, and a link when the following node has been read, and edge ids and `linkStyle` indices depend on it. `db.rs` follows the reference's methods one by one. Every lookup the reference does by scanning an array is a map, so the parse stays linear.
+
+**Blocks.** `embed.rs` holds the line rules of the `mermaid` blocks, which both hosts share. Before the directives are read, `prepare_and_detect` runs the scanner over the text without its comments and takes out the body of every block it finds, leaving empty lines, so that the flowchart's errors keep their line numbers. The scanner decides what a block is, since the same line can stand in a label. The grammar then reads the opening line as one token and makes the vertex.
 
 **Shape data.** The text of `@{ … }` is read with ferrigura's port of js-yaml (`yaml.rs`), after Mermaid's wrapping: a single line becomes `{\n…\n}`, a multi-line text is used as it is. As in Mermaid 13, a tag, an anchor or an alias (`!`, `&`, `*`) is an error. The parser removes `__proto__`, `prototype` and `constructor` keys at every level and the reserved `laneRole`, `laneIndex` and `drawnExtent` fields at the top level. A quoted string in shape data turns each line break and the blanks after it into `<br/>`. A `shape` is valid when it is lowercase, has no `_`, and is a key of the shape registry (`shapes.rs`). Inherited object names such as `constructor` are not shapes and are rejected. `x` and `y`, both integers of at most 1e9 either way, pin the node's top-left corner for the TALA engine ([layout engines](../layout-engines.md#pin-nodes)); the canonical model leaves them out, and any other pair pins nothing.
 
@@ -349,6 +379,7 @@ Terminal labels, `slideTerminalLabelsOffFrames` and the like are in `terminal.rs
 - **Error messages** from the grammar are ferrigura's own ([0007](../decisions/0007-hand-written-parsers.md)).
 - **Image URLs** (`imageSquare` `href`) are validated at render time against `securityLevel`: unless `securityLevel` is `loose`, permitted URI schemes, relative URLs, and embedded raster `data:image/...` URIs stay verbatim while disallowed schemes and active `data:` payloads (such as `data:image/svg+xml` and `data:text/html`) are replaced with `about:blank`.
 - **Callbacks** of `click` are not run: the SVG is static ([0006](../decisions/0006-rust-only-no-browser.md)).
+- **Embedded diagrams.** Mermaid 13 also takes an opening line whose id starts with another character, such as `mermaid -x {`; ferrigura reads such a line as before.
 - **Curves.** `curve`, `flowchart.curve` and `linkStyle … interpolate` are accepted and draw nothing differently: the default rendering draws every routed edge with rounded corners, or straight where the layout makes it so ([0023](../decisions/0023-the-default-rendering.md)). Mermaid 13 draws them through the chosen curve.
 - **`imageLabels`** is accepted and has no effect: a label's `<img>` tags are drawn as they always are.
 
@@ -366,6 +397,7 @@ Terminal labels, `slideTerminalLabelsOffFrames` and the like are in `terminal.rs
 ## Checking it
 
 - The Rust specs are ported one to one: the parser specs in `crates/ferrigura-syntax/tests/flowchart_*_spec.rs`, the DB and layout data in `crates/ferrigura-render/tests/flowchart_*_spec.rs`, and `flowchart_line_jump_spec.rs` for the line hops.
+- Embedded diagrams: `embedded_diagrams.rs` in `ferrigura-syntax/tests` for the parsers and in `ferrigura-render/tests` for the node, and `crates/ferrigura/tests/embedded.rs` for the whole text.
 - The layout tests in `crates/ferrigura/tests/rendering.rs`, the corpus snapshots in `crates/ferrigura/tests/snapshots/svg.tsv`, and the visual regression suite verify the rendered SVG.
 - Module tests against committed recordings of the reference in `crates/ferrigura-render/tests`: `flowchart_shapes.rs`, `flowchart_edges.rs`, `flowchart_elk_apply.rs`, `elk_build_reference.rs` and `labels_chromium.rs`. `flowchart_styles.rs` checks the stylesheet.
 - `crates/ferrigura-syntax/tests/yaml_coverage.rs` covers the YAML reader of the shape data, and the unit tests of `markdown.rs` and `marked.rs` the Markdown reader.

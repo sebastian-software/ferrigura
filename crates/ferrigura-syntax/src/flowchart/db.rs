@@ -10,6 +10,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+use ferrigura_model::embed::EmbeddedDiagram;
 use ferrigura_model::flowchart::{
     FlowClass, FlowEdge, FlowSubgraph, FlowTooltip, FlowVertex, FlowchartDiagram,
     GRID_LAYOUT_METADATA_KEYS, LabelType,
@@ -93,6 +94,10 @@ pub(crate) struct Db {
     warnings: Vec<Warning>,
     /// The vertices that only `style` statements have named so far.
     only_styled: HashSet<String>,
+    blocks: Vec<EmbeddedDiagram>,
+    block_ids: HashSet<String>,
+    /// The ids whose last `view` in shape data is `collapsed`, which folds the block of the id.
+    collapsed: HashSet<String>,
 }
 
 /// Something the DB logs while parsing. Its text is written at the end, when all ids are known.
@@ -130,6 +135,9 @@ impl Db {
             default_interpolate: None,
             warnings: Vec::new(),
             only_styled: HashSet::new(),
+            blocks: Vec::new(),
+            block_ids: HashSet::new(),
+            collapsed: HashSet::new(),
         }
     }
 
@@ -159,6 +167,10 @@ impl Db {
         model.tooltips = self.tooltips;
         model.default_style = self.default_style;
         model.default_interpolate = self.default_interpolate;
+        model.blocks = self.blocks;
+        for block in &mut model.blocks {
+            block.folded = self.collapsed.contains(&block.id);
+        }
         (model, warnings)
     }
 
@@ -289,6 +301,47 @@ impl Db {
         }
         if let Some(doc) = doc {
             apply_vertex_data(vertex, &doc)?;
+            if let Some(view) = mapping(&doc).and_then(|pairs| field(pairs, "view")) {
+                if matches!(view, Yaml::String(view) if view == "collapsed") {
+                    self.collapsed.insert(id.to_owned());
+                } else {
+                    self.collapsed.remove(id);
+                }
+            }
+        }
+        if self.block_ids.contains(id) && has_own_look(&self.vertices[index]) {
+            return Err(shaped_block(id));
+        }
+        Ok(())
+    }
+
+    /// Adds an embedded diagram and the vertex that holds it, which other statements may already
+    /// have named. The id cannot belong to anything else that has a look of its own.
+    pub(crate) fn add_block(&mut self, block: EmbeddedDiagram) -> Result<(), DbError> {
+        let id = block.id.as_str();
+        if self.block_ids.contains(id) {
+            return Err(DbError(format!(
+                "Duplicate block id `{id}`: another `mermaid {id}` block has it. Give each block its own id."
+            )));
+        }
+        if self.edge_index.contains_key(id) {
+            return Err(DbError(format!(
+                "Duplicate id `{id}`: an edge has the id of the `mermaid {id}` block. Give the block its own id."
+            )));
+        }
+        self.block_ids.insert(id.to_owned());
+        self.check_subgraph(id)?;
+        self.add_vertex(id, None, None, None, None, None)?;
+        self.blocks.push(block);
+        Ok(())
+    }
+
+    /// The error for an id that a subgraph and an embedded diagram have in common.
+    pub(crate) fn check_subgraph(&self, id: &str) -> Result<(), DbError> {
+        if self.block_ids.contains(id) && self.subgraph_index.contains_key(id) {
+            return Err(DbError(format!(
+                "Duplicate id `{id}`: a subgraph has the id of the `mermaid {id}` block. Give the block its own id."
+            )));
         }
         Ok(())
     }
@@ -575,6 +628,18 @@ impl Db {
         }
         id
     }
+}
+
+/// Whether a statement gave the vertex a shape or a label, which the node of an embedded diagram
+/// cannot have.
+fn has_own_look(vertex: &FlowVertex) -> bool {
+    vertex.shape.is_some() || vertex.text != vertex.id
+}
+
+fn shaped_block(id: &str) -> DbError {
+    DbError(format!(
+        "Duplicate id `{id}`: it names the `mermaid {id}` block, so it cannot also be a node with its own shape or label. Rename the node, or drop its shape and label to connect to the block."
+    ))
 }
 
 /// `uniq` of `addSubGraph`: the members in order, each once, without blank entries; the last

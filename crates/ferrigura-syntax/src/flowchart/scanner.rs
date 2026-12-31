@@ -11,6 +11,7 @@
 
 use std::borrow::Cow;
 
+use crate::embed::{Host, Unclosed, block_at};
 use crate::scan::{StateStack, delimited_form_len, line_len, literal_len, space_len, word_len};
 use crate::text::{is_js_space, is_line_term};
 
@@ -46,6 +47,8 @@ pub(crate) enum Kind {
     Newline,
     Space,
     Semi,
+    /// A whole `mermaid <id> { … }` block, which is not in `flow.jison`.
+    Block,
     Graph,
     NoDir,
     Dir,
@@ -220,10 +223,28 @@ pub(crate) struct Token<'a> {
     pub start: usize,
 }
 
-/// No rule matches at byte `offset`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Why the text could not be read on at byte `offset`.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct LexError {
     pub offset: usize,
+    /// The block whose closing `}` is missing. Without one, no rule matches.
+    pub unclosed: Option<Unclosed>,
+}
+
+impl LexError {
+    fn unrecognized(offset: usize) -> Self {
+        Self {
+            offset,
+            unclosed: None,
+        }
+    }
+
+    pub(crate) fn message(&self) -> String {
+        match &self.unclosed {
+            Some(block) => block.message(),
+            None => String::from("unrecognized text"),
+        }
+    }
 }
 
 /// What a matching rule produced: how far it reads, and the token it gives, if any.
@@ -250,11 +271,34 @@ fn silent<'a>(len: usize) -> Option<Hit<'a>> {
     })
 }
 
+/// The offset and the length of every block of the prepared text, as far as the scanner can read it.
+pub(crate) fn blocks(text: &str) -> Vec<(usize, usize)> {
+    let mut tokens = Vec::new();
+    // An error is found again when the text is parsed, which reports it.
+    let _ = tokenize_into(text, &FLOWCHART, &mut tokens);
+    tokens
+        .iter()
+        .filter(|token| token.kind == Kind::Block)
+        .map(|token| (token.start, token.value.len()))
+        .collect()
+}
+
 /// Tokenizes the prepared text with the rules of `dialect`. The last token is always [`Kind::Eof`].
 pub(crate) fn tokenize<'a>(
     text: &'a str,
     dialect: &'static Dialect,
 ) -> Result<Vec<Token<'a>>, LexError> {
+    let mut tokens = Vec::new();
+    tokenize_into(text, dialect, &mut tokens)?;
+    Ok(tokens)
+}
+
+/// Adds the tokens of the prepared text to `tokens`. On an error, the ones before it are there.
+fn tokenize_into<'a>(
+    text: &'a str,
+    dialect: &'static Dialect,
+    tokens: &mut Vec<Token<'a>>,
+) -> Result<(), LexError> {
     let mut lexer = Lexer {
         pos: 0,
         states: StateStack::new(State::Initial),
@@ -262,17 +306,32 @@ pub(crate) fn tokenize<'a>(
         index: Index::new(text),
         dialect,
     };
-    let mut tokens = Vec::new();
     while lexer.pos < text.len() {
         let start = lexer.pos;
         let state = lexer.states.top();
+        // A block is one token: nothing in it follows the rules of this grammar.
+        if state == State::Initial
+            && let Some(block) = block_at(text, start, Host::Flowchart)
+        {
+            let len = block.map_err(|unclosed| LexError {
+                offset: start,
+                unclosed: Some(unclosed),
+            })?;
+            lexer.pos += len;
+            tokens.push(Token {
+                kind: Kind::Block,
+                value: Cow::Borrowed(&text[start..lexer.pos]),
+                start,
+            });
+            continue;
+        }
         let Some(hit) = lexer.rule(&text[start..], state) else {
-            return Err(LexError { offset: start });
+            return Err(LexError::unrecognized(start));
         };
         // A rule that matches the empty text gives an empty token only for the values of the
         // accessibility lines, which are `[^\n]*` and `[^}]*` in Jison and so can be empty.
         if hit.len == 0 && !hit.kind.is_some_and(is_value_kind) {
-            return Err(LexError { offset: start });
+            return Err(LexError::unrecognized(start));
         }
         lexer.pos += hit.len;
         if let Some(kind) = hit.kind {
@@ -307,7 +366,7 @@ pub(crate) fn tokenize<'a>(
         value: Cow::Borrowed(""),
         start: text.len(),
     });
-    Ok(tokens)
+    Ok(())
 }
 
 /// The kinds of the values that a rule may give empty: the accessibility lines' values.

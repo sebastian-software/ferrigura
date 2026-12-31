@@ -233,6 +233,9 @@ pub struct Node {
     /// The class data of a class node: what its `classBox` shape draws (see [`ClassNodeData`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub class: Option<ClassNodeData>,
+    /// What a block's node shows (`crate::unified::embed`). Not part of `getData`.
+    #[serde(skip)]
+    pub block: Option<super::embed::Content>,
 
     /// The flowchart's default styling for common shapes.
     #[serde(skip)]

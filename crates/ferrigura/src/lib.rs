@@ -18,11 +18,13 @@ use ferrigura_render::style::{self, Tone};
 use ferrigura_render::unified::Section;
 use ferrigura_syntax::{config, preprocess};
 
+mod blocks;
 pub mod diagrams;
 #[doc(hidden)]
 pub mod probes;
 mod warnings;
 
+use blocks::Nesting;
 use diagrams::Plugin;
 use warnings::Warnings;
 
@@ -282,19 +284,29 @@ impl Renderer {
 
     /// Reports values the typed configuration reader coerces, replaces, or drops. It checks the
     /// diagram's effective configuration after merging site settings, front matter, and directives.
-    /// It checks the top-level options and the diagram type's sections.
+    /// It checks the top-level options and the diagram type's sections, and those of the diagrams
+    /// that its blocks embed.
     ///
     /// This reads the diagram header and configuration without parsing the diagram body, loading
-    /// fonts, or rendering SVG.
+    /// fonts, or rendering SVG. Only a diagram with blocks is parsed, to find the open ones.
     ///
     /// # Errors
     ///
     /// Returns an error when the input exceeds the host limit, its type or configuration cannot
-    /// be read, or its diagram type is unavailable in this renderer.
+    /// be read, its diagram type is unavailable in this renderer, or a diagram with blocks cannot
+    /// be parsed.
     pub fn config_warnings(&self, text: &str) -> Result<Vec<ConfigWarning>, RenderError> {
-        self.limits(text)?;
+        let max_edges = self.limits(text)?;
         let (source, kind) = detect_source(text)?;
         let plugin = self.plugin(kind)?;
+        if source.has_blocks() {
+            let options = RenderOptions::default();
+            let prepared = self.prepare(text, source, &options, plugin, max_edges, None)?;
+            let mut found = Warnings::default();
+            found.types(&prepared.view.effective);
+            plugin.warnings(&prepared, &mut found)?;
+            return Ok(found.into_types());
+        }
         let directive = self.read_directive(&source, kind)?;
         let view = if is_empty_object(&directive) {
             self.view(plugin)
@@ -424,13 +436,6 @@ impl Renderer {
             ));
         }
         let prepared = self.prepare_with_fonts(text, source, options, plugin, max_edges, engine)?;
-        // A `layout: tala` in the document or the site configuration is a preference: when TALA
-        // declines the measured graph, the flowchart draws as it would without an engine named.
-        #[cfg(feature = "tala")]
-        let prefers_tala = engine.is_none()
-            && kind == DiagramType::Flowchart
-            && configured_layout(Some(self.site.settings()), &prepared) == Some("tala")
-            && !ferrigura_syntax::requests_elk(&prepared.source);
         let sources = options
             .no_embed_fonts
             .then_some(options.font_sources.as_slice());
@@ -438,50 +443,7 @@ impl Renderer {
             ferrigura_render::missing_glyphs::with_glyph_output(
                 !options.no_embed_fonts,
                 warnings,
-                || {
-                    #[cfg(feature = "tala")]
-                    if prefers_tala {
-                        let overrides = prepared.site.user_theme_variables(&prepared.directive);
-                        let drawn = with_flowchart(&prepared, |input| {
-                            flowchart::render_with_tala_if_supported(
-                                input,
-                                options.animation,
-                                &|name| overrides.get(name).is_some(),
-                            )
-                        })?;
-                        if let Some(svg) = drawn {
-                            return Ok(svg);
-                        }
-                        return plugin.render(&prepared, options);
-                    }
-                    #[cfg(feature = "tala")]
-                    if engine == Some(LayoutEngine::Tala) {
-                        let overrides = prepared.site.user_theme_variables(&prepared.directive);
-                        return with_flowchart(&prepared, |input| {
-                            flowchart::render_with_tala_overrides(
-                                input,
-                                options.animation,
-                                &|name| overrides.get(name).is_some(),
-                            )
-                        });
-                    }
-                    #[cfg(feature = "tala")]
-                    if kind == DiagramType::Flowchart
-                        && engine.is_none()
-                        && !user_sets_layout(Some(self.site.settings()), &prepared.directive)
-                        && !ferrigura_syntax::requests_elk(&prepared.source)
-                    {
-                        let overrides = prepared.site.user_theme_variables(&prepared.directive);
-                        return with_flowchart(&prepared, |input| {
-                            flowchart::render_automatic_with_overrides(
-                                input,
-                                options.animation,
-                                &|name| overrides.get(name).is_some(),
-                            )
-                        });
-                    }
-                    plugin.render(&prepared, options)
-                },
+                || self.draw(&prepared, plugin, options),
             )
         })
         .map_err(|mut error| {
@@ -493,6 +455,61 @@ impl Renderer {
             }
             error
         })
+    }
+
+    /// Draws a diagram that is ready to be read, with the engine that its options and its
+    /// configuration choose. It draws the diagrams of the blocks in it the same way.
+    fn draw(
+        &self,
+        prepared: &Prepared<'_>,
+        plugin: Plugin,
+        options: &RenderOptions,
+    ) -> Result<String, RenderError> {
+        #[cfg(feature = "tala")]
+        let (kind, engine) = (plugin.kind(), prepared.engine);
+        // A `layout: tala` in the document or the site configuration is a preference: when TALA
+        // declines the measured graph, the flowchart draws as it would without an engine named.
+        #[cfg(feature = "tala")]
+        let prefers_tala = engine.is_none()
+            && kind == DiagramType::Flowchart
+            && configured_layout(Some(self.site.settings()), prepared) == Some("tala")
+            && !ferrigura_syntax::requests_elk(&prepared.source);
+        #[cfg(feature = "tala")]
+        if prefers_tala {
+            let overrides = prepared.site.user_theme_variables(&prepared.directive);
+            let drawn = with_flowchart(prepared, |input| {
+                flowchart::render_with_tala_if_supported(input, options.animation, &|name| {
+                    overrides.get(name).is_some()
+                })
+            })?;
+            if let Some(svg) = drawn {
+                return Ok(svg);
+            }
+            return plugin.render(prepared, options);
+        }
+        #[cfg(feature = "tala")]
+        if engine == Some(LayoutEngine::Tala) {
+            let overrides = prepared.site.user_theme_variables(&prepared.directive);
+            return with_flowchart(prepared, |input| {
+                flowchart::render_with_tala_overrides(input, options.animation, &|name| {
+                    overrides.get(name).is_some()
+                })
+            });
+        }
+        #[cfg(feature = "tala")]
+        if kind == DiagramType::Flowchart
+            && engine.is_none()
+            && !user_sets_layout(Some(self.site.settings()), &prepared.directive)
+            && !ferrigura_syntax::requests_elk(&prepared.source)
+        {
+            let overrides = prepared.site.user_theme_variables(&prepared.directive);
+            return with_flowchart(prepared, |input| {
+                flowchart::render_automatic_with_overrides(input, options.animation, &|name| {
+                    overrides.get(name).is_some()
+                })
+            });
+        }
+        plugin.render(prepared, options)
     }
 
     /// Checks the text against `maxTextSize` and returns `maxEdges`.
@@ -618,6 +635,7 @@ impl Renderer {
             let tone = resolve_tone(scheme, &view);
             let (light_tokens, dark_tokens) = self.resolve_tokens(scheme, tone, None);
             return Ok(Prepared {
+                renderer: self,
                 site: &self.site,
                 engine,
                 source,
@@ -630,6 +648,8 @@ impl Renderer {
                 dark_tokens,
                 scheme,
                 fonts: self.fonts.as_ref(),
+                now: options.now,
+                nesting: Nesting::default(),
             });
         }
         let (view, directive_tokens) = self.directive_view(plugin, &directive);
@@ -637,6 +657,7 @@ impl Renderer {
         let (light_tokens, dark_tokens) =
             self.resolve_tokens(scheme, tone, Some((&directive, &directive_tokens)));
         Ok(Prepared {
+            renderer: self,
             site: &self.site,
             engine,
             source,
@@ -649,6 +670,8 @@ impl Renderer {
             dark_tokens,
             scheme,
             fonts: self.fonts.as_ref(),
+            now: options.now,
+            nesting: Nesting::default(),
         })
     }
 
@@ -1144,7 +1167,7 @@ fn validate_layout_engine(kind: DiagramType, engine: LayoutEngine) -> Result<(),
 
 /// The view of a diagram type, its configuration in the diagram's scope and typed, and the globals
 /// the renderers read.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct View {
     /// The configuration in the diagram's scope, untyped: the facade reads from it what the schema
     /// does not type (the sequence's `wrap`).
@@ -1273,6 +1296,7 @@ fn inherit_font_roles(
 
 /// What a render needs besides its diagram: see [`Renderer::prepare`].
 struct Prepared<'a> {
+    renderer: &'a Renderer,
     site: &'a SiteConfig,
     engine: Option<LayoutEngine>,
     source: preprocess::Prepared,
@@ -1286,6 +1310,10 @@ struct Prepared<'a> {
     scheme: Option<ColorScheme>,
     /// The color tone of the rendering.
     tone: Tone,
+    /// The time of the render's options, which the embedded diagrams read too.
+    now: Option<i64>,
+    /// The place of the diagram among the ones that embed it, and the blocks it holds itself.
+    nesting: Nesting,
 }
 
 impl Prepared<'_> {
@@ -1434,14 +1462,16 @@ fn sequence_wrap(effective: &Value) -> bool {
 fn parse_flowchart(
     prepared: &Prepared<'_>,
 ) -> Result<(FlowchartDiagram, Vec<String>), RenderError> {
-    ferrigura_syntax::flowchart::parse_prepared_with_warnings_and_security(
+    let parsed = ferrigura_syntax::flowchart::parse_prepared_with_warnings_and_security(
         &prepared.source,
         ferrigura_syntax::flowchart::Options {
             max_edges: prepared.max_edges,
         },
         ferrigura_syntax::url::SecurityLevel::from_config(&prepared.view.globals.security_level),
     )
-    .map_err(|ferrigura_syntax::flowchart::FlowchartError::Syntax(error)| error.into())
+    .map_err(|ferrigura_syntax::flowchart::FlowchartError::Syntax(error)| error)?;
+    prepared.count_edges(parsed.0.edges.len())?;
+    Ok(parsed)
 }
 
 /// Parses a flowchart and hands it, with its sections, globals and theme, to `step`.
@@ -1452,6 +1482,7 @@ fn with_flowchart<T>(
     let (diagram, _) = parse_flowchart(prepared)?;
     let mut section = Section::of(&prepared.view.config);
     section.tone = prepared.tone;
+    section.blocks = prepared.blocks(&diagram.blocks)?;
     step(&Context {
         fonts: prepared.fonts,
         diagram: &diagram,
@@ -1627,11 +1658,24 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 /// that type and lists the types ferrigura draws.
 fn unsupported(name: &str) -> RenderError {
     let drawn: Vec<&str> = DiagramType::ALL.iter().map(|kind| kind.name()).collect();
-    let (last, rest) = drawn.split_last().unwrap_or((&"", &[]));
     RenderError::Unsupported(format!(
-        "ferrigura does not draw {name} diagrams; it draws {} and {last} diagrams",
-        rest.join(", ")
+        "ferrigura does not draw {name} diagrams; it draws {} diagrams",
+        list(&drawn)
     ))
+}
+
+/// Names in a sentence: `a, b and c`.
+fn list<Name: AsRef<str>>(names: &[Name]) -> String {
+    let mut out = String::new();
+    for (index, name) in names.iter().enumerate() {
+        out.push_str(match index {
+            0 => "",
+            _ if index + 1 == names.len() => " and ",
+            _ => ", ",
+        });
+        out.push_str(name.as_ref());
+    }
+    out
 }
 
 /// Whether an id can scope the styles of a diagram: a CSS identifier that needs no escaping.

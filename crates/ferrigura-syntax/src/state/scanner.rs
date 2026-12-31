@@ -6,6 +6,7 @@
 //! The lexer runs over the whole prepared text before the parser. Its state changes depend only on
 //! the text, so the token sequence is the same as the reference's lazy one.
 
+use crate::embed::{Host, Unclosed, block_at};
 use crate::scan::{StateStack, line_len};
 use crate::text::{is_js_space, is_line_term, is_word, js_trim};
 
@@ -153,6 +154,11 @@ pub(crate) enum Kind {
     StyleSeparator,
     /// `INVALID`: a character no rule takes. The grammar never accepts it.
     Invalid,
+    /// A whole `mermaid <id> { … }` block, which is not in `stateDiagram.jison`.
+    Block,
+    /// `<id>@{ … }`, which folds a block and is not in `stateDiagram.jison`. It ends with the line
+    /// when no `}` follows.
+    Fold,
 }
 
 /// One token: its kind, its value as the lexer's `yytext` gives it after the rule's action, and its
@@ -172,6 +178,8 @@ pub(crate) enum ScanError {
     /// The rule `\w+\s+\w+.*?\{` in the `STATE` condition: a state name of more than one word.
     /// `text` is the matched text, which the reference's message quotes trimmed.
     TwoWordName { offset: usize, text: String },
+    /// The block at `offset` has no closing `}`.
+    UnclosedBlock { offset: usize, block: Unclosed },
 }
 
 /// What a matching rule does: how far it reads, the token it gives, and its change of state. The
@@ -510,6 +518,69 @@ fn class_ids_len(rest: &str, word: usize) -> usize {
 }
 
 impl<'a> Lexer<'a> {
+    fn new(text: &str) -> Self {
+        Self {
+            pos: 0,
+            states: StateStack::new(State::Initial),
+            done: false,
+            tokens: Vec::new(),
+            index: Index::new(text),
+        }
+    }
+
+    /// Reads `text` to its end. On an error, the tokens before it are there.
+    ///
+    /// This follows Jison's `next()`: the input is marked done when it is empty, the rules are
+    /// tried once more on the empty input (which can still give a zero-length token), and then EOF
+    /// follows.
+    fn run(&mut self, text: &'a str) -> Result<(), ScanError> {
+        loop {
+            if self.done {
+                self.push(Kind::Eof, "", text.len());
+                break;
+            }
+            if self.pos == text.len() {
+                self.done = true;
+            }
+            let start = self.pos;
+            let state = self.states.top();
+            // A block is one token: nothing in it follows the rules of this grammar.
+            if when(state, &[State::Initial, State::Struct])
+                && let Some(block) = block_at(text, start, Host::State)
+            {
+                let len = block.map_err(|block| ScanError::UnclosedBlock {
+                    offset: start,
+                    block,
+                })?;
+                self.pos += len;
+                self.push(Kind::Block, &text[start..self.pos], start);
+                continue;
+            }
+            let Some(hit) = self.rule(&text[start..], state)? else {
+                if self.pos == text.len() {
+                    continue;
+                }
+                return Err(ScanError::Unrecognized { offset: start });
+            };
+            // A zero-length match that changes no state would repeat forever; the grammar's rules
+            // never produce one away from the end, so this is a bug if it happens.
+            if hit.len == 0 && !hit.pop && hit.push.is_none() && start < text.len() {
+                return Err(ScanError::Unrecognized { offset: start });
+            }
+            self.pos += hit.len;
+            if hit.pop {
+                self.states.pop();
+            }
+            if let Some(state) = hit.push {
+                self.states.push(state);
+            }
+            if let Some((kind, value)) = hit.token {
+                self.push(kind, value, start);
+            }
+        }
+        Ok(())
+    }
+
     fn push(&mut self, kind: Kind, value: &'a str, start: usize) {
         self.tokens.push(Token { kind, value, start });
     }
@@ -897,6 +968,12 @@ impl<'a> Lexer<'a> {
             let len = run_len(rest, |c| {
                 !matches!(c, ':' | '\n' | '-' | '{') && !is_js_space(c)
             });
+            if len > 1 && rest[..len].ends_with('@') && rest[len..].starts_with('{') {
+                let end = rest.find(['}', '\n']).map_or(rest.len(), |end| {
+                    end + usize::from(rest[end..].starts_with('}'))
+                });
+                return found(Hit::token(end, Kind::Fold, &rest[..end]));
+            }
             if len > 0 {
                 return found(id_hit(&rest[..len], false, None));
             }
@@ -955,48 +1032,21 @@ const MARKERS: [(&str, Kind); 6] = [
 ];
 
 /// Tokenizes the prepared text. The last token is always [`Kind::Eof`].
-///
-/// This follows Jison's `next()`: the input is marked done when it is empty, the rules are tried
-/// once more on the empty input (which can still give a zero-length token), and then EOF follows.
 pub(crate) fn tokenize(text: &str) -> Result<Vec<Token<'_>>, ScanError> {
-    let mut lexer = Lexer {
-        pos: 0,
-        states: StateStack::new(State::Initial),
-        done: false,
-        tokens: Vec::new(),
-        index: Index::new(text),
-    };
-    loop {
-        if lexer.done {
-            lexer.push(Kind::Eof, "", text.len());
-            break;
-        }
-        if lexer.pos == text.len() {
-            lexer.done = true;
-        }
-        let start = lexer.pos;
-        let state = lexer.states.top();
-        let Some(hit) = lexer.rule(&text[start..], state)? else {
-            if lexer.pos == text.len() {
-                continue;
-            }
-            return Err(ScanError::Unrecognized { offset: start });
-        };
-        // A zero-length match that changes no state would repeat forever; the grammar's rules
-        // never produce one away from the end, so this is a bug if it happens.
-        if hit.len == 0 && !hit.pop && hit.push.is_none() && start < text.len() {
-            return Err(ScanError::Unrecognized { offset: start });
-        }
-        lexer.pos += hit.len;
-        if hit.pop {
-            lexer.states.pop();
-        }
-        if let Some(state) = hit.push {
-            lexer.states.push(state);
-        }
-        if let Some((kind, value)) = hit.token {
-            lexer.push(kind, value, start);
-        }
-    }
+    let mut lexer = Lexer::new(text);
+    lexer.run(text)?;
     Ok(lexer.tokens)
+}
+
+/// The offset and the length of every block of the prepared text, as far as the scanner can read it.
+pub(crate) fn blocks(text: &str) -> Vec<(usize, usize)> {
+    let mut lexer = Lexer::new(text);
+    // An error is found again when the text is parsed, which reports it.
+    let _ = lexer.run(text);
+    lexer
+        .tokens
+        .iter()
+        .filter(|token| token.kind == Kind::Block)
+        .map(|token| (token.start, token.value.len()))
+        .collect()
 }

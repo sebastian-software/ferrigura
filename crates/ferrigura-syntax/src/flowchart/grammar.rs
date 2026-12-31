@@ -12,6 +12,7 @@ use ferrigura_model::flowchart::{FlowchartDiagram, LabelType};
 use super::db::{BodyItem, Db, DbError, FlowText, LinkData, LinkPosition};
 use super::scanner::{Kind, Token};
 use super::{FlowchartError, Options, SecurityLevel};
+use crate::embed::{Bodies, Body};
 use crate::error::Source;
 
 /// What a statement gives its enclosing document: the grammar's value of the statement.
@@ -42,6 +43,7 @@ pub(crate) struct Parser<'a> {
     pos: usize,
     depth: usize,
     db: Db,
+    bodies: Bodies<'a>,
 }
 
 /// Parses the prepared flowchart text: the header, the document, and the DB's model.
@@ -49,18 +51,20 @@ pub(crate) fn parse_text(
     text: &str,
     line_offset: usize,
     title: String,
+    blocks: &[Body],
     options: Options,
     security_level: SecurityLevel,
 ) -> Result<(FlowchartDiagram, Vec<String>), FlowchartError> {
     let source = Source::new(text, line_offset);
     let tokens = super::scanner::tokenize(text, &super::scanner::FLOWCHART)
-        .map_err(|error| FlowchartError::Syntax(source.error(error.offset, "unrecognized text")))?;
+        .map_err(|error| FlowchartError::Syntax(source.error(error.offset, error.message())))?;
     let mut parser = Parser {
         source,
         tokens,
         pos: 0,
         depth: 0,
         db: Db::new(options, security_level),
+        bodies: Bodies::new(blocks),
     };
     parser.graph_config()?;
     parser.document(false)?;
@@ -272,6 +276,7 @@ impl<'a> Parser<'a> {
     /// accessibility line.
     fn statement(&mut self) -> Result<Statement, FlowchartError> {
         match self.kind() {
+            Kind::Block => self.block(),
             Kind::Subgraph => self.subgraph(),
             Kind::DirectionTb => self.direction("TB"),
             Kind::DirectionBt => self.direction("BT"),
@@ -331,6 +336,19 @@ impl<'a> Parser<'a> {
         }
     }
 
+    /// An embedded diagram, which makes the node of its id.
+    fn block(&mut self) -> Result<Statement, FlowchartError> {
+        let line = self.source.error(self.offset(), "").line;
+        let source = self.tokens[self.pos].value.clone();
+        let block = self.bodies.block(&source, line);
+        let id = block.id.clone();
+        let added = self.db.add_block(block);
+        self.db(added)?;
+        self.take();
+        self.separator()?;
+        Ok(Statement::Nodes(vec![id]))
+    }
+
     /// `direction`: the statement only; it has no separator of its own.
     fn direction(&mut self, dir: &str) -> Result<Statement, FlowchartError> {
         self.take();
@@ -356,6 +374,7 @@ impl<'a> Parser<'a> {
     }
 
     fn subgraph_body(&mut self) -> Result<Statement, FlowchartError> {
+        let start = self.offset();
         self.take();
         let id: String;
         let id_is_title: bool;
@@ -399,6 +418,11 @@ impl<'a> Parser<'a> {
         let body = self.document(true)?;
         self.expect(Kind::End, "'end'")?;
         let subgraph_id = self.db.add_subgraph(Some(&id), id_is_title, &title, &body);
+        self.db
+            .check_subgraph(&subgraph_id)
+            .map_err(|DbError(message)| {
+                FlowchartError::Syntax(self.source.error(start, message))
+            })?;
         Ok(Statement::Subgraph(subgraph_id))
     }
 

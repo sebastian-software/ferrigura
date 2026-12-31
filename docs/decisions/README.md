@@ -44,6 +44,7 @@ A new decision that is hard to reverse gets the next free number. Code comments 
 | [0026](./0026-tala-selection.md)                  | Automatic and explicit TALA selection, its Rust feature and release notices                                           |
 | [0027](./0027-layout-stages.md)                  | The renderer owns layout stages around the ELK port                                                                  |
 | [0028](./0028-label-text-as-mermaid-13-reads-it.md) | Label text is read as Mermaid 13 reads it: references, formatting tags, written line breaks, Markdown and style commas |
+| [0029](./0029-embedded-diagrams.md)               | A block of a flowchart or a state diagram draws another diagram, which is read on its own and takes the configuration of the one around it |
 
 ## Verification
 

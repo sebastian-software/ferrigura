@@ -47,6 +47,10 @@ name = "custom_font_renderers"
 path = "crates/ferrigura/tests/custom_font_renderers.rs"
 
 [[test]]
+name = "embedded"
+path = "crates/ferrigura/tests/embedded.rs"
+
+[[test]]
 name = "html_labels"
 path = "crates/ferrigura/tests/html_labels.rs"
 

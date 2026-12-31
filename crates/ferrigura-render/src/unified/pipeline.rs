@@ -20,7 +20,7 @@ use crate::unified::data::{Edge, LayoutData, Node};
 use crate::unified::geom::BBox;
 use crate::unified::label::{Anchor, LabelLayout};
 use crate::unified::shapes::{self, ShapeInput, ShapeOutput};
-use crate::unified::{Config, clusters, edges, elk_apply, elk_build, loops, terminal};
+use crate::unified::{Config, clusters, edges, elk_apply, elk_build, embed, loops, terminal};
 
 /// The graph handed to ELK and the graph it returned, for tests and development probes
 /// (`ferrigura::probes`).
@@ -91,6 +91,9 @@ impl RootParts {
 
 pub(crate) struct PaintedParts<'a> {
     pub root: RootParts,
+    /// The panels and the drawings of the embedded diagrams, which stand beside the host's own
+    /// content ([`embed`]).
+    pub blocks: String,
     pub coloured_markers: String,
     pub bounds: Option<BBox>,
     pub cluster_labels: Vec<LabelLayout>,
@@ -149,6 +152,7 @@ pub(crate) fn assemble_svg(doc: &SvgDocument<'_>) -> String {
         + doc.markers.len()
         + root_len
         + doc.painted.coloured_markers.len()
+        + doc.painted.blocks.len()
         + doc.title_svg.len()
         + doc.defs.len();
     let mut svg = String::with_capacity(cap);
@@ -192,7 +196,12 @@ pub(crate) fn assemble_svg(doc: &SvgDocument<'_>) -> String {
     crate::a11y::push_children_into(&mut svg, doc.id, doc.acc_title, doc.acc_descr);
     svg.push_str("<style>");
     svg.push_str(doc.style);
-    svg.push_str("</style><g>");
+    svg.push_str("</style>");
+    let hosts = !doc.painted.blocks.is_empty();
+    if hosts {
+        svg.push_str(embed::HOST_OPEN);
+    }
+    svg.push_str("<g>");
     svg.push_str(doc.markers);
     for slice in root_slices {
         svg.push_str(slice);
@@ -201,6 +210,10 @@ pub(crate) fn assemble_svg(doc: &SvgDocument<'_>) -> String {
     svg.push_str("</g>");
     svg.push_str(doc.title_svg);
     svg.push_str(doc.defs);
+    if hosts {
+        svg.push_str("</g>");
+        svg.push_str(&doc.painted.blocks);
+    }
     svg.push_str("</svg>");
     svg
 }
@@ -1606,6 +1619,8 @@ pub(crate) fn paint_with_animation<'a>(
 
     let mut nodes = String::with_capacity(data.nodes.len() * 512);
     let mut node_parts = Vec::new();
+    let mut blocks = String::new();
+    let mut block_parts = Vec::new();
     let mut links = false;
     let loose = config.globals.security_level == "loose";
     for (index, node) in data
@@ -1659,6 +1674,15 @@ pub(crate) fn paint_with_animation<'a>(
         }
         labels.extend(shape.label.as_ref());
         labels.extend(shape.texts.iter());
+        if node.shape == embed::SHAPE {
+            let link = shapes::link_open(node, link_form, loose, remapped_link.as_deref());
+            let block = embed::paint(node, shape, link.as_deref());
+            if animation.is_some() {
+                block_parts.extend(block.map(|svg| (index, svg)));
+            } else {
+                blocks.extend(block);
+            }
+        }
     }
 
     let mut path_edges: Cow<'_, [Edge]> = Cow::Borrowed(data.edges.as_slice());
@@ -1785,6 +1809,9 @@ pub(crate) fn paint_with_animation<'a>(
         for (index, svg) in node_parts {
             nodes.push_str(&animator.node(index, &svg));
         }
+        for (index, svg) in block_parts {
+            blocks.push_str(&animator.node(index, &svg));
+        }
     }
     let animation = animator
         .map(crate::animation::Animator::finish)
@@ -1805,6 +1832,7 @@ pub(crate) fn paint_with_animation<'a>(
             animation,
         },
         coloured_markers,
+        blocks,
         bounds,
         cluster_labels,
         labels,

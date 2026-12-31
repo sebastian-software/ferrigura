@@ -462,6 +462,15 @@ e2e/diagrams/er-diagram/visual-check/simple-er-diagram-without-htmllabels-handdr
 e2e/diagrams/flowchart/baseline/edges/curve-step-after.mmd	325ede3923a88563
 e2e/diagrams/flowchart/baseline/edges/line-hops-off.mmd	e1c19447da28fe89
 e2e/diagrams/flowchart/baseline/edges/line-hops-on.mmd	5a5e7ce2363068e9
+e2e/diagrams/flowchart/baseline/embedded/class-untitled.mmd	bfddb56f3cc1c80f
+e2e/diagrams/flowchart/baseline/embedded/folded-in-subgraph.mmd	fe9360c8b4d9fb71
+e2e/diagrams/flowchart/baseline/embedded/folded.mmd	77ad696e46c1fbe9
+e2e/diagrams/flowchart/baseline/embedded/in-subgraph.mmd	8c4edff424d16370
+e2e/diagrams/flowchart/baseline/embedded/mindmap-and-pie.mmd	5112cedcf4ad47b4
+e2e/diagrams/flowchart/baseline/embedded/nested-four-deep.mmd	4a8ddde4269fe6b3
+e2e/diagrams/flowchart/baseline/embedded/nested-three-levels.mmd	841b9a5ababa9fef
+e2e/diagrams/flowchart/baseline/embedded/sequence-titled.mmd	695134e602d0df84
+e2e/diagrams/flowchart/baseline/embedded/state-braces.mmd	90d62120d063ab6d
 e2e/diagrams/flowchart/baseline/shapes/bracket-ellipse.mmd	bfcc1bd792173d2d
 e2e/diagrams/flowchart/baseline/subgraphs/title-position-config.mmd	0ace09d28f871d69
 e2e/diagrams/flowchart/baseline/subgraphs/title-position-edge-from-above.mmd	ffd083c8228f2589
@@ -493,6 +502,7 @@ e2e/diagrams/flowchart/nightly-check/curve-global.mmd	da6daaa6ff27f66f
 e2e/diagrams/flowchart/nightly-check/elk-container-algorithms/elk-box-layout-with-edges.mmd	0d8ee8150b622e09
 e2e/diagrams/flowchart/nightly-check/elk-container-algorithms/elk-rectpacking-layout-with-edges.mmd	88dafa0b8a42ba7f
 e2e/diagrams/flowchart/nightly-check/elk-container-algorithms/elk-subgraph-with-box-algorithm.mmd	16566f72ad16022d
+e2e/diagrams/flowchart/nightly-check/embedded/987-unmentioned-node.mmd	e2b4ea922d5d25f4
 e2e/diagrams/flowchart/nightly-check/handdrawn/01-fdh39-should-render-a-flowchart-when-usemaxwidth-is-false.mmd	5a139fa4d99916b5
 e2e/diagrams/flowchart/nightly-check/handdrawn/02-fdh38-should-render-a-flowchart-when-usemaxwidth-is-true-default.mmd	a3fb2f608ad4c78b
 e2e/diagrams/flowchart/nightly-check/handdrawn/03-fdh49-should-add-edge-animation.mmd	d59a8e8401c65597
@@ -1167,6 +1177,11 @@ e2e/diagrams/sequence/visual-check/usemaxwidth-true.mmd	37f5d15a56adb365
 e2e/diagrams/sequence/visual-check/v2-usemaxwidth-false.mmd	f297e23a2fb01a3d
 e2e/diagrams/sequence/visual-check/v2-usemaxwidth-true.mmd	c852549095f16975
 e2e/diagrams/sequence/visual-check/with-boxes.mmd	af83351048b3c42d
+e2e/diagrams/state-diagram-v2/baseline/embedded/flowchart-nested.mmd	11d59dafbad409b4
+e2e/diagrams/state-diagram-v2/baseline/embedded/folded-in-composite.mmd	739b2d693699d307
+e2e/diagrams/state-diagram-v2/baseline/embedded/folded.mmd	4eab63aedf499d24
+e2e/diagrams/state-diagram-v2/baseline/embedded/in-composite.mmd	0bd3d329cbf6b52d
+e2e/diagrams/state-diagram-v2/baseline/embedded/sequence-titled.mmd	ad8186619d6e1327
 e2e/diagrams/state-diagram-v2/nightly-check/1433-should-render-a-simple-state-diagram-with-a-title.mmd	9363eeaee6fa1c36
 e2e/diagrams/state-diagram-v2/nightly-check/a-simple-state-diagram-classic-look-default-theme.mmd	9372e5bcc3a62e40
 e2e/diagrams/state-diagram-v2/nightly-check/basic-states-neo-look-neo-dark-theme.mmd	ee6e92430c989d91

@@ -18,7 +18,7 @@ use crate::unified::data::LayoutData;
 use crate::unified::geom::BBox;
 use crate::unified::markers;
 use crate::unified::pipeline::{self, Measured, cover};
-use crate::unified::{Config, Section};
+use crate::unified::{Config, Section, embed};
 
 /// The diagram type the layout data names: the detector's id, for both headers
 /// (`stateDetector-V2.ts`). It names the markers and their ids (`stateRenderer-v3-unified.ts`).
@@ -30,6 +30,7 @@ fn measure(
     unified: &Config<'_>,
 ) -> Result<Measured, RenderError> {
     let mut data = data::get_data(input.diagram, input.section, input.globals);
+    embed::attach(&mut data, &input.diagram.blocks, input.section.blocks);
     // Mermaid 13 reads a state diagram's labels as Markdown by default (`markdownAlwaysOn`).
     data.read_labels(
         input
@@ -239,6 +240,7 @@ pub fn render(input: &Context<'_, StateDiagram, Section<'_>>) -> Result<String, 
         tone,
         &composites,
     );
+    let style = embed::scoped(style, &painted, id, input.theme);
     let neo = input.globals.look == "neo";
     let markers = markers::barb_markers(id, DIAGRAM_TYPE, neo);
     let defs = crate::flowchart::style::shadow_defs(id, tone);

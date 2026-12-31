@@ -10,6 +10,7 @@
 
 pub mod class;
 pub mod config;
+pub mod embed;
 pub mod er;
 pub mod flowchart;
 pub mod gantt;
@@ -25,4 +26,4 @@ pub mod xychart;
 
 /// Version of the canonical model, written as `"version"` into every model. It is bumped when a
 /// field is added, removed or changes meaning; see `docs/canonical-model.md`.
-pub const CANONICAL_VERSION: u32 = 2;
+pub const CANONICAL_VERSION: u32 = 3;

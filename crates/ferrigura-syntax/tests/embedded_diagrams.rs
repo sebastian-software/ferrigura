@@ -1,0 +1,418 @@
+//! The `mermaid <id>["Title"] { … }` block of a flowchart and a state diagram: what counts as one,
+//! what the host keeps of it, and the errors that name it. The rules are Mermaid 13's (ADR-15),
+//! with the narrower opener that `docs/diagrams/flowchart.md` describes.
+
+use ferrigura_model::embed::EmbeddedDiagram;
+use ferrigura_model::flowchart::{FlowchartDiagram, LabelType};
+use ferrigura_model::state::StateDiagram;
+use ferrigura_syntax::preprocess::prepare;
+use ferrigura_syntax::{Diagram, ParseError, config, header_word, parse, prepare_and_detect};
+
+fn flowchart(text: &str) -> FlowchartDiagram {
+    match parse(text) {
+        Ok(Diagram::Flowchart(diagram)) => diagram,
+        other => panic!("{text}\n{other:?}"),
+    }
+}
+
+fn state(text: &str) -> StateDiagram {
+    match parse(text) {
+        Ok(Diagram::State(diagram)) => diagram,
+        other => panic!("{text}\n{other:?}"),
+    }
+}
+
+fn error(text: &str) -> ParseError {
+    match parse(text) {
+        Err(error) => error,
+        Ok(diagram) => panic!("{text}\nparses as {diagram:?}"),
+    }
+}
+
+fn ids(diagram: &FlowchartDiagram) -> Vec<&str> {
+    diagram.vertices.iter().map(|v| v.id.as_str()).collect()
+}
+
+fn only(blocks: &[EmbeddedDiagram]) -> &EmbeddedDiagram {
+    assert_eq!(blocks.len(), 1, "{blocks:?}");
+    &blocks[0]
+}
+
+#[test]
+fn a_block_makes_a_node_and_keeps_its_text() {
+    let diagram = flowchart(
+        "flowchart LR\n  A --> auth\n  mermaid auth[\"Log in\"] {\n    sequenceDiagram\n      C->>S: hi\n\n    %% a comment\n  }\n  auth --> B\n",
+    );
+    assert_eq!(ids(&diagram), ["A", "auth", "B"]);
+    assert_eq!(diagram.edges.len(), 2);
+    let block = only(&diagram.blocks);
+    assert_eq!(block.id, "auth");
+    assert_eq!(block.title, "Log in");
+    assert_eq!(block.label_type, LabelType::String);
+    assert_eq!(block.text, "sequenceDiagram\n  C->>S: hi\n\n%% a comment");
+    assert!(!block.folded);
+    assert_eq!((block.line, block.indent), (3, 4));
+}
+
+#[test]
+fn a_state_diagram_takes_blocks_at_the_top_and_in_a_composite() {
+    let diagram = state(
+        "stateDiagram-v2\n  [*] --> pay\n  mermaid pay[\"Payment\"] {\n    pie\n      \"a\" : 1\n  }\n  state Shop {\n    mermaid cart {\n      flowchart LR\n        A{x} --> B\n    }\n    cart --> done\n  }\n",
+    );
+    let texts: Vec<_> = diagram
+        .blocks
+        .iter()
+        .map(|block| (block.id.as_str(), block.title.as_str(), block.text.as_str()))
+        .collect();
+    assert_eq!(
+        texts,
+        [
+            ("pay", "Payment", "pie\n  \"a\" : 1"),
+            ("cart", "", "flowchart LR\n  A{x} --> B"),
+        ]
+    );
+    let states: Vec<&str> = diagram.states.iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(states, ["root_start", "pay", "Shop"]);
+}
+
+#[test]
+fn a_title_is_quoted_plain_or_markdown() {
+    for (title, text, label_type) in [
+        ("[\"a ] {b\"]", "a ] {b", LabelType::String),
+        ("[ plain text ]", "plain text", LabelType::Text),
+        ("[\"`**bold**`\"]", "**bold**", LabelType::Markdown),
+        ("", "", LabelType::Text),
+        ("[\"\"]", "", LabelType::String),
+        // Sanitized as every node label is.
+        ("[\"a < b\"]", "a &lt; b", LabelType::String),
+    ] {
+        let diagram = flowchart(&format!("flowchart LR\nmermaid x{title} {{\npie\n}}\n"));
+        let block = only(&diagram.blocks);
+        assert_eq!((block.title.as_str(), block.label_type), (text, label_type));
+        assert_eq!(block.id, "x");
+    }
+}
+
+#[test]
+fn braces_in_the_body_open_and_close_levels() {
+    let body =
+        "classDiagram\n  class A {\n    +b()\n  }\n  namespace N {\n    class C {\n    }\n  }";
+    let diagram = flowchart(&format!(
+        "flowchart LR\n  mermaid x {{\n{body}\n  }}\n  x --> y"
+    ));
+    assert_eq!(only(&diagram.blocks).text, body);
+
+    // A brace in a string opens nothing, and one in a comment neither.
+    let body = "flowchart LR\n  A[\"{\"]\n  %% {\n  B[\"x {";
+    let diagram = flowchart(&format!("flowchart LR\nmermaid x {{\n{body}\n}}\nx --> y"));
+    assert_eq!(only(&diagram.blocks).text, body);
+}
+
+#[test]
+fn a_block_can_follow_a_semicolon_in_a_flowchart_only() {
+    let diagram = flowchart("flowchart LR\nA --> B; mermaid x {\npie\n}\nB --> x");
+    assert_eq!(ids(&diagram), ["A", "B", "x"]);
+    assert_eq!(only(&diagram.blocks).text, "pie");
+    assert!(parse("stateDiagram-v2\nA --> B; mermaid x {\npie\n}").is_err());
+}
+
+#[test]
+fn a_block_can_be_a_member_of_a_subgraph() {
+    let diagram = flowchart(
+        "flowchart LR\nsubgraph S\n  mermaid x {\n    pie\n  }\n  A\nend\nsubgraph T\n  B\nend\nmermaid y {\npie\n}",
+    );
+    assert_eq!(diagram.subgraphs[0].nodes, ["x", "A"]);
+    assert_eq!(diagram.blocks.len(), 2);
+}
+
+#[test]
+fn a_blank_line_loses_no_more_than_it_has() {
+    let diagram = flowchart("flowchart LR\nmermaid x {\n\t\tpie\n \n\t\t\"a\": 1\n}");
+    assert_eq!(only(&diagram.blocks).text, "pie\n\n\"a\": 1");
+}
+
+#[test]
+fn the_word_keeps_its_other_meanings() {
+    for text in [
+        "flowchart LR\n  mermaid --> B",
+        "flowchart LR\n  mermaid[\"T\"] --> B{\"x\"}",
+        "flowchart LR\n  mermaid{x}",
+        "flowchart LR\n  mermaid & A --> B{\n  x }",
+        "flowchart LR\n  A[\"text\n  mermaid x {\n  more\n  }\"]",
+        "flowchart LR\n  accDescr {\n  mermaid x {\n  }\n  A",
+        "flowchart LR\n  mermaidx --> B",
+    ] {
+        let diagram = flowchart(text);
+        assert!(diagram.blocks.is_empty(), "{text}");
+    }
+    for text in [
+        "stateDiagram-v2\n  mermaid --> B",
+        "stateDiagram-v2\n  mermaid : text {",
+        "stateDiagram-v2\n  state mermaid {\n    A --> B\n  }",
+        "stateDiagram-v2\n  note left of A\n    mermaid x {\n    }\n  end note",
+    ] {
+        assert!(state(text).blocks.is_empty(), "{text}");
+    }
+    // No other diagram type takes blocks.
+    assert!(parse("classDiagram\n  mermaid x {\n    pie\n  }").is_err());
+}
+
+#[test]
+fn a_label_that_looks_like_a_block_does_not_hide_the_blocks_after_it() {
+    let diagram = flowchart(
+        "flowchart LR\n  A[\"text\n  mermaid no {\n  %% kept out\n  more\n  }\"]\n  mermaid yes {\n    pie\n  }",
+    );
+    assert_eq!(only(&diagram.blocks).id, "yes");
+    assert_eq!(only(&diagram.blocks).line, 7);
+    assert!(diagram.vertices[0].text.contains("more"), "{diagram:?}");
+}
+
+#[test]
+fn the_host_does_not_read_the_block() {
+    // A quote that is not closed, an entity, and a line that ends in a brace.
+    let diagram = flowchart(
+        "flowchart LR\n  mermaid x {\n    pie\n      \"a#quot; : 1\n  }\n  x --> B[\"#quot;b#quot;\"]",
+    );
+    assert_eq!(only(&diagram.blocks).text, "pie\n  \"a#quot; : 1");
+    assert_eq!(ids(&diagram), ["x", "B"]);
+}
+
+#[test]
+fn the_directives_of_a_block_are_its_own() {
+    let text = "%%{init: {\"theme\": \"forest\"}}%%\nflowchart LR\n  mermaid x {\n    %%{init: {\n      \"theme\": \"dark\"\n    }}%%\n    pie\n  }\n  x --> y";
+    let (prepared, kind) = prepare_and_detect(text).expect("the text is a flowchart");
+    let read = config::read_prepared(&prepared, Some(kind)).expect("the configuration is valid");
+    let read = format!("{read:?}");
+    assert!(read.contains("forest") && !read.contains("dark"), "{read}");
+    let diagram = flowchart(text);
+    assert_eq!(
+        only(&diagram.blocks).text,
+        "%%{init: {\n  \"theme\": \"dark\"\n}}%%\npie"
+    );
+}
+
+#[test]
+fn lines_count_from_the_start_of_the_whole_text() {
+    let diagram = flowchart(
+        "---\ntitle: T\n---\n%% a comment\n%%{init: {\n}}%%\nflowchart LR\n  A\n  mermaid x {\n    pie\n  }",
+    );
+    assert_eq!(only(&diagram.blocks).line, 9);
+    // Text for the grammar alone still has its bodies in it.
+    let diagram = ferrigura_syntax::flowchart::parse_grammar(
+        "flowchart LR\nA\nmermaid x {\n  pie\n  \"a\": 1\n}",
+    )
+    .expect("the grammar takes a block");
+    let block = only(&diagram.blocks);
+    assert_eq!((block.text.as_str(), block.line), ("pie\n\"a\": 1", 3));
+    let diagram = ferrigura_syntax::state::parse_grammar("stateDiagram-v2\nmermaid x {\n}\n")
+        .expect("the grammar takes an empty block");
+    assert_eq!(only(&diagram.blocks).text, "");
+}
+
+#[test]
+fn a_block_folds_before_or_after_it_is_written() {
+    for text in [
+        "flowchart LR\nmermaid x {\npie\n}\nx@{ view: collapsed }",
+        "flowchart LR\nx@{ view: collapsed }\nmermaid x {\npie\n}",
+        "flowchart LR\nmermaid x {\npie\n}\nA --> x@{ view: expanded }\nx@{ view: \"collapsed\" }",
+    ] {
+        assert!(only(&flowchart(text).blocks).folded, "{text}");
+    }
+    let text = "flowchart LR\nx@{ view: collapsed }\nmermaid x {\npie\n}\nx@{ view: open }";
+    assert!(!only(&flowchart(text).blocks).folded);
+    for text in [
+        "stateDiagram-v2\nmermaid x {\npie\n}\nx@{ view: collapsed }",
+        "stateDiagram-v2\nx@{view: 'collapsed'}\nstate S {\nmermaid x {\npie\n}\n}",
+        "stateDiagram-v2\nstate S {\nx@{ view: collapsed }\n}\nmermaid x {\npie\n}",
+    ] {
+        assert!(only(&state(text).blocks).folded, "{text}");
+    }
+}
+
+#[test]
+fn a_state_diagram_takes_shape_data_for_a_fold_only() {
+    let takes =
+        "`@{ … }` in a state diagram takes only `view: collapsed`, which folds a `mermaid` block.";
+    for (data, message) in [
+        ("@{ shape: rect }", takes),
+        ("@{ view: collapsed, x: 1 }", takes),
+        ("@{ view: open }", takes),
+        ("@{ }", takes),
+        (
+            "@{ view: collapsed",
+            "Unclosed `@{`: add `}` at the end of the line to close it.",
+        ),
+    ] {
+        let error = error(&format!(
+            "stateDiagram-v2\nmermaid x {{\npie\n}}\n  x{data}\n"
+        ));
+        assert_eq!(error.message, message, "{data}");
+        assert_eq!((error.line, error.column), (5, 3));
+    }
+    let error = error("stateDiagram-v2\nA --> B\nB@{ view: collapsed }");
+    assert_eq!(
+        error.message,
+        "`@{ view: collapsed }` folds a `mermaid` block, and `B` is not one. Folding other states is not supported."
+    );
+    assert_eq!(error.line, 3);
+}
+
+#[test]
+fn an_unclosed_block_is_an_error_at_its_opener() {
+    for host in ["flowchart LR", "stateDiagram-v2"] {
+        let error = error(&format!(
+            "{host}\nA --> x\n  mermaid x[\"T\"] {{\n    classDiagram\n    class A {{\n    }}\n"
+        ));
+        assert_eq!(
+            error.message,
+            "Unclosed block: the `mermaid x` block has no closing `}`. Add `}` on its own line to close it."
+        );
+        assert_eq!((error.line, error.column), (3, 3));
+    }
+}
+
+#[test]
+fn an_id_names_one_thing() {
+    let block = "mermaid x {\npie\n}\n";
+    let shaped = "Duplicate id `x`: it names the `mermaid x` block, so it cannot also be a node with its own shape or label. Rename the node, or drop its shape and label to connect to the block.";
+    let subgraph = "Duplicate id `x`: a subgraph has the id of the `mermaid x` block. Give the block its own id.";
+    let twice =
+        "Duplicate block id `x`: another `mermaid x` block has it. Give each block its own id.";
+    for (text, line, message) in [
+        (format!("{block}{block}"), 5, twice),
+        (format!("{block}A --> x[Label]"), 5, shaped),
+        (format!("{block}x@{{ shape: circle }}"), 5, shaped),
+        (format!("x@{{ label: \"Other\" }}\n{block}"), 3, shaped),
+        (format!("x(round)\n{block}"), 3, shaped),
+        (format!("{block}subgraph x\nA\nend"), 5, subgraph),
+        (format!("subgraph x\nA\nend\n{block}"), 5, subgraph),
+        (
+            format!("A x@--> B\n{block}"),
+            3,
+            "Duplicate id `x`: an edge has the id of the `mermaid x` block. Give the block its own id.",
+        ),
+    ] {
+        let error = error(&format!("flowchart LR\n{text}"));
+        assert_eq!(
+            (error.line, error.message.as_str()),
+            (line, message),
+            "{text}"
+        );
+    }
+    let described = "Duplicate id `x`: it names the `mermaid x` block, so it cannot also be a composite state or a state with a description. Rename the state, or drop its description and body to refer to the block.";
+    for (text, line, message) in [
+        (format!("{block}{block}"), 5, twice),
+        (format!("{block}A --> B\nx : text"), 6, described),
+        (format!("state x {{\nA\n}}\n{block}"), 2, described),
+        (format!("state \"D\" as x\n{block}"), 2, described),
+        (format!("{block}state x <<choice>>"), 5, described),
+        (
+            "mermaid root {\npie\n}\n".to_owned(),
+            2,
+            "The id `root` belongs to the diagram itself. Give the `mermaid root` block another id.",
+        ),
+    ] {
+        let error = error(&format!("stateDiagram-v2\n{text}"));
+        assert_eq!(
+            (error.line, error.message.as_str()),
+            (line, message),
+            "{text}"
+        );
+    }
+    // Statements that only refer to the block are fine.
+    flowchart(&format!(
+        "flowchart LR\nA --> x\n{block}x:::big\nstyle x fill:#eee\nclass x small\nclick x \"https://example.com\""
+    ));
+    state(&format!(
+        "stateDiagram-v2\nA --> x\n{block}x --> B\nnote right of x : text\nclass x big\nstyle x fill:#eee"
+    ));
+}
+
+#[test]
+fn a_model_without_blocks_has_no_key_for_them() {
+    let json = serde_json::to_value(flowchart("flowchart LR\nA --> B")).expect("a model is JSON");
+    assert!(json.get("blocks").is_none());
+    let json = serde_json::to_value(flowchart("flowchart LR\nmermaid x[T] {\n  pie\n}"))
+        .expect("a model is JSON");
+    assert_eq!(
+        json["blocks"],
+        serde_json::json!([{
+            "id": "x", "title": "T", "labelType": "text", "text": "pie", "folded": false,
+        }])
+    );
+}
+
+#[test]
+fn many_blocks_and_openers_stay_linear() {
+    let blocks = "mermaid x {\npie\n}\n".repeat(5_000);
+    assert!(
+        error(&format!("flowchart LR\n{blocks}"))
+            .message
+            .starts_with("Duplicate")
+    );
+    let openers = "mermaid x {\n".repeat(10_000);
+    assert!(
+        error(&format!("flowchart LR\n{openers}"))
+            .message
+            .starts_with("Unclosed")
+    );
+    let line = ";mermaid x[a]".repeat(10_000);
+    assert!(parse(&format!("flowchart LR\nA{line}{{")).is_err());
+}
+
+#[test]
+fn a_broken_front_matter_is_an_error_before_the_blocks_are_read() {
+    let front = "---\na: [\n---\n";
+    let block = "  mermaid x {\n    pie\n  }\n";
+    assert!(ferrigura_syntax::flowchart::parse(&format!("{front}flowchart LR\n{block}")).is_err());
+    assert!(ferrigura_syntax::state::parse(&format!("{front}stateDiagram-v2\n{block}")).is_err());
+}
+
+#[test]
+fn a_prepared_text_says_whether_it_has_blocks_and_what_it_starts_with() {
+    let has_blocks = |text: &str| {
+        let (prepared, _) = prepare_and_detect(text).expect("detects");
+        prepared.has_blocks()
+    };
+    assert!(has_blocks("flowchart LR\n  mermaid x {\n    pie\n  }\n"));
+    assert!(!has_blocks("flowchart LR\n  mermaid --> x"));
+    // Only a flowchart and a state diagram take blocks.
+    assert!(!has_blocks("mindmap\n  mermaid x {\n  }\n"));
+
+    for (text, word) in [
+        ("hello world", "hello"),
+        ("hello(world)", "hello"),
+        ("%%{init: {}}%%\n%% a comment\n\n  hello: x", "hello"),
+        ("---\ntitle: x\n---\nhello;", "hello"),
+        ("%% only a comment", ""),
+        ("", ""),
+    ] {
+        let prepared = prepare(text).expect("prepares");
+        assert_eq!(header_word(&prepared), word, "{text}");
+        assert!(!prepared.has_blocks(), "{text}");
+    }
+}
+
+#[test]
+fn a_half_written_opener_is_no_block() {
+    for opener in [
+        "mermaid abc",
+        "mermaid x[abc",
+        "mermaid x[\"abc",
+        "mermaid x[\"abc\n",
+        "mermaid x[\"a\"b] {",
+        "mermaid x[a\"b] {\n  }",
+    ] {
+        for host in ["flowchart LR", "stateDiagram-v2"] {
+            let text = format!("{host}\n  {opener}");
+            let (prepared, _) = prepare_and_detect(&text).expect("detects");
+            assert!(!prepared.has_blocks(), "{text}");
+        }
+    }
+}
+
+#[test]
+fn nothing_follows_the_closing_brace_in_a_flowchart() {
+    let found = error("flowchart LR\n  mermaid x {\n    pie\n  } A --> B\n");
+    assert_eq!(found.line, 4, "{found}");
+}
