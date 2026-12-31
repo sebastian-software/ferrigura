@@ -17,9 +17,9 @@
 //! ([`join`]): at a turn onto that line, the path ends where its rounded corner ends, so the join
 //! rounds as a corner does ([`Edge::joins`]).
 //!
-//! TALA runs edges together on its own, and only [`join`] applies there: the edges that are alike and
-//! that TALA leads into one point of a node, or out of one, draw the line they share once
-//! (`join_routed`).
+//! TALA runs edges together on its own, and only this last step applies there: the edges that are
+//! alike and that TALA leads into one point of a node, or out of one, draw the line they share once,
+//! and no route moves (`join_routed`).
 //!
 //! An edge is a member where it carries no label, is visible, and connects two nodes that are
 //! not groups, outside any cycle: ELK would turn a cyclic edge around and give it the other end of
@@ -144,7 +144,7 @@ pub(crate) fn join_routed(data: &mut LayoutData) {
             }
         }
     }
-    join_on(&mut data.edges, &groups, &lines);
+    join_on(&mut data.edges, &groups, &lines, simplify);
 }
 
 /// An end of an edge: its node, whether the edge leaves there, and the edge. In order, the ends that
@@ -240,20 +240,15 @@ fn chained(groups: &[Group], edges: usize) -> Vec<Vec<usize>> {
 
 /// Whether the edges of the groups `members` connect each of their sources to each of their targets.
 fn connects_all(graph: &Numbered, groups: &[Group], members: &[usize]) -> bool {
-    let distinct = |mut numbers: Vec<usize>| {
-        numbers.sort_unstable();
-        numbers.dedup();
-        numbers
-    };
-    let edges = distinct(
-        members
-            .iter()
-            .flat_map(|&at| groups[at].edges.iter().copied())
-            .collect(),
-    );
-    let sources = distinct(edges.iter().map(|&edge| graph.edges[edge].0).collect());
-    let targets = distinct(edges.iter().map(|&edge| graph.edges[edge].1).collect());
-    edges.len() == sources.len() * targets.len()
+    // Parallel edges connect their two nodes once.
+    let pairs: HashSet<(usize, usize)> = members
+        .iter()
+        .flat_map(|&at| &groups[at].edges)
+        .map(|&edge| graph.edges[edge])
+        .collect();
+    let sources: HashSet<usize> = pairs.iter().map(|&(source, _)| source).collect();
+    let targets: HashSet<usize> = pairs.iter().map(|&(_, target)| target).collect();
+    pairs.len() == sources.len() * targets.len()
 }
 
 /// The chain of each group, by number: groups that have an edge in common are in one chain.
@@ -952,11 +947,18 @@ fn collect_owners(graph: &JsonNode, owners: &mut HashMap<String, String>) {
 /// it: the ends into nodes first, then the ends out of them. The groups of a chain run on one line
 /// ([`Edge::line`]).
 pub(crate) fn join(edges: &mut [Edge], groups: &[Group]) {
-    join_on(edges, groups, &chains(groups, edges.len()));
+    let line_of = |route: &[Point]| straighten_steps(simplify(route));
+    join_on(edges, groups, &chains(groups, edges.len()), line_of);
 }
 
-/// [`join`] with the number of the line that each group runs on.
-fn join_on(edges: &mut [Edge], groups: &[Group], lines: &[usize]) {
+/// [`join`] with the number of the line that each group runs on, and with what `line_of` makes of the
+/// route of an edge toward the end of its group.
+fn join_on(
+    edges: &mut [Edge],
+    groups: &[Group],
+    lines: &[usize],
+    line_of: impl Fn(&[Point]) -> Vec<Point>,
+) {
     let mut sizes = vec![0; groups.len()];
     for &line in lines {
         sizes[line] += 1;
@@ -964,7 +966,7 @@ fn join_on(edges: &mut [Edge], groups: &[Group], lines: &[usize]) {
     for incoming in [true, false] {
         for (group, &line) in groups.iter().zip(lines) {
             if group.incoming == incoming {
-                join_group(edges, group, line, sizes[line] > 1);
+                join_group(edges, group, line, sizes[line] > 1, &line_of);
             }
         }
     }
@@ -996,7 +998,13 @@ impl Route {
 
 /// Joins the members of a group that meet its node in one point. A branch of a decision that has
 /// left from a side tip (`super::turns`) runs on its own.
-fn join_group(edges: &mut [Edge], group: &Group, line: usize, chained: bool) {
+fn join_group(
+    edges: &mut [Edge],
+    group: &Group,
+    line: usize,
+    chained: bool,
+    line_of: &impl Fn(&[Point]) -> Vec<Point>,
+) {
     let incoming = group.incoming;
     let toward = |edge: &Edge| -> Vec<Point> {
         let points: Vec<Point> = if incoming {
@@ -1004,7 +1012,7 @@ fn join_group(edges: &mut [Edge], group: &Group, line: usize, chained: bool) {
         } else {
             edge.points.iter().rev().copied().collect()
         };
-        straighten_steps(simplify(&points))
+        line_of(&points)
     };
     let mut routes: Vec<Route> = group
         .edges
@@ -1066,23 +1074,35 @@ fn join_routes(
     } else {
         lead.points.iter().rev().copied().collect()
     };
+    // The lines drawn so far, with the corners that the drawing rounds.
     let mut drawn: Vec<(Point, Point)> = segments(&lead.points);
-    while !routes.is_empty() {
-        let best = routes
+    let mut contacts: Vec<Option<Contact>> = routes
+        .iter()
+        .map(|route| contact(&route.points, &drawn))
+        .collect();
+    loop {
+        let best = contacts
             .iter()
             .enumerate()
-            .filter_map(|(at, route)| contact(&route.points, &drawn).map(|contact| (at, contact)))
-            .max_by(|(a, x), (b, y)| x.length.total_cmp(&y.length).then(b.cmp(a)));
-        let Some((at, contact)) = best else {
+            .filter_map(|(at, contact)| contact.as_ref().map(|contact| (at, contact.length)))
+            .max_by(|(a, x), (b, y)| x.total_cmp(y).then(b.cmp(a)));
+        let next = best.and_then(|(at, _)| Some((routes.remove(at), contacts.remove(at)?)));
+        let Some((route, contact)) = next else {
             break;
         };
-        let route = routes.remove(at);
         let edge = &mut edges[route.index];
         let mut kept = contact.kept;
+        let own = segments(&kept);
+        let corner = *kept.last().unwrap_or(&end);
+        // A translucent member ends square only at a line that runs straight on there.
+        let square = translucent_width(edge).filter(|_| {
+            contact
+                .turn
+                .is_none_or(|direction| corner_reach(corner, direction, &drawn).is_none())
+        });
         let mut joined = false;
-        match (contact.turn, translucent_width(edge)) {
+        match (contact.turn, square) {
             (Some(direction), None) => {
-                let corner = *kept.last().unwrap_or(&end);
                 let mut reach = crate::style::TURN_ROOM.min(contact.room);
                 joined = true;
                 // Where the drawn line turns again soon, the corner ends before that turn's rounding
@@ -1138,7 +1158,13 @@ fn join_routes(
                 }
             }
         }
-        drawn.extend(segments(&kept));
+        // Another route meets the drawn lines elsewhere now only if a new one runs on it.
+        drawn.extend(&own);
+        for (route, contact) in routes.iter().zip(&mut contacts) {
+            if own.iter().any(|&line| runs_on(&route.points, line)) {
+                *contact = self::contact(&route.points, &drawn);
+            }
+        }
         let arrow = if incoming {
             edge.points = kept;
             edge.joins.1 = joined;
@@ -1263,17 +1289,9 @@ fn covered_tail(a: Point, b: Point, drawn: &[(Point, Point)]) -> Option<f64> {
     if run <= EPSILON {
         return None;
     }
-    let along = unit(a, b);
-    let off = |p: Point| (p.x - a.x).mul_add(along.y, -((p.y - a.y) * along.x)).abs();
-    let at = |p: Point| (p.x - a.x).mul_add(along.x, (p.y - a.y) * along.y);
     let spans: Vec<(f64, f64)> = drawn
         .iter()
-        .filter(|(c, d)| off(*c) <= EPSILON && off(*d) <= EPSILON)
-        .map(|(c, d)| {
-            let (s, e) = (at(*c), at(*d));
-            (s.min(e), s.max(e))
-        })
-        .filter(|(s, e)| *e >= -EPSILON && *s <= run + EPSILON)
+        .filter_map(|&line| span_on(a, b, line))
         .collect();
     // Walk back from `b` over the spans that reach the part covered so far, each at most once.
     let mut from = run;
@@ -1286,6 +1304,26 @@ fn covered_tail(a: Point, b: Point, drawn: &[(Point, Point)]) -> Option<f64> {
     }
     // A line that only touches `b` covers nothing of the segment.
     (from < run - EPSILON).then_some(from)
+}
+
+/// Where a drawn line lies on the segment from `a` to `b`: the distances of its ends from `a`, the
+/// nearer one first. `None` where it does not run along the segment, or lies beside it.
+fn span_on(a: Point, b: Point, (c, d): (Point, Point)) -> Option<(f64, f64)> {
+    let along = unit(a, b);
+    let off = |p: Point| (p.x - a.x).mul_add(along.y, -((p.y - a.y) * along.x)).abs();
+    let at = |p: Point| (p.x - a.x).mul_add(along.x, (p.y - a.y) * along.y);
+    if off(c) > EPSILON || off(d) > EPSILON {
+        return None;
+    }
+    let (start, end) = (at(c).min(at(d)), at(c).max(at(d)));
+    (end >= -EPSILON && start <= a.distance(b) + EPSILON).then_some((start, end))
+}
+
+/// Whether a drawn line lies on a part of a route.
+fn runs_on(route: &[Point], line: (Point, Point)) -> bool {
+    route
+        .windows(2)
+        .any(|pair| span_on(pair[0], pair[1], line).is_some())
 }
 
 /// The unit vector from `a` towards `b`.
@@ -1952,6 +1990,88 @@ mod tests {
         }
         join_routed(&mut data);
         assert!(data.edges[0].line.is_some() && data.edges[2].line.is_none());
+    }
+
+    #[test]
+    fn a_translucent_member_joins_a_line_that_turns_with_its_corner() {
+        // Both edges turn into `s` at one point, one from above and one from below.
+        let above: &[(f64, f64)] = &[(0.0, 0.0), (50.0, 0.0), (50.0, 100.0), (150.0, 100.0)];
+        let below: &[(f64, f64)] = &[(0.0, 200.0), (50.0, 200.0), (50.0, 100.0), (150.0, 100.0)];
+        let mut data = tala_layout(&[("a", "s", above), ("b", "s", below)]);
+        for edge in &mut data.edges {
+            edge.style = vec!["stroke-opacity: 0.5".to_owned()];
+        }
+        join_routed(&mut data);
+        let member = &data.edges[1];
+        let end = p(50.0 + crate::style::TURN_ROOM, 100.0);
+        assert_eq!((member.points.last(), member.joins.1), (Some(&end), true));
+    }
+
+    #[test]
+    fn a_translucent_member_joins_another_one_that_ends_square() {
+        let lead: &[(f64, f64)] = &[(0.0, 0.0), (200.0, 0.0)];
+        let long: &[(f64, f64)] = &[(0.0, 200.0), (100.0, 200.0), (100.0, 0.0), (200.0, 0.0)];
+        let short: &[(f64, f64)] = &[(0.0, 100.0), (100.0, 100.0), (100.0, 0.0), (200.0, 0.0)];
+        let mut data = tala_layout(&[("a", "s", lead), ("b", "s", long), ("c", "s", short)]);
+        for edge in &mut data.edges {
+            edge.style = vec!["opacity: 0.5".to_owned()];
+        }
+        join_routed(&mut data);
+        assert_eq!(data.edges[1].points.last(), Some(&p(100.0, 0.75)));
+        // The third edge draws nothing of the line that the second one draws.
+        assert_eq!(data.edges[2].points, [p(0.0, 100.0), p(99.25, 100.0)]);
+    }
+
+    #[test]
+    fn a_routed_edge_keeps_its_sideways_steps() {
+        let step: &[(f64, f64)] = &[
+            (0.0, 0.0),
+            (46.0, 0.0),
+            (46.0, 70.0),
+            (50.0, 70.0),
+            (50.0, 160.0),
+            (200.0, 160.0),
+        ];
+        let below: &[(f64, f64)] = &[(0.0, 320.0), (50.0, 320.0), (50.0, 160.0), (200.0, 160.0)];
+        let mut data = tala_layout(&[("a", "s", step), ("b", "s", below)]);
+        join_routed(&mut data);
+        let kept: Vec<Point> = step.iter().map(|&(x, y)| p(x, y)).collect();
+        assert_eq!(data.edges[0].points[..4], kept[..4]);
+        assert!(data.edges.iter().all(|edge| edge.line.is_some()));
+    }
+
+    #[test]
+    fn parallel_edges_do_not_stand_for_a_missing_one() {
+        // `b` has no edge to `d`, but there are as many edges as sources times targets.
+        let into: &[(f64, f64)] = &[(0.0, 0.0), (50.0, 0.0), (50.0, 100.0), (100.0, 100.0)];
+        let mut data = tala_layout(&[
+            ("a", "s", into),
+            ("a", "d", &[(0.0, 0.0), (100.0, 0.0)]),
+            ("b", "s", &[(50.0, -50.0), (50.0, 100.0), (100.0, 100.0)]),
+            ("a", "s", into),
+        ]);
+        join_routed(&mut data);
+        assert_ne!(data.edges[1].line, data.edges[2].line);
+    }
+
+    #[test]
+    fn many_edges_join_one_line() {
+        let routes: Vec<[(f64, f64); 4]> = (1..=1000)
+            .map(|at| 50.0 * f64::from(at))
+            .map(|y| [(0.0, y), (50.0, y), (50.0, 0.0), (100.0, 0.0)])
+            .collect();
+        let names: Vec<String> = (0..routes.len()).map(|at| format!("n{at}")).collect();
+        let edges: Vec<Routed<'_>> = names
+            .iter()
+            .zip(&routes)
+            .map(|(name, route)| (name.as_str(), "s", &route[..]))
+            .collect();
+        let mut data = tala_layout(&edges);
+        join_routed(&mut data);
+        // The longest edge draws the line, and every other one its own first part and a corner.
+        let own = data.edges.iter().filter(|edge| edge.points.len() == 3);
+        assert_eq!(own.count(), 999);
+        assert_eq!(data.edges[999].points.len(), 4);
     }
 
     #[test]
