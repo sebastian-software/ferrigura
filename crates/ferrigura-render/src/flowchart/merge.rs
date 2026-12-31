@@ -17,6 +17,10 @@
 //! ([`join`]): at a turn onto that line, the path ends where its rounded corner ends, so the join
 //! rounds as a corner does ([`Edge::joins`]).
 //!
+//! TALA runs edges together on its own, and only [`join`] applies there: the edges that are alike and
+//! that TALA leads into one point of a node, or out of one, draw the line they share once
+//! (`join_routed`).
+//!
 //! An edge is a member where it carries no label, is visible, and connects two nodes that are
 //! not groups, outside any cycle: ELK would turn a cyclic edge around and give it the other end of
 //! its port. Two edges between the same two nodes keep their own ports, as do edges that differ
@@ -47,6 +51,9 @@ const SPREAD_MARGIN: f64 = 12.0;
 /// drawn line has either left the run to round its next corner, or rounds a corner too small for
 /// an edge that turns only once.
 const SHARED_RUN: f64 = 12.0;
+
+/// How far into the rounding of a turn a line is still on its run: less than half a pixel beside it.
+const ON_ROUNDING: f64 = 4.0;
 
 /// The length of a marker that [`JOIN_ROOM`] has room for: an arrowhead's.
 const ARROW_LENGTH: f64 = 10.0;
@@ -80,10 +87,8 @@ pub(crate) fn groups(data: &LayoutData) -> Vec<Group> {
     // The bar of a fork or a join stands for several lines, which it draws one by one.
     let bars = graph.shaped(data, shapes::is_fork_or_join);
     let choices = graph.shaped(data, shapes::is_choice);
-    let relations = matches!(data.diagram_type.as_str(), markers::CLASS | markers::ER);
-    // Each end of each eligible edge: its node, whether the edge leaves there, and the edge. In
-    // order, the ends that meet a node on one side stand together.
-    let mut ends: Vec<(usize, bool, usize)> = Vec::with_capacity(2 * data.edges.len());
+    let relations = relations(data);
+    let mut ends: Vec<NodeEnd> = Vec::with_capacity(2 * data.edges.len());
     for (index, edge) in data.edges.iter().enumerate() {
         let (start, end) = graph.edges[index];
         let eligible = start != end
@@ -101,6 +106,59 @@ pub(crate) fn groups(data: &LayoutData) -> Vec<Group> {
             ends.extend(both.into_iter().filter(|&(node, ..)| !bars[node]));
         }
     }
+    let mut groups = alike_groups(data, ends);
+    // The branches of a choice run together only where all of them are alike. Else each branch
+    // without a guard shows as one of its own.
+    let whole = |group: &Group| {
+        let (node, _) = graph.edges[group.edges[0]];
+        group.incoming || !choices[node] || group.edges.len() == graph.leaving(data, node)
+    };
+    groups.retain(whole);
+    let mut groups = truthful(graph, groups);
+    groups.retain(whole);
+    groups
+}
+
+/// Draws the line that alike edges share under TALA once ([`join`]). TALA's router decides which edges
+/// run together, so any alike edges can share a line, those with a label and those on a cycle too. An
+/// edge that TALA draws as one curve has no part to share.
+///
+/// A chain of groups that connects each of its sources to each of its targets is one line, as in
+/// the ELK layout ([`truthful`]). The groups of any other chain keep a line each, so that two of its
+/// edges that cross hop over one another instead of forking.
+pub(crate) fn join_routed(data: &mut LayoutData) {
+    let graph = &Numbered::of(data);
+    let mut ends: Vec<NodeEnd> = Vec::with_capacity(2 * data.edges.len());
+    for (index, edge) in data.edges.iter().enumerate() {
+        let (start, end) = graph.edges[index];
+        if start != end && edge.thickness != "invisible" && !edge.cubic_route {
+            ends.extend([(start, true, index), (end, false, index)]);
+        }
+    }
+    let groups = alike_groups(data, ends);
+    let mut lines = chains(&groups, graph.edges.len());
+    for members in chained(&groups, graph.edges.len()) {
+        if !connects_all(graph, &groups, &members) {
+            for at in members {
+                lines[at] = at;
+            }
+        }
+    }
+    join_on(&mut data.edges, &groups, &lines);
+}
+
+/// An end of an edge: its node, whether the edge leaves there, and the edge. In order, the ends that
+/// meet a node on one side stand together.
+type NodeEnd = (usize, bool, usize);
+
+/// Whether the edges are the relations of a class or an ER diagram.
+fn relations(data: &LayoutData) -> bool {
+    matches!(data.diagram_type.as_str(), markers::CLASS | markers::ER)
+}
+
+/// The groups of the edges that meet a node alike at `ends`.
+fn alike_groups(data: &LayoutData, mut ends: Vec<NodeEnd>) -> Vec<Group> {
+    let relations = relations(data);
     ends.sort_unstable();
     let mut groups: Vec<Group> = Vec::new();
     for side in ends.chunk_by(|a, b| (a.0, a.1) == (b.0, b.1)) {
@@ -136,15 +194,6 @@ pub(crate) fn groups(data: &LayoutData) -> Vec<Group> {
         }
     }
     groups.sort_unstable_by_key(|group| (group.edges[0], !group.incoming));
-    // The branches of a choice run together only where all of them are alike. Else each branch
-    // without a guard shows as one of its own.
-    let whole = |group: &Group| {
-        let (node, _) = graph.edges[group.edges[0]];
-        group.incoming || !choices[node] || group.edges.len() == graph.leaving(data, node)
-    };
-    groups.retain(whole);
-    let mut groups = truthful(graph, groups);
-    groups.retain(whole);
     groups
 }
 
@@ -155,25 +204,8 @@ pub(crate) fn groups(data: &LayoutData) -> Vec<Group> {
 /// edge one group at most: the larger groups first, the groups into a node before the groups
 /// out of one, and a group left with fewer than two edges goes.
 fn truthful(graph: &Numbered, mut groups: Vec<Group>) -> Vec<Group> {
-    let distinct = |mut numbers: Vec<usize>| {
-        numbers.sort_unstable();
-        numbers.dedup();
-        numbers.len()
-    };
-    let mut chained: Vec<Vec<usize>> = vec![Vec::new(); groups.len()];
-    for (at, chain) in chains(&groups, graph.edges.len()).into_iter().enumerate() {
-        chained[chain].push(at);
-    }
-    for mut members in chained.into_iter().filter(|members| members.len() > 1) {
-        let mut edges: Vec<usize> = members
-            .iter()
-            .flat_map(|&at| groups[at].edges.iter().copied())
-            .collect();
-        edges.sort_unstable();
-        edges.dedup();
-        let sources = distinct(edges.iter().map(|&edge| graph.edges[edge].0).collect());
-        let targets = distinct(edges.iter().map(|&edge| graph.edges[edge].1).collect());
-        if edges.len() == sources * targets {
+    for mut members in chained(&groups, graph.edges.len()) {
+        if connects_all(graph, &groups, &members) {
             continue;
         }
         members.sort_by_key(|&at| {
@@ -194,6 +226,34 @@ fn truthful(graph: &Numbered, mut groups: Vec<Group>) -> Vec<Group> {
     }
     groups.retain(|group| group.edges.len() > 1);
     groups
+}
+
+/// The groups of each chain of more than one.
+fn chained(groups: &[Group], edges: usize) -> Vec<Vec<usize>> {
+    let mut chained: Vec<Vec<usize>> = vec![Vec::new(); groups.len()];
+    for (at, chain) in chains(groups, edges).into_iter().enumerate() {
+        chained[chain].push(at);
+    }
+    chained.retain(|members| members.len() > 1);
+    chained
+}
+
+/// Whether the edges of the groups `members` connect each of their sources to each of their targets.
+fn connects_all(graph: &Numbered, groups: &[Group], members: &[usize]) -> bool {
+    let distinct = |mut numbers: Vec<usize>| {
+        numbers.sort_unstable();
+        numbers.dedup();
+        numbers
+    };
+    let edges = distinct(
+        members
+            .iter()
+            .flat_map(|&at| groups[at].edges.iter().copied())
+            .collect(),
+    );
+    let sources = distinct(edges.iter().map(|&edge| graph.edges[edge].0).collect());
+    let targets = distinct(edges.iter().map(|&edge| graph.edges[edge].1).collect());
+    edges.len() == sources.len() * targets.len()
 }
 
 /// The chain of each group, by number: groups that have an edge in common are in one chain.
@@ -892,13 +952,17 @@ fn collect_owners(graph: &JsonNode, owners: &mut HashMap<String, String>) {
 /// it: the ends into nodes first, then the ends out of them. The groups of a chain run on one line
 /// ([`Edge::line`]).
 pub(crate) fn join(edges: &mut [Edge], groups: &[Group]) {
-    let lines = chains(groups, edges.len());
+    join_on(edges, groups, &chains(groups, edges.len()));
+}
+
+/// [`join`] with the number of the line that each group runs on.
+fn join_on(edges: &mut [Edge], groups: &[Group], lines: &[usize]) {
     let mut sizes = vec![0; groups.len()];
-    for &line in &lines {
+    for &line in lines {
         sizes[line] += 1;
     }
     for incoming in [true, false] {
-        for (group, &line) in groups.iter().zip(&lines) {
+        for (group, &line) in groups.iter().zip(lines) {
             if group.incoming == incoming {
                 join_group(edges, group, line, sizes[line] > 1);
             }
@@ -1021,6 +1085,16 @@ fn join_routes(
                 let corner = *kept.last().unwrap_or(&end);
                 let mut reach = crate::style::TURN_ROOM.min(contact.room);
                 joined = true;
+                // Where the drawn line turns again soon, the corner ends before that turn's rounding
+                // has left the run, or the end of the member would stand out beside it.
+                let ahead = Point::new(
+                    direction.x.mul_add(contact.room, corner.x),
+                    direction.y.mul_add(contact.room, corner.y),
+                );
+                let back = Point::new(-direction.x, -direction.y);
+                if let Some(rounding) = corner_reach(ahead, back, &drawn) {
+                    reach = reach.min(2.0 * (contact.room - rounding + ON_ROUNDING));
+                }
                 // Where the drawn line turns at the same point, it starts only where its own corner
                 // ends. A member that comes from a short step aside has a smaller corner, and
                 // draws the piece between the two, but no more: dashes would show on dashes.
@@ -1459,6 +1533,10 @@ mod tests {
             meet(60.0)[2..],
             [p(0.0, 40.0), p(0.0, 40.0 + crate::style::TURN_ROOM)]
         );
+        // Where the line turns again before the whole corner has room, the corner ends where the
+        // rounding of that turn is still on the run.
+        let short = meet(14.0)[3].y - 86.0;
+        assert!((short - 2.0 * (14.0 - crate::style::TURN_ROOM / 2.0 + ON_ROUNDING)).abs() < 1e-9);
         // One that comes straight down onto the line goes on as well.
         let lead = [
             (p(-50.0, 92.0), p(0.0, 92.0)),
@@ -1785,6 +1863,97 @@ mod tests {
             .into_iter()
             .map(|group| (group.node, group.incoming, group.edges))
             .collect()
+    }
+
+    /// An edge by its start, its end and its route.
+    type Routed<'a> = (&'a str, &'a str, &'a [(f64, f64)]);
+
+    /// A flowchart with the edges and their routes, as TALA places them.
+    fn tala_layout(edges: &[Routed<'_>]) -> LayoutData {
+        let mut ids: Vec<&str> = edges.iter().flat_map(|&(a, b, _)| [a, b]).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        LayoutData {
+            diagram_type: markers::FLOWCHART.to_owned(),
+            nodes: ids
+                .into_iter()
+                .map(|id| Node {
+                    id: id.to_owned(),
+                    ..Node::default()
+                })
+                .collect(),
+            edges: edges
+                .iter()
+                .map(|&(start, end, points)| Edge {
+                    start: start.to_owned(),
+                    end: end.to_owned(),
+                    ..edge(points)
+                })
+                .collect(),
+            ..LayoutData::default()
+        }
+    }
+
+    #[test]
+    fn a_routed_edge_joins_a_line_at_each_of_its_ends() {
+        let step: &[(f64, f64)] = &[(0.0, 0.0), (50.0, 0.0), (50.0, 100.0), (100.0, 100.0)];
+        let (above, below): (&[_], &[_]) =
+            (&[(0.0, 0.0), (100.0, 0.0)], &[(0.0, 100.0), (100.0, 100.0)]);
+        let mut data = tala_layout(&[("a", "s", step), ("a", "d", above), ("b", "s", below)]);
+        join_routed(&mut data);
+        let [both, out, into] = &data.edges[..] else {
+            panic!("three edges");
+        };
+        let reach = crate::style::TURN_ROOM;
+        let ends = [
+            p(50.0 - reach, 0.0),
+            p(50.0, 0.0),
+            p(50.0, 100.0),
+            p(50.0 + reach, 100.0),
+        ];
+        assert_eq!(both.points, ends);
+        assert_eq!(
+            (both.joins, both.arrow_type_end.as_str()),
+            ((true, true), "none")
+        );
+        assert_eq!((out.points.len(), into.points.len()), (2, 2));
+        // `b` has no edge to `d`, so the edges of the two groups do not run on one line.
+        assert_ne!(out.line, into.line);
+
+        // With that edge, all of them do.
+        let back: &[(f64, f64)] = &[(0.0, 100.0), (50.0, 100.0), (50.0, 0.0), (100.0, 0.0)];
+        let mut data = tala_layout(&[
+            ("a", "s", step),
+            ("a", "d", above),
+            ("b", "s", below),
+            ("b", "d", back),
+        ]);
+        join_routed(&mut data);
+        assert!(
+            data.edges
+                .iter()
+                .all(|edge| edge.line == data.edges[0].line)
+        );
+    }
+
+    #[test]
+    fn a_curve_an_invisible_edge_and_a_loop_join_no_line() {
+        let route: &[(f64, f64)] = &[(0.0, 0.0), (50.0, 0.0), (50.0, 100.0), (100.0, 100.0)];
+        let mut data = tala_layout(&[("a", "s", route), ("b", "s", route), ("s", "s", route)]);
+        for change in [(|edge| edge.cubic_route = true) as fn(&mut Edge), |edge| {
+            "invisible".clone_into(&mut edge.thickness)
+        }] {
+            let mut data = data.clone();
+            change(&mut data.edges[0]);
+            let before = data.edges.clone();
+            join_routed(&mut data);
+            for (edge, before) in data.edges.iter().zip(&before) {
+                assert_eq!(edge.points, before.points);
+                assert_eq!(edge.line, None);
+            }
+        }
+        join_routed(&mut data);
+        assert!(data.edges[0].line.is_some() && data.edges[2].line.is_none());
     }
 
     #[test]

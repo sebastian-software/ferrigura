@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, HashMap};
 use ferrigura_model::flowchart::FlowchartDiagram;
 use ferrigura_model::value::Value;
 
+use super::pilot::paint;
 use crate::RenderError;
 use crate::animation::Animation;
 use crate::context::Context;
@@ -35,7 +36,7 @@ pub fn render_with_tala_overrides(
     let config = Config::of(input);
     let mut measured = super::measure(input, false)?;
     lay_out(&mut measured, &config)?;
-    super::paint_measured(input, &measured, &config, animation, overridden)
+    paint(input, &mut measured, &config, animation, overridden)
 }
 
 /// Draws a flowchart with TALA, or returns `None` when TALA declines its measured graph: exhausted
@@ -54,7 +55,7 @@ pub fn render_with_tala_if_supported(
     let config = Config::of(input);
     let mut measured = super::measure(input, false)?;
     match solve(&mut measured, &config, false) {
-        Ok(_) => super::paint_measured(input, &measured, &config, animation, overridden).map(Some),
+        Ok(_) => paint(input, &mut measured, &config, animation, overridden).map(Some),
         Err(Failure::Declined(_)) => Ok(None),
         Err(failure) => Err(failure.into()),
     }
@@ -167,7 +168,7 @@ pub fn render_automatic_with_overrides(
             edge_labels: elk.edge_labels.clone(),
         };
         if matches!(solve(&mut tala, &config, true), Ok(true)) && length(&tala) < length(&elk) {
-            return super::paint_measured(input, &tala, &config, animation, overridden);
+            return paint(input, &mut tala, &config, animation, overridden);
         }
     }
     super::paint_measured(input, &elk, &config, animation, overridden)
