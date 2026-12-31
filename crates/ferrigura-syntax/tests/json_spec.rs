@@ -562,6 +562,31 @@ fn a_long_line_and_a_large_class_are_read_in_linear_time() {
         panic!("one statement");
     };
     assert_eq!((class.ids.len(), class.styles.len()), (20_000, 20_000));
+
+    let color = format!("rgb({}1)", "1,".repeat(100_000));
+    let (diagram, _) = read(&format!("json\nstyle $ fill:{color}\n0"));
+    let [style] = diagram.root.styles.as_slice() else {
+        panic!("one declaration");
+    };
+    assert_eq!(*style, format!("fill:{}", color.replace(',', ", ")));
+}
+
+#[test]
+fn the_name_of_a_class_has_at_most_200_characters() {
+    let name = "n".repeat(200);
+    let (diagram, _) = read(&format!("json\nclass $ {name}\n0"));
+    assert_eq!(diagram.root.classes, std::slice::from_ref(&name));
+    for statement in ["class $ ", "classDef "] {
+        let found = error(&format!("json\n{statement}{name}n color:red\n0"));
+        assert_eq!(
+            (found.line, found.column, found.message.as_str()),
+            (
+                2,
+                statement.len() + 1,
+                "A class name is at most 200 characters long."
+            )
+        );
+    }
 }
 
 #[test]

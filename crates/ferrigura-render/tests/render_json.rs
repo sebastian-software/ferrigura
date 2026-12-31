@@ -569,6 +569,18 @@ fn a_value_that_css_does_not_read_leaves_the_one_before_it() {
         ["stroke-width:3px;", "stroke-width:2px;"]
     );
     assert_eq!(style("json-key"), ["text-decoration:underline;"; 2]);
+    // A color with a channel too many and a sum of words are none, a comma ends a declaration, and
+    // the case of the letters does not count.
+    let svg = draw(
+        "json\nstyle $ fill:lime,fill:rgb(1 2 3 4),stroke:OKLCH(70% 0.1 45) ! IMPORTANT,stroke-width:3,stroke-width:calc(oops),stroke-dasharray:5,2,font-weight:BOLD,font-style:Italic,font-size:20PX\n{\"a\": 1}",
+    );
+    for part in [
+        "--jsonFill:lime;--jsonStroke:OKLCH(70% 0.1 45);",
+        "stroke-width:3;stroke-dasharray:5;",
+        "font-weight:700;font-style:italic;font-size:20px;",
+    ] {
+        assert!(svg.contains(part), "{part}");
+    }
 }
 
 #[test]

@@ -33,6 +33,8 @@ The text is the header, one JSON value, and statements before or after the value
 
 A path is written as the headers of the boxes are: `key`, `key[0].other`, `["a key"]` for a key that is not an identifier, and `$` for the document. Where an object repeats a key, a path names the first one.
 
+A comma ends a declaration, except in the brackets of a function: `rgb(1, 2, 3)` is one value, and a pattern of dashes needs blanks, `stroke-dasharray:5 2`. The name of a class is at most 200 characters long.
+
 - **The value is strict JSON** (RFC 8259): no comments, no comma after the last entry, no single quotes. It is read as written: a `%%` comment, a directive, an entity code or an `<br>` in one of its strings is text. Numbers keep their spelling, so `1.50` stays `1.50`.
 - **Comments and directives** can stand among the statements.
 - **Errors** are at their place in the source and say what the parser expected. Objects and arrays nest at most 256 levels.
@@ -46,7 +48,8 @@ A path is written as the headers of the boxes are: `key`, `key[0].other`, `["a k
 - **A folded value** has no box, and its row carries a mark. An item of such an array that is folded by its own statement stays as its header with the mark. `json.collapseDepth` folds every box deeper than the depth, the document's box being depth 0; `view: expanded` keeps a value and all under it open. The document itself is never folded.
 - **A string that is a color**, `#rgb` or `#rrggbb`, has a swatch before it.
 - **Texts** keep their blanks. A character that a line cannot hold is drawn as its JSON escape (`\n`, `\t`, `\u0001`). A text wider than `json.maxValueWidth` wraps at blanks, and a word wider than that is broken. This holds for keys and headers as well.
-- **Classes and styles on a value with a box** apply to the box: `fill`, `stroke` and the other properties of the outline, and `color`, `font-weight`, `font-style`, `font-size` and `text-decoration` for all of its texts. On a value without one (a scalar, an empty or folded value, or an array with a box for each item) they apply to its row, whose fill and outline are a band behind it. `classDef default` is under the classes of every box. Later declarations win. A value that is not one of its property, or is longer than 200 bytes, is left out, and `none` as a `fill` or `stroke` paints nothing.
+- **Classes and styles on a value with a box** apply to the box: `fill`, `stroke` and the other properties of the outline, and `color`, `font-weight`, `font-style`, `font-size` and `text-decoration` for all of its texts. On a value without one (a scalar, an empty or folded value, or an array with a box for each item) they apply to its row, whose fill and outline are a band behind it. `classDef default` is under the classes of every box. Later declarations win. `none` as a `fill` or `stroke` paints nothing.
+- **A value that is not one of its property**, or is longer than 200 bytes, is left out, so the declaration before it stays. The values are those of CSS Values 4 and CSS Color 4 and 5: colors by name, as `#rgb` to `#rrggbbaa` or by a function (`rgb()`, `hsl()`, `hwb()`, `lab()`, `lch()`, `oklab()`, `oklch()`, `color()`, `color-mix()`, `light-dark()`), numbers and lengths, also of `calc()`, `min()`, `max()` and `clamp()`, and `var()` in all of them.
 
 ## Settings
 
@@ -107,6 +110,7 @@ The time grows with the number of values times the depth of the document at most
 ## Known gaps
 
 - `font-family` and the properties that space letters or words have no effect in a class or a style.
+- These values are left out of a class or a style though CSS reads them: a color from another one (`rgb(from red r g b)`), `color-mix()` without its space or with more than two colors, the constants and the other functions of `calc()`, and the words that every property takes (`inherit`, `unset`). `!important` is read and does not change which declaration wins.
 - The [draw animation](../animation.md) does not support the type.
 - Scripts the default faces do not cover (CJK, kana, Arabic) need a registered fallback font ([0010](../decisions/0010-text-measurement-and-fonts.md)).
 

@@ -94,9 +94,7 @@ impl<'a> Look<'a> {
         };
         let property = property.trim().to_ascii_lowercase();
         let value = css_declaration_value(value.trim(), "");
-        let value = value
-            .strip_suffix("!important")
-            .map_or(value, str::trim_end);
+        let value = without_importance(value);
         if value.is_empty() || value.len() > value::LONGEST {
             return;
         }
@@ -112,7 +110,7 @@ impl<'a> Look<'a> {
                     self.decoration = Some(value);
                 }
             }
-            "font-weight" => match value {
+            "font-weight" => match value.to_ascii_lowercase().as_str() {
                 "normal" => self.weight = Some(400),
                 "bold" | "bolder" => self.weight = Some(700),
                 "lighter" => self.weight = Some(300),
@@ -122,9 +120,9 @@ impl<'a> Look<'a> {
                     }
                 }
             },
-            "font-style" => match value.split_ascii_whitespace().next() {
-                Some("normal") => self.italic = Some(false),
-                Some("italic" | "oblique") => self.italic = Some(true),
+            "font-style" => match value.to_ascii_lowercase().as_str() {
+                "normal" => self.italic = Some(false),
+                "italic" | "oblique" => self.italic = Some(true),
                 _ => {}
             },
             "font-size" => {
@@ -157,11 +155,23 @@ impl<'a> Look<'a> {
     }
 }
 
+/// A value without its `!important`: a later declaration wins either way.
+fn without_importance(value: &str) -> &str {
+    let Some((before, word)) = value.rsplit_once('!') else {
+        return value;
+    };
+    if word.trim_start().eq_ignore_ascii_case("important") {
+        before.trim_end()
+    } else {
+        value
+    }
+}
+
 /// A length in pixels, with or without its unit.
 fn pixels(text: &str) -> Option<f64> {
+    let text = text.to_ascii_lowercase();
     text.strip_suffix("px")
-        .unwrap_or(text)
-        .trim_end()
+        .unwrap_or(&text)
         .parse()
         .ok()
         .filter(|value: &f64| value.is_finite())

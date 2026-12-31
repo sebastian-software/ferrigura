@@ -13,6 +13,10 @@ use crate::error::ParseError;
 use crate::text::{is_js_space, join_style, js_trim};
 use crate::yaml::{self, Yaml};
 
+/// The longest name of a class, in characters. Each value that a `class` statement names keeps the
+/// name.
+const LONGEST_NAME: usize = 200;
+
 /// What the statements say, in source order.
 #[derive(Default)]
 pub(super) struct Statements {
@@ -275,6 +279,11 @@ fn class_name<'a>(reader: &mut Reader<'a>) -> Result<&'a str, ParseError> {
     let name = reader.word();
     if !name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') {
         return Err(reader.expected("a class name"));
+    }
+    if name.len() > LONGEST_NAME {
+        return Err(reader.error(format!(
+            "A class name is at most {LONGEST_NAME} characters long."
+        )));
     }
     reader.advance(name.len());
     Ok(name)

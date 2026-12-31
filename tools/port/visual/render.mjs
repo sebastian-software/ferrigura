@@ -74,7 +74,7 @@ for (const [id, { source, engine }] of cases) {
       });
       await writeFile(join(directory, name + '.svg'), svg);
     } catch (error) {
-      if (!isBase || !/^ferrigura: ferrigura does not draw /m.test(error.stderr)) {
+      if (!isBase || !/^ferrigura: ferrigura does not draw [^\n]+\n?$/.test(error.stderr)) {
         throw new Error(`Cannot render ${name}`, { cause: error });
       }
       added.add(id);
