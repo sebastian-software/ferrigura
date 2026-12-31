@@ -245,6 +245,15 @@ fn an_error_in_a_block_names_the_line_of_the_whole_text() {
             "flowchart LR\n  mermaid x {\n  }\n",
             format!("line 2, column 3: {no_type}."),
         ),
+        // A directive of more than one line on the opening line.
+        (
+            "flowchart LR\n  mermaid x { %%{init: {\n  \"theme\": \"dark\"\n}}%%\n    hello\n  }\n",
+            format!("line 2, column 3: {no_type}; `hello` is not a diagram type."),
+        ),
+        (
+            "flowchart LR\n  mermaid x { %%{init: {\n  \"theme\": \"dark\"\n}}%%\n    flowchart LR\n    A --> ]\n  }\n",
+            "line 6, column 11: ".to_owned(),
+        ),
     ] {
         let found = error(&renderer, text);
         assert!(found.contains(&expected), "{text}\n{found}");

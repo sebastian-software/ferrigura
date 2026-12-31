@@ -990,12 +990,57 @@ pub(crate) fn encode_entities(text: &str) -> String {
     }
     let dialects = EncodeDialects::of(text);
     let mut text = Cow::Borrowed(text);
-    for word in ["style", "classDef"] {
+    for word in STYLE_WORDS {
         if text.contains(word) {
-            text = Cow::Owned(drop_color_semicolons(&text, word, dialects));
+            let mut state = MultilineScanState::default();
+            text = Cow::Owned(drop_color_semicolons(&text, word, &mut state, dialects));
         }
     }
-    encode_hash_entities(&text, dialects)
+    encode_hash_entities(&text, &mut MultilineScanState::default(), dialects)
+}
+
+/// The statements whose color can end in a semicolon.
+const STYLE_WORDS: [&str; 2] = ["style", "classDef"];
+
+/// [`encode_entities`] line by line. A copy goes on from the line where it was made.
+#[derive(Clone, Copy)]
+pub(crate) struct LineEncoder {
+    dialects: EncodeDialects,
+    /// Whether the text has something to encode.
+    needed: bool,
+    /// What the lines so far leave open, for each of the [`STYLE_WORDS`].
+    styles: [MultilineScanState; STYLE_WORDS.len()],
+    /// The same for the entities.
+    entities: MultilineScanState,
+}
+
+impl LineEncoder {
+    /// An encoder for the lines of `text`, which is a diagram with the keyword `header`.
+    pub(crate) fn new(text: &str, header: &str) -> Self {
+        Self {
+            dialects: EncodeDialects::of(header),
+            needed: has_hash_before_semicolon(text),
+            styles: Default::default(),
+            entities: MultilineScanState::default(),
+        }
+    }
+
+    /// Adds the next line, which ends in its line break, to `out`.
+    pub(crate) fn push(&mut self, line: &str, out: &mut String) {
+        if !self.needed {
+            out.push_str(line);
+            return;
+        }
+        let mut line = Cow::Borrowed(line);
+        for (word, state) in STYLE_WORDS.into_iter().zip(&mut self.styles) {
+            line = Cow::Owned(drop_color_semicolons(&line, word, state, self.dialects));
+        }
+        out.push_str(&encode_hash_entities(
+            &line,
+            &mut self.entities,
+            self.dialects,
+        ));
+    }
 }
 
 /// Whether a line has a `;` after a `#`, as every text that [`encode_entities`] changes has: the
@@ -1844,12 +1889,16 @@ fn color_semicolon_byte(
 }
 
 /// `<word> .*:\S*#.*;` with the color-terminating semicolon removed on each JavaScript line.
-fn drop_color_semicolons(text: &str, word: &str, dialects: EncodeDialects) -> String {
+fn drop_color_semicolons(
+    text: &str,
+    word: &str,
+    state: &mut MultilineScanState,
+    dialects: EncodeDialects,
+) -> String {
     let mut out = String::with_capacity(text.len());
-    let mut state = MultilineScanState::default();
     for line in text.split_inclusive(JS_LINE_TERMINATORS) {
         let content = line.strip_suffix(JS_LINE_TERMINATORS).unwrap_or(line);
-        if let Some(semicolon) = color_semicolon_byte(content, word, &mut state, dialects) {
+        if let Some(semicolon) = color_semicolon_byte(content, word, state, dialects) {
             out.push_str(&line[..semicolon]);
             out.push_str(&line[semicolon + 1..]);
         } else {
@@ -1901,10 +1950,6 @@ struct StyleStmtTracker {
 }
 
 impl StyleStmtTracker {
-    fn new(dialects: EncodeDialects) -> Self {
-        Self::with_state(MultilineScanState::default(), dialects)
-    }
-
     fn with_state(state: MultilineScanState, dialects: EncodeDialects) -> Self {
         Self {
             kind: StmtKind::Start,
@@ -2329,9 +2374,13 @@ impl StyleStmtTracker {
 
 /// `#\w+;` becomes `ﬂ°°<digits>¶ß` for a number and `ﬂ°<name>¶ß` for a name, except for CSS hex
 /// colors inside the current `style` / `classDef` statement.
-fn encode_hash_entities(text: &str, dialects: EncodeDialects) -> String {
+fn encode_hash_entities(
+    text: &str,
+    state: &mut MultilineScanState,
+    dialects: EncodeDialects,
+) -> String {
     let mut out = String::with_capacity(text.len());
-    let mut tracker = StyleStmtTracker::new(dialects);
+    let mut tracker = StyleStmtTracker::with_state(*state, dialects);
     let mut cursor = 0;
     let mut chars = text.char_indices();
     while let Some((at, ch)) = chars.next() {
@@ -2372,6 +2421,7 @@ fn encode_hash_entities(text: &str, dialects: EncodeDialects) -> String {
         tracker.push(text, at, ch);
     }
     out.push_str(&text[cursor..]);
+    *state = tracker.state;
     out
 }
 

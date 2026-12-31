@@ -11,7 +11,7 @@
 
 use std::borrow::Cow;
 
-use crate::embed::{Host, Unclosed, block_at};
+use crate::embed::{self, Host, Unclosed, block_at, opener_at};
 use crate::scan::{StateStack, delimited_form_len, line_len, literal_len, space_len, word_len};
 use crate::text::{is_js_space, is_line_term};
 
@@ -271,15 +271,57 @@ fn silent<'a>(len: usize) -> Option<Hit<'a>> {
     })
 }
 
-/// The offset of every block of the prepared text, as far as the scanner can read it, and the offset
-/// of its last token.
-pub(crate) fn blocks(text: &str) -> (Vec<usize>, usize) {
-    let mut tokens = Vec::new();
-    // An error is found again when the text is parsed, which reports it.
-    let _ = tokenize_into(text, &FLOWCHART, &mut tokens);
-    let blocks = tokens.iter().filter(|token| token.kind == Kind::Block);
-    let last = tokens.last().map_or(0, |token| token.start);
-    (blocks.map(|token| token.start).collect(), last)
+/// The scanner as [`split`](crate::embed::split) uses it.
+pub(crate) struct Along {
+    pos: usize,
+    states: StateStack<State>,
+    first_graph: bool,
+    /// The opener that the last call returned.
+    opener: Option<usize>,
+}
+
+impl Along {
+    pub(crate) fn new() -> Self {
+        Self {
+            pos: 0,
+            states: StateStack::new(State::Initial),
+            first_graph: true,
+            opener: None,
+        }
+    }
+}
+
+impl embed::Along for Along {
+    fn next_opener(&mut self, text: &str) -> Option<usize> {
+        let mut lexer = Lexer {
+            pos: self.pos,
+            states: self.states.clone(),
+            first_graph: self.first_graph,
+            index: Index::new(text, self.pos),
+            dialect: &FLOWCHART,
+        };
+        loop {
+            if self.opener != Some(self.pos)
+                && lexer.takes_block()
+                && opener_at(text, self.pos, Host::Flowchart).is_some()
+            {
+                self.opener = Some(self.pos);
+                return self.opener;
+            }
+            // An error is found again when the text is parsed, which reports it.
+            lexer.token(text).ok()?;
+            if lexer.pos == text.len() {
+                return None;
+            }
+            self.pos = lexer.pos;
+            self.states.clone_from(&lexer.states);
+            self.first_graph = lexer.first_graph;
+        }
+    }
+
+    fn position(&self) -> usize {
+        self.pos
+    }
 }
 
 /// Tokenizes the prepared text with the rules of `dialect`. The last token is always [`Kind::Eof`].
@@ -288,55 +330,15 @@ pub(crate) fn tokenize<'a>(
     dialect: &'static Dialect,
 ) -> Result<Vec<Token<'a>>, LexError> {
     let mut tokens = Vec::new();
-    tokenize_into(text, dialect, &mut tokens)?;
-    Ok(tokens)
-}
-
-/// Adds the tokens of the prepared text to `tokens`. On an error, the ones before it are there.
-fn tokenize_into<'a>(
-    text: &'a str,
-    dialect: &'static Dialect,
-    tokens: &mut Vec<Token<'a>>,
-) -> Result<(), LexError> {
     let mut lexer = Lexer {
         pos: 0,
         states: StateStack::new(State::Initial),
         first_graph: true,
-        index: Index::new(text),
+        index: Index::new(text, 0),
         dialect,
     };
     while lexer.pos < text.len() {
-        let start = lexer.pos;
-        let state = lexer.states.top();
-        // A block is one token: nothing in it follows the rules of this grammar.
-        if state == State::Initial
-            && let Some(block) = block_at(text, start, Host::Flowchart)
-        {
-            let len = block.map_err(|unclosed| LexError {
-                offset: start,
-                unclosed: Some(unclosed),
-            })?;
-            lexer.pos += len;
-            tokens.push(Token {
-                kind: Kind::Block,
-                value: Cow::Borrowed(&text[start..lexer.pos]),
-                start,
-            });
-            continue;
-        }
-        let Some(hit) = lexer.rule(&text[start..], state) else {
-            return Err(LexError::unrecognized(start));
-        };
-        // A rule that matches the empty text gives an empty token only for the values of the
-        // accessibility lines, which are `[^\n]*` and `[^}]*` in Jison and so can be empty.
-        if hit.len == 0 && !hit.kind.is_some_and(is_value_kind) {
-            return Err(LexError::unrecognized(start));
-        }
-        lexer.pos += hit.len;
-        if let Some(kind) = hit.kind {
-            let value = hit.value.unwrap_or(Cow::Borrowed(&text[start..lexer.pos]));
-            tokens.push(Token { kind, value, start });
-        }
+        tokens.extend(lexer.token(text)?);
     }
     // Jison reads the end of the input with every rule of the state it is in. The rules that
     // match the empty text give one more token there: the value of an open accessibility line,
@@ -365,7 +367,7 @@ fn tokenize_into<'a>(
         value: Cow::Borrowed(""),
         start: text.len(),
     });
-    Ok(())
+    Ok(tokens)
 }
 
 /// The kinds of the values that a rule may give empty: the accessibility lines' values.
@@ -400,14 +402,20 @@ struct Index {
 }
 
 impl Index {
-    fn new(text: &str) -> Self {
+    /// The positions in `text` from `start` on.
+    fn new(text: &str, start: usize) -> Self {
+        let unread = &text[start..];
         let positions = |matches: fn(char) -> bool| {
-            text.char_indices()
+            unread
+                .char_indices()
                 .filter(|&(_, c)| matches(c))
-                .map(|(index, _)| index)
+                .map(|(index, _)| start + index)
                 .collect::<Vec<_>>()
         };
-        let ats: Vec<usize> = text.match_indices('@').map(|(index, _)| index).collect();
+        let ats: Vec<usize> = unread
+            .match_indices('@')
+            .map(|(index, _)| start + index)
+            .collect();
         let breaks = if ats.is_empty() {
             Vec::new()
         } else {
@@ -417,7 +425,8 @@ impl Index {
         };
         let mut directions: [Vec<(usize, usize)>; DIRECTION_WORDS.len()] = Default::default();
         let mut last_direction = None;
-        for (start, _) in text.match_indices("direction") {
+        for (index, _) in unread.match_indices("direction") {
+            let start = start + index;
             let after = start + "direction".len();
             let spaces = space_len(&text[after..]);
             if spaces == 0 {
@@ -457,6 +466,44 @@ struct Lexer {
 }
 
 impl Lexer {
+    /// Whether a block can start here: nothing in one follows the rules of this grammar.
+    fn takes_block(&self) -> bool {
+        self.states.top() == State::Initial
+    }
+
+    /// Reads the next token of `text`. `None` for text that gives none.
+    fn token<'a>(&mut self, text: &'a str) -> Result<Option<Token<'a>>, LexError> {
+        let start = self.pos;
+        if self.takes_block()
+            && let Some(block) = block_at(text, start, Host::Flowchart)
+        {
+            let len = block.map_err(|unclosed| LexError {
+                offset: start,
+                unclosed: Some(unclosed),
+            })?;
+            self.pos += len;
+            return Ok(Some(Token {
+                kind: Kind::Block,
+                value: Cow::Borrowed(&text[start..self.pos]),
+                start,
+            }));
+        }
+        let Some(hit) = self.rule(&text[start..], self.states.top()) else {
+            return Err(LexError::unrecognized(start));
+        };
+        // A rule that matches the empty text gives an empty token only for the values of the
+        // accessibility lines, which are `[^\n]*` and `[^}]*` in Jison and so can be empty.
+        if hit.len == 0 && !hit.kind.is_some_and(is_value_kind) {
+            return Err(LexError::unrecognized(start));
+        }
+        self.pos += hit.len;
+        Ok(hit.kind.map(|kind| Token {
+            kind,
+            value: hit.value.unwrap_or(Cow::Borrowed(&text[start..self.pos])),
+            start,
+        }))
+    }
+
     /// The first rule of the current state that matches at the start of `rest`, in the order of
     /// `flow.jison`. Every condition names its start condition, as the grammar does: a rule
     /// without one applies in `Initial` only, and a rule that the grammar gives to every state

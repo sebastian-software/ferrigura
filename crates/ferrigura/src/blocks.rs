@@ -312,7 +312,7 @@ fn no_type(id: &str, source: &preprocess::Prepared) -> String {
 fn in_host(error: RenderError, diagram: &EmbeddedDiagram) -> RenderError {
     match error {
         RenderError::Parse(mut error) => {
-            error.line += diagram.line;
+            error.line += diagram.text_line - 1;
             error.column += diagram.indent;
             RenderError::Parse(error)
         }

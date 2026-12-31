@@ -191,6 +191,29 @@ fn an_opener_in_a_label_does_not_open_the_blocks_after_it_to_the_host() {
             ),
             vec!["x"],
         ),
+        // The line that ends the note is in what the opener would take.
+        (
+            format!(
+                "stateDiagram-v2\nstate S {{\nnote right of A\nmermaid z {{\nmermaid y {{\nend note\n}}\nmermaid x {{\n{dark}\npie\n}}"
+            ),
+            vec!["x"],
+        ),
+        // Any number of openers can be none.
+        (
+            format!(
+                "flowchart LR\nA[\"\n{}\"]\nmermaid x {{\n{dark}\npie\n}}",
+                "mermaid z {\n".repeat(50)
+            ),
+            vec!["x"],
+        ),
+        // The label ends between two looks of the scanner, before the openers of both blocks.
+        (
+            format!(
+                "flowchart LR\nA[\"\n{}\"]\nmermaid x {{\n{dark}\npie\n}}\nmermaid y {{\n{dark}\npie\n}}",
+                "mermaid z {\n".repeat(9)
+            ),
+            vec!["x", "y"],
+        ),
         // The quote that a block leaves open does not reach the entities after it.
         (
             format!(
@@ -209,6 +232,16 @@ fn an_opener_in_a_label_does_not_open_the_blocks_after_it_to_the_host() {
         let found: Vec<&str> = blocks.iter().map(|block| block.id.as_str()).collect();
         assert_eq!(found, ids, "{text}");
     }
+}
+
+#[test]
+fn a_label_keeps_every_line_that_looks_like_an_opener() {
+    let label = "A[\"\nmermaid z {\ntext\n}\"]\n";
+    let text = format!("flowchart LR\n{}mermaid x {{\npie\n}}", label.repeat(100));
+    let diagram = flowchart(&text);
+    assert_eq!(only(&diagram.blocks).text, "pie");
+    assert_eq!(only(&diagram.blocks).line, 402);
+    assert!(diagram.vertices[0].text.contains("text"), "{diagram:?}");
 }
 
 #[test]
@@ -289,11 +322,8 @@ fn a_directive_on_the_opening_line_is_the_hosts() {
                 block.text, "%%{init: {\"theme\": \"dark\"}}%%\npie",
                 "{text}"
             );
-            // Line `n` of the block's text is `n` lines below its line.
-            assert_eq!(
-                (block.line, block.column),
-                (1 + directive.lines().count(), 3)
-            );
+            assert_eq!((block.line, block.column), (2, 3));
+            assert_eq!(block.text_line, 2 + directive.lines().count());
         }
     }
 }
@@ -374,6 +404,24 @@ fn lines_count_from_the_start_of_the_whole_text() {
     let diagram = ferrigura_syntax::state::parse_grammar("stateDiagram-v2\nmermaid x {\n}\n")
         .expect("the grammar takes an empty block");
     assert_eq!(only(&diagram.blocks).text, "");
+}
+
+#[test]
+fn the_column_of_an_opener_is_the_one_in_the_text_as_written() {
+    for (before, title) in [
+        ("A[\"#quot;\"]; %%{wrap}%% ", ""),
+        ("%%{init: {\n}}%% style A fill:#fff; ", "[\"#quot;\"]"),
+        ("A[mermaid]; ", "[\"mermaid\"]"),
+        ("é; ", ""),
+    ] {
+        let text = format!("flowchart LR\nA\n{before}mermaid x{title} {{\npie\n}}");
+        let block = only(&flowchart(&text).blocks).clone();
+        let lines: Vec<&str> = before.split('\n').collect();
+        let last = lines[lines.len() - 1];
+        assert_eq!(block.line, 2 + lines.len(), "{text}");
+        assert_eq!(block.column, last.chars().count() + 1, "{text}");
+        assert_eq!(block.text_line, block.line + 1, "{text}");
+    }
 }
 
 #[test]
@@ -582,8 +630,21 @@ fn many_blocks_and_openers_stay_linear() {
     let comments = "%% ok\n".repeat(20_000);
     let text = format!("flowchart LR\n%% comment\nmermaid x {{\n{comments}pie\n}}");
     assert_eq!(only(&flowchart(&text).blocks).line, 3);
-    let line = ";mermaid x[a]".repeat(10_000);
-    assert!(parse(&format!("flowchart LR\nA{line}{{")).is_err());
+    // Long lines, and a note that ends after many openers or never does.
+    for statement in [";mermaid x[a]", ";mermaid"] {
+        let line = statement.repeat(40_000);
+        assert!(parse(&format!("flowchart LR\nA{line}{{")).is_err());
+    }
+    let directives = "%%{wrap}%%".repeat(40_000);
+    let text = format!("flowchart LR\nmermaid x {{\n{directives}\npie\n}}");
+    assert_eq!(only(&flowchart(&text).blocks).text.lines().count(), 2);
+    let note = format!("stateDiagram-v2\nnote right of A\n{openers}");
+    assert!(parse(&note).is_err());
+    let Ok(Diagram::State(diagram)) = parse(&format!("{note}end note\nmermaid y {{\npie\n}}"))
+    else {
+        panic!("the note ends");
+    };
+    assert_eq!(only(&diagram.blocks).id, "y");
 }
 
 #[test]

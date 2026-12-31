@@ -6,7 +6,7 @@
 //! The lexer runs over the whole prepared text before the parser. Its state changes depend only on
 //! the text, so the token sequence is the same as the reference's lazy one.
 
-use crate::embed::{Host, Unclosed, block_at};
+use crate::embed::{self, Host, Unclosed, block_at, opener_at};
 use crate::scan::{StateStack, line_len};
 use crate::text::{is_js_space, is_line_term, is_word, js_trim};
 
@@ -316,13 +316,15 @@ struct Index {
 }
 
 impl Index {
-    fn new(text: &str) -> Self {
+    /// The positions in `text` from `start` on.
+    fn new(text: &str, start: usize) -> Self {
         let mut line_breaks = Vec::new();
         let mut directions: [Vec<(usize, usize)>; 4] = Default::default();
         let mut markers: [Vec<usize>; 6] = Default::default();
         let mut open_braces = Vec::new();
         let bytes = text.as_bytes();
-        for (index, c) in text.char_indices() {
+        for (index, c) in text[start..].char_indices() {
+            let index = start + index;
             if is_line_term(c) {
                 line_breaks.push(index);
             } else if c == '{' {
@@ -524,7 +526,7 @@ impl<'a> Lexer<'a> {
             states: StateStack::new(State::Initial),
             done: false,
             tokens: Vec::new(),
-            index: Index::new(text),
+            index: Index::new(text, 0),
         }
     }
 
@@ -542,41 +544,50 @@ impl<'a> Lexer<'a> {
             if self.pos == text.len() {
                 self.done = true;
             }
-            let start = self.pos;
-            let state = self.states.top();
-            // A block is one token: nothing in it follows the rules of this grammar.
-            if when(state, &[State::Initial, State::Struct])
-                && let Some(block) = block_at(text, start, Host::State)
-            {
-                let len = block.map_err(|block| ScanError::UnclosedBlock {
-                    offset: start,
-                    block,
-                })?;
-                self.pos += len;
-                self.push(Kind::Block, &text[start..self.pos], start);
-                continue;
+            self.token(text)?;
+        }
+        Ok(())
+    }
+
+    /// Whether a block can start here: nothing in one follows the rules of this grammar.
+    fn takes_block(&self) -> bool {
+        when(self.states.top(), &[State::Initial, State::Struct])
+    }
+
+    /// Reads the next token of `text`, if the text there gives one.
+    fn token(&mut self, text: &'a str) -> Result<(), ScanError> {
+        let start = self.pos;
+        if self.takes_block()
+            && let Some(block) = block_at(text, start, Host::State)
+        {
+            let len = block.map_err(|block| ScanError::UnclosedBlock {
+                offset: start,
+                block,
+            })?;
+            self.pos += len;
+            self.push(Kind::Block, &text[start..self.pos], start);
+            return Ok(());
+        }
+        let Some(hit) = self.rule(&text[start..], self.states.top())? else {
+            if self.pos == text.len() {
+                return Ok(());
             }
-            let Some(hit) = self.rule(&text[start..], state)? else {
-                if self.pos == text.len() {
-                    continue;
-                }
-                return Err(ScanError::Unrecognized { offset: start });
-            };
-            // A zero-length match that changes no state would repeat forever; the grammar's rules
-            // never produce one away from the end, so this is a bug if it happens.
-            if hit.len == 0 && !hit.pop && hit.push.is_none() && start < text.len() {
-                return Err(ScanError::Unrecognized { offset: start });
-            }
-            self.pos += hit.len;
-            if hit.pop {
-                self.states.pop();
-            }
-            if let Some(state) = hit.push {
-                self.states.push(state);
-            }
-            if let Some((kind, value)) = hit.token {
-                self.push(kind, value, start);
-            }
+            return Err(ScanError::Unrecognized { offset: start });
+        };
+        // A zero-length match that changes no state would repeat forever; the grammar's rules
+        // never produce one away from the end, so this is a bug if it happens.
+        if hit.len == 0 && !hit.pop && hit.push.is_none() && start < text.len() {
+            return Err(ScanError::Unrecognized { offset: start });
+        }
+        self.pos += hit.len;
+        if hit.pop {
+            self.states.pop();
+        }
+        if let Some(state) = hit.push {
+            self.states.push(state);
+        }
+        if let Some((kind, value)) = hit.token {
+            self.push(kind, value, start);
         }
         Ok(())
     }
@@ -1048,14 +1059,52 @@ pub(crate) fn tokenize(text: &str) -> Result<Vec<Token<'_>>, ScanError> {
     Ok(lexer.tokens)
 }
 
-/// The offset of every block of the prepared text, as far as the scanner can read it, and the offset
-/// of its last token.
-pub(crate) fn blocks(text: &str) -> (Vec<usize>, usize) {
-    let mut lexer = Lexer::new(text);
-    // An error is found again when the text is parsed, which reports it.
-    let _ = lexer.run(text);
-    let tokens = lexer.tokens;
-    let blocks = tokens.iter().filter(|token| token.kind == Kind::Block);
-    let last = tokens.last().map_or(0, |token| token.start);
-    (blocks.map(|token| token.start).collect(), last)
+/// The scanner as [`split`](crate::embed::split) uses it.
+pub(crate) struct Along {
+    pos: usize,
+    states: StateStack<State>,
+    /// The opener that the last call returned.
+    opener: Option<usize>,
+}
+
+impl Along {
+    pub(crate) fn new() -> Self {
+        Self {
+            pos: 0,
+            states: StateStack::new(State::Initial),
+            opener: None,
+        }
+    }
+}
+
+impl embed::Along for Along {
+    fn next_opener(&mut self, text: &str) -> Option<usize> {
+        let mut lexer = Lexer {
+            pos: self.pos,
+            states: self.states.clone(),
+            done: false,
+            tokens: Vec::new(),
+            index: Index::new(text, self.pos),
+        };
+        loop {
+            if self.opener != Some(self.pos)
+                && lexer.takes_block()
+                && opener_at(text, self.pos, Host::State).is_some()
+            {
+                self.opener = Some(self.pos);
+                return self.opener;
+            }
+            // An error is found again when the text is parsed, which reports it.
+            lexer.token(text).ok()?;
+            if lexer.pos == text.len() {
+                return None;
+            }
+            self.pos = lexer.pos;
+            self.states.clone_from(&lexer.states);
+        }
+    }
+
+    fn position(&self) -> usize {
+        self.pos
+    }
 }

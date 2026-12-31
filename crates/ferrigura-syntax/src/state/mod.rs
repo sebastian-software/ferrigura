@@ -32,7 +32,7 @@ pub fn parse(raw: &str) -> Result<StateDiagram, ParseError> {
 
 /// Takes the embedded diagrams out of the text of a state diagram.
 pub(crate) fn split_blocks(prepared: &mut Prepared) {
-    split(prepared, Host::State, scanner::blocks);
+    split(prepared, Host::State, &mut scanner::Along::new());
 }
 
 /// Parses an already prepared source.

@@ -79,7 +79,7 @@ pub fn parse_with_security(
 
 /// Takes the embedded diagrams out of the text of a flowchart.
 pub(crate) fn split_blocks(prepared: &mut Prepared) {
-    split(prepared, Host::Flowchart, scanner::blocks);
+    split(prepared, Host::Flowchart, &mut scanner::Along::new());
 }
 
 /// Parses flowchart text with the grammar and the DB alone, and nothing else. It exists for the

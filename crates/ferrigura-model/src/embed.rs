@@ -21,13 +21,16 @@ pub struct EmbeddedDiagram {
     pub text: String,
     /// Whether `@{ view: collapsed }` folds the block, so that its text is not read.
     pub folded: bool,
-    /// The line of the opener in the text around the block, counted from 1: line `n` of
-    /// [`text`](Self::text) is `n` lines below it. It serves the error positions only.
+    /// The line of the opener in the text around the block, counted from 1. It serves the error
+    /// positions only, as the fields after it do.
     #[serde(skip)]
     pub line: usize,
     /// The column of the opener, counted from 1.
     #[serde(skip)]
     pub column: usize,
+    /// The first line of [`text`](Self::text) in the text around the block, counted from 1.
+    #[serde(skip)]
+    pub text_line: usize,
     /// The number of characters that [`text`](Self::text) lost at the start of each line.
     #[serde(skip)]
     pub indent: usize,

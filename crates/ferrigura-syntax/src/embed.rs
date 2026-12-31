@@ -14,7 +14,7 @@ use ferrigura_model::embed::EmbeddedDiagram;
 use ferrigura_model::flowchart::LabelType;
 
 use crate::error::Source;
-use crate::preprocess::{Prepared, blank_comments, encode_entities, loose_directive_len};
+use crate::preprocess::{LineEncoder, Prepared, blank_comments, loose_directive_len};
 use crate::sanitize::sanitize_text;
 use crate::text::{is_js_space, js_trim};
 
@@ -28,6 +28,14 @@ pub(crate) enum Host {
 }
 
 impl Host {
+    /// The keyword of a diagram of this type.
+    fn header(self) -> &'static str {
+        match self {
+            Self::Flowchart => "flowchart",
+            Self::State => "stateDiagram",
+        }
+    }
+
     /// Whether a statement of the host that starts with `id` reads all of it as an id.
     fn reads_id(self, id: &str) -> bool {
         match self {
@@ -68,9 +76,19 @@ impl Unclosed {
 pub(crate) struct Body {
     id: String,
     text: String,
-    line: usize,
-    column: usize,
+    place: Place,
     indent: usize,
+}
+
+/// Where a block stands in the text around it. Lines and columns count from 1.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Place {
+    /// The line of the opener.
+    line: usize,
+    /// The column of the opener.
+    column: usize,
+    /// The first line of the body.
+    text_line: usize,
 }
 
 const KEYWORD: &str = "mermaid";
@@ -196,18 +214,21 @@ fn starts_statement(before: &str, host: Host) -> bool {
         || (host == Host::Flowchart && before.ends_with(';'))
 }
 
-/// The byte length of the block that starts at `at`, through its closing `}`. `None` when no block
-/// starts there: the text is no opener, or it is not the start of a statement.
-pub(crate) fn block_at(text: &str, at: usize, host: Host) -> Option<Result<usize, Unclosed>> {
+/// The opener at `at`. `None` when no block starts there: the text is no opener, or it is not the
+/// start of a statement.
+pub(crate) fn opener_at(text: &str, at: usize, host: Host) -> Option<Opener<'_>> {
     let rest = &text[at..];
-    if !rest.starts_with(KEYWORD) {
+    if !rest.starts_with(KEYWORD) || !starts_statement(&text[..at], host) {
         return None;
     }
-    if !starts_statement(&text[..at], host) {
-        return None;
-    }
-    let opener = opener(rest, host)?;
-    Some(match closing_brace(rest) {
+    opener(rest, host)
+}
+
+/// The byte length of the block that starts at `at`, through its closing `}`. `None` when no block
+/// starts there.
+pub(crate) fn block_at(text: &str, at: usize, host: Host) -> Option<Result<usize, Unclosed>> {
+    let opener = opener_at(text, at, host)?;
+    Some(match closing_brace(&text[at..]) {
         Some(brace) => Ok(brace + 1),
         None => Err(Unclosed {
             id: opener.id.to_owned(),
@@ -260,11 +281,12 @@ impl<'a> Bodies<'a> {
             let column = before
                 .rfind('\n')
                 .map_or(before, |newline| &before[newline + 1..]);
-            Body::new(
-                opener.id,
-                &lines[start..end],
-                (line, column.chars().count() + 1),
-            )
+            let place = Place {
+                line,
+                column: column.chars().count() + 1,
+                text_line: line + 1,
+            };
+            Body::new(opener.id, &lines[start..end], place)
         });
         EmbeddedDiagram {
             id: body.id,
@@ -272,8 +294,9 @@ impl<'a> Bodies<'a> {
             label_type: opener.label_type,
             text: body.text,
             folded: false,
-            line: body.line,
-            column: body.column,
+            line: body.place.line,
+            column: body.place.column,
+            text_line: body.place.text_line,
             indent: body.indent,
         }
     }
@@ -282,8 +305,7 @@ impl<'a> Bodies<'a> {
 impl Body {
     /// The body as written, without the blanks that its lines have in common. A line of blanks
     /// does not count, and loses at most as many.
-    /// `(line, column)` is the position of the opener.
-    fn new(id: &str, written: &str, (line, column): (usize, usize)) -> Self {
+    fn new(id: &str, written: &str, place: Place) -> Self {
         let indent_of = |line: &str| line.len() - line.trim_start_matches([' ', '\t']).len();
         let indent = written
             .split('\n')
@@ -298,78 +320,81 @@ impl Body {
         Self {
             id: id.to_owned(),
             text: lines.join("\n"),
-            line,
-            column,
+            place,
             indent,
         }
     }
 }
 
-/// A block in the host's text.
-#[derive(Debug)]
-struct Found {
-    /// The offset of the opener.
-    at: usize,
-    id: String,
-    /// The number of line breaks before the opener in [`Reading::visible`].
-    row: usize,
-    /// The number of line breaks before the last line of the opener, which the body follows.
-    line: usize,
-    /// The number of characters before the opener on its line.
-    column: usize,
-    /// The lines of the body.
-    body: Range<usize>,
+/// A host's scanner, which reads along while [`split`] goes through the host's text.
+pub(crate) trait Along {
+    /// Reads on in `text` up to the next opener that starts a statement, and returns its offset.
+    /// The next call reads it as a block. The text of a call is the one of the call before with more
+    /// lines at its end.
+    ///
+    /// `None` when the scanner does not get to an opener: it stops before a token that can go on
+    /// after the end of `text`, and at one that no rule takes.
+    fn next_opener(&mut self, text: &str) -> Option<usize>;
+
+    /// The offset of the token that comes next.
+    fn position(&self) -> usize;
 }
 
-/// A host's text as [`read`] reads it.
-struct Reading {
-    /// The text without its directives and the bodies of its blocks. Their line breaks stay.
-    visible: String,
-    found: Vec<Found>,
-}
-
-/// How many openers of a text can turn out to be none: those that [`split`] takes back, and those
-/// without a closing `}`. Each one costs another look at the text.
-const FALSE_OPENERS: usize = 16;
-
-/// Takes the blocks out of a host's text. `scan` gives the offsets of the blocks that the host's
-/// scanner finds, and the offset of its last token, which is the end of the text when it can read
-/// all of it.
+/// Takes the blocks out of a host's text.
 ///
-/// Every line that opens a block does so unless it is a part of something else, such as a label of
-/// more than one line. Only the scanner knows that. It reads the text as the host's parser will:
-/// without comments, directives and the bodies, and with its entities encoded. The first opener that
-/// it passes over is none, and as the lines after it are then the host's, the text is read again.
-pub(crate) fn split(
-    prepared: &mut Prepared,
-    host: Host,
-    scan: impl Fn(&str) -> (Vec<usize>, usize),
-) {
+/// A line that looks like an opener can be a part of something else, such as a label of more than
+/// one line, and only the scanner of the host knows that. So it reads along, and it sees the text as
+/// the host's parser will: without comments, directives and the bodies, and with its entities
+/// encoded. What comes after an opener has no say in whether it is one, as the line decides how that
+/// text is read.
+///
+/// A scanner that waits for the end of a token looks at the text again and again. It does so only
+/// when the text that it waits with has doubled, which keeps the time linear. When the token ends
+/// before some of the openers in between, the reader goes back to the first one after it.
+pub(crate) fn split(prepared: &mut Prepared, host: Host, scanner: &mut dyn Along) {
     let text = &prepared.text;
     let mut found = Vec::new();
     if text.contains(KEYWORD) {
-        let mut others = Vec::new();
-        found = loop {
-            let Reading { visible, found } = read(text, host, &others);
-            if found.is_empty() || others.len() == FALSE_OPENERS {
-                break found;
+        let mut reader = Reader::new(text, host);
+        let mut waiting: Vec<Line> = Vec::new();
+        let mut due = 0;
+        loop {
+            let line = reader.next_opener_line();
+            let at_end = line.is_none();
+            waiting.extend(line);
+            if !at_end && reader.scanned.len() < due {
+                continue;
             }
-            let scanned = encode_entities(&blank_comments(&visible)) + "\n";
-            match passed_over(&scanned, &found, scan(&scanned)) {
-                Some(at) => others.push(at),
-                None => break found,
+            if waiting.is_empty() {
+                break;
             }
-        };
+            if let Some(opener) = scanner.next_opener(&reader.scanned) {
+                let line = waiting.drain(..).find(|line| opener < line.scanned);
+                // The parser reports a block that has no end, so the text after it does not matter.
+                let Some(block) = line.and_then(|line| reader.take_block(&line, opener)) else {
+                    break;
+                };
+                found.push(block);
+                due = 0;
+            } else if at_end {
+                break;
+            } else {
+                waiting.clear();
+                let read = scanner.position();
+                due = read + 2 * (reader.scanned.len() - read);
+            }
+        }
     }
     let bodies = found
         .iter()
-        .map(|block| {
-            let written = &text[block.body.clone()];
-            Body::new(
-                &block.id,
-                written.strip_suffix('\n').unwrap_or(written),
-                (block.line + 1 + prepared.line_offset, block.column + 1),
-            )
+        .map(|Found { id, body, place }| {
+            let written = &text[body.clone()];
+            let place = Place {
+                line: place.line + prepared.line_offset,
+                text_line: place.text_line + prepared.line_offset,
+                ..*place
+            };
+            Body::new(id, written.strip_suffix('\n').unwrap_or(written), place)
         })
         .collect();
     if !found.is_empty() {
@@ -378,69 +403,129 @@ pub(crate) fn split(
     prepared.blocks = Some(bodies);
 }
 
-/// The first of the blocks `found` that the host's scanner read as something else. One after its
-/// last token is not decided: the scanner stopped at an error, which the parser reports.
-fn passed_over(
-    scanned: &str,
-    found: &[Found],
-    (blocks, last): (Vec<usize>, usize),
-) -> Option<usize> {
-    let mut rows = blocks.into_iter().scan((0, 0), |(read, row), at| {
-        *row += scanned[*read..at].matches('\n').count();
-        *read = at;
-        Some(*row)
-    });
-    let last_row = scanned[..last].matches('\n').count();
-    found
-        .iter()
-        .find(|block| rows.all(|row| row != block.row) && block.row < last_row)
-        .map(|block| block.at)
+/// A block in the host's text.
+struct Found {
+    id: String,
+    /// The lines of the body.
+    body: Range<usize>,
+    place: Place,
 }
 
-/// Reads a host's text line by line, and takes the body of each block out when its opener comes. So
-/// a directive counts only where the host has it, and none reaches into a block or out of it. The
-/// openers at `others` are none.
-fn read(text: &str, host: Host, others: &[usize]) -> Reading {
-    let mut visible = String::with_capacity(text.len());
-    let mut found = Vec::new();
-    let mut unclosed = 0;
-    let mut at = 0;
-    let mut row = 0;
-    while at < text.len() {
-        let start = visible.len();
-        let (end, cuts) = copy_line(text, at, &mut visible, loose_directive_len);
-        let mut next = (end + 1).min(text.len());
-        let left_out = |offset: usize| -> usize {
-            let before = cuts.iter().filter(|cut| cut.0 <= offset);
-            before.map(|cut| cut.1).sum()
-        };
-        if let Some((offset, id)) = opener_in(&visible[start..], host)
-            && let opener = at + offset + left_out(start + offset)
-            && !others.contains(&opener)
-            && unclosed < FALSE_OPENERS
-        {
-            if let Some(brace) = closing_brace(&text[end..]) {
-                let line_start = |offset: usize| text[..offset].rfind('\n').map_or(0, |at| at + 1);
-                let body = next..line_start(end + brace);
-                next = body.end;
-                found.push(Found {
-                    at: opener,
-                    id,
-                    row,
-                    line: row + text[at..end].matches('\n').count(),
-                    column: text[line_start(opener)..opener].chars().count(),
-                    body,
+/// A host's text, read line by line for its scanner. A body is taken out when its opener is known.
+/// So a directive counts only where the host has it, and none reaches into a block or out of it.
+struct Reader<'a> {
+    text: &'a str,
+    host: Host,
+    /// The offset of the next line.
+    at: usize,
+    /// The lines before it as the scanner reads them. Each line break of the text is there.
+    scanned: String,
+    encoder: LineEncoder,
+    /// An offset in the text, and the number of its line.
+    counted: (usize, usize),
+}
+
+/// A line that looks like it opens a block, and the reader's state after it.
+struct Line {
+    /// The line in the host's text, which ends after the last of its directives.
+    written: Range<usize>,
+    /// The length of [`Reader::scanned`].
+    scanned: usize,
+    encoder: LineEncoder,
+}
+
+impl<'a> Reader<'a> {
+    fn new(text: &'a str, host: Host) -> Self {
+        Self {
+            text,
+            host,
+            at: 0,
+            scanned: String::with_capacity(text.len() + 1),
+            encoder: LineEncoder::new(text, host.header()),
+            counted: (0, 1),
+        }
+    }
+
+    /// Reads on through the next line that looks like it opens a block.
+    fn next_opener_line(&mut self) -> Option<Line> {
+        let mut line = String::new();
+        while self.at < self.text.len() {
+            let start = self.at;
+            line.clear();
+            let (end, _) = copy_line(self.text, start, &mut line, loose_directive_len);
+            line.push('\n');
+            let from = self.scanned.len();
+            self.encoder.push(&blank_comments(&line), &mut self.scanned);
+            let opens = self.scanned[from..]
+                .match_indices(KEYWORD)
+                .any(|(at, _)| opener_at(&self.scanned[from..], at, self.host).is_some());
+            self.add_line_breaks(start..end);
+            self.at = (end + 1).min(self.text.len());
+            if opens {
+                return Some(Line {
+                    written: start..end,
+                    scanned: self.scanned.len(),
+                    encoder: self.encoder,
                 });
-            } else {
-                unclosed += 1;
             }
         }
-        let breaks = text[at..next].matches('\n').count();
-        visible.extend(std::iter::repeat_n('\n', breaks));
-        row += breaks;
-        at = next;
+        None
     }
-    Reading { visible, found }
+
+    /// Goes back to the end of `line`, takes out the body of the block that it opens at `opener` of
+    /// [`scanned`](Self::scanned), and goes on after that. `None` when the block has no end.
+    fn take_block(&mut self, line: &Line, opener: usize) -> Option<Found> {
+        self.scanned.truncate(line.scanned);
+        self.encoder = line.encoder;
+        let end = line.written.end;
+        let brace = end + closing_brace(&self.text[end..])?;
+        let body = end + 1..self.line_start(brace);
+        self.at = body.end;
+        let written = self.written_offset(line, opener);
+        let column = self.text[self.line_start(written)..written].chars();
+        let place = Place {
+            column: column.count() + 1,
+            line: self.line_number(written),
+            text_line: self.line_number(body.start),
+        };
+        let id = opener_at(&self.scanned, opener, self.host)?.id.to_owned();
+        self.add_line_breaks(body.clone());
+        Some(Found { id, body, place })
+    }
+
+    /// Adds the line breaks of a part of the text that the scanner does not see.
+    fn add_line_breaks(&mut self, part: Range<usize>) {
+        self.scanned.extend(self.text[part].matches('\n'));
+    }
+
+    fn line_start(&self, offset: usize) -> usize {
+        self.text[..offset]
+            .rfind('\n')
+            .map_or(0, |newline| newline + 1)
+    }
+
+    /// The offset in the text of the opener at `opener` of [`scanned`](Self::scanned). Entities and
+    /// directives move it on its line, but the keywords stay in their order.
+    fn written_offset(&self, line: &Line, opener: usize) -> usize {
+        let mut visible = String::new();
+        let start = line.written.start;
+        let (_, cuts) = copy_line(self.text, start, &mut visible, loose_directive_len);
+        let after = self.scanned[opener..].matches(KEYWORD).count();
+        let offset = visible
+            .rmatch_indices(KEYWORD)
+            .nth(after - 1)
+            .map_or(0, |(at, _)| at);
+        let before = cuts.iter().filter(|cut| cut.0 <= offset);
+        start + offset + before.map(|cut| cut.1).sum::<usize>()
+    }
+
+    /// The number of the line at `offset`, which is not before the one of the last call.
+    fn line_number(&mut self, offset: usize) -> usize {
+        let (counted, line) = self.counted;
+        let line = line + self.text[counted..offset].matches('\n').count();
+        self.counted = (offset, line);
+        line
+    }
 }
 
 /// Copies the line at `at` to `visible` without its directives, which can take line breaks along;
@@ -452,41 +537,25 @@ fn copy_line(
     visible: &mut String,
     directive_len: fn(&str) -> Option<usize>,
 ) -> (usize, Vec<(usize, usize)>) {
+    let line_end = |at: usize| text[at..].find('\n').map_or(text.len(), |len| at + len);
+    let mut end = line_end(at);
     let mut cuts = Vec::new();
-    loop {
-        let rest = &text[at..];
-        let line = &rest[..rest.find('\n').unwrap_or(rest.len())];
-        let Some(start) = line.find("%%{") else {
-            visible.push_str(line);
-            return (at + line.len(), cuts);
-        };
-        visible.push_str(&rest[..start]);
+    while let Some(start) = text[at..end].find("%%{") {
+        visible.push_str(&text[at..at + start]);
         at += start;
-        match directive_len(&rest[start..]) {
-            Some(len) => {
-                cuts.push((visible.len(), len));
-                at += len;
+        if let Some(len) = directive_len(&text[at..]) {
+            cuts.push((visible.len(), len));
+            at += len;
+            if at > end {
+                end = line_end(at);
             }
-            None => {
-                visible.push_str("%%{");
-                at += "%%{".len();
-            }
+        } else {
+            visible.push_str("%%{");
+            at += "%%{".len();
         }
     }
-}
-
-/// The offset of the block opener that ends the line, and its id.
-fn opener_in(line: &str, host: Host) -> Option<(usize, String)> {
-    if skip_blanks(line).starts_with("%%") {
-        return None;
-    }
-    line.match_indices(KEYWORD).find_map(|(at, _)| {
-        if !starts_statement(&line[..at], host) {
-            return None;
-        }
-        let opener = opener(&encode_entities(&line[at..]), host)?.id.to_owned();
-        Some((at, opener))
-    })
+    visible.push_str(&text[at..end]);
+    (end, cuts)
 }
 
 /// `prepared` after `split`, whether or not that has run.
