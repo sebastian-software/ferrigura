@@ -31,6 +31,7 @@ serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+roxmltree = "0.21"
 
 [package.metadata.docs.rs]
 all-features = true

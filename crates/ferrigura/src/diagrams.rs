@@ -14,6 +14,7 @@ use ferrigura_model::class::ClassDiagram;
 use ferrigura_model::config::{MermaidConfig, typed_section};
 use ferrigura_model::er::ErDiagram;
 use ferrigura_model::gantt::GanttDiagram;
+use ferrigura_model::json::JsonDiagram;
 use ferrigura_model::mindmap::MindmapDiagram;
 use ferrigura_model::pie::PieDiagram;
 use ferrigura_model::quadrant_chart::QuadrantChartDiagram;
@@ -29,12 +30,12 @@ use ferrigura_render::mindmap::MindmapSection;
 use ferrigura_render::pie::render_with_ring as render_pie_diagram;
 use ferrigura_render::unified::Section;
 use ferrigura_render::{
-    class as class_render, er as er_render, gantt as gantt_render, mindmap as mindmap_render,
-    quadrant_chart as quadrant_chart_render, sequence as sequence_render, state as state_render,
-    xychart as xychart_render,
+    class as class_render, er as er_render, gantt as gantt_render, json as json_render,
+    mindmap as mindmap_render, quadrant_chart as quadrant_chart_render,
+    sequence as sequence_render, state as state_render, xychart as xychart_render,
 };
 use ferrigura_syntax::{
-    DiagramType, class, er, gantt, mindmap, pie, quadrant_chart, sequence, state, xychart,
+    DiagramType, class, er, gantt, json, mindmap, pie, quadrant_chart, sequence, state, xychart,
 };
 
 use crate::warnings::Warnings;
@@ -116,6 +117,7 @@ pub fn all() -> Vec<Plugin> {
         mindmap(),
         xy_chart(),
         quadrant_chart(),
+        json(),
     ]
 }
 
@@ -557,6 +559,40 @@ fn render_quadrant_chart(
         globals: &prepared.view.globals,
         theme: prepared.theme(),
         id,
+    })
+}
+
+/// The JSON diagram.
+#[must_use]
+pub fn json() -> Plugin {
+    Plugin {
+        kind: DiagramType::Json,
+        read: read_json,
+        render: render_json,
+        warnings: |prepared, found| parse_json(prepared).map(|(_, parsed)| found.parsed(parsed)),
+    }
+}
+
+fn read_json(value: &Value, config: &mut MermaidConfig) {
+    config.json = typed_section(value, "json").expect("lenient schema matches JsonDiagramConfig");
+}
+
+fn parse_json(prepared: &Prepared<'_>) -> Result<(JsonDiagram, Vec<String>), RenderError> {
+    Ok(json::parse_prepared_with_warnings(&prepared.source)?)
+}
+
+fn render_json(prepared: &Prepared<'_>, _: &RenderOptions) -> Result<String, RenderError> {
+    let (diagram, _) = parse_json(prepared)?;
+    json_render::render(&Context {
+        fonts: prepared.fonts,
+        diagram: &diagram,
+        section: &json_render::JsonSection {
+            config: &prepared.view.config.json,
+            tone: prepared.tone,
+        },
+        globals: &prepared.view.globals,
+        theme: prepared.theme(),
+        id: prepared.id.as_str(),
     })
 }
 

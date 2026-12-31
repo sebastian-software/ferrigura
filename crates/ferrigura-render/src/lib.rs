@@ -18,6 +18,7 @@ pub(crate) mod fast_hash;
 pub mod flowchart;
 pub mod fonts;
 pub mod gantt;
+pub mod json;
 pub mod mindmap;
 #[doc(hidden)]
 pub mod missing_glyphs;

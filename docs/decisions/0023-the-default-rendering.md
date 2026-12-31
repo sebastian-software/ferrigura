@@ -86,6 +86,12 @@ A mindmap uses hierarchy and branch color to make an indented outline readable a
 
 The layout is deterministic ([0018](./0018-deterministic-output.md)). An explicit tidy tree or ELK layout keeps that engine's routes.
 
+A JSON diagram is a tree of cards with a layout of its own ([JSON diagram](../diagrams/json.md#default-look), [0030](./0030-the-json-diagram-is-a-tree-of-boxes.md)):
+
+- **A box is the card of an ER diagram**, with a tinted header, a hairline outline and no shadow. All boxes have the same neutral colors, since the place of a box already says its depth.
+- **Color says what kind of value a row holds.** Strings are green, numbers blue, `true` and `false` brown, and `null`, the indexes and the sizes of nested values are muted.
+- **Lines have no arrowheads.** A dot marks the row that a line leaves, and every line leads away from the document's box.
+
 A sequence diagram has no layout engine: the renderer's own pass places its parts, as the reference's does. The default gives it the look of the others and its own measures ([sequence diagram](../diagrams/sequence.md#default-look)):
 
 - **Colors are the sequence's own theme variables**, laid under the user's as the others are: `actorBkg`, `actorBorder`, `actorTextColor`, `actorLineColor`, `signalColor`, `signalTextColor`, `labelBoxBkgColor`, `labelBoxBorderColor`, `labelTextColor`, `loopTextColor`, `activationBkgColor`, `activationBorderColor` and `sequenceNumberColor`, in the light and the dark set and held to the same contrast ratios. The palette themes' colors per participant are not used: a color per column says nothing.
@@ -132,4 +138,4 @@ Weighed and not chosen: maintaining a second Mermaid-look mode alongside ferrigu
 
 ## Related
 
-[0011](./0011-themes-as-css-variables.md), [0012](./0012-layout-engines-ported-exactly.md), [0021](./0021-optional-svg-draw-animation.md), [flowchart](../diagrams/flowchart.md#default-look), [state diagram](../diagrams/state.md#default-look), [class diagram](../diagrams/class.md#default-look), [ER diagram](../diagrams/er.md#default-look), [mindmap](../diagrams/mindmap.md#default-look), [pie](../diagrams/pie.md#default-look), [XY chart](../diagrams/xychart.md#default-look), [quadrant chart](../diagrams/quadrant.md#default-look), [gantt](../diagrams/gantt.md#default-look), [sequence diagram](../diagrams/sequence.md#default-look).
+[0011](./0011-themes-as-css-variables.md), [0012](./0012-layout-engines-ported-exactly.md), [0021](./0021-optional-svg-draw-animation.md), [flowchart](../diagrams/flowchart.md#default-look), [state diagram](../diagrams/state.md#default-look), [class diagram](../diagrams/class.md#default-look), [ER diagram](../diagrams/er.md#default-look), [mindmap](../diagrams/mindmap.md#default-look), [pie](../diagrams/pie.md#default-look), [XY chart](../diagrams/xychart.md#default-look), [quadrant chart](../diagrams/quadrant.md#default-look), [gantt](../diagrams/gantt.md#default-look), [sequence diagram](../diagrams/sequence.md#default-look), [JSON diagram](../diagrams/json.md#default-look).

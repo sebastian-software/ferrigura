@@ -8,7 +8,7 @@
 [![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](./LICENSE)
 [![Node.js 22 (22.13.0 or later), 24, and 26](https://img.shields.io/badge/Node.js-22%20%7C%2024%20%7C%2026-339933?logo=nodedotjs&logoColor=white)](./node/ferrigura/README.md#platforms)
 
-ferrigura renders [Mermaid](https://github.com/mermaid-js/mermaid) diagram text to SVG in Rust, without a browser. It draws ten diagram types from Mermaid 12.4.1 with [ferrigura's own look and measures](./docs/decisions/0023-the-default-rendering.md). Text of another Mermaid type gives an error that names the type. The [diagram reference](./docs/diagrams/README.md) lists the supported types, their coverage and known gaps.
+ferrigura renders [Mermaid](https://github.com/mermaid-js/mermaid) diagram text to SVG in Rust, without a browser. It draws eleven of its diagram types with [ferrigura's own look and measures](./docs/decisions/0023-the-default-rendering.md). Text of another Mermaid type gives an error that names the type. The [diagram reference](./docs/diagrams/README.md) lists the supported types, their coverage and known gaps.
 
 For repeatable renders on a given build and target, keep the text, configuration, render options and fonts fixed. Set `now` for gantt charts that read the clock. [Output reproducibility](./docs/decisions/0018-deterministic-output.md) describes the Linux arm64 snapshots and the smaller set of SVGs compared across native targets.
 
@@ -41,7 +41,7 @@ Other projects render Mermaid's syntax too. Which one fits depends on where the 
 | [Pele](https://pele.run/)                                              | Speed matters most, in any JavaScript runtime, and a layout and style of its own are fine.                                                                 |
 | [merman](https://github.com/Latias94/merman)                           | Mermaid's drawing is wanted in Rust with output beyond SVG (PNG, PDF, ASCII) or bindings such as WebAssembly and Python, measured without bundled fonts.   |
 | [mermaid-rs-renderer](https://github.com/1jehuang/mermaid-rs-renderer) | A small, fast Rust renderer with a layout of its own is enough, for 23 of the diagram types.                                                               |
-| ferrigura                                                              | Standalone SVG with embedded fonts is wanted for one of the ten supported Mermaid types, in Rust, on the command line or in Node.js.                       |
+| ferrigura                                                              | Standalone SVG with embedded fonts is wanted for one of the eleven supported Mermaid types, in Rust, on the command line or in Node.js.                       |
 
 ## Documentation
 

@@ -7,7 +7,7 @@ import { Measured, Size, SizeChart, SizeTable } from '../../components/size';
 
 Ferrigura is a native library, so its size is a question for anyone who ships it: in an npm package, a command-line tool, or a Rust program. This page shows where the bytes go, measured on <Measured />. The charts are Mermaid text that Ferrigura drew itself.
 
-In this build, the Node addon with all ten types and TALA is <Size of="all" />. Of that, <Size of="core" /> is the core that every diagram needs, and the rest is what the nine other diagram types and TALA add. A program that draws only some of them can leave the others out: an addon for sequence diagrams alone is <Size of="sequence" />.
+This build has every diagram type but JSON. The Node addon with these ten types and TALA is <Size of="all" />. Of that, <Size of="core" /> is the core that every diagram needs, and the rest is what the nine other diagram types and TALA add. A program that draws only some of them can leave the others out: an addon for sequence diagrams alone is <Size of="sequence" />.
 
 ## The core and the diagram types
 

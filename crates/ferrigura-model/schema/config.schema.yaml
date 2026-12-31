@@ -527,6 +527,8 @@ properties:
     $ref: '#/$defs/CynefinDiagramConfig'
   railroad:
     $ref: '#/$defs/RailroadDiagramConfig'
+  json:
+    $ref: '#/$defs/JsonDiagramConfig'
   dompurifyConfig:
     title: DOM Purify Configuration
     description: Configuration options to pass to the `dompurify` library.
@@ -1543,6 +1545,35 @@ $defs: # JSON Schema definition (maybe we should move these to a separate file)
         description: |
           Highlight specific slice with matching label. Set to 'hover' to highlight hovered slice.
         default: ''
+
+  JsonDiagramConfig:
+    title: JSON Diagram Config
+    description: |
+      Configuration for JSON diagrams, which Mermaid has from version 13 on. None of the keys that
+      the older diagrams share applies to it, such as `useWidth`.
+    type: object
+    unevaluatedProperties: false
+    properties:
+      maxValueWidth:
+        description: |
+          The widest a text may be, in px, before it wraps onto more lines and its row grows taller.
+          A single word longer than this is broken.
+        type: number
+        minimum: 1
+        default: 300
+      collapseDepth:
+        description: |
+          Folds every box deeper than this depth; the document's box is depth 0. Unset, nothing is
+          folded by depth.
+        type: integer
+        minimum: 0
+      useMaxWidth:
+        description: |
+          When this flag is set to `true`, the height and width is set to 100%
+          and is then scaled with the available space.
+          If set to `false`, the absolute space required is used.
+        type: boolean
+        default: true
 
   QuadrantChartConfig:
     title: Quadrant Chart Config

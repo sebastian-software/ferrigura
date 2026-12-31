@@ -8,11 +8,11 @@
 
 use std::borrow::Cow;
 
-use crate::ParseError;
 use crate::embed::Body;
 use crate::error::Source;
 use crate::text::{is_js_space, is_line_term, is_word};
 use crate::yaml::{self, Yaml};
+use crate::{DiagramType, ParseError, detect_prepared};
 
 /// Text prepared for the lexer.
 #[derive(Debug, Clone, PartialEq)]
@@ -74,20 +74,23 @@ fn normalize_line_breaks(raw: &str) -> Cow<'_, str> {
 /// The front matter is found as Mermaid 13 finds it (`scanFrontMatter`). The blank, comment and
 /// directive lines before its opening fence stay in the text, so their directives still apply.
 pub fn prepare(raw: &str) -> Result<Prepared, ParseError> {
-    let line_norm = normalize_line_breaks(raw);
-    let normalized = quote_html_attributes(&line_norm);
-    if !normalized.contains("---") {
-        return Ok(Prepared {
-            text: normalized.into_owned(),
-            title: None,
-            front_matter: Vec::new(),
-            line_offset: 0,
-            blocks: None,
-        });
+    let written = normalize_line_breaks(raw);
+    let quoted = quote_html_attributes(&written);
+    let prepared = split_front_matter(&quoted)?;
+    // The rule for attributes is for labels. A JSON document is data and stays as written.
+    if matches!(quoted, Cow::Owned(_)) && detect_prepared(&prepared) == Some(DiagramType::Json) {
+        return split_front_matter(&written);
     }
-    let Some(front_matter) = scan_front_matter(&normalized) else {
+    Ok(prepared)
+}
+
+/// Removes the front matter of a text with normalized line breaks, and reads it.
+fn split_front_matter(normalized: &str) -> Result<Prepared, ParseError> {
+    let has_fence = normalized.contains("---");
+    let front_matter = has_fence.then(|| scan_front_matter(normalized)).flatten();
+    let Some(front_matter) = front_matter else {
         return Ok(Prepared {
-            text: normalized.into_owned(),
+            text: normalized.to_owned(),
             title: None,
             front_matter: Vec::new(),
             line_offset: 0,
@@ -401,7 +404,7 @@ fn scan_front_matter(text: &str) -> Option<FrontMatter> {
 /// opening `---` starts `text`, which detection strips once more after the comments and directives
 /// are gone. The closing fence is the first `---` line at column 0, and a line break must follow
 /// it.
-fn closed_front_matter_end(text: &str) -> Option<usize> {
+pub(crate) fn closed_front_matter_end(text: &str) -> Option<usize> {
     let open_end = line_end(text, 0);
     if !is_fence(text, 0, open_end, "") {
         return None;

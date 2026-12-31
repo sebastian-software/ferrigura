@@ -455,3 +455,71 @@ fn value_serde_covers_bounds_options_ignored_values_and_early_drop() {
     ]));
     let _ = EarlyStopMap::deserialize(multi_entry).expect("early stop map");
 }
+
+#[test]
+fn a_json_document_has_one_canonical_form() {
+    use ferrigura_model::json::{
+        JsonClass, JsonContent, JsonDiagram, JsonMember, JsonValue, JsonView,
+    };
+
+    let text = JsonValue::from(JsonContent::String("t".to_owned()));
+    let list = JsonContent::Array(vec![
+        JsonContent::Null.into(),
+        JsonContent::Boolean(true).into(),
+        JsonContent::Number("1.50".to_owned()).into(),
+    ]);
+    let member = |key: &str, value| JsonMember {
+        key: key.to_owned(),
+        value,
+    };
+    let document = JsonContent::Object(vec![
+        member("a", text),
+        member(
+            "b",
+            JsonValue {
+                classes: vec!["hot".to_owned()],
+                styles: vec!["fill:#f00".to_owned()],
+                view: Some(JsonView::Collapsed),
+                ..list.clone().into()
+            },
+        ),
+    ]);
+    assert_eq!(document.entry_count(), Some(2));
+    assert_eq!(list.entry_count(), Some(3));
+    assert_eq!(JsonContent::Null.entry_count(), None);
+
+    let diagram = JsonDiagram {
+        classes: vec![JsonClass {
+            id: "hot".to_owned(),
+            styles: vec!["color:#111".to_owned()],
+        }],
+        root: document.into(),
+        ..JsonDiagram::default()
+    };
+    let json = serde_json::json!({
+        "version": ferrigura_model::CANONICAL_VERSION,
+        "title": "",
+        "accTitle": "",
+        "accDescr": "",
+        "direction": "LR",
+        "classes": [{ "id": "hot", "styles": ["color:#111"] }],
+        "root": { "content": { "object": [
+            { "key": "a", "value": { "content": { "string": "t" } } },
+            { "key": "b", "value": {
+                "content": { "array": [
+                    { "content": "null" },
+                    { "content": { "boolean": true } },
+                    { "content": { "number": "1.50" } },
+                ] },
+                "classes": ["hot"],
+                "styles": ["fill:#f00"],
+                "view": "collapsed",
+            } },
+        ] } },
+    });
+    assert_eq!(serde_json::to_value(&diagram).unwrap(), json);
+    assert_eq!(
+        serde_json::from_value::<JsonDiagram>(json).unwrap(),
+        diagram
+    );
+}

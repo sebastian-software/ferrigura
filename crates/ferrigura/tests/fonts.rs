@@ -141,6 +141,7 @@ fn missing_glyph_warnings_follow_visible_text_and_font_output() {
         "quadrantChart\n title 漢漢",
         "xychart\n title \"漢漢\"\n bar [1, 2]",
         "pie\n \"漢漢\": 1",
+        "json\n{\"漢漢\": 1}",
     ] {
         let (embedded, warnings) = renderer
             .render_with_warnings(source, &RenderOptions::default(), None)
@@ -396,6 +397,7 @@ fn name_only_changes_only_the_stylesheet_across_diagram_types() {
         "gantt\n dateFormat YYYY-MM-DD\n todayMarker off\n Alpha :a, 2026-01-01, 2d",
         "xychart\n title \"Alpha\"\n x-axis [Alpha, Beta]\n y-axis 0 --> 10\n line [3,7]",
         "quadrantChart\n title Alpha\n x-axis A --> B\n y-axis C --> D\n Beta: [0.3, 0.6]",
+        "json\n{\"Alpha\": {\"Beta\": null}}",
     ] {
         let mut options = RenderOptions {
             id: Some("example".to_owned()),

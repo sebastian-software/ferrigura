@@ -12,7 +12,7 @@ const ARROWS: &[u8] = include_bytes!(
     "../../ferrigura-text/tests/fixtures/defaults/fonts/NotoSansMath-Regular-Arrows.ttf"
 );
 
-const CASES: [(&str, &str); 4] = [
+const CASES: [(&str, &str); 5] = [
     (
         "sequence",
         "sequenceDiagram\n autonumber\n AVATAR->>width: AVATAR width",
@@ -28,6 +28,10 @@ const CASES: [(&str, &str); 4] = [
     (
         "quadrant",
         "quadrantChart\n title AVATAR width\n x-axis AVATAR --> width\n y-axis AVATAR --> width\n AVATAR: [0.3, 0.6]",
+    ),
+    (
+        "json",
+        "---\ntitle: AVATAR width\n---\njson\nstyle AVATAR font-weight:bold\n{\"AVATAR\": \"AVATAR width\", \"width\": {\"AV\": null}}",
     ),
 ];
 

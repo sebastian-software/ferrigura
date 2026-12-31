@@ -30,6 +30,7 @@ all = [
     "mindmap",
     "xy_chart",
     "quadrant_chart",
+    "json",
 ]
 pie = []
 flowchart = []
@@ -41,6 +42,7 @@ gantt = []
 mindmap = []
 xy_chart = []
 quadrant_chart = []
+json = []
 
 
 [dependencies]

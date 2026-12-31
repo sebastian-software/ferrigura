@@ -1,6 +1,6 @@
 # ferrigura
 
-ferrigura renders Mermaid diagram text to SVG in Rust, without a browser. It draws ten Mermaid diagram types in ferrigura's own look: hairline outlines, color by a node's role, rounded corners and soft shadows, one calm palette for a series, and roomier measures.
+ferrigura renders Mermaid diagram text to SVG in Rust, without a browser. It draws eleven Mermaid diagram types in ferrigura's own look: hairline outlines, color by a node's role, rounded corners and soft shadows, one calm palette for a series, and roomier measures.
 
 The repository is [sebastian-software/ferrigura](https://github.com/sebastian-software/ferrigura).
 
@@ -100,7 +100,7 @@ describes fallback, variation defaults, supported roles and viewer coverage limi
 
 ## Choosing the diagram types
 
-Every diagram type is a plugin of the renderer. `Renderer::new` registers all ten; a builder registers only the types a program draws, and the parsers, renderers and layout engines of the other types are then not linked into it, since nothing refers to them.
+Every diagram type is a plugin of the renderer. `Renderer::new` registers all eleven; a builder registers only the types a program draws, and the parsers, renderers and layout engines of the other types are then not linked into it, since nothing refers to them.
 
 ```rust
 # fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -238,7 +238,7 @@ assert_eq!(warnings[0].to_string(), "the icon \"fa fa-book\" of a node is not dr
 
 ## Diagram types
 
-ferrigura draws ten Mermaid diagram types. The [diagram reference](https://github.com/sebastian-software/ferrigura/blob/main/docs/diagrams/README.md) documents the settings, test coverage and known gaps for each type.
+ferrigura draws eleven Mermaid diagram types. The [diagram reference](https://github.com/sebastian-software/ferrigura/blob/main/docs/diagrams/README.md) documents the settings, test coverage and known gaps for each type.
 
 | Group  | Diagram        | Header                            |
 | ------ | -------------- | --------------------------------- |
@@ -249,11 +249,12 @@ ferrigura draws ten Mermaid diagram types. The [diagram reference](https://githu
 | Single | Mindmap        | `mindmap`                         |
 |        | Sequence       | `sequenceDiagram`                 |
 |        | Gantt          | `gantt`                           |
+|        | JSON           | `json`, `json-beta`               |
 | Charts | XY chart       | `xychart`, `xychart-beta`         |
 |        | Pie            | `pie`                             |
 |        | Quadrant chart | `quadrantChart`                   |
 
-A text of any other Mermaid diagram type is refused with `Error::Unsupported`, whose message names the type and lists the ten. `DiagramType::ALL` is the list.
+A text of any other Mermaid diagram type is refused with `Error::Unsupported`, whose message names the type and lists the eleven. `DiagramType::ALL` is the list.
 
 ```rust
 let error = ferrigura::render("sankey-beta\n  a,b,8\n", &ferrigura::Value::empty_object()).unwrap_err();
@@ -296,7 +297,7 @@ Other projects render Mermaid's syntax too. Which one fits depends on where the 
 | [Pele](https://pele.run/)                                              | Speed matters most, in any JavaScript runtime, and a layout and style of its own are fine.                                                                 |
 | [merman](https://github.com/Latias94/merman)                           | Mermaid's drawing is wanted in Rust with output beyond SVG (PNG, PDF, ASCII) or bindings such as WebAssembly and Python, measured without bundled fonts.   |
 | [mermaid-rs-renderer](https://github.com/1jehuang/mermaid-rs-renderer) | A small, fast Rust renderer with a layout of its own is enough, for 23 of the diagram types.                                                               |
-| ferrigura                                                              | Standalone SVG with embedded fonts is wanted for one of the ten supported Mermaid types, in Rust, on the command line or in Node.js.                       |
+| ferrigura                                                              | Standalone SVG with embedded fonts is wanted for one of the eleven supported Mermaid types, in Rust, on the command line or in Node.js.                       |
 
 ## Licenses
 

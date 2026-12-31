@@ -3375,3 +3375,17 @@ fn the_name_of_an_entity_without_attributes_wraps_at_the_er_wrapping_width() {
     let table = "erDiagram\n  \"A rather long entity name\" {\n    string id\n  }\n";
     assert_eq!(entity_name_lines(&render(serde_json::json!({}), table)), 1);
 }
+
+#[test]
+fn a_json_diagram_reads_its_settings_from_the_site_and_the_text() {
+    let document = "json\n{\"a\": {\"b\": {\"c\": 1}}}";
+    let boxes = |site: serde_json::Value, text: &str| {
+        let svg = Renderer::new(&Value::from(site)).render(text).unwrap();
+        svg.matches("class=\"json-box ").count()
+    };
+    assert_eq!(boxes(serde_json::json!({}), document), 3);
+    let site = serde_json::json!({ "json": { "collapseDepth": 1 } });
+    assert_eq!(boxes(site.clone(), document), 2);
+    let text = format!("%%{{init: {{\"json\": {{\"collapseDepth\": 0}}}}}}%%\n{document}");
+    assert_eq!(boxes(site, &text), 1);
+}

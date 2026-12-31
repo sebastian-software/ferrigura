@@ -55,10 +55,10 @@ export function Explainer() {
 const capabilities = [
   {
     tag: 'Coverage',
-    title: 'Ten Mermaid types',
+    title: 'Eleven Mermaid types',
     summary:
-      'Flowchart, sequence, class, state and ER diagrams, gantt charts, mindmaps, and XY, pie and quadrant charts.',
-    meta: 'See all ten',
+      'Flowchart, sequence, class, state and ER diagrams, gantt charts, mindmaps, JSON documents, and XY, pie and quadrant charts.',
+    meta: 'See all eleven',
     href: '#types',
   },
   {
@@ -282,23 +282,25 @@ export function Types() {
       label="Coverage"
       title={
         <>
-          The <em>{coverage.types.length}</em> types people actually write.
+          The <em>{coverage.types.length}</em> types Ferrigura draws.
         </>
       }
       lead={
         <p>
-          We counted Mermaid diagrams in public GitHub repositories, and these ten types covered
-          about {share}% of them.* Text of any other Mermaid type returns an error that names the
-          type and lists the ten.
+          We counted Mermaid diagrams in public GitHub repositories, and all of these types but JSON
+          covered about {share}% of them.* The JSON diagram draws a document as it is. Text of any
+          other Mermaid type returns an error that names the type and lists the supported ones.
         </p>
       }
     >
       <DiagramWorkbench />
       <p>
-        The Node.js addon with all ten types is <Size of="all" />.{' '}
+        The Node.js addon with every type but JSON is <Size of="all" />.{' '}
         <Link to="/architecture/size/">What each type adds</Link>
         {' · '}
-        <Link to="/architecture/decisions/0024-a-fixed-list-of-diagram-types/">Why ten types</Link>
+        <Link to="/architecture/decisions/0024-a-fixed-list-of-diagram-types/">
+          Why these types
+        </Link>
         {' · '}
         <Link to="/diagrams/overview/">Coverage and known gaps</Link>
       </p>
@@ -306,8 +308,8 @@ export function Types() {
         * Our own count, not an official statistic. We took 1,000 Markdown files with a Mermaid
         diagram from {grouped(usage.repositories)} public repositories, found with GitHub&rsquo;s
         code search. Of the {grouped(usage.diagrams)} diagrams whose type we could tell,{' '}
-        {grouped(usage.ofTheTen)} are of these ten types, and {grouped(usage.flowcharts)} of those
-        are flowcharts.
+        {grouped(usage.ofTheTen)} are of these types, and {grouped(usage.flowcharts)} of those are
+        flowcharts.
       </p>
     </MonoChapter>
   );

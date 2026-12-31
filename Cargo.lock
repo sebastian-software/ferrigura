@@ -354,6 +354,7 @@ dependencies = [
  "ferrigura-text",
  "ferroni",
  "memchr",
+ "roxmltree",
  "serde",
  "serde_json",
 ]

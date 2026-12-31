@@ -643,7 +643,8 @@ fn to_error(error: ferrigura::Error) -> Error {
     feature = "gantt",
     feature = "mindmap",
     feature = "xy_chart",
-    feature = "quadrant_chart"
+    feature = "quadrant_chart",
+    feature = "json"
 )))]
 compile_error!(
     "ferrigura-node draws no diagram type: enable at least one feature, or the default `all`"
@@ -677,6 +678,8 @@ fn plugins() -> Vec<Plugin> {
     plugins.push(diagrams::xy_chart());
     #[cfg(feature = "quadrant_chart")]
     plugins.push(diagrams::quadrant_chart());
+    #[cfg(feature = "json")]
+    plugins.push(diagrams::json());
     plugins
 }
 
@@ -712,7 +715,7 @@ mod tests {
     );
 
     /// Which features this build has, in the order of `plugins`.
-    const FEATURES: [bool; 10] = [
+    const FEATURES: [bool; 11] = [
         cfg!(feature = "pie"),
         cfg!(feature = "flowchart"),
         cfg!(feature = "er"),
@@ -723,6 +726,7 @@ mod tests {
         cfg!(feature = "mindmap"),
         cfg!(feature = "xy_chart"),
         cfg!(feature = "quadrant_chart"),
+        cfg!(feature = "json"),
     ];
 
     fn render_for_test(text: &str, config: Option<Value>) -> Result<String> {

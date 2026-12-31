@@ -38,5 +38,9 @@
   {
     "path": "e2e/diagrams/pie/pr-check/should-render-a-pie-diagram-with-showdata.mmd",
     "mode": "normal"
+  },
+  {
+    "path": "e2e/diagrams/json/baseline/arrays.mmd",
+    "mode": "normal"
   }
 ]
