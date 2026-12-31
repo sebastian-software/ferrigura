@@ -325,9 +325,7 @@ impl Db {
             )));
         }
         if self.edge_index.contains_key(id) {
-            return Err(DbError(format!(
-                "Duplicate id `{id}`: an edge has the id of the `mermaid {id}` block. Give the block its own id."
-            )));
+            return Err(edge_block(id));
         }
         self.block_ids.insert(id.to_owned());
         self.check_subgraph(id)?;
@@ -416,6 +414,9 @@ impl Db {
                 let counter = if existing == 0 { 0 } else { existing + 1 };
                 edge.id = format!("L_{start}_{end}_{counter}");
             }
+        }
+        if self.block_ids.contains(&edge.id) {
+            return Err(edge_block(&edge.id));
         }
         if self.edges.len() >= self.max_edges {
             return Err(DbError(format!(
@@ -636,6 +637,14 @@ fn has_own_look(vertex: &FlowVertex) -> bool {
     vertex.shape.is_some() || vertex.text != vertex.id
 }
 
+/// The error for a block's id on an edge.
+fn edge_block(id: &str) -> DbError {
+    DbError(format!(
+        "Duplicate id `{id}`: an edge has the id of the `mermaid {id}` block. Give the block its own id."
+    ))
+}
+
+/// The error for a block's id on a node with its own look.
 fn shaped_block(id: &str) -> DbError {
     DbError(format!(
         "Duplicate id `{id}`: it names the `mermaid {id}` block, so it cannot also be a node with its own shape or label. Rename the node, or drop its shape and label to connect to the block."

@@ -77,6 +77,8 @@ pub(super) struct Renderer<'a> {
     pub(super) bounds: Bounds<'a>,
     /// The number of the last lifeline drawn (`actorCnt`, starting at `-1`).
     pub(super) actor_cnt: i64,
+    /// Whether the arrowhead of the control actors has been written.
+    pub(super) control_marker: bool,
     /// Whether the sequence numbers are shown (`db.sequenceNumbersEnabled`).
     pub(super) sequence_numbers: bool,
     /// The boxes of the labels that interrupt the lifelines in the default rendering.
@@ -145,6 +147,7 @@ impl<'a> Renderer<'a> {
             layout,
             bounds: Bounds::default(),
             actor_cnt: -1,
+            control_marker: false,
             sequence_numbers: false,
             defs: String::new(),
             lifelines: Vec::new(),

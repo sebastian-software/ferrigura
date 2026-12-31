@@ -3,12 +3,13 @@
 //!
 //! The facade draws each block's text as an SVG document of its own and hands it to the host in its
 //! [`Section`](super::Section). Here the block's node takes the title and the size of the drawing
-//! ([`attach`]), and the painter sets the drawing on an opaque panel inside the node's frame
-//! ([`paint`]). A document scopes its rules with its id, and the host's id is above everything in
+//! (`attach`), and the painter sets the drawing on an opaque panel inside the node's frame
+//! (`paint`). A document scopes its rules with its id, and the host's id is above everything in
 //! the host's document. So the drawings stand beside the host's own content, which moves into a
-//! group of its own ([`HOST_OPEN`]) that the host's rules name ([`scope`]): no rule of the host
+//! group of its own (`HOST_OPEN`) that the host's rules name (`scope`): no rule of the host
 //! reaches an embedded diagram.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use ferrigura_model::embed::EmbeddedDiagram;
@@ -138,9 +139,17 @@ impl Drawing {
 
 /// Gives the nodes of the blocks `embedded` their title, their shape and what they show.
 pub(crate) fn attach(data: &mut LayoutData, embedded: &[EmbeddedDiagram], blocks: &[Block]) {
-    for diagram in embedded {
-        let Some(node) = data.nodes.iter_mut().find(|node| node.id == diagram.id) else {
-            // The node is hidden in a collapsed subgraph.
+    let mut diagrams: HashMap<&str, &EmbeddedDiagram> = embedded
+        .iter()
+        .map(|diagram| (diagram.id.as_str(), diagram))
+        .collect();
+    let mut contents: HashMap<&str, &Content> = blocks
+        .iter()
+        .map(|block| (block.id.as_str(), &block.content))
+        .collect();
+    // A block without a node is hidden in a collapsed subgraph.
+    for node in &mut data.nodes {
+        let Some(diagram) = diagrams.remove(node.id.as_str()) else {
             continue;
         };
         node.shape = SHAPE.to_owned();
@@ -154,10 +163,7 @@ pub(crate) fn attach(data: &mut LayoutData, embedded: &[EmbeddedDiagram], blocks
         node.description = None;
         node.min_width = None;
         node.flowchart_style = FlowchartStyle::Standard;
-        node.block = blocks
-            .iter()
-            .find(|block| block.id == diagram.id)
-            .map(|block| block.content.clone());
+        node.block = contents.remove(diagram.id.as_str()).cloned();
     }
 }
 

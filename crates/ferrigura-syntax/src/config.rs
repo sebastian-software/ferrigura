@@ -17,13 +17,16 @@ use ferrigura_model::value::Value;
 
 use crate::text::{is_js_space, is_line_term, is_word};
 use crate::yaml::Yaml;
-use crate::{DiagramType, ParseError, detect_prepared, preprocess};
+use crate::{DiagramType, ParseError, detect_prepared, preprocess, split_blocks};
 
 /// Reads the configuration that the text carries; see the module documentation. An `init` directive
 /// with arguments, in a text that no diagram type is detected in, is an error.
 pub fn read(text: &str) -> Result<Value, ParseError> {
-    let prepared = preprocess::prepare(text)?;
+    let mut prepared = preprocess::prepare(text)?;
     let diagram = detect_prepared(&prepared);
+    if let Some(kind) = diagram {
+        split_blocks(&mut prepared, kind);
+    }
     read_prepared(&prepared, diagram)
 }
 

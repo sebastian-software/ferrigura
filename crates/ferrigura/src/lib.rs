@@ -1173,8 +1173,9 @@ struct View {
     /// does not type (the sequence's `wrap`).
     effective: Value,
     /// The sections of the same configuration that the diagram type's renderer reads, typed; the
-    /// other sections keep their defaults, and the top level is read into `globals`.
-    config: MermaidConfig,
+    /// other sections keep their defaults, and the top level is read into `globals`. Shared, as an
+    /// embedded diagram's view can differ from another one in its theme alone.
+    config: Arc<MermaidConfig>,
     /// The global options of the configuration, as the view resolves them.
     globals: Globals,
 }
@@ -1222,7 +1223,7 @@ impl View {
         Self {
             globals: Globals::of_top(&top),
             effective,
-            config,
+            config: Arc::new(config),
         }
     }
 }
@@ -2173,7 +2174,7 @@ mod view_tests {
         View {
             globals: Globals::of_top(&top),
             effective,
-            config,
+            config: Arc::new(config),
         }
     }
 

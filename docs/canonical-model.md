@@ -51,7 +51,7 @@ Where the title comes from differs by type, because the types set it through dif
 
 ## Front matter
 
-Only the front matter `title` is read. The `config` block and every other key belong to the configuration ([0008](./decisions/0008-canonical-model-and-typed-views.md)) and are not in any model. The front matter itself is removed before lexing. The number of lines it occupied is kept only to report error positions against the original input.
+Only the front matter `title` is read. The `config` block and every other key belong to the configuration ([0008](./decisions/0008-canonical-model-and-typed-views.md)) and are not in any model. The front matter itself is removed before lexing. The number of lines it occupied is kept only to report error positions against the original input. The parsers also map the position of an error back over the directives and the comment lines that they leave out.
 
 ## Pie
 

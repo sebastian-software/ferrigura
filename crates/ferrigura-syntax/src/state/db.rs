@@ -206,6 +206,17 @@ pub(crate) fn root_state_ids(document: &[Statement]) -> Vec<Option<String>> {
         .collect()
 }
 
+/// The ids of the start and the end states, which `docTranslator` gives them.
+pub(crate) fn marker_ids(document: &[Statement]) -> HashSet<&str> {
+    let mut ids = HashSet::new();
+    visit_states(document, |state| {
+        if state.start.is_some() {
+            ids.insert(state.id.as_str());
+        }
+    });
+    ids
+}
+
 /// `extract`: each root statement, in order, goes to the DB. The DB is keyed by `ids`, the root
 /// state ids of the first translation pass. The root's notes are sanitized in place, as `addState`
 /// does to the note object it is given.

@@ -10,6 +10,7 @@ use std::borrow::Cow;
 
 use crate::ParseError;
 use crate::embed::Body;
+use crate::error::Source;
 use crate::text::{is_js_space, is_line_term, is_word};
 use crate::yaml::{self, Yaml};
 
@@ -490,11 +491,19 @@ pub(crate) fn loose_directive_len(text: &str) -> Option<usize> {
 
 /// Removes the `%%{ … }%%` directives, as `removeDirectives` does.
 pub(crate) fn remove_directives(text: &str) -> Cow<'_, str> {
-    without_directives(text, false)
+    without_directives(text, false, &mut Vec::new())
 }
 
-/// `text` without its directives. With `keep_lines`, the line breaks of a directive stay.
-fn without_directives(text: &str, keep_lines: bool) -> Cow<'_, str> {
+/// A part that is missing in a text: its length, and the offset where it stood.
+#[derive(Debug, Clone, Copy)]
+struct Cut {
+    at: usize,
+    len: usize,
+}
+
+/// `text` without its directives, which are added to `cuts`. With `keep_lines`, the line breaks of
+/// a directive stay.
+fn without_directives<'a>(text: &'a str, keep_lines: bool, cuts: &mut Vec<Cut>) -> Cow<'a, str> {
     if !text.contains("%%{") {
         return Cow::Borrowed(text);
     }
@@ -504,6 +513,7 @@ fn without_directives(text: &str, keep_lines: bool) -> Cow<'_, str> {
         out.push_str(&rest[..start]);
         match loose_directive_len(&rest[start..]) {
             Some(len) => {
+                cuts.push(Cut { at: out.len(), len });
                 if keep_lines {
                     out.extend(rest[start..start + len].matches('\n'));
                 }
@@ -522,21 +532,25 @@ fn without_directives(text: &str, keep_lines: bool) -> Cow<'_, str> {
 /// Removes the comment lines, as `cleanupComments` does: `^\s*%%(?!{)[^\n]+\n?` with the
 /// multi-line flag, then the leading whitespace of the text.
 pub(crate) fn cleanup_comments(text: &str) -> Cow<'_, str> {
-    let lead = |text: &str| text.len() - text.trim_start_matches(is_js_space).len();
-    match without_comments(text, false) {
-        Cow::Borrowed(text) => Cow::Borrowed(&text[lead(text)..]),
-        Cow::Owned(mut text) => {
-            let lead = lead(&text);
-            if lead > 0 {
-                text.drain(..lead);
-            }
-            Cow::Owned(text)
-        }
-    }
+    without_leading_space(without_comments(text, false, &mut Vec::new())).0
 }
 
-/// `text` without its comment lines. With `keep_lines`, their line breaks stay.
-fn without_comments(text: &str, keep_lines: bool) -> Cow<'_, str> {
+/// `text` without the whitespace at its start, and the length of that.
+fn without_leading_space(text: Cow<'_, str>) -> (Cow<'_, str>, usize) {
+    let lead = text.len() - text.trim_start_matches(is_js_space).len();
+    let text = match text {
+        Cow::Borrowed(text) => Cow::Borrowed(&text[lead..]),
+        Cow::Owned(mut text) => {
+            text.drain(..lead);
+            Cow::Owned(text)
+        }
+    };
+    (text, lead)
+}
+
+/// `text` without its comment lines, which are added to `cuts`. With `keep_lines`, their line breaks
+/// stay.
+fn without_comments<'a>(text: &'a str, keep_lines: bool, cuts: &mut Vec<Cut>) -> Cow<'a, str> {
     if !text.contains("%%") {
         return Cow::Borrowed(text);
     }
@@ -546,6 +560,10 @@ fn without_comments(text: &str, keep_lines: bool) -> Cow<'_, str> {
     loop {
         if let Some(end) = comment_match_end(text, at) {
             out.push_str(&text[copied..at]);
+            cuts.push(Cut {
+                at: out.len(),
+                len: end - at,
+            });
             if keep_lines {
                 out.extend(text[at..end].matches('\n'));
             }
@@ -570,7 +588,87 @@ fn without_comments(text: &str, keep_lines: bool) -> Cow<'_, str> {
 /// The text that the parser reads, before its entities are encoded, with every line at its place:
 /// the lines of the directives and the comments are empty instead of gone.
 pub(crate) fn blank_hidden_lines(text: &str) -> String {
-    without_comments(&without_directives(text, true), true).into_owned()
+    let mut cuts = Vec::new();
+    without_comments(&without_directives(text, true, &mut cuts), true, &mut cuts).into_owned()
+}
+
+/// The text that a parser reads, as `preprocessDiagram` leaves it: without its directives, its
+/// comment lines and the whitespace at its start. It knows where each part of it stood, so that an
+/// error names the position in the text as written.
+pub(crate) struct Visible<'a> {
+    prepared: &'a Prepared,
+    text: Cow<'a, str>,
+    directives: Vec<Cut>,
+    comments: Vec<Cut>,
+    lead: usize,
+}
+
+impl<'a> Visible<'a> {
+    pub(crate) fn new(prepared: &'a Prepared) -> Self {
+        let (mut directives, mut comments) = (Vec::new(), Vec::new());
+        let text = match without_directives(&prepared.text, false, &mut directives) {
+            Cow::Borrowed(text) => without_comments(text, false, &mut comments),
+            Cow::Owned(text) => {
+                Cow::Owned(without_comments(&text, false, &mut comments).into_owned())
+            }
+        };
+        let (text, lead) = without_leading_space(text);
+        Self {
+            prepared,
+            text,
+            directives,
+            comments,
+            lead,
+        }
+    }
+
+    /// The text with its entities encoded, which is what a grammar reads.
+    pub(crate) fn encoded(&self) -> String {
+        encode_entities(&self.text)
+    }
+
+    /// The offset in the prepared text of the character at `offset` of this one.
+    fn written_offset(&self, offset: usize) -> usize {
+        [&self.comments, &self.directives]
+            .into_iter()
+            .fold(offset + self.lead, |offset, cuts| {
+                let before = cuts.partition_point(|cut| cut.at <= offset);
+                offset + cuts[..before].iter().map(|cut| cut.len).sum::<usize>()
+            })
+    }
+
+    /// An error of a grammar that read [`encoded`](Self::encoded), at its place in the text as
+    /// written.
+    pub(crate) fn error(&self, error: ParseError) -> ParseError {
+        let line_offset = self.prepared.line_offset;
+        let mut error = remap_encoded_error(&self.text, line_offset, error);
+        if self.lead == 0 && self.comments.is_empty() && self.directives.is_empty() {
+            return error;
+        }
+        let Some(line) = error.line.checked_sub(1 + line_offset) else {
+            return error;
+        };
+        let source = Source::new(&self.prepared.text, line_offset);
+        let mut starts = std::iter::once(0).chain(
+            self.text
+                .match_indices('\n')
+                .map(|(newline, _)| newline + 1),
+        );
+        let Some(start) = starts.nth(line) else {
+            // The grammar reads one more line break at the end of the text, which starts a line
+            // that the text does not have.
+            let lines = self.text.matches('\n').count();
+            error.line = source.error(self.prepared.text.len(), "").line + line - lines;
+            return error;
+        };
+        let rest = &self.text[start..];
+        let written = rest.split('\n').next().unwrap_or_default();
+        let column = written
+            .char_indices()
+            .nth(error.column.saturating_sub(1))
+            .map_or(written.len(), |(index, _)| index);
+        source.error(self.written_offset(start + column), error.message)
+    }
 }
 
 /// The end of a comment match that starts at the line start `start`, if there is one.
@@ -919,14 +1017,10 @@ fn has_hash_before_semicolon(text: &str) -> bool {
     false
 }
 
-/// Maps a [`ParseError`](crate::error::ParseError) produced on `encode_entities(cleaned)` back to
+/// Maps a [`ParseError`] produced on `encode_entities(cleaned)` back to
 /// its 1-based column in `cleaned`. `encode_entities` never adds or removes line breaks, so
 /// `error.line` already identifies the exact line in `cleaned`.
-pub(crate) fn remap_encoded_error(
-    cleaned: &str,
-    line_offset: usize,
-    mut error: crate::error::ParseError,
-) -> crate::error::ParseError {
+fn remap_encoded_error(cleaned: &str, line_offset: usize, mut error: ParseError) -> ParseError {
     if !cleaned.contains('#') {
         return error;
     }

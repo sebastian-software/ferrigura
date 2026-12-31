@@ -15,11 +15,11 @@ use std::fmt;
 
 use ferrigura_model::flowchart::FlowchartDiagram;
 
+pub(crate) use grammar::reads_id;
+
 use crate::embed::{Host, ready, split};
 use crate::error::ParseError;
-use crate::preprocess::{
-    Prepared, cleanup_comments, encode_entities, prepare, remap_encoded_error, remove_directives,
-};
+use crate::preprocess::{Prepared, Visible, prepare};
 use crate::text::is_js_space;
 pub use crate::url::SecurityLevel;
 
@@ -103,13 +103,6 @@ pub fn parse_grammar(text: &str) -> Result<FlowchartDiagram, FlowchartError> {
     })
 }
 
-/// The comment removal of the reference (`cleanupComments`): the lines that start with `%%`
-/// (not `%%{`), and the leading blanks of the text.
-#[must_use]
-pub fn clean_comments(text: &str) -> String {
-    cleanup_comments(text).into_owned()
-}
-
 /// Parses a flowchart and returns its warnings: those the reference would log while parsing, such as
 /// a style given to a node that does not exist yet, and the click callbacks, which have no effect. The
 /// warnings are not part of the model.
@@ -138,9 +131,8 @@ pub fn parse_prepared_with_warnings_and_security(
     // `Diagram.fromText` encodes the entities and adds a line break before the parser sees the
     // text; the parser's own wrapper then closes the braces.
     let prepared = ready(prepared, split_blocks);
-    let without_directives = remove_directives(&prepared.text);
-    let cleaned = cleanup_comments(&without_directives);
-    let (text, shifts) = close_braces(&(encode_entities(&cleaned) + "\n"));
+    let visible = Visible::new(&prepared);
+    let (text, shifts) = close_braces(&(visible.encoded() + "\n"));
     let title = prepared.title.clone().unwrap_or_default();
     grammar::parse_text(
         &text,
@@ -152,7 +144,7 @@ pub fn parse_prepared_with_warnings_and_security(
     )
     .map_err(|FlowchartError::Syntax(error)| {
         let error = remap_brace_error(&shifts, prepared.line_offset, error);
-        FlowchartError::Syntax(remap_encoded_error(&cleaned, prepared.line_offset, error))
+        FlowchartError::Syntax(visible.error(error))
     })
 }
 

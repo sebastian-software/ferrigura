@@ -15,11 +15,11 @@ pub use db::sanitize_state_id;
 
 use ferrigura_model::state::{StateDiagram, Statement};
 
+pub(crate) use scanner::reads_id;
+
 use crate::embed::{Body, Host, ready, split};
 use crate::error::{ParseError, Source};
-use crate::preprocess::{
-    Prepared, cleanup_comments, encode_entities, prepare, remap_encoded_error, remove_directives,
-};
+use crate::preprocess::{Prepared, Visible, prepare};
 use crate::sanitize::sanitize_text;
 
 /// Parses a state diagram with its front matter, directives and comments, as the reference's
@@ -46,9 +46,8 @@ pub fn parse_prepared_with_warnings(
     prepared: &Prepared,
 ) -> Result<(StateDiagram, Vec<String>), ParseError> {
     let prepared = ready(prepared, split_blocks);
-    let without_directives = remove_directives(&prepared.text);
-    let cleaned = cleanup_comments(&without_directives);
-    let text = encode_entities(&cleaned) + "\n";
+    let visible = Visible::new(&prepared);
+    let text = visible.encoded() + "\n";
     // `setDiagramTitle` sanitizes the front matter's title.
     let title = prepared
         .title
@@ -56,8 +55,7 @@ pub fn parse_prepared_with_warnings(
         .map(sanitize_text)
         .unwrap_or_default();
     let blocks = prepared.blocks.as_deref().unwrap_or_default();
-    build(&text, prepared.line_offset, title, blocks)
-        .map_err(|error| remap_encoded_error(&cleaned, prepared.line_offset, error))
+    build(&text, prepared.line_offset, title, blocks).map_err(|error| visible.error(error))
 }
 
 /// Parses text with the grammar and the DB alone: no front matter, no directive or comment
@@ -92,6 +90,20 @@ fn build(
     let db = db::extract(&mut document, &first_pass_ids);
     if let Some(message) = db::group_label_error(&document) {
         return Err(source.error(0, message));
+    }
+    // The ids of the `[*]` states are made from the one of their composite.
+    let markers = db::marker_ids(&document);
+    if let Some((block, &opener)) = parsed
+        .blocks
+        .iter()
+        .zip(&parsed.openers)
+        .find(|(block, _)| markers.contains(block.id.as_str()))
+    {
+        let id = &block.id;
+        return Err(source.error(
+            opener,
+            format!("Duplicate id `{id}`: a `[*]` state has the id of the `mermaid {id}` block. Give the block its own id."),
+        ));
     }
 
     // `getDirection` is the first root direction; the layout's `getDir` is the last one.

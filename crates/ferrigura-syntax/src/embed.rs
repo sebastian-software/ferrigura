@@ -13,6 +13,7 @@ use std::ops::Range;
 use ferrigura_model::embed::EmbeddedDiagram;
 use ferrigura_model::flowchart::LabelType;
 
+use crate::error::Source;
 use crate::preprocess::{Prepared, blank_hidden_lines, encode_entities};
 use crate::sanitize::sanitize_text;
 use crate::text::{is_js_space, js_trim};
@@ -24,6 +25,16 @@ pub(crate) enum Host {
     Flowchart,
     /// A state diagram.
     State,
+}
+
+impl Host {
+    /// Whether a statement of the host that starts with `id` reads all of it as an id.
+    fn reads_id(self, id: &str) -> bool {
+        match self {
+            Self::Flowchart => crate::flowchart::reads_id(id),
+            Self::State => crate::state::reads_id(id),
+        }
+    }
 }
 
 /// The first line of a block: `mermaid <id>`, an optional title in brackets, and `{` at the end.
@@ -76,9 +87,9 @@ fn skip_blanks(text: &str) -> &str {
 /// `mermaid <id>["Title"] {` at the start of `rest`, with nothing but blanks after the `{`.
 ///
 /// The rule is narrower than Mermaid 13's, which takes every line of that start that ends in `{`:
-/// an id starts with a letter, a digit or `_`, and holds no character that ends an id in a host, so
-/// a line that already meant something keeps its meaning.
-pub(crate) fn opener(rest: &str) -> Option<Opener<'_>> {
+/// an id starts with a letter, a digit or `_`, and is one that the other statements of the host can
+/// name, so a line that already meant something keeps its meaning.
+pub(crate) fn opener(rest: &str, host: Host) -> Option<Opener<'_>> {
     let after = rest.strip_prefix(KEYWORD)?;
     let head = skip_blanks(after);
     if head.len() == after.len() || !head.starts_with(|c: char| c == '_' || c.is_alphanumeric()) {
@@ -102,7 +113,8 @@ pub(crate) fn opener(rest: &str) -> Option<Opener<'_>> {
     }
     let after_brace = tail.strip_prefix('{')?;
     let line_end = skip_blanks(after_brace);
-    (line_end.is_empty() || line_end.starts_with('\n')).then_some(Opener {
+    let opens = (line_end.is_empty() || line_end.starts_with('\n')) && host.reads_id(id);
+    opens.then_some(Opener {
         id,
         title: title.0,
         label_type: title.1,
@@ -174,7 +186,7 @@ pub(crate) fn block_at(text: &str, at: usize, host: Host) -> Option<Result<usize
     if !starts {
         return None;
     }
-    let opener = opener(rest)?;
+    let opener = opener(rest, host)?;
     Some(match closing_brace(rest) {
         Some(brace) => Ok(brace + 1),
         None => Err(Unclosed {
@@ -185,21 +197,32 @@ pub(crate) fn block_at(text: &str, at: usize, host: Host) -> Option<Result<usize
 
 /// The bodies of the blocks that [`split`] found, handed out in source order.
 pub(crate) struct Bodies<'a> {
+    host: Host,
     found: std::slice::Iter<'a, Body>,
+    source: Source<'a>,
+    /// An offset in the source, and the number of its line.
+    read: (usize, usize),
 }
 
 impl<'a> Bodies<'a> {
-    pub(crate) fn new(found: &'a [Body]) -> Self {
+    /// `source` is the text that the host's grammar reads.
+    pub(crate) fn new(host: Host, found: &'a [Body], source: Source<'a>) -> Self {
         Self {
+            host,
             found: found.iter(),
+            source,
+            read: (0, source.first_line()),
         }
     }
 
-    /// The model of the block with the source text `block`, which a scanner found with
-    /// [`block_at`], and whose opener is on line `line`. Text that was parsed without [`split`]
-    /// still holds its body, which is then taken from it.
-    pub(crate) fn block(&mut self, block: &str, line: usize) -> EmbeddedDiagram {
-        let opener = opener(block).unwrap_or(Opener {
+    /// The model of the block with the source text `block` at `at`, which a scanner found with
+    /// [`block_at`]. Text that was parsed without [`split`] still holds its body, which is then
+    /// taken from it.
+    pub(crate) fn block(&mut self, block: &str, at: usize) -> EmbeddedDiagram {
+        let (read, line) = self.read;
+        let line = line + self.source.text()[read..at].matches('\n').count();
+        self.read = (at, line);
+        let opener = opener(block, self.host).unwrap_or(Opener {
             id: "",
             title: "",
             label_type: LabelType::Text,
@@ -251,47 +274,88 @@ impl Body {
     }
 }
 
+/// A block in the host's text: its id, the line of its opener, counted from 0, and the lines of its
+/// body.
+#[derive(Debug, PartialEq, Eq)]
+struct Found {
+    id: String,
+    line: usize,
+    body: Range<usize>,
+}
+
+/// How often [`split`] looks for the blocks of a text. The second look settles every text whose
+/// blocks do not change how the host around them is read.
+const LOOKS: usize = 4;
+
 /// Takes the blocks out of a host's text. `blocks` gives the offset and the text of every block
 /// that the host's scanner finds, as far as it can read the text.
 ///
 /// The scanner decides what a block is, because the same line may be a part of a label or a note.
 /// It reads the text as the host's parser will: without comments and directives, and with its
-/// entities encoded. The bodies are left out of what it reads, so a quote in one of them cannot
-/// change how the text after it is read.
+/// entities encoded. The first look still sees the bodies, whose quotes and directives may reach
+/// into the host, so the text is read again without the bodies found, until that finds the same.
 pub(crate) fn split(
     prepared: &mut Prepared,
     host: Host,
     blocks: impl Fn(&str) -> Vec<(usize, usize)>,
 ) {
     let mut found = Vec::new();
-    if prepared.text.contains(KEYWORD) {
-        let visible = blank_hidden_lines(&prepared.text);
-        let candidates = candidate_bodies(&visible, host);
-        if !candidates.is_empty() {
-            let scanned = encode_entities(&blank_lines(&visible, &candidates)) + "\n";
-            let starts = line_starts(&prepared.text);
-            let start_of = |line: usize| starts.get(line).copied().unwrap_or(prepared.text.len());
-            let mut line = 0;
-            let mut read = 0;
-            let mut bodies = Vec::new();
-            for (at, len) in blocks(&scanned) {
-                line += scanned[read..at].matches('\n').count();
-                read = at;
-                let block = &scanned[at..at + len];
-                let last = line + block.matches('\n').count();
-                let body = start_of(line + 1)..start_of(last);
-                let written = &prepared.text[body.clone()];
-                found.push(Body::new(
-                    opener(block).map_or("", |opener| opener.id),
-                    written.strip_suffix('\n').unwrap_or(written),
-                    line + 1 + prepared.line_offset,
-                ));
-                bodies.push(body);
+    let may_open = |(at, _)| opener(&prepared.text[at..], host).is_some();
+    if prepared.text.match_indices(KEYWORD).any(may_open) {
+        for _ in 0..LOOKS {
+            let again = find(&prepared.text, &found, host, &blocks);
+            let settled = again == found;
+            found = again;
+            if settled {
+                break;
             }
-            prepared.text = blank_lines(&prepared.text, &bodies);
         }
     }
-    prepared.blocks = Some(found);
+    let bodies = found
+        .iter()
+        .map(|block| {
+            let written = &prepared.text[block.body.clone()];
+            Body::new(
+                &block.id,
+                written.strip_suffix('\n').unwrap_or(written),
+                block.line + 1 + prepared.line_offset,
+            )
+        })
+        .collect();
+    if !found.is_empty() {
+        prepared.text = without_bodies(&prepared.text, &found);
+    }
+    prepared.blocks = Some(bodies);
+}
+
+/// The blocks that the scanner finds in `text` when it does not see the bodies of `known`.
+fn find(
+    text: &str,
+    known: &[Found],
+    host: Host,
+    blocks: impl Fn(&str) -> Vec<(usize, usize)>,
+) -> Vec<Found> {
+    let scanned = encode_entities(&blank_hidden_lines(&without_bodies(text, known))) + "\n";
+    let starts = line_starts(text);
+    let start_of = |line: usize| starts.get(line).copied().unwrap_or(text.len());
+    let mut line = 0;
+    let mut read = 0;
+    blocks(&scanned)
+        .into_iter()
+        .map(|(at, len)| {
+            line += scanned[read..at].matches('\n').count();
+            read = at;
+            let block = &scanned[at..at + len];
+            let last = line + block.matches('\n').count();
+            Found {
+                id: opener(block, host)
+                    .map_or("", |opener| opener.id)
+                    .to_owned(),
+                line,
+                body: start_of(line + 1)..start_of(last),
+            }
+        })
+        .collect()
 }
 
 /// `prepared` after `split`, whether or not that has run.
@@ -304,37 +368,14 @@ pub(crate) fn ready(prepared: &Prepared, split: impl FnOnce(&mut Prepared)) -> C
     Cow::Owned(prepared)
 }
 
-/// The bodies of the lines that look like a block, whether or not the host takes them as one. The
-/// search ends at an opener without a closing line.
-fn candidate_bodies(text: &str, host: Host) -> Vec<Range<usize>> {
-    let mut bodies = Vec::new();
-    let mut at = 0;
-    while let Some(index) = text[at..].find(KEYWORD) {
-        let start = at + index;
-        at = start + KEYWORD.len();
-        match block_at(text, start, host) {
-            Some(Ok(len)) => {
-                let body_start = start + text[start..].find('\n').map_or(len, |end| end + 1);
-                let brace = start + len - 1;
-                let body_end = text[..brace].rfind('\n').map_or(brace, |end| end + 1);
-                bodies.push(body_start..body_end);
-                at = start + len;
-            }
-            Some(Err(_)) => break,
-            None => {}
-        }
-    }
-    bodies
-}
-
-/// `text` with the contents of the lines in `ranges` left out; their line breaks stay.
-fn blank_lines(text: &str, ranges: &[Range<usize>]) -> String {
+/// `text` with the bodies of `blocks` left out; their line breaks stay.
+fn without_bodies(text: &str, blocks: &[Found]) -> String {
     let mut out = String::with_capacity(text.len());
     let mut copied = 0;
-    for range in ranges {
-        out.push_str(&text[copied..range.start]);
-        out.extend(text[range.clone()].matches('\n'));
-        copied = range.end;
+    for Found { body, .. } in blocks {
+        out.push_str(&text[copied..body.start]);
+        out.extend(text[body.clone()].matches('\n'));
+        copied = body.end;
     }
     out.push_str(&text[copied..]);
     out

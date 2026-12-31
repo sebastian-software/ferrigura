@@ -18,9 +18,7 @@ use ferrigura_model::xychart::XyChartDiagram;
 
 use crate::config;
 use crate::error::{ParseError, Source};
-use crate::preprocess::{
-    cleanup_comments, encode_entities, prepare, remap_encoded_error, remove_directives,
-};
+use crate::preprocess::{Visible, prepare};
 use crate::text::{js_number, js_trim};
 
 use db::XyChartDb;
@@ -67,9 +65,8 @@ pub fn parse_prepared_with_config(
     orientation: Option<&str>,
     palette: Option<&str>,
 ) -> Result<XyChartDiagram, ParseError> {
-    let without_directives = remove_directives(&prepared.text);
-    let cleaned = cleanup_comments(&without_directives);
-    let text = encode_entities(&cleaned) + "\n";
+    let visible = Visible::new(prepared);
+    let text = visible.encoded() + "\n";
     let source = Source::new(&text, prepared.line_offset);
 
     let mut db = XyChartDb::new(
@@ -87,9 +84,7 @@ pub fn parse_prepared_with_config(
         source,
         db: &mut db,
     };
-    grammar
-        .start()
-        .map_err(|error| remap_encoded_error(&cleaned, prepared.line_offset, error))?;
+    grammar.start().map_err(|error| visible.error(error))?;
     Ok(db.into_model())
 }
 

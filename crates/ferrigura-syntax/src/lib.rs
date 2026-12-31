@@ -275,14 +275,18 @@ pub fn prepare_and_detect(text: &str) -> Result<(preprocess::Prepared, DiagramTy
             message: "no diagram type detected".to_owned(),
         });
     };
-    // The directives in an embedded diagram are its own, so they leave the text before anything
-    // reads the directives of this one.
+    split_blocks(&mut source, kind);
+    Ok((source, kind))
+}
+
+/// Takes the embedded diagrams out of the text of a type that has them. Their directives are their
+/// own, so this comes before anything reads the directives of the text.
+fn split_blocks(source: &mut preprocess::Prepared, kind: DiagramType) {
     match kind {
-        DiagramType::Flowchart => flowchart::split_blocks(&mut source),
-        DiagramType::State => state::split_blocks(&mut source),
+        DiagramType::Flowchart => flowchart::split_blocks(source),
+        DiagramType::State => state::split_blocks(source),
         _ => {}
     }
-    Ok((source, kind))
 }
 
 /// Parses a diagram of any type this crate covers, detecting its type first.

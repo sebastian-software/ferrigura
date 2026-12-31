@@ -15,7 +15,7 @@ use ferrigura_model::state::{
 };
 
 use super::scanner::{Kind, ScanError, Token};
-use crate::embed::{Bodies, Body};
+use crate::embed::{Bodies, Body, Host};
 use crate::error::{ParseError, Source};
 use crate::sanitize::sanitize_text;
 use crate::text::{js_trim, newline_then_space_to_newline, strip_leading_space};
@@ -31,6 +31,8 @@ pub(crate) struct Parsed {
     pub warnings: Vec<String>,
     /// The embedded diagrams, in source order.
     pub blocks: Vec<EmbeddedDiagram>,
+    /// The offset of the opener of each of them.
+    pub openers: Vec<usize>,
 }
 
 /// Maps a scanner error to a parse error at its position.
@@ -73,6 +75,8 @@ pub(crate) struct Parser<'a> {
     has_blocks: bool,
     bodies: Bodies<'a>,
     blocks: Vec<EmbeddedDiagram>,
+    /// The offset of the opener of each of `blocks`.
+    openers: Vec<usize>,
     /// The index in `blocks` of each block id.
     block_index: HashMap<String, usize>,
     /// The ids that a `@{ view: collapsed }` statement names, with its offset.
@@ -94,8 +98,9 @@ impl<'a> Parser<'a> {
             acc_title: String::new(),
             acc_descr: String::new(),
             warnings: Vec::new(),
-            bodies: Bodies::new(bodies),
+            bodies: Bodies::new(Host::State, bodies, source),
             blocks: Vec::new(),
+            openers: Vec::new(),
             block_index: HashMap::new(),
             folds: Vec::new(),
             described: Vec::new(),
@@ -131,6 +136,7 @@ impl<'a> Parser<'a> {
             acc_descr: self.acc_descr,
             warnings: self.warnings,
             blocks: self.blocks,
+            openers: self.openers,
         })
     }
 
@@ -290,9 +296,8 @@ impl<'a> Parser<'a> {
     /// An embedded diagram: a state with the id of the block.
     fn block(&mut self) -> Result<Statement, ParseError> {
         let token = self.token();
+        let block = self.bodies.block(token.value, token.start);
         let error = |message: String| self.source.error(token.start, message);
-        let line = error(String::new()).line;
-        let block = self.bodies.block(token.value, line);
         let id = block.id.clone();
         if id == "root" {
             return Err(error("The id `root` belongs to the diagram itself. Give the `mermaid root` block another id.".to_owned()));
@@ -305,6 +310,7 @@ impl<'a> Parser<'a> {
         self.bump();
         self.block_index.insert(id.clone(), self.blocks.len());
         self.blocks.push(block);
+        self.openers.push(token.start);
         let mut state = StateStmt::new(id, Some("default"));
         state.description = Some(Description::Text(String::new()));
         Ok(Statement::State(state))

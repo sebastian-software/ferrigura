@@ -138,7 +138,7 @@ impl Prepared<'_> {
     ) -> Result<Vec<Embedded<'b>>, RenderError> {
         let mut open = Vec::new();
         let mut missing = Vec::new();
-        for diagram in embedded.iter().filter(|diagram| !diagram.folded) {
+        for diagram in embedded {
             let id = &diagram.id;
             let at_opener = |message| {
                 RenderError::Parse(ParseError {
@@ -151,6 +151,9 @@ impl Prepared<'_> {
                 return Err(at_opener(format!(
                     "The `mermaid {id}` block is nested more than {MAX_DEPTH} deep."
                 )));
+            }
+            if diagram.folded {
+                continue;
             }
             let Ok((source, kind)) = prepare_and_detect(&diagram.text) else {
                 if let Some(name) = ferrigura_syntax::detect_unsupported(&diagram.text) {

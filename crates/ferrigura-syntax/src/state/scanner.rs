@@ -1031,6 +1031,16 @@ const MARKERS: [(&str, Kind); 6] = [
     ("[[choice]]", Kind::Choice),
 ];
 
+/// Whether a statement that starts with `id` reads all of it as the id.
+pub(crate) fn reads_id(id: &str) -> bool {
+    let statement = format!("{id} --> x");
+    tokenize(&statement).is_ok_and(|tokens| {
+        tokens
+            .first()
+            .is_some_and(|token| token.kind == Kind::Id && token.value == id)
+    })
+}
+
 /// Tokenizes the prepared text. The last token is always [`Kind::Eof`].
 pub(crate) fn tokenize(text: &str) -> Result<Vec<Token<'_>>, ScanError> {
     let mut lexer = Lexer::new(text);

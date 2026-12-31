@@ -41,7 +41,7 @@ A note stands beside its state, at the state's height, so that the states of the
 
 ## Embedded diagrams
 
-A state diagram takes the `mermaid <id>["Title"] { … }` blocks of a [flowchart](./flowchart.md#embedded-diagrams), at the start of a line, in the root and in composite states. The block is a state: transitions, notes, `class`, `style` and `click` name it by its id. The frame, the panel and the folded box are the flowchart's.
+A state diagram takes the `mermaid <id>["Title"] { … }` blocks of a [flowchart](./flowchart.md#embedded-diagrams), at the start of a line, in the root and in composite states. The block is a state: transitions, notes, `class`, `style` and `click` name it by its id, which therefore holds no `-`. It cannot be the id of a `[*]` state, such as `root_start`, `root_end` or `Shop_start` in the composite state `Shop`, when the diagram has that state. The frame, the panel and the folded box are the flowchart's.
 
 - `<id>@{ view: collapsed }` on a line of its own folds the block, before or after it. Shape data does nothing else in a state diagram: another key, or an id that no block has, is an error.
 - The id cannot be that of another block, of a state with a description, a body or a kind (`<<choice>>`), or `root`, the name of the diagram's own document.

@@ -168,6 +168,92 @@ fn a_label_that_looks_like_a_block_does_not_hide_the_blocks_after_it() {
 }
 
 #[test]
+fn an_opener_in_a_label_does_not_open_the_blocks_after_it_to_the_host() {
+    let dark = "%%{init: {\"theme\": \"dark\"}}%%";
+    for (text, ids) in [
+        // No line closes the first opener.
+        (
+            format!("flowchart LR\nA[\"a\nmermaid z {{\nb\"]\nmermaid x {{\n{dark}\npie\n}}"),
+            vec!["x"],
+        ),
+        // A line of a later label closes it, with blocks in between.
+        (
+            format!(
+                "flowchart LR\nA[\"a\nmermaid z {{\nb\"]\nmermaid x {{\n{dark}\npie\n}}\nmermaid y {{\n{dark}\npie\n}}\nB[\"c\n}}\n\"]"
+            ),
+            vec!["x", "y"],
+        ),
+        (
+            format!(
+                "stateDiagram-v2\nnote right of A\nmermaid z {{\nend note\nstate S {{\nmermaid x {{\n{dark}\npie\n}}\n}}"
+            ),
+            vec!["x"],
+        ),
+        // The quote that a block leaves open does not reach the entities after it.
+        (
+            format!(
+                "flowchart LR\nmermaid x {{\npie\n\"a : 1\n}}\nA[\"#quot;\"] --> B[\"b\nmermaid z {{\n}}\"]\nmermaid y {{\n{dark}\npie\n}}"
+            ),
+            vec!["x", "y"],
+        ),
+    ] {
+        let read = config::read(&text).expect("the configuration is valid");
+        assert!(!format!("{read:?}").contains("dark"), "{text}\n{read:?}");
+        let blocks = match parse(&text) {
+            Ok(Diagram::Flowchart(diagram)) => diagram.blocks,
+            Ok(Diagram::State(diagram)) => diagram.blocks,
+            other => panic!("{text}\n{other:?}"),
+        };
+        let found: Vec<&str> = blocks.iter().map(|block| block.id.as_str()).collect();
+        assert_eq!(found, ids, "{text}");
+    }
+}
+
+#[test]
+fn the_configuration_of_a_text_is_read_without_its_blocks() {
+    let block = "mermaid x {\n%%{init: {\"theme\": \"dark\"}}%%\npie\n}";
+    for host in ["flowchart LR", "stateDiagram-v2"] {
+        let read = config::read(&format!("{host}\n{block}")).expect("the configuration is valid");
+        assert_eq!(
+            read,
+            config::read(host).expect("the configuration is valid"),
+            "{host}"
+        );
+    }
+}
+
+#[test]
+fn an_id_is_one_that_the_other_statements_can_name() {
+    // What the host reads as something else, or as more than one word, opens no block.
+    for (host, ids) in [
+        ("flowchart LR", vec!["a--", "end", "style", "a^b", "graph"]),
+        (
+            "stateDiagram-v2",
+            vec!["foo-bar", "note", "state", "class", "style"],
+        ),
+    ] {
+        for id in ids {
+            let text = format!("{host}\nmermaid {id} {{\npie\n}}");
+            let (prepared, _) = prepare_and_detect(&text).expect("detects");
+            assert!(!prepared.has_blocks(), "{text}");
+        }
+    }
+    for id in ["a-b", "a.b", "a/b", "_a", "1", "größe", "default", "x_y"] {
+        let diagram = flowchart(&format!(
+            "flowchart LR\nmermaid {id} {{\npie\n}}\n{id} --> B\n{id}@{{ view: collapsed }}"
+        ));
+        assert_eq!(ids(&diagram), [id, "B"]);
+        assert!(only(&diagram.blocks).folded, "{id}");
+    }
+    for id in ["a.b", "a/b", "_a", "1", "größe", "x_y"] {
+        let diagram = state(&format!(
+            "stateDiagram-v2\nmermaid {id} {{\npie\n}}\n{id} --> B\n{id}@{{ view: collapsed }}"
+        ));
+        assert!(only(&diagram.blocks).folded, "{id}");
+    }
+}
+
+#[test]
 fn the_host_does_not_read_the_block() {
     // A quote that is not closed, an entity, and a line that ends in a brace.
     let diagram = flowchart(
@@ -261,13 +347,13 @@ fn a_state_diagram_takes_shape_data_for_a_fold_only() {
 fn an_unclosed_block_is_an_error_at_its_opener() {
     for host in ["flowchart LR", "stateDiagram-v2"] {
         let error = error(&format!(
-            "{host}\nA --> x\n  mermaid x[\"T\"] {{\n    classDiagram\n    class A {{\n    }}\n"
+            "{host}\n%% a comment\nA --> x\n  mermaid x[\"T\"] {{\n    classDiagram\n    class A {{\n    }}\n"
         ));
         assert_eq!(
             error.message,
             "Unclosed block: the `mermaid x` block has no closing `}`. Add `}` on its own line to close it."
         );
-        assert_eq!((error.line, error.column), (3, 3));
+        assert_eq!((error.line, error.column), (4, 3));
     }
 }
 
@@ -276,6 +362,8 @@ fn an_id_names_one_thing() {
     let block = "mermaid x {\npie\n}\n";
     let shaped = "Duplicate id `x`: it names the `mermaid x` block, so it cannot also be a node with its own shape or label. Rename the node, or drop its shape and label to connect to the block.";
     let subgraph = "Duplicate id `x`: a subgraph has the id of the `mermaid x` block. Give the block its own id.";
+    let edge =
+        "Duplicate id `x`: an edge has the id of the `mermaid x` block. Give the block its own id.";
     let twice =
         "Duplicate block id `x`: another `mermaid x` block has it. Give each block its own id.";
     for (text, line, message) in [
@@ -286,10 +374,17 @@ fn an_id_names_one_thing() {
         (format!("x(round)\n{block}"), 3, shaped),
         (format!("{block}subgraph x\nA\nend"), 5, subgraph),
         (format!("subgraph x\nA\nend\n{block}"), 5, subgraph),
+        (format!("A x@--> B\n{block}"), 3, edge),
+        (format!("{block}A x@--> B"), 5, edge),
         (
-            format!("A x@--> B\n{block}"),
+            format!("A --> B\n{}", block.replace('x', "L_A_B_0")),
             3,
-            "Duplicate id `x`: an edge has the id of the `mermaid x` block. Give the block its own id.",
+            "Duplicate id `L_A_B_0`: an edge has the id of the `mermaid L_A_B_0` block. Give the block its own id.",
+        ),
+        (
+            format!("{}A --> B", block.replace('x', "L_A_B_0")),
+            5,
+            "Duplicate id `L_A_B_0`: an edge has the id of the `mermaid L_A_B_0` block. Give the block its own id.",
         ),
     ] {
         let error = error(&format!("flowchart LR\n{text}"));
@@ -319,6 +414,36 @@ fn an_id_names_one_thing() {
             "{text}"
         );
     }
+    // The ids of the start and the end states come from their composite.
+    for (text, id, line) in [
+        ("[*] --> A\nmermaid root_start {\npie\n}", "root_start", 3),
+        ("mermaid root_end {\npie\n}\nA --> [*]", "root_end", 2),
+        (
+            "state S {\n[*] --> A\nmermaid S_start {\npie\n}\n}",
+            "S_start",
+            4,
+        ),
+        (
+            "mermaid S_end {\npie\n}\nstate S {\nA --> [*]\n}",
+            "S_end",
+            2,
+        ),
+    ] {
+        let error = error(&format!("stateDiagram-v2\n{text}"));
+        assert_eq!(
+            (error.line, error.message),
+            (
+                line,
+                format!(
+                    "Duplicate id `{id}`: a `[*]` state has the id of the `mermaid {id}` block. Give the block its own id."
+                )
+            ),
+            "{text}"
+        );
+    }
+    state(
+        "stateDiagram-v2\nA --> [*]\nmermaid root_start {\npie\n}\nmermaid S_start {\npie\n}\nstate S {\nB\n}",
+    );
     // Statements that only refer to the block are fine.
     flowchart(&format!(
         "flowchart LR\nA --> x\n{block}x:::big\nstyle x fill:#eee\nclass x small\nclick x \"https://example.com\""
@@ -350,6 +475,18 @@ fn many_blocks_and_openers_stay_linear() {
             .message
             .starts_with("Duplicate")
     );
+    let blocks: String = (0..10_000)
+        .map(|index| format!("mermaid x{index} {{\npie\n}}\n"))
+        .collect();
+    for host in ["flowchart LR", "stateDiagram-v2"] {
+        let found = match parse(&format!("{host}\n{blocks}")) {
+            Ok(Diagram::Flowchart(diagram)) => diagram.blocks,
+            Ok(Diagram::State(diagram)) => diagram.blocks,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(found.len(), 10_000);
+        assert_eq!(found[9_999].line, 2 + 9_999 * 3);
+    }
     let openers = "mermaid x {\n".repeat(10_000);
     assert!(
         error(&format!("flowchart LR\n{openers}"))

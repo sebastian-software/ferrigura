@@ -137,6 +137,34 @@ fn every_embedded_diagram_has_an_id_of_its_own() {
 }
 
 #[test]
+fn no_two_elements_of_a_host_share_an_id() {
+    let texts = [
+        "flowchart LR\n  A[Label] --> B\n  subgraph S\n    C\n  end",
+        "stateDiagram-v2\n  [*] --> A\n  A --> [*]\n  state S {\n    B --> C\n  }",
+        "classDiagram\n  A <|-- B : is",
+        "erDiagram\n  A ||--o{ B : has\n  A {\n    int id PK\n  }",
+        "mindmap\n  root\n    A\n    B",
+        "sequenceDiagram\n  actor A\n  participant B@{ \"type\": \"control\" }\n  participant C@{ \"type\": \"control\" }\n  participant D@{ \"type\": \"boundary\" }\n  participant E@{ \"type\": \"database\" }\n  participant F\n  link F: Home @ https://example.com\n  A->>B: hi\n  loop again\n    B-->>A: ho\n  end\n  C->>D: x\n  D->>E: y",
+        "gantt\n  dateFormat YYYY-MM-DD\n  section S\n    A :a1, 2024-01-01, 2d\n    B :after a1, 2d",
+        "xychart\n  x-axis [a, b]\n  bar [1, 2]",
+        "pie\n  \"a\" : 1\n  \"b\" : 2",
+        "quadrantChart\n  x-axis Low --> High\n  A: [0.3, 0.6]",
+    ];
+    let renderer = site(serde_json::json!({ "sequence": { "mirrorActors": true } }));
+    for text in texts {
+        let host = block("flowchart LR", "x", text) + "  mermaid y {\n" + text + "\n  }\n";
+        for drawn in [text, &host] {
+            let mut seen = std::collections::HashSet::new();
+            let drawn = draw(&renderer, drawn);
+            for id in drawn.split(" id=\"").skip(1) {
+                let id = id.split('"').next().unwrap_or_default();
+                assert!(seen.insert(id), "{id:?} is there twice:\n{text}");
+            }
+        }
+    }
+}
+
+#[test]
 fn a_title_names_the_drawing_unless_the_diagram_has_one() {
     let host = |title: &str, body: &str| svg(&block("flowchart LR", &format!("x{title}"), body));
     let pie = "pie\n  \"a\" : 1";
@@ -199,6 +227,11 @@ fn an_error_in_a_block_names_the_line_of_the_whole_text() {
         (
             "stateDiagram-v2\n  mermaid x {\n    flowchart LR\n      mermaid y {\n        pie\n          \"a\" : b\n      }\n  }\n",
             "line 6, column 17: ".to_owned(),
+        ),
+        // The lines that no parser sees count as well: comments, blank lines and directives.
+        (
+            "%% a comment\nflowchart LR\n  %% another\n  mermaid x {\n\n    flowchart LR\n    %% a comment\n    %%{init: {\n    }}%%\n    A --> ]\n  }\n",
+            "line 10, column 11: ".to_owned(),
         ),
         (
             "flowchart LR\n\n  mermaid x {\n    hello world\n  }\n",
@@ -294,6 +327,10 @@ fn blocks_nest_four_deep() {
             && found.ends_with("The `mermaid b0` block is nested more than 4 deep."),
         "{found}"
     );
+    // The limit holds for a folded block as well.
+    let folded = nested(5).replacen("mermaid b0 {", "b0@{ view: collapsed }\n  mermaid b0 {", 1);
+    let found = error(&renderer(), &folded);
+    assert!(found.ends_with("nested more than 4 deep."), "{found}");
 }
 
 #[test]

@@ -74,7 +74,6 @@ Quirks of the reference that the parser keeps on purpose:
 - **The `end` of a `break` keeps no text,** and its message is `""`.
 - **`title` takes one character after the keyword,** so `title  x` keeps a leading blank. `accTitle:` followed by a line break takes the next line as its value. `accTitle` and `accDescr` keep `;` and `#`.
 - **`details` reads an element of the page,** so it is a no-op here. `links` replaces `&equals;` and `&amp;` after sanitizing, which never matches the placeholders.
-- **Error positions** count the lines of the input. A comment line that `cleanupComments` removes does not count, so a position after one is a line too small.
 
 ## Layout and rendering
 

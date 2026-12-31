@@ -43,6 +43,11 @@ impl<'a> Source<'a> {
         self.text
     }
 
+    /// The number of the text's first line.
+    pub(crate) fn first_line(&self) -> usize {
+        self.line_offset + 1
+    }
+
     /// An error at byte `offset` of the prepared text.
     pub(crate) fn error(&self, offset: usize, message: impl Into<String>) -> ParseError {
         let offset = offset.min(self.text.len());
