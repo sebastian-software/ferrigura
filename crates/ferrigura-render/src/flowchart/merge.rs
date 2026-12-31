@@ -1092,14 +1092,15 @@ fn join_routes(
         };
         let edge = &mut edges[route.index];
         let mut kept = contact.kept;
-        let own = segments(&kept);
+        let mut own = segments(&kept);
+        own.retain(|&(a, b)| covered_tail(a, b, &drawn).is_none_or(|from| from > EPSILON));
         let corner = *kept.last().unwrap_or(&end);
-        // A translucent member ends square only at a line that runs straight on there.
-        let square = translucent_width(edge).filter(|_| {
-            contact
-                .turn
-                .is_none_or(|direction| corner_reach(corner, direction, &drawn).is_none())
-        });
+        // Where the drawn line comes out of a turn there, it is on the run only a little further on.
+        let gap = contact
+            .turn
+            .and_then(|direction| rounding_left(corner, direction, &drawn));
+        // A translucent member ends square only at a line that is there.
+        let square = translucent_width(edge).filter(|_| gap.is_none());
         let mut joined = false;
         match (contact.turn, square) {
             (Some(direction), None) => {
@@ -1115,13 +1116,13 @@ fn join_routes(
                 if let Some(rounding) = corner_reach(ahead, back, &drawn) {
                     reach = reach.min(2.0 * (contact.room - rounding + ON_ROUNDING));
                 }
-                // Where the drawn line turns at the same point, it starts only where its own corner
-                // ends. A member that comes from a short step aside has a smaller corner, and
-                // draws the piece between the two, but no more: dashes would show on dashes.
+                // A member that comes from a short step aside has a smaller corner than the turn the
+                // drawn line comes out of, and draws the piece between the two, but no more: dashes
+                // would show on dashes.
                 let step = kept[..]
                     .last_chunk::<2>()
                     .map_or(0.0, |[a, b]| a.distance(*b));
-                if let Some(gap) = corner_reach(corner, direction, &drawn)
+                if let Some(gap) = gap
                     && step / 2.0 < gap - EPSILON
                 {
                     reach = reach.min(gap);
@@ -1225,6 +1226,22 @@ fn corner_reach(last: Point, along: Point, drawn: &[(Point, Point)]) -> Option<f
             .min(on / 2.0)
             .min(side / 2.0),
     )
+}
+
+/// How far beyond `at` the drawn lines that run along `along` there are still in the rounding of a
+/// turn that they come out of, at `at` or shortly before it. `None` where one is on its run.
+fn rounding_left(at: Point, along: Point, drawn: &[(Point, Point)]) -> Option<f64> {
+    let next = Point::new(at.x + along.x, at.y + along.y);
+    drawn
+        .iter()
+        .filter_map(|&line| span_on(at, next, line))
+        .filter(|&(start, end)| start <= EPSILON && end > EPSILON)
+        .map(|(start, _)| {
+            let turn = Point::new(along.x.mul_add(start, at.x), along.y.mul_add(start, at.y));
+            corner_reach(turn, along, drawn).map_or(0.0, |rounding| rounding + start)
+        })
+        .reduce(f64::min)
+        .filter(|&left| left > EPSILON)
 }
 
 /// Where a route meets the drawn lines `drawn` such that it runs on them up to its end; `None`
@@ -2008,6 +2025,35 @@ mod tests {
     }
 
     #[test]
+    fn a_member_meets_a_line_that_has_just_turned_where_its_rounding_ends() {
+        let turn: &[(f64, f64)] = &[(0.0, 0.0), (50.0, 0.0), (50.0, 160.0), (150.0, 160.0)];
+        let reach = crate::style::TURN_ROOM;
+        let member = |route: &[(f64, f64)], style: &str| {
+            let mut data = tala_layout(&[("a", "s", turn), ("b", "s", route)]);
+            for edge in &mut data.edges {
+                edge.style = vec![style.to_owned()];
+            }
+            join_routed(&mut data);
+            let edge = &data.edges[1];
+            (edge.points.last().copied(), edge.joins.1)
+        };
+        // One pixel behind the turn, the line is still in its corner.
+        let near: &[(f64, f64)] = &[(0.0, 310.0), (51.0, 310.0), (51.0, 160.0), (150.0, 160.0)];
+        let end = Some(p(51.0 + reach, 160.0));
+        assert_eq!(member(near, "stroke-opacity: 0.5"), (end, true));
+        assert_eq!(member(near, ""), (end, true));
+        // A short step has a smaller corner, and goes on to the end of the line's.
+        let step: &[(f64, f64)] = &[(0.0, 164.0), (51.0, 164.0), (51.0, 160.0), (150.0, 160.0)];
+        let end = Some(p(50.0 + reach / 2.0, 160.0));
+        assert_eq!(member(step, "stroke-opacity: 0.5"), (end, false));
+        assert_eq!(member(step, ""), (end, false));
+        // Behind the corner, the line is on its run.
+        let far: &[(f64, f64)] = &[(0.0, 310.0), (90.0, 310.0), (90.0, 160.0), (150.0, 160.0)];
+        let end = Some(p(90.0, 160.75));
+        assert_eq!(member(far, "stroke-opacity: 0.5"), (end, false));
+    }
+
+    #[test]
     fn a_translucent_member_joins_another_one_that_ends_square() {
         let lead: &[(f64, f64)] = &[(0.0, 0.0), (200.0, 0.0)];
         let long: &[(f64, f64)] = &[(0.0, 200.0), (100.0, 200.0), (100.0, 0.0), (200.0, 0.0)];
@@ -2072,6 +2118,15 @@ mod tests {
         let own = data.edges.iter().filter(|edge| edge.points.len() == 3);
         assert_eq!(own.count(), 999);
         assert_eq!(data.edges[999].points.len(), 4);
+
+        // Edges on one route have nothing of their own to draw.
+        let mut data = tala_layout(&vec![("a", "s", &[(0.0, 0.0), (100.0, 0.0)][..]); 1000]);
+        join_routed(&mut data);
+        // Two of them draw one half each, the first the one with the marker.
+        assert_eq!(data.edges[0].points, [p(50.0, 0.0), p(100.0, 0.0)]);
+        assert_eq!(data.edges[1].points, [p(0.0, 0.0), p(50.0, 0.0)]);
+        let rest = [p(25.0, 0.0), p(50.0, 0.0)];
+        assert!(data.edges[2..].iter().all(|edge| edge.points == rest));
     }
 
     #[test]
