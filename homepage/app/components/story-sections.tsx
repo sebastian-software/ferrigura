@@ -295,7 +295,7 @@ export function Types() {
     >
       <DiagramWorkbench />
       <p>
-        The Node.js addon with every type but JSON and YAML is <Size of="all" />.{' '}
+        The Node.js addon with all twelve types is <Size of="all" />.{' '}
         <Link to="/architecture/size/">What each type adds</Link>
         {' · '}
         <Link to="/architecture/decisions/0024-a-fixed-list-of-diagram-types/">
