@@ -54,8 +54,9 @@ Small symbols, such as junctions, start and stop circles, anchors, choices, and
 fork bars, icons and images, and the BPMN events, gateways and data shapes keep
 their size. The measured graph can contain
 up to 10,000 nodes and 50,000 edges, subject to the host's limits and TALA's
-per-stage work budgets. TALA draws every connection on its own route: the
-[merged edges](./diagrams/flowchart.md#merged-edges) of the default look are ELK's. [TALA crate reference](../crates/ferrigura-tala/README.md)
+per-stage work budgets. TALA's own router decides which connections run
+together, and in the default look a line that alike connections share is drawn
+once, as for the [merged edges](./diagrams/flowchart.md#merged-edges) of ELK. [TALA crate reference](../crates/ferrigura-tala/README.md)
 
 TALA treats the flowchart's direction as a preference. It weighs the
 direction against route length and turns when it places the nodes, so some

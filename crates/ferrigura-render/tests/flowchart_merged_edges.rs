@@ -3,11 +3,13 @@
 
 use ferrigura_jsmath::hypot;
 use ferrigura_model::config::{MermaidConfig, defaults, typed};
+use ferrigura_model::flowchart::FlowchartDiagram;
 use ferrigura_model::theme::{Theme, ThemeTokens};
 use ferrigura_model::value::Value;
+use ferrigura_render::RenderError;
 use ferrigura_render::animation::Animation;
 use ferrigura_render::context::{Context, Globals, ThemeView};
-use ferrigura_render::flowchart;
+use ferrigura_render::flowchart::{self, pilot};
 use ferrigura_render::unified::data::{Edge, LayoutData, Node};
 use ferrigura_render::unified::{Config, Section, pipeline};
 
@@ -28,8 +30,23 @@ fn overlay(base: &mut Value, extra: serde_json::Value) {
     }
 }
 
+/// Draws the parsed flowchart.
+type Draw = fn(
+    &Context<'_, FlowchartDiagram, Section<'_>>,
+    Option<Animation>,
+) -> Result<String, RenderError>;
+
 /// Renders a flowchart in the default look with the given configuration, and the id `m`.
 fn render_animated(config: serde_json::Value, text: &str, animation: Option<Animation>) -> String {
+    render_by(flowchart::render_with_animation, config, text, animation)
+}
+
+fn render_by(
+    draw: Draw,
+    config: serde_json::Value,
+    text: &str,
+    animation: Option<Animation>,
+) -> String {
     let mut value = defaults();
     // The look of the default rendering, as its configuration layer sets it.
     overlay(&mut value, serde_json::json!({ "look": "neo" }));
@@ -50,7 +67,7 @@ fn render_animated(config: serde_json::Value, text: &str, animation: Option<Anim
         },
         id: "m",
     };
-    flowchart::render_with_animation(&ctx, animation).expect("renders")
+    draw(&ctx, animation).expect("renders")
 }
 
 fn render(config: serde_json::Value, text: &str) -> String {
@@ -727,6 +744,127 @@ mod hops {
         assert_eq!(
             rewritten(&rewrites, 0),
             Some("M0,0 L76,0 A6,6 0 0 1 88,0 L92,0 Q100,0 100,8 L100,100")
+        );
+    }
+}
+
+/// The length that the straight runs of two edges share, over all pairs of `ids`.
+fn drawn_twice(svg: &str, ids: &[&str]) -> f64 {
+    let runs: Vec<Vec<Run>> = ids.iter().map(|id| runs(path_of(svg, id))).collect();
+    let mut length = 0.0;
+    for (at, edge) in runs.iter().enumerate() {
+        for other in &runs[at + 1..] {
+            length += edge
+                .iter()
+                .flat_map(|&a| other.iter().map(move |&b| overlap(a, b)))
+                .sum::<f64>();
+        }
+    }
+    length
+}
+
+/// Paints the nodes `a`, `b` and `c` in a column beside `s`, with routes that lead their edges
+/// over one line into it, as a captured layout can have them.
+fn paint_shared_routes(
+    input: &Context<'_, FlowchartDiagram, Section<'_>>,
+    _: Option<Animation>,
+) -> Result<String, RenderError> {
+    let column = [("a", 0.0), ("b", 160.0), ("c", 320.0)];
+    let place = |(id, x, y): (&str, f64, f64)| serde_json::json!({ "id": id, "x": x, "y": y, "width": 200.0, "height": 100.0 });
+    let nodes: Vec<_> = [("s", 300.0, 160.0)]
+        .into_iter()
+        .chain(column.map(|(id, y)| (id, 0.0, y)))
+        .map(place)
+        .collect();
+    let edges = column.map(|(id, y)| {
+        let points = [
+            (200.0, y + 50.0),
+            (250.0, y + 50.0),
+            (250.0, 210.0),
+            (300.0, 210.0),
+        ]
+        .map(|(x, y)| serde_json::json!({ "x": x, "y": y }));
+        serde_json::json!({ "id": format!("L_{id}_s_0"), "points": points })
+    });
+    pilot::paint_captured(input, serde_json::json!({ "nodes": nodes, "edges": edges }))
+}
+
+#[test]
+fn a_captured_layout_draws_the_line_its_edges_share_once() {
+    let text = "flowchart LR\n  s\n  a --> s\n  b --> s\n  c --> s\n";
+    let ids = ["L_a_s_0", "L_b_s_0", "L_c_s_0"];
+    let apart = serde_json::json!({ "elk": { "mergeEdges": false } });
+    let apart = render_by(paint_shared_routes, apart, text, None);
+    let joined = render_by(paint_shared_routes, serde_json::json!({}), text, None);
+    assert!(drawn_twice(&apart, &ids) > 20.0);
+    assert!(drawn_twice(&joined, &ids) < 0.1);
+    assert_eq!(apart.matches("marker-end=").count(), 3);
+    assert_eq!(joined.matches("marker-end=").count(), 1);
+}
+
+/// TALA leads alike edges over one line on its own; the drawing shows that line once.
+#[cfg(feature = "tala")]
+mod tala {
+    use super::*;
+
+    fn render_tala(config: serde_json::Value, text: &str) -> String {
+        render_by(flowchart::render_with_tala, config, text, None)
+    }
+
+    /// Checks that the edges `ids`, which TALA leads into or out of one point, draw their shared
+    /// line once, with `markers` arrowheads, and do not without the setting.
+    fn check(text: &str, ids: &[&str], markers: usize) {
+        let apart = render_tala(serde_json::json!({ "elk": { "mergeEdges": false } }), text);
+        let joined = render_tala(serde_json::json!({}), text);
+        assert!(drawn_twice(&apart, ids) > 20.0, "{text}");
+        assert!(drawn_twice(&joined, ids) < 0.1, "{text}");
+        assert_eq!(joined.matches("marker-end=").count(), markers, "{text}");
+        // The layout is the same.
+        let size = |svg: &str| svg[svg.find("viewBox").expect("a view box")..][..60].to_owned();
+        assert_eq!(size(&apart), size(&joined));
+    }
+
+    #[test]
+    fn alike_edges_draw_the_line_they_share_once() {
+        check(
+            "flowchart LR\n  a --> s\n  b --> s\n  c --> s\n  s --> d\n  s --> e\n  s --> f\n",
+            &["L_a_s_0", "L_b_s_0", "L_c_s_0"],
+            4,
+        );
+        check(
+            "flowchart LR\n  a --> s\n  b --> s\n  c --> s\n  s --> d\n  s --> e\n  s --> f\n",
+            &["L_s_d_0", "L_s_e_0", "L_s_f_0"],
+            4,
+        );
+    }
+
+    /// ELK keeps these apart, but TALA has already led them over one line.
+    #[test]
+    fn edges_with_labels_and_on_cycles_share_a_line_too() {
+        check(
+            "flowchart LR\n  a -->|yes| b\n  a -->|no| c\n  b --> e{Check}\n  c --> e\n  e --> g[Retry]\n  g --> a\n",
+            &["L_a_b_0", "L_a_c_0"],
+            5,
+        );
+    }
+
+    #[test]
+    fn edges_that_differ_keep_their_lines() {
+        let text = "flowchart LR\n  a --> s\n  b -.-> s\n  c ==> s\n";
+        let joined = render_tala(serde_json::json!({}), text);
+        assert_eq!(joined.matches("marker-end=").count(), 3);
+        for id in ["L_a_s_0", "L_b_s_0", "L_c_s_0"] {
+            assert!(element_of(&joined, id).contains("marker-end="), "{id}");
+        }
+    }
+
+    #[test]
+    fn a_drawing_without_shared_lines_stays_as_it_is() {
+        let text = "flowchart LR\n  a --> b\n  b --> c\n";
+        let apart = serde_json::json!({ "elk": { "mergeEdges": false } });
+        assert_eq!(
+            render_tala(apart, text),
+            render_tala(serde_json::json!({}), text)
         );
     }
 }

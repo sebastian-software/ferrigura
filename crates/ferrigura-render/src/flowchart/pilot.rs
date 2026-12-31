@@ -8,6 +8,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::RenderError;
+use crate::animation::Animation;
 use crate::context::Context;
 use crate::unified::geom::{BBox, Point};
 use crate::unified::label::LabelLayout;
@@ -102,6 +103,21 @@ fn export_geometry(measured: &Measured) -> Value {
     json!({"nodes": nodes.collect::<Vec<_>>(), "edges": edges.collect::<Vec<_>>()})
 }
 
+/// Paints a flowchart whose routes are given, as TALA's are. Where they lead alike edges over one
+/// line, one of them draws it (`docs/diagrams/flowchart.md#merged-edges`).
+pub(super) fn paint(
+    input: &Flowchart<'_, '_>,
+    measured: &mut Measured,
+    config: &Config<'_>,
+    animation: Option<Animation>,
+    overridden: &dyn Fn(&str) -> bool,
+) -> Result<String, RenderError> {
+    if super::merge::wanted(config) {
+        super::merge::join_routed(&mut measured.data);
+    }
+    super::paint_measured(input, measured, config, animation, overridden)
+}
+
 /// Paints captured node boxes, routes and label centers through the normal SVG painter.
 ///
 /// # Errors
@@ -112,7 +128,7 @@ pub fn paint_captured(input: &Flowchart<'_, '_>, capture: Value) -> Result<Strin
     let mut measured = super::measure(input, false)?;
     let config = Config::of(input);
     apply(&mut measured, capture, &config, true)?;
-    super::paint_measured(input, &measured, &config, None, &|_| false)
+    paint(input, &mut measured, &config, None, &|_| false)
 }
 
 /// Measures a layout call after text measurement, without serializing or painting the result.
@@ -756,7 +772,7 @@ pub fn paint_source_layout(
     let mut measured = super::measure(input, false)?;
     let config = Config::of(input);
     apply_source_native(&mut measured, layout, &config)?;
-    super::paint_measured(input, &measured, &config, None, &|_| false)
+    paint(input, &mut measured, &config, None, &|_| false)
 }
 
 #[cfg(feature = "tala")]
@@ -972,8 +988,10 @@ pub fn tala_report(input: &Flowchart<'_, '_>) -> Result<TalaReport, RenderError>
             ))
         })
         .collect();
-    let svg = super::paint_measured(input, &measured, &config, None, &|_| false)?;
-    Ok((svg, outline_gaps(&measured), boxes))
+    // Of the routes as TALA has them, before the painting joins them.
+    let gaps = outline_gaps(&measured);
+    let svg = paint(input, &mut measured, &config, None, &|_| false)?;
+    Ok((svg, gaps, boxes))
 }
 
 #[cfg(feature = "tala")]
@@ -1032,7 +1050,7 @@ pub fn reference_tala(input: &Flowchart<'_, '_>) -> Result<String, RenderError> 
     let layout = ferrigura_tala::layout_with_presentation(&graph)
         .map_err(|error| RenderError::Layout(error.to_string()))?;
     apply_source_native(&mut measured, layout, &config)?;
-    super::paint_measured(input, &measured, &config, None, &|_| false)
+    paint(input, &mut measured, &config, None, &|_| false)
 }
 
 #[cfg(test)]
