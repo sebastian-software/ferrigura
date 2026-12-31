@@ -496,9 +496,15 @@ pub(crate) fn remove_directives(text: &str) -> Cow<'_, str> {
 
 /// A part that is missing in a text: its length, and the offset where it stood.
 #[derive(Debug, Clone, Copy)]
-struct Cut {
-    at: usize,
-    len: usize,
+pub(crate) struct Cut {
+    pub at: usize,
+    pub len: usize,
+}
+
+/// The offset in a text of the character at `offset` of that text without `cuts`.
+pub(crate) fn uncut(offset: usize, cuts: &[Cut]) -> usize {
+    let before = cuts.partition_point(|cut| cut.at <= offset);
+    offset + cuts[..before].iter().map(|cut| cut.len).sum::<usize>()
 }
 
 /// `text` without its directives, which are added to `cuts`.
@@ -544,9 +550,16 @@ fn without_leading_space(text: Cow<'_, str>) -> (Cow<'_, str>, usize) {
     (text, lead)
 }
 
-/// `text` without its comment lines, which are added to `cuts`. With `keep_lines`, their line breaks
-/// stay.
-fn without_comments<'a>(text: &'a str, keep_lines: bool, cuts: &mut Vec<Cut>) -> Cow<'a, str> {
+/// `text` without its comment lines, which are added to `cuts`.
+///
+/// The reference takes the line break after a comment along, also when the comment comes after
+/// U+2028 or U+2029, which end a line for its pattern only. The next line then goes on in the one
+/// before the comment. With `keep_lines` that line break stays, and no line joins another.
+pub(crate) fn without_comments<'a>(
+    text: &'a str,
+    keep_lines: bool,
+    cuts: &mut Vec<Cut>,
+) -> Cow<'a, str> {
     if !text.contains("%%") {
         return Cow::Borrowed(text);
     }
@@ -556,14 +569,12 @@ fn without_comments<'a>(text: &'a str, keep_lines: bool, cuts: &mut Vec<Cut>) ->
     loop {
         if let Some(end) = comment_match_end(text, at) {
             out.push_str(&text[copied..at]);
+            let joins = text[..at].ends_with(['\u{2028}', '\u{2029}']);
+            copied = end - usize::from(keep_lines && joins && text[..end].ends_with('\n'));
             cuts.push(Cut {
                 at: out.len(),
-                len: end - at,
+                len: copied - at,
             });
-            if keep_lines {
-                out.extend(text[at..end].matches('\n'));
-            }
-            copied = end;
             at = end;
             continue;
         }
@@ -583,11 +594,6 @@ fn without_comments<'a>(text: &'a str, keep_lines: bool, cuts: &mut Vec<Cut>) ->
     Cow::Owned(out)
 }
 
-/// `text` with its comment lines empty.
-pub(crate) fn blank_comments(text: &str) -> Cow<'_, str> {
-    without_comments(text, true, &mut Vec::new())
-}
-
 /// The text that a parser reads, as `preprocessDiagram` leaves it: without its directives, its
 /// comment lines and the whitespace at its start. It knows where each part of it stood, so that an
 /// error names the position in the text as written.
@@ -602,10 +608,12 @@ pub(crate) struct Visible<'a> {
 impl<'a> Visible<'a> {
     pub(crate) fn new(prepared: &'a Prepared) -> Self {
         let (mut directives, mut comments) = (Vec::new(), Vec::new());
+        // The reader of the blocks goes line by line and joins none.
+        let keep_lines = prepared.has_blocks();
         let text = match without_directives(&prepared.text, &mut directives) {
-            Cow::Borrowed(text) => without_comments(text, false, &mut comments),
+            Cow::Borrowed(text) => without_comments(text, keep_lines, &mut comments),
             Cow::Owned(text) => {
-                Cow::Owned(without_comments(&text, false, &mut comments).into_owned())
+                Cow::Owned(without_comments(&text, keep_lines, &mut comments).into_owned())
             }
         };
         let (text, lead) = without_leading_space(text);
@@ -627,10 +635,7 @@ impl<'a> Visible<'a> {
     fn written_offset(&self, offset: usize) -> usize {
         [&self.comments, &self.directives]
             .into_iter()
-            .fold(offset + self.lead, |offset, cuts| {
-                let before = cuts.partition_point(|cut| cut.at <= offset);
-                offset + cuts[..before].iter().map(|cut| cut.len).sum::<usize>()
-            })
+            .fold(offset + self.lead, |offset, cuts| uncut(offset, cuts))
     }
 
     /// An error of a grammar that read [`encoded`](Self::encoded), at its place in the text as
@@ -1002,8 +1007,7 @@ pub(crate) fn encode_entities(text: &str) -> String {
 /// The statements whose color can end in a semicolon.
 const STYLE_WORDS: [&str; 2] = ["style", "classDef"];
 
-/// [`encode_entities`] line by line. A copy goes on from the line where it was made.
-#[derive(Clone, Copy)]
+/// [`encode_entities`] line by line.
 pub(crate) struct LineEncoder {
     dialects: EncodeDialects,
     /// Whether the text has something to encode.

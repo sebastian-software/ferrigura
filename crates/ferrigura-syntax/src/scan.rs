@@ -38,6 +38,20 @@ impl<S: Copy> StateStack<S> {
     pub(crate) fn pop(&mut self) {
         self.pushed.pop();
     }
+
+    /// How many states are on top of the base.
+    pub(crate) fn depth(&self) -> usize {
+        self.pushed.len()
+    }
+
+    /// Takes back what one rule did to the stack, which leaves at most one state and enters at most
+    /// one: the stack had `depth` states on top of the base, and `top` on top.
+    pub(crate) fn undo_rule(&mut self, depth: usize, top: S) {
+        self.pushed.truncate(depth.saturating_sub(1));
+        if depth > 0 {
+            self.pushed.push(top);
+        }
+    }
 }
 
 /// Byte length of `literal` if `rest` starts with it.

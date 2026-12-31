@@ -278,6 +278,8 @@ pub(crate) struct Along {
     first_graph: bool,
     /// The opener that the last call returned.
     opener: Option<usize>,
+    /// Whether it stopped at a text that no rule takes.
+    failed: bool,
 }
 
 impl Along {
@@ -287,6 +289,7 @@ impl Along {
             states: StateStack::new(State::Initial),
             first_graph: true,
             opener: None,
+            failed: false,
         }
     }
 }
@@ -295,32 +298,53 @@ impl embed::Along for Along {
     fn next_opener(&mut self, text: &str) -> Option<usize> {
         let mut lexer = Lexer {
             pos: self.pos,
-            states: self.states.clone(),
+            states: std::mem::replace(&mut self.states, StateStack::new(State::Initial)),
             first_graph: self.first_graph,
             index: Index::new(text, self.pos),
             dialect: &FLOWCHART,
         };
-        loop {
-            if self.opener != Some(self.pos)
+        let found = loop {
+            let start = lexer.pos;
+            if self.opener != Some(start)
                 && lexer.takes_block()
-                && opener_at(text, self.pos, Host::Flowchart).is_some()
+                && opener_at(text, start, Host::Flowchart).is_some()
             {
-                self.opener = Some(self.pos);
-                return self.opener;
+                self.opener = Some(start);
+                break self.opener;
             }
-            // An error is found again when the text is parsed, which reports it.
-            lexer.token(text).ok()?;
+            let (depth, state) = (lexer.states.depth(), lexer.states.top());
+            let first_graph = lexer.first_graph;
+            if lexer.token(text).is_err() {
+                // The parser finds the error again and reports it.
+                self.failed = true;
+                break None;
+            }
             if lexer.pos == text.len() {
-                return None;
+                lexer.pos = start;
+                lexer.states.undo_rule(depth, state);
+                lexer.first_graph = first_graph;
+                break None;
             }
-            self.pos = lexer.pos;
-            self.states.clone_from(&lexer.states);
-            self.first_graph = lexer.first_graph;
-        }
+        };
+        self.pos = lexer.pos;
+        self.states = lexer.states;
+        self.first_graph = lexer.first_graph;
+        found
     }
 
-    fn position(&self) -> usize {
-        self.pos
+    fn goes_on_after(&self, line: &str) -> bool {
+        if self.failed {
+            return false;
+        }
+        match self.states.top() {
+            State::AccDescrMulti => line.contains('}'),
+            State::ShapeData => line.contains(['}', '^', '"']),
+            State::ShapeDataStr | State::Quoted => line.contains('"'),
+            State::CallbackName => line.contains('('),
+            State::CallbackArgs => line.contains(')'),
+            State::MdString => line.contains(['`', '"']),
+            _ => true,
+        }
     }
 }
 

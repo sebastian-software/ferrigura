@@ -452,13 +452,15 @@ fn descr_len(rest: &str) -> Option<usize> {
 /// `[\s\S]*?\n\s*"end note"`: the lazy match up to the first line break that is followed by blanks
 /// and the words `end note`. Returns the length, which ends with `end note`.
 fn end_note_len(rest: &str) -> Option<usize> {
-    rest.char_indices()
-        .filter(|&(_, c)| c == '\n')
-        .find_map(|(index, _)| {
-            let after = index + 1;
-            let at_word = after + ws_len(&rest[after..]);
-            ci_word(&rest[at_word..], "end note").map(|len| at_word + len)
-        })
+    let mut at = 0;
+    loop {
+        at += rest[at..].find('\n')?;
+        // The other line breaks of a run of blanks lead to the same word.
+        at += ws_len(&rest[at..]);
+        if let Some(len) = ci_word(&rest[at..], "end note") {
+            return Some(at + len);
+        }
+    }
 }
 
 /// The lexer. It reads the prepared text from the start and yields the tokens of the grammar.
@@ -1065,6 +1067,19 @@ pub(crate) struct Along {
     states: StateStack<State>,
     /// The opener that the last call returned.
     opener: Option<usize>,
+    stop: Stop,
+}
+
+/// Why [`Along`] stopped, which says what it takes to go on.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Stop {
+    /// Before a token that the next lines can be a part of. Its start condition says how it ends.
+    Open,
+    /// Before the quote of a string that is not closed so far. Without an end, the quote is a part
+    /// of an id.
+    OpenString,
+    /// No rule takes the text.
+    Error,
 }
 
 impl Along {
@@ -1073,6 +1088,7 @@ impl Along {
             pos: 0,
             states: StateStack::new(State::Initial),
             opener: None,
+            stop: Stop::Open,
         }
     }
 }
@@ -1081,30 +1097,59 @@ impl embed::Along for Along {
     fn next_opener(&mut self, text: &str) -> Option<usize> {
         let mut lexer = Lexer {
             pos: self.pos,
-            states: self.states.clone(),
+            states: std::mem::replace(&mut self.states, StateStack::new(State::Initial)),
             done: false,
             tokens: Vec::new(),
             index: Index::new(text, self.pos),
         };
-        loop {
-            if self.opener != Some(self.pos)
+        let found = loop {
+            let start = lexer.pos;
+            if self.opener != Some(start)
                 && lexer.takes_block()
-                && opener_at(text, self.pos, Host::State).is_some()
+                && opener_at(text, start, Host::State).is_some()
             {
-                self.opener = Some(self.pos);
-                return self.opener;
+                self.opener = Some(start);
+                break self.opener;
             }
-            // An error is found again when the text is parsed, which reports it.
-            lexer.token(text).ok()?;
+            let (depth, state) = (lexer.states.depth(), lexer.states.top());
+            if state == State::Initial
+                && let Some(string) = text[start..].strip_prefix('"')
+                && !string.contains('"')
+            {
+                self.stop = Stop::OpenString;
+                break None;
+            }
+            if lexer.token(text).is_err() {
+                // The parser finds the error again and reports it. A note without its end is none
+                // yet.
+                self.stop = if state == State::NoteText {
+                    Stop::Open
+                } else {
+                    Stop::Error
+                };
+                break None;
+            }
             if lexer.pos == text.len() {
-                return None;
+                lexer.pos = start;
+                lexer.states.undo_rule(depth, state);
+                self.stop = Stop::Open;
+                break None;
             }
-            self.pos = lexer.pos;
-            self.states.clone_from(&lexer.states);
-        }
+        };
+        self.pos = lexer.pos;
+        self.states = lexer.states;
+        found
     }
 
-    fn position(&self) -> usize {
-        self.pos
+    fn goes_on_after(&self, line: &str) -> bool {
+        match (self.stop, self.states.top()) {
+            (Stop::Error, _) => false,
+            (Stop::OpenString, _) | (_, State::Quoted | State::FloatingNote) => line.contains('"'),
+            (_, State::AccDescrMultiline) => line.contains('}'),
+            (_, State::NoteText) => {
+                ci_word(line.trim_start_matches(is_js_space), "end note").is_some()
+            }
+            _ => true,
+        }
     }
 }

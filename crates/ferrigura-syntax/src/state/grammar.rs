@@ -86,7 +86,11 @@ pub(crate) struct Parser<'a> {
 }
 
 impl<'a> Parser<'a> {
-    pub(crate) fn new(source: Source<'a>, tokens: Vec<Token<'a>>, bodies: &'a [Body]) -> Self {
+    pub(crate) fn new(
+        source: Source<'a>,
+        tokens: Vec<Token<'a>>,
+        bodies: Option<&'a [Body]>,
+    ) -> Self {
         let has_blocks = tokens.iter().any(|token| token.kind == Kind::Block);
         Self {
             source,
@@ -298,6 +302,7 @@ impl<'a> Parser<'a> {
         let token = self.token();
         let block = self.bodies.block(token.value, token.start);
         let error = |message: String| self.source.error(token.start, message);
+        let block = block.map_err(error)?;
         let id = block.id.clone();
         if id == "root" {
             return Err(error("The id `root` belongs to the diagram itself. Give the `mermaid root` block another id.".to_owned()));

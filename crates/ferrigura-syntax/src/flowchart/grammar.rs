@@ -51,7 +51,7 @@ pub(crate) fn parse_text(
     text: &str,
     line_offset: usize,
     title: String,
-    blocks: &[Body],
+    blocks: Option<&[Body]>,
     options: Options,
     security_level: SecurityLevel,
 ) -> Result<(FlowchartDiagram, Vec<String>), FlowchartError> {
@@ -350,10 +350,15 @@ impl<'a> Parser<'a> {
     fn block(&mut self) -> Result<Statement, FlowchartError> {
         let token = &self.tokens[self.pos];
         let block = self.bodies.block(&token.value, token.start);
+        let block = block
+            .map_err(|message| FlowchartError::Syntax(self.source.error(token.start, message)))?;
         let id = block.id.clone();
         let added = self.db.add_block(block);
         self.db(added)?;
         self.take();
+        while self.kind() == Kind::Space {
+            self.take();
+        }
         self.separator()?;
         Ok(Statement::Nodes(vec![id]))
     }

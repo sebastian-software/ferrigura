@@ -54,7 +54,7 @@ pub fn parse_prepared_with_warnings(
         .as_deref()
         .map(sanitize_text)
         .unwrap_or_default();
-    let blocks = prepared.blocks.as_deref().unwrap_or_default();
+    let blocks = prepared.blocks.as_deref();
     build(&text, prepared.line_offset, title, blocks).map_err(|error| visible.error(error))
 }
 
@@ -62,7 +62,7 @@ pub fn parse_prepared_with_warnings(
 /// removal, no entity encoding, no line break. It is the entry point of the ported specs, which
 /// call the reference's parser directly. [`parse`] is the entry point for diagram text.
 pub fn parse_grammar(text: &str) -> Result<StateDiagram, ParseError> {
-    build(text, 0, String::new(), &[]).map(|(diagram, _)| diagram)
+    build(text, 0, String::new(), None).map(|(diagram, _)| diagram)
 }
 
 /// The grammar and the DB over prepared text, with the warnings of the grammar.
@@ -70,7 +70,7 @@ fn build(
     text: &str,
     line_offset: usize,
     title: String,
-    blocks: &[Body],
+    blocks: Option<&[Body]>,
 ) -> Result<(StateDiagram, Vec<String>), ParseError> {
     let source = Source::new(text, line_offset);
     let tokens = scanner::tokenize(text).map_err(|error| grammar::scan_error(&source, error))?;

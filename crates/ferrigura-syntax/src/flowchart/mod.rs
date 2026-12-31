@@ -93,7 +93,7 @@ pub fn parse_grammar(text: &str) -> Result<FlowchartDiagram, FlowchartError> {
         &text,
         0,
         String::new(),
-        &[],
+        None,
         Options::default(),
         SecurityLevel::Strict,
     )
@@ -145,7 +145,7 @@ pub fn parse_prepared_with_warnings_and_security(
         &text,
         prepared.line_offset,
         title,
-        prepared.blocks.as_deref().unwrap_or_default(),
+        prepared.blocks.as_deref(),
         options,
         security_level,
     )

@@ -20,7 +20,7 @@ Jison, Chevrotain and Langium lexers try their rules in the written order and ta
 
 ### Comments and directives end where JavaScript's line terminators end
 
-`cleanupComments` removes `%%` lines with a regular expression in multiline mode, and JavaScript's `^` also matches after U+2028 and U+2029, so a comment can start after a line separator. The directive pattern stops at U+2028, U+2029 and a bare CR. The preprocessor looks after every line terminator JavaScript knows. **Where:** `crates/ferrigura-syntax/src/preprocess.rs` (`loose_directive_len`).
+`cleanupComments` removes `%%` lines with a regular expression in multiline mode, and JavaScript's `^` also matches after U+2028 and U+2029, so a comment can start after a line separator. The expression takes the line break after the comment along, and the next line then goes on in the one before the comment. A text with embedded diagrams keeps that line break. The directive pattern stops at U+2028, U+2029 and a bare CR. The preprocessor looks after every line terminator JavaScript knows. **Where:** `crates/ferrigura-syntax/src/preprocess.rs` (`loose_directive_len`).
 
 ### Detectors are stricter than lexers
 
