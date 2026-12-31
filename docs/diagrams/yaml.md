@@ -63,7 +63,7 @@ The boxes are where the [JSON diagram](./json.md#layout) puts them, with more ro
 
 - **One line for each value.** All aliases of a value share a line, which enters the box beside the line from its row. The aliases that are less deep than the value enter at the same side as that line, and the others at the opposite side. So a value that many aliases use has two lines at most.
 - **No line of an alias runs through a box or along another line.** It runs between two depths, and passes a depth in the gap between two of its boxes. It can cross other lines, always at a right angle.
-- **Tracks.** Next to the boxes of each depth there are up to 40 tracks for these lines, 10 px apart, or closer when they would take more than 200 px. Lines that are not side by side share a track, and beyond 40 the rest share the last one.
+- **Tracks.** Next to the boxes of each depth there are tracks for these lines, 10 px apart, or as close as 5 px when they would take more than 200 px. Lines that are not side by side share a track.
 
 ## Differences from Mermaid
 

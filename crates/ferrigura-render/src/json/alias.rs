@@ -7,7 +7,8 @@
 //! both sides of it, and the tracks of the tree's own lines between them. A line passes the middle
 //! part straight, at a place where no line of the tree runs along.
 
-use std::collections::BTreeMap;
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BinaryHeap};
 
 use super::layout::Node;
 
@@ -20,11 +21,15 @@ const FIRST_TRACK: f64 = 20.0;
 /// The distance between two tracks.
 const TRACK_PITCH: f64 = 10.0;
 
-/// The most tracks next to a box. The lines beyond them share one.
-const MOST_TRACKS: usize = 40;
-
-/// The length that the tracks take at most: more of them move closer together.
+/// The length that the tracks take before they move closer together.
 const TRACKS_LENGTH: f64 = 200.0;
+
+/// The least distance between two tracks. Every line needs a box to refer to, so a drawing with many
+/// tracks is large across too.
+const LEAST_PITCH: f64 = 5.0;
+
+/// How many tracks are searched for a free place. The lines beyond them take further ones in order.
+const SEARCHED_TRACKS: usize = 40;
 
 /// Places that are closer than this are the same.
 const SAME: f64 = 0.05;
@@ -48,14 +53,24 @@ pub(super) enum End {
 /// The aliases of one value whose lines enter its boxes on the same side.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Reference {
-    /// Each alias: its box, and where its line leaves across, from the origin of the box.
-    pub from: Vec<(usize, f64)>,
+    /// Each alias.
+    pub from: Vec<Alias>,
     /// The boxes of the value, in order. All of them have the same depth.
     pub to: Vec<Entry>,
     /// The side where the line enters. It is `Start` for the aliases that are less deep than the
     /// value: they leave their box at its end. So do those of the same depth, and the deeper ones
     /// leave at the start.
     pub side: End,
+}
+
+/// Where the line of an alias starts.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct Alias {
+    pub node: usize,
+    /// Which one of the lines of the box it is.
+    pub exit: usize,
+    /// Where it leaves across, from the origin of the box.
+    pub at: f64,
 }
 
 /// Where a line enters a box.
@@ -183,7 +198,7 @@ pub(super) fn tracks_length(count: usize) -> f64 {
 }
 
 fn pitch(count: usize) -> f64 {
-    TRACK_PITCH.min(TRACKS_LENGTH / count.saturating_sub(1).max(1) as f64)
+    (TRACKS_LENGTH / count.saturating_sub(1).max(1) as f64).clamp(LEAST_PITCH, TRACK_PITCH)
 }
 
 /// Finds the ways of the lines of `references` between the boxes with the origins `across`.
@@ -258,10 +273,10 @@ impl Boxes<'_> {
                 let place = across[entry.node] + entry.at;
                 taken[depth - reference.near()].push((place, Some(index)));
             }
-            for &(node, at) in &reference.from {
-                let own = nodes[node].depth;
+            for alias in &reference.from {
+                let own = nodes[alias.node].depth;
                 let channel = own - usize::from(own > depth);
-                taken[channel].push((across[node] + at, Some(index)));
+                taken[channel].push((across[alias.node] + alias.at, Some(index)));
             }
         }
         for lines in &mut taken {
@@ -282,9 +297,9 @@ impl Boxes<'_> {
         let (leaves, joins): (Vec<f64>, Vec<Option<usize>>) = reference
             .from
             .iter()
-            .map(|&(node, at)| {
-                let step = nodes[node].depth.abs_diff(depth).checked_sub(1);
-                (across[node] + at, step)
+            .map(|alias| {
+                let step = nodes[alias.node].depth.abs_diff(depth).checked_sub(1);
+                (across[alias.node] + alias.at, step)
             })
             .unzip();
         let leaving = |step: Option<usize>| {
@@ -405,10 +420,7 @@ fn take(lines: &mut Taken, place: f64, owner: usize) {
 /// The place nearest to `wish` between the two ends of `room` that keeps its distance from the lines
 /// `taken`, except for those of `owner`.
 fn free(taken: &[&Taken], owner: usize, wish: f64, room: (f64, f64)) -> Option<f64> {
-    if room.0 > room.1 {
-        return None;
-    }
-    let wish = wish.clamp(room.0, room.1);
+    let wish = wish.max(room.0).min(room.1);
     let before = Some(pass(taken, owner, wish, -1.0)).filter(|place| *place >= room.0);
     let after = Some(pass(taken, owner, wish, 1.0)).filter(|place| *place <= room.1);
     match (before, after) {
@@ -452,15 +464,16 @@ fn pass(taken: &[&Taken], owner: usize, wish: f64, sign: f64) -> f64 {
     }
 }
 
-/// Gives each run the first track, counted from the boxes, on which it touches no other one. The
-/// short runs come first, so a line around another one is outside of it. Returns the number of
-/// tracks.
+/// Gives each run a track, counted from the boxes, on which it touches no other one. The short runs
+/// come first and take the first free track, so a line around another one is outside of it. Returns
+/// the number of tracks.
 fn assign(mut runs: Vec<&mut Run>) -> usize {
     let length = |run: &Run| run.ends().map_or(0.0, |(first, last)| last - first);
     runs.sort_by(|a, b| length(a).total_cmp(&length(b)));
     // The runs of each track: the end of each one by its start.
     let mut tracks: Vec<BTreeMap<i64, f64>> = Vec::new();
-    for (index, run) in runs.into_iter().enumerate() {
+    let mut others = Vec::new();
+    for run in runs {
         let Some((first, last)) = run.ends() else {
             continue;
         };
@@ -473,18 +486,29 @@ fn assign(mut runs: Vec<&mut Run>) -> usize {
         };
         run.track = match tracks.iter().position(is_free) {
             Some(track) => track,
-            None if tracks.len() < MOST_TRACKS => {
+            None if tracks.len() < SEARCHED_TRACKS => {
                 tracks.push(BTreeMap::new());
                 tracks.len() - 1
             }
             None => {
-                run.track = index % MOST_TRACKS;
+                others.push((key(start), key(last), run));
                 continue;
             }
         };
         tracks[run.track].insert(key(first), last);
     }
-    tracks.len()
+    // From one end across to the other one, a run takes the track that has been free for longest.
+    others.sort_by_key(|(start, ..)| *start);
+    let mut count = tracks.len();
+    let mut used: BinaryHeap<Reverse<(i64, usize)>> = BinaryHeap::new();
+    for (start, last, run) in others {
+        let is_free = used.peek().is_some_and(|Reverse((end, _))| *end < start);
+        let free = if is_free { used.pop() } else { None };
+        run.track = free.map_or(count, |Reverse((_, track))| track);
+        count = count.max(run.track + 1);
+        used.push(Reverse((last, run.track)));
+    }
+    count
 }
 
 fn key(place: f64) -> i64 {
@@ -607,9 +631,7 @@ impl Route {
             });
         }
         // The other boxes of the value: from the place where the first alias reaches the last track.
-        let Some(&alias) = order.first() else {
-            return parts;
-        };
+        let alias = order[0];
         for index in (0..self.entries.len()).filter(|index| *index != middle) {
             let mut bends = Vec::new();
             let (from, place) = if self.joins[alias].is_some() {

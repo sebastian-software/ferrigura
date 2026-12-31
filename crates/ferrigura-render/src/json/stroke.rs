@@ -25,20 +25,19 @@ const SAME: f64 = 0.01;
 impl Stroke {
     /// Adds a part, with the radius of the turn at each of its points.
     pub fn add(&mut self, points: &[(Point, f64)]) {
-        let Some(&(mut at, _)) = points.first() else {
-            return;
-        };
-        for index in 1..points.len() {
-            let (point, radius) = points[index];
+        let mut at: Option<Point> = None;
+        for (index, &(point, radius)) in points.iter().enumerate() {
+            let Some(from) = at.replace(point) else {
+                continue;
+            };
             let turn = points
                 .get(index + 1)
                 .and_then(|(next, _)| rounded_corner(points[index - 1].0, point, *next, radius));
             let Some(turn) = turn else {
-                self.straight(at, point);
-                at = point;
+                self.straight(from, point);
                 continue;
             };
-            self.straight(at, turn.start);
+            self.straight(from, turn.start);
             let key = [turn.start.x, turn.start.y, turn.end.x, turn.end.y].map(key);
             if self.turns.insert(key) {
                 self.move_to(turn.start);
@@ -52,7 +51,7 @@ impl Stroke {
                 );
                 self.pen = Some(turn.end);
             }
-            at = turn.end;
+            at = Some(turn.end);
         }
     }
 

@@ -1011,3 +1011,35 @@ fn an_alias_of_a_folded_value_has_no_line() {
     assert_eq!(count("list[0]@{ view: collapsed }\n"), 4);
     assert_eq!(count("list@{ view: collapsed }\n"), 2);
 }
+
+#[test]
+fn many_lines_of_aliases_have_a_track_of_their_own() {
+    // Each line is around the ones before it, so all of them are beside each other. The second
+    // group is below the first one.
+    let mut text = String::from("yaml\n");
+    for group in ["a", "b"] {
+        for index in 0..60 {
+            let _ = writeln!(text, "{group}{index}: &{group}{index} {{x: 1}}");
+        }
+        let _ = writeln!(text, "{group}s:");
+        for index in (0..60).rev() {
+            let _ = writeln!(text, "  l{index}: *{group}{index}");
+        }
+    }
+    let down = text.replacen('\n', "\ndirection TB\n", 1);
+    for text in [text, down] {
+        let svg = draw(&text);
+        check_drawing(&text, &svg);
+        let document = Document::parse(&svg).unwrap();
+        assert_eq!(all(&document, "json-alias").len(), 120);
+    }
+}
+
+#[test]
+fn many_aliases_in_a_box_take_linear_time() {
+    let started = std::time::Instant::now();
+    let svg = draw(&format!("yaml\n&all [{}]", "*all,".repeat(20_000)));
+    assert_eq!(svg.matches("json-port").count(), 20_001);
+    let elapsed = started.elapsed();
+    assert!(elapsed.as_secs() < 20, "{elapsed:?}");
+}

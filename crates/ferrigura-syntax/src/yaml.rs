@@ -486,6 +486,9 @@ struct State {
     last_node_span: Span,
     last_node_start: usize,
     mode: Mode,
+    /// The mappings that were started for an anchor before a node that is none, and that node. In
+    /// the order of the mappings.
+    stand_ins: Vec<(usize, Node)>,
 }
 
 /// The reader's state, saved and restored by `js-yaml` when it reads a node twice.
@@ -540,6 +543,7 @@ impl State {
             last_node_span: (1, 0),
             last_node_start: 0,
             mode,
+            stand_ins: Vec::new(),
         }
     }
 
@@ -1273,6 +1277,8 @@ impl State {
         self.sequence_keys.truncate(sequences_len);
         self.mappings.truncate(mappings_len);
         self.mapping_spans.truncate(mappings_len);
+        let kept = self.stand_ins.partition_point(|(id, _)| *id < mappings_len);
+        self.stand_ins.truncate(kept);
         self.remaining_key_bytes = remaining_key_bytes;
         self.restore(fallback);
         Ok(false)
@@ -1550,6 +1556,7 @@ impl State {
                 self.position += 1;
                 ch = following;
             } else {
+                let start = self.mark();
                 if !self.compose_node(flow_indent, Context::FlowOut, false, true)? {
                     break;
                 }
@@ -1585,19 +1592,14 @@ impl State {
                             self.error("can not read an implicit mapping pair; a colon is missed")
                         );
                     } else {
-                        // A plain node, not a mapping: its result is the node's.
-                        self.tag = saved_tag;
-                        self.anchor = saved_anchor;
-                        return Ok(true);
+                        return self.end_without_mapping(saved_tag, saved_anchor, pairs, start);
                     }
                 } else if detected {
                     return Err(self.error(
                         "can not read a block mapping entry; a multiline key may not be an implicit key",
                     ));
                 } else {
-                    self.tag = saved_tag;
-                    self.anchor = saved_anchor;
-                    return Ok(true);
+                    return self.end_without_mapping(saved_tag, saved_anchor, pairs, start);
                 }
             }
 
@@ -1642,6 +1644,25 @@ impl State {
             self.result = Node::Mapping(pairs_id);
         }
         Ok(detected)
+    }
+
+    /// The end of [`State::read_block_mapping`] at a node that is no key: the result is that node's.
+    /// `pairs` is the mapping that was started for the anchor.
+    fn end_without_mapping(
+        &mut self,
+        tag: Option<Cow<'static, str>>,
+        anchor: Option<String>,
+        pairs: Option<usize>,
+        start: Mark,
+    ) -> Res<bool> {
+        if self.mode == Mode::Document
+            && let Some((name, pairs)) = anchor.as_ref().zip(pairs)
+        {
+            self.give_anchor_to_node(name, pairs, start)?;
+        }
+        self.tag = tag;
+        self.anchor = anchor;
+        Ok(true)
     }
 
     /// `storeMappingPair`: the key as an interned string ID, and the pair if the key is new.

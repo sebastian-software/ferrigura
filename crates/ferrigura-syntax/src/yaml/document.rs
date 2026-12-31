@@ -64,11 +64,49 @@ impl State {
     }
 
     pub(super) fn write_alias(&mut self, name: String, node: Node, mark: Mark) -> Res<Node> {
-        if self.anchor.is_some() {
-            return Err(error_at(mark, "an alias cannot have an anchor of its own"));
-        }
         let span = mark.span();
+        if self.anchor.is_some() {
+            return Err(anchor_of_alias(span));
+        }
         Ok(self.write(Written::Alias(Alias { name, node, span })))
+    }
+
+    /// Gives the anchor `name` to the node that was just read, which starts at `start`. The anchor
+    /// is on a line before it, and so it was given to the mapping `stand_in` first, which could have
+    /// started there. The aliases in the node have that mapping.
+    pub(super) fn give_anchor_to_node(
+        &mut self,
+        name: &str,
+        stand_in: usize,
+        start: Mark,
+    ) -> Res<()> {
+        if self.anchor.is_some() {
+            return Err(error_at(start, "duplication of an anchor property"));
+        }
+        match self.result {
+            Node::Written(id) if let Written::Alias(alias) = &self.written[id] => {
+                Err(anchor_of_alias(alias.span))
+            }
+            node @ (Node::Sequence(_) | Node::Mapping(_)) => {
+                // An entry of the node can have taken the name since.
+                let holder = self.anchor_map.get(name);
+                if matches!(holder, Some(Node::Mapping(id)) if *id == stand_in) {
+                    self.store_anchor(name, node);
+                }
+                self.stand_ins.push((stand_in, node));
+                Ok(())
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// The node that an alias refers to, for a mapping that only stood in for it.
+    fn settled(&self, node: Node) -> Node {
+        let Node::Mapping(id) = node else {
+            return node;
+        };
+        let found = self.stand_ins.binary_search_by_key(&id, |(id, _)| *id);
+        found.map_or(node, |at| self.stand_ins[at].1)
     }
 
     /// The error for the alias at `mark`, whose name no anchor has.
@@ -222,12 +260,19 @@ fn quoted(c: u8) -> String {
 }
 
 fn error_at(mark: Mark, message: impl Into<String>) -> YamlError {
-    let (line, column) = mark.span();
+    error_in(mark.span(), message)
+}
+
+fn error_in((line, column): Span, message: impl Into<String>) -> YamlError {
     YamlError {
         line,
         column,
         message: message.into(),
     }
+}
+
+fn anchor_of_alias(alias: Span) -> YamlError {
+    error_in(alias, "an alias cannot have an anchor of its own")
 }
 
 /// Makes the values of the diagram from the nodes.
@@ -281,7 +326,7 @@ impl Builder<'_> {
 
     /// What an alias stands for.
     fn target(&mut self, node: Node, span: Span) -> Res<JsonTarget> {
-        let (id, empty) = match node {
+        let (id, empty) = match self.state.settled(node) {
             Node::Sequence(id) => {
                 let empty = self.state.sequences[id].is_empty();
                 (
@@ -335,10 +380,7 @@ impl Builder<'_> {
     }
 }
 
-fn charge(budget: &mut ExpandBudget, text: &str, (line, column): Span) -> Res<()> {
-    budget.take_bytes(text.len()).map_err(|message| YamlError {
-        line,
-        column,
-        message: message.to_owned(),
-    })
+fn charge(budget: &mut ExpandBudget, text: &str, span: Span) -> Res<()> {
+    let charged = budget.take_bytes(text.len());
+    charged.map_err(|message| error_in(span, message))
 }

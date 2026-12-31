@@ -8,7 +8,7 @@ use crate::svg::{escape_into, label_text_into, number, push_number};
 use crate::unified::geom::Point;
 use crate::unified::path::{generate_rounded_path, generate_rounded_path_joined};
 
-use super::alias::{End, Entry, Reference};
+use super::alias::{Alias, End, Entry, Reference};
 use super::boxes::Kind;
 use super::card::{Card, CardRow, PADDING_X, SWATCH, SWATCH_GAP};
 use super::layout::{self, Link, Node, Places};
@@ -220,13 +220,9 @@ pub(super) fn draw(
             for part in parts {
                 let mut points = Vec::with_capacity(part.bends.len() + 2);
                 if let Some(alias) = part.from {
-                    let (index, at) = reference.from[alias];
-                    let exit = exits[index].iter().find(|exit| {
-                        exit.way != Way::Child && leaves(&cards[index], exit, direction) == at
-                    });
-                    let lead =
-                        exit.map(|exit| lead(&cards[index], corners[index], exit, direction));
-                    points.extend(lead.into_iter().flatten().map(|point| (point, EDGE_RADIUS)));
+                    let Alias { node, exit, .. } = reference.from[alias];
+                    let lead = lead(&cards[node], corners[node], &exits[node][exit], direction);
+                    points.extend(lead.into_iter().map(|point| (point, EDGE_RADIUS)));
                 }
                 points.extend(part.bends.iter().map(|bend| {
                     let point = direction.point(bend.along, bend.across);
@@ -287,7 +283,9 @@ fn exits(card: &Card<'_>, cards: &[Card<'_>], direction: Direction) -> Vec<Exit>
         }
     });
     let aliases = card.rows.iter().enumerate().filter_map(|(row, of)| {
-        let to = *of.of.refers_to.as_ref()?.first()?;
+        let Some(&[to, ..]) = of.of.refers_to.as_deref() else {
+            return None;
+        };
         let (way, side) = if cards[to].of.depth < card.of.depth {
             (Way::Back, Side::Left)
         } else {
@@ -345,11 +343,12 @@ fn references(cards: &[Card<'_>], exits: &[Vec<Exit>], direction: Direction) -> 
     // How many lines enter a box on one side.
     let mut entered: HashMap<(usize, bool), usize> = HashMap::new();
     for (node, (card, exits)) in cards.iter().zip(exits).enumerate() {
-        for exit in exits.iter().filter(|exit| exit.way != Way::Child) {
+        let aliases = exits.iter().enumerate().filter_map(|(at, exit)| {
             let row = card.rows[exit.row].of;
-            let (Some(target), Some(to)) = (row.target(), &row.refers_to) else {
-                continue;
-            };
+            let (target, to) = row.target().zip(row.refers_to.as_ref())?;
+            Some((at, exit, target, to))
+        });
+        for (at, exit, target, to) in aliases {
             let is_deeper = to
                 .first()
                 .is_some_and(|first| cards[*first].of.depth > card.of.depth);
@@ -367,9 +366,11 @@ fn references(cards: &[Card<'_>], exits: &[Vec<Exit>], direction: Direction) -> 
                 });
                 references.len() - 1
             });
-            references[index]
-                .from
-                .push((node, leaves(card, exit, direction)));
+            references[index].from.push(Alias {
+                node,
+                exit: at,
+                at: leaves(card, exit, direction),
+            });
         }
     }
     references

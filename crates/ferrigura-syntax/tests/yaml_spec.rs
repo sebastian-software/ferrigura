@@ -229,6 +229,21 @@ fn an_alias_names_its_target_or_copies_it() {
             "a: &a {}\nb: &b []\nc: [*a, *b]",
             "{a: {}, b: [], c: [*a={}, *b=[]]}",
         ),
+        // The value of an anchor can be on the next line, also when it is no block.
+        (
+            "a: &x\n  [1]\nb: *x\nc: &y\n  {d: *y,\n   e: *x}\nf: *y\ng: &z\n  \"t\"\nh: *z",
+            r#"{a: [1], b: *x@1, c: {d: *y@4, e: *x@1}, f: *y@4, g: "t", h: *z="t"}"#,
+        ),
+        ("&root\n{self: *root}", "{self: *root@0}"),
+        ("&root\n[&a\n [1], *root, *a]", "[[1], *root@0, *a@1]"),
+        (
+            "- &a\n  [&a [1], *a]\n- *a\n- &b\n  []\n- *b",
+            "[[[1], *a@2], *a@2, [], *b=[]]",
+        ),
+        (
+            "a: &x\n  &y b: *x\nc: &z\n  {b: *z}: *z\nd: [*x, *y, *z]",
+            r#"{a: {b: *x@1}, c: {{b: *z}: *z@3}, d: [*x@1, *y="b", *z@3]}"#,
+        ),
         // What stands in a key has no place in the document.
         ("{ [&a [1]]: 1, b: *a }", "{[&a [1]]: 1, b: *a}"),
         (
@@ -344,6 +359,21 @@ fn the_first_problem_of_the_document_is_an_error_at_its_place() {
             "yaml\na: &x 1\nb: &y *x",
             (3, 7),
             "an alias cannot have an anchor of its own",
+        ),
+        (
+            "yaml\na: &x 1\nb: &y\n  *x\nc: *y",
+            (4, 3),
+            "an alias cannot have an anchor of its own",
+        ),
+        (
+            "yaml\na: &x\n  &y [1]",
+            (3, 3),
+            "duplication of an anchor property",
+        ),
+        (
+            "yaml\na: &x\n  &y 1\nb: 2",
+            (3, 3),
+            "duplication of an anchor property",
         ),
         ("yaml\na: 1\n---\nb: 2", (3, 1), SECOND),
         ("yaml\na: 1\n--- b: 2", (3, 1), SECOND),
