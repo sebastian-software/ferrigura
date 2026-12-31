@@ -1136,9 +1136,22 @@ impl State {
             let block_indent = self.position as isize - self.line_start as isize;
 
             if indent_status == 1 {
-                let block = allow_block_collections
-                    && (self.read_block_sequence(block_indent)?
-                        || self.read_block_mapping(block_indent, flow_indent)?);
+                // An anchor on the line of a flow collection is that of a first key where a `:`
+                // follows, which `js-yaml` reads only before a scalar.
+                let is_flow = [b'[', b'{'].map(unit).contains(&self.ch());
+                let block = if let Some(start) = property_start.clone()
+                    && self.mode == Mode::Document
+                    && is_flow
+                    && allow_block_styles
+                    && !allow_block_collections
+                    && (at_new_line || allow_compact)
+                {
+                    self.try_read_block_mapping_from_property(start, flow_indent)?
+                } else {
+                    allow_block_collections
+                        && (self.read_block_sequence(block_indent)?
+                            || self.read_block_mapping(block_indent, flow_indent)?)
+                };
                 if block
                     || self
                         .read_flow_collection(flow_indent)
@@ -1642,6 +1655,10 @@ impl State {
             self.anchor = saved_anchor;
             self.kind = Some(Kind::Mapping);
             self.result = Node::Mapping(pairs_id);
+        } else if self.mode == Mode::Document {
+            // What stands here is no key, such as a block scalar, and the anchor is still to be
+            // given to it. `js-yaml` leaves it to the mapping.
+            self.anchor = saved_anchor;
         }
         Ok(detected)
     }

@@ -234,6 +234,10 @@ fn an_alias_names_its_target_or_copies_it() {
             "a: &x\n  [1]\nb: *x\nc: &y\n  {d: *y,\n   e: *x}\nf: *y\ng: &z\n  \"t\"\nh: *z",
             r#"{a: [1], b: *x@1, c: {d: *y@4, e: *x@1}, f: *y@4, g: "t", h: *z="t"}"#,
         ),
+        (
+            "a: &x\n  |-\n    b\nc: *x\nd:\n- &y\n  # note\n  >-\n  e\n- *y",
+            r#"{a: |"b", c: *x=|"b", d: ["e", *y="e"]}"#,
+        ),
         ("&root\n{self: *root}", "{self: *root@0}"),
         ("&root\n[&a\n [1], *root, *a]", "[[1], *root@0, *a@1]"),
         (
@@ -246,6 +250,11 @@ fn an_alias_names_its_target_or_copies_it() {
         ),
         // What stands in a key has no place in the document.
         ("{ [&a [1]]: 1, b: *a }", "{[&a [1]]: 1, b: *a}"),
+        ("&k [a, b]: 1\nc: *k", "{[a, b]: 1, c: *k}"),
+        (
+            "- &k {a: 1}: 2\n  b: *k\n- c:\n    &q [] : *q\n- &s [3]\n- *s",
+            "[{{a: 1}: 2, b: *k}, {c: {[]: *q=[]}}, [3], *s@7]",
+        ),
         (
             "&k a: &v {b: 1}\nc: &w\n  &q d: *v\ne: [*k, *q, *w]",
             r#"{a: {b: 1}, c: {d: *v@1}, e: [*k="a", *q="d", *w@3]}"#,
