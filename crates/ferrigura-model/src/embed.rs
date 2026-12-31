@@ -25,6 +25,9 @@ pub struct EmbeddedDiagram {
     /// [`text`](Self::text) is `n` lines below it. It serves the error positions only.
     #[serde(skip)]
     pub line: usize,
+    /// The column of the opener, counted from 1.
+    #[serde(skip)]
+    pub column: usize,
     /// The number of characters that [`text`](Self::text) lost at the start of each line.
     #[serde(skip)]
     pub indent: usize,

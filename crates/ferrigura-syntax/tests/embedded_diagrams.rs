@@ -6,7 +6,9 @@ use ferrigura_model::embed::EmbeddedDiagram;
 use ferrigura_model::flowchart::{FlowchartDiagram, LabelType};
 use ferrigura_model::state::StateDiagram;
 use ferrigura_syntax::preprocess::prepare;
-use ferrigura_syntax::{Diagram, ParseError, config, header_word, parse, prepare_and_detect};
+use ferrigura_syntax::{
+    Diagram, ParseError, config, detect_prepared, header_word, parse, prepare_and_detect,
+};
 
 fn flowchart(text: &str) -> FlowchartDiagram {
     match parse(text) {
@@ -219,6 +221,80 @@ fn the_configuration_of_a_text_is_read_without_its_blocks() {
             config::read(host).expect("the configuration is valid"),
             "{host}"
         );
+        // Also from a source that was prepared alone, so that nothing has looked for its blocks.
+        let prepared = prepare(&format!("{host}\n{block}")).expect("the text is valid");
+        assert_eq!(
+            config::read_prepared(&prepared, detect_prepared(&prepared)),
+            Ok(read),
+            "{host}"
+        );
+    }
+}
+
+#[test]
+fn a_directive_does_not_reach_out_of_its_block() {
+    // The first block's directive has no end. The one after it is the next block's.
+    for unfinished in ["%%{init: {\"a\":1}", "%%{init: {", "pie %%{init: {\"a\": {"] {
+        for host in ["flowchart LR", "stateDiagram-v2"] {
+            let text = format!(
+                "{host}\nmermaid x {{\n{unfinished}\n}}\nmermaid y {{\n%%{{init: {{}}}}%%\npie\n}}\nx@{{ view: collapsed }}"
+            );
+            let blocks = match parse(&text) {
+                Ok(Diagram::Flowchart(diagram)) => diagram.blocks,
+                Ok(Diagram::State(diagram)) => diagram.blocks,
+                other => panic!("{text}\n{other:?}"),
+            };
+            let texts: Vec<(&str, &str)> = blocks
+                .iter()
+                .map(|block| (block.id.as_str(), block.text.as_str()))
+                .collect();
+            assert_eq!(texts, [("x", unfinished), ("y", "%%{init: {}}%%\npie")]);
+        }
+    }
+    // Its own lines are no levels of the block, however it breaks them.
+    for directive in [
+        "%%{init: { \"theme\": \"dark\",\n  \"pie\": {}\n}}%%",
+        "%%{wrap}%%%%{init: {\n}\n}%%",
+        "%% {",
+    ] {
+        let diagram = flowchart(&format!(
+            "flowchart LR\nmermaid x {{\n{directive}\npie\n}}\nx --> y"
+        ));
+        assert_eq!(only(&diagram.blocks).text, format!("{directive}\npie"));
+        assert_eq!(ids(&diagram), ["x", "y"]);
+    }
+}
+
+#[test]
+fn a_directive_on_the_opening_line_is_the_hosts() {
+    for host in ["flowchart LR", "stateDiagram-v2"] {
+        for directive in [
+            "%%{init: {\"theme\": \"forest\"}}%%",
+            "%%{init: {\n\"theme\": \"forest\"\n}}%%",
+        ] {
+            let text = format!(
+                "{host}\n  mermaid x {{ {directive}\n%%{{init: {{\"theme\": \"dark\"}}}}%%\npie\n}}"
+            );
+            let read = format!("{:?}", config::read(&text).expect("valid"));
+            assert!(read.contains("forest") && !read.contains("dark"), "{read}");
+            let (prepared, _) = prepare_and_detect(&text).expect("detects");
+            assert!(prepared.has_blocks(), "{text}");
+            let blocks = match parse(&text) {
+                Ok(Diagram::Flowchart(diagram)) => diagram.blocks,
+                Ok(Diagram::State(diagram)) => diagram.blocks,
+                other => panic!("{text}\n{other:?}"),
+            };
+            let block = only(&blocks);
+            assert_eq!(
+                block.text, "%%{init: {\"theme\": \"dark\"}}%%\npie",
+                "{text}"
+            );
+            // Line `n` of the block's text is `n` lines below its line.
+            assert_eq!(
+                (block.line, block.column),
+                (1 + directive.lines().count(), 3)
+            );
+        }
     }
 }
 
@@ -282,7 +358,11 @@ fn lines_count_from_the_start_of_the_whole_text() {
     let diagram = flowchart(
         "---\ntitle: T\n---\n%% a comment\n%%{init: {\n}}%%\nflowchart LR\n  A\n  mermaid x {\n    pie\n  }",
     );
-    assert_eq!(only(&diagram.blocks).line, 9);
+    let block = only(&diagram.blocks);
+    assert_eq!((block.line, block.column), (9, 3));
+    let diagram = flowchart("flowchart LR\n%%{wrap}%% ä --> B; mermaid x {\npie\n}");
+    let block = only(&diagram.blocks);
+    assert_eq!((block.line, block.column), (2, 21));
     // Text for the grammar alone still has its bodies in it.
     let diagram = ferrigura_syntax::flowchart::parse_grammar(
         "flowchart LR\nA\nmermaid x {\n  pie\n  \"a\": 1\n}",
@@ -290,6 +370,7 @@ fn lines_count_from_the_start_of_the_whole_text() {
     .expect("the grammar takes a block");
     let block = only(&diagram.blocks);
     assert_eq!((block.text.as_str(), block.line), ("pie\n\"a\": 1", 3));
+    assert_eq!(block.column, 1);
     let diagram = ferrigura_syntax::state::parse_grammar("stateDiagram-v2\nmermaid x {\n}\n")
         .expect("the grammar takes an empty block");
     assert_eq!(only(&diagram.blocks).text, "");
@@ -493,6 +574,14 @@ fn many_blocks_and_openers_stay_linear() {
             .message
             .starts_with("Unclosed")
     );
+    // Openers in labels, blocks that no line closes, and long bodies next to a comment.
+    let labels = "A[\"\nmermaid x {\n}\"]\n".repeat(5_000);
+    assert!(parse(&format!("flowchart LR\n{labels}")).is_ok());
+    let unfinished = "mermaid x {\n%%{init: {\n".repeat(5_000);
+    assert!(parse(&format!("flowchart LR\n{unfinished}")).is_err());
+    let comments = "%% ok\n".repeat(20_000);
+    let text = format!("flowchart LR\n%% comment\nmermaid x {{\n{comments}pie\n}}");
+    assert_eq!(only(&flowchart(&text).blocks).line, 3);
     let line = ";mermaid x[a]".repeat(10_000);
     assert!(parse(&format!("flowchart LR\nA{line}{{")).is_err());
 }

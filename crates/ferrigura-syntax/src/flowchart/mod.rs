@@ -19,7 +19,7 @@ pub(crate) use grammar::reads_id;
 
 use crate::embed::{Host, ready, split};
 use crate::error::ParseError;
-use crate::preprocess::{Prepared, Visible, prepare};
+use crate::preprocess::{Prepared, Visible, cleanup_comments, prepare};
 use crate::text::is_js_space;
 pub use crate::url::SecurityLevel;
 
@@ -101,6 +101,13 @@ pub fn parse_grammar(text: &str) -> Result<FlowchartDiagram, FlowchartError> {
     .map_err(|FlowchartError::Syntax(error)| {
         FlowchartError::Syntax(remap_brace_error(&shifts, 0, error))
     })
+}
+
+/// The comment removal of the reference (`cleanupComments`): the lines that start with `%%`
+/// (not `%%{`), and the leading blanks of the text.
+#[must_use]
+pub fn clean_comments(text: &str) -> String {
+    cleanup_comments(text).into_owned()
 }
 
 /// Parses a flowchart and returns its warnings: those the reference would log while parsing, such as

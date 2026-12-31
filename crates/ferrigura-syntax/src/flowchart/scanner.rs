@@ -271,16 +271,15 @@ fn silent<'a>(len: usize) -> Option<Hit<'a>> {
     })
 }
 
-/// The offset and the length of every block of the prepared text, as far as the scanner can read it.
-pub(crate) fn blocks(text: &str) -> Vec<(usize, usize)> {
+/// The offset of every block of the prepared text, as far as the scanner can read it, and the offset
+/// of its last token.
+pub(crate) fn blocks(text: &str) -> (Vec<usize>, usize) {
     let mut tokens = Vec::new();
     // An error is found again when the text is parsed, which reports it.
     let _ = tokenize_into(text, &FLOWCHART, &mut tokens);
-    tokens
-        .iter()
-        .filter(|token| token.kind == Kind::Block)
-        .map(|token| (token.start, token.value.len()))
-        .collect()
+    let blocks = tokens.iter().filter(|token| token.kind == Kind::Block);
+    let last = tokens.last().map_or(0, |token| token.start);
+    (blocks.map(|token| token.start).collect(), last)
 }
 
 /// Tokenizes the prepared text with the rules of `dialect`. The last token is always [`Kind::Eof`].

@@ -491,7 +491,7 @@ pub(crate) fn loose_directive_len(text: &str) -> Option<usize> {
 
 /// Removes the `%%{ … }%%` directives, as `removeDirectives` does.
 pub(crate) fn remove_directives(text: &str) -> Cow<'_, str> {
-    without_directives(text, false, &mut Vec::new())
+    without_directives(text, &mut Vec::new())
 }
 
 /// A part that is missing in a text: its length, and the offset where it stood.
@@ -501,9 +501,8 @@ struct Cut {
     len: usize,
 }
 
-/// `text` without its directives, which are added to `cuts`. With `keep_lines`, the line breaks of
-/// a directive stay.
-fn without_directives<'a>(text: &'a str, keep_lines: bool, cuts: &mut Vec<Cut>) -> Cow<'a, str> {
+/// `text` without its directives, which are added to `cuts`.
+fn without_directives<'a>(text: &'a str, cuts: &mut Vec<Cut>) -> Cow<'a, str> {
     if !text.contains("%%{") {
         return Cow::Borrowed(text);
     }
@@ -514,9 +513,6 @@ fn without_directives<'a>(text: &'a str, keep_lines: bool, cuts: &mut Vec<Cut>) 
         match loose_directive_len(&rest[start..]) {
             Some(len) => {
                 cuts.push(Cut { at: out.len(), len });
-                if keep_lines {
-                    out.extend(rest[start..start + len].matches('\n'));
-                }
                 rest = &rest[start + len..];
             }
             None => {
@@ -572,7 +568,9 @@ fn without_comments<'a>(text: &'a str, keep_lines: bool, cuts: &mut Vec<Cut>) ->
             continue;
         }
         // The next position where `^` matches with the multi-line flag: after the next line
-        // terminator, which is U+2028 and U+2029 as well as the line breaks.
+        // terminator, which is U+2028 and U+2029 as well as the line breaks. The blank lines from
+        // here on lead to the same text, which is no comment.
+        at += ws_len(&text[at..]);
         match text[at..].char_indices().find(|&(_, c)| is_line_term(c)) {
             Some((index, c)) => at += index + c.len_utf8(),
             None => break,
@@ -585,11 +583,9 @@ fn without_comments<'a>(text: &'a str, keep_lines: bool, cuts: &mut Vec<Cut>) ->
     Cow::Owned(out)
 }
 
-/// The text that the parser reads, before its entities are encoded, with every line at its place:
-/// the lines of the directives and the comments are empty instead of gone.
-pub(crate) fn blank_hidden_lines(text: &str) -> String {
-    let mut cuts = Vec::new();
-    without_comments(&without_directives(text, true, &mut cuts), true, &mut cuts).into_owned()
+/// `text` with its comment lines empty.
+pub(crate) fn blank_comments(text: &str) -> Cow<'_, str> {
+    without_comments(text, true, &mut Vec::new())
 }
 
 /// The text that a parser reads, as `preprocessDiagram` leaves it: without its directives, its
@@ -606,7 +602,7 @@ pub(crate) struct Visible<'a> {
 impl<'a> Visible<'a> {
     pub(crate) fn new(prepared: &'a Prepared) -> Self {
         let (mut directives, mut comments) = (Vec::new(), Vec::new());
-        let text = match without_directives(&prepared.text, false, &mut directives) {
+        let text = match without_directives(&prepared.text, &mut directives) {
             Cow::Borrowed(text) => without_comments(text, false, &mut comments),
             Cow::Owned(text) => {
                 Cow::Owned(without_comments(&text, false, &mut comments).into_owned())

@@ -235,11 +235,15 @@ fn an_error_in_a_block_names_the_line_of_the_whole_text() {
         ),
         (
             "flowchart LR\n\n  mermaid x {\n    hello world\n  }\n",
-            format!("line 3, column 1: {no_type}; `hello` is not a diagram type."),
+            format!("line 3, column 3: {no_type}; `hello` is not a diagram type."),
+        ),
+        (
+            "flowchart LR\n  %%{wrap}%% A --> B; mermaid x {\n    hello\n  }\n",
+            format!("line 2, column 23: {no_type}; `hello` is not a diagram type."),
         ),
         (
             "flowchart LR\n  mermaid x {\n  }\n",
-            format!("line 2, column 1: {no_type}."),
+            format!("line 2, column 3: {no_type}."),
         ),
     ] {
         let found = error(&renderer, text);

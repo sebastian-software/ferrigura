@@ -1048,15 +1048,14 @@ pub(crate) fn tokenize(text: &str) -> Result<Vec<Token<'_>>, ScanError> {
     Ok(lexer.tokens)
 }
 
-/// The offset and the length of every block of the prepared text, as far as the scanner can read it.
-pub(crate) fn blocks(text: &str) -> Vec<(usize, usize)> {
+/// The offset of every block of the prepared text, as far as the scanner can read it, and the offset
+/// of its last token.
+pub(crate) fn blocks(text: &str) -> (Vec<usize>, usize) {
     let mut lexer = Lexer::new(text);
     // An error is found again when the text is parsed, which reports it.
     let _ = lexer.run(text);
-    lexer
-        .tokens
-        .iter()
-        .filter(|token| token.kind == Kind::Block)
-        .map(|token| (token.start, token.value.len()))
-        .collect()
+    let tokens = lexer.tokens;
+    let blocks = tokens.iter().filter(|token| token.kind == Kind::Block);
+    let last = tokens.last().map_or(0, |token| token.start);
+    (blocks.map(|token| token.start).collect(), last)
 }

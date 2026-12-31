@@ -143,7 +143,7 @@ impl Prepared<'_> {
             let at_opener = |message| {
                 RenderError::Parse(ParseError {
                     line: diagram.line,
-                    column: 1,
+                    column: diagram.column,
                     message,
                 })
             };

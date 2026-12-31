@@ -89,8 +89,8 @@ flowchart LR
   login --> Done
 ```
 
-- **The opening line** is `mermaid`, the id of the node, an optional title in brackets and `{`. It starts a statement, at the start of a line or after a `;`, and nothing follows the `{`. The id starts with a letter, a digit or `_`, and other statements can name it: `mermaid end {` opens no block. The title is a node label: plain, in quotes, or a Markdown string between backticks.
-- **The closing line** starts with `}`. Braces inside the block are matched by line: a line that ends in `{` outside of quotes opens a level, and a line that starts with `}` closes one. A block without its closing line is an error at the opening line.
+- **The opening line** is `mermaid`, the id of the node, an optional title in brackets and `{`. It starts a statement, at the start of a line or after a `;`, and nothing follows the `{` but a directive, which belongs to the flowchart. The id starts with a letter, a digit or `_`, and other statements can name it: `mermaid end {` opens no block. The title is a node label: plain, in quotes, or a Markdown string between backticks.
+- **The closing line** starts with `}`. Braces inside the block are matched by line: a line that ends in `{` outside of quotes opens a level, and a line that starts with `}` closes one. The block's comments and directives do not count. A block without its closing line is an error at the opening line.
 - **The text between them** is any of the ten diagram types, with its own comments, directives and front matter. The indentation that its lines have in common is dropped first. A flowchart or a state diagram in it can hold blocks again, four deep.
 - **Everything else names the block by its id,** before or after it: edges, `subgraph` members, `class`, `style`, `classDef` and `click`. The id cannot be that of another block, a subgraph or an edge, and the node cannot take a shape or a label of its own.
 - **`login@{ view: collapsed }` folds the block.** Its text is not read then.
