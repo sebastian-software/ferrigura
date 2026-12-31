@@ -41,6 +41,8 @@ const labels = {
   mindmap: 'Mindmap',
   xy_chart: 'XY chart',
   quadrant_chart: 'Quadrant chart',
+  json: 'JSON',
+  yaml: 'YAML',
 };
 for (const { type } of size.types) assert(labels[type], `No label for the diagram type ${type}`);
 
@@ -79,7 +81,7 @@ xychart-beta horizontal
     id: 'share',
     title: 'Core and diagram types in the full addon',
     description:
-      'The published addon, which draws every type, split into the core and what the nine other types and TALA add together, in MB.',
+      'The published addon, which draws every type, split into the core and what the eleven other types and TALA add together, in MB.',
     source: `pie showData
   "Core" : ${MB(size.core.bytes)}
   "Other types + TALA" : ${MB(size.sets.at(-1).bytes - size.core.bytes)}
