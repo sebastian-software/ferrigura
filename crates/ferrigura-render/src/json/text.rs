@@ -96,21 +96,23 @@ impl Setter {
         }
     }
 
-    /// Sets a text, on more than one line when it is wider than a line may be: a line ends at a
-    /// blank, and a word that is wider than a whole line is broken.
+    /// Sets a text. Each of its lines takes more than one line when it is wider than a line may be:
+    /// it ends at a blank, and a word that is wider than a whole line is broken.
     pub fn set(&mut self, text: &str, setting: Setting) -> Result<Text, RenderError> {
         let index = self.face(setting)?;
         let metrics = &mut self.faces[index];
         let size = setting.size;
         let mut lines = Vec::new();
-        let width = if text.len() <= SHORT_TEXT {
-            layout_width(measure(&metrics.face, text, size)?)
-        } else {
-            f64::INFINITY
-        };
-        if width <= self.width {
-            lines.push((text.to_owned(), width));
-        } else {
+        for text in text.split('\n') {
+            let width = if text.len() <= SHORT_TEXT {
+                layout_width(measure(&metrics.face, text, size)?)
+            } else {
+                f64::INFINITY
+            };
+            if width <= self.width {
+                lines.push((text.to_owned(), width));
+                continue;
+            }
             for line in metrics.wrap(text, self.width / size)? {
                 let width = layout_width(measure(&metrics.face, line, size)?);
                 lines.push((line.to_owned(), width));
@@ -243,6 +245,11 @@ mod tests {
         // The narrowest line still takes a character.
         assert_eq!(lines("abc", 1.0), ["a", "b", "c"]);
         assert_eq!(lines("a b", 1.0), ["a", "b"]);
+        // A line break ends a line, and each line wraps on its own.
+        assert_eq!(
+            lines("one\n\none two three\n", 60.0),
+            ["one", "", "one two", "three", ""]
+        );
     }
 
     #[test]

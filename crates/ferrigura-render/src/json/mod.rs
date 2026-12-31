@@ -1,14 +1,16 @@
-//! The JSON diagram: a document as boxes of keys and values, joined by lines. What is drawn is
-//! described in `docs/diagrams/json.md`.
+//! The JSON diagram and the YAML diagram: a document as boxes of keys and values, joined by lines.
+//! What is drawn is described in `docs/diagrams/json.md` and `docs/diagrams/yaml.md`.
 //!
 //! The document becomes boxes of rows (`boxes`), their texts are set (`text`, `card`), the
 //! boxes are arranged as a tree (`layout`) and drawn (`draw`) with the colors of the theme and of
 //! the diagram's classes (`style`).
 
+mod alias;
 mod boxes;
 mod card;
 mod draw;
 mod layout;
+mod stroke;
 mod style;
 mod text;
 mod value;
@@ -31,6 +33,8 @@ pub struct JsonSection<'a> {
     pub config: &'a JsonDiagramConfig,
     /// The tone of the rendering (`docs/decisions/0023-the-default-rendering.md`).
     pub tone: Tone,
+    /// The type of the diagram in its `aria-roledescription`: `json` or `yaml`.
+    pub name: &'a str,
 }
 
 /// The font size when the theme names none, in pixels.
@@ -99,6 +103,7 @@ pub fn render(input: &Context<'_, JsonDiagram, JsonSection<'_>>) -> Result<Strin
         &family,
         &families,
         size,
+        drawing.has_references,
     );
     let (width, height) = (NumberText(drawing.width), NumberText(drawing.height));
     let attributes = if config.use_max_width {
@@ -110,7 +115,7 @@ pub fn render(input: &Context<'_, JsonDiagram, JsonSection<'_>>) -> Result<Strin
     Ok(format!(
         "<svg xmlns=\"http://www.w3.org/2000/svg\" id=\"{id}\"{attributes} viewBox=\"0 0 {width} {height}\"{roles}>{accessibility}{style}{body}</svg>",
         id = escape(input.id),
-        roles = a11y::root_attributes(input.id, "json", title, description),
+        roles = a11y::root_attributes(input.id, input.section.name, title, description),
         accessibility = a11y::children(input.id, title, description),
         body = drawing.body,
     ))

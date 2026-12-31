@@ -4,17 +4,17 @@
 
 ## Decision
 
-ferrigura draws eleven diagram types, in three groups:
+ferrigura draws twelve diagram types, in three groups:
 
-| Group  | Types                          | Drawn by                                                                                                                       |
-| ------ | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
-| Graphs | flowchart, state, class, ER    | The unified renderer and ELK Layered, with the default rendering's measures and placement around ELK                           |
-| Single | mindmap, sequence, gantt, JSON | The mindmap on the unified shapes with ferrigura's tree layout and cose-bilkent fallback; the others by renderers of their own |
-| Charts | XY chart, pie, quadrant chart  | Renderers of their own                                                                                                         |
+| Group  | Types                                | Drawn by                                                                                                                                                      |
+| ------ | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Graphs | flowchart, state, class, ER          | The unified renderer and ELK Layered, with the default rendering's measures and placement around ELK                                                          |
+| Single | mindmap, sequence, gantt, JSON, YAML | The mindmap on the unified shapes with ferrigura's tree layout and cose-bilkent fallback; the others by renderers of their own, JSON and YAML by the same one |
+| Charts | XY chart, pie, quadrant chart        | Renderers of their own                                                                                                                                        |
 
 - **Each supported type has a parser, renderer and checks.** The default rendering uses ferrigura's own look ([0023](./0023-the-default-rendering.md)). The [diagram reference](../diagrams/README.md) records the coverage for each type, including known gaps. The snapshots pin output bytes on Linux arm64 ([0018](./0018-deterministic-output.md)).
 - **The list is in one place.** `DiagramType` of `ferrigura-syntax` has one variant per supported type, and `DiagramType::ALL` lists them in the order of the groups. The facade registers one plugin for each ([0020](./0020-diagram-types-as-plugins.md)), the Node addon has one feature for each, and the error below lists them from `ALL`.
-- **A text of another type gets an error that names it.** The headers of Mermaid's other diagram types are detected (`ferrigura-syntax`, `unsupported.rs`), and such a text is refused with `Error::Unsupported`: "ferrigura does not draw sankey diagrams; it draws flowchart, state, class, ER, mindmap, sequence, gantt, JSON, XY chart, pie and quadrant chart diagrams". The CLI reports it and exits with 1, the Node addon throws it. A text whose header no detector takes is a parse error. The detection of those headers stays; nothing else of those types is in the code.
+- **A text of another type gets an error that names it.** The headers of Mermaid's other diagram types are detected (`ferrigura-syntax`, `unsupported.rs`), and such a text is refused with `Error::Unsupported`: "ferrigura does not draw sankey diagrams; it draws flowchart, state, class, ER, mindmap, sequence, gantt, JSON, YAML, XY chart, pie and quadrant chart diagrams". The CLI reports it and exits with 1, the Node addon throws it. A text whose header no detector takes is a parse error. The detection of those headers stays; nothing else of those types is in the code.
 
 ## Why
 

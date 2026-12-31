@@ -1,13 +1,13 @@
-//! Canonical model of a JSON diagram.
+//! Canonical model of a JSON diagram and of a YAML diagram.
 
 use serde::{Deserialize, Serialize};
 
 use crate::CANONICAL_VERSION;
 
-/// A parsed JSON diagram: its header texts, its direction, its classes and its document.
+/// A parsed JSON or YAML diagram: its header texts, its direction, its classes and its document.
 ///
-/// Texts are the source text with the escapes of JSON resolved, unsanitized; the conventions are in
-/// `docs/canonical-model.md`.
+/// Texts are the source text with the escapes and the folding of its notation resolved, unsanitized;
+/// the conventions are in `docs/canonical-model.md`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct JsonDiagram {
@@ -67,10 +67,37 @@ pub enum JsonContent {
     Number(String),
     /// A string. An escaped surrogate without its other half is U+FFFD.
     String(String),
+    /// The text of a literal block of YAML (`|`), which keeps its lines in the drawing.
+    Literal(String),
     /// An array.
     Array(Vec<JsonValue>),
     /// An object. Its members are in source order, and a repeated key keeps all of its members.
     Object(Vec<JsonMember>),
+    /// An alias of YAML (`*name`).
+    Alias(JsonAlias),
+}
+
+/// An alias: a value that stands for the value with the anchor of the same name (`&name`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct JsonAlias {
+    /// The name, without the `*`.
+    pub name: String,
+    /// What it stands for.
+    pub target: JsonTarget,
+}
+
+/// What an alias stands for.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum JsonTarget {
+    /// A copy of a scalar, or of an object or an array that is empty.
+    Content(Box<JsonContent>),
+    /// The number of an object or an array of the document that is not empty. The values are counted
+    /// in source order, from the document itself, which is 0; an alias is a value of its own.
+    Value(usize),
+    /// An object or an array in a key, which has no place in the document.
+    Key,
 }
 
 /// One member of an object: its key and its value.
@@ -127,7 +154,7 @@ impl From<JsonContent> for JsonValue {
 }
 
 impl JsonContent {
-    /// How many members an object or items an array holds; `None` for a scalar.
+    /// How many members an object or items an array holds; `None` for a scalar and for an alias.
     #[must_use]
     pub fn entry_count(&self) -> Option<usize> {
         match self {

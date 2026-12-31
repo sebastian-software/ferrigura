@@ -42,8 +42,17 @@ enum Given {
 }
 
 impl Statements {
-    /// Reads the statement that starts here, if one does, and says whether one did.
+    /// Reads the statement that starts here, if one does, to the end of its line, and says whether
+    /// one did.
     pub(super) fn read(&mut self, reader: &mut Reader<'_>) -> Result<bool, ParseError> {
+        let found = self.statement(reader)?;
+        if found && !reader.at_line_end() {
+            return Err(reader.expected("the end of the line after the statement"));
+        }
+        Ok(found)
+    }
+
+    fn statement(&mut self, reader: &mut Reader<'_>) -> Result<bool, ParseError> {
         if let Some(len) = path::len_before_fold(reader.rest()) {
             self.fold(reader, len)?;
             return Ok(true);
@@ -156,23 +165,33 @@ impl Statements {
         Ok(())
     }
 
-    /// Hands what was read to the diagram and to the values that the paths name. A path that names
-    /// nothing is a warning, and its statement has no effect there.
+    /// The diagram of the document `root`, with what the statements say about it and about the values
+    /// that their paths name. A path that names nothing is a warning, and its statement has no effect
+    /// there.
     pub(super) fn finish(
         self,
-        diagram: &mut JsonDiagram,
-        root: &mut JsonValue,
+        title: Option<String>,
+        mut root: JsonValue,
         warnings: &mut Vec<String>,
-    ) {
+    ) -> JsonDiagram {
+        if !self.named.is_empty() {
+            self.name(&mut root, warnings);
+        }
+        let mut diagram = JsonDiagram {
+            title: title.unwrap_or_default(),
+            acc_title: self.acc_title,
+            acc_descr: self.acc_descr,
+            classes: self.classes,
+            root,
+            ..JsonDiagram::new()
+        };
         if let Some(direction) = self.direction {
             direction.clone_into(&mut diagram.direction);
         }
-        diagram.acc_title = self.acc_title;
-        diagram.acc_descr = self.acc_descr;
-        diagram.classes = self.classes;
-        if self.named.is_empty() {
-            return;
-        }
+        diagram
+    }
+
+    fn name(&self, root: &mut JsonValue, warnings: &mut Vec<String>) {
         let mut given: BTreeMap<usize, Vec<&Given>> = BTreeMap::new();
         let index = Index::new(root);
         for named in &self.named {

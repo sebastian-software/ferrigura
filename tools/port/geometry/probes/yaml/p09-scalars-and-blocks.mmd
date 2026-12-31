@@ -1,0 +1,37 @@
+---
+title: Scalars
+config:
+  json:
+    maxValueWidth: 180
+---
+yaml
+classDef hot fill:#fff5ad,stroke:#ca8a04,color:#422006
+class script,nested.again hot
+style nested fill:#ecfeff,stroke:#0891b2
+plain: a plain text # a comment
+quoted: "a\ttab, a\nbreak"
+folded: >
+  These lines are one paragraph,
+  which wraps where it is too wide.
+
+  A second one.
+script: |
+  if [ -f .env ]; then
+    source .env
+  fi
+
+  echo "a line that is too wide for the box, and wraps"
+hex: 0x1F
+exponent: 1e3
+date: 2024-01-31
+empty:
+yes: no
+color: &color "#0891b2"
+nested:
+  again: *color
+  block: &block |-
+    one
+    two
+  copy: *block
+  none: &none {}
+  nothing: *none

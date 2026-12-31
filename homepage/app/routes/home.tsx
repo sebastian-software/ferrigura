@@ -31,7 +31,7 @@ export const meta: ArdoMetaFunction = () => [
   {
     name: 'description',
     content:
-      'Ferrigura renders eleven Mermaid diagram types to standalone SVG without a browser, with embedded fonts and selectable labels. For Rust, Node.js and the command line.',
+      'Ferrigura renders twelve Mermaid diagram types to standalone SVG without a browser, with embedded fonts and selectable labels. For Rust, Node.js and the command line.',
   },
 ];
 // oxlint-disable-next-line react/only-export-components -- Ardo reads the route layout.
@@ -90,7 +90,7 @@ export default function HomePage() {
           pitch: (
             <>
               <p>
-                Ferrigura renders eleven Mermaid diagram types to standalone SVG in Rust, from
+                Ferrigura renders twelve Mermaid diagram types to standalone SVG in Rust, from
                 Node.js, Cargo or your shell. The fonts travel inside each file, so labels stay
                 sharp and selectable.
               </p>

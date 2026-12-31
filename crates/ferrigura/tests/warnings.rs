@@ -44,6 +44,7 @@ fn a_text_that_is_drawn_as_written_has_no_warnings() {
         "xychart\n  bar [1, 2]",
         "quadrantChart\n  A: [0.1, 0.2]",
         "json\nclassDef a fill:#eee\nclass b a\nb@{ view: collapsed }\n{\"b\": {\"c\": 1}}",
+        "yaml\nstyle b fill:#eee\nb@{ view: collapsed }\nb: &b\n  c: 1\nd: *b",
         "---\nconfig:\n  theme: dark\n  layout: elk\n  curve: rounded\n---\nflowchart LR\n  A --> B",
         "---\nconfig:\n  layout: tidy-tree\n---\nmindmap\n  root\n    a",
         "---\nconfig:\n  layout: elk\n  mindmap: {layout: tidy-tree}\n---\nmindmap\n  root\n    a",

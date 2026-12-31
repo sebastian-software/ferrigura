@@ -56,7 +56,7 @@ export function CoverageChecks() {
       <MonoModal
         open={open}
         title="Checks per diagram type"
-        subtitle={`Against the syntax of Mermaid ${coverage.mermaid}, and of Mermaid 13 for JSON, from the diagram reference`}
+        subtitle={`Against the syntax of Mermaid ${coverage.mermaid}, and of Mermaid 13 for JSON and YAML, from the diagram reference`}
         onClose={close}
       >
         <CoverageTable />

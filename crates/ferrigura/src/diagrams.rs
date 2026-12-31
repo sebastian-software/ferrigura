@@ -118,6 +118,7 @@ pub fn all() -> Vec<Plugin> {
         xy_chart(),
         quadrant_chart(),
         json(),
+        yaml(),
     ]
 }
 
@@ -583,12 +584,41 @@ fn parse_json(prepared: &Prepared<'_>) -> Result<(JsonDiagram, Vec<String>), Ren
 
 fn render_json(prepared: &Prepared<'_>, _: &RenderOptions) -> Result<String, RenderError> {
     let (diagram, _) = parse_json(prepared)?;
+    render_document(prepared, &diagram, "json")
+}
+
+/// The YAML diagram. It has the settings of the JSON diagram.
+#[must_use]
+pub fn yaml() -> Plugin {
+    Plugin {
+        kind: DiagramType::Yaml,
+        read: read_json,
+        render: render_yaml,
+        warnings: |prepared, found| parse_yaml(prepared).map(|(_, parsed)| found.parsed(parsed)),
+    }
+}
+
+fn parse_yaml(prepared: &Prepared<'_>) -> Result<(JsonDiagram, Vec<String>), RenderError> {
+    Ok(json::yaml::parse_prepared_with_warnings(&prepared.source)?)
+}
+
+fn render_yaml(prepared: &Prepared<'_>, _: &RenderOptions) -> Result<String, RenderError> {
+    let (diagram, _) = parse_yaml(prepared)?;
+    render_document(prepared, &diagram, "yaml")
+}
+
+fn render_document(
+    prepared: &Prepared<'_>,
+    diagram: &JsonDiagram,
+    name: &str,
+) -> Result<String, RenderError> {
     json_render::render(&Context {
         fonts: prepared.fonts,
-        diagram: &diagram,
+        diagram,
         section: &json_render::JsonSection {
             config: &prepared.view.config.json,
             tone: prepared.tone,
+            name,
         },
         globals: &prepared.view.globals,
         theme: prepared.theme(),

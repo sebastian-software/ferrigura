@@ -7,7 +7,7 @@
 //! ([`crate::DiagramType::ALL`]). No header here is also the header of a type that ferrigura draws,
 //! so the order of the tests decides nothing.
 
-use crate::{has_keyword_alone, text};
+use crate::text;
 
 /// The name the error gives a type that ferrigura does not draw, with the test of its header on the
 /// text from the header on.
@@ -73,8 +73,6 @@ const HEADERS: &[Header] = &[
     ("treemap", |rest| rest.starts_with("treemap")),
     // `info/infoDetector.ts`: `/^\s*info/`.
     ("info", |rest| rest.starts_with("info")),
-    // Mermaid 13's `yaml`: `/^\s*yaml(?:-beta)?(?![\w-])/`.
-    ("YAML", |rest| has_keyword_alone(rest, "yaml")),
     // Mermaid 13's `zenuml`: `/^\s*zenuml(?![\w-])/`.
     ("ZenUML", |rest| bare(rest, "zenuml", false)),
 ];

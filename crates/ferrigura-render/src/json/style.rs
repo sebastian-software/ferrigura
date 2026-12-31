@@ -238,6 +238,7 @@ pub(super) fn style_element(
     family: &str,
     families: &[EmbeddedFamily],
     size: f64,
+    has_references: bool,
 ) -> String {
     let mut css = String::with_capacity(3 * 1024);
     let block = |tokens: &ThemeTokens, tone| {
@@ -276,6 +277,9 @@ pub(super) fn style_element(
 #{id} .json-port{{fill:var(--jsonFill,var(--jsonBox));stroke:var(--jsonStroke,var(--jsonEdge,var(--lineColor)));stroke-width:{EDGE_STROKE_WIDTH};}}\
 #{id} .json-fold{{fill:var(--jsonFill,var(--jsonBox));stroke:var(--jsonFold,var(--jsonMuted));stroke-width:{NODE_STROKE_WIDTH};}}"
     );
+    if has_references {
+        let _ = write!(css, "#{id} .json-alias{{stroke-dasharray:5 4;}}");
+    }
     if !theme.light.json_row_separator.is_absent() {
         let _ = write!(
             css,

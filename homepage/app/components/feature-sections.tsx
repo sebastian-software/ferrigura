@@ -165,7 +165,7 @@ const alternatives = [
     runs: 'TypeScript, zero DOM',
     fit: 'A popular pure-TypeScript renderer with built-in Shiki themes and terminal ASCII output alongside SVG.',
     differs:
-      'Supports six of Ferrigura’s eleven types (no gantt, mindmap, JSON, pie or quadrant) and relies on external/system web fonts.',
+      'Supports six of Ferrigura’s twelve types (no gantt, mindmap, JSON, YAML, pie or quadrant) and relies on external/system web fonts.',
   },
   {
     name: 'mmdr & merman',
@@ -185,7 +185,7 @@ export function Alternatives() {
       title="When another renderer fits better."
       lead={
         <p>
-          Ferrigura draws eleven types and writes SVG only. If you need every Mermaid type, a
+          Ferrigura draws twelve types and writes SVG only. If you need every Mermaid type, a
           browser runtime or PNG output, one of these is the better choice.
         </p>
       }

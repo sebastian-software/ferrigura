@@ -9,7 +9,7 @@ import { DiagramStage, Drawing } from './drawing';
 import { urlOf } from './drawing-files';
 import { FoundrySource } from './foundry-source';
 
-/* The eleven diagram types in the three groups of decision 0024. */
+/* The twelve diagram types in the three groups of decision 0024. */
 
 // Each tab's first drawing is part of the page; the others load when chosen.
 const prerendered: Record<string, string> = {
@@ -87,7 +87,7 @@ function TypeStage({ label, types }: { label: string; types: readonly [string, .
   );
 }
 
-/** One everyday diagram of each of the eleven types, the text beside its drawing. */
+/** One everyday diagram of each of the twelve types, the text beside its drawing. */
 export function DiagramWorkbench() {
   return (
     <MonoWorkbench
@@ -102,11 +102,11 @@ export function DiagramWorkbench() {
         {
           id: 'time-ideas-and-data',
           label: 'Time, ideas and data',
-          meta: 'sequence, gantt, mindmap, JSON',
+          meta: 'sequence, gantt, mindmap, JSON, YAML',
           content: (
             <TypeStage
               label="Time, idea or data type"
-              types={['sequence', 'gantt', 'mindmap', 'json']}
+              types={['sequence', 'gantt', 'mindmap', 'json', 'yaml']}
             />
           ),
         },

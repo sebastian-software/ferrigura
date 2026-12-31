@@ -1,0 +1,26 @@
+yaml
+direction TB
+defaults: &defaults
+  adapter: postgres
+  host: localhost
+  tags: &tags [a, b]
+development:
+  <<: *defaults
+  database: dev
+  nested:
+    deep: *tags
+    again: *defaults
+test:
+  <<: *defaults
+  database: test
+production: &prod
+  <<: *defaults
+  hosts: &hosts
+    - name: one
+      parent: *prod
+    - name: two
+      peer: *hosts
+report:
+  all: *hosts
+  tags: *tags
+early: *tags

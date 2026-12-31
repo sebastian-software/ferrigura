@@ -28,7 +28,7 @@ for (const document of documents) {
     body
       .replace(/^# .+\n/, '')
       .replaceAll(
-        /^```text(?=\n(?:---\n(?:config|title):|%%\{init:|flowchart |json\n))/gm,
+        /^```text(?=\n(?:---\n(?:config|title):|%%\{init:|flowchart |json\n|yaml\n))/gm,
         '```mermaid'
       )
       .replaceAll('```rust,no_run', '```rust'),

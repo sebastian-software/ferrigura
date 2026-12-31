@@ -1,5 +1,6 @@
-//! The JSON diagram as SVG: the boxes and rows of a document, the places of the boxes and the lines,
-//! and what the settings, the classes and the folds change (`docs/diagrams/json.md`).
+//! The JSON diagram and the YAML diagram as SVG: the boxes and rows of a document, the places of the
+//! boxes and the lines, and what the settings, the classes and the folds change
+//! (`docs/diagrams/json.md`, `docs/diagrams/yaml.md`).
 
 use std::fmt::Write as _;
 use std::sync::Arc;
@@ -10,12 +11,16 @@ use ferrigura_model::value::Value;
 use ferrigura_render::context::{Context, Globals, ThemeView};
 use ferrigura_render::json::{JsonSection, render};
 use ferrigura_render::style::Tone;
+use ferrigura_syntax::{DiagramType, json};
 use ferrigura_text::{FontFamily, FontRegistry, FontStyle, FontWeight, face};
 use roxmltree::{Document, Node};
 
 fn with(settings: serde_json::Value, text: &str) -> String {
-    let diagram =
-        ferrigura_syntax::json::parse(text).unwrap_or_else(|error| panic!("{text}\n{error}"));
+    let (parsed, name) = match ferrigura_syntax::detect(text) {
+        Some(DiagramType::Yaml) => (json::yaml::parse(text), "yaml"),
+        _ => (json::parse(text), "json"),
+    };
+    let diagram = parsed.unwrap_or_else(|error| panic!("{text}\n{error}"));
     let settings = Value::from(settings);
     let config = effective(Some(&settings), Some("json"), &Value::empty_object());
     let config = typed(&config).unwrap();
@@ -27,6 +32,7 @@ fn with(settings: serde_json::Value, text: &str) -> String {
         section: &JsonSection {
             config: &config.json,
             tone: Tone::Light,
+            name,
         },
         globals: &Globals::of(&config),
         theme: ThemeView {
@@ -108,25 +114,55 @@ fn places(svg: &Document<'_>) -> Vec<[f64; 4]> {
         .collect()
 }
 
-/// The straight parts of each line, with its rounded corners as they were before the rounding.
-fn paths(svg: &Document<'_>) -> Vec<Vec<(Point, Point)>> {
+fn point(text: &str) -> Point {
+    let (x, y) = text.split_once(',').unwrap();
+    (x.parse().unwrap(), y.parse().unwrap())
+}
+
+/// The parts of a line that hang together, as points. A rounded corner is as it was before the
+/// rounding.
+fn strokes(line: Node<'_, '_>) -> Vec<Vec<Point>> {
+    let path = line.attribute("d").unwrap();
+    path.split('M')
+        .skip(1)
+        .map(|stroke| {
+            // A quadratic corner starts with its control point, the corner itself.
+            let steps: Vec<Vec<Point>> = stroke
+                .split(['L', 'Q'])
+                .map(|step| step.split(' ').map(point).collect())
+                .collect();
+            let end = steps.last().and_then(|step| step.get(1)).copied();
+            steps.iter().map(|step| step[0]).chain(end).collect()
+        })
+        .collect()
+}
+
+/// The straight parts of a line, without its rounded corners.
+fn straight(line: Node<'_, '_>) -> Vec<(Point, Point)> {
+    let path = line.attribute("d").unwrap();
+    let mut parts = Vec::new();
+    let mut at = (0.0, 0.0);
+    for (start, step) in path.match_indices(['M', 'L', 'Q']) {
+        let points = &path[start + 1..];
+        let end = points.find(['M', 'L', 'Q']).unwrap_or(points.len());
+        let to = point(points[..end].rsplit(' ').next().unwrap());
+        if step == "L" {
+            parts.push((at, to));
+        }
+        at = to;
+    }
+    parts
+}
+
+/// The parts of each line of the tree, or of each line of aliases, with their corners.
+fn paths(svg: &Document<'_>, aliases: bool) -> Vec<Vec<(Point, Point)>> {
     all(svg, "json-edge")
-        .iter()
+        .into_iter()
+        .filter(|node| has_class(*node, "json-alias") == aliases)
         .map(|node| {
-            let mut parts = Vec::new();
-            for subpath in node.attribute("d").unwrap().split('M').skip(1) {
-                let points: Vec<Point> = subpath
-                    .split(['L', 'Q'])
-                    .map(|step| {
-                        // A quadratic corner starts with its control point, the corner itself.
-                        let point = step.split(' ').next().unwrap();
-                        let (x, y) = point.split_once(',').unwrap();
-                        (x.parse().unwrap(), y.parse().unwrap())
-                    })
-                    .collect();
-                parts.extend(points.windows(2).map(|pair| (pair[0], pair[1])));
-            }
-            parts
+            let strokes = strokes(node);
+            let parts = strokes.iter().flat_map(|points| points.windows(2));
+            parts.map(|pair| (pair[0], pair[1])).collect()
         })
         .collect()
 }
@@ -164,7 +200,7 @@ fn check_drawing(text: &str, svg: &str) {
             );
         }
     }
-    let paths = paths(&svg);
+    let paths = paths(&svg, false);
     for (index, path) in paths.iter().enumerate() {
         for part in path {
             let ((x, y), (to_x, to_y)) = *part;
@@ -198,6 +234,98 @@ fn check_drawing(text: &str, svg: &str) {
                 || (between(x, of[0], of[2]) && (on(y, of[1]) || on(y, of[3])))
         });
         assert!(entered, "{of:?} has no line\n{text}");
+    }
+    check_aliases(text, &svg, &boxes);
+}
+
+/// Checks that every line of aliases runs along the axes, around the boxes and not along with
+/// another line, and that its parts hang together.
+fn check_aliases(text: &str, svg: &Document<'_>, boxes: &[[f64; 4]]) {
+    let lines = paths(svg, true);
+    // How long two parts run along with each other.
+    let along = |(a, b): (Point, Point), (c, d): (Point, Point)| {
+        let shared =
+            |a: f64, b: f64, c: f64, d: f64| b.max(a).min(d.max(c)) - a.min(b).max(c.min(d));
+        let is_level = |a: Point, b: Point| (a.1 - b.1).abs() < 0.01;
+        let is_upright = |a: Point, b: Point| (a.0 - b.0).abs() < 0.01;
+        if is_level(a, b) && is_level(c, d) && (a.1 - c.1).abs() < 3.0 {
+            shared(a.0, b.0, c.0, d.0)
+        } else if is_upright(a, b) && is_upright(c, d) && (a.0 - c.0).abs() < 3.0 {
+            shared(a.1, b.1, c.1, d.1)
+        } else {
+            0.0
+        }
+    };
+    for line in &lines {
+        for part in line {
+            let ((x, y), (to_x, to_y)) = *part;
+            assert!(
+                (x - to_x).abs() < 1e-6 || (y - to_y).abs() < 1e-6,
+                "{part:?} is slanted\n{text}"
+            );
+            for of in boxes {
+                // Where the corner of a box is round, a line ends at the outline.
+                let inside = ((of[0] + 4.0, of[1] + 4.0), (of[2] - 4.0, of[3] - 4.0));
+                assert!(
+                    !meet(*part, inside, 0.0),
+                    "{part:?} runs through {of:?}\n{text}"
+                );
+            }
+        }
+    }
+    let drawn: Vec<(Point, Point)> = all(svg, "json-edge")
+        .into_iter()
+        .flat_map(straight)
+        .collect();
+    for (index, part) in drawn.iter().enumerate() {
+        for other in &drawn[index + 1..] {
+            assert!(
+                along(*part, *other) < 0.5,
+                "{part:?} runs along with {other:?}\n{text}"
+            );
+        }
+    }
+    let on_box = |(x, y): Point| {
+        boxes.iter().any(|of| {
+            let near = |value: f64, edge: f64| (value - edge).abs() < 4.0;
+            let between = |value: f64, start: f64, end: f64| start <= value && value <= end;
+            (between(y, of[1], of[3]) && (near(x, of[0]) || near(x, of[2])))
+                || (between(x, of[0], of[2]) && (near(y, of[1]) || near(y, of[3])))
+        })
+    };
+    for node in all(svg, "json-alias") {
+        let strokes = strokes(node);
+        for (index, stroke) in strokes.iter().enumerate() {
+            for end in [stroke[0], stroke[stroke.len() - 1]] {
+                let others = strokes
+                    .iter()
+                    .enumerate()
+                    .filter(|(other, _)| *other != index);
+                let mut others = others.flat_map(|(_, points)| points.windows(2));
+                assert!(
+                    on_box(end) || others.any(|pair| meet((pair[0], pair[1]), (end, end), 0.01)),
+                    "a line ends at {end:?}\n{text}"
+                );
+            }
+        }
+    }
+    // Each ring has a line that starts there.
+    let starts: Vec<Point> = all(svg, "json-edge")
+        .into_iter()
+        .flat_map(strokes)
+        .map(|stroke| stroke[0])
+        .collect();
+    let corners = all(svg, "json-box").into_iter().zip(boxes);
+    for (node, of) in corners {
+        for ring in node.children().filter(|node| has_class(*node, "json-port")) {
+            let (x, y) = (of[0] + number(ring, "cx"), of[1] + number(ring, "cy"));
+            assert!(
+                starts
+                    .iter()
+                    .any(|start| (start.0 - x).abs() < 0.01 && (start.1 - y).abs() < 0.01),
+                "no line at the ring {x}, {y}\n{text}"
+            );
+        }
     }
 }
 
@@ -249,6 +377,59 @@ impl Random {
             self.value(out, depth - 1);
         }
         out.push('}');
+    }
+}
+
+impl Random {
+    /// A value of a YAML document. `names` counts the anchors before it.
+    fn yaml(&mut self, out: &mut String, depth: u64, names: &mut u64) {
+        let choice = self.below(if depth == 0 { 4 } else { 9 });
+        if *names > 0 && choice < 3 {
+            let _ = write!(out, "*a{} ", self.below(*names));
+            return;
+        }
+        if self.below(3) > 0 {
+            let _ = write!(out, "&a{names} ");
+            *names += 1;
+        }
+        match choice {
+            0..4 => out.push_str("text"),
+            4 | 5 => {
+                out.push('[');
+                for _ in 0..self.below(5) {
+                    self.yaml(out, depth - 1, names);
+                    out.push(',');
+                }
+                out.push(']');
+            }
+            _ => self.yaml_mapping(out, depth, names),
+        }
+    }
+
+    fn yaml_mapping(&mut self, out: &mut String, depth: u64, names: &mut u64) {
+        out.push('{');
+        for index in 0..=self.below(6) {
+            let _ = write!(out, "{}{index}: ", "key".repeat(1 + index as usize % 3));
+            self.yaml(out, depth - 1, names);
+            out.push(',');
+        }
+        out.push('}');
+    }
+}
+
+#[test]
+fn lines_of_aliases_keep_apart_from_boxes_and_other_lines() {
+    let mut random = Random(5);
+    for round in 0..80 {
+        let mut document = String::new();
+        random.yaml_mapping(&mut document, 2 + round % 4, &mut 0);
+        for direction in ["LR", "RL", "TB", "BT"] {
+            let text = format!("yaml\ndirection {direction}\n---\n{document}\n");
+            check_drawing(&text, &draw(&text));
+        }
+        let settings = serde_json::json!({ "json": { "collapseDepth": 1 + round % 3 } });
+        let text = format!("yaml\n{document}\n");
+        check_drawing(&text, &with(settings, &text));
     }
 }
 
@@ -672,7 +853,7 @@ fn a_registered_face_sets_the_texts_of_its_weight_and_slant() {
         &Value::empty_object(),
     ))
     .unwrap();
-    let diagram = ferrigura_syntax::json::parse(
+    let diagram = json::parse(
         "json\nstyle a font-weight:bold\nstyle b font-weight:lighter,font-weight:normal,oblique\nstyle c font-weight:550,font-style:oblique,font-style:normal\n{\"a\": 1, \"b\": null, \"c\": null}",
     )
     .unwrap();
@@ -682,6 +863,7 @@ fn a_registered_face_sets_the_texts_of_its_weight_and_slant() {
         section: &JsonSection {
             config: &config.json,
             tone: Tone::Dark,
+            name: "json",
         },
         globals: &Globals::of(&config),
         theme: ThemeView {
@@ -723,4 +905,109 @@ fn a_registered_face_sets_the_texts_of_its_weight_and_slant() {
             "font-family:var(;font-weight:550;"
         ]
     );
+}
+
+#[test]
+fn a_literal_block_keeps_its_lines() {
+    let settings = serde_json::json!({ "json": { "maxValueWidth": 60 } });
+    let svg = with(
+        settings,
+        "yaml\nliteral: |\n  one\n\n  one two three\n  tab\there\nkeep: |+\n  end\n\nfolded: >\n  one\n  two\n  three\nquoted: \"a\\nb\"\nempty: |\nnumber: 0x1F\nnothing: ~",
+    );
+    assert_eq!(
+        boxes(&svg),
+        [[
+            "literal",
+            "one||one two|three|tab\\there",
+            "keep",
+            "end|",
+            "folded",
+            "one two|three\\n",
+            "quoted",
+            "a\\nb",
+            "empty",
+            "",
+            "number",
+            "0x1F",
+            "nothing",
+            "null",
+        ]]
+    );
+    assert!(svg.contains("aria-roledescription=\"yaml\""));
+    assert!(!svg.contains("json-alias"));
+}
+
+#[test]
+fn an_alias_shows_a_scalar_and_leads_to_the_box_of_a_nested_value() {
+    let svg = draw(
+        "yaml\ntext: &t \"#f90\"\nliteral: &l |+\n  a\n\nnone: &n\nempty: &e {}\nblank: &b \"\"\nlist: &list [x]\n&key named: 1\nuse:\n  - *t\n  - *l\n  - *n\n  - *e\n  - *b\n  - *list\n  - *key\n",
+    );
+    let boxes = boxes(&svg);
+    assert_eq!(
+        boxes[2],
+        [
+            "use",
+            "0",
+            "#f90 (*t)",
+            "1",
+            "a|(*l)",
+            "2",
+            "null (*n)",
+            "3",
+            "{ } (*e)",
+            "4",
+            "(*b)",
+            "5",
+            "*list",
+            "6",
+            "named (*key)"
+        ]
+    );
+    let document = Document::parse(&svg).unwrap();
+    assert_eq!(all(&document, "json-alias").len(), 1);
+    assert_eq!(all(&document, "json-swatch").len(), 2);
+    // Two rows lead to boxes and one refers to a box.
+    assert_eq!(all(&document, "json-port").len(), 3);
+    assert!(svg.contains(" .json-alias{stroke-dasharray:5 4;}"));
+}
+
+#[test]
+fn the_aliases_of_a_value_share_one_line_on_each_side_of_it() {
+    // The lines, and the rows that lead to a box or refer to one.
+    let lines = |text: &str| {
+        let svg = draw(text);
+        check_drawing(text, &svg);
+        let document = Document::parse(&svg).unwrap();
+        (
+            all(&document, "json-alias").len(),
+            all(&document, "json-port").len(),
+        )
+    };
+    // From the same depth and from below, and from above.
+    let text = "yaml\na: &a\n  b: 1\n  self: *a\nc:\n  d: *a\n  e: {f: *a}\n";
+    assert_eq!(lines(text), (1, 6));
+    assert_eq!(lines(&format!("{text}g: *a\n")), (2, 7));
+    // The items of an array without a box: one line enters each of them, and an alias of one item
+    // has its own.
+    let text = "yaml\na: &a\n  - &one {b: 1}\n  - {b: 2}\n  - {b: 3}\nc: *a\n";
+    assert_eq!(lines(text), (1, 2));
+    assert_eq!(lines(&format!("{text}d: *one\n")), (2, 3));
+    // The document itself.
+    assert_eq!(lines("yaml\n&all\na: *all\n"), (1, 1));
+    assert_eq!(lines("yaml\n&all\na: *all\nb: {c: *all}\n"), (1, 3));
+}
+
+#[test]
+fn an_alias_of_a_folded_value_has_no_line() {
+    let body = "a: &a\n  b: &b {c: 1}\nd: [*a, *b]\nlist: &list\n  - &item {e: 1}\n  - {f: 2}\ng: [*list, *item]\n";
+    let count = |statements: &str| {
+        let svg = draw(&format!("yaml\n{statements}---\n{body}"));
+        svg.matches("class=\"json-edge json-alias\"").count()
+    };
+    assert_eq!(count(""), 4);
+    assert_eq!(count("a.b@{ view: collapsed }\n"), 3);
+    assert_eq!(count("a@{ view: collapsed }\n"), 2);
+    // A folded item is still there as a header, and a folded array has nothing.
+    assert_eq!(count("list[0]@{ view: collapsed }\n"), 4);
+    assert_eq!(count("list@{ view: collapsed }\n"), 2);
 }

@@ -1,14 +1,20 @@
-//! From the document to what is drawn: boxes of rows (`docs/diagrams/json.md`).
+//! From the document to what is drawn: boxes of rows (`docs/diagrams/json.md`,
+//! `docs/diagrams/yaml.md`).
 //!
 //! A box is an object or an array, and a row is a key or an index with its value. A nested value
 //! that is not empty is a summary in its row, which leads to the value's own box. An array whose
 //! items are all objects or arrays that are not empty has no box: its row leads to one box for each
 //! item. What is folded, and everything under it, is left out.
+//!
+//! An alias of YAML is a row as well. One that stands for a scalar shows it, and one that stands for
+//! a nested value refers to the boxes of that value.
 
 use std::borrow::Cow;
+use std::collections::{BTreeSet, HashMap};
 use std::fmt::Write as _;
+use std::rc::Rc;
 
-use ferrigura_model::json::{JsonContent, JsonDiagram, JsonValue, JsonView};
+use ferrigura_model::json::{JsonAlias, JsonContent, JsonDiagram, JsonTarget, JsonValue, JsonView};
 
 /// The most characters of a name that the header of an item repeats. Every item of an array repeats
 /// it, so a name without a bound would grow the drawing with the product of both.
@@ -25,7 +31,7 @@ pub(super) enum Kind {
     Boolean,
     /// `null`.
     Null,
-    /// `{ }`, `[ ]`, or how much a nested value holds.
+    /// `{ }`, `[ ]`, how much a nested value holds, or the name of an alias that stands for one.
     Summary,
 }
 
@@ -36,14 +42,18 @@ pub(super) struct Row<'a> {
     pub key: Option<Cow<'a, str>>,
     /// Whether the key is the index of an array's item.
     pub index: bool,
-    /// The value as drawn.
+    /// The value as drawn. Only a literal block has line breaks.
     pub text: Cow<'a, str>,
+    /// A string that can be a color, for the swatch.
+    pub swatch: Option<&'a str>,
     /// What the value is drawn as.
     pub kind: Kind,
     /// The value, for its classes and styles.
     pub value: &'a JsonValue,
     /// The boxes that the row leads to, in order.
     pub children: Vec<usize>,
+    /// The boxes that the alias in the row refers to, in order. All aliases of a value share them.
+    pub refers_to: Option<Rc<[usize]>>,
     /// Whether the value would have boxes and none of them is drawn.
     pub folded: bool,
 }
@@ -54,6 +64,17 @@ impl Row<'_> {
     pub fn is_styled(&self) -> bool {
         self.key.is_some()
             && (self.folded || !is_nested(self.value) || items_to_fan(self.value).is_some())
+    }
+
+    /// The number of the nested value that the row stands for as an alias.
+    pub fn target(&self) -> Option<usize> {
+        match &self.value.content {
+            JsonContent::Alias(JsonAlias {
+                target: JsonTarget::Value(number),
+                ..
+            }) => Some(*number),
+            _ => None,
+        }
     }
 }
 
@@ -120,10 +141,60 @@ pub(super) fn of(diagram: &JsonDiagram, collapse_depth: Option<i64>) -> Vec<Json
             depth: next.depth,
             value: next.value,
             rows,
-            folded: next.folded.then(|| summary(next.value)),
+            folded: next.folded.then(|| summary(&next.value.content)),
         });
     }
+    refer(diagram, &mut boxes);
     boxes
+}
+
+/// Finds the boxes that the aliases refer to. A value that is folded has none.
+fn refer(diagram: &JsonDiagram, boxes: &mut [JsonBox<'_>]) {
+    let targets: BTreeSet<usize> = boxes
+        .iter()
+        .flat_map(|of| of.rows.iter().filter_map(Row::target))
+        .collect();
+    if targets.is_empty() {
+        return;
+    }
+    let mut values: HashMap<*const JsonValue, usize> = HashMap::new();
+    // The values in source order: the next one is the last one.
+    let mut pending = vec![&diagram.root];
+    let mut number = 0;
+    while let Some(value) = pending.pop() {
+        if targets.contains(&number) {
+            values.insert(value, number);
+        }
+        number += 1;
+        match &value.content {
+            JsonContent::Array(items) => pending.extend(items.iter().rev()),
+            JsonContent::Object(members) => {
+                pending.extend(members.iter().rev().map(|member| &member.value));
+            }
+            _ => {}
+        }
+    }
+    let number = |value: &JsonValue| values.get(&std::ptr::from_ref(value)).copied();
+    let mut found: HashMap<usize, Rc<[usize]>> = number(&diagram.root)
+        .map(|number| (number, Rc::from([0])))
+        .into_iter()
+        .collect();
+    for of in &*boxes {
+        for row in &of.rows {
+            // An item of an array without a box is no row of its own.
+            for &child in &row.children {
+                if let Some(number) = number(boxes[child].value) {
+                    found.insert(number, Rc::from([child]));
+                }
+            }
+            if let Some(number) = number(row.value).filter(|_| !row.children.is_empty()) {
+                found.insert(number, Rc::from(row.children.as_slice()));
+            }
+        }
+    }
+    for row in boxes.iter_mut().flat_map(|of| &mut of.rows) {
+        row.refers_to = row.target().and_then(|target| found.get(&target).cloned());
+    }
 }
 
 /// The rows of a box. The boxes that they lead to are added to `pending`, in row order.
@@ -217,8 +288,39 @@ fn lead<'a>(
 }
 
 fn row<'a>(value: &'a JsonValue, key: Option<Cow<'a, str>>, index: bool) -> Row<'a> {
-    let (text, kind) = match &value.content {
+    let (text, kind) = shown(&value.content);
+    let content = match &value.content {
+        JsonContent::Alias(JsonAlias {
+            target: JsonTarget::Content(content),
+            ..
+        }) => content,
+        content => content,
+    };
+    Row {
+        key,
+        index,
+        text,
+        swatch: match content {
+            JsonContent::String(text) => Some(text),
+            _ => None,
+        },
+        kind,
+        value,
+        children: Vec::new(),
+        refers_to: None,
+        folded: false,
+    }
+}
+
+/// What a row shows of a value.
+fn shown(content: &JsonContent) -> (Cow<'_, str>, Kind) {
+    match content {
         JsonContent::String(text) => (drawn(text), Kind::String),
+        JsonContent::Literal(text) => {
+            let text = text.strip_suffix('\n').unwrap_or(text);
+            let lines: Vec<Cow<'_, str>> = text.split('\n').map(drawn).collect();
+            (Cow::Owned(lines.join("\n")), Kind::String)
+        }
         JsonContent::Number(text) => (Cow::Borrowed(text.as_str()), Kind::Number),
         JsonContent::Boolean(flag) => (
             Cow::Borrowed(if *flag { "true" } else { "false" }),
@@ -226,27 +328,31 @@ fn row<'a>(value: &'a JsonValue, key: Option<Cow<'a, str>>, index: bool) -> Row<
         ),
         JsonContent::Null => (Cow::Borrowed("null"), Kind::Null),
         JsonContent::Array(_) | JsonContent::Object(_) => {
-            (Cow::Owned(summary(value)), Kind::Summary)
+            (Cow::Owned(summary(content)), Kind::Summary)
         }
-    };
-    Row {
-        key,
-        index,
-        text,
-        kind,
-        value,
-        children: Vec::new(),
-        folded: false,
+        JsonContent::Alias(JsonAlias { name, target }) => {
+            let name = drawn(name);
+            let JsonTarget::Content(content) = target else {
+                return (Cow::Owned(format!("*{name}")), Kind::Summary);
+            };
+            let (text, kind) = shown(content);
+            let blank = if text.is_empty() || text.ends_with('\n') {
+                ""
+            } else {
+                " "
+            };
+            (Cow::Owned(format!("{text}{blank}(*{name})")), kind)
+        }
     }
 }
 
 /// How much an object or an array holds: `{2 keys}`, `[1 item]`, or `{ }` and `[ ]` for nothing.
-fn summary(value: &JsonValue) -> String {
-    let (open, close, one) = match value.content {
+fn summary(content: &JsonContent) -> String {
+    let (open, close, one) = match content {
         JsonContent::Array(_) => ('[', ']', "item"),
         _ => ('{', '}', "key"),
     };
-    let count = value.content.entry_count().unwrap_or_default();
+    let count = content.entry_count().unwrap_or_default();
     match count {
         0 => format!("{open} {close}"),
         1 => format!("{open}1 {one}{close}"),

@@ -1,0 +1,10 @@
+yaml
+hosts[0]@{ view: collapsed }
+base.limits@{ view: collapsed }
+base: &base
+  limits: &limits { cpu: 2, memory: 4Gi }
+hosts: &hosts
+  - &web { name: web, limits: *limits }
+  - { name: db, base: *base, peer: *web }
+all: *hosts
+first: *web

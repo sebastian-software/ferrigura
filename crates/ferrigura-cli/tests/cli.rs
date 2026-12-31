@@ -374,8 +374,8 @@ fn text_that_is_not_a_diagram_is_an_error_of_the_diagram() {
 
 #[test]
 fn a_type_ferrigura_does_not_draw_is_an_error_of_the_diagram_that_names_it() {
-    let drawn = "it draws flowchart, state, class, ER, mindmap, sequence, gantt, JSON, XY chart, \
-                 pie and quadrant chart diagrams";
+    let drawn = "it draws flowchart, state, class, ER, mindmap, sequence, gantt, JSON, YAML, \
+                 XY chart, pie and quadrant chart diagrams";
     for (text, name) in [
         ("sankey-beta\n  a,b,8\n", "sankey"),
         ("gitGraph\n  commit\n", "Git graph"),

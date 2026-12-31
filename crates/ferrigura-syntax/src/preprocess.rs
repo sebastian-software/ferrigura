@@ -77,8 +77,9 @@ pub fn prepare(raw: &str) -> Result<Prepared, ParseError> {
     let written = normalize_line_breaks(raw);
     let quoted = quote_html_attributes(&written);
     let prepared = split_front_matter(&quoted)?;
-    // The rule for attributes is for labels. A JSON document is data and stays as written.
-    if matches!(quoted, Cow::Owned(_)) && detect_prepared(&prepared) == Some(DiagramType::Json) {
+    // The rule for attributes is for labels. A JSON or YAML document is data and stays as written.
+    let is_data = |diagram| matches!(diagram, DiagramType::Json | DiagramType::Yaml);
+    if matches!(quoted, Cow::Owned(_)) && detect_prepared(&prepared).is_some_and(is_data) {
         return split_front_matter(&written);
     }
     Ok(prepared)

@@ -42,5 +42,9 @@
   {
     "path": "e2e/diagrams/json/baseline/arrays.mmd",
     "mode": "normal"
+  },
+  {
+    "path": "e2e/diagrams/yaml/pr-check/aliases.mmd",
+    "mode": "normal"
   }
 ]

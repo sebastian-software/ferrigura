@@ -1,5 +1,6 @@
 //! The elements of a JSON diagram: its lines, and then its boxes over the ends of the lines.
 
+use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use crate::style::EDGE_RADIUS;
@@ -7,9 +8,11 @@ use crate::svg::{escape_into, label_text_into, number, push_number};
 use crate::unified::geom::Point;
 use crate::unified::path::{generate_rounded_path, generate_rounded_path_joined};
 
+use super::alias::{End, Entry, Reference};
 use super::boxes::Kind;
 use super::card::{Card, CardRow, PADDING_X, SWATCH, SWATCH_GAP};
 use super::layout::{self, Link, Node, Places};
+use super::stroke::Stroke;
 use super::style::{DEPTHS, Look};
 use super::text::Text;
 
@@ -35,6 +38,12 @@ const SIDE_GIVE: f64 = 5.0;
 const EDGE_GIVE: f64 = 24.0;
 /// The least room between such a line and the side of the box.
 const EDGE_MARGIN: f64 = RADIUS + 6.0;
+/// How far from the line of the tree the line of an alias enters the same side of a box. When both
+/// the value and the array that it is in have one there, the second one keeps the same distance on
+/// the other side.
+const BESIDE_ENTRY: [f64; 2] = [13.0, -13.0];
+/// The places of those lines on the side where no line of the tree enters.
+const OTHER_ENTRY: [f64; 2] = [0.0, 9.0];
 
 /// Where the boxes under a box are.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -82,10 +91,23 @@ enum Side {
     Right,
 }
 
+/// Where the line of a row leads to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Way {
+    /// To the boxes under the row.
+    Child,
+    /// To the boxes that an alias refers to, which are as deep as its box or deeper.
+    On,
+    /// To the boxes that an alias refers to, which are less deep.
+    Back,
+}
+
 /// The line of a row: which row it is, on which side it leaves, and how far from the box's left edge
 /// it then runs where the boxes are above each other.
+#[derive(Debug, Clone, Copy)]
 struct Exit {
     row: usize,
+    way: Way,
     side: Side,
     lane: f64,
 }
@@ -95,6 +117,8 @@ pub(super) struct Drawing {
     pub body: String,
     pub width: f64,
     pub height: f64,
+    /// Whether an alias has a line.
+    pub has_references: bool,
 }
 
 /// Places the cards and draws them.
@@ -104,13 +128,22 @@ pub(super) fn draw(
     size: f64,
     separators: bool,
 ) -> Drawing {
-    let exits: Vec<Vec<Exit>> = cards.iter().map(|card| exits(card, direction)).collect();
-    let nodes: Vec<Node> = cards
+    let exits: Vec<Vec<Exit>> = cards
+        .iter()
+        .map(|card| exits(card, cards, direction))
+        .collect();
+    let mut nodes: Vec<Node> = cards
         .iter()
         .zip(&exits)
         .map(|(card, exits)| node(card, exits, direction))
         .collect();
-    let places = layout::arrange(&nodes);
+    let references = references(cards, &exits, direction);
+    for reference in references.iter().filter(|of| of.side == End::Start) {
+        for entry in &reference.to {
+            nodes[entry.node].give = nodes[entry.node].give.min(SIDE_GIVE);
+        }
+    }
+    let places = layout::arrange(&nodes, &references);
 
     // The upper left corner of each card, before the drawing is moved to its place.
     let mut corners: Vec<Point> = cards
@@ -144,6 +177,16 @@ pub(super) fn draw(
         least.y = least.y.min(corner.y);
         most.y = most.y.max(corner.y + card.height);
     }
+    for bend in places
+        .references
+        .iter()
+        .flatten()
+        .flat_map(|part| &part.bends)
+    {
+        let point = direction.point(bend.along, bend.across);
+        least = Point::new(least.x.min(point.x), least.y.min(point.y));
+        most = Point::new(most.x.max(point.x), most.y.max(point.y));
+    }
     let by = Point {
         x: PADDING - least.x,
         y: PADDING - least.y,
@@ -154,10 +197,11 @@ pub(super) fn draw(
     }
 
     let mut body = String::new();
-    if cards.len() > 1 {
+    if cards.len() > 1 || !references.is_empty() {
         body.push_str("<g class=\"json-edges\">");
         for (index, card) in cards.iter().enumerate() {
-            for (link, exit) in exits[index].iter().enumerate() {
+            let children = exits[index].iter().filter(|exit| exit.way == Way::Child);
+            for (link, exit) in children.enumerate() {
                 let path = edge(
                     &Edges {
                         nodes: &nodes,
@@ -171,6 +215,28 @@ pub(super) fn draw(
                 let _ = write!(body, "<path class=\"json-edge\" d=\"{path}\"/>");
             }
         }
+        for (reference, parts) in references.iter().zip(&places.references) {
+            let mut stroke = Stroke::default();
+            for part in parts {
+                let mut points = Vec::with_capacity(part.bends.len() + 2);
+                if let Some(alias) = part.from {
+                    let (index, at) = reference.from[alias];
+                    let exit = exits[index].iter().find(|exit| {
+                        exit.way != Way::Child && leaves(&cards[index], exit, direction) == at
+                    });
+                    let lead =
+                        exit.map(|exit| lead(&cards[index], corners[index], exit, direction));
+                    points.extend(lead.into_iter().flatten().map(|point| (point, EDGE_RADIUS)));
+                }
+                points.extend(part.bends.iter().map(|bend| {
+                    let point = direction.point(bend.along, bend.across);
+                    (Point::new(point.x + by.x, point.y + by.y), bend.radius)
+                }));
+                stroke.add(&points);
+            }
+            let path = stroke.into_path();
+            let _ = write!(body, "<path class=\"json-edge json-alias\" d=\"{path}\"/>");
+        }
         body.push_str("</g>");
     }
     body.push_str("<g class=\"json-boxes\">");
@@ -182,14 +248,16 @@ pub(super) fn draw(
         body,
         width: most.x - least.x + 2.0 * PADDING,
         height: most.y - least.y + 2.0 * PADDING,
+        has_references: !references.is_empty(),
     }
 }
 
 /// How the lines leave a card. Where the boxes are above each other, a line leaves at a side and
 /// passes the rows between it and the next box. The lines run beside each other in the order of the
 /// boxes that they lead to, so none crosses another: to the boxes below, all but the last one pass
-/// on the left, and to the boxes above, all but the first one on the right.
-fn exits(card: &Card<'_>, direction: Direction) -> Vec<Exit> {
+/// on the left, and to the boxes above, all but the first one on the right. The lines of aliases
+/// pass on the right.
+fn exits(card: &Card<'_>, cards: &[Card<'_>], direction: Direction) -> Vec<Exit> {
     let rows: Vec<usize> = card
         .rows
         .iter()
@@ -202,46 +270,149 @@ fn exits(card: &Card<'_>, direction: Direction) -> Vec<Exit> {
         Direction::Down => rows.len().saturating_sub(1),
         Direction::Up => usize::from(rows.len() > 1),
     };
-    rows.iter()
-        .enumerate()
-        .map(|(index, &row)| match direction {
-            Direction::Right => Exit {
-                row,
-                side: Side::Right,
-                lane: card.width,
-            },
-            Direction::Left => Exit {
-                row,
-                side: Side::Left,
-                lane: 0.0,
-            },
-            Direction::Down | Direction::Up if index < left => Exit {
-                row,
-                side: Side::Left,
-                lane: -LANE_GAP - (left - 1 - index) as f64 * LANE_PITCH,
-            },
-            Direction::Down | Direction::Up => Exit {
-                row,
-                side: Side::Right,
-                lane: card.width + LANE_GAP + (index - left) as f64 * LANE_PITCH,
-            },
+    let children = rows.iter().enumerate().map(|(index, &row)| {
+        let (side, lane) = match direction {
+            Direction::Down | Direction::Up if index < left => (
+                Side::Left,
+                -LANE_GAP - (left - 1 - index) as f64 * LANE_PITCH,
+            ),
+            Direction::Left => (Side::Left, 0.0),
+            _ => (Side::Right, card.width),
+        };
+        Exit {
+            row,
+            way: Way::Child,
+            side,
+            lane,
+        }
+    });
+    let aliases = card.rows.iter().enumerate().filter_map(|(row, of)| {
+        let to = *of.of.refers_to.as_ref()?.first()?;
+        let (way, side) = if cards[to].of.depth < card.of.depth {
+            (Way::Back, Side::Left)
+        } else {
+            (Way::On, Side::Right)
+        };
+        let (side, lane) = match (direction, side) {
+            (Direction::Right, Side::Left) | (Direction::Left, Side::Right) => (Side::Left, 0.0),
+            _ => (Side::Right, card.width),
+        };
+        Some(Exit {
+            row,
+            way,
+            side,
+            lane,
         })
-        .collect()
+    });
+    let mut exits: Vec<Exit> = children.chain(aliases).collect();
+    if !direction.is_horizontal() {
+        // Of the lines that go down, the one of the lowest row is next to the box, and of those that
+        // go up, the one of the highest row.
+        let mut right: Vec<&mut Exit> = exits
+            .iter_mut()
+            .filter(|exit| exit.side == Side::Right)
+            .collect();
+        right.sort_by_key(|exit| {
+            let is_back = exit.way == Way::Back;
+            let is_down = (direction == Direction::Down) != is_back;
+            let row = if is_down {
+                usize::MAX - exit.row
+            } else {
+                exit.row
+            };
+            (is_back, row)
+        });
+        for (index, exit) in right.into_iter().enumerate() {
+            exit.lane = card.width + LANE_GAP + index as f64 * LANE_PITCH;
+        }
+    }
+    exits
+}
+
+/// Where the line of a row leaves its box across.
+fn leaves(card: &Card<'_>, exit: &Exit, direction: Direction) -> f64 {
+    if direction.is_horizontal() {
+        card.rows[exit.row].middle()
+    } else {
+        exit.lane
+    }
+}
+
+/// The lines of the aliases: one for all aliases of a value that enter it on the same side.
+fn references(cards: &[Card<'_>], exits: &[Vec<Exit>], direction: Direction) -> Vec<Reference> {
+    let mut references: Vec<Reference> = Vec::new();
+    let mut known: HashMap<(usize, bool), usize> = HashMap::new();
+    // How many lines enter a box on one side.
+    let mut entered: HashMap<(usize, bool), usize> = HashMap::new();
+    for (node, (card, exits)) in cards.iter().zip(exits).enumerate() {
+        for exit in exits.iter().filter(|exit| exit.way != Way::Child) {
+            let row = card.rows[exit.row].of;
+            let (Some(target), Some(to)) = (row.target(), &row.refers_to) else {
+                continue;
+            };
+            let is_deeper = to
+                .first()
+                .is_some_and(|first| cards[*first].of.depth > card.of.depth);
+            let index = *known.entry((target, is_deeper)).or_insert_with(|| {
+                let to = to.iter().map(|&node| {
+                    let count = entered.entry((node, is_deeper)).or_default();
+                    let entry = entry(&cards[node], node, is_deeper, *count, direction);
+                    *count += 1;
+                    entry
+                });
+                references.push(Reference {
+                    from: Vec::new(),
+                    to: to.collect(),
+                    side: if is_deeper { End::Start } else { End::Finish },
+                });
+                references.len() - 1
+            });
+            references[index]
+                .from
+                .push((node, leaves(card, exit, direction)));
+        }
+    }
+    references
+}
+
+/// Where the line of an alias enters a box: at the side of the box where the line of the tree
+/// enters, or at the other one. `count` lines of aliases enter there already.
+fn entry(
+    card: &Card<'_>,
+    node: usize,
+    is_beside: bool,
+    count: usize,
+    direction: Direction,
+) -> Entry {
+    let (offsets, horizontal) = if is_beside {
+        (BESIDE_ENTRY, card.title_middle())
+    } else {
+        (OTHER_ENTRY, card.reference())
+    };
+    let (middle, length) = if direction.is_horizontal() {
+        (horizontal, card.height)
+    } else {
+        (card.width / 2.0, card.width)
+    };
+    let at = middle + offsets[count.min(1)];
+    let corner = (RADIUS - at.min(length - at)).max(0.0);
+    Entry {
+        node,
+        at,
+        inset: RADIUS - (RADIUS * RADIUS - corner * corner).max(0.0).sqrt(),
+    }
 }
 
 fn node(card: &Card<'_>, exits: &[Exit], direction: Direction) -> Node {
-    let horizontal = direction.is_horizontal();
     let links = exits
         .iter()
-        .map(|exit| {
-            let row = &card.rows[exit.row];
-            Link {
-                at: if horizontal { row.middle() } else { exit.lane },
-                children: row.of.children.clone(),
-            }
+        .filter(|exit| exit.way == Way::Child)
+        .map(|exit| Link {
+            at: leaves(card, exit, direction),
+            children: card.rows[exit.row].of.children.clone(),
         })
         .collect();
-    if horizontal {
+    if direction.is_horizontal() {
         Node {
             depth: card.of.depth,
             length: card.width,

@@ -523,3 +523,39 @@ fn a_json_document_has_one_canonical_form() {
         diagram
     );
 }
+
+#[test]
+fn the_values_of_a_yaml_document_have_one_canonical_form() {
+    use ferrigura_model::json::{JsonAlias, JsonContent, JsonTarget, JsonValue};
+
+    let alias = |name: &str, target| {
+        JsonValue::from(JsonContent::Alias(JsonAlias {
+            name: name.to_owned(),
+            target,
+        }))
+    };
+    let copy = JsonTarget::Content(Box::new(JsonContent::Literal("a\nb\n".to_owned())));
+    let list = JsonValue::from(JsonContent::Array(vec![
+        JsonContent::Literal("a\nb\n".to_owned()).into(),
+        alias("text", copy),
+        alias("list", JsonTarget::Value(0)),
+        alias("key", JsonTarget::Key),
+    ]));
+    assert_eq!(list.content.entry_count(), Some(4));
+    assert_eq!(
+        alias("list", JsonTarget::Value(0)).content.entry_count(),
+        None
+    );
+
+    let json = serde_json::json!({ "content": { "array": [
+        { "content": { "literal": "a\nb\n" } },
+        { "content": { "alias": {
+            "name": "text",
+            "target": { "content": { "literal": "a\nb\n" } },
+        } } },
+        { "content": { "alias": { "name": "list", "target": { "value": 0 } } } },
+        { "content": { "alias": { "name": "key", "target": "key" } } },
+    ] } });
+    assert_eq!(serde_json::to_value(&list).unwrap(), json);
+    assert_eq!(serde_json::from_value::<JsonValue>(json).unwrap(), list);
+}

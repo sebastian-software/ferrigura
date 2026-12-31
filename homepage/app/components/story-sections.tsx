@@ -55,10 +55,10 @@ export function Explainer() {
 const capabilities = [
   {
     tag: 'Coverage',
-    title: 'Eleven Mermaid types',
+    title: 'Twelve Mermaid types',
     summary:
-      'Flowchart, sequence, class, state and ER diagrams, gantt charts, mindmaps, JSON documents, and XY, pie and quadrant charts.',
-    meta: 'See all eleven',
+      'Flowchart, sequence, class, state and ER diagrams, gantt charts, mindmaps, JSON and YAML documents, and XY, pie and quadrant charts.',
+    meta: 'See all twelve',
     href: '#types',
   },
   {
@@ -288,14 +288,14 @@ export function Types() {
       lead={
         <p>
           We counted Mermaid diagrams in public GitHub repositories, and all of these types but JSON
-          covered about {share}% of them.* The JSON diagram draws a document as it is. Text of any
+          and YAML covered about {share}% of them.* Those two draw a document as it is. Text of any
           other Mermaid type returns an error that names the type and lists the supported ones.
         </p>
       }
     >
       <DiagramWorkbench />
       <p>
-        The Node.js addon with every type but JSON is <Size of="all" />.{' '}
+        The Node.js addon with every type but JSON and YAML is <Size of="all" />.{' '}
         <Link to="/architecture/size/">What each type adds</Link>
         {' · '}
         <Link to="/architecture/decisions/0024-a-fixed-list-of-diagram-types/">

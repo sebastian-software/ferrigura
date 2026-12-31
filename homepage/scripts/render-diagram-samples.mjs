@@ -34,7 +34,7 @@ const opening = {
 };
 
 /**
- * The gallery: one everyday diagram of each of the eleven types, each with a plain description.
+ * The gallery: one everyday diagram of each of the twelve types, each with a plain description.
  * The quadrant and XY charts write their colors as attributes, so `auto` draws only their light
  * set (docs/diagrams/quadrant.md, docs/diagrams/xychart.md); they name the page's dark scheme.
  */
@@ -204,6 +204,28 @@ const gallery = [
     "fallback": null
   }
 }
+`,
+  },
+  {
+    id: 'yaml',
+    label: 'YAML',
+    description:
+      'The settings of three services. The web server and the worker take the same defaults through an alias, so both rows share one dashed line to that box.',
+    source: `yaml
+defaults: &defaults
+  restart: always
+  timeout: 30s
+web:
+  image: nginx
+  ports: [80, 443]
+  settings: *defaults
+worker:
+  command: |
+    ./migrate
+    ./work --queue mail
+  settings: *defaults
+database:
+  image: postgres
 `,
   },
   {

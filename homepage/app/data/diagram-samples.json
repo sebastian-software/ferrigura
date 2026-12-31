@@ -82,6 +82,15 @@
       "file": "json.svg"
     },
     {
+      "id": "yaml",
+      "label": "YAML",
+      "description": "The settings of three services. The web server and the worker take the same defaults through an alias, so both rows share one dashed line to that box.",
+      "source": "yaml\ndefaults: &defaults\n  restart: always\n  timeout: 30s\nweb:\n  image: nginx\n  ports: [80, 443]\n  settings: *defaults\nworker:\n  command: |\n    ./migrate\n    ./work --queue mail\n  settings: *defaults\ndatabase:\n  image: postgres\n",
+      "scheme": "auto",
+      "wide": false,
+      "file": "yaml.svg"
+    },
+    {
       "id": "pie",
       "label": "Pie",
       "description": "Where the diagrams of a documentation site come from: most are flowcharts, then sequence, class and state diagrams.",

@@ -1,6 +1,6 @@
 # JSON diagram
 
-A JSON diagram draws a document as boxes of keys and values, with a line from each nested value to its own box. It starts with the keyword `json` (or `json-beta`) on a line of its own. ferrigura parses it with a hand-written parser (`crates/ferrigura-syntax/src/json/`) after the grammar of Mermaid 13 (`packages/diagram-json`), the first version that has the type, and draws it with a renderer and a tree layout of its own (`crates/ferrigura-render/src/json/`).
+A JSON diagram draws a document as boxes of keys and values, with a line from each nested value to its own box. It starts with the keyword `json` (or `json-beta`) on a line of its own. ferrigura parses it with a hand-written parser (`crates/ferrigura-syntax/src/json/`) after the grammar of Mermaid 13 (`packages/diagram-json`), the first version that has the type, and draws it with a renderer and a tree layout of its own (`crates/ferrigura-render/src/json/`). The [YAML diagram](./yaml.md) draws a YAML document in the same way.
 
 ```text
 ---
@@ -49,7 +49,7 @@ A comma ends a declaration, except in the brackets of a function: `rgb(1, 2, 3)`
 - **A string that is a color**, `#rgb` or `#rrggbb`, has a swatch before it.
 - **Texts** keep their blanks. A character that a line cannot hold is drawn as its JSON escape (`\n`, `\t`, `\u0001`). A text wider than `json.maxValueWidth` wraps at blanks, and a word wider than that is broken. This holds for keys and headers as well.
 - **Classes and styles on a value with a box** apply to the box: `fill`, `stroke` and the other properties of the outline, and `color`, `font-weight`, `font-style`, `font-size` and `text-decoration` for all of its texts. On a value without one (a scalar, an empty or folded value, or an array with a box for each item) they apply to its row, whose fill and outline are a band behind it. `classDef default` is under the classes of every box. Later declarations win. `none` as a `fill` or `stroke` paints nothing.
-- **These values are read**, as CSS writes them: colors by name, as `#rgb` to `#rrggbbaa` or by a function (`rgb()`, `hsl()`, `hwb()`, `lab()`, `lch()`, `oklab()`, `oklch()`, `color()`, `color-mix()`, `light-dark()`); numbers and lengths, also of `calc()`, `min()`, `max()` and `clamp()`; and `var()` with a name of ASCII letters, digits, `-` and `_`. `font-size` is 1 to 200 pixels, and `font-weight` and `font-style` are words or a whole number, because the texts are measured. Any other value, and one that is longer than 200 bytes, is left out, so the declaration before it stays.
+- **These values are read**, as CSS writes them: colors by name, as `#rgb` to `#rrggbbaa` or by a function (`rgb()`, `hsl()`, `hwb()`, `lab()`, `lch()`, `oklab()`, `oklch()`, `color()`, `color-mix()`, `light-dark()`); numbers and lengths, also of `calc()`, `min()`, `max()` and `clamp()`; and `var()` with a name of ASCII letters, digits, `-` and `_`. `font-size` is 1 to 200 pixels, `font-weight` a word or a whole number, and `font-style` a word, because the texts are measured. Any other value, and one that is longer than 200 bytes, is left out, so the declaration before it stays.
 
 ## Settings
 

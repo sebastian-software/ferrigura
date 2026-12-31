@@ -17,7 +17,7 @@ Its headline is speed against mermaid-cli: 100 to 1,400 times faster by its own 
 | Goal             | Mermaid's syntax, its own drawing; Mermaid's output not claimed               | Mermaid's syntax with ferrigura's own look, measures and ported layout engines                          |
 | Mermaid version  | None named; Mermaid 11 in its tools                                           | 12.4.1                                                                                                  |
 | How it checks    | Invariants of the drawing in CI; mermaid-cli compared by a development script | The models against the running reference on every input, the geometry in Chromium, hashes of its output |
-| Diagram types    | 23                                                                            | 10 of the 33 families of Mermaid 12.4.1, and the JSON diagram of Mermaid 13                             |
+| Diagram types    | 23                                                                            | 10 of the 33 families of Mermaid 12.4.1, and the JSON and YAML diagrams of Mermaid 13                   |
 | Layout           | Its own layered layout; Dagre-style engines as an option                      | Mermaid's engines, ported: ELK Layered, cose-bilkent, the tidy tree                                     |
 | Text measurement | The fonts installed on the machine; the output differs between machines       | Registered or verified default faces, shaped with HarfRust                                              |
 | Fonts            | The viewer's                                                                  | Embedded by default, with a name-only option for inline SVG                                             |

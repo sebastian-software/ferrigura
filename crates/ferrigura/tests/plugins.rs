@@ -13,18 +13,18 @@ const FLOWCHART: &str = "flowchart LR\n  a --> b\n";
 fn all_registers_every_diagram_type_once() {
     let kinds: Vec<DiagramType> = diagrams::all().iter().map(diagrams::Plugin::kind).collect();
     let unique: HashSet<DiagramType> = kinds.iter().copied().collect();
-    assert_eq!(kinds.len(), 11);
+    assert_eq!(kinds.len(), 12);
     assert_eq!(unique.len(), kinds.len());
     assert_eq!(unique, DiagramType::ALL.into_iter().collect());
 }
 
 /// The list of the types ferrigura draws, as the error of a type it does not draw gives it.
-const DRAWN: &str = "it draws flowchart, state, class, ER, mindmap, sequence, gantt, JSON, XY chart, \
-                     pie and quadrant chart diagrams";
+const DRAWN: &str = "it draws flowchart, state, class, ER, mindmap, sequence, gantt, JSON, YAML, \
+                     XY chart, pie and quadrant chart diagrams";
 
 /// One text per header of a diagram type that ferrigura does not draw, with the name the error
 /// gives the type.
-const NOT_DRAWN: [(&str, &str); 52] = [
+const NOT_DRAWN: [(&str, &str); 51] = [
     ("info", "info"),
     ("info showInfo", "info"),
     ("timeline\n  title T\n  2020 : a", "timeline"),
@@ -79,7 +79,6 @@ const NOT_DRAWN: [(&str, &str); 52] = [
     ("venn\n  set A", "venn"),
     ("wardley\n  title T", "wardley"),
     ("cynefin\n  title T", "cynefin"),
-    ("yaml\na: 1", "YAML"),
     ("zenuml\n  A.method()", "ZenUML"),
     ("---\ntitle: T\n---\nkanban\n  Todo", "kanban"),
     (
