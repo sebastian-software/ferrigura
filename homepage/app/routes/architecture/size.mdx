@@ -19,7 +19,7 @@ The core in this measurement draws only the pie chart. It includes configuration
 
 <SizeChart id="types" />
 
-A type's bar is what its parser, its model, its renderer and the layout engine it reaches add to the core. Every type measures its text, so the shaping with HarfRust and the glyph metrics that wrap and size the labels are part of the core and of no bar. Several types share an engine, and each of their bars counts it: flowcharts, class, state and entity relationship diagrams all lay out with the port of ELK, so a build with two of them carries ELK once and is smaller than the core plus both bars. JSON and YAML diagrams share their renderer in the same way.
+A type's bar is what its parser, its model, its renderer and the layout engine it reaches add to the core. Every type measures its text, so the core already includes the shaping with HarfRust and the glyph metrics that wrap and size the labels. Several types share an engine, and each of their bars counts it: flowcharts, class, state and entity relationship diagrams all lay out with the port of ELK, so a build with two of them carries ELK once and is smaller than the core plus both bars. JSON and YAML diagrams share their renderer in the same way.
 
 ## Building with fewer types
 
