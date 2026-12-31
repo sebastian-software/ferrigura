@@ -9,7 +9,7 @@ use ferrigura_model::value::Value;
 use ferrigura_render::RenderError;
 use ferrigura_render::animation::Animation;
 use ferrigura_render::context::{Context, Globals, ThemeView};
-use ferrigura_render::flowchart;
+use ferrigura_render::flowchart::{self, pilot};
 use ferrigura_render::unified::data::{Edge, LayoutData, Node};
 use ferrigura_render::unified::{Config, Section, pipeline};
 
@@ -748,6 +748,60 @@ mod hops {
     }
 }
 
+/// The length that the straight runs of two edges share, over all pairs of `ids`.
+fn drawn_twice(svg: &str, ids: &[&str]) -> f64 {
+    let runs: Vec<Vec<Run>> = ids.iter().map(|id| runs(path_of(svg, id))).collect();
+    let mut length = 0.0;
+    for (at, edge) in runs.iter().enumerate() {
+        for other in &runs[at + 1..] {
+            length += edge
+                .iter()
+                .flat_map(|&a| other.iter().map(move |&b| overlap(a, b)))
+                .sum::<f64>();
+        }
+    }
+    length
+}
+
+/// Paints the nodes `a`, `b` and `c` in a column beside `s`, with routes that lead their edges
+/// over one line into it, as a captured layout can have them.
+fn paint_shared_routes(
+    input: &Context<'_, FlowchartDiagram, Section<'_>>,
+    _: Option<Animation>,
+) -> Result<String, RenderError> {
+    let column = [("a", 0.0), ("b", 160.0), ("c", 320.0)];
+    let place = |(id, x, y): (&str, f64, f64)| serde_json::json!({ "id": id, "x": x, "y": y, "width": 200.0, "height": 100.0 });
+    let nodes: Vec<_> = [("s", 300.0, 160.0)]
+        .into_iter()
+        .chain(column.map(|(id, y)| (id, 0.0, y)))
+        .map(place)
+        .collect();
+    let edges = column.map(|(id, y)| {
+        let points = [
+            (200.0, y + 50.0),
+            (250.0, y + 50.0),
+            (250.0, 210.0),
+            (300.0, 210.0),
+        ]
+        .map(|(x, y)| serde_json::json!({ "x": x, "y": y }));
+        serde_json::json!({ "id": format!("L_{id}_s_0"), "points": points })
+    });
+    pilot::paint_captured(input, serde_json::json!({ "nodes": nodes, "edges": edges }))
+}
+
+#[test]
+fn a_captured_layout_draws_the_line_its_edges_share_once() {
+    let text = "flowchart LR\n  s\n  a --> s\n  b --> s\n  c --> s\n";
+    let ids = ["L_a_s_0", "L_b_s_0", "L_c_s_0"];
+    let apart = serde_json::json!({ "elk": { "mergeEdges": false } });
+    let apart = render_by(paint_shared_routes, apart, text, None);
+    let joined = render_by(paint_shared_routes, serde_json::json!({}), text, None);
+    assert!(drawn_twice(&apart, &ids) > 20.0);
+    assert!(drawn_twice(&joined, &ids) < 0.1);
+    assert_eq!(apart.matches("marker-end=").count(), 3);
+    assert_eq!(joined.matches("marker-end=").count(), 1);
+}
+
 /// TALA leads alike edges over one line on its own; the drawing shows that line once.
 #[cfg(feature = "tala")]
 mod tala {
@@ -755,21 +809,6 @@ mod tala {
 
     fn render_tala(config: serde_json::Value, text: &str) -> String {
         render_by(flowchart::render_with_tala, config, text, None)
-    }
-
-    /// The length that the straight runs of two edges share, over all pairs of `ids`.
-    fn drawn_twice(svg: &str, ids: &[&str]) -> f64 {
-        let runs: Vec<Vec<Run>> = ids.iter().map(|id| runs(path_of(svg, id))).collect();
-        let mut length = 0.0;
-        for (at, edge) in runs.iter().enumerate() {
-            for other in &runs[at + 1..] {
-                length += edge
-                    .iter()
-                    .flat_map(|&a| other.iter().map(move |&b| overlap(a, b)))
-                    .sum::<f64>();
-            }
-        }
-        length
     }
 
     /// Checks that the edges `ids`, which TALA leads into or out of one point, draw their shared

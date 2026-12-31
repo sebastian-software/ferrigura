@@ -1901,9 +1901,7 @@ mod tests {
             (&[(0.0, 0.0), (100.0, 0.0)], &[(0.0, 100.0), (100.0, 100.0)]);
         let mut data = tala_layout(&[("a", "s", step), ("a", "d", above), ("b", "s", below)]);
         join_routed(&mut data);
-        let [both, out, into] = &data.edges[..] else {
-            panic!("three edges");
-        };
+        let [both, out, into] = <&[Edge; 3]>::try_from(&data.edges[..]).expect("three edges");
         let reach = crate::style::TURN_ROOM;
         let ends = [
             p(50.0 - reach, 0.0),
