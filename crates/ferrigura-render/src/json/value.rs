@@ -141,7 +141,18 @@ pub(super) fn is_opacity(text: &str) -> bool {
 
 /// Whether a text is the form of a line's end.
 pub(super) fn is_line_cap(text: &str) -> bool {
-    is_one_of(text, &["butt", "round", "square"])
+    reads(text, |value| {
+        let is_cap = is_one_of(value.word()?, &["butt", "round", "square"]);
+        (is_cap && value.is_at_end()).then_some(())
+    })
+}
+
+/// The number in a text that is a length in pixels, with or without its unit.
+pub(super) fn pixels(text: &str) -> Option<f64> {
+    match tokens(text)?.as_slice() {
+        [Token::Number(number, unit)] if is_one_of(unit, &["", "px"]) => Some(*number),
+        _ => None,
+    }
 }
 
 /// Whether a text says which lines a text has.
@@ -235,7 +246,8 @@ enum Token<'a> {
     Blank,
 }
 
-/// The tokens of a text. `None` when it has a character that no value of a style has.
+/// The tokens of a text. `None` when it has a character that no value of a style has, or a comment:
+/// what stands in one is no part of the value, and one without an end takes what follows the value.
 fn tokens(text: &str) -> Option<Vec<Token<'_>>> {
     let mut found = Vec::new();
     let mut rest = text;
@@ -245,6 +257,7 @@ fn tokens(text: &str) -> Option<Vec<Token<'_>>> {
             b')' => (Token::Close, 1),
             b',' => (Token::Comma, 1),
             b'*' => (Token::Times, 1),
+            b'/' if rest.starts_with("/*") => return None,
             b'/' => (Token::By, 1),
             b' ' | b'\t' => (Token::Blank, count(rest, |b| matches!(b, b' ' | b'\t'))),
             b'#' => {
@@ -752,6 +765,9 @@ mod tests {
             "#ggg",
             "reddish",
             "red blue",
+            "bogus /* var(--brand) */",
+            "red/**/",
+            "var(--brand) /*",
             "none",
             "12px",
             "url(#a)",
@@ -865,7 +881,11 @@ mod tests {
                 &["0.5", "50%", "calc(1 / 2)"],
                 &["50px", "half", "1 1"],
             ),
-            (is_line_cap, &["round", "BUTT"], &["pointed"]),
+            (
+                is_line_cap,
+                &["round", "BUTT", "var(--cap, square)"],
+                &["", "pointed", "round butt", "var(cap)"],
+            ),
             (
                 is_decoration,
                 &[
@@ -896,6 +916,12 @@ mod tests {
             for text in wrong {
                 assert!(!check(text), "{text}");
             }
+        }
+        for (text, size) in [("12", 12.0), ("1.5PX", 1.5), ("+1e1px", 10.0)] {
+            assert_eq!(pixels(text), Some(size), "{text}");
+        }
+        for text in ["", "px", "12.", "12.px", "12 px", "1em", "12px 1"] {
+            assert_eq!(pixels(text), None, "{text}");
         }
     }
 }

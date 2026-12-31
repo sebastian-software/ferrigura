@@ -126,7 +126,8 @@ impl<'a> Look<'a> {
                 _ => {}
             },
             "font-size" => {
-                if let Some(size) = pixels(value).filter(|size| (1.0..=200.0).contains(size)) {
+                if let Some(size) = value::pixels(value).filter(|size| (1.0..=200.0).contains(size))
+                {
                     self.size = Some(size);
                 }
             }
@@ -165,16 +166,6 @@ fn without_importance(value: &str) -> &str {
     } else {
         value
     }
-}
-
-/// A length in pixels, with or without its unit.
-fn pixels(text: &str) -> Option<f64> {
-    let text = text.to_ascii_lowercase();
-    text.strip_suffix("px")
-        .unwrap_or(&text)
-        .parse()
-        .ok()
-        .filter(|value: &f64| value.is_finite())
 }
 
 /// The classes of a diagram by their names.
