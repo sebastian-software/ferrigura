@@ -180,6 +180,7 @@ const ALL_KIND_FIXTURES: &[&str] = &[
     "e2e/diagrams/gantt/nightly-check/should-render-only-the-day-when-using-dateformat-d.mmd",
     "e2e/diagrams/sequence/nightly-check/should-render-stick-half-arrow-top.mmd",
     "e2e/diagrams/pie/pr-check/should-render-a-pie-diagram-with-showdata.mmd",
+    "e2e/diagrams/json/baseline/arrays.mmd",
 ];
 
 #[test]

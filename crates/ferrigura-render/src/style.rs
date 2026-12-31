@@ -869,6 +869,30 @@ mod tests {
     }
 
     #[test]
+    fn an_accent_applies_only_where_its_roles_keep_their_contrast() {
+        let accent = |tone, color: &str| {
+            let color = Value::from(color);
+            let (role, text) = terminal_colors(tone, Some(&color));
+            (role.to_owned(), text)
+        };
+        for tone in [Tone::Light, Tone::Dark] {
+            let ground = colours(tone)["background"].clone();
+            let mut applied = 0;
+            for color in 0..16 * 16 * 16 {
+                let color = format!("#{color:03x}");
+                let (role, text) = accent(tone, &color);
+                assert!(contrast(&role, &ground) >= 3.0, "{tone:?}: {role}");
+                assert!(contrast(text, &role) >= 4.5, "{tone:?}: {text} on {role}");
+                applied += usize::from(role == color);
+            }
+            assert!((1000..3000).contains(&applied), "{tone:?}: {applied}");
+            for color in ["", "teal", "#12", "#1234", "#12345g"] {
+                assert_eq!(accent(tone, color).0, tone.blue().solid, "{color}");
+            }
+        }
+    }
+
+    #[test]
     fn text_and_lines_keep_their_contrast_in_both_tones() {
         // WCAG 2.1: 4.5 for text (1.4.3), 3 for the lines a reader needs to tell shapes and
         // connections apart (1.4.11). A line is checked on the page and inside a group: a

@@ -159,7 +159,7 @@ void test('a type ferrigura does not draw throws an error that names it and the 
     () => render('sankey-beta\n  a,b,8\n'),
     new Error(
       'ferrigura does not draw sankey diagrams; it draws flowchart, state, class, ER, mindmap, ' +
-        'sequence, gantt, XY chart, pie and quadrant chart diagrams'
+        'sequence, gantt, JSON, XY chart, pie and quadrant chart diagrams'
     )
   );
   assert.throws(() => new Renderer().render('gitGraph\n  commit\n'), /does not draw Git graph/);

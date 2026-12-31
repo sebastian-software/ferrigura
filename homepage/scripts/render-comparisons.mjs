@@ -1,5 +1,5 @@
 /* eslint-disable security/detect-non-literal-fs-filename -- All inputs are named repository fixtures or pinned packages in a fresh temporary directory. */
-// Renders the ten gallery types, the five hierarchy examples and the two
+// Renders ten of the gallery types, the five hierarchy examples and the two
 // feedback loops across six Mermaid-syntax renderers: Ferrigura (repository
 // source with TALA), Mermaid 12 (Chromium), Mermaid 13 (Node), Pele (Node),
 // beautiful-mermaid (Node) and mermaid-rs-renderer / mmdr (Rust CLI).
@@ -222,15 +222,15 @@ const cycles = await Promise.all(
   }))
 );
 
+// Only Mermaid 13 and Ferrigura draw this type, so it is not compared.
+const onlyInMermaid13 = new Set(['json']);
+
 const groups = [
   {
     name: 'gallery',
-    items: samplesData.samples.map(({ id, label, description, source }) => ({
-      id,
-      label,
-      description,
-      source,
-    })),
+    items: samplesData.samples
+      .filter(({ id }) => !onlyInMermaid13.has(id))
+      .map(({ id, label, description, source }) => ({ id, label, description, source })),
   },
   {
     name: 'hierarchy',

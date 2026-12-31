@@ -113,11 +113,12 @@ async function verifyTypes(page, origin) {
       ],
     ],
     [
-      'Time and ideas',
-      'Time and idea type',
+      'Time, ideas and data',
+      'Time, idea or data type',
       [
         ['gantt', 'Gantt'],
         ['mindmap', 'Mindmap'],
+        ['json', 'JSON'],
         ['sequence', 'Sequence'],
       ],
     ],

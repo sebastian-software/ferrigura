@@ -2,7 +2,7 @@
 
 The pull request workflow builds the base revision and the proposed merge on the same runner. Both CLIs render the **same** Mermaid inputs from the proposed merge, with the same offline font fixtures, time, SVG ID and color schemes. This isolates renderer changes. The homepage's own checks cover changes to the example sources. Keep the existing snapshot checks for the complete corpus.
 
-The input set combines the ten gallery examples and five hierarchy examples, the e2e paths in [corpus.txt](./corpus.txt), and nine layout examples with both ELK and TALA. Both light and dark renderings use the default style. The list includes nested groups, loops, decision branches, labels and chart axes. Add fixtures to the manifest by their paths under `e2e/diagrams`. A case must render on both revisions.
+The input set combines the gallery and hierarchy examples of the homepage, the e2e paths in [corpus.txt](./corpus.txt), and nine layout examples with both ELK and TALA. Both light and dark renderings use the default style. The list includes nested groups, loops, decision branches, labels and chart axes. Add fixtures to the manifest by their paths under `e2e/diagrams`. A case must render on both revisions, unless the base does not draw its diagram type yet: with `--base`, such a case is an empty drawing, so the report shows the new one as a change.
 
 ## Local comparison
 
@@ -12,7 +12,7 @@ Start at the repository root with a linked checkout of the base in `$BASE`. Inst
 out=$(mktemp -d)
 cargo build --locked --manifest-path "$BASE/Cargo.toml" --target-dir "$out/base" -p ferrigura-cli
 cargo build --locked --target-dir "$out/merge" -p ferrigura-cli
-node tools/port/visual/render.mjs "$out/base/debug/ferrigura" "$out/before"
+node tools/port/visual/render.mjs --base "$out/base/debug/ferrigura" "$out/before"
 node tools/port/visual/render.mjs "$out/merge/debug/ferrigura" "$out/after"
 node tools/port/visual/compare.mjs "$out/before" "$out/after" "$out/report"
 node --test tools/port/visual/compare.test.mjs

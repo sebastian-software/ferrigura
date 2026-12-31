@@ -35,6 +35,7 @@ fn top_level_detect_dispatch_names_and_elk_detection() {
             "quadrant chart",
             "quadrantChart",
         ),
+        (DiagramType::Json, "JSON", "json"),
     ];
     assert_eq!(DiagramType::ALL.len(), expected.len());
     for (kind, name, key) in expected {
@@ -43,7 +44,7 @@ fn top_level_detect_dispatch_names_and_elk_detection() {
     }
 
     // Exercise detect(), prepare_and_detect(), parse(), and skip_hidden_prefix (leading directive
-    // + comment + front matter after comment) across all 10 diagram types.
+    // + comment + front matter after comment) across all diagram types.
     let samples: &[(&str, DiagramType)] = &[
         (
             "%%{init: {'theme': 'base'}}%%\n%% lead comment\nflowchart TD\n  A --> B\n",
@@ -74,6 +75,7 @@ fn top_level_detect_dispatch_names_and_elk_detection() {
             "quadrantChart\n  x-axis Low --> High\n  y-axis Low --> High\n  A: [0.2, 0.8]\n",
             DiagramType::QuadrantChart,
         ),
+        ("json\n{\"a\": [1, {\"b\": null}]}\n", DiagramType::Json),
     ];
     for (src, kind) in samples {
         assert_eq!(detect(src), Some(*kind), "detect failed for {src}");
@@ -89,6 +91,7 @@ fn top_level_detect_dispatch_names_and_elk_detection() {
             Diagram::Mindmap(_) => DiagramType::Mindmap,
             Diagram::XyChart(_) => DiagramType::XyChart,
             Diagram::QuadrantChart(_) => DiagramType::QuadrantChart,
+            Diagram::Json(_) => DiagramType::Json,
         };
         assert_eq!(parsed_kind, *kind);
     }

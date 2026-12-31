@@ -95,7 +95,7 @@ for that build path.
 
 ## Know the supported scope
 
-Ferrigura supports ten Mermaid diagram types. Its
+Ferrigura supports eleven Mermaid diagram types. Its
 [diagram reference](../../docs/diagrams/README.md) documents coverage and limits
 for each supported type. Ferrigura renders every diagram with its own styling and
 placement rules, which vary by diagram type. SVG links can be clickable, but the

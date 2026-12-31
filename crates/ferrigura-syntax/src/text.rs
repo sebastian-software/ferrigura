@@ -180,32 +180,35 @@ pub fn newline_then_space_to_newline(s: &str) -> String {
 /// is a `font-family` list. A piece with a `:` always starts a declaration.
 pub fn join_style<'a>(pieces: impl Iterator<Item = &'a str>) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
+    // Of the last declaration, so that a long one is not read again for each of its pieces.
+    let mut depth = 0;
+    let mut is_family = false;
     for piece in pieces {
         if let Some(prev) = out.last_mut()
             && !piece.contains(':')
             && !js_trim(piece).is_empty()
-            && (has_open_paren(prev) || is_font_family(prev))
+            && (depth > 0 || is_family)
         {
-            let joined = format!("{}, {}", prev.trim_end_matches(is_js_space), js_trim(piece));
-            *prev = joined;
+            prev.truncate(prev.trim_end_matches(is_js_space).len());
+            prev.push_str(", ");
+            prev.push_str(js_trim(piece));
         } else {
             out.push(piece.to_owned());
+            depth = 0;
+            is_family = is_font_family(piece);
         }
+        depth = open_parens(piece, depth);
     }
     out
 }
 
-/// Whether `text` has a `(` that no `)` after it closes.
-fn has_open_paren(text: &str) -> bool {
-    let mut depth = 0usize;
-    for c in text.chars() {
-        if c == '(' {
-            depth += 1;
-        } else if c == ')' && depth > 0 {
-            depth -= 1;
-        }
-    }
-    depth > 0
+/// How many `(` no `)` closes after `text`, with `depth` of them open before it.
+fn open_parens(text: &str, depth: usize) -> usize {
+    text.bytes().fold(depth, |depth, byte| match byte {
+        b'(' => depth + 1,
+        b')' => depth.saturating_sub(1),
+        _ => depth,
+    })
 }
 
 /// `/^\s*font-family\s*:/i`.
@@ -333,6 +336,11 @@ mod tests {
             ["fill:rgb(1", "stroke:red"]
         );
         assert_eq!(join_style("a:1,,b:2".split(',')), ["a:1", "", "b:2"]);
+        // A `)` too many does not close the function of a later piece.
+        assert_eq!(
+            join_style("a:1) ,b:f((1),2 ,3),4".split(',')),
+            ["a:1) ", "b:f((1), 2, 3)", "4"]
+        );
     }
 
     #[test]

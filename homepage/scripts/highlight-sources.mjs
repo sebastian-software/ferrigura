@@ -27,7 +27,10 @@ export function foundrySources() {
     ...diagrams.hierarchy.samples,
     ...comparisons.cycles,
   ];
-  const inputs = new Map(sources.map(({ source }) => [source, 'mermaid']));
+  // The text of a JSON diagram is a JSON document after its first line.
+  const inputs = new Map(
+    sources.map(({ id, source }) => [source, id === 'json' ? 'json' : 'mermaid'])
+  );
   inputs.set(diagrams.file.label, 'xml');
   for (const [language, text] of Object.entries(runtimes)) inputs.set(text, language);
   return highlight(inputs, foundryTheme);

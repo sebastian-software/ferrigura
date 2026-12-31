@@ -4,7 +4,7 @@
 //! and returns the diagram model of `ferrigura-model`. See `docs/decisions/0007-hand-written-parsers.md` for why the
 //! parsers are written by hand on one lexer base.
 //!
-//! The crate parses the ten diagram types that ferrigura draws ([`DiagramType::ALL`],
+//! The crate parses the eleven diagram types that ferrigura draws ([`DiagramType::ALL`],
 //! `docs/diagrams/README.md`). It also knows the headers of Mermaid's other diagram types, so that
 //! a text of one of them is told apart from a text without a header ([`detect_unsupported`]); the
 //! headers Mermaid 13 added or widened are worded as in Mermaid 13.
@@ -22,6 +22,7 @@ mod entities;
 mod error;
 pub mod flowchart;
 pub mod gantt;
+pub mod json;
 pub mod label;
 mod lexer;
 pub mod preprocess;
@@ -46,6 +47,7 @@ use ferrigura_model::class::ClassDiagram;
 use ferrigura_model::er::ErDiagram;
 use ferrigura_model::flowchart::FlowchartDiagram;
 use ferrigura_model::gantt::GanttDiagram;
+use ferrigura_model::json::JsonDiagram;
 use ferrigura_model::mindmap::MindmapDiagram;
 use ferrigura_model::pie::PieDiagram;
 use ferrigura_model::quadrant_chart::QuadrantChartDiagram;
@@ -80,14 +82,17 @@ pub enum DiagramType {
     XyChart,
     /// The quadrant chart, written `quadrantChart`.
     QuadrantChart,
+    /// The JSON diagram, written `json`.
+    Json,
 }
 
 impl DiagramType {
     /// The diagram types ferrigura draws, in three groups: the graphs (flowchart, state, class, ER),
-    /// the single types (mindmap, sequence, gantt) and the charts (XY chart, pie, quadrant chart).
+    /// the single types (mindmap, sequence, gantt, JSON) and the charts (XY chart, pie, quadrant
+    /// chart).
     /// The facade registers one plugin for each, and a text of any other type is refused with an
     /// error that lists these (`docs/decisions/0024-a-fixed-list-of-diagram-types.md`).
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Flowchart,
         Self::State,
         Self::Class,
@@ -95,6 +100,7 @@ impl DiagramType {
         Self::Mindmap,
         Self::Sequence,
         Self::Gantt,
+        Self::Json,
         Self::XyChart,
         Self::Pie,
         Self::QuadrantChart,
@@ -114,6 +120,7 @@ impl DiagramType {
             Self::Mindmap => "mindmap",
             Self::XyChart => "XY chart",
             Self::QuadrantChart => "quadrant chart",
+            Self::Json => "JSON",
         }
     }
 
@@ -131,6 +138,7 @@ impl DiagramType {
             Self::Mindmap => "mindmap",
             Self::XyChart => "xyChart",
             Self::QuadrantChart => "quadrantChart",
+            Self::Json => "json",
         }
     }
 }
@@ -158,6 +166,8 @@ pub enum Diagram {
     XyChart(XyChartDiagram),
     /// A quadrant chart.
     QuadrantChart(QuadrantChartDiagram),
+    /// A JSON diagram.
+    Json(JsonDiagram),
 }
 
 /// Decides the diagram type from the start of the text, as the detectors of the reference do.
@@ -238,12 +248,14 @@ fn detect_header(rest: &str) -> Option<DiagramType> {
         Some(DiagramType::QuadrantChart)
     } else if has_keyword_alone(rest, "xychart") {
         Some(DiagramType::XyChart)
+    } else if has_keyword_alone(rest, "json") {
+        Some(DiagramType::Json)
     } else {
         None
     }
 }
 
-/// `^\s*<keyword>(-beta)?(?![\w-])`, the header test for `sankey`, `packet`, `xychart` and `block`:
+/// `^\s*<keyword>(-beta)?(?![\w-])`, the header test for `sankey`, `packet`, `xychart`, `block` and `json`:
 /// the keyword or its `-beta` form, as upstream Mermaid takes both, not followed by a word character
 /// or a hyphen. Upstream's detectors end without that boundary (`^\s*sankey(-beta)?`), so they also
 /// take `sankeyfoo`; ferrigura enforces the word boundary.
@@ -305,6 +317,7 @@ pub fn parse(text: &str) -> Result<Diagram, ParseError> {
         DiagramType::Mindmap => mindmap::parse(text).map(Diagram::Mindmap),
         DiagramType::XyChart => xychart::parse(text).map(Diagram::XyChart),
         DiagramType::QuadrantChart => quadrant_chart::parse(text).map(Diagram::QuadrantChart),
+        DiagramType::Json => json::parse(text).map(Diagram::Json),
     }
 }
 

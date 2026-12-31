@@ -26,9 +26,9 @@ export default {
     // Each platform package, a few megabytes above its addon under the release profile and below
     // the 0.4.0 packages, built without LTO and unstripped (docs/decisions/0016-npm-packages-via-napi.md).
     // A Windows DLL keeps its symbols in a separate PDB, so stripping does not shrink it, and x86-64
-    // code is larger than arm64: win32-x64 is 18.9 MB (0.4.0: 23.8 MB), the others are under 16 MB
-    // (darwin-arm64 12.0 MB, 0.4.0: 19.8 MB).
-    platformMaxUnpackedSize: { default: 16_000_000, 'win32-x64-msvc': 22_000_000 },
+    // code is larger than arm64: win32-x64 is 17.5 MB (0.4.0: 23.8 MB), linux-x64 about 16 MB and
+    // darwin-arm64 about 13 MB (0.4.0: 19.8 MB).
+    platformMaxUnpackedSize: { default: 18_000_000, 'win32-x64-msvc': 22_000_000 },
   },
   consumer: {
     smoke: talaSmoke,

@@ -6,14 +6,14 @@
 
 beautiful-mermaid targets clean visual defaults without a browser: it parses a focused subset of Mermaid syntax in TypeScript, runs its own synchronous layout, and emits SVG styled with CSS custom properties (`--bg`, `--fg`, and derived theme tokens) or ASCII/Unicode box art for terminals. It ships with 15+ built-in themes and accepts any Shiki / VS Code color theme directly.
 
-As of version 1.1.3, beautiful-mermaid supports six diagram types: flowcharts, state diagrams, sequence diagrams, class diagrams, ER diagrams and XY charts. It does not support gantt charts, mindmaps, pie charts or quadrant charts. Its SVG output references external Google Fonts (`Inter`) with a `system-ui, sans-serif` fallback rather than embedding font subsets.
+As of version 1.1.3, beautiful-mermaid supports six diagram types: flowcharts, state diagrams, sequence diagrams, class diagrams, ER diagrams and XY charts. It does not support gantt charts, mindmaps, JSON diagrams, pie charts or quadrant charts. Its SVG output references external Google Fonts (`Inter`) with a `system-ui, sans-serif` fallback rather than embedding font subsets.
 
 ## How it differs from ferrigura
 
 | Topic            | beautiful-mermaid                                                      | ferrigura                                                                                |
 | ---------------- | ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | Goal             | Modern SVG and ASCII output for common Mermaid types in JavaScript     | Mermaid's syntax with ferrigura's own look, measures and embedded fonts in Rust          |
-| Diagram types    | 6 (flowchart, state, sequence, class, ER, XY chart)                    | 10 (adds gantt, mindmap, pie and quadrant)                                               |
+| Diagram types    | 6 (flowchart, state, sequence, class, ER, XY chart)                    | 11 (adds gantt, mindmap, JSON, pie and quadrant)                                         |
 | Layout           | Its own TypeScript layout                                              | ELK Layered, cose-bilkent, the tidy tree and optional TALA                               |
 | Text measurement | Width heuristics in TypeScript                                         | Local registered faces or verified defaults; HarfRust and Chromium-aligned metrics       |
 | Fonts            | External `@import` (`Inter`) with system fallback; no embedded subsets | Embedded subsets by default, or name-only for inline SVG                                 |

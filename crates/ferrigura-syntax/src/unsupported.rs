@@ -73,8 +73,7 @@ const HEADERS: &[Header] = &[
     ("treemap", |rest| rest.starts_with("treemap")),
     // `info/infoDetector.ts`: `/^\s*info/`.
     ("info", |rest| rest.starts_with("info")),
-    // Mermaid 13's `json` and `yaml`: `/^\s*json(?:-beta)?(?![\w-])/`, the same for `yaml`.
-    ("JSON", |rest| has_keyword_alone(rest, "json")),
+    // Mermaid 13's `yaml`: `/^\s*yaml(?:-beta)?(?![\w-])/`.
     ("YAML", |rest| has_keyword_alone(rest, "yaml")),
     // Mermaid 13's `zenuml`: `/^\s*zenuml(?![\w-])/`.
     ("ZenUML", |rest| bare(rest, "zenuml", false)),

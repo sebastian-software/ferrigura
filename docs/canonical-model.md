@@ -136,6 +136,15 @@ The mindmap model is the DB state after the parse (`mindmapDb.ts`): the tree fro
 - **Empty and absent are `""`.** `icon` and `class` are `""` when the DB has none, and `root` is `null` when the text has no node.
 - **The renderer's data is left out.** `getData`, the sections, the layout and the shape names are the renderer stage.
 
+## Json
+
+The JSON model is the document with what the statements say about its values, with the fields in [its page](./diagrams/json.md#model). Its own rules:
+
+- **A value keeps what the source wrote.** A number is the text of its token, so `1.50` and `1e400` stay as they are. An object is a list of `{ key, value }` in source order, and a key that is repeated is there each time.
+- **Strings are the values of their JSON escapes.** `\u0041` is `A`, and half of a surrogate pair is the replacement character U+FFFD.
+- **Paths are resolved.** The classes, styles and views that statements give to a path are on the value it names, and the keys `classes`, `styles` and `view` are there only when a statement names the value.
+- **Class names that no `classDef` defines** stay in the `classes` of a value.
+
 ## Left out, and why
 
 - **Escaped text.** Escaping for SVG belongs to rendering. Sanitizing is in the model for the flowchart DB only (see Sanitization above).

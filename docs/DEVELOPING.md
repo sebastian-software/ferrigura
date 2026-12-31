@@ -289,7 +289,7 @@ Default-output regressions are covered by the corpus and animation snapshots.
 From `tools/port`, run `node --import tsx text/registered-fonts.ts` to compare real embedded
 TrueType, CFF, CFF2, variable default-instance, mixed-design, and fallback-only metrics with Chromium.
 It checks advances, ink extents and line metrics and writes `target/geometry/registered-fonts`.
-Run `pnpm run test:custom-font-renderers` for the custom renderers (sequence, gantt, XY chart, quadrant chart) with two supplied primary
+Run `pnpm run test:custom-font-renderers` for the custom renderers (sequence, gantt, JSON, XY chart, quadrant chart) with two supplied primary
 files; it checks loaded, computed font families and design roles and writes
 `target/custom-font-renderers/computed-fonts.json`. Both commands use explicit local fixtures,
 including licensed test-only OTF and variable fonts; they do not fetch fonts.

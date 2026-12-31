@@ -1,0 +1,16 @@
+json
+classDef default stroke:#7c3aed
+classDef strong font-weight:bold,color:#b91c1c
+classDef dashed stroke-dasharray:4 3,stroke-width:2px
+class user strong
+class user.tags,items[1] dashed
+style user.age fill:#fee2e2,stroke:#b91c1c,font-size:18px
+style user.none font-style:normal,text-decoration:line-through
+style items fill:#e0f2fe,color:#075985,font-style:italic
+style folded fill:#fef9c3
+folded@{ view: collapsed }
+{
+  "user": { "name": "Ada", "age": 36, "none": null, "tags": ["a", "b"] },
+  "items": [{ "id": 1 }, { "id": 2 }],
+  "folded": { "a": 1 }
+}

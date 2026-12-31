@@ -78,7 +78,7 @@ fn typed_entities_are_written_as_xml_reads_them() {
 #[test]
 fn style_breakout_payloads_stay_well_formed_without_script_injection() {
     let payload = "16px}</style><script>alert(1)</script><style>";
-    let cases: [(&str, &str, serde_json::Value, bool); 11] = [
+    let cases: [(&str, &str, serde_json::Value, bool); 12] = [
         (
             "pie-directive",
             "%%{init: {'themeVariables': {'pieTitleTextSize': '25px}</style><script>alert(1)</script><style>'}}}%%\npie\naccTitle: T\naccDescr: D\n\"A\": 60\n\"B\": 40\n",
@@ -197,6 +197,19 @@ fn style_breakout_payloads_stay_well_formed_without_script_injection() {
             serde_json::json!({
                 "themeVariables": {
                     "textColor": payload,
+                    "fontFamily": payload,
+                }
+            }),
+            false,
+        ),
+        (
+            "json",
+            "json\naccTitle: T\naccDescr: D\n{\"a\": {\"b\": null}}\n",
+            serde_json::json!({
+                "themeVariables": {
+                    "textColor": payload,
+                    "jsonHeaderBkg1": payload,
+                    "jsonRowSeparator": payload,
                     "fontFamily": payload,
                 }
             }),
@@ -449,7 +462,7 @@ fn direct_renderers_escape_special_characters_in_svg_id() {
 
 #[test]
 fn css_ampersand_in_theme_variables_is_not_double_escaped() {
-    let cases: [(&str, &str, &str); 10] = [
+    let cases: [(&str, &str, &str); 11] = [
         ("flowchart", "flowchart LR\nA --> B\n", "nodeBorder"),
         ("class", "classDiagram\nclass Animal\n", "nodeBorder"),
         ("er", "erDiagram\nA ||--o{ B : has\n", "nodeBorder"),
@@ -472,6 +485,7 @@ fn css_ampersand_in_theme_variables_is_not_double_escaped() {
             "quadrantChart\nx-axis Low --> High\ny-axis Low --> High\nPoint A: [0.3, 0.6]\n",
             "textColor",
         ),
+        ("json", "json\n{\"a\": {\"b\": 1}}\n", "jsonKeyColor"),
     ];
     for (name, text, token) in cases {
         let config = Value::from(serde_json::json!({
@@ -606,6 +620,7 @@ pie
             "quadrant",
             "quadrantChart\n  x-axis L --> R\n  y-axis B --> T\n  p: [0.5, 0.5]\n",
         ),
+        ("json", "json\n{\"a\": {\"b\": null}}\n"),
         ("pie", "pie\n  \"A\" : 1\n"),
         (
             "gantt",

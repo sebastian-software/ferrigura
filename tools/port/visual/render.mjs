@@ -3,9 +3,11 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const [binary, directory, ...extra] = process.argv.slice(2);
+const input = process.argv.slice(2);
+const isBase = input[0] === '--base';
+const [binary, directory, ...extra] = isBase ? input.slice(1) : input;
 if (!binary || !directory || extra.length) {
-  throw new Error('Usage: node visual/render.mjs <ferrigura binary> <new directory>');
+  throw new Error('Usage: node visual/render.mjs [--base] <ferrigura binary> <new directory>');
 }
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
@@ -55,6 +57,9 @@ const env = {
   FERRIGURA_OFFLINE: '1',
   FERRIGURA_FONT_DIR: join(root, 'crates/ferrigura-text/tests/fixtures/defaults/fonts'),
 };
+// The base does not draw a diagram type that the change adds: its case starts from nothing.
+const NOTHING = '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>';
+const added = new Set();
 for (const [id, { source, engine }] of cases) {
   for (const scheme of ['light', 'dark']) {
     const name = `${id}-${scheme}`;
@@ -69,8 +74,13 @@ for (const [id, { source, engine }] of cases) {
       });
       await writeFile(join(directory, name + '.svg'), svg);
     } catch (error) {
-      throw new Error(`Cannot render ${name}`, { cause: error });
+      if (!isBase || !/^ferrigura: ferrigura does not draw [^\n]+\n?$/.test(error.stderr)) {
+        throw new Error(`Cannot render ${name}`, { cause: error });
+      }
+      added.add(id);
+      await writeFile(join(directory, name + '.svg'), NOTHING);
     }
   }
 }
-console.log(`Rendered ${2 * cases.size} SVGs in ${directory}`);
+console.log(`Rendered ${2 * (cases.size - added.size)} SVGs in ${directory}`);
+if (added.size) console.log(`The base does not draw the type of ${[...added].join(', ')}`);

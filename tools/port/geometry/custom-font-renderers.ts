@@ -37,6 +37,7 @@ const files: string[] = JSON.parse(await readFile(join(directory, 'fixtures.json
 const expected = [
   'sequence',
   'gantt',
+  'json',
   'xychart',
   'quadrant',
   'gantt-rich',

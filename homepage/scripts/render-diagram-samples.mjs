@@ -34,7 +34,7 @@ const opening = {
 };
 
 /**
- * The gallery: one everyday diagram of each of the ten types, each with a plain description.
+ * The gallery: one everyday diagram of each of the eleven types, each with a plain description.
  * The quadrant and XY charts write their colors as attributes, so `auto` draws only their light
  * set (docs/diagrams/quadrant.md, docs/diagrams/xychart.md); they name the page's dark scheme.
  */
@@ -178,6 +178,32 @@ const gallery = [
       Blog post
       Demo
       Release notes
+`,
+  },
+  {
+    id: 'json',
+    label: 'JSON',
+    description:
+      'The settings of a documentation site. The document is one box, and its theme, its two languages and the options of its search are boxes of their own.',
+    source: `json
+{
+  "title": "Field guide",
+  "version": 2.4,
+  "draft": false,
+  "theme": {
+    "accent": "#b5512e",
+    "font": "Lexica"
+  },
+  "languages": [
+    { "code": "en", "name": "English" },
+    { "code": "fr", "name": "French" }
+  ],
+  "search": {
+    "enabled": true,
+    "limit": 20,
+    "fallback": null
+  }
+}
 `,
   },
   {

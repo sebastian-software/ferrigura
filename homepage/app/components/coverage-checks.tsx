@@ -27,7 +27,7 @@ function CoverageTable() {
               <th scope="row">{row.type}</th>
               <td>{row.layout.replaceAll('`', '')}</td>
               <td className="mono-num">{grouped(row.specs)}</td>
-              <td className="mono-num">{`${grouped(row.parsed)} inputs`}</td>
+              <td className="mono-num">{row.parsed > 0 ? `${grouped(row.parsed)} inputs` : '—'}</td>
             </tr>
           ))}
         </tbody>
@@ -56,7 +56,7 @@ export function CoverageChecks() {
       <MonoModal
         open={open}
         title="Checks per diagram type"
-        subtitle={`Against the syntax of Mermaid ${coverage.mermaid}, from the diagram reference`}
+        subtitle={`Against the syntax of Mermaid ${coverage.mermaid}, and of Mermaid 13 for JSON, from the diagram reference`}
         onClose={close}
       >
         <CoverageTable />

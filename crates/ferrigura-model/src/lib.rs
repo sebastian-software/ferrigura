@@ -15,6 +15,7 @@ pub mod er;
 pub mod flowchart;
 pub mod gantt;
 pub mod js_object;
+pub mod json;
 pub mod mindmap;
 pub mod pie;
 pub mod quadrant_chart;

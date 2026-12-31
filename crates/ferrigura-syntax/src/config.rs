@@ -17,7 +17,7 @@ use ferrigura_model::value::Value;
 
 use crate::text::{is_js_space, is_line_term, is_word};
 use crate::yaml::Yaml;
-use crate::{DiagramType, ParseError, detect_prepared, embed, preprocess, split_blocks};
+use crate::{DiagramType, ParseError, detect_prepared, embed, json, preprocess, split_blocks};
 
 /// Reads the configuration that the text carries; see the module documentation. An `init` directive
 /// with arguments, in a text that no diagram type is detected in, is an error.
@@ -27,7 +27,8 @@ pub fn read(text: &str) -> Result<Value, ParseError> {
 }
 
 /// Reads configuration from a prepared source and its detected diagram type. The directives of its
-/// embedded diagrams are not a part of it.
+/// embedded diagrams are not a part of it, nor is a text in a JSON document or in one of its paths
+/// that looks like one.
 pub fn read_prepared(
     prepared: &preprocess::Prepared,
     diagram: Option<DiagramType>,
@@ -39,8 +40,11 @@ pub fn read_prepared(
         _ => prepared,
     };
     let front_matter = front_matter_config(&prepared.front_matter);
+    let found = match diagram {
+        Some(DiagramType::Json) => directives(&json::without_data(&prepared.text)),
+        _ => directives(&prepared.text),
+    };
     let diagram = diagram.map(DiagramType::config_key);
-    let found = directives(&prepared.text);
     let mut directive =
         detect_init_from(&found, diagram)?.unwrap_or_else(|| Value::Object(Map::new()));
     if let (Some(wrap), Value::Object(map)) = (detect_wrap_from(&found), &mut directive) {

@@ -27,7 +27,10 @@ for (const document of documents) {
   const content = rewriteLinks(
     body
       .replace(/^# .+\n/, '')
-      .replaceAll(/^```text(?=\n(?:---\nconfig:|%%\{init:|flowchart ))/gm, '```mermaid')
+      .replaceAll(
+        /^```text(?=\n(?:---\n(?:config|title):|%%\{init:|flowchart |json\n))/gm,
+        '```mermaid'
+      )
       .replaceAll('```rust,no_run', '```rust'),
     document.source
   );
@@ -112,11 +115,9 @@ await writeData(
 async function readCoverage() {
   const source = await readFile(new URL('docs/diagrams/README.md', repository), 'utf8');
   const [, count, mermaid] =
-    /draws (\w+) diagram types of Mermaid (\d+\.\d+\.\d+)/.exec(source) ?? [];
+    /draws (\w+) diagram types of Mermaid: \w+ types of Mermaid (\d+\.\d+\.\d+)/.exec(source) ?? [];
   if (!mermaid) throw new Error('docs/diagrams/README.md names no Mermaid version.');
-  const drawn =
-    ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'].indexOf(count) +
-      1 || Number(count);
+  const drawn = ['ten', 'eleven', 'twelve'].indexOf(count) + 10;
   const types = source
     .split('\n')
     .filter((line) => /^\| \[[a-z0-9-]+\]\(\.\/[a-z0-9-]+\.md\)/.test(line))
@@ -127,14 +128,15 @@ async function readCoverage() {
         .map((cell) => cell.trim());
       const type = /^\[([^\]]+)\]/.exec(cells[0])?.[1];
       const specs = /^(\d+) \/ \d+/.exec(cells[3]);
-      const parse = /^(\d+) inputs as Mermaid reads them$/.exec(cells[4]);
+      // A type that this version of Mermaid does not have has no recorded inputs.
+      const parse = /^(?:(\d+) inputs as Mermaid reads them|—)$/.exec(cells[4]);
       if (!type || !specs || !parse)
         throw new Error(`docs/diagrams/README.md: cannot read the coverage row ${cells[0]}`);
       return {
         type,
         layout: cells[2],
         specs: Number(specs[1]),
-        parsed: Number(parse[1]),
+        parsed: Number(parse[1] ?? 0),
       };
     });
   if (types.length === 0) throw new Error('docs/diagrams/README.md has no coverage rows.');
