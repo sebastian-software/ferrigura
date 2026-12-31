@@ -300,6 +300,8 @@ impl embed::Along for Along {
             pos: self.pos,
             states: std::mem::replace(&mut self.states, StateStack::new(State::Initial)),
             first_graph: self.first_graph,
+            blanks_end: 0,
+            dots_end: 0,
             index: Index::new(text, self.pos),
             dialect: &FLOWCHART,
         };
@@ -358,6 +360,8 @@ pub(crate) fn tokenize<'a>(
         pos: 0,
         states: StateStack::new(State::Initial),
         first_graph: true,
+        blanks_end: 0,
+        dots_end: 0,
         index: Index::new(text, 0),
         dialect,
     };
@@ -485,11 +489,54 @@ struct Lexer {
     states: StateStack<State>,
     /// Whether the next graph keyword is the first one, which starts the header (`firstGraph`).
     first_graph: bool,
+    /// The end of the last run of blanks that [`Lexer::blanks`] found.
+    blanks_end: usize,
+    /// The end of the last run of dots that [`Lexer::dots`] found.
+    dots_end: usize,
     index: Index,
     dialect: &'static Dialect,
 }
 
 impl Lexer {
+    /// The length of the blanks at the start of `rest`, which is the text from the current place.
+    ///
+    /// The rules of the links skip them, and in the states that read a blank as one character they
+    /// are asked again at each of them. The end is kept, so that a run is read once.
+    fn blanks(&mut self, rest: &str) -> usize {
+        if self.pos >= self.blanks_end {
+            self.blanks_end = self.pos + space_len(rest);
+        }
+        self.blanks_end - self.pos
+    }
+
+    /// The length of the dots at the start of `text`, which is the text from the place `at`.
+    ///
+    /// The rule for the end of a dotted link looks ahead to them from every blank and every dot
+    /// before their end, so that end is kept too. The places it asks for never go back.
+    fn dots(&mut self, at: usize, text: &str) -> usize {
+        if at >= self.dots_end {
+            self.dots_end = at + text.len() - text.trim_start_matches('.').len();
+        }
+        self.dots_end - at
+    }
+
+    /// `[xo<]?\-?\.+\-[xo>]?\s*`: the end of a dotted link, which starts at the place `at`.
+    fn dotted_link_end_len(&mut self, at: usize, link: &str) -> Option<usize> {
+        let mut p = head_len(link);
+        if link[p..].starts_with("-.") {
+            p += 1;
+        }
+        let dots = self.dots(at + p, &link[p..]);
+        if dots == 0 || !link[p + dots..].starts_with('-') {
+            return None;
+        }
+        let mut end = p + dots + 1;
+        if link[end..].starts_with(['x', 'o', '>']) {
+            end += 1;
+        }
+        Some(end + space_len(&link[end..]))
+    }
+
     /// Whether a block can start here: nothing in one follows the rules of this grammar.
     fn takes_block(&self) -> bool {
         self.states.top() == State::Initial
@@ -768,20 +815,23 @@ impl Lexer {
 
         // Links: the solid, thick and dotted arrows, each with its start and its end; the text
         // inside a link is read in the state its start opens.
-        let bar = link_bar(rest);
+        // Each of their rules may start with blanks, which `link` is without.
+        let blanks = self.blanks(rest);
+        let link = &rest[blanks..];
+        let bar = link_bar(link);
         if (state == Initial || state == EdgeText)
             && bar == Some(b'-')
-            && let Some(len) = link_end_len(rest, '-')
+            && let Some(len) = link_end_len(link, '-')
         {
             self.states.pop();
-            return hit(len, Kind::Link);
+            return hit(blanks + len, Kind::Link);
         }
         if state == Initial
             && bar == Some(b'-')
-            && let Some(len) = link_start_len(rest, "--")
+            && let Some(len) = link_start_len(link, "--")
         {
             self.states.push(EdgeText);
-            return hit(len, Kind::StartLink);
+            return hit(blanks + len, Kind::StartLink);
         }
         if state == EdgeText
             && let Some(len) = edge_text_len(rest, '-', '-')
@@ -790,17 +840,17 @@ impl Lexer {
         }
         if (state == Initial || state == ThickEdgeText)
             && bar == Some(b'=')
-            && let Some(len) = link_end_len(rest, '=')
+            && let Some(len) = link_end_len(link, '=')
         {
             self.states.pop();
-            return hit(len, Kind::Link);
+            return hit(blanks + len, Kind::Link);
         }
         if state == Initial
             && bar == Some(b'=')
-            && let Some(len) = link_start_len(rest, "==")
+            && let Some(len) = link_start_len(link, "==")
         {
             self.states.push(ThickEdgeText);
-            return hit(len, Kind::StartLink);
+            return hit(blanks + len, Kind::StartLink);
         }
         if state == ThickEdgeText
             && let Some(len) = edge_text_len(rest, '=', '=')
@@ -809,17 +859,17 @@ impl Lexer {
         }
         if (state == Initial || state == DottedEdgeText)
             && matches!(bar, Some(b'-' | b'.'))
-            && let Some(len) = dotted_link_end_len(rest)
+            && let Some(len) = self.dotted_link_end_len(self.pos + blanks, link)
         {
             self.states.pop();
-            return hit(len, Kind::Link);
+            return hit(blanks + len, Kind::Link);
         }
         if state == Initial
             && bar == Some(b'-')
-            && let Some(len) = dotted_link_start_len(rest)
+            && let Some(len) = dotted_link_start_len(link)
         {
             self.states.push(DottedEdgeText);
-            return hit(len, Kind::StartLink);
+            return hit(blanks + len, Kind::StartLink);
         }
         if state == DottedEdgeText
             && let Some(len) = edge_text_len(rest, '.', '-')
@@ -827,9 +877,9 @@ impl Lexer {
             return hit(len, Kind::EdgeText);
         }
         if bar == Some(b'~')
-            && let Some(len) = invisible_link_len(rest)
+            && let Some(len) = invisible_link_len(link)
         {
-            return hit(len, Kind::Link);
+            return hit(blanks + len, Kind::Link);
         }
 
         // Ellipse text: `(-` … `-)`.
@@ -1139,92 +1189,42 @@ fn digits_len(rest: &str) -> Option<usize> {
     (len > 0).then_some(len)
 }
 
-/// Length of `\s*[xo<]?` followed by a run of `bar` and a closing character from `[bar xo>]`, and
+/// Length of `[xo<]?` followed by a run of `bar` and a closing character from `[bar xo>]`, and
 /// the spaces after it: the end of a solid (`-`) or thick (`=`) link. Greedy matching takes all
 /// the bars first; a closing bar is given back when the run has three or more.
-fn link_end_len(rest: &str, bar: char) -> Option<usize> {
-    let (start, bars, after_bars) = bar_run(rest, bar)?;
-    let next = rest[after_bars..].chars().next();
+fn link_end_len(link: &str, bar: char) -> Option<usize> {
+    let start = head_len(link);
+    let bars = link[start..].len() - link[start..].trim_start_matches(bar).len();
+    let after_bars = start + bars;
+    let next = link[after_bars..].chars().next();
     let end = match next {
         Some(c) if bars >= 2 && matches!(c, 'x' | 'o' | '>') => after_bars + c.len_utf8(),
-        Some(c) if c == bar && bars >= 3 => after_bars,
         _ if bars >= 3 => after_bars,
         _ => return None,
     };
-    let _ = start;
-    Some(end + space_len(&rest[end..]))
+    Some(end + space_len(&link[end..]))
 }
 
-/// Length of `\s*[xo<]?\=\=\s*` (thick start) or `\s*[xo<]?\-\-\s*` (solid start).
+/// Length of `[xo<]?\=\=\s*` (thick start) or `[xo<]?\-\-\s*` (solid start).
 /// `bars` is the two bars of the link.
-fn link_start_len(rest: &str, bars: &str) -> Option<usize> {
-    let spaces = space_len(rest);
-    let mut p = spaces;
-    if rest[p..].starts_with(['x', 'o', '<']) {
-        p += 1;
-    }
-    if !rest[p..].starts_with(bars) {
-        return None;
-    }
-    let end = p + 2;
-    Some(end + space_len(&rest[end..]))
+fn link_start_len(link: &str, bars: &str) -> Option<usize> {
+    let after = link[head_len(link)..].strip_prefix(bars)?;
+    Some(link.len() - after.len() + space_len(after))
 }
 
-/// The byte after `\s*[xo<]?`, where the rules of the links have their first bar.
-fn link_bar(rest: &str) -> Option<u8> {
-    let bytes = rest.as_bytes();
-    let spaces = space_len(rest);
-    match bytes.get(spaces) {
-        Some(b'x' | b'o' | b'<') => bytes.get(spaces + 1).copied(),
-        next => next.copied(),
-    }
+/// The byte after `[xo<]?`, where the rules of the links have their first bar.
+fn link_bar(link: &str) -> Option<u8> {
+    link.as_bytes().get(head_len(link)).copied()
 }
 
-/// The run of `bar` after the optional leading space and `[xo<]`: its start, its length in bytes
-/// of the run, and the byte offset just after it.
-fn bar_run(rest: &str, bar: char) -> Option<(usize, usize, usize)> {
-    let spaces = space_len(rest);
-    let mut p = spaces;
-    if rest[p..].starts_with(['x', 'o', '<']) {
-        p += 1;
-    }
-    let run = rest[p..].find(|c: char| c != bar).unwrap_or(rest.len() - p);
-    (run > 0).then_some((p, run, p + run))
+/// `[xo<]?`: the head at the start of a link.
+fn head_len(link: &str) -> usize {
+    usize::from(link.starts_with(['x', 'o', '<']))
 }
 
-/// `\s*[xo<]?\-?\.+\-[xo>]?\s*`: the end of a dotted link.
-fn dotted_link_end_len(rest: &str) -> Option<usize> {
-    let spaces = space_len(rest);
-    let mut p = spaces;
-    if rest[p..].starts_with(['x', 'o', '<']) {
-        p += 1;
-    }
-    if rest[p..].starts_with('-') && rest[p + 1..].starts_with('.') {
-        p += 1;
-    }
-    let dots = rest[p..].find(|c: char| c != '.').unwrap_or(rest.len() - p);
-    if dots == 0 || !rest[p + dots..].starts_with('-') {
-        return None;
-    }
-    let mut end = p + dots + 1;
-    if rest[end..].starts_with(['x', 'o', '>']) {
-        end += 1;
-    }
-    Some(end + space_len(&rest[end..]))
-}
-
-/// `\s*[xo<]?\-\.\s*`: the start of a dotted link.
-fn dotted_link_start_len(rest: &str) -> Option<usize> {
-    let spaces = space_len(rest);
-    let mut p = spaces;
-    if rest[p..].starts_with(['x', 'o', '<']) {
-        p += 1;
-    }
-    if !rest[p..].starts_with("-.") {
-        return None;
-    }
-    let end = p + 2;
-    Some(end + space_len(&rest[end..]))
+/// `[xo<]?\-\.\s*`: the start of a dotted link.
+fn dotted_link_start_len(link: &str) -> Option<usize> {
+    link_start_len(link, "-.")
 }
 
 /// `[^-]|\-(?!\-)` in the solid edge text state, the same with `=` in the thick one, and
@@ -1243,17 +1243,10 @@ fn edge_text_len(rest: &str, bar: char, after: char) -> Option<usize> {
     Some(end.map_or(rest.len(), |(index, _)| index))
 }
 
-/// `\s*~~[~]+\s*`: an invisible link.
-fn invisible_link_len(rest: &str) -> Option<usize> {
-    let spaces = space_len(rest);
-    let tildes = rest[spaces..]
-        .find(|c: char| c != '~')
-        .unwrap_or(rest.len() - spaces);
-    if tildes < 3 {
-        return None;
-    }
-    let end = spaces + tildes;
-    Some(end + space_len(&rest[end..]))
+/// `~~[~]+\s*`: an invisible link.
+fn invisible_link_len(link: &str) -> Option<usize> {
+    let tildes = link.find(|c: char| c != '~').unwrap_or(link.len());
+    (tildes >= 3).then(|| tildes + space_len(&link[tildes..]))
 }
 
 /// `[-/)][)]`: the end of ellipse text.
