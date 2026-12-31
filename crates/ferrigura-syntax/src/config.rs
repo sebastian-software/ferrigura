@@ -27,7 +27,8 @@ pub fn read(text: &str) -> Result<Value, ParseError> {
 }
 
 /// Reads configuration from a prepared source and its detected diagram type. The directives of its
-/// embedded diagrams are not a part of it, nor is a text in a JSON document that looks like one.
+/// embedded diagrams are not a part of it, nor is a text in a JSON document or in one of its paths
+/// that looks like one.
 pub fn read_prepared(
     prepared: &preprocess::Prepared,
     diagram: Option<DiagramType>,
@@ -40,7 +41,7 @@ pub fn read_prepared(
     };
     let front_matter = front_matter_config(&prepared.front_matter);
     let found = match diagram {
-        Some(DiagramType::Json) => directives(&json::without_value(&prepared.text)),
+        Some(DiagramType::Json) => directives(&json::without_data(&prepared.text)),
         _ => directives(&prepared.text),
     };
     let diagram = diagram.map(DiagramType::config_key);

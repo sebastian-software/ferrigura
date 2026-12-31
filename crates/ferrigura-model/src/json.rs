@@ -21,19 +21,19 @@ pub struct JsonDiagram {
     pub acc_descr: String,
     /// Direction: `LR` unless the last `direction` statement gave `RL`, `TB` or `BT`; `TD` is `TB`.
     pub direction: String,
-    /// The classes of the `classDef` statements, in the order they were first defined.
+    /// The `classDef` statements, in source order: a later one adds to the classes that it names.
     pub classes: Vec<JsonClass>,
     /// The document.
     pub root: JsonValue,
 }
 
-/// A class defined by `classDef`: its name and its styles.
+/// One `classDef` statement: the classes that it names and the styles that it gives to each.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct JsonClass {
-    /// The class name.
-    pub id: String,
-    /// The style declarations, trimmed; a second `classDef` adds to those of the first.
+    /// The names of the classes.
+    pub ids: Vec<String>,
+    /// The style declarations, trimmed.
     pub styles: Vec<String>,
 }
 

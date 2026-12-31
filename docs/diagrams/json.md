@@ -7,7 +7,7 @@ A JSON diagram draws a document as boxes of keys and values, with a line from ea
 title: Fruits
 ---
 json
-classDef hot fill:#fff5ad,stroke:#ca8a04
+classDef hot fill:#fff5ad,stroke:#ca8a04,color:#422006
 class fruits[1] hot
 fruits[0]@{ view: collapsed }
 {
@@ -46,7 +46,7 @@ A path is written as the headers of the boxes are: `key`, `key[0].other`, `["a k
 - **A folded value** has no box, and its row carries a mark. An item of such an array that is folded by its own statement stays as its header with the mark. `json.collapseDepth` folds every box deeper than the depth, the document's box being depth 0; `view: expanded` keeps a value and all under it open. The document itself is never folded.
 - **A string that is a color**, `#rgb` or `#rrggbb`, has a swatch before it.
 - **Texts** keep their blanks. A character that a line cannot hold is drawn as its JSON escape (`\n`, `\t`, `\u0001`). A text wider than `json.maxValueWidth` wraps at blanks, and a word wider than that is broken. This holds for keys and headers as well.
-- **Classes and styles on a value with a box** apply to the box: `fill`, `stroke` and the other properties of the outline, and `color`, `font-weight`, `font-style`, `font-size` and `text-decoration` for all of its texts. On a value without one (a scalar, an empty or folded value, or an array with a box for each item) they apply to its row, whose fill and outline are a band behind it. `classDef default` is under the classes of every box. Later declarations win.
+- **Classes and styles on a value with a box** apply to the box: `fill`, `stroke` and the other properties of the outline, and `color`, `font-weight`, `font-style`, `font-size` and `text-decoration` for all of its texts. On a value without one (a scalar, an empty or folded value, or an array with a box for each item) they apply to its row, whose fill and outline are a band behind it. `classDef default` is under the classes of every box. Later declarations win. A value that is not one of its property, or is longer than 200 bytes, is left out, and `none` as a `fill` or `stroke` paints nothing.
 
 ## Settings
 
@@ -80,7 +80,7 @@ A variable of the table's last column that is not set has no value of its own, s
 
 - `title`, `accTitle`, `accDescr`: the texts of the front matter and the statements, `""` when absent.
 - `direction`: `LR`, `RL`, `TB` or `BT`; `TD` is `TB`.
-- `classes`: the classes as `{ id, styles }`, in the order of their first definition.
+- `classes`: the `classDef` statements as `{ ids, styles }`, in source order.
 - `root`: the document. A value is `{ content, classes, styles, view }`; the last three are there only when a statement names the value. `content` is `"null"` or an object with one key, the kind of the value: `boolean`, `number` (the text of the number), `string`, `array` (a list of values) or `object` (a list of `{ key, value }`, repeated keys included).
 
 What the statements say is on the values that their paths name, so a renderer needs no paths.

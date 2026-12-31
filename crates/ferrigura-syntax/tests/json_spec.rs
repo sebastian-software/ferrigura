@@ -522,21 +522,16 @@ fn classes_and_styles_add_up() {
         "json\nclassDef a,b-2 fill:#fff , stroke:rgb(1, 2, 3)%%x\nclassDef a color:#000,\nclass fruits[0],[\"first name\"] a %% two\n{BODY}\nclass fruits[0] b-2\nstyle fruits[0] stroke-width:3px, fill:#eee\nstyle fruits[0] stroke:#000"
     ));
     assert_eq!(warnings(all), Vec::<String>::new());
-    let classes: Vec<(&str, Vec<&str>)> = diagram
+    let classes: Vec<(String, String)> = diagram
         .classes
         .iter()
-        .map(|class| {
-            (
-                class.id.as_str(),
-                class.styles.iter().map(String::as_str).collect(),
-            )
-        })
+        .map(|class| (class.ids.join(" "), class.styles.join(" | ")))
         .collect();
     assert_eq!(
-        classes,
+        pairs(&classes),
         [
-            ("a", vec!["fill:#fff", "stroke:rgb(1, 2, 3)", "color:#000"]),
-            ("b-2", vec!["fill:#fff", "stroke:rgb(1, 2, 3)"]),
+            ("a b-2", "fill:#fff | stroke:rgb(1, 2, 3)"),
+            ("a", "color:#000"),
         ]
     );
     assert_eq!(
@@ -548,6 +543,48 @@ fn classes_and_styles_add_up() {
             ),
             ("$.first name", ".a"),
         ]
+    );
+}
+
+/// A string on a long line and a class with many names take the time and the room of their text: a
+/// parser that reads the rest of the line for each string, or copies the styles for each name, does
+/// not finish this in minutes.
+#[test]
+fn a_long_line_and_a_large_class_are_read_in_linear_time() {
+    let (diagram, _) = read(&format!("json\n[{}\"x\"]", "\"x\",".repeat(400_000)));
+    assert_eq!(diagram.root.content.entry_count(), Some(400_001));
+
+    let names = (0..20_000).map(|name| format!("c{name}"));
+    let names = names.collect::<Vec<_>>().join(",");
+    let styles = ["color:red"; 20_000].join(",");
+    let (diagram, _) = read(&format!("json\nclassDef {names} {styles}\n0"));
+    let [class] = diagram.classes.as_slice() else {
+        panic!("one statement");
+    };
+    assert_eq!((class.ids.len(), class.styles.len()), (20_000, 20_000));
+}
+
+#[test]
+fn what_looks_like_a_directive_in_the_document_or_in_a_path_sets_nothing() {
+    let key = "%%{init: {'theme': 'dark'}}%%";
+    let theme = |text: &str| {
+        let config = config::read(text).expect("the configuration is valid");
+        config
+            .get("theme")
+            .and_then(|theme| theme.as_str().map(str::to_owned))
+    };
+    let document = format!("{{\"{key}\": {{\"b\": 1}}}}");
+    for statement in [
+        format!("style [\"{key}\"] color:red"),
+        format!("class $,[\"{key}\"].b hot"),
+        format!("[\"{key}\"]@{{ view: collapsed }}"),
+    ] {
+        assert_eq!(theme(&format!("json\n{statement}\n{document}")), None);
+        assert_eq!(theme(&format!("json\n{document}\n{statement}")), None);
+    }
+    assert_eq!(
+        theme(&format!("json\n{document}\n{key}")).as_deref(),
+        Some("dark")
     );
 }
 

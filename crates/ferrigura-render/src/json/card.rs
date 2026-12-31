@@ -32,7 +32,7 @@ pub(super) struct Card<'a> {
     /// What the box draws.
     pub of: &'a JsonBox<'a>,
     /// What the classes and styles of its value change.
-    pub look: Look,
+    pub look: Look<'a>,
     /// The header.
     pub title: Option<Text>,
     /// What a folded box holds, and where this text starts.
@@ -54,7 +54,7 @@ pub(super) struct CardRow<'a> {
     /// What the row draws.
     pub of: &'a Row<'a>,
     /// What the classes and styles of its value change, when the row shows them.
-    pub look: Look,
+    pub look: Look<'a>,
     /// The key or the index.
     pub key: Option<Text>,
     /// The value.
@@ -99,7 +99,7 @@ impl Card<'_> {
 /// Sets the texts of a box at the font size `size`.
 pub(super) fn set<'a>(
     of: &'a JsonBox<'a>,
-    classes: &Classes<'_>,
+    classes: &Classes<'a>,
     size: f64,
     setter: &mut Setter,
 ) -> Result<Card<'a>, RenderError> {
@@ -114,17 +114,23 @@ pub(super) fn set<'a>(
         .as_deref()
         .map(|header| setter.set(header, look.setting(plain)))
         .transpose()?;
-    let (mut title_width, title_height) = title.as_ref().map_or((0.0, 0.0), |title| {
-        (title.width(), title.height() + 2.0 * TITLE_PADDING_Y)
-    });
+    let (mut title_width, mut title_texts) = title
+        .as_ref()
+        .map_or((0.0, 0.0), |title| (title.width(), title.height()));
     let folded = match &of.folded {
         None => None,
         Some(holds) => {
             let text = setter.set(holds, look.setting(plain))?;
             let x = PADDING_X + title_width + FOLDED_GAP;
             title_width += FOLDED_GAP + text.width();
+            title_texts = title_texts.max(text.height());
             Some((text, x))
         }
+    };
+    let title_height = if title.is_some() {
+        title_texts + 2.0 * TITLE_PADDING_Y
+    } else {
+        0.0
     };
 
     let mut rows = Vec::with_capacity(of.rows.len());

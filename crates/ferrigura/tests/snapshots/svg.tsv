@@ -1478,7 +1478,7 @@ e2e/platform/dev-diagrams/performance/flowcharts/medium5.mmd	5a98ef46ddaf281b
 tools/port/geometry/probes/json/p01-a-text-alone.mmd	fdf24bf40cbf8a57
 tools/port/geometry/probes/json/p02-an-empty-document.mmd	73c52571af3b0cd7
 tools/port/geometry/probes/json/p03-a-list-of-boxes.mmd	aec98ab2b89a20f7
-tools/port/geometry/probes/json/p04-classes-and-styles.mmd	756334eec18e3b2d
+tools/port/geometry/probes/json/p04-classes-and-styles.mmd	be0da84cdfb2e66d
 tools/port/geometry/probes/json/p05-texts.mmd	57ca9848729c2f3b
 tools/port/geometry/probes/json/p06-many-lines-to-the-right.mmd	ca15636fcb615329
 tools/port/geometry/probes/json/p07-many-lines-down.mmd	2f4fd940a69f1f01

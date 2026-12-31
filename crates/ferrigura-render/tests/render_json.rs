@@ -138,11 +138,23 @@ fn meet((a, b): (Point, Point), (c, d): (Point, Point), room: f64) -> bool {
     !apart(a.0, b.0, c.0, d.0) && !apart(a.1, b.1, c.1, d.1)
 }
 
-/// Checks that the boxes keep apart, that every line runs along the axes, and that none crosses a
-/// box or another line.
+/// Checks that the boxes keep apart and hold their texts, that every line runs along the axes, and
+/// that none crosses a box or another line.
 fn check_drawing(text: &str, svg: &str) {
     let svg = Document::parse(svg).unwrap();
     let boxes = places(&svg);
+    for (node, of) in all(&svg, "json-box").iter().zip(&boxes) {
+        let baselines = node.descendants().filter(|node| {
+            matches!(node.tag_name().name(), "text" | "tspan") && node.has_attribute("y")
+        });
+        for line in baselines {
+            let y = number(line, "y");
+            assert!(
+                (10.0..=of[3] - of[1] - 5.0).contains(&y),
+                "{line:?} is not in {of:?}\n{text}"
+            );
+        }
+    }
     for (index, a) in boxes.iter().enumerate() {
         for b in &boxes[index + 1..] {
             let apart = |a: [f64; 2], b: [f64; 2]| b[0] - a[1] >= 23.9 || a[0] - b[1] >= 23.9;
@@ -250,6 +262,11 @@ fn boxes_keep_apart_and_lines_do_not_cross() {
             let text = format!("json\ndirection {direction}\n{document}\n");
             check_drawing(&text, &draw(&text));
         }
+        let settings = serde_json::json!({
+            "json": { "maxValueWidth": 20 + 10 * (round % 5), "collapseDepth": 1 + round % 3 }
+        });
+        let text = format!("json\n{document}\n");
+        check_drawing(&text, &with(settings, &text));
     }
 }
 
@@ -361,6 +378,17 @@ fn a_fold_leaves_a_mark() {
     assert_eq!(boxes(&svg).len(), 1);
     assert_eq!(folds(&svg), 3);
     assert!(!svg.contains("json-edge\""));
+
+    // What a folded box holds can take more lines than its header, and the other way around.
+    let settings = serde_json::json!({ "json": { "maxValueWidth": 30 } });
+    let text = "json\na[0]@{ view: collapsed }\nlong name[0]@{ view: collapsed }\n{\"a\": [{\"b\": 1}], \"long name\": [{\"b\": 1}]}";
+    let text = text.replace("long name[0]", "[\"long name\"][0]");
+    let svg = with(settings, &text);
+    check_drawing(&text, &svg);
+    assert_eq!(
+        boxes(&svg)[1..],
+        [vec!["a[0]", "{1|key}"], vec!["long|nam|e[0]", "{1|key}"]]
+    );
 }
 
 #[test]
@@ -492,7 +520,7 @@ fn a_later_declaration_wins_and_an_unsafe_one_is_left_out() {
     let card = all(&document, "json-card")[0];
     assert_eq!(
         card.attribute("style"),
-        Some("opacity:.5;stroke-width:4px;")
+        Some("stroke-width:4px;opacity:.5;")
     );
     assert_eq!(
         all(&document, "json-box")[0].attribute("style"),
@@ -513,6 +541,34 @@ fn a_later_declaration_wins_and_an_unsafe_one_is_left_out() {
     );
     // `null` is italic by the style sheet.
     assert_eq!(style("json-null"), [Some("font-size:20px;")]);
+}
+
+#[test]
+fn a_value_that_css_does_not_read_leaves_the_one_before_it() {
+    let long = "a".repeat(200);
+    let svg = draw(&format!(
+        "json\nclassDef a,b fill:red,stroke-width:2px,text-decoration:underline\nclassDef b fill:none,stroke:rgb(1 2 3)!important\nclass a a\nclass b b\nstyle a fill:#12345,fill:none here,fill:var(--{long}),stroke-width:wide,stroke-width:3px !important,text-decoration:under,color:none\n{{\"a\": {{\"x\": 1}}, \"b\": {{\"y\": 2}}}}"
+    ));
+    let document = Document::parse(&svg).unwrap();
+    let style = |class| {
+        all(&document, class)
+            .iter()
+            .filter_map(|node| node.attribute("style"))
+            .collect::<Vec<_>>()
+    };
+    let head = "--jsonBlue:var(--jsonStroke,var(--nodeBorder));";
+    assert_eq!(
+        style("json-box"),
+        [
+            format!("--jsonFill:red;{head}"),
+            format!("--jsonFill:transparent;--jsonStroke:rgb(1 2 3);{head}"),
+        ]
+    );
+    assert_eq!(
+        style("json-card"),
+        ["stroke-width:3px;", "stroke-width:2px;"]
+    );
+    assert_eq!(style("json-key"), ["text-decoration:underline;"; 2]);
 }
 
 #[test]

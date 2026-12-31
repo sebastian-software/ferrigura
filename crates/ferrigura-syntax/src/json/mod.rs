@@ -12,7 +12,6 @@ mod statements;
 
 use std::borrow::Cow;
 use std::collections::HashSet;
-use std::ops::Range;
 
 use ferrigura_model::json::{JsonContent, JsonDiagram, JsonMember, JsonValue};
 
@@ -48,7 +47,7 @@ pub fn parse_prepared_with_warnings(
 ) -> Result<(JsonDiagram, Vec<String>), ParseError> {
     let source = Source::new(&prepared.text, prepared.line_offset);
     let mut parser = Parser::new(source);
-    let (mut root, _) = parser.document()?;
+    let mut root = parser.document()?;
     let Parser {
         statements,
         mut warnings,
@@ -63,16 +62,24 @@ pub fn parse_prepared_with_warnings(
     Ok((diagram, warnings))
 }
 
-/// `text` without its JSON value, which is data: a `%%{init}%%` in one of its strings sets nothing.
-/// A text that does not parse is returned whole.
-pub(crate) fn without_value(text: &str) -> Cow<'_, str> {
+/// `text` without what is data in it, which is the JSON value and the quoted keys of the paths: a
+/// `%%{init}%%` in one of their strings sets nothing. A text that does not parse is returned whole.
+pub(crate) fn without_data(text: &str) -> Cow<'_, str> {
     if !text.contains("%%") {
         return Cow::Borrowed(text);
     }
-    match Parser::new(Source::new(text, 0)).document() {
-        Ok((_, value)) => Cow::Owned([&text[..value.start], &text[value.end..]].concat()),
-        Err(_) => Cow::Borrowed(text),
+    let mut parser = Parser::new(Source::new(text, 0));
+    if parser.document().is_err() {
+        return Cow::Borrowed(text);
     }
+    let mut out = String::with_capacity(text.len());
+    let mut end = 0;
+    for data in &parser.reader.data {
+        out.push_str(&text[end..data.start]);
+        end = data.end;
+    }
+    out.push_str(&text[end..]);
+    Cow::Owned(out)
 }
 
 struct Parser<'a> {
@@ -90,9 +97,8 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// The whole text: the header, then the statements and the value. Returns the value and where it
-    /// stands.
-    fn document(&mut self) -> Result<(JsonValue, Range<usize>), ParseError> {
+    /// The whole text: the header, then the statements and the value, which is returned.
+    fn document(&mut self) -> Result<JsonValue, ParseError> {
         self.header()?;
         let mut value = None;
         loop {
@@ -113,7 +119,8 @@ impl<'a> Parser<'a> {
             }
             let start = self.reader.at();
             let content = self.value(0)?;
-            value = Some((JsonValue::from(content), start..self.reader.at()));
+            self.reader.data.push(start..self.reader.at());
+            value = Some(JsonValue::from(content));
             if !self.reader.at_line_end() {
                 return Err(self.after_value());
             }

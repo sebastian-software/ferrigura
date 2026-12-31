@@ -56,7 +56,10 @@ fn in_brackets(reader: &mut Reader<'_>) -> Result<Step, ParseError> {
     let start = reader.at();
     reader.advance(1);
     let step = if reader.peek() == Some(b'"') {
-        Step::Key(reader.string()?)
+        let quote = reader.at();
+        let key = reader.string()?;
+        reader.data.push(quote..reader.at());
+        Step::Key(key)
     } else {
         let digits = reader.word();
         let is_index = digits.bytes().all(|byte| byte.is_ascii_digit())

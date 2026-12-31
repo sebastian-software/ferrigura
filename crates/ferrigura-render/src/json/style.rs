@@ -17,30 +17,42 @@ use crate::style::{EDGE_STROKE_WIDTH, NODE_STROKE_WIDTH, Tone};
 use crate::svg::{assemble_stylesheet, css_declaration_value};
 
 use super::text::Setting;
+use super::value;
 
 /// How many depths have a color of their own (`jsonHeaderBkg0` to `jsonHeaderBkg11`); the next one
 /// starts over.
 pub(super) const DEPTHS: usize = 12;
 
+/// The other properties of a shape that a style can set, each with the check of its value.
+const SHAPE: [(&str, value::Check); 7] = [
+    ("stroke-width", value::is_width),
+    ("stroke-dasharray", value::is_dashes),
+    ("stroke-dashoffset", value::is_length),
+    ("stroke-linecap", value::is_line_cap),
+    ("stroke-opacity", value::is_opacity),
+    ("fill-opacity", value::is_opacity),
+    ("opacity", value::is_opacity),
+];
+
 /// What the classes and styles of a value change.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub(super) struct Look {
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub(super) struct Look<'a> {
     /// `fill`.
-    pub fill: Option<String>,
+    pub fill: Option<&'a str>,
     /// `stroke`.
-    pub stroke: Option<String>,
-    /// The other declarations of the shape, each with its `;`.
-    pub shape: String,
+    pub stroke: Option<&'a str>,
     /// `color`.
-    pub color: Option<String>,
+    pub color: Option<&'a str>,
     /// `text-decoration`.
-    pub decoration: Option<String>,
+    pub decoration: Option<&'a str>,
+    /// The properties of [`SHAPE`].
+    shape: [Option<&'a str>; SHAPE.len()],
     weight: Option<u16>,
     italic: Option<bool>,
     size: Option<f64>,
 }
 
-impl Look {
+impl<'a> Look<'a> {
     /// How a text is set that is set as `setting` without this look.
     pub fn setting(&self, setting: Setting) -> Setting {
         Setting {
@@ -52,29 +64,55 @@ impl Look {
 
     /// Whether the look changes the shape.
     pub fn has_shape(&self) -> bool {
-        self.fill.is_some() || self.stroke.is_some() || !self.shape.is_empty()
+        self.fill.is_some() || self.stroke.is_some() || self.shape.iter().any(Option::is_some)
     }
 
-    /// Adds a declaration, which replaces an earlier one of the same property. A property that a
-    /// text cannot take, and a value that would end the declaration, are left out.
-    fn add(&mut self, declaration: &str) {
+    /// The declarations of the shape besides `fill` and `stroke`.
+    pub fn shape(&self) -> String {
+        let mut style = String::new();
+        for ((property, _), value) in SHAPE.iter().zip(self.shape) {
+            if let Some(value) = value {
+                let _ = write!(style, "{property}:{value};");
+            }
+        }
+        style
+    }
+
+    /// The look of these declarations, of which a later one replaces an earlier one of the same
+    /// property. A property that does not apply and a value that CSS does not read are left out.
+    fn of(declarations: &'a [String]) -> Self {
+        let mut look = Self::default();
+        for declaration in declarations {
+            look.add(declaration);
+        }
+        look
+    }
+
+    fn add(&mut self, declaration: &'a str) {
         let Some((property, value)) = declaration.split_once(':') else {
             return;
         };
         let property = property.trim().to_ascii_lowercase();
         let value = css_declaration_value(value.trim(), "");
-        if value.is_empty() {
-            return;
-        }
-        let bare = value
+        let value = value
             .strip_suffix("!important")
             .map_or(value, str::trim_end);
+        if value.is_empty() || value.len() > value::LONGEST {
+            return;
+        }
+        let color = value::is_color(value).then_some(value);
+        // Nothing is painted, and what is mixed from the color still has one.
+        let paint = color.or(value.eq_ignore_ascii_case("none").then_some("transparent"));
         match property.as_str() {
-            "fill" | "background" | "background-color" => self.fill = Some(value.to_owned()),
-            "stroke" | "border-color" => self.stroke = Some(value.to_owned()),
-            "color" => self.color = Some(value.to_owned()),
-            "text-decoration" => self.decoration = Some(value.to_owned()),
-            "font-weight" => match bare {
+            "fill" | "background" | "background-color" => self.fill = paint.or(self.fill),
+            "stroke" | "border-color" => self.stroke = paint.or(self.stroke),
+            "color" => self.color = color.or(self.color),
+            "text-decoration" => {
+                if value::is_decoration(value) {
+                    self.decoration = Some(value);
+                }
+            }
+            "font-weight" => match value {
                 "normal" => self.weight = Some(400),
                 "bold" | "bolder" => self.weight = Some(700),
                 "lighter" => self.weight = Some(300),
@@ -84,43 +122,43 @@ impl Look {
                     }
                 }
             },
-            "font-style" => {
-                self.italic = Some(bare.starts_with("italic") || bare.starts_with("oblique"));
-            }
+            "font-style" => match value.split_ascii_whitespace().next() {
+                Some("normal") => self.italic = Some(false),
+                Some("italic" | "oblique") => self.italic = Some(true),
+                _ => {}
+            },
             "font-size" => {
-                if let Some(size) = pixels(bare).filter(|size| (1.0..=200.0).contains(size)) {
+                if let Some(size) = pixels(value).filter(|size| (1.0..=200.0).contains(size)) {
                     self.size = Some(size);
                 }
             }
-            "stroke-width" | "stroke-dasharray" | "stroke-dashoffset" | "stroke-linecap"
-            | "stroke-opacity" | "fill-opacity" | "opacity" => {
-                if let Some(at) = self
-                    .shape
-                    .split_inclusive(';')
-                    .scan(0, |start, declaration| {
-                        let from = *start;
-                        *start += declaration.len();
-                        Some((from..*start, declaration))
-                    })
-                    .find(|(_, declaration)| {
-                        declaration
-                            .strip_prefix(property.as_str())
-                            .is_some_and(|rest| rest.starts_with(':'))
-                    })
-                    .map(|(range, _)| range)
-                {
-                    self.shape.replace_range(at, "");
+            _ => {
+                for ((name, check), shape) in SHAPE.iter().zip(&mut self.shape) {
+                    if *name == property && check(value) {
+                        *shape = Some(value);
+                    }
                 }
-                let _ = write!(self.shape, "{property}:{value};");
             }
-            _ => {}
         }
+    }
+
+    /// Adds what a later look changes.
+    fn extend(&mut self, later: &Self) {
+        self.fill = later.fill.or(self.fill);
+        self.stroke = later.stroke.or(self.stroke);
+        self.color = later.color.or(self.color);
+        self.decoration = later.decoration.or(self.decoration);
+        for (shape, later) in self.shape.iter_mut().zip(later.shape) {
+            *shape = later.or(*shape);
+        }
+        self.weight = later.weight.or(self.weight);
+        self.italic = later.italic.or(self.italic);
+        self.size = later.size.or(self.size);
     }
 }
 
 /// A length in pixels, with or without its unit.
 fn pixels(text: &str) -> Option<f64> {
-    let text = text.trim();
     text.strip_suffix("px")
         .unwrap_or(text)
         .trim_end()
@@ -129,35 +167,34 @@ fn pixels(text: &str) -> Option<f64> {
         .filter(|value: &f64| value.is_finite())
 }
 
-/// The classes of a diagram.
-pub(super) struct Classes<'a>(HashMap<&'a str, &'a [String]>);
+/// The classes of a diagram by their names.
+pub(super) struct Classes<'a>(HashMap<&'a str, Look<'a>>);
 
 impl<'a> Classes<'a> {
     pub fn of(diagram: &'a JsonDiagram) -> Self {
-        Self(
-            diagram
-                .classes
-                .iter()
-                .map(|class| (class.id.as_str(), class.styles.as_slice()))
-                .collect(),
-        )
+        let mut classes: HashMap<&str, Look<'_>> = HashMap::new();
+        for class in &diagram.classes {
+            let look = Look::of(&class.styles);
+            for id in &class.ids {
+                classes.entry(id).or_default().extend(&look);
+            }
+        }
+        Self(classes)
     }
 
     /// What the classes of a value and then its own styles change. The class `default` is under
     /// those of every box.
-    pub fn look(&self, value: &JsonValue, is_box: bool) -> Look {
+    pub fn look(&self, value: &'a JsonValue, is_box: bool) -> Look<'a> {
         let mut look = Look::default();
         let default = is_box.then_some("default");
-        for styles in default
+        for class in default
             .into_iter()
             .chain(value.classes.iter().map(String::as_str))
-            .filter_map(|class| self.0.get(class).copied())
-            .chain([value.styles.as_slice()])
+            .filter_map(|class| self.0.get(class))
         {
-            for declaration in styles {
-                look.add(declaration);
-            }
+            look.extend(class);
         }
+        look.extend(&Look::of(&value.styles));
         look
     }
 }

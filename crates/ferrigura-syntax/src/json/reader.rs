@@ -1,6 +1,8 @@
 //! A position in the text of a JSON diagram, with the parts that its values, statements and paths
 //! have in common.
 
+use std::ops::Range;
+
 use crate::error::{ParseError, Source};
 use crate::preprocess::{closed_front_matter_end, loose_directive_len};
 use crate::text::is_js_space;
@@ -16,11 +18,18 @@ const BAD_NUMBER: &str = "This is not a JSON number: write it as `12`, `-0.5` or
 pub(super) struct Reader<'a> {
     source: Source<'a>,
     at: usize,
+    /// Where the text is data, in source order: the value, and the quoted keys of the paths. What
+    /// looks like a directive there is none.
+    pub(super) data: Vec<Range<usize>>,
 }
 
 impl<'a> Reader<'a> {
     pub(super) fn new(source: Source<'a>) -> Self {
-        Self { source, at: 0 }
+        Self {
+            source,
+            at: 0,
+            data: Vec::new(),
+        }
     }
 
     pub(super) fn at(&self) -> usize {
@@ -148,21 +157,22 @@ impl<'a> Reader<'a> {
     /// Reads the string that starts here, with its escapes resolved. It ends on its line: JSON has
     /// no line break in a string.
     pub(super) fn string(&mut self) -> Result<String, ParseError> {
-        let line = self.line();
-        let bytes = line.as_bytes();
+        let rest = self.rest();
+        let bytes = rest.as_bytes();
         let mut text = String::new();
         let mut copied = 1;
         let mut at = 1;
         while let Some(&byte) = bytes.get(at) {
             match byte {
                 b'"' => {
-                    text.push_str(&line[copied..at]);
+                    text.push_str(&rest[copied..at]);
                     self.at += at + 1;
                     return Ok(text);
                 }
+                b'\n' => break,
                 b'\\' => {
-                    text.push_str(&line[copied..at]);
-                    let Some((c, len)) = escape(&line[at..]) else {
+                    text.push_str(&rest[copied..at]);
+                    let Some((c, len)) = escape(&rest[at..]) else {
                         return Err(self.error_at(self.at + at, BAD_ESCAPE));
                     };
                     text.push(c);

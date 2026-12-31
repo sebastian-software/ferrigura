@@ -11,6 +11,7 @@ mod draw;
 mod layout;
 mod style;
 mod text;
+mod value;
 
 use ferrigura_model::config::JsonDiagramConfig;
 use ferrigura_model::json::JsonDiagram;

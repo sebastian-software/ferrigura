@@ -399,7 +399,7 @@ fn push_card(
         number(card.width),
         number(card.height),
     );
-    push_style(out, &card.look.shape);
+    push_style(out, &card.look.shape());
     out.push_str("/>");
     if card.title.is_some() && !card.rows.is_empty() {
         let (width, height, radius) = (
@@ -419,17 +419,18 @@ fn push_card(
         );
     }
     if let Some(title) = &card.title {
-        let y = (card.title_height - title.height()) / 2.0;
+        let folded = card.folded.as_ref().map_or(0.0, |(text, _)| text.height());
+        let y = (card.title_height - title.height().max(folded)) / 2.0;
         push_text(
             out,
             "json-title",
             title,
             (PADDING_X, y),
-            &text_style(title, &card.look, size, false),
+            &text_style(title, card.look.decoration, size, false),
         );
         if let Some((folded, x)) = &card.folded {
             let y = y + title.ascent - folded.ascent;
-            let style = text_style(folded, &card.look, size, false);
+            let style = text_style(folded, card.look.decoration, size, false);
             push_text(out, "json-summary", folded, (*x, y), &style);
         }
     }
@@ -490,17 +491,14 @@ fn push_row(out: &mut String, card: &Card<'_>, row: &CardRow<'_>, size: f64) {
                 number(card.width - 2.0 * BAND_INSET.0),
                 number(row.height - 2.0 * BAND_INSET.1),
             );
-            push_style(out, &row.look.shape);
+            push_style(out, &row.look.shape());
             out.push_str("/>");
         }
     }
     let y = row.text_y();
     let look = |text: &Text, italic| {
-        let mut look = card.look.clone();
-        if row.look.decoration.is_some() {
-            look.decoration.clone_from(&row.look.decoration);
-        }
-        text_style(text, &look, size, italic)
+        let decoration = row.look.decoration.or(card.look.decoration);
+        text_style(text, decoration, size, italic)
     };
     if let Some(key) = &row.key {
         let class = if row.of.index {
@@ -536,7 +534,7 @@ fn push_row(out: &mut String, card: &Card<'_>, row: &CardRow<'_>, size: f64) {
 
 /// The colors of a class or a style as the custom properties of a box or of a row. The header of a
 /// box with a fill of its own is tinted with its line, as the accent would change the hue.
-fn push_look(out: &mut String, look: &Look, is_box: bool) {
+fn push_look(out: &mut String, look: &Look<'_>, is_box: bool) {
     let mut style = String::new();
     let (fill, stroke) = if is_box {
         ("jsonFill", "jsonStroke")
@@ -544,9 +542,9 @@ fn push_look(out: &mut String, look: &Look, is_box: bool) {
         ("jsonRowFill", "jsonRowStroke")
     };
     for (name, value) in [
-        (fill, &look.fill),
-        (stroke, &look.stroke),
-        ("jsonInk", &look.color),
+        (fill, look.fill),
+        (stroke, look.stroke),
+        ("jsonInk", look.color),
     ] {
         if let Some(value) = value {
             let _ = write!(style, "--{name}:{value};");
@@ -567,7 +565,7 @@ fn push_style(out: &mut String, style: &str) {
 }
 
 /// What the style sheet does not say about a text of the size `size`.
-fn text_style(text: &Text, look: &Look, size: f64, italic: bool) -> String {
+fn text_style(text: &Text, decoration: Option<&str>, size: f64, italic: bool) -> String {
     let mut style = String::new();
     let setting = text.setting;
     if let Some(family) = text.face.css_reference().filter(|_| !text.is_plain()) {
@@ -583,7 +581,7 @@ fn text_style(text: &Text, look: &Look, size: f64, italic: bool) -> String {
     if setting.size != size {
         let _ = write!(style, "font-size:{}px;", number(setting.size));
     }
-    if let Some(decoration) = &look.decoration {
+    if let Some(decoration) = decoration {
         let _ = write!(style, "text-decoration:{decoration};");
     }
     style

@@ -2,7 +2,7 @@
 //! (`path@{ view: collapsed }`), `accTitle` and `accDescr`. They can stand before the value they
 //! name, so a path is looked up once the value is read.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 
 use ferrigura_model::json::{JsonClass, JsonContent, JsonDiagram, JsonValue, JsonView};
 
@@ -20,8 +20,6 @@ pub(super) struct Statements {
     acc_title: String,
     acc_descr: String,
     classes: Vec<JsonClass>,
-    /// Where each class is in `classes`.
-    class_places: HashMap<String, usize>,
     named: Vec<Named>,
 }
 
@@ -78,25 +76,13 @@ impl Statements {
 
     /// `classDef hot,cold fill:#fff5ad,stroke:#ca8a04`.
     fn class_def(&mut self, reader: &mut Reader<'_>) -> Result<(), ParseError> {
-        let mut names = vec![class_name(reader)?];
+        let mut ids = vec![class_name(reader)?.to_owned()];
         while reader.eat(b',') {
-            names.push(class_name(reader)?);
+            ids.push(class_name(reader)?.to_owned());
         }
         end_of_name(reader)?;
         let styles = styles(reader)?;
-        for name in names {
-            let place = *self
-                .class_places
-                .entry(name.to_owned())
-                .or_insert(self.classes.len());
-            if place == self.classes.len() {
-                self.classes.push(JsonClass {
-                    id: name.to_owned(),
-                    styles: Vec::new(),
-                });
-            }
-            self.classes[place].styles.extend_from_slice(&styles);
-        }
+        self.classes.push(JsonClass { ids, styles });
         Ok(())
     }
 

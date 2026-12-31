@@ -490,7 +490,7 @@ fn a_json_document_has_one_canonical_form() {
 
     let diagram = JsonDiagram {
         classes: vec![JsonClass {
-            id: "hot".to_owned(),
+            ids: vec!["hot".to_owned()],
             styles: vec!["color:#111".to_owned()],
         }],
         root: document.into(),
@@ -502,7 +502,7 @@ fn a_json_document_has_one_canonical_form() {
         "accTitle": "",
         "accDescr": "",
         "direction": "LR",
-        "classes": [{ "id": "hot", "styles": ["color:#111"] }],
+        "classes": [{ "ids": ["hot"], "styles": ["color:#111"] }],
         "root": { "content": { "object": [
             { "key": "a", "value": { "content": { "string": "t" } } },
             { "key": "b", "value": {
