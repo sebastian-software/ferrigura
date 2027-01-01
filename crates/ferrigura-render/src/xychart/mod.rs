@@ -843,8 +843,7 @@ impl DataLabel {
 /// default: every bar that has a box gets its label, at one font size for all of them. The size
 /// is what the narrowest bar holds across, at most [`DATA_LABEL_SIZE`]; a label stands inside the
 /// value end of its bar where the bar is long enough for it, else beyond that end in the color
-/// of a label outside. A rectangle of a legend marker takes the same labels, as the reference's
-/// `rect` case does.
+/// of a label outside. Only bars carry data labels.
 fn data_labels(
     bars: &[RectElem],
     label_data: &[Option<f64>],
