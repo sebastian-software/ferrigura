@@ -521,7 +521,7 @@ impl Chart<'_> {
                     rect = drawing.fade(&rect, timing, "milestone");
                     timing
                 } else {
-                    let (animated, timing) = drawing.bar(&rect, bounds, true)?;
+                    let (animated, timing) = drawing.bar(&rect, bounds, true, false)?;
                     rect = animated;
                     timing
                 };

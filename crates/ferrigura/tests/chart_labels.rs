@@ -282,22 +282,19 @@ fn an_xy_chart_breaks_a_category_and_its_titles_and_gives_them_room() {
     for first in ["T", "X", "Y"] {
         assert_eq!(find(&all, first).lines.len(), 2, "{first}");
     }
-    // The plot is smaller: the bar's rectangle starts lower and is narrower or shorter.
-    let bar = |svg: &str| -> (f64, f64) {
+    // The plot is smaller: the bar's base, where its path starts, stands higher.
+    let base = |svg: &str| -> f64 {
         let rest = svg.split("bar-plot-0").nth(1).expect("a bar plot");
-        let rect = &rest[rest.find("<rect").expect("a bar")..];
-        let tag = &rect[..rect.find('>').expect("a closed rect")];
-        (
-            attribute(tag, "y").expect("a y"),
-            attribute(tag, "height").expect("a height"),
-        )
+        let path = &rest[rest.find("d=\"M").expect("a bar") + 4..];
+        let point = &path[..path.find('V').expect("the side of the bar")];
+        point
+            .split(',')
+            .nth(1)
+            .and_then(|y| y.parse().ok())
+            .expect("the y of the base")
     };
-    let (one_y, one_height) = bar(&one);
-    let (two_y, two_height) = bar(&two);
-    assert!(
-        two_y + two_height <= one_y + one_height - 1.0,
-        "{one_y} {two_y}"
-    );
+    let (one_base, two_base) = (base(&one), base(&two));
+    assert!(two_base <= one_base - 1.0, "{one_base} {two_base}");
 }
 
 #[test]

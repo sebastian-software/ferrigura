@@ -34,6 +34,122 @@ const RIGHT_MARGIN: f64 = 10.0;
 /// The space between a vertical bar's top and its label (`yOffset`).
 const Y_OFFSET: f64 = 10.0;
 
+/// The corner radius of a bar's value end.
+const BAR_RADIUS: f64 = 7.0;
+/// The largest font size of a bar's data label: the size of a line's point value, so that a wide
+/// bar does not set its number in display type.
+const DATA_LABEL_SIZE: f64 = 16.0;
+
+/// The end of a bar that shows its value: the side away from the line the bar starts from. Only
+/// that end is rounded, so that the base stands flat on its line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ValueEnd {
+    Top,
+    Bottom,
+    Right,
+    Left,
+}
+
+impl ValueEnd {
+    /// The value end of a bar with a finite box. A bar starts at `zero` where the value axis
+    /// holds it, else at the edge of the plot that the axis starts from; a bar that starts at
+    /// `zero` and reaches down or to the left shows a negative value.
+    fn of(rect: &RectElem, zero: Option<f64>, horizontal: bool) -> Option<Self> {
+        let y = rect.y?;
+        let finite = [rect.x, y, rect.width, rect.height]
+            .iter()
+            .all(|value| value.is_finite());
+        if !finite || rect.width < 0.0 || rect.height < 0.0 {
+            return None;
+        }
+        // A bar of a negative value ends at zero and starts on the far side of it.
+        let at_zero = |edge: f64| zero.is_some_and(|zero| (edge - zero).abs() < 1e-9);
+        Some(if horizontal {
+            if at_zero(rect.x + rect.width) && !at_zero(rect.x) {
+                Self::Left
+            } else {
+                Self::Right
+            }
+        } else if at_zero(y) && !at_zero(y + rect.height) {
+            Self::Bottom
+        } else {
+            Self::Top
+        })
+    }
+}
+
+/// A bar as a path: a rectangle whose value end has rounded corners and whose base is square.
+fn bar_element(rect: &RectElem, end: ValueEnd) -> Element {
+    let (left, top) = (rect.x, rect.y.unwrap_or(f64::NAN));
+    let (right, bottom) = (left + rect.width, top + rect.height);
+    let along = match end {
+        ValueEnd::Top | ValueEnd::Bottom => rect.height,
+        ValueEnd::Right | ValueEnd::Left => rect.width,
+    };
+    let across = match end {
+        ValueEnd::Top | ValueEnd::Bottom => rect.width,
+        ValueEnd::Right | ValueEnd::Left => rect.height,
+    };
+    let r = BAR_RADIUS.min(across / 2.0).min(along).max(0.0);
+    let n = js_number;
+    let arc = format!("A{},{} 0 0 1 ", n(r), n(r));
+    let d = match end {
+        ValueEnd::Top => format!(
+            "M{},{}V{}{arc}{},{}H{}{arc}{},{}V{}Z",
+            n(left),
+            n(bottom),
+            n(top + r),
+            n(left + r),
+            n(top),
+            n(right - r),
+            n(right),
+            n(top + r),
+            n(bottom)
+        ),
+        ValueEnd::Bottom => format!(
+            "M{},{}V{}{arc}{},{}H{}{arc}{},{}V{}Z",
+            n(right),
+            n(top),
+            n(bottom - r),
+            n(right - r),
+            n(bottom),
+            n(left + r),
+            n(left),
+            n(bottom - r),
+            n(top)
+        ),
+        ValueEnd::Right => format!(
+            "M{},{}H{}{arc}{},{}V{}{arc}{},{}H{}Z",
+            n(left),
+            n(top),
+            n(right - r),
+            n(right),
+            n(top + r),
+            n(bottom - r),
+            n(right - r),
+            n(bottom),
+            n(left)
+        ),
+        ValueEnd::Left => format!(
+            "M{},{}H{}{arc}{},{}V{}{arc}{},{}H{}Z",
+            n(right),
+            n(bottom),
+            n(left + r),
+            n(left),
+            n(bottom - r),
+            n(top + r),
+            n(left + r),
+            n(top),
+            n(right)
+        ),
+    };
+    Element::new("path")
+        .with("d", d)
+        .with("fill", rect.fill.clone())
+        .with("stroke", rect.stroke_fill.clone())
+        .with_num("stroke-width", rect.stroke_width)
+}
+
 /// Renders the diagram to an SVG document.
 ///
 /// # Errors
@@ -76,11 +192,15 @@ pub fn render_with_tone(
     config.markdown = input.globals.markdown_always_on(None, false);
     let primary = config.fonts.face(FontWeight::Normal, FontStyle::Normal)?;
     let mut theme = config::theme_config(tokens.xy_chart.as_ref());
+    // A label beside its bar stands on the background, in the title's color, unless the theme
+    // sets one color for every label.
+    let mut outside_label_fill = theme.data_label_color.clone();
     if tokens
         .xy_chart
         .as_ref()
         .is_none_or(|xy| xy.data_label_color.text().is_none())
     {
+        outside_label_fill = theme.title_color.clone();
         theme.data_label_color = if input.section.show_data_label_outside_bar {
             theme.title_color.clone()
         } else {
@@ -118,9 +238,10 @@ pub fn render_with_tone(
             if let Drawable::Text { groups, data } = shape
                 && groups.len() == 2
                 && groups[1] == "label"
+                // The value axis: the left one, or the top one of a horizontal chart.
                 && groups[0]
                     == if config.horizontal {
-                        "bottom-axis"
+                        "top-axis"
                     } else {
                         "left-axis"
                     }
@@ -142,6 +263,34 @@ pub fn render_with_tone(
             }
         }
         main.push(Node::Element(grid));
+        // The line the bars reach both ways from, in the weight of an axis line.
+        let bars = data
+            .plots
+            .iter()
+            .any(|plot| matches!(plot, PlotData::Bar { .. }));
+        if let Some(zero) = guides.zero.filter(|_| bars && guides.crosses_zero) {
+            let (x, y, xx, yy) = if config.horizontal {
+                (zero, b.y, zero, b.y + b.height)
+            } else {
+                (b.x, zero, b.x + b.width, zero)
+            };
+            let axis = if config.horizontal {
+                &theme.x_axis
+            } else {
+                &theme.y_axis
+            };
+            main.push(Node::Element(
+                Element::new("line")
+                    .with("class", "chart-baseline")
+                    .with_num("x1", x)
+                    .with_num("x2", xx)
+                    .with_num("y1", y)
+                    .with_num("y2", yy)
+                    .with("stroke", axis.axis_line_color.clone())
+                    .with("stroke-width", "2")
+                    .with("opacity", "0.23"),
+            ));
+        }
     }
     let mut texts: Vec<String> = Vec::new();
     // The labels of several lines or styled runs, and the text drawn at weight 600, which takes
@@ -195,15 +344,23 @@ pub fn render_with_tone(
         match shape {
             Drawable::Rect { data: bars, .. } => {
                 for (index, rect) in bars.iter().enumerate() {
-                    let mut element = rect_element(rect);
+                    let end = plot
+                        .then(|| ValueEnd::of(rect, guides.zero, config.horizontal))
+                        .flatten();
+                    let mut element = match end {
+                        Some(end) => bar_element(rect, end),
+                        None => rect_element(rect),
+                    };
                     if plot {
-                        let radius = js_number(
-                            7.0_f64
-                                .min(rect.width / 2.0)
-                                .min(rect.height / 2.0)
-                                .max(0.0),
-                        );
-                        element.set("rx", radius);
+                        if end.is_none() {
+                            let radius = js_number(
+                                BAR_RADIUS
+                                    .min(rect.width / 2.0)
+                                    .min(rect.height / 2.0)
+                                    .max(0.0),
+                            );
+                            element.set("rx", radius);
+                        }
                         if mixed {
                             element.set("fill-opacity", "0.23");
                         }
@@ -215,8 +372,9 @@ pub fn render_with_tone(
                             rect.width,
                             rect.height,
                         );
+                        let back = matches!(end, Some(ValueEnd::Bottom | ValueEnd::Left));
                         let (svg, timing) =
-                            drawing.bar(&element.render(), bounds, config.horizontal)?;
+                            drawing.bar(&element.render(), bounds, config.horizontal, back)?;
                         element = Element::new("g").raw_text(svg);
                         plot_starts.entry(plot_id.to_owned()).or_insert(timing);
                         plot_times.insert(plot_id.to_owned(), timing);
@@ -224,8 +382,16 @@ pub fn render_with_tone(
                     element = reveal_legend(element, legend_times.get(index), drawing.as_mut());
                     parent.push(Node::Element(element));
                 }
-                if config.show_data_label {
-                    for label in data_labels(bars, &label_data, &config, &theme)? {
+                // A legend marker is a rectangle too, and carries no value.
+                if config.show_data_label && plot {
+                    for label in data_labels(
+                        bars,
+                        &label_data,
+                        &config,
+                        &theme,
+                        guides.zero,
+                        &outside_label_fill,
+                    )? {
                         texts.push(label.text.clone());
                         let mut element = label.element(&primary);
                         if let (Some(drawing), Some(timing)) =
@@ -673,14 +839,19 @@ impl DataLabel {
     }
 }
 
-/// The data labels of a bar shape (`xychartRenderer.ts` 102-227): each bar that has a width and a
-/// height gets its label, at one font size for all of them. A rectangle of a legend marker takes the
-/// same labels, as the reference's `rect` case does.
+/// The data labels of a bar shape (`xychartRenderer.ts` 102-227), sized and placed by the
+/// default: every bar that has a box gets its label, at one font size for all of them. The size
+/// is what the narrowest bar holds across, at most [`DATA_LABEL_SIZE`]; a label stands inside the
+/// value end of its bar where the bar is long enough for it, else beyond that end in the color
+/// of a label outside. A rectangle of a legend marker takes the same labels, as the reference's
+/// `rect` case does.
 fn data_labels(
     bars: &[RectElem],
     label_data: &[Option<f64>],
     config: &builder::interfaces::ChartConfig,
     theme: &builder::interfaces::ThemeConfig,
+    zero: Option<f64>,
+    outside_fill: &str,
 ) -> Result<Vec<DataLabel>, RenderError> {
     // `labelData[i].toString()` for every bar, before the filter.
     let mut items: Vec<(&RectElem, String)> = Vec::with_capacity(bars.len());
@@ -692,126 +863,93 @@ fn data_labels(
         })?;
         items.push((rect, js_number(value)));
     }
+    // A bar of the value zero has no length on an axis that holds zero, and still has a label.
+    let along = |length: f64| length > 0.0 || (zero.is_some() && length == 0.0);
     let valid: Vec<(&RectElem, String)> = items
         .into_iter()
-        .filter(|(rect, _)| rect.width > 0.0 && rect.height > 0.0)
+        .filter(|(rect, _)| {
+            if config.horizontal {
+                along(rect.width) && rect.height > 0.0
+            } else {
+                rect.width > 0.0 && along(rect.height)
+            }
+        })
         .collect();
     if valid.is_empty() {
         return Ok(Vec::new());
     }
 
-    let outside = config.show_data_label_outside_bar;
-    let fill = theme.data_label_color.clone();
+    let all_outside = config.show_data_label_outside_bar;
+    let inside_fill = theme.data_label_color.as_str();
     if config.horizontal {
-        let candidates: Vec<f64> = valid
+        // Every bar is as thick as the others: the label takes 0.7 of that, as in the reference.
+        let thickness = valid
             .iter()
-            .map(|(rect, label)| {
-                let denom = utf16_len(label) * CHAR_WIDTH_FACTOR;
-                let upper = if denom > 0.0 {
-                    (rect.width - RIGHT_MARGIN) / denom
-                } else {
-                    0.0
-                };
-                shrink_font(rect.height * 0.7, upper, |font| {
-                    fits_horizontally(rect, label, font)
-                })
-            })
-            .collect();
-        let uniform = js_floor(candidates.iter().copied().fold(f64::INFINITY, f64::min));
+            .map(|(rect, _)| rect.height * 0.7)
+            .fold(f64::INFINITY, f64::min);
+        let font = js_floor(thickness.min(DATA_LABEL_SIZE));
         Ok(valid
             .iter()
-            .map(|(rect, label)| DataLabel {
-                text: label.clone(),
-                x: if outside {
-                    rect.x + rect.width + RIGHT_MARGIN
-                } else {
-                    rect.x + rect.width - RIGHT_MARGIN
-                },
-                y: rect.y.unwrap_or(f64::NAN) + rect.height / 2.0,
-                anchor: if outside { "start" } else { "end" },
-                baseline: "middle",
-                fill: fill.clone(),
-                font_size: uniform,
+            .map(|(rect, label)| {
+                // A label stands at the value end of its bar: the left one of a negative value.
+                let left = ValueEnd::of(rect, zero, true) == Some(ValueEnd::Left);
+                let outside = all_outside || !fits_horizontally(rect, label, font);
+                DataLabel {
+                    text: label.clone(),
+                    x: match (left, outside) {
+                        (false, true) => rect.x + rect.width + RIGHT_MARGIN,
+                        (false, false) => rect.x + rect.width - RIGHT_MARGIN,
+                        (true, true) => rect.x - RIGHT_MARGIN,
+                        (true, false) => rect.x + RIGHT_MARGIN,
+                    },
+                    y: rect.y.unwrap_or(f64::NAN) + rect.height / 2.0,
+                    anchor: if outside == left { "end" } else { "start" },
+                    baseline: "middle",
+                    fill: if outside { outside_fill } else { inside_fill }.to_owned(),
+                    font_size: font,
+                }
             })
             .collect())
     } else {
-        let candidates: Vec<f64> = valid
+        // The size at which the label is as wide as its bar, by the reference's estimate.
+        let across = valid
             .iter()
             .map(|(rect, label)| {
                 let denom = utf16_len(label) * CHAR_WIDTH_FACTOR;
-                let initial = if denom > 0.0 { rect.width / denom } else { 0.0 };
-                let upper = if rect.y.is_some_and(f64::is_finite) {
-                    (rect.height - Y_OFFSET).min(initial)
-                } else {
-                    0.0
-                };
-                shrink_font(initial, upper, |font| fits_in_bar(rect, label, font))
+                if denom > 0.0 { rect.width / denom } else { 0.0 }
             })
-            .collect();
-        let uniform = js_floor(candidates.iter().copied().fold(f64::INFINITY, f64::min));
+            .fold(f64::INFINITY, f64::min);
+        let font = js_floor(across.min(DATA_LABEL_SIZE));
         Ok(valid
             .iter()
-            .map(|(rect, label)| DataLabel {
-                text: label.clone(),
-                x: rect.x + rect.width / 2.0,
-                y: rect.y.unwrap_or(f64::NAN) + if outside { -Y_OFFSET } else { Y_OFFSET },
-                anchor: "middle",
-                baseline: if outside { "auto" } else { "hanging" },
-                fill: fill.clone(),
-                font_size: uniform,
+            .map(|(rect, label)| {
+                // A label stands at the value end of its bar: the lower one of a negative value.
+                let below = ValueEnd::of(rect, zero, false) == Some(ValueEnd::Bottom);
+                let top = rect.y.unwrap_or(f64::NAN);
+                let outside = all_outside || Y_OFFSET + font > rect.height;
+                DataLabel {
+                    text: label.clone(),
+                    x: rect.x + rect.width / 2.0,
+                    y: match (below, outside) {
+                        (false, true) => top - Y_OFFSET,
+                        (false, false) => top + Y_OFFSET,
+                        (true, true) => top + rect.height + Y_OFFSET,
+                        (true, false) => top + rect.height - Y_OFFSET,
+                    },
+                    anchor: "middle",
+                    baseline: if outside == below { "hanging" } else { "auto" },
+                    fill: if outside { outside_fill } else { inside_fill }.to_owned(),
+                    font_size: font,
+                }
             })
             .collect())
     }
-}
-
-/// Decrements `font` in 1 px steps until `fits(font)` holds or `font <= 0.0`, jumping directly
-/// near `upper` when `font` is huge or non-finite so large values cannot loop forever.
-fn shrink_font(mut font: f64, upper: f64, fits: impl Fn(f64) -> bool) -> f64 {
-    if !font.is_finite() {
-        return if font.is_nan() { font } else { 0.0 };
-    }
-    if !fits(font) && font > 1000.0 {
-        let target = if upper.is_finite() {
-            upper.max(0.0)
-        } else {
-            0.0
-        };
-        if font - target > 2.0 {
-            let steps = (font - target).floor() - 1.0;
-            if steps > 0.0 {
-                font -= steps;
-            }
-        }
-    }
-    for _ in 0..1024 {
-        if fits(font) || font <= 0.0 {
-            return font;
-        }
-        let next = font - 1.0;
-        if !next.is_finite() || next == font {
-            return 0.0;
-        }
-        font = next;
-    }
-    if fits(font) { font } else { 0.0 }
 }
 
 /// `fitsHorizontally`: the label fits in the bar, with a margin on its right.
 fn fits_horizontally(rect: &RectElem, label: &str, font: f64) -> bool {
     let text_width = font * utf16_len(label) * CHAR_WIDTH_FACTOR;
     text_width <= rect.width - RIGHT_MARGIN
-}
-
-/// `fitsInBar`: the label fits in the bar, across and down.
-fn fits_in_bar(rect: &RectElem, label: &str, font: f64) -> bool {
-    let text_width = font * utf16_len(label) * CHAR_WIDTH_FACTOR;
-    let center_x = rect.x + rect.width / 2.0;
-    let left_edge = center_x - text_width / 2.0;
-    let right_edge = center_x + text_width / 2.0;
-    let horizontal_fits = left_edge >= rect.x && right_edge <= rect.x + rect.width;
-    let top = rect.y.unwrap_or(f64::NAN);
-    let vertical_fits = top + Y_OFFSET + font <= top + rect.height;
-    horizontal_fits && vertical_fits
 }
 
 /// `label.length`: the length in UTF-16 code units, as JavaScript counts a string.
@@ -852,24 +990,68 @@ mod tests {
         assert!(markup.contains("dominant-baseline=\"text-before-edge\""));
     }
 
-    #[test]
-    fn shrink_font_handles_huge_and_non_finite_values() {
-        let rect = RectElem {
-            x: 0.0,
-            y: Some(0.0),
-            width: 100.0,
-            height: 40.0,
+    fn bar(x: f64, y: f64, width: f64, height: f64) -> RectElem {
+        RectElem {
+            x,
+            y: Some(y),
+            width,
+            height,
             fill: "#000".to_owned(),
             stroke_fill: "#000".to_owned(),
-            stroke_width: 1.0,
-        };
-        let huge = shrink_font(1e18, 25.0, |f| fits_horizontally(&rect, "12345", f));
-        assert!(huge.is_finite() && huge <= 26.0);
-        assert_eq!(shrink_font(f64::INFINITY, 25.0, |_| false), 0.0);
-        // Empty label must not divide by zero to infinity and hang.
-        let denom = utf16_len("") * CHAR_WIDTH_FACTOR;
-        assert_eq!(denom, 0.0);
-        let empty = shrink_font(0.0, 0.0, |f| fits_in_bar(&rect, "", f));
-        assert_eq!(empty, 0.0);
+            stroke_width: 0.0,
+        }
+    }
+
+    #[test]
+    fn a_bar_is_square_at_its_base_and_round_at_its_value_end() {
+        // Up from zero at 40: the corners at the top are round.
+        let up = bar(0.0, 10.0, 20.0, 30.0);
+        assert_eq!(ValueEnd::of(&up, Some(40.0), false), Some(ValueEnd::Top));
+        assert!(
+            bar_element(&up, ValueEnd::Top)
+                .render()
+                .contains("d=\"M0,40V17A7,7 0 0 1 7,10H13A7,7 0 0 1 20,17V40Z\"")
+        );
+        // Down from zero: a negative value hangs below the line.
+        let down = bar(0.0, 40.0, 20.0, 30.0);
+        assert_eq!(
+            ValueEnd::of(&down, Some(40.0), false),
+            Some(ValueEnd::Bottom)
+        );
+        assert!(
+            bar_element(&down, ValueEnd::Bottom)
+                .render()
+                .contains("d=\"M20,40V63A7,7 0 0 1 13,70H7A7,7 0 0 1 0,63V40Z\"")
+        );
+        // Across: to the right of zero, and to the left of it.
+        let right = bar(40.0, 0.0, 30.0, 20.0);
+        assert_eq!(
+            ValueEnd::of(&right, Some(40.0), true),
+            Some(ValueEnd::Right)
+        );
+        let left = bar(10.0, 0.0, 30.0, 20.0);
+        assert_eq!(ValueEnd::of(&left, Some(40.0), true), Some(ValueEnd::Left));
+        // A bar on an axis without zero starts at the edge of the plot.
+        assert_eq!(ValueEnd::of(&up, None, false), Some(ValueEnd::Top));
+        assert_eq!(ValueEnd::of(&right, None, true), Some(ValueEnd::Right));
+    }
+
+    #[test]
+    fn a_bar_without_a_box_keeps_the_rectangle_of_the_reference() {
+        let mut absent = bar(0.0, 0.0, 20.0, f64::NAN);
+        absent.y = None;
+        assert_eq!(ValueEnd::of(&absent, Some(40.0), false), None);
+        let outside = bar(40.0, 0.0, -30.0, 20.0);
+        assert_eq!(ValueEnd::of(&outside, Some(40.0), true), None);
+    }
+
+    #[test]
+    fn a_short_bar_is_no_higher_than_its_corner() {
+        let short = bar(0.0, 37.0, 20.0, 3.0);
+        assert!(
+            bar_element(&short, ValueEnd::Top)
+                .render()
+                .contains("d=\"M0,40V40A3,3 0 0 1 3,37H17A3,3 0 0 1 20,40V40Z\"")
+        );
     }
 }

@@ -24,6 +24,10 @@ use crate::RenderError;
 #[derive(Default)]
 pub(super) struct Guides {
     pub bounds: interfaces::Rect,
+    /// Where zero stands on the value axis, when the axis holds it: the base of the bars.
+    pub zero: Option<f64>,
+    /// Whether the value axis has values on both sides of zero.
+    pub crosses_zero: bool,
     pub points: std::collections::HashMap<String, Vec<(f64, f64, Option<String>)>>,
 }
 
@@ -48,6 +52,8 @@ pub(super) fn build(
     orchestrator.calculate_space()?;
     let shapes = orchestrator.drawables()?;
     guides.bounds = orchestrator.plot.bounding;
+    guides.zero = orchestrator.y_axis.zero();
+    guides.crosses_zero = orchestrator.y_axis.crosses_zero();
     let lines = data
         .plots
         .iter()

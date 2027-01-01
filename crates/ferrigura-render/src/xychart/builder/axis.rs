@@ -256,6 +256,44 @@ impl Axis {
         }
     }
 
+    /// Where zero stands on a linear axis whose domain holds it, an inverted one included: the
+    /// line the bars start from in the default look. `None` for a band axis and for a domain
+    /// that leaves zero out.
+    #[must_use]
+    pub fn zero(&self) -> Option<f64> {
+        let Domain::Linear([first, last]) = self.domain else {
+            return None;
+        };
+        if first.min(last) > 0.0 || first.max(last) < 0.0 {
+            return None;
+        }
+        self.scale_number(Some(0.0)).filter(|zero| zero.is_finite())
+    }
+
+    /// Whether a linear axis has values on both sides of zero, so that bars reach both ways
+    /// from it.
+    #[must_use]
+    pub fn crosses_zero(&self) -> bool {
+        matches!(self.domain, Domain::Linear([first, last])
+            if first.min(last) < 0.0 && first.max(last) > 0.0)
+    }
+
+    /// The way a bar reaches from zero on an axis that ends at zero: 1 for growing positions, -1
+    /// for falling ones. A value on the other side of zero is outside the axis. `None` where
+    /// the axis has values on both sides of zero, leaves zero out, or holds zero alone.
+    #[must_use]
+    pub fn inward(&self) -> Option<f64> {
+        let Domain::Linear([first, last]) = self.domain else {
+            return None;
+        };
+        if self.crosses_zero() {
+            return None;
+        }
+        let zero = self.zero()?;
+        let far = self.scale_number(Some(if first == 0.0 { last } else { first }))?;
+        (far != zero && far.is_finite()).then(|| (far - zero).signum())
+    }
+
     /// `getScaleValue(tick)`.
     fn scale_tick(&self, tick: &Tick) -> Option<f64> {
         match tick {

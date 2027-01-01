@@ -537,6 +537,7 @@ impl Drawing {
         svg: &str,
         box_: crate::unified::geom::BBox,
         horizontal: bool,
+        back: bool,
     ) -> Result<(String, Timing), RenderError> {
         let (x1, y1, x2, y2, width) = if horizontal {
             (
@@ -563,6 +564,12 @@ impl Drawing {
         {
             return Ok((svg.to_owned(), Timing::default()));
         }
+        // A bar grows from its base: one that hangs down or reaches left grows the other way.
+        let (x1, y1, x2, y2) = if back {
+            (x2, y2, x1, y1)
+        } else {
+            (x1, y1, x2, y2)
+        };
         let d = format!(
             "M{},{}L{},{}",
             number(x1),

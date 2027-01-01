@@ -141,9 +141,12 @@ fn a_bar_without_a_value_has_no_y_and_a_nan_height() {
 #[test]
 fn a_horizontal_bar_below_the_axis_minimum_has_a_negative_width() {
     let svg = draw("xychart horizontal\n  y-axis 0 --> 10\n  bar [-5, 3]\n");
+    // The value left of an axis that starts at zero keeps the reference's rectangle, which no
+    // viewer draws; the bar of 3 is a path.
     let bars = elements(&svg, "rect", "stroke-width=\"0\"");
-    assert_eq!(bars.len(), 2, "{svg}");
+    assert_eq!(bars.len(), 1, "{}", bars.len());
     assert!(bars[0].contains("width=\"-"), "{}", bars[0]);
+    assert_eq!(elements(&svg, "path", "stroke-width=\"0\"").len(), 1);
 }
 
 #[test]
@@ -165,12 +168,13 @@ fn a_plot_before_a_band_axis_collapses_onto_its_first_category() {
 #[test]
 fn duplicate_categories_both_sit_at_the_first_place() {
     let svg = draw("xychart\n  x-axis [a, a, b]\n  bar [1, 2, 3]\n");
-    let bars = elements(&svg, "rect", "stroke-width=\"0\"");
+    // A bar is a path that starts at the left of its base.
+    let bars = elements(&svg, "path", "stroke-width=\"0\"");
     assert_eq!(bars.len(), 3, "{svg}");
     let x = |bar: &str| {
-        bar.split("x=\"")
+        bar.split("d=\"M")
             .nth(1)
-            .and_then(|rest| rest.split('"').next())
+            .and_then(|rest| rest.split(',').next())
             .expect("an x")
             .to_owned()
     };
@@ -179,8 +183,9 @@ fn duplicate_categories_both_sit_at_the_first_place() {
 }
 
 #[test]
-fn a_legend_marker_takes_the_data_labels_of_its_bar() {
-    // The reference's `rect` case labels every rectangle of a shape, legend markers included.
+fn a_legend_marker_carries_no_data_label() {
+    // The reference's `rect` case labels every rectangle of a shape, legend markers included. A
+    // marker has no value, so the default labels the bars alone.
     let svg = draw_with(
         "xychart\n  bar \"Sales\" [1, 2]\n  line \"Cost\" [3, 4]\n",
         &labels_on(),
@@ -191,8 +196,121 @@ fn a_legend_marker_takes_the_data_labels_of_its_bar() {
     let markers = svg
         .split("<g class=\"markers\">")
         .nth(1)
+        .and_then(|rest| rest.split("</g>").next())
         .expect("the markers");
-    assert!(markers.contains("dominant-baseline=\"hanging\""), "{svg}");
+    assert!(!markers.contains("dominant-baseline"), "{svg}");
+}
+
+/// The y coordinates a bar's path names, in the order written.
+fn bar_ys(bar: &str) -> Vec<f64> {
+    let d = bar
+        .split("d=\"")
+        .nth(1)
+        .and_then(|rest| rest.split('"').next())
+        .expect("a path");
+    let first = d
+        .trim_start_matches('M')
+        .split(['V', 'H'])
+        .next()
+        .and_then(|point| point.split(',').nth(1))
+        .and_then(|y| y.parse().ok())
+        .expect("the start of the path");
+    let mut ys = vec![first];
+    ys.extend(
+        d.split('V')
+            .skip(1)
+            .filter_map(|part| part.split(['A', 'Z', 'H']).next()?.parse::<f64>().ok()),
+    );
+    ys
+}
+
+#[test]
+fn a_bar_starts_at_zero_and_a_negative_value_hangs_below_it() {
+    let svg = draw("xychart\n  x-axis [a, b]\n  y-axis -10 --> 10\n  bar [-5, 5]\n");
+    let bars = elements(&svg, "path", "stroke-width=\"0\"");
+    assert_eq!(bars.len(), 2, "{svg}");
+    let (down, up) = (bar_ys(bars[0]), bar_ys(bars[1]));
+    // Both bars start on one line, the one through zero, which the chart draws.
+    assert_eq!(down[0], up[0], "{svg}");
+    assert!(down[1] > down[0], "the negative bar reaches down: {down:?}");
+    assert!(up[1] < up[0], "the positive bar reaches up: {up:?}");
+    let baseline = elements(&svg, "line", "class=\"chart-baseline\"");
+    assert_eq!(baseline.len(), 1, "{svg}");
+    assert!(
+        baseline[0].contains(&format!("y1=\"{}\"", up[0])),
+        "{}",
+        baseline[0]
+    );
+}
+
+#[test]
+fn a_bar_is_as_long_as_its_value() {
+    // From zero, the bar of 4 is twice as long as the bar of 2.
+    let svg = draw("xychart\n  x-axis [a, b]\n  y-axis 0 --> 4\n  bar [2, 4]\n");
+    let bars = elements(&svg, "path", "stroke-width=\"0\"");
+    let length = |bar: &str| {
+        let ys = bar_ys(bar);
+        let top = ys.iter().copied().fold(f64::INFINITY, f64::min);
+        // The path leaves out the corner: its radius is the step from the first turn to the top.
+        ys[0] - top
+    };
+    let (two, four) = (length(bars[0]), length(bars[1]));
+    assert!((four - 2.0 * two).abs() < 8.0, "{two} {four}");
+    assert!(!svg.contains("chart-baseline"), "{svg}");
+}
+
+#[test]
+fn a_data_label_is_no_larger_than_a_point_value_and_leaves_a_short_bar() {
+    let svg = draw_with(
+        "xychart\n  x-axis [a, b]\n  y-axis 0 --> 100\n  bar [1, 90]\n",
+        &labels_on(),
+        false,
+    )
+    .expect("the diagram renders");
+    let labels = elements(&svg, "text", "text-anchor=\"middle\" dominant-baseline=");
+    let of = |text: &str| {
+        *labels
+            .iter()
+            .find(|label| label.contains(&format!(">{text}</text>")))
+            .unwrap_or_else(|| panic!("the label {text}: {svg}"))
+    };
+    // The wide bars would hold display type: the label stays at the size of a point value.
+    assert!(of("90").contains("font-size=\"16px\""), "{}", of("90"));
+    // The bar of 1 is too short for its label, which stands above it on the background.
+    assert!(
+        of("1").contains("dominant-baseline=\"auto\""),
+        "{}",
+        of("1")
+    );
+    assert!(!of("1").contains("fill=\"#FFFFFF\""), "{}", of("1"));
+    assert!(of("90").contains("fill=\"#FFFFFF\""), "{}", of("90"));
+}
+
+#[test]
+fn a_horizontal_chart_has_a_grid_line_at_every_value_label() {
+    // The value axis of a horizontal chart is the top one: its grid lines run down the plot.
+    for (text, axis) in [
+        ("xychart\n  y-axis 0 --> 10\n  bar [5, 3]\n", "left-axis"),
+        (
+            "xychart horizontal\n  y-axis 0 --> 10\n  bar [5, 3]\n",
+            "top-axis",
+        ),
+    ] {
+        let svg = draw(text);
+        let grid = svg
+            .split("<g class=\"chart-grid\"")
+            .nth(1)
+            .and_then(|rest| rest.split("</g>").next())
+            .expect("the grid");
+        let labels = svg
+            .split(&format!("<g class=\"{axis}\">"))
+            .nth(1)
+            .and_then(|rest| rest.split("<g class=\"ticks\">").next())
+            .expect("the value axis");
+        let lines = grid.matches("<line ").count();
+        assert!(lines > 1, "{axis}: {grid}");
+        assert_eq!(lines, labels.matches("<text ").count(), "{axis}");
+    }
 }
 
 #[test]

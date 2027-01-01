@@ -4,16 +4,20 @@ The xychart draws lines and bars over a band or a linear x-axis and a linear y-a
 
 ## Default look
 
-Ferrigura draws an XY chart in its own look ([0023](../decisions/0023-the-default-rendering.md), [flowchart](./flowchart.md#default-look)). It draws rounded bars, grid lines at the value labels and markers along the line. In mixed plots the bars recede behind the line unless they carry data labels. A single line gets automatic values where space permits if all plots have identical data and no explicit labels are present. A custom `xyChart` group overrides individual theme keys.
+Ferrigura draws an XY chart in its own look ([0023](../decisions/0023-the-default-rendering.md), [flowchart](./flowchart.md#default-look)). It draws grid lines at the value labels and markers along the line. In mixed plots the bars recede behind the line unless they carry data labels. A single line gets automatic values where space permits if all plots have identical data and no explicit labels are present. A custom `xyChart` group overrides individual theme keys.
 
-| Element             | Default                                                                                                                           |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| Bars, lines         | The default's series palette in plot order. A `plotColorPalette` from the site or diagram configuration overrides it.             |
-| Background          | The default's `background`                                                                                                        |
-| Title, legend       | The text color                                                                                                                    |
-| Axis titles, labels | The muted `titleColor`                                                                                                            |
-| Axis lines, ticks   | The node outline's gray                                                                                                           |
-| Data labels         | The series' text color inside a bar, the text color beside it (`showDataLabelOutsideBar`), unless the theme sets `dataLabelColor` |
+A bar starts at zero where the value axis holds it, so its length is its value: a positive value stands on the line through zero and a negative one hangs below it, or reaches to the left of it in a horizontal chart. Where the axis has values on both sides of zero, that line is drawn in the weight of an axis line. On an axis that leaves zero out, a bar starts at the edge of the plot, as in the reference. A bar is square at its base and has a corner radius of 7 at its value end, at most its own length.
+
+A data label is as large as the narrowest bar holds across, at most the 16 px of a line's point value; in a horizontal chart it takes 0.7 of the bar's thickness, with the same limit. It stands inside the value end of its bar where the bar is long enough for it, and beyond that end otherwise, in the title's color. A value of zero has no bar and keeps its label. `showDataLabelOutsideBar` puts every label beyond its bar.
+
+| Element             | Default                                                                                                               |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Bars, lines         | The default's series palette in plot order. A `plotColorPalette` from the site or diagram configuration overrides it. |
+| Background          | The default's `background`                                                                                            |
+| Title, legend       | The text color                                                                                                        |
+| Axis titles, labels | The muted `titleColor`                                                                                                |
+| Axis lines, ticks   | The node outline's gray                                                                                               |
+| Data labels         | The series' text color inside a bar, the text color beside it, unless the theme sets `dataLabelColor`                 |
 
 The chart's colors are presentation attributes, so `colorScheme: auto` draws the light set.
 
@@ -21,7 +25,7 @@ The chart's colors are presentation attributes, so `colorScheme: auto` draws the
 
 The optional [draw animation](../animation.md) render option draws one element
 at a time by default, with a speed multiplier instead of a fixed total duration.
-Bars grow along the value axis and lines trace their points, following the chart's orientation. A legend entry's marker and label appear when its series starts drawing. Axes, background, and title stay visible.
+Bars grow from their base along the value axis and lines trace their points, following the chart's orientation. A legend entry's marker and label appear when its series starts drawing. Axes, background, and title stay visible.
 The SVG carries its own CSS, contains no script, and shows the complete diagram
 when the viewer requests reduced motion.
 
@@ -79,6 +83,8 @@ The texts of the chart are written as SVG `<text>` with the resolved face, embed
 - **Numeric strings.** A `titlePadding` written as the string `"5"` is read as 5. The reference concatenates it in the translate of an axis title (`translate(05, …)`).
 - **Text without glyphs.** A character the default faces lack is measured with the face's `.notdef`, where the reference measures a system fallback font.
 - **Detector.** `xychartfoo` is not an xychart: ferrigura ends the detector at a word boundary.
+- **Bars.** The reference starts every bar at the edge of the plot, which the axes stand off by their outer padding: a bar is longer than its value, the bar of the smallest value is as high as the padding, and a negative value reaches up from the edge. ferrigura starts a bar at zero where the axis holds it ([default look](#default-look)).
+- **Data labels.** The reference sizes a label to the width of its bar with no upper bound and shrinks it until it fits the bar's length, down to nothing, and labels the rectangle of a legend marker as it labels a bar. ferrigura bounds the size, moves a label that does not fit beyond its bar, and labels the bars alone.
 
 ## Known gaps
 
@@ -87,16 +93,16 @@ The texts of the chart are written as SVG `<text>` with the resolved face, embed
 ## Checking it
 
 - The [facade tests](../../crates/ferrigura/tests/rendering.rs) check rendered orientation and palette.
-- The Rust specs: `ferrigura-syntax/tests/xychart_parser_spec.rs` and `xychart_db_spec.rs` cover parsing and DB behavior; `ferrigura-render/tests/xychart_render_spec.rs` pins the renderer output (below); `builder/text.rs` tests measurement against probed boxes.
+- The Rust specs: `ferrigura-syntax/tests/xychart_parser_spec.rs` and `xychart_db_spec.rs` cover parsing and DB behavior; `ferrigura-render/tests/xychart_render_spec.rs` pins the renderer output (below), the base of the bars and the size and place of their labels; `builder/text.rs` tests measurement against probed boxes.
 
 ## Learnings
 
 - **The box of a text is the union of its glyph outlines, not its advance.** `getBoundingClientRect` of the tspan gives a width that exceeds the advance for glyphs that overhang it (`j`, `q`, `jan`, `jun`), and the layout reads it: outer padding, title center and legend width move by up to a pixel. The height is a whole number of pixels, except at 16 px where Chromium gives a float32 (`20.000001907348633`), 2e-6 off ferrigura's 20. `ferrigura_text::measure_box` implements the glyph box.
 - **Chromium lays SVG text out at a size floored to 1/100 px**, so the measurement does the same (`laid_out_size`).
 - **The data labels read `plots[0]`** for every bar. A bar after a line shows the line's numbers, and a first plot shorter than a bar makes the render fail (`Cannot read properties of undefined`), as does a chart with no plot.
-- **The data label color is `#131300` in every theme.** The shipped themes do not set `dataLabelColor`, so the DB merges it from the classic default theme; the label size starts at the bar's size and drops by 1 until the label fits, with no upper bound and a negative result possible.
-- **A bar with no value** has no `y` and `height="NaN"`; a horizontal bar below the axis minimum has a negative width; duplicate categories and plots before a band axis sit at the first position.
-- **Bars start at the bottom of the plot, not at zero.** The axes are inset by an outer padding at both ends, so the smallest value's bar is as high as the padding. On a linear x-axis the bar width follows the tick distance, not the point distance. A band axis with one category puts it in the middle, and a zero-width domain maps everything to the middle.
+- **The data label color is `#131300` in every theme of the reference.** The shipped themes do not set `dataLabelColor`, so the DB merges it from the classic default theme. The default look sets its own.
+- **A bar with no value** has no `y` and `height="NaN"`; a horizontal bar below an axis minimum of zero has a negative width; both are written as the reference's `rect`, which no viewer draws. Duplicate categories and plots before a band axis sit at the first position.
+- **The axes are inset by an outer padding at both ends**, so zero stands off the edge of the plot by that padding, and so does the smallest value of an axis without zero. On a linear x-axis the bar width follows the tick distance, not the point distance. A band axis with one category puts it in the middle, and a zero-width domain maps everything to the middle.
 - **The outer padding is set before the fit check** of the labels: a row of labels that does not fit is hidden, but its padding still moves the plot.
 - **Line paths are rounded to three decimals** (d3-path `digits` 3), axes and bars are not; a single-point line is closed with `Z`; a `NaN` coordinate is written as `NaN`.
 - **The left axis line has the class `axisl-line`**, a typo of the reference that ferrigura keeps.
