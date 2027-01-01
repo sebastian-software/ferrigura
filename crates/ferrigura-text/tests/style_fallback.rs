@@ -50,11 +50,12 @@ fn every_default_weight_and_slant_keeps_greek_in_the_requested_design() {
             let families = embed_runs(&[run]).unwrap();
             let rules = font_faces(&families[0].css);
             assert_eq!(rules.len(), 1);
+            let descriptor = if weight == 400 { "400" } else { "300 700" };
             assert!(rules[0].0.contains(&format!(
-                "font-weight:{weight};font-style:{};",
+                "font-weight:{descriptor};font-style:{};",
                 style.css_keyword()
             )));
-            assert!(rules[0].0.contains(&format!("\"wght\" {weight}")));
+            assert!(!rules[0].0.contains("font-variation-settings"));
             let mut registry = FontRegistry::new();
             registry
                 .register("Subset", rules[0].1.clone(), FontWeight::Normal, style)
@@ -82,7 +83,7 @@ fn font_faces(css: &str) -> Vec<(String, Vec<u8>)> {
             let data = base64::engine::general_purpose::STANDARD
                 .decode(&rest[start..end])
                 .expect("base64 data");
-            (declarations.to_owned(), data)
+            (declarations.to_owned(), support::unpack_font(data))
         })
         .collect()
 }

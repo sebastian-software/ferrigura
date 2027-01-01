@@ -15,6 +15,7 @@ keywords = ["ferrigura", "text", "font", "measurement", "svg"]
 [dependencies]
 sha2 = "0.11.1"
 base64 = "0.23.1"
+brotli = "=9.1.5"
 harfrust = "0.16.0"
 kurbo = "0.13.1"
 read-fonts = "0.47.0"

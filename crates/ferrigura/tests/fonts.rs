@@ -348,9 +348,16 @@ fn sequence_messages_use_the_requested_variable_weight() {
         let svg = Renderer::new(&config)
             .render("sequenceDiagram\n A->>B: AVATAR")
             .unwrap();
-        assert!(svg.contains(&format!(
-            "font-weight:{weight};font-style:normal;font-variation-settings:\"wght\" {weight};"
-        )));
+        assert!(svg.contains("font-weight:300 700;font-style:normal;"));
+        assert!(
+            svg.split_once(">AVATAR</text>")
+                .unwrap()
+                .0
+                .rsplit_once("<text ")
+                .unwrap()
+                .1
+                .contains(&format!("font-weight: {weight};"))
+        );
     }
 }
 

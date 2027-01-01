@@ -141,3 +141,60 @@ pub fn number(entry: &Value, key: &str) -> f64 {
         .as_f64()
         .unwrap_or_else(|| panic!("entry has no number `{key}`"))
 }
+
+/// Rebuild the SFNT from the untransformed WOFF2 tables emitted for default Sans.
+/// Tests use the same TTF parsers and shaper as they do for a raw subset.
+pub fn unpack_font(bytes: Vec<u8>) -> Vec<u8> {
+    use read_fonts::types::Tag;
+    use write_fonts::FontBuilder;
+    if !bytes.starts_with(b"wOF2") {
+        return bytes;
+    }
+    let tags = "cmap head hhea hmtx maxp name OS/2 post cvt_ fpgm glyf loca prep CFF_ VORG EBDT EBLC gasp hdmx kern LTSH PCLT VDMX vhea vmtx BASE GDEF GPOS GSUB EBSC JSTF MATH CBDT CBLC COLR CPAL SVG_ sbix acnt avar bdat bloc bsln cvar fdsc feat fmtx fvar gvar";
+    let word = |at| u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap()) as usize;
+    assert_eq!(word(8), bytes.len());
+    let mut dir = &bytes[48..];
+    let mut records = Vec::new();
+    for _ in 0..u16::from_be_bytes([bytes[12], bytes[13]]) {
+        let flags = dir[0];
+        dir = &dir[1..];
+        let index = flags & 63;
+        assert_eq!(flags >> 6, if matches!(index, 10 | 11) { 3 } else { 0 });
+        let tag = if index == 63 {
+            let tag = Tag::new(dir[..4].try_into().unwrap());
+            dir = &dir[4..];
+            tag
+        } else {
+            Tag::new(
+                tags.split_ascii_whitespace()
+                    .nth(index as usize)
+                    .unwrap()
+                    .as_bytes()
+                    .try_into()
+                    .unwrap(),
+            )
+        };
+        let mut length = 0usize;
+        loop {
+            let byte = dir[0];
+            dir = &dir[1..];
+            length = length * 128 + usize::from(byte & 127);
+            if byte < 128 {
+                break;
+            }
+        }
+        records.push((tag, length));
+    }
+    let mut data = Vec::new();
+    brotli::BrotliDecompress(&mut &dir[..word(20)], &mut data).unwrap();
+    let mut rest = data.as_slice();
+    let mut builder = FontBuilder::new();
+    for (tag, n) in records {
+        builder.add_raw(tag, &rest[..n]);
+        rest = &rest[n..];
+    }
+    assert!(rest.is_empty());
+    let font = builder.build();
+    assert_eq!(word(16), font.len());
+    font
+}

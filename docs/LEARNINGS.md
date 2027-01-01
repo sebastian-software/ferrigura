@@ -105,9 +105,15 @@ Chromium lays SVG text out at its font size floored to 1/100 px, and places base
 
 A label draws every word after the first in its own `tspan` with the space before it, so `a <u>b</u>` set as `a` and ` b` would underline the space too, which Mermaid 13, whose runs hold the source's spaces, does not. The space before a decorated word sits outside a nested `tspan` that carries the `text-decoration`, unless the word before has the same lines. A nested `tspan` without `x` continues at the pen position, so the drawing keeps the measured advance. A sub- or superscript run sets its own `y`, and so does every other run of its line, since a `y` carries over to the `tspan`s after it. **Where:** `unified/label.rs` (`write_text_element_into`).
 
+### Share Ferrigura Sans glyphs across weights within each style
+
+The verified upright and italic files each have a single weight axis. One WOFF2 subset per style covers the union of the labels' glyphs. The `@font-face` weight range lets each label select its own weight. Pinning `wght` in the shared rule would override that choice.
+
+At 400, the default outlines and advances already match the measured instance. A static subset also needs the default kerning and mark positions without their variation references. The conversion in `webfont.rs` handles the positioning lookups in the pinned files. The cache distinguishes static and variable subsets even when they cover the same characters. Registered faces keep their own axis settings and embedding format.
+
 ### Measure chart emphasis with the face the browser will select
 
-If a chart requests 600 but embeds only 400 and 700, a browser can select 700 even if its subset contains only a few bold letters from a rich label. Ferrigura measures and subsets emphasized default text with the dedicated 600 face. This keeps the width and glyph coverage independent of the markup in neighboring labels. **Where:** `chart_label.rs` (`emphasis_face`).
+If a chart requests 600 but embeds only 400 and 700, a browser can select 700 even if its subset contains only a few bold letters from a rich label. Ferrigura measures emphasized default text at 600 and includes its glyphs in the shared variable subset. This keeps the width and glyph coverage independent of the markup in neighboring labels. **Where:** `chart_label.rs` (`emphasis_face`).
 
 ## JavaScript and browser arithmetic
 
@@ -389,7 +395,6 @@ Where an engine's numbers must match, the port keeps the source's expression tre
 - **Text measurement of the custom renderers on Linux and Windows.** The reference keeps the configured font over `sans-serif` on macOS for every probed text; the system `sans-serif` on other systems may be larger, and ferrigura measures the configured font only.
 - **Other targets than macOS and aarch64.** The samples of the functions that depend on fused multiply-adds were taken on aarch64, `pow` is the platform's and was checked on macOS only, and x86-64 and Linux are checked where CI runs them.
 - **Grapheme and code-unit counts.** Whether `Intl.Segmenter` and `unicode-segmentation` agree on the newest emoji sequences is not checked.
-- **WOFF2.** The subsets are embedded as TTF; WOFF2 would roughly halve them, but needs an encoder that has not been evaluated.
 
 ### HTML and SVG edge-label backgrounds differ
 

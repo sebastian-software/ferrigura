@@ -156,10 +156,10 @@ fn each_family_gets_its_own_name() {
 }
 
 #[test]
-fn the_css_has_one_rule_per_face_in_use() {
+fn sans_weights_share_one_subset_and_preserve_both_character_sets() {
     let runs = [
         Run {
-            text: "Hello",
+            text: "Hello ",
             face: regular(),
         },
         Run {
@@ -168,14 +168,21 @@ fn the_css_has_one_rule_per_face_in_use() {
         },
     ];
     let family = &embed_runs(&runs).expect("embeds")[0];
-    assert_eq!(
-        family.css.matches("@font-face").count(),
-        2,
-        "{}",
-        family.css
+    assert_eq!(family.css.matches("@font-face").count(), 1);
+    assert!(
+        family
+            .css
+            .contains("font-weight:300 700;font-style:normal;")
     );
-    assert!(family.css.contains("font-weight:400;font-style:normal;"));
-    assert!(family.css.contains("font-weight:700;font-style:normal;"));
+    assert_eq!(&embed_runs(&[runs[1], runs[0]]).unwrap()[0], family);
+    let bytes = unpack_sans(&family.css);
+    let variable = read_fonts::FontRef::new(&bytes).unwrap();
+    use read_fonts::TableProvider;
+    assert!(variable.gvar().is_ok());
+    assert_eq!(
+        measure_data(&bytes, "Hello world", 18.).unwrap(),
+        measure(regular(), "Hello world", 18.).unwrap()
+    );
     assert!(!family.css.contains("font-style:italic"));
     assert!(
         family
@@ -189,20 +196,64 @@ fn the_css_has_one_rule_per_face_in_use() {
 }
 
 #[test]
-fn the_css_embeds_exactly_the_subset() {
-    let text = "Hello world";
+fn each_slant_uses_its_own_weight_range_in_any_run_order() {
+    let mut runs = [
+        Run {
+            text: "B",
+            face: bold(),
+        },
+        Run {
+            text: "A",
+            face: default_face(FontFamily::Sans, FontWeight::Number(575), FontStyle::Normal),
+        },
+        Run {
+            text: "V",
+            face: regular(),
+        },
+        Run {
+            text: "AV",
+            face: default_face(FontFamily::Sans, FontWeight::Normal, FontStyle::Italic),
+        },
+    ];
+    let family = &embed_runs(&runs).unwrap()[0];
+    assert_eq!(family.css.matches("data:font/woff2").count(), 2);
+    assert!(
+        family
+            .css
+            .contains("font-weight:300 700;font-style:normal;")
+    );
+    assert!(family.css.contains("font-weight:400;font-style:italic;"));
+    runs.reverse();
+    assert_eq!(&embed_runs(&runs).unwrap()[0], family);
+}
+
+#[test]
+fn regular_only_embeds_a_static_woff2_subset() {
+    let text = "AVATAR To a\u{301}\u{303}";
     let runs = [Run {
         text,
         face: regular(),
     }];
     let family = &embed_runs(&runs).expect("embeds")[0];
-    let prefix = "url(data:font/ttf;base64,";
-    let start = family.css.find(prefix).expect("data URL") + prefix.len();
-    let end = start + family.css[start..].find(')').expect("data URL ends");
+    let bytes = unpack_sans(&family.css);
+    use read_fonts::TableProvider;
+    let font = read_fonts::FontRef::new(&bytes).unwrap();
+    assert!(font.fvar().is_err() && font.gvar().is_err() && font.hvar().is_err());
+    let full = subset_face(regular(), text).unwrap();
+    assert!(bytes.len() < full.len());
+    assert_eq!(
+        measure_data(&bytes, text, 16.).unwrap(),
+        measure_data(&full, text, 16.).unwrap()
+    );
+}
+
+fn unpack_sans(css: &str) -> Vec<u8> {
+    let (_, payload) = css.split_once("url(data:font/woff2;base64,").unwrap();
     let decoded = base64::engine::general_purpose::STANDARD
-        .decode(&family.css[start..end])
-        .expect("base64 decodes");
-    assert_eq!(decoded, subset_face(regular(), text).expect("face subsets"));
+        .decode(payload.split_once(')').unwrap().0)
+        .unwrap();
+    assert!(decoded.starts_with(b"wOF2"));
+    support::unpack_font(decoded)
 }
 
 #[test]
@@ -228,7 +279,7 @@ fn the_family_name_of_a_known_subset_is_fixed() {
     assert_eq!(name, GOLDEN_NAME);
 }
 
-const GOLDEN_NAME: &str = "fg-2407c4fa94a6e7b1-sans";
+const GOLDEN_NAME: &str = "fg-82c7c52398352f7a-sans";
 
 #[test]
 fn no_runs_embed_nothing() {

@@ -11,7 +11,7 @@
 - **Fallback:** as a browser does with a `font-family` list, a run is split where a face lacks a character and the next face has it; each part is shaped and measured in its own face, and the text names every family it uses, so the viewer draws what was measured. The other designs of the run's own family come first, nearest weight, then the same style, then the lighter weight, so a styled label borrows from its family before any other face. The text registry accepts further fonts with an explicit fallback chain and returns diagnostics for missing glyphs.
 - **Measurement:** `harfrust` (HarfBuzz's Rust port) for shaping and `read-fonts` for metrics, with kerning and ligatures, rounding ascent and descent to whole pixels as browsers do.
 - **Wrapping:** a port of Mermaid's own algorithm for SVG labels (break at spaces, pack greedily, split an overlong word into graphemes with `unicode-segmentation`), so lines break where Mermaid breaks them.
-- **Subsets:** made with `skera` (fontations' port of `hb-subset`); each embedded subset gets a family name of its own.
+- **Subsets:** `skera` selects the glyphs required by each diagram. A hash of the embedded designs identifies the family. For the verified Ferrigura Sans files, each style shares one WOFF2 subset across all weights. Weight 400 alone uses the static default instance. Other weights use the variable subset and the label's CSS weight.
 
 Supplied fonts belong to each immutable renderer, including their owned bytes, fallback chain,
 and CSS identities. Local registration and explicit fallback are supported for 1.0. Concurrent
@@ -22,7 +22,7 @@ guidance. Renders using verified defaults retain the default face for each text 
 [The font API](../fonts.md) defines the host-facing contract.
 
 Each supplied design has a distinct embedded family, and `font-synthesis: none` prevents the
-viewer inventing a weight or slant that was not measured. Variable faces use the requested weight within the font’s range.
+viewer inventing a weight or slant that was not measured. Registered variable faces use the requested weight within the font’s range.
 Other axes keep their defaults. We pin these values in an `@font-face` descriptor. TrueType, CFF, and CFF2 faces embed the
 outlines needed for the label text. Measurement and ink bounds use the registered face.
 

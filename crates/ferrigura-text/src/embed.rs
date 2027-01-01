@@ -3,8 +3,8 @@
 //!
 //! Each face is cut down with `skera` (Google's port of `hb-subset`) to the characters the diagram
 //! draws with it. The subsets keep the default layout features, so kerning and ligatures survive,
-//! keep the legacy `kern` table, and drop hinting. Each face becomes an `@font-face` rule with the
-//! subset as a base64 font data URL.
+//! keep the legacy `kern` table, and drop hinting. Default Sans shares one WOFF2 subset per style
+//! across weights. Each subset becomes an `@font-face` rule with a base64 font data URL.
 //!
 //! A run whose characters the sans or mono face lacks and a fallback face has (the arrows, the text
 //! symbols, the emoji) is cut the way [`crate::fallback_runs`] cuts it, so each fallback face gets a
@@ -69,8 +69,14 @@ impl CacheState {
     }
 }
 
+#[derive(Clone, Copy, Hash, PartialEq, Eq)]
+struct SubsetOptions {
+    tabular: bool,
+    freeze_regular: bool,
+}
+
 trait CacheKeyRef {
-    fn parts(&self) -> (usize, usize, bool, [u64; 2], &[char]);
+    fn parts(&self) -> (usize, usize, SubsetOptions, [u64; 2], &[char]);
 }
 
 impl PartialEq for dyn CacheKeyRef + '_ {
@@ -91,17 +97,17 @@ impl Hash for dyn CacheKeyRef + '_ {
 struct CacheKey {
     data_address: usize,
     data_len: usize,
-    tabular: bool,
+    options: SubsetOptions,
     ascii_mask: [u64; 2],
     non_ascii: Arc<[char]>,
 }
 
 impl CacheKeyRef for CacheKey {
-    fn parts(&self) -> (usize, usize, bool, [u64; 2], &[char]) {
+    fn parts(&self) -> (usize, usize, SubsetOptions, [u64; 2], &[char]) {
         (
             self.data_address,
             self.data_len,
-            self.tabular,
+            self.options,
             self.ascii_mask,
             &self.non_ascii,
         )
@@ -131,17 +137,17 @@ impl<'a> Borrow<dyn CacheKeyRef + 'a> for CacheKey {
 struct LookupKey<'a> {
     data_address: usize,
     data_len: usize,
-    tabular: bool,
+    options: SubsetOptions,
     ascii_mask: [u64; 2],
     non_ascii: &'a [char],
 }
 
 impl CacheKeyRef for LookupKey<'_> {
-    fn parts(&self) -> (usize, usize, bool, [u64; 2], &[char]) {
+    fn parts(&self) -> (usize, usize, SubsetOptions, [u64; 2], &[char]) {
         (
             self.data_address,
             self.data_len,
-            self.tabular,
+            self.options,
             self.ascii_mask,
             self.non_ascii,
         )
@@ -554,10 +560,23 @@ fn collect_face_buckets<'f>(
     let mut buckets: Vec<FaceBucket<'f>> = Vec::with_capacity(4);
     for run in runs {
         let _ = for_each_fallback_run::<std::convert::Infallible>(*run, |stretch| {
-            let bucket = if let Some(existing) = buckets
-                .iter_mut()
-                .find(|bucket| same_face(bucket.face, stretch.face))
-            {
+            let bucket = if let Some(existing) = buckets.iter_mut().find(|bucket| {
+                if collect_chars && stretch.face.family() == FontFamily::Sans {
+                    bucket.face.family() == FontFamily::Sans
+                        && bucket.face.style() == stretch.face.style()
+                } else {
+                    same_face(bucket.face, stretch.face)
+                }
+            }) {
+                // One default Sans subset per slant. Any non-default weight requires
+                // the variable file. Pick the same representative in either run order.
+                if stretch.face.family() == FontFamily::Sans
+                    && stretch.face.weight().css_value() != 400
+                    && (existing.face.weight().css_value() == 400
+                        || stretch.face.weight().css_value() < existing.face.weight().css_value())
+                {
+                    existing.face = stretch.face;
+                }
                 existing
             } else {
                 buckets.push(FaceBucket {
@@ -717,16 +736,20 @@ fn cached_subset_parts(
     non_ascii: &[char],
     tabular: bool,
 ) -> Result<SubsetData, TextError> {
+    let options = SubsetOptions {
+        tabular,
+        freeze_regular: face.family() == FontFamily::Sans && face.weight().css_value() == 400,
+    };
     let cache = ACTIVE_CACHE.with(|active| active.borrow().clone());
     let Some(cache) = cache else {
-        return subset_character_parts(face, ascii_mask, non_ascii, tabular)
+        return subset_character_parts(face, ascii_mask, non_ascii, options)
             .map(SubsetData::Uncached);
     };
     let (data_address, data_len) = face.data.identity();
     let lookup = LookupKey {
         data_address,
         data_len,
-        tabular,
+        options,
         ascii_mask,
         non_ascii,
     };
@@ -743,7 +766,7 @@ fn cached_subset_parts(
         }
         CACHE_BUDGET.saturating_sub(state.bytes)
     };
-    let mut subset_bytes = subset_character_parts(face, ascii_mask, non_ascii, tabular)?;
+    let mut subset_bytes = subset_character_parts(face, ascii_mask, non_ascii, options)?;
     // Discard the subset writer's spare capacity before charging the cache.
     subset_bytes.shrink_to_fit();
     let base_charge = ENTRY_OVERHEAD
@@ -768,7 +791,7 @@ fn cached_subset_parts(
         let key = CacheKey {
             data_address,
             data_len,
-            tabular,
+            options,
             ascii_mask,
             non_ascii: Arc::from(non_ascii),
         };
@@ -819,7 +842,7 @@ fn subset_character_parts(
     face: &Face,
     ascii_mask: [u64; 2],
     non_ascii: &[char],
-    tabular: bool,
+    options: SubsetOptions,
 ) -> Result<Vec<u8>, TextError> {
     let mut unicodes = IntSet::empty();
     for (word_idx, &word) in ascii_mask.iter().enumerate() {
@@ -837,7 +860,22 @@ fn subset_character_parts(
     if (ascii_mask[0] & ((1u64 << b'\n') | (1u64 << b'\r') | (1u64 << b'\t'))) != 0 {
         unicodes.insert(u32::from(' '));
     }
-    subset_data(face.data(), &unicodes, &PLAN_SETS.embed_name_ids, tabular)
+    let source = if options.freeze_regular {
+        crate::webfont::regular(face)?
+    } else {
+        face.data()
+    };
+    let bytes = subset_data(
+        source,
+        &unicodes,
+        &PLAN_SETS.embed_name_ids,
+        options.tabular,
+    )?;
+    if face.family() == FontFamily::Sans {
+        crate::webfont::encode(&bytes)
+    } else {
+        Ok(bytes)
+    }
 }
 
 fn subset_characters(face: &Face, characters: &BTreeSet<char>) -> Result<Vec<u8>, TextError> {
@@ -1020,7 +1058,9 @@ fn font_face_rules(rules: &[FaceRule<'_>]) -> Result<String, TextError> {
     }
     let mut css = String::with_capacity(capacity);
     for (rule, &variations) in rules.iter().zip(&variations) {
-        let format = if rule.data.as_bytes().starts_with(b"OTTO") {
+        let format = if rule.data.as_bytes().starts_with(b"wOF2") {
+            "woff2"
+        } else if rule.data.as_bytes().starts_with(b"OTTO") {
             "otf"
         } else {
             "ttf"
@@ -1029,7 +1069,11 @@ fn font_face_rules(rules: &[FaceRule<'_>]) -> Result<String, TextError> {
             css,
             "@font-face{{font-family:\"{}\";font-weight:{};font-style:{};{variations}src:url(data:font/{format};base64,",
             rule.family,
-            rule.weight,
+            if rule.source.family() == FontFamily::Sans && rule.weight != 400 {
+                "300 700".to_owned()
+            } else {
+                rule.weight.to_string()
+            },
             rule.style.css_keyword(),
         );
         match rule.data {
@@ -1052,6 +1096,10 @@ fn font_face_rules(rules: &[FaceRule<'_>]) -> Result<String, TextError> {
 
 /// Match shaping in the browser, including axes like optical size that CSS may adjust.
 fn variation_settings(face: &Face) -> Result<&str, TextError> {
+    // Default Sans has just one axis. Let each label's CSS weight select it.
+    if face.family() == FontFamily::Sans {
+        return Ok("");
+    }
     face.meta()?
         .variation_settings
         .as_deref()
@@ -1174,6 +1222,42 @@ mod cache_tests {
     }
     fn italic() -> &'static Face {
         fixture_face(FontFamily::Sans, FontWeight::Normal, FontStyle::Italic)
+    }
+
+    #[test]
+    fn unavailable_regular_data_does_not_poison_the_static_subset() {
+        let mut invalid = regular().clone();
+        // A parsed shaper alone cannot supply the source tables for a subset.
+        invalid.font().unwrap();
+        invalid.meta = crate::fonts::SharedFaceMeta::new();
+        invalid.data = crate::fonts::FontData::Default(usize::MAX);
+        assert_eq!(
+            crate::missing::notdef_font_css(&invalid),
+            Err(TextError::InvalidFont)
+        );
+        assert!(matches!(
+            invalid.font_and_meta(),
+            Err(TextError::InvalidFont)
+        ));
+        assert!(matches!(
+            cached_subset(&invalid, &['a']),
+            Err(TextError::InvalidFont)
+        ));
+        assert!(cached_subset(regular(), &['a']).is_ok());
+    }
+
+    #[test]
+    fn only_variable_weights_share_cached_sans_bytes() {
+        let cache = Arc::new(SubsetCache::default());
+        let medium = fixture_face(FontFamily::Sans, FontWeight::Number(575), FontStyle::Normal);
+        with_subset_cache(&cache, || {
+            let subset = |face| cached_entry(cached_subset(face, &['A', 'V']).unwrap()).unwrap();
+            let fixed = subset(regular());
+            let variable = subset(medium);
+            assert_ne!(fixed.bytes, variable.bytes);
+            assert!(Arc::ptr_eq(&variable, &subset(bold())));
+            assert!(Arc::ptr_eq(&fixed, &subset(regular())));
+        });
     }
 
     fn cached_entry(data: SubsetData) -> Option<Arc<EmbeddedSubset>> {
@@ -1357,7 +1441,8 @@ mod cache_tests {
     fn cache_keeps_subsets_when_only_the_encoded_copy_would_evict_them() {
         let cache = Arc::new(SubsetCache::default());
         let chars = ['a', 'b', 'é'];
-        let raw = subset_face(regular(), "abé").unwrap();
+        let raw = cached_subset(regular(), &chars).unwrap();
+        let raw = raw.as_bytes();
         let charge = ENTRY_OVERHEAD + std::mem::size_of_val(&['é'][..]) + raw.len();
         // Simulate a cache with exactly enough space for the raw payload.
         cache.0.lock().unwrap().bytes = CACHE_BUDGET - charge;
@@ -1374,7 +1459,10 @@ mod cache_tests {
         let key = CacheKey {
             data_address: 1,
             data_len: 1,
-            tabular: false,
+            options: SubsetOptions {
+                tabular: false,
+                freeze_regular: false,
+            },
             ascii_mask: [1, 0],
             non_ascii: Arc::from([]),
         };

@@ -40,7 +40,12 @@ With the full web fonts, use CSS `font-variant-numeric: proportional-nums` (`pnu
 
 ## SVG output
 
-By default each SVG includes the fonts its labels need. To omit font data, use
+By default each SVG includes the fonts its labels need. For Ferrigura Sans, the SVG
+embeds one WOFF2 subset per style. Upright and italic text can each use a different
+set of weights. A style used only at 400 gets a static subset. Any other weight
+keeps the variable range from 300 to 700, with each label selecting its own weight.
+
+To omit font data, use
 `--no-embed-fonts` in the CLI, `{ noEmbedFonts: true }` in Node.js or
 `RenderOptions { no_embed_fonts: true, ..Default::default() }` in Rust. Ferrigura still
 loads and measures the same faces. The SVG references family names without fetching them.

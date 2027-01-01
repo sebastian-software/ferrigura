@@ -32,6 +32,7 @@ pub mod measure;
 pub mod metrics;
 mod missing;
 pub mod registry;
+mod webfont;
 pub mod wrap;
 
 pub use bbox::{Extent, measure_box, measure_line_box, measure_line_metrics};

@@ -51,7 +51,11 @@ TrueType, CFF, and CFF2 outlines are subset to the glyphs required by the text. 
 the same family, weight, and style in one SVG, including handles retained across a registry
 replacement. The old and new handles remain valid in separate renders.
 
-A variable font covers its whole weight range with one registration per style. Embedded `@font-face` rules pin
+The SVG embeds default Ferrigura Sans as one WOFF2 subset per style. Each subset is static
+when the style only uses weight 400 and variable otherwise. The `subset_face` API returns
+the original outline format.
+
+A registered variable font covers its whole weight range with one registration per style. Embedded `@font-face` rules pin
 the measured weight and keep other axes, including optical size, at their defaults. A supplied primary remains in the
 embedded cascade for line metrics even when every visible character uses a fallback.
 
