@@ -183,7 +183,7 @@ pub(super) fn tilted_cylinder(input: &ShapeInput<'_>) -> Part {
         node.padding / 2.0
     };
     let label = label_helper(input, false);
-    let height = label.bbox.height.max(0.0) + label_padding;
+    let height = label.bbox.height.max(0.0) + super::box_padding_y(node, label_padding);
     let ry = height / 2.0;
     let rx = ry / (2.5 + height / 50.0);
     let width = label.bbox.width.max(0.0) + rx + label_padding;

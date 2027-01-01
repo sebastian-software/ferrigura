@@ -56,7 +56,7 @@ fn draw_rect(
     let node = input.node;
     let styles = styles2string(node);
     let (pad_x, pad_y) = if node.flowchart_style == FlowchartStyle::Process {
-        (20., 12.)
+        (20., super::PROCESS_INSET_Y)
     } else {
         (pad_x, pad_y)
     };

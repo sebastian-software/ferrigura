@@ -251,7 +251,8 @@ pub(super) fn subroutine(input: &ShapeInput<'_>) -> Part {
     };
     let label = label_helper(input, false);
     let total_width = (label.bbox.width + 2.0 * FRAME_WIDTH + pad_x).max(node.width.unwrap_or(0.0));
-    let total_height = (label.bbox.height + pad_y).max(node.height.unwrap_or(0.0));
+    let total_height =
+        (label.bbox.height + super::box_padding_y(node, pad_y)).max(node.height.unwrap_or(0.0));
     let width = total_width - 2.0 * FRAME_WIDTH;
     let height = total_height;
     let points = [

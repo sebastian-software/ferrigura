@@ -183,7 +183,7 @@ pub(super) fn bow_tie_rect(input: &ShapeInput<'_>) -> Part {
         (node.padding, node.padding)
     };
     let label = label_helper(input, false);
-    let height = label.bbox.height + padding_y;
+    let height = label.bbox.height + super::box_padding_y(node, padding_y);
     let ry = height / 2.0;
     let rx = ry / (2.5 + height / 50.0);
     let sagitta = arc_sagitta(height, rx, ry);

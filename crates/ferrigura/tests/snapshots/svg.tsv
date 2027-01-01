@@ -515,7 +515,7 @@ e2e/diagrams/flowchart/nightly-check/handdrawn/fontawesome-icons-in-edge-labels-
 e2e/diagrams/flowchart/nightly-check/handdrawn/fontawesome-icons-in-edge-labels-4.mmd	ef02533aa8df294e
 e2e/diagrams/flowchart/nightly-check/handdrawn/fontawesome-icons-in-edge-labels.mmd	d798db34aab6cf44
 e2e/diagrams/flowchart/nightly-check/handdrawn/handle-link-click-events-link-anchor-mailto-other-protocol-script.mmd	e8553bf52a0c01c6
-e2e/diagrams/flowchart/nightly-check/handdrawn/handle-styling-for-all-node-shapes.mmd	e8cebd0627c7677a
+e2e/diagrams/flowchart/nightly-check/handdrawn/handle-styling-for-all-node-shapes.mmd	cc1f29792e6799c6
 e2e/diagrams/flowchart/nightly-check/handdrawn/handle-styling-with-style-expressions.mmd	361873746d909850
 e2e/diagrams/flowchart/nightly-check/handdrawn/keep-node-label-text-if-already-defined-when-a-style-is-applied.mmd	aa11f9a0f2d32186
 e2e/diagrams/flowchart/nightly-check/handdrawn/multiple-nodes-and-chaining-in-one-statement-2.mmd	c3e4855c4337f5d6
@@ -526,7 +526,7 @@ e2e/diagrams/flowchart/nightly-check/handdrawn/render-a-simple-flowchart-with-ra
 e2e/diagrams/flowchart/nightly-check/handdrawn/render-cylindrical-shape.mmd	7830fcc3aa90c268
 e2e/diagrams/flowchart/nightly-check/handdrawn/render-multiline-texts.mmd	740db9d9c24428ae
 e2e/diagrams/flowchart/nightly-check/handdrawn/render-stadium-shape.mmd	9255d486158f1f72
-e2e/diagrams/flowchart/nightly-check/handdrawn/render-subroutine-shape.mmd	9a1d277e60441d74
+e2e/diagrams/flowchart/nightly-check/handdrawn/render-subroutine-shape.mmd	b36a38c846334fc4
 e2e/diagrams/flowchart/nightly-check/handdrawn/set-text-color-of-nodes-and-links-according-to-styles-when-html-labels-are-disabled.mmd	d939e4fa0f265b5c
 e2e/diagrams/flowchart/nightly-check/handdrawn/set-text-color-of-nodes-and-links-according-to-styles-when-html-labels-are-enabled.mmd	576022831884866c
 e2e/diagrams/flowchart/nightly-check/handdrawn/should-be-able-to-style-default-node-independently.mmd	d3f2e221b8835486
@@ -585,7 +585,7 @@ e2e/diagrams/flowchart/nightly-check/redux-color-subgraphs/16-should-render-user
 e2e/diagrams/flowchart/nightly-check/shape-alias/01-all-process-rect-proc-rectangle-should-render-same-shape.mmd	1906307d78bee3cc
 e2e/diagrams/flowchart/nightly-check/shape-alias/02-all-event-rounded-should-render-same-shape.mmd	9235e49ada6d81c4
 e2e/diagrams/flowchart/nightly-check/shape-alias/03-all-stadium-pill-terminal-should-render-same-shape.mmd	415fccae44626194
-e2e/diagrams/flowchart/nightly-check/shape-alias/04-all-fr-rect-subproc-subprocess-framed-rectangle-subroutine-should-render-same-shape.mmd	a5ff5fa940eef6ea
+e2e/diagrams/flowchart/nightly-check/shape-alias/04-all-fr-rect-subproc-subprocess-framed-rectangle-subroutine-should-render-same-shape.mmd	cfe8a85dbb119580
 e2e/diagrams/flowchart/nightly-check/shape-alias/05-all-db-database-cylinder-cyl-should-render-same-shape.mmd	ab6567e4244cda24
 e2e/diagrams/flowchart/nightly-check/shape-alias/06-all-diam-decision-diamond-should-render-same-shape.mmd	0ae737808114b714
 e2e/diagrams/flowchart/nightly-check/shape-alias/07-all-hex-hexagon-prepare-should-render-same-shape.mmd	8a0f98f309d7dc7e
@@ -603,7 +603,7 @@ e2e/diagrams/flowchart/nightly-check/shape-alias/18-all-fork-join-should-render-
 e2e/diagrams/flowchart/nightly-check/shape-alias/19-all-bolt-com-link-lightning-bolt-should-render-same-shape.mmd	978624a657c76954
 e2e/diagrams/flowchart/nightly-check/shape-alias/20-all-doc-document-should-render-same-shape.mmd	1939a2ed9e866180
 e2e/diagrams/flowchart/nightly-check/shape-alias/21-all-delay-half-rounded-rectangle-should-render-same-shape.mmd	6175e1d8e51e3658
-e2e/diagrams/flowchart/nightly-check/shape-alias/22-all-h-cyl-das-horizontal-cylinder-should-render-same-shape.mmd	69fefc70e7a2c642
+e2e/diagrams/flowchart/nightly-check/shape-alias/22-all-h-cyl-das-horizontal-cylinder-should-render-same-shape.mmd	91fcac1a242c58f2
 e2e/diagrams/flowchart/nightly-check/shape-alias/23-all-lin-cyl-disk-lined-cylinder-should-render-same-shape.mmd	1bba3ead6724850c
 e2e/diagrams/flowchart/nightly-check/shape-alias/24-all-curv-trap-display-curved-trapezoid-should-render-same-shape.mmd	f092383da8c00950
 e2e/diagrams/flowchart/nightly-check/shape-alias/25-all-div-rect-div-proc-divided-rectangle-divided-process-should-render-same-shape.mmd	49c87fe48af6a854
@@ -617,7 +617,7 @@ e2e/diagrams/flowchart/nightly-check/shape-alias/32-all-sl-rect-manual-input-slo
 e2e/diagrams/flowchart/nightly-check/shape-alias/33-all-docs-documents-st-doc-stacked-document-should-render-same-shape.mmd	12e8986a39837446
 e2e/diagrams/flowchart/nightly-check/shape-alias/34-all-procs-processes-st-rect-stacked-rectangle-should-render-same-shape.mmd	94c6c951a0500258
 e2e/diagrams/flowchart/nightly-check/shape-alias/35-all-flag-paper-tape-should-render-same-shape.mmd	f4d9830cc13aeb1a
-e2e/diagrams/flowchart/nightly-check/shape-alias/36-all-bow-rect-stored-data-bow-tie-rectangle-should-render-same-shape.mmd	499d651b70a884e0
+e2e/diagrams/flowchart/nightly-check/shape-alias/36-all-bow-rect-stored-data-bow-tie-rectangle-should-render-same-shape.mmd	e0fe629ff47a70f4
 e2e/diagrams/flowchart/nightly-check/shape-alias/37-all-cross-circ-summary-crossed-circle-should-render-same-shape.mmd	4fb48aacb7136fca
 e2e/diagrams/flowchart/nightly-check/shape-alias/38-all-tag-doc-tagged-document-should-render-same-shape.mmd	2f7c518de064fdfa
 e2e/diagrams/flowchart/nightly-check/shape-alias/39-all-tag-rect-tag-proc-tagged-rectangle-tagged-process-should-render-same-shape.mmd	4d96ce26ba8bbf6a
@@ -677,14 +677,14 @@ e2e/diagrams/flowchart/nightly-check/v2/04-should-render-raw-strings-with-htmlla
 e2e/diagrams/flowchart/nightly-check/v2/05-should-wrap-edge-labels-markdownautowrap-true-htmllabels-true.mmd	c862f54b3df2cd5c
 e2e/diagrams/flowchart/nightly-check/v2/06-should-wrap-edge-labels-markdownautowrap-true-htmllabels-false.mmd	79ce6e2b44d672cc
 e2e/diagrams/flowchart/nightly-check/v2/07-should-wrap-edge-labels-markdownautowrap-false-htmllabels-true.mmd	8783f51f57cc1c84
-e2e/diagrams/flowchart/pr-check/1-shapes-layout-default.mmd	dee2419fd2f6d5d2
+e2e/diagrams/flowchart/pr-check/1-shapes-layout-default.mmd	0cdb2929c8539558
 e2e/diagrams/flowchart/pr-check/12-should-render-a-flowchart-with-long-names-and-class-definitions.mmd	831bb79bc4bec984
 e2e/diagrams/flowchart/pr-check/3-layout-elk-subgraphs.mmd	5fbfbcdd9f26438e
 e2e/diagrams/flowchart/pr-check/4-classdef-style.mmd	5fcba9ddb908e93e
 e2e/diagrams/flowchart/pr-check/5-icon-shape-bundled.mmd	4c31a848f0e5b261
 e2e/diagrams/flowchart/pr-check/52-handle-nested-subgraphs-in-several-levels.mmd	a1bb28f6da3aa63a
 e2e/diagrams/flowchart/pr-check/6-markdown-label-html-true.mmd	3450ba4322b0d79c
-e2e/diagrams/flowchart/pr-check/60-handle-styling-for-all-node-shapes.mmd	4da4899b8cc2750c
+e2e/diagrams/flowchart/pr-check/60-handle-styling-for-all-node-shapes.mmd	46226f575f64f078
 e2e/diagrams/flowchart/pr-check/7-markdown-label-html-false.mmd	da52c3c2dbe8ae36
 e2e/diagrams/flowchart/pr-check/8368-elk-label-parallel-edge.mmd	7ac2f6932485d8a2
 e2e/diagrams/flowchart/pr-check/circle-content-sizing.mmd	d0a2a0afb568f676
@@ -740,7 +740,7 @@ e2e/diagrams/flowchart/visual-check/3-should-render-a-simple-flowchart-with-line
 e2e/diagrams/flowchart/visual-check/30-possibility-to-style-text-color-of-nodes-and-subgraphs-as-well-as-apply-classes-to-subgraphs.mmd	3148f3a9fcf9a9a0
 e2e/diagrams/flowchart/visual-check/31-should-not-slice-off-edges-that-are-to-the-left-of-the-left-most-vertex.mmd	ee710024c3254c3e
 e2e/diagrams/flowchart/visual-check/3192-it-should-be-possible-to-render-flowcharts-with-invisible-edges.mmd	1f857cb8e30d10e0
-e2e/diagrams/flowchart/visual-check/32-render-subroutine-shape.mmd	4ed2a4ee64405904
+e2e/diagrams/flowchart/visual-check/32-render-subroutine-shape.mmd	e67dce98199d865c
 e2e/diagrams/flowchart/visual-check/3258-should-render-subgraphs-with-large-nodespacing-and-rankspacing.mmd	9c34eb17cb8a5fc2
 e2e/diagrams/flowchart/visual-check/3258-should-render-subgraphs-with-main-graph-nodespacing-and-rankspacing.mmd	32d8ba256113de74
 e2e/diagrams/flowchart/visual-check/33-should-render-a-simple-flowchart-with-diagrampadding-set-to-0.mmd	4521cdeb0c0f7164
@@ -773,7 +773,7 @@ e2e/diagrams/flowchart/visual-check/5a-should-render-flowchart-with-edge-labels-
 e2e/diagrams/flowchart/visual-check/5b-angle-brackets-should-be-work-without-html-labels.mmd	babeb675c4cca396
 e2e/diagrams/flowchart/visual-check/6-should-render-a-flowchart-full-of-circles.mmd	c40ce3e169d92bb4
 e2e/diagrams/flowchart/visual-check/6-should-render-non-escaped-with-html-labels.mmd	916fc761c6df7418
-e2e/diagrams/flowchart/visual-check/60-handle-styling-for-all-node-shapes-v2.mmd	2c09c200de56a0fe
+e2e/diagrams/flowchart/visual-check/60-handle-styling-for-all-node-shapes-v2.mmd	29755ac32eb87a02
 e2e/diagrams/flowchart/visual-check/61-fontawesome-icons-in-edge-labels-2.mmd	682e7d3c4902b19c
 e2e/diagrams/flowchart/visual-check/61-fontawesome-icons-in-edge-labels.mmd	9960d5300cdb6920
 e2e/diagrams/flowchart/visual-check/62-should-render-styled-subgraphs.mmd	78ee2ea11c4573de
@@ -1459,7 +1459,7 @@ e2e/platform/dev-diagrams/layout-tests/self-loop-2.mmd	b222aa37685f2c38
 e2e/platform/dev-diagrams/layout-tests/self-loop-multi.mmd	8fd6ba38ed6edf32
 e2e/platform/dev-diagrams/layout-tests/self-loop.mmd	c864dae1d073c03a
 e2e/platform/dev-diagrams/layout-tests/shapes-and-styling.mmd	2cc0d34d4094a79a
-e2e/platform/dev-diagrams/layout-tests/shapes.mmd	e5e54dc889b265d4
+e2e/platform/dev-diagrams/layout-tests/shapes.mmd	9abf8a9d29bfaad8
 e2e/platform/dev-diagrams/layout-tests/simple-graph.mmd	5e7f4f5c6cec8fd0
 e2e/platform/dev-diagrams/layout-tests/state-diagram.mmd	c624ffe6a0d3348d
 e2e/platform/dev-diagrams/layout-tests/subgraph-labels-2.mmd	a09c8678af03a44e
@@ -1476,8 +1476,8 @@ e2e/platform/dev-diagrams/performance/flowcharts/large2.mmd	7ed3ffc8c4fd0b32
 e2e/platform/dev-diagrams/performance/flowcharts/large4.mmd	7bb4a1230b9eb85a
 e2e/platform/dev-diagrams/performance/flowcharts/large5.mmd	ff613cc33396b25e
 e2e/platform/dev-diagrams/performance/flowcharts/medium1.mmd	39b7bdb63b61aafc
-e2e/platform/dev-diagrams/performance/flowcharts/medium2.mmd	98fb45a6e158f19e
-e2e/platform/dev-diagrams/performance/flowcharts/medium3.mmd	01b551f18e82a7ba
+e2e/platform/dev-diagrams/performance/flowcharts/medium2.mmd	fec1c7f9270ae98e
+e2e/platform/dev-diagrams/performance/flowcharts/medium3.mmd	f759f6b4b482376a
 e2e/platform/dev-diagrams/performance/flowcharts/medium4.mmd	aebca8c76b0d3a9a
 e2e/platform/dev-diagrams/performance/flowcharts/medium5.mmd	494d9d77e79a030c
 tools/port/geometry/probes/json/p01-a-text-alone.mmd	fdf24bf40cbf8a57
