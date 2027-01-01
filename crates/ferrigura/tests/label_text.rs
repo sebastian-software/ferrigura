@@ -289,11 +289,7 @@ fn a_comma_inside_a_style_value_keeps_the_value_whole() {
 }
 
 #[test]
-fn styled_text_draws_a_character_its_design_lacks_from_another_design_of_the_family() {
-    // `er-diagram/visual-check/an-er-diagram-with-unicode-text-default.mmd`: the bold italic
-    // design lacks `ζ`, which the bold has. The bold designs lack the spacing tonos `΄`, which has
-    // no canonical decomposition, and the italic and bold designs lack `Ά`; the regular has both.
-    // Each styled path draws them as text, from the family's style fallback.
+fn styled_greek_text_uses_the_requested_design_without_a_style_fallback() {
     let mut failures = Vec::new();
     for (kind, source) in [
         ("<b> and <i>", "flowchart LR\n  A[\"<b>΄</b> <i>Ά</i>\"]\n"),
@@ -312,8 +308,8 @@ fn styled_text_draws_a_character_its_design_lacks_from_another_design_of_the_fam
         if svg.contains("fg-notdef") {
             failures.push(format!("{kind} draws a missing glyph"));
         }
-        if !svg.contains("-sans-styles\"") {
-            failures.push(format!("{kind} has no style fallback"));
+        if svg.contains("-sans-styles\"") {
+            failures.push(format!("{kind} uses a style fallback"));
         }
     }
     assert_eq!(failures, Vec::<String>::new());

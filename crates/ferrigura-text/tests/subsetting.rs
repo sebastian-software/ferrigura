@@ -228,7 +228,7 @@ fn the_family_name_of_a_known_subset_is_fixed() {
     assert_eq!(name, GOLDEN_NAME);
 }
 
-const GOLDEN_NAME: &str = "fg-4873dd940db862e6-sans";
+const GOLDEN_NAME: &str = "fg-85d4262fa93c3da4-sans";
 
 #[test]
 fn no_runs_embed_nothing() {

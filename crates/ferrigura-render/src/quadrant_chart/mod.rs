@@ -67,7 +67,7 @@ pub fn render(
 
     // The fonts: every character the chart shows, in the sans face (regular); the labels of
     // several lines or styled runs in their own faces, and the quadrants' names, drawn at weight
-    // 600, in the bold face once a label embeds it.
+    // 600, in the semibold face.
     let drawn = drawn_text(&chart, &rich);
     let emphasized: String = chart
         .quadrants
@@ -88,7 +88,8 @@ pub fn render(
         face: &font_face,
     }];
     runs.extend(rich.all().flat_map(ChartLabel::text_runs));
-    if let Some(face) = emphasis_face(&mut rich.all()) {
+    if !emphasized.is_empty() {
+        let face = emphasis_face(&font_face);
         runs.push(Run {
             text: &emphasized,
             face,

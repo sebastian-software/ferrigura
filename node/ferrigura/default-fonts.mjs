@@ -4,7 +4,7 @@ import { workerData } from 'node:worker_threads';
 const { status, bytes, digest } = workerData;
 try {
   const response = await fetch(
-    `https://assets.sebastian-software.com/ferrigura/fonts/defaults/1.0.0/${digest}.json`,
+    `https://assets.sebastian-software.com/ferrigura/fonts/defaults/1.1.0/${digest}.json`,
     { redirect: 'error', signal: AbortSignal.timeout(30000) }
   );
   if (response.status !== 200 || !response.body) throw new Error(`HTTP ${response.status}`);

@@ -2,9 +2,8 @@
 
 use ferrigura::{FontStyle, FontWeight, RenderOptions, Renderer, Value};
 
-const SANS: &[u8] = include_bytes!(
-    "../../ferrigura-text/tests/fixtures/defaults/fonts/LexicaUltralegible-Regular.ttf"
-);
+const SANS: &[u8] =
+    include_bytes!("../../ferrigura-text/tests/fixtures/defaults/fonts/FerriguraSans-Regular.ttf");
 const MONO: &[u8] = include_bytes!(
     "../../ferrigura-text/tests/fixtures/defaults/fonts/AtkinsonHyperlegibleMono-Regular.ttf"
 );

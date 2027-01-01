@@ -19,7 +19,7 @@ fn font_error_points_to_the_label() {
         .font(
             "Fixture",
             include_bytes!(
-                "../../ferrigura-text/tests/fixtures/defaults/fonts/LexicaUltralegible-Regular.ttf"
+                "../../ferrigura-text/tests/fixtures/defaults/fonts/FerriguraSans-Regular.ttf"
             )
             .to_vec(),
         )

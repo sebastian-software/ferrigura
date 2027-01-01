@@ -14,7 +14,7 @@ use read_fonts::types::Tag;
 use read_fonts::{FontRef, TableProvider};
 use write_fonts::FontBuilder;
 
-const SANS: &[u8] = include_bytes!("fixtures/defaults/fonts/LexicaUltralegible-Regular.ttf");
+const SANS: &[u8] = include_bytes!("fixtures/lexica/LexicaUltralegible-Regular.ttf");
 const ARROWS: &[u8] = include_bytes!("fixtures/defaults/fonts/NotoSansMath-Regular-Arrows.ttf");
 const CFF: &[u8] = include_bytes!("fixtures/SourceCodePro-Regular.otf");
 const CFF2: &[u8] = include_bytes!("fixtures/FerriguraCff2Fixture-Regular.otf");

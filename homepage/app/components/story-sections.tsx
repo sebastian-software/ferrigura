@@ -165,7 +165,7 @@ export function Text() {
         <div>
           <h3>Measured, then embedded</h3>
           <p>
-            Register your own fonts or use the verified defaults, Lexica Ultralegible and Atkinson
+            Register your own fonts or use the verified defaults, Ferrigura Sans and Atkinson
             Hyperlegible Mono. Each SVG carries a subset with only the glyphs its labels need. If
             your page already serves the same fonts, leave the data out.
           </p>

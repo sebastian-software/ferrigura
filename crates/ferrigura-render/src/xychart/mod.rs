@@ -427,8 +427,8 @@ pub fn render_with_tone(
         }
     }
     let mut texts: Vec<String> = Vec::new();
-    // The labels of several lines or styled runs, and the text drawn at weight 600, which takes
-    // the bold face once a label embeds it.
+    // The labels of several lines or styled runs, and the text drawn at weight 600, in the
+    // semibold face.
     let mut labels: Vec<ChartLabel> = Vec::new();
     let mut emphasis: Vec<String> = Vec::new();
     for shape in &shapes {
@@ -745,7 +745,8 @@ pub fn render_with_tone(
         face: &primary,
     }];
     runs.extend(labels.iter().flat_map(ChartLabel::text_runs));
-    if let Some(face) = emphasis_face(&mut labels.iter()) {
+    if !emphasized.is_empty() {
+        let face = emphasis_face(&primary);
         runs.push(Run {
             text: &emphasized,
             face,

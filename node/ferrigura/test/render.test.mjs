@@ -262,7 +262,7 @@ test('an explicitly registered fallback renders an entire label', () => {
   );
   const fonts = {
     fonts: [
-      { family: 'Primary', path: fileURLToPath(new URL('LexicaUltralegible-Regular.ttf', root)) },
+      { family: 'Primary', path: fileURLToPath(new URL('FerriguraSans-Regular.ttf', root)) },
       { family: 'Arrows', path: fileURLToPath(new URL('NotoSansMath-Regular-Arrows.ttf', root)) },
     ],
     fallbacks: ['Arrows'],
@@ -491,7 +491,7 @@ test('fontInputs validates structure and guards local font files against non-reg
 test('repeated one-shot render calls with supplied fonts reuse cached state without cross-talk', () => {
   const sansPath = fileURLToPath(
     new URL(
-      '../../../crates/ferrigura-text/tests/fixtures/defaults/fonts/LexicaUltralegible-Regular.ttf',
+      '../../../crates/ferrigura-text/tests/fixtures/defaults/fonts/FerriguraSans-Regular.ttf',
       import.meta.url
     )
   );

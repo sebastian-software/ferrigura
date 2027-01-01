@@ -61,7 +61,7 @@ pub fn face_for(style: &str) -> &'static Face {
         let mut registry = FontRegistry::new();
         let mut choices = Vec::new();
         for (family, prefix) in [
-            ("sans", "LexicaUltralegible"),
+            ("sans", "../../lexica/LexicaUltralegible"),
             ("mono", "AtkinsonHyperlegibleMono"),
         ] {
             for (suffix, file_style, weight, style) in [

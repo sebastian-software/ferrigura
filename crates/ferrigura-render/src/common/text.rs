@@ -47,7 +47,7 @@ use crate::svg::push_number;
 ///
 /// `font_size` is in pixels: the reference writes it as `${fontSize}px`. `font_weight` is the CSS
 /// number (400 is normal, 700 bold). `font_family` is the configured family as the reference's
-/// CSS takes it, quotes included (such as `"Lexica Ultralegible"`); it is part of the
+/// CSS takes it, quotes included (such as `"Ferrigura Sans"`); it is part of the
 /// memo key; `fonts` independently selects the actual measured and embedded face.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TextStyle {
@@ -120,9 +120,7 @@ impl From<TextError> for MeasureError {
     }
 }
 
-/// The face a style is measured in. `font-weight` above 500 takes the bold face, as the CSS font
-/// matching of Chromium does with the two faces that exist (400 and 700): 600 measures as 700 and
-/// 300 as 400 (checked in the probe).
+/// Measure the exact face selected for the requested CSS weight.
 fn face_of(style: &TextStyle) -> Result<crate::fonts::FontFace, TextError> {
     let weight = FontWeight::Number(style.font_weight.clamp(1.0, 1000.0) as u16);
     style.fonts.face(weight, FontStyle::Normal)
@@ -500,7 +498,7 @@ mod tests {
             fonts: crate::fonts::FontContext::bundled(),
             font_size: size,
             font_weight: 400.0,
-            font_family: "\"Lexica Ultralegible\"".to_owned(),
+            font_family: "\"Ferrigura Sans\"".to_owned(),
         }
     }
 

@@ -20,7 +20,7 @@ use crate::measure::ShapePlans;
 /// The default family selector, or the marker for a host-registered family.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum FontFamily {
-    /// Lexica Ultralegible, the default text font, based on Atkinson Hyperlegible.
+    /// Ferrigura Sans, the default text family derived from Lexica Ultralegible.
     Sans,
     /// Atkinson Hyperlegible Mono, for code.
     Mono,
@@ -399,7 +399,7 @@ impl Face {
         self.style
     }
 
-    /// The file name of the font, such as `LexicaUltralegible-Bold.ttf`.
+    /// The file name of the font, such as `FerriguraSans-Bold.ttf`.
     #[must_use]
     pub fn file_name(&self) -> &str {
         &self.file_name
@@ -434,69 +434,99 @@ static UNRESOLVED_REGISTERED: Face = Face {
     data: FontData::Default(usize::MAX),
 };
 
-static LEXICA_REGULAR: Face = Face {
-    family: FontFamily::Sans,
-    weight: FontWeight::Normal,
-    style: FontStyle::Normal,
-    file_name: Cow::Borrowed("LexicaUltralegible-Regular.ttf"),
-    family_name: Cow::Borrowed("Lexica Ultralegible"),
-    fallbacks: Vec::new(),
-    variable: OnceLock::new(),
-    data_fingerprint: None,
-    code: false,
-    font: OnceLock::new(),
-    plans: ShapePlans::new(),
-    meta: SharedFaceMeta::new(),
-    data: FontData::Default(0),
-};
+const fn sans(index: usize, weight: FontWeight, style: FontStyle, file_name: &'static str) -> Face {
+    Face {
+        family: FontFamily::Sans,
+        weight,
+        style,
+        file_name: Cow::Borrowed(file_name),
+        family_name: Cow::Borrowed("Ferrigura Sans"),
+        fallbacks: Vec::new(),
+        variable: OnceLock::new(),
+        data_fingerprint: None,
+        code: false,
+        font: OnceLock::new(),
+        plans: ShapePlans::new(),
+        meta: SharedFaceMeta::new(),
+        data: FontData::Default(index),
+    }
+}
 
-static LEXICA_ITALIC: Face = Face {
-    family: FontFamily::Sans,
-    weight: FontWeight::Normal,
-    style: FontStyle::Italic,
-    file_name: Cow::Borrowed("LexicaUltralegible-Italic.ttf"),
-    family_name: Cow::Borrowed("Lexica Ultralegible"),
-    fallbacks: Vec::new(),
-    variable: OnceLock::new(),
-    data_fingerprint: None,
-    code: false,
-    font: OnceLock::new(),
-    plans: ShapePlans::new(),
-    meta: SharedFaceMeta::new(),
-    data: FontData::Default(1),
-};
-
-static LEXICA_BOLD: Face = Face {
-    family: FontFamily::Sans,
-    weight: FontWeight::Bold,
-    style: FontStyle::Normal,
-    file_name: Cow::Borrowed("LexicaUltralegible-Bold.ttf"),
-    family_name: Cow::Borrowed("Lexica Ultralegible"),
-    fallbacks: Vec::new(),
-    variable: OnceLock::new(),
-    data_fingerprint: None,
-    code: false,
-    font: OnceLock::new(),
-    plans: ShapePlans::new(),
-    meta: SharedFaceMeta::new(),
-    data: FontData::Default(2),
-};
-
-static LEXICA_BOLD_ITALIC: Face = Face {
-    family: FontFamily::Sans,
-    weight: FontWeight::Bold,
-    style: FontStyle::Italic,
-    file_name: Cow::Borrowed("LexicaUltralegible-BoldItalic.ttf"),
-    family_name: Cow::Borrowed("Lexica Ultralegible"),
-    fallbacks: Vec::new(),
-    variable: OnceLock::new(),
-    data_fingerprint: None,
-    code: false,
-    font: OnceLock::new(),
-    plans: ShapePlans::new(),
-    meta: SharedFaceMeta::new(),
-    data: FontData::Default(3),
-};
+// Each weight is a pair of upright and italic instances from the same axis position.
+static SANS: [Face; 12] = [
+    sans(
+        0,
+        FontWeight::Number(300),
+        FontStyle::Normal,
+        "FerriguraSans-Light.ttf",
+    ),
+    sans(
+        1,
+        FontWeight::Number(300),
+        FontStyle::Italic,
+        "FerriguraSans-LightItalic.ttf",
+    ),
+    sans(
+        2,
+        FontWeight::Normal,
+        FontStyle::Normal,
+        "FerriguraSans-Regular.ttf",
+    ),
+    sans(
+        3,
+        FontWeight::Normal,
+        FontStyle::Italic,
+        "FerriguraSans-Italic.ttf",
+    ),
+    sans(
+        4,
+        FontWeight::Number(500),
+        FontStyle::Normal,
+        "FerriguraSans-Medium.ttf",
+    ),
+    sans(
+        5,
+        FontWeight::Number(500),
+        FontStyle::Italic,
+        "FerriguraSans-MediumItalic.ttf",
+    ),
+    sans(
+        6,
+        FontWeight::Number(575),
+        FontStyle::Normal,
+        "FerriguraSans-575.ttf",
+    ),
+    sans(
+        7,
+        FontWeight::Number(575),
+        FontStyle::Italic,
+        "FerriguraSans-575Italic.ttf",
+    ),
+    sans(
+        8,
+        FontWeight::Number(600),
+        FontStyle::Normal,
+        "FerriguraSans-SemiBold.ttf",
+    ),
+    sans(
+        9,
+        FontWeight::Number(600),
+        FontStyle::Italic,
+        "FerriguraSans-SemiBoldItalic.ttf",
+    ),
+    sans(
+        10,
+        FontWeight::Bold,
+        FontStyle::Normal,
+        "FerriguraSans-Bold.ttf",
+    ),
+    sans(
+        11,
+        FontWeight::Bold,
+        FontStyle::Italic,
+        "FerriguraSans-BoldItalic.ttf",
+    ),
+];
 
 static ATKINSON_MONO_REGULAR: Face = Face {
     family: FontFamily::Mono,
@@ -511,7 +541,7 @@ static ATKINSON_MONO_REGULAR: Face = Face {
     font: OnceLock::new(),
     plans: ShapePlans::new(),
     meta: SharedFaceMeta::new(),
-    data: FontData::Default(4),
+    data: FontData::Default(12),
 };
 
 static ATKINSON_MONO_ITALIC: Face = Face {
@@ -527,7 +557,7 @@ static ATKINSON_MONO_ITALIC: Face = Face {
     font: OnceLock::new(),
     plans: ShapePlans::new(),
     meta: SharedFaceMeta::new(),
-    data: FontData::Default(5),
+    data: FontData::Default(13),
 };
 
 static ATKINSON_MONO_BOLD: Face = Face {
@@ -543,7 +573,7 @@ static ATKINSON_MONO_BOLD: Face = Face {
     font: OnceLock::new(),
     plans: ShapePlans::new(),
     meta: SharedFaceMeta::new(),
-    data: FontData::Default(6),
+    data: FontData::Default(14),
 };
 
 static ATKINSON_MONO_BOLD_ITALIC: Face = Face {
@@ -559,7 +589,7 @@ static ATKINSON_MONO_BOLD_ITALIC: Face = Face {
     font: OnceLock::new(),
     plans: ShapePlans::new(),
     meta: SharedFaceMeta::new(),
-    data: FontData::Default(7),
+    data: FontData::Default(15),
 };
 
 // The default mono designs as the faces of code spans: the same files, marked so that a run in
@@ -577,7 +607,7 @@ static CODE_REGULAR: Face = Face {
     font: OnceLock::new(),
     plans: ShapePlans::new(),
     meta: SharedFaceMeta::new(),
-    data: FontData::Default(4),
+    data: FontData::Default(12),
 };
 
 static CODE_ITALIC: Face = Face {
@@ -593,7 +623,7 @@ static CODE_ITALIC: Face = Face {
     font: OnceLock::new(),
     plans: ShapePlans::new(),
     meta: SharedFaceMeta::new(),
-    data: FontData::Default(5),
+    data: FontData::Default(13),
 };
 
 static CODE_BOLD: Face = Face {
@@ -609,7 +639,7 @@ static CODE_BOLD: Face = Face {
     font: OnceLock::new(),
     plans: ShapePlans::new(),
     meta: SharedFaceMeta::new(),
-    data: FontData::Default(6),
+    data: FontData::Default(14),
 };
 
 static CODE_BOLD_ITALIC: Face = Face {
@@ -625,7 +655,7 @@ static CODE_BOLD_ITALIC: Face = Face {
     font: OnceLock::new(),
     plans: ShapePlans::new(),
     meta: SharedFaceMeta::new(),
-    data: FontData::Default(7),
+    data: FontData::Default(15),
 };
 
 /// The arrows block of Noto Sans Math 3.000 (U+2190-21FF). It has one style, so every weight and
@@ -644,7 +674,7 @@ static NOTO_MATH_ARROWS: Face = Face {
     font: OnceLock::new(),
     plans: ShapePlans::new(),
     meta: SharedFaceMeta::new(),
-    data: FontData::Default(8),
+    data: FontData::Default(16),
 };
 
 /// Noto Sans Symbols 2 cut to the text-default code points of U+2600-27BF. Like the arrows, one
@@ -662,7 +692,7 @@ static NOTO_SANS_SYMBOLS2_TEXT: Face = Face {
     font: OnceLock::new(),
     plans: ShapePlans::new(),
     meta: SharedFaceMeta::new(),
-    data: FontData::Default(9),
+    data: FontData::Default(17),
 };
 
 /// Twemoji Mozilla 0.7.0 (COLRv0) cut to the emoji-presentation code points it covers. Its color
@@ -680,16 +710,23 @@ static TWEMOJI_EMOJI: Face = Face {
     font: OnceLock::new(),
     plans: ShapePlans::new(),
     meta: SharedFaceMeta::new(),
-    data: FontData::Default(10),
+    data: FontData::Default(18),
 };
 
-/// Every default face: the four Lexica Ultralegible styles, the four Atkinson Hyperlegible Mono
-/// styles, then the arrows, the text symbols and the emoji.
-pub static FACES: [&Face; 11] = [
-    &LEXICA_REGULAR,
-    &LEXICA_ITALIC,
-    &LEXICA_BOLD,
-    &LEXICA_BOLD_ITALIC,
+/// Ferrigura Sans, Atkinson Hyperlegible Mono, arrows, symbols and emoji in package order.
+pub static FACES: [&Face; 19] = [
+    &SANS[0],
+    &SANS[1],
+    &SANS[2],
+    &SANS[3],
+    &SANS[4],
+    &SANS[5],
+    &SANS[6],
+    &SANS[7],
+    &SANS[8],
+    &SANS[9],
+    &SANS[10],
+    &SANS[11],
     &ATKINSON_MONO_REGULAR,
     &ATKINSON_MONO_ITALIC,
     &ATKINSON_MONO_BOLD,
@@ -713,26 +750,6 @@ pub(crate) fn style_fallback_key(
         candidate.1 != requested.1,
         candidate.0,
     )
-}
-
-/// The other designs of a default text family (sans or mono) in the order of
-/// [`style_fallback_key`], or nothing for any other family.
-pub(crate) fn default_style_fallbacks(primary: &Face) -> impl Iterator<Item = &'static Face> {
-    let family = primary.family();
-    let requested = (primary.weight().css_value(), primary.style());
-    let text_family = matches!(family, FontFamily::Sans | FontFamily::Mono);
-    let mut designs = [
-        (FontWeight::Normal, FontStyle::Normal),
-        (FontWeight::Normal, FontStyle::Italic),
-        (FontWeight::Bold, FontStyle::Normal),
-        (FontWeight::Bold, FontStyle::Italic),
-    ];
-    designs
-        .sort_by_key(|&(weight, style)| style_fallback_key(requested, (weight.css_value(), style)));
-    designs
-        .into_iter()
-        .filter(move |&(weight, style)| text_family && (weight.css_value(), style) != requested)
-        .map(move |(weight, style)| face(family, weight, style))
 }
 
 /// The CSS variable that a run in a [`code_face`] refers to for its family. A diagram that draws
@@ -764,10 +781,19 @@ pub fn code_face(weight: FontWeight, style: FontStyle) -> &'static Face {
 pub fn face(family: FontFamily, weight: FontWeight, style: FontStyle) -> &'static Face {
     let bold = weight.css_value() > 500;
     match (family, bold, style) {
-        (FontFamily::Sans, false, FontStyle::Normal) => &LEXICA_REGULAR,
-        (FontFamily::Sans, false, FontStyle::Italic) => &LEXICA_ITALIC,
-        (FontFamily::Sans, true, FontStyle::Normal) => &LEXICA_BOLD,
-        (FontFamily::Sans, true, FontStyle::Italic) => &LEXICA_BOLD_ITALIC,
+        (FontFamily::Sans, _, _) => {
+            // CSS searches lighter first below 400, up to 500 between 400 and 500,
+            // and heavier first above 500. Match what the SVG viewer selects.
+            let pair = match weight.css_value() {
+                ..=399 => 0,
+                400 => 2,
+                401..=500 => 4,
+                501..=575 => 6,
+                576..=600 => 8,
+                _ => 10,
+            };
+            &SANS[pair + usize::from(style == FontStyle::Italic)]
+        }
         (FontFamily::Mono, false, FontStyle::Normal) => &ATKINSON_MONO_REGULAR,
         (FontFamily::Mono, false, FontStyle::Italic) => &ATKINSON_MONO_ITALIC,
         (FontFamily::Mono, true, FontStyle::Normal) => &ATKINSON_MONO_BOLD,

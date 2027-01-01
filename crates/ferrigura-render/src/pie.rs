@@ -93,6 +93,7 @@ pub fn render_with_ring(
         .face(FontWeight::Normal, FontStyle::Normal)?;
 
     let weight = crate::svg::chart_emphasis(&sans);
+    let emphasis = emphasis_face(&sans);
     let outer_stroke_width = tokens.pie_outer_stroke_width.px().unwrap_or(2.0);
     let stroke_padding = tokens.pie_stroke_width.px().unwrap_or(2.0).abs() + 1.0;
     let inner_hole = if ring {
@@ -286,7 +287,7 @@ pub fn render_with_ring(
     } else if title.is_empty() {
         0.0
     } else {
-        measure_box(&sans, title, title_size)?.width()
+        measure_box(emphasis, title, title_size)?.width()
     };
     let (total_width, center_y) = if ring {
         let heading = if title.is_empty() {
@@ -342,9 +343,6 @@ pub fn render_with_ring(
             face: &sans,
         });
     }
-    // The total and the values are drawn at weight 600: in the bold face once a label embeds it.
-    let emphasis =
-        emphasis_face(&mut legend_rich.iter().flatten().chain(&title_rich)).unwrap_or(&sans);
     if title_rich.is_none() && !title.is_empty() {
         runs.push(Run {
             text: title,
@@ -453,7 +451,7 @@ pub fn render_with_ring(
         }
     }
     if ring && !sum.is_empty() {
-        let width = measure_box(&sans, &sum, 44.0)?.width().max(1.0);
+        let width = measure_box(emphasis, &sum, 44.0)?.width().max(1.0);
         let size = 44.0 * (inner_radius * 1.65 / width).min(1.0);
         body.push_str(
             r#"<text class="pie-total" text-anchor="middle" dominant-baseline="central" font-size=""#,
@@ -471,7 +469,7 @@ pub fn render_with_ring(
         let middle = (arc.start + arc.end) / 2.0 - PI / 2.0;
         let (sin, cos) = sin_cos(middle);
         let (cx, cy) = (label_radius * cos, label_radius * sin);
-        let width = layout_width(measure(&sans, text, section_size)?);
+        let width = layout_width(measure(emphasis, text, section_size)?);
         let write_label = |out: &mut String| {
             out.push_str("<text class=\"slice\"");
             push_attribute(out, "fill", &tokens.pie_section_text_color);

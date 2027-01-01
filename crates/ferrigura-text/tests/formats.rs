@@ -28,7 +28,7 @@ fn format(script: Script, underline: bool, strike: bool) -> TextFormat {
 
 #[test]
 fn reads_the_script_metrics_of_the_default_faces() {
-    // Lexica Ultralegible's OS/2: ySubscriptYSize 699, ySubscriptYOffset 140,
+    // Ferrigura Sans's OS/2: ySubscriptYSize 699, ySubscriptYOffset 140,
     // ySuperscriptYSize 699, ySuperscriptYOffset 479, at 1000 units per em.
     assert_eq!(
         script_metrics(regular()).unwrap(),
@@ -122,21 +122,27 @@ fn a_split_word_keeps_its_format() {
 /// bold, and its width at the script's size is the sum of its stretches at that size.
 #[test]
 fn a_formatted_run_borrows_from_another_design_of_its_family() {
-    let bold_italic = sans(FontWeight::Bold, FontStyle::Italic);
+    let bold_italic = support::face_for("sans-bolditalic");
     assert!(!bold_italic.covers('ζ'));
-    let stretches: Vec<(&str, &str)> = fallback_runs(Run {
+    let stretches: Vec<_> = fallback_runs(Run {
         text: "aζb",
         face: bold_italic,
     })
     .into_iter()
-    .map(|stretch| (stretch.text, stretch.face.file_name()))
+    .map(|stretch| {
+        (
+            stretch.text,
+            stretch.face.weight().css_value(),
+            stretch.face.style(),
+        )
+    })
     .collect();
     assert_eq!(
         stretches,
         [
-            ("a", "LexicaUltralegible-BoldItalic.ttf"),
-            ("ζ", "LexicaUltralegible-Bold.ttf"),
-            ("b", "LexicaUltralegible-BoldItalic.ttf"),
+            ("a", 700, FontStyle::Italic),
+            ("ζ", 700, FontStyle::Normal),
+            ("b", 700, FontStyle::Italic),
         ]
     );
     let sub = format(Script::Sub, true, true);

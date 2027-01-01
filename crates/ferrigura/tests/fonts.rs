@@ -2,9 +2,8 @@
 
 use ferrigura::{FontSource, FontStyle, FontWeight, RenderOptions, Renderer, Value};
 
-const SANS: &[u8] = include_bytes!(
-    "../../ferrigura-text/tests/fixtures/defaults/fonts/LexicaUltralegible-Regular.ttf"
-);
+const SANS: &[u8] =
+    include_bytes!("../../ferrigura-text/tests/fixtures/defaults/fonts/FerriguraSans-Regular.ttf");
 const MONO: &[u8] = include_bytes!(
     "../../ferrigura-text/tests/fixtures/defaults/fonts/AtkinsonHyperlegibleMono-Regular.ttf"
 );
@@ -531,7 +530,7 @@ fn name_only_default_text_uses_the_measured_families() {
     let svg = renderer
         .render_with("flowchart LR\n A[\"A → B\"]", &options)
         .unwrap();
-    assert!(svg.contains("\"Lexica Ultralegible\", \"Noto Sans Math\""));
+    assert!(svg.contains("\"Ferrigura Sans\", \"Noto Sans Math\""));
     assert!(!svg.contains("@font-face"));
 }
 
@@ -604,18 +603,12 @@ fn font_sources_also_bind_default_faces_and_respect_style() {
         font_sources: vec![
             FontSource {
                 weight: 700,
-                ..font_source("Lexica Ultralegible", "https://example.invalid/bold.woff2")
+                ..font_source("Ferrigura Sans", "https://example.invalid/bold.woff2")
             },
-            font_source(
-                "Lexica Ultralegible",
-                "https://example.invalid/normal.woff2",
-            ),
+            font_source("Ferrigura Sans", "https://example.invalid/normal.woff2"),
             FontSource {
                 style: FontStyle::Italic,
-                ..font_source(
-                    "Lexica Ultralegible",
-                    "https://example.invalid/italic.woff2",
-                )
+                ..font_source("Ferrigura Sans", "https://example.invalid/italic.woff2")
             },
         ],
         ..RenderOptions::default()
@@ -705,7 +698,7 @@ fn invalid_font_sources_fail_before_rendering_without_echoing_urls() {
 #[test]
 fn font_file_and_font_file_face_load_from_disk_and_report_missing_files() {
     let font_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("crates/ferrigura-text/tests/fixtures/defaults/fonts/LexicaUltralegible-Regular.ttf");
+        .join("crates/ferrigura-text/tests/fixtures/defaults/fonts/FerriguraSans-Regular.ttf");
     let name_only = RenderOptions {
         no_embed_fonts: true,
         ..RenderOptions::default()

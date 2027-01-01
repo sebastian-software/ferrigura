@@ -190,7 +190,7 @@ const gallery = [
   "draft": false,
   "theme": {
     "accent": "#b5512e",
-    "font": "Lexica"
+    "font": "Ferrigura Sans"
   },
   "languages": [
     { "code": "en", "name": "English" },

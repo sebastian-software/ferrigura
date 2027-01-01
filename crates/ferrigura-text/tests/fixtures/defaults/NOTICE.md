@@ -12,8 +12,10 @@ hinting dropped, some name records kept); the cut is made by `pnpm -C tools/port
 | `NotoSansSymbols2-Regular-TextSymbols.ttf` | Text-default symbols of U+2600-27BF (252 code points)                       | Noto Sans Symbols 2, version 2.003, `unhinted/ttf/NotoSansSymbols2/NotoSansSymbols2-Regular.ttf` from <https://github.com/googlefonts/noto-fonts>, as it stood on 2026-10-20 (the commit was not recorded) | SIL Open Font License 1.1: `fonts/OFL-NotoSansSymbols2.txt`       | `882d142b9a1ef3fd7fa4225dbe95c10fab6664206eb4964c8ff705a4f6d02988` | `d65509d5d2637602bb1458df8bd71ccb0f67be0520f0926658904fe514fe23a4` |
 | `NotoSansMath-Regular-Arrows.ttf`          | The arrows, U+2190-21FF (112 glyphs)                                        | Noto Sans Math 3.000, `googlefonts/ttf/NotoSansMath-Regular.ttf`, see `fonts/OFL-NotoSansMath.txt`                                                                                                         | SIL Open Font License 1.1: `fonts/OFL-NotoSansMath.txt`           | `fe380412e05c2cca4b712644c58ed38ed7b1e3153bc483a8b38725fa487b8830` | `e58bb5269af4dde2fb5fec207f9794b227ddae597dd56a50fd86224d72d2ed36` |
 
-The text faces, Lexica Ultralegible and Atkinson Hyperlegible Mono, are credited in
-`fonts/OFL-Lexica.txt` and `fonts/OFL-AtkinsonMono.txt`.
+Ferrigura Sans is derived from Jacob Perez's Lexica Ultralegible, based on Atkinson Hyperlegible.
+The default package uses six static weights in upright and italic, with additional Greek drawings.
+The original copyright and SIL Open Font License are in `fonts/OFL-Lexica.txt`. The code font,
+Atkinson Hyperlegible Mono, is covered by `fonts/OFL-AtkinsonMono.txt`.
 
 ## Attribution
 

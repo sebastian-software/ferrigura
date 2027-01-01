@@ -76,7 +76,7 @@
       "id": "json",
       "label": "JSON",
       "description": "The settings of a documentation site. The document is one box, and its theme, its two languages and the options of its search are boxes of their own.",
-      "source": "json\n{\n  \"title\": \"Field guide\",\n  \"version\": 2.4,\n  \"draft\": false,\n  \"theme\": {\n    \"accent\": \"#b5512e\",\n    \"font\": \"Lexica\"\n  },\n  \"languages\": [\n    { \"code\": \"en\", \"name\": \"English\" },\n    { \"code\": \"fr\", \"name\": \"French\" }\n  ],\n  \"search\": {\n    \"enabled\": true,\n    \"limit\": 20,\n    \"fallback\": null\n  }\n}\n",
+      "source": "json\n{\n  \"title\": \"Field guide\",\n  \"version\": 2.4,\n  \"draft\": false,\n  \"theme\": {\n    \"accent\": \"#b5512e\",\n    \"font\": \"Ferrigura Sans\"\n  },\n  \"languages\": [\n    { \"code\": \"en\", \"name\": \"English\" },\n    { \"code\": \"fr\", \"name\": \"French\" }\n  ],\n  \"search\": {\n    \"enabled\": true,\n    \"limit\": 20,\n    \"fallback\": null\n  }\n}\n",
       "scheme": "auto",
       "wide": false,
       "file": "json.svg"
@@ -160,9 +160,9 @@
   },
   "file": {
     "sample": "release",
-    "bytes": 112884,
+    "bytes": 113708,
     "fontFaces": 1,
-    "fontBytes": 4224,
+    "fontBytes": 4840,
     "textElements": 9,
     "htmlElements": 0,
     "scripts": 0,

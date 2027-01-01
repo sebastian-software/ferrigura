@@ -1,5 +1,5 @@
 //! Verified runtime defaults. Only the CLI and Node hosts supply a download function.
-//! A process shares the exact historical designs, never a caller's custom fonts.
+//! A process shares the verified default designs, never a caller's custom fonts.
 
 use crate::{TextError, fonts::FACES};
 use base64::Engine;
@@ -16,9 +16,9 @@ use std::{
 };
 
 /// SHA-256 of the immutable defaults JSON, including its attribution and licenses.
-pub const SHA256: &str = "3073d66c335c01cfb2cb140ee0a74a5f5d39e04651e089623a46e1c04e874ad2";
+pub const SHA256: &str = "13eb421fe44b242d180fec6c719c03b5639e6ed3717b354bbef48317ee86c080";
 /// Length bound for the download and on-disk object.
-pub const SIZE: usize = 1_879_137;
+pub const SIZE: usize = 2_736_338;
 
 static FONTS: OnceLock<Faces> = OnceLock::new();
 
@@ -49,11 +49,19 @@ impl Faces {
 }
 
 // File identities in FACES order. Verify directory inputs as strictly as the CDN object.
-const HASHES: [&str; 11] = [
-    "588403d7e45996371969fc5fc287937a4beeef69c6409c87ea68f4d6fdca21f4", // LexicaUltralegible-Regular.ttf
-    "12b1e2a8ab52a322869b09c6da39dbfd0257ea01c3147fd27889606e3f2f9d8e", // LexicaUltralegible-Italic.ttf
-    "d59de12fd9785e27cc26dbd4337aca5a69dc73b49af9a19c14eb143966b4bbf4", // LexicaUltralegible-Bold.ttf
-    "351401f2de965114f56332be8a15cb0990892464609a76c426eb158b915868a0", // LexicaUltralegible-BoldItalic.ttf
+const HASHES: [&str; FACES.len()] = [
+    "833dd629a1c45ffdb36a6ae290a12e4e027849ad2eee1feab3ad35ce09c2b400", // FerriguraSans-Light.ttf
+    "5ddfede9653480418b0465243844f5acaf23a0c494eb3b39b30f6a53fe8c501d", // FerriguraSans-LightItalic.ttf
+    "57158e5ef7cc0786ab2ae8bb96e8e7611f56dbd96c09a4d71b07ea7fc77861eb", // FerriguraSans-Regular.ttf
+    "8944fbdcc99d3e3405fbbec1d2e381bd2bbc5a22d6b24db3a351155a1ecfa683", // FerriguraSans-Italic.ttf
+    "56b4df95ba286287841ab3da6e105ef78638bda51942c9f5301c00f95cc988a8", // FerriguraSans-Medium.ttf
+    "a88ee35e955abe2a44b02f6561bc5a69c6f232e2353473544e44207746b5ac96", // FerriguraSans-MediumItalic.ttf
+    "9aff4bd3167478aa44fae4bf444c28339a420b64f000d1db9c56a6b6b90d933f", // FerriguraSans-575.ttf
+    "139e88bddf166ff87ef87f04b7d4b6d1db2db806aef6de1f690175cdf30df6ef", // FerriguraSans-575Italic.ttf
+    "3d53c15f3c6381596a94878ebd311a1e40fb9862e8148ebecca0c179b4de1e74", // FerriguraSans-SemiBold.ttf
+    "12fbd512cb96cb247c782a665dd53d2f25c2e967bf6a244f6721d032f0a964da", // FerriguraSans-SemiBoldItalic.ttf
+    "968b6eb097ec813845c36b247ed703f13946595e8d3dd7c0984ea28c4ab76872", // FerriguraSans-Bold.ttf
+    "7ff381e41ee1949e17e5dc1e1cd0ff3304526571bb29ac5c5dbcb52f4cbfd99b", // FerriguraSans-BoldItalic.ttf
     "2c9a7b9fabebd5c746a808d8a1ef2f52e618850caad6ec4fd9f5c48f56e1c1af", // AtkinsonHyperlegibleMono-Regular.ttf
     "356060ab70ae62e4460dd824ec1b734af24e5c3355a8302700151d35d1382dd4", // AtkinsonHyperlegibleMono-Italic.ttf
     "51ad68fafd7ec68051f64983c9c23182a7084268b5cdb0a154dbd53ade079da6", // AtkinsonHyperlegibleMono-Bold.ttf

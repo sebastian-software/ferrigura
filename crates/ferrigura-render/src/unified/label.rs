@@ -624,11 +624,15 @@ fn measure_label(
         if !used[slot] {
             return Ok(None);
         }
+        let strong = match inherited {
+            None | Some(FontWeight::Number(600)) => FontWeight::Bold,
+            Some(weight) => weight,
+        };
         let (weight, slant) = match slot & 3 {
             0 => (inherited.unwrap_or(FontWeight::Normal), style),
-            1 => (inherited.unwrap_or(FontWeight::Bold), style),
+            1 => (strong, style),
             2 => (inherited.unwrap_or(FontWeight::Normal), FontStyle::Italic),
-            _ => (inherited.unwrap_or(FontWeight::Bold), FontStyle::Italic),
+            _ => (strong, FontStyle::Italic),
         };
         let mono = if type_column {
             fonts.mono(weight, slant)
@@ -856,16 +860,7 @@ fn measure_label(
                 runs.push(LabelRun {
                     face: face.clone(),
                     text,
-                    // Preserve the requested CSS weight for bundled card headings.
-                    // Registered families refer to the specific measured design.
-                    weight: if spec.is_node
-                        && inherited == Some(FontWeight::Number(600))
-                        && face.css_variable().is_none()
-                    {
-                        FontWeight::Number(600)
-                    } else {
-                        face.weight()
-                    },
+                    weight: face.weight(),
                     style: face.style(),
                     x,
                     width: run_width,

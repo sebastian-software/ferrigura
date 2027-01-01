@@ -16,25 +16,20 @@ fn export_font_alias_browser_fixtures() {
     for (family, file, weight, style) in [
         (
             "Fixture",
-            "LexicaUltralegible-Regular.ttf",
+            "FerriguraSans-Regular.ttf",
             400,
             FontStyle::Normal,
         ),
+        ("Fixture", "FerriguraSans-Bold.ttf", 700, FontStyle::Normal),
         (
             "Fixture",
-            "LexicaUltralegible-Bold.ttf",
-            700,
-            FontStyle::Normal,
-        ),
-        (
-            "Fixture",
-            "LexicaUltralegible-Italic.ttf",
+            "FerriguraSans-Italic.ttf",
             400,
             FontStyle::Italic,
         ),
         (
             "Fixture",
-            "LexicaUltralegible-BoldItalic.ttf",
+            "FerriguraSans-BoldItalic.ttf",
             700,
             FontStyle::Italic,
         ),

@@ -16,9 +16,7 @@ use harfrust::{Buffer, ShapeOptions, ShapePlan, ShapePlanKey, ShaperFont, shape}
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::error::TextError;
-use crate::fonts::{
-    Face, FontData, FontFamily, FontStyle, FontWeight, default_style_fallbacks, face,
-};
+use crate::fonts::{Face, FontData, FontFamily, FontStyle, FontWeight, face};
 
 /// One run of text set in one face, for [`measure_line`].
 #[derive(Debug, Clone, Copy)]
@@ -86,16 +84,11 @@ pub fn checked_fallback_runs<'a, 'f>(
     Ok(resolved)
 }
 
-/// The stretches of a run as a browser sets them with the run's font-family list, which is the
-/// run's own face, then the other designs of its family, then the fallback faces of
-/// [`fallback_faces`].
-///
-/// A character the run's face lacks is set in the first of those faces that covers it. The other
-/// designs of the family come in the order of nearest weight, then the same style, then the lighter
-/// weight, so a bold italic run borrows from the bold, then the italic, then the regular. A
-/// registered face carries the same order at the front of its fallback chain. Every other
-/// character stays in the run's face, where a character that no face covers is drawn with the
-/// face's own missing glyph. Consecutive characters in one face form one stretch, so the stretches
+/// A default family has the same coverage at every weight and slant. Missing characters
+/// use the first design in [`fallback_faces`] that covers them. Registered families try
+/// sibling designs first, ordered by weight distance, style match and lighter weight.
+/// Any uncovered character remains in the requested face and uses its missing glyph.
+/// Consecutive characters in one face form one stretch, so the stretches
 /// follow each other in the order of the text and cover all of it. A run without any such character
 /// comes back as itself, and so does an empty run, which keeps its place in the embedded subsets.
 /// A run in a fallback face is not split.
@@ -182,8 +175,8 @@ fn find_fallback(primary: &Face, character: char) -> &Face {
             .find(|fallback| fallback.covers(character))
             .unwrap_or(primary)
     } else {
-        default_style_fallbacks(primary)
-            .chain(fallback_faces())
+        fallback_faces()
+            .into_iter()
             .find(|fallback| fallback.covers(character))
             .unwrap_or(primary)
     }

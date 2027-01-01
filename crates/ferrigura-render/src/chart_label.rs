@@ -193,20 +193,6 @@ impl ChartLabel {
             .fold(0.0, f64::max)
     }
 
-    /// The upright bold face of a run, if the label has one. A chart's emphasized text
-    /// (`font-weight` 600) draws in that face once the face is embedded, so the chart subsets that
-    /// text in it too ([`emphasis_face`]).
-    fn bold_face(&self) -> Option<&ferrigura_text::Face> {
-        self.layout
-            .lines
-            .iter()
-            .flat_map(|line| &line.runs)
-            .find(|run| {
-                !run.code && run.weight == FontWeight::Bold && run.style == FontStyle::Normal
-            })
-            .map(|run| &*run.face)
-    }
-
     /// The runs of the label, to subset the fonts for.
     pub(crate) fn text_runs(&self) -> Vec<Run<'_, '_>> {
         self.layout.text_runs()
@@ -258,18 +244,17 @@ impl ChartLabel {
     }
 }
 
-/// The upright bold face that `labels` embed, if any. Text a chart draws at `font-weight` 600 in
-/// the default faces takes that face once it is embedded, instead of a bolder rendering of the
-/// regular one, so the chart subsets that text in it too.
-pub(crate) fn emphasis_face<'a>(
-    labels: &mut dyn Iterator<Item = &'a ChartLabel>,
-) -> Option<&'a ferrigura_text::Face> {
-    for label in labels {
-        if let Some(face) = label.bold_face() {
-            return Some(face);
-        }
+/// Plain chart titles and values use the same face whether neighboring labels contain markup or not.
+pub(crate) fn emphasis_face(primary: &ferrigura_text::Face) -> &ferrigura_text::Face {
+    if primary.family() == ferrigura_text::FontFamily::Sans {
+        ferrigura_text::face(
+            ferrigura_text::FontFamily::Sans,
+            FontWeight::Number(600),
+            FontStyle::Normal,
+        )
+    } else {
+        primary
     }
-    None
 }
 
 /// `text` with its white space collapsed and trimmed, as a label's line is read.

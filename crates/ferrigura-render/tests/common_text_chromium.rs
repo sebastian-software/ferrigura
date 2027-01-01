@@ -9,7 +9,7 @@
 use ferrigura_render::common::text::{
     MeasureError, TextMemo, TextStyle, WrapStyle, collapse_white_space, split_line_breaks,
 };
-use ferrigura_text::{FontFamily, FontStyle, FontWeight, face, layout_width, measure, text_box};
+use ferrigura_text::{FontStyle, FontWeight, layout_width, measure, text_box};
 use serde_json::Value;
 
 const FIXTURE: &str = include_str!("fixtures/common-chromium.json");
@@ -24,9 +24,28 @@ fn fixture() -> Value {
     serde_json::from_str(FIXTURE).expect("the fixture is valid JSON")
 }
 
+// These measurements were recorded with Lexica's 400 and 700 faces. Resolve the
+// recording against those same files, independently of the current default family.
+fn recorded_fonts() -> ferrigura_render::fonts::FontContext {
+    static FONTS: std::sync::LazyLock<ferrigura_render::fonts::FontContext> =
+        std::sync::LazyLock::new(|| {
+            let mut registry = ferrigura_text::FontRegistry::new();
+            for (weight, name) in [(FontWeight::Normal, "Regular"), (FontWeight::Bold, "Bold")] {
+                let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
+                    "../ferrigura-text/tests/fixtures/lexica/LexicaUltralegible-{name}.ttf"
+                ));
+                registry
+                    .register_file("Lexica Ultralegible", file, weight, FontStyle::Normal)
+                    .unwrap();
+            }
+            ferrigura_render::fonts::FontContext::new(Some(&std::sync::Arc::new(registry)), FAMILY)
+        });
+    FONTS.clone()
+}
+
 fn style_of(entry: &Value) -> TextStyle {
     TextStyle {
-        fonts: ferrigura_render::fonts::FontContext::bundled(),
+        fonts: recorded_fonts(),
         font_size: entry["fontSize"].as_f64().expect("font size"),
         font_weight: entry["fontWeight"].as_f64().expect("font weight"),
         font_family: entry["fontFamily"].as_str().unwrap_or(FAMILY).to_owned(),
@@ -267,7 +286,7 @@ fn raw_boxes_match_the_reference_drawn_by_draw_simple_text() {
         } else {
             FontWeight::Normal
         };
-        let sans = face(FontFamily::Sans, bold, FontStyle::Normal);
+        let sans = &recorded_fonts().face(bold, FontStyle::Normal).unwrap();
         // drawSimpleText replaces the breaks with spaces, and a line with no glyph has an empty box.
         let joined = split_line_breaks(text).join(" ");
         let shown = collapse_white_space(&joined);

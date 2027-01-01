@@ -14,12 +14,20 @@ export const BUNDLED_FONT_DIR = fileURLToPath(
   new URL('../../../crates/ferrigura-text/tests/fixtures/defaults/fonts/', import.meta.url)
 );
 
-/** The four Lexica Ultralegible styles, the text face of labels. */
-export const LEXICA_FILES = [
-  'LexicaUltralegible-Regular.ttf',
-  'LexicaUltralegible-Italic.ttf',
-  'LexicaUltralegible-Bold.ttf',
-  'LexicaUltralegible-BoldItalic.ttf',
+/** The twelve Ferrigura Sans designs, the text face of labels. */
+export const SANS_FILES = [
+  'FerriguraSans-Light.ttf',
+  'FerriguraSans-LightItalic.ttf',
+  'FerriguraSans-Regular.ttf',
+  'FerriguraSans-Italic.ttf',
+  'FerriguraSans-Medium.ttf',
+  'FerriguraSans-MediumItalic.ttf',
+  'FerriguraSans-575.ttf',
+  'FerriguraSans-575Italic.ttf',
+  'FerriguraSans-SemiBold.ttf',
+  'FerriguraSans-SemiBoldItalic.ttf',
+  'FerriguraSans-Bold.ttf',
+  'FerriguraSans-BoldItalic.ttf',
 ] as const;
 
 /** The four Atkinson Hyperlegible Mono styles, the face of code. */
@@ -50,13 +58,13 @@ export function faceCoverage(file: string): Set<number> {
 }
 
 /**
- * The code points a label can draw: the four Lexica styles and the three fallback faces, as
+ * The code points a label can draw: the twelve Ferrigura Sans designs and the three fallback faces, as
  * `ferrigura-text` sets a label's text. Atkinson Mono is the face of code and is not a fallback of a
  * label, so a character only the mono face covers is not counted here.
  */
 export function labelCoverage(): Set<number> {
   const covered = new Set<number>();
-  for (const file of [...LEXICA_FILES, ...FALLBACK_FILES]) {
+  for (const file of [...SANS_FILES, ...FALLBACK_FILES]) {
     for (const code of faceCoverage(file)) {
       covered.add(code);
     }

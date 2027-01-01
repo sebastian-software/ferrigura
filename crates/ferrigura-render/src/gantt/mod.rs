@@ -232,7 +232,7 @@ pub(super) struct Texts {
     custom_runs: Vec<(String, crate::fonts::FontFace)>,
     /// The labels of several lines or styled runs, which carry their own faces.
     labels: Vec<ChartLabel>,
-    /// The text drawn at weight 600, which takes the bold face once a label embeds it.
+    /// The text drawn at weight 600, in the semibold face.
     emphasis: Vec<String>,
 }
 
@@ -271,11 +271,10 @@ impl Texts {
                 },
             })
             .chain(self.labels.iter().flat_map(ChartLabel::text_runs))
-            .chain(
-                emphasis_face(&mut self.labels.iter())
-                    .into_iter()
-                    .flat_map(|face| self.emphasis.iter().map(move |text| Run { text, face })),
-            )
+            .chain(self.emphasis.iter().map(|text| Run {
+                text,
+                face: emphasis_face(regular),
+            }))
             .collect()
     }
 }

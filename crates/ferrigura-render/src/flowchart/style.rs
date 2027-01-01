@@ -725,7 +725,7 @@ mod tests {
             weight: None,
             data_fingerprint: None,
             style: None,
-            source_name: "Lexica Ultralegible".to_owned(),
+            source_name: "Ferrigura Sans".to_owned(),
             family: ferrigura_text::FontFamily::Sans,
             name: "fg-0123456789abcdef-sans".to_owned(),
             css_family: "\"fg-0123456789abcdef-sans\"".to_owned(),
