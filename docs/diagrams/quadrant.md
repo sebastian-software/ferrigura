@@ -12,7 +12,7 @@ Ferrigura draws a quadrant chart in its own look ([0023](../decisions/0023-the-d
 | Quadrants                    | The tints of the first four colors of the series palette (`quadrant1Fill` to `quadrant4Fill`): blue, teal, amber, violet             |
 | Borders                      | The background color, so the quadrants stand apart by a gap (`quadrantInternalBorderStrokeFill`, `quadrantExternalBorderStrokeFill`) |
 | Quadrant labels, axis labels | The muted `titleColor`                                                                                                               |
-| Points                       | The first series color; their labels in the text color                                                                               |
+| Points                       | The first series color; their labels use the text color at 14 px unless `quadrantChart.pointLabelFontSize` is set                    |
 
 The chart's colors are presentation attributes, so `colorScheme: auto` draws the light set.
 

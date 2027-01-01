@@ -166,6 +166,10 @@ fn unresolved_registered_face_and_empty_box_match_documented_behavior() {
         "{debug}"
     );
     assert_eq!(font_metrics(invalid, 16.0), Err(TextError::InvalidFont));
+    assert_eq!(
+        ferrigura_text::measure::tabular_width(invalid, "123", 16.0),
+        Err(TextError::InvalidFont)
+    );
     assert_eq!(text_box(invalid, 16.0), Err(TextError::InvalidFont));
     assert_eq!(
         measure_box(invalid, "hello", 16.0),

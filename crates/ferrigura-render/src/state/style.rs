@@ -104,11 +104,13 @@ pub(super) fn diagram_style_sheet(
     let font_size = tokens.font_size.text().unwrap_or_else(|| "16px".to_owned());
     let stroke_width = tokens.stroke_width.text().unwrap_or_else(|| "1".to_owned());
     let shadow: Cow<'_, str> = match tokens.drop_shadow.text() {
-        Some(shadow) if !shadow.is_empty() => Cow::Owned(shadow.replacen(
-            "url(#drop-shadow)",
-            &format!("url(#{svg_id}-drop-shadow)"),
-            1,
-        )),
+        Some(shadow) if !shadow.is_empty() && shadow != "url(#drop-shadow)" => {
+            Cow::Owned(shadow.replacen(
+                "url(#drop-shadow)",
+                &format!("url(#{svg_id}-drop-shadow)"),
+                1,
+            ))
+        }
         _ => Cow::Borrowed("none"),
     };
     let stroke_neo: Cow<'_, str> = if tokens.use_gradient.truthy() {

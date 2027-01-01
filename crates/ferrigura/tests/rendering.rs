@@ -1970,10 +1970,9 @@ fn a_state_loops_beside_itself_and_beside_its_note() {
     let svg = renderer.render_with(text, &default(None)).unwrap();
     let pending = state_box(&svg, "Pending");
     let middle = (pending.0 + pending.2 / 2.0, pending.1 + pending.3 / 2.0);
-    // The state keeps its height, as high as its neighbor, and the ends of the loop are half its
-    // side apart.
+    // The loop uses the standard port pitch on a full-height state.
     assert_eq!(pending.3, state_box(&svg, "Paid").3);
-    let (loop_box, _) = assert_loop_beside(&svg, "edge1", middle, LoopSide::Right, pending.3 / 2.0);
+    let (loop_box, _) = assert_loop_beside(&svg, "edge1", middle, LoopSide::Right, 20.0);
     assert!((loop_box.0 - (pending.0 + pending.2)).abs() < 1e-6);
     // A note on the right puts the loop on the left; the note keeps its place beside the state.
     let noted = text.replace(
@@ -1983,7 +1982,7 @@ fn a_state_loops_beside_itself_and_beside_its_note() {
     let svg = renderer.render_with(&noted, &default(None)).unwrap();
     let pending = state_box(&svg, "Pending");
     let middle = (pending.0 + pending.2 / 2.0, pending.1 + pending.3 / 2.0);
-    let (loop_box, _) = assert_loop_beside(&svg, "edge1", middle, LoopSide::Left, pending.3 / 2.0);
+    let (loop_box, _) = assert_loop_beside(&svg, "edge1", middle, LoopSide::Left, 20.0);
     let note = note_box(&svg, "Pending");
     assert!(note.0 > pending.0 + pending.2, "{note:?}");
     assert!(!boxes_meet(loop_box, note));
@@ -2221,10 +2220,10 @@ fn an_entity_box_measures_its_styled_font_size() {
     let diagram = "erDiagram\n  CUSTOMER {\n    string name\n  }\n";
     for (style, width) in [
         ("", "150"),
-        ("  style CUSTOMER font-size:24px\n", "177.609375"),
+        ("  style CUSTOMER font-size:24px\n", "199.609375"),
         (
             "  classDef large font-size:24px\n  class CUSTOMER large\n",
-            "177.609375",
+            "199.609375",
         ),
     ] {
         let svg = renderer
@@ -3198,11 +3197,10 @@ fn body_text_is_regular_and_only_titles_are_bold() {
             .all(|style| style.contains("font-weight: 700;"))
     );
 
-    // Only a class's name and a mindmap's root are bold; a mindmap's main branches and an
-    // entity's key badges are regular.
+    // Card names and a mindmap's root use the heavier face. Fields and key badges stay regular.
     let class = "classDiagram\n  class Exporter {\n    +run()\n  }\n";
     let class = renderer.render_with(class, &default(None)).unwrap();
-    assert!(attribute_values(&class, "font-weight").contains(&"bold"));
+    assert!(attribute_values(&class, "font-weight").contains(&"600"));
     let mindmap = "mindmap\n  Release\n    Code\n      Tests\n    Docs\n";
     let mindmap = renderer.render_with(mindmap, &default(None)).unwrap();
     assert_eq!(
@@ -3215,7 +3213,13 @@ fn body_text_is_regular_and_only_titles_are_bold() {
     );
     let er = "erDiagram\n  USER {\n    int id PK\n    int team FK\n  }\n";
     let er = renderer.render_with(er, &default(None)).unwrap();
-    assert!(!attribute_values(&er, "font-weight").contains(&"bold"));
+    assert_eq!(
+        attribute_values(&er, "font-weight")
+            .into_iter()
+            .filter(|w| *w == "600")
+            .count(),
+        1
+    );
 }
 
 #[test]
@@ -3475,5 +3479,58 @@ fn only_automatic_value_axes_with_bars_expand_to_zero() {
         }
         // The same endpoints as the data can also be an explicit, cropped range.
         assert!(draw("45 --> 60", "bar [45, 60]") != draw("", "bar [45, 60]"));
+    }
+}
+
+#[test]
+fn state_names_get_room_and_transitions_share_one_gap() {
+    let source = "stateDiagram-v2\n Draft --> Review : submit\n";
+    let svg = render_default(source, &Value::empty_object(), None);
+    let draft = state_box(&svg, "Draft");
+    let review = state_box(&svg, "Review");
+    assert_eq!(draft.3, 46.0);
+    assert_eq!(draft.3, review.3);
+    let gap = review.1 - draft.1 - draft.3;
+    assert!((44.0..80.0).contains(&gap), "{gap}");
+    assert!(!style_sheet(&svg).contains("filter:url(#d-drop-shadow)"));
+    for settings in [
+        serde_json::json!({"fontSize": 21}),
+        serde_json::json!({"themeVariables":{"fontSize": "21px"}}),
+    ] {
+        let custom = render_default(source, &Value::from(settings), None);
+        assert!(state_box(&custom, "Draft").3 > draft.3);
+    }
+}
+
+#[test]
+fn an_er_row_aligns_neighboring_tables_without_stretching_small_cards() {
+    let text = "erDiagram\n direction LR\n A ||--|| B : joins\n B ||--|| C : owns\n A {\n int id PK\n }\n B {\n int id PK\n string name\n }\n C {\n int id PK\n int a\n int b\n }\n";
+    let svg = render_default(text, &Value::empty_object(), None);
+    let height = |name| {
+        attribute_of_class(&entity(&svg, name), "outline", "height")[0]
+            .parse::<f64>()
+            .unwrap()
+    };
+    assert_eq!(height("B"), height("C"));
+    assert!(height("A") < height("B"));
+}
+
+#[test]
+fn an_invalid_xy_plot_reports_a_parse_error_before_scaling() {
+    let renderer = Renderer::new(&Value::empty_object());
+    assert!(
+        renderer
+            .render_with("xychart\n bar [1, broken]\n", &default(None))
+            .is_err()
+    );
+}
+
+#[test]
+fn checking_bars_with_an_overflowing_number_does_not_require_a_finite_scale() {
+    let renderer = Renderer::new(&Value::empty_object());
+    let huge = "9".repeat(400);
+    for values in [huge.clone(), format!("1, {huge}")] {
+        let source = format!("xychart\n bar [{values}]\n");
+        assert!(renderer.diagram_warnings(&source).unwrap().is_empty());
     }
 }

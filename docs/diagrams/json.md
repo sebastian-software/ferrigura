@@ -61,7 +61,7 @@ A comma ends a declaration, except in the brackets of a function: `rgb(1, 2, 3)`
 
 ## Default look
 
-ferrigura draws a JSON diagram in its own look ([0023](../decisions/0023-the-default-rendering.md)): the boxes are the cards of the [ER diagram](./er.md#default-look), with a tinted header, a hairline outline and no shadow. JSON and YAML cards use 16 px text. An explicit `themeVariables.fontSize` takes precedence over `fontSize`, and both override the default.
+ferrigura draws a JSON diagram in its own look ([0023](../decisions/0023-the-default-rendering.md)): the boxes are the cards of the [ER diagram](./er.md#default-look), with a tinted header, a hairline outline and no shadow. JSON and YAML cards use 16 px text, 16 px of horizontal padding and rows at least 32 px tall. Headers use weight 600 with 12 px above and below the text. An explicit `themeVariables.fontSize` takes precedence over `fontSize`, and both override the default.
 
 | Element         | Default                                                                                                   | Theme variables                                                           |
 | --------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |

@@ -104,7 +104,7 @@
       "fileBase": "gallery-state",
       "source": "stateDiagram-v2\n  [*] --> Draft\n  state Editorial {\n    Draft --> Review: submit\n    Review --> Draft: request changes\n  }\n  Review --> Published: approve\n  Published --> Archived: retire\n  Archived --> [*]\n",
       "results": {
-        "ferrigura": { "width": 281, "height": 691 },
+        "ferrigura": { "width": 281, "height": 625 },
         "mermaid12": { "width": 206, "height": 707 },
         "mermaid13": { "width": 253, "height": 603 },
         "pele": { "width": 233, "height": 627 },
@@ -119,7 +119,7 @@
       "fileBase": "gallery-er",
       "source": "erDiagram\n  direction LR\n  CUSTOMER ||..o{ ORDER : places\n  ORDER ||--|{ LINE : contains\n  CUSTOMER {\n    uuid id PK\n    text name\n    text email UK\n  }\n  ORDER {\n    uuid id PK\n    uuid customer_id FK\n    date datePlaced\n    text status\n  }\n  LINE {\n    uuid order_id PK, FK\n    int number PK\n    text item\n    int quantity\n  }\n",
       "results": {
-        "ferrigura": { "width": 772, "height": 200 },
+        "ferrigura": { "width": 829, "height": 200 },
         "mermaid12": { "width": 815, "height": 215 },
         "mermaid13": { "width": 916, "height": 271 },
         "pele": { "width": 743, "height": 178 },
@@ -164,7 +164,7 @@
       "fileBase": "gallery-pie",
       "source": "pie title Diagrams in the guide\n  \"Flowchart\" : 42\n  \"Sequence\" : 18\n  \"Class\" : 9\n  \"State\" : 6\n",
       "results": {
-        "ferrigura": { "width": 539, "height": 354 },
+        "ferrigura": { "width": 542, "height": 354 },
         "mermaid12": { "width": 588, "height": 450 },
         "mermaid13": { "width": 589, "height": 450 },
         "pele": { "width": 372, "height": 296 },
@@ -256,7 +256,7 @@
       "fileBase": "hierarchy-state",
       "source": "stateDiagram-v2\n  [*] --> Draft\n  Draft --> Review : submit\n  Review --> Draft : request changes\n  Review --> Published : approve\n  Published --> Archived : archive\n  Archived --> [*]\n  note right of Review\n    Two editors read\n    every guide.\n  end note\n",
       "results": {
-        "ferrigura": { "width": 367, "height": 652 },
+        "ferrigura": { "width": 367, "height": 573 },
         "mermaid12": { "width": 347, "height": 729 },
         "mermaid13": { "width": 337, "height": 540 },
         "pele": { "width": 308, "height": 527 },

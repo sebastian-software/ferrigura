@@ -334,7 +334,7 @@ pub(super) fn class_box(input: &ShapeInput<'_>) -> Result<ClassBoxOutput, Render
         &data.text,
         font_size * super::CARD_NAME_SCALE,
         Anchor::Middle,
-        Some(FontWeight::Bold),
+        Some(FontWeight::Number(600)),
         FontStyle::Normal,
     )?;
     let mut marks = Vec::new();

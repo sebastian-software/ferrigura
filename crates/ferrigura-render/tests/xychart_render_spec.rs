@@ -357,3 +357,42 @@ fn the_root_is_as_wide_as_its_container_allows() {
         "{svg}"
     );
 }
+
+#[test]
+fn numeric_ticks_use_a_sparse_scale_and_share_the_bar_origin() {
+    let svg = draw("xychart\n x-axis [a, b]\n y-axis 0 --> 500\n bar [100, 430]\n");
+    let ticks = elements(&svg, "text", "font-variant-numeric:tabular-nums");
+    assert_eq!(ticks.len(), 6);
+    let zero = ticks.iter().find(|t| t.contains(">0</text>")).unwrap();
+    let origin = bar_ys(elements(&svg, "path", "stroke-width=\"0\"")[0])[0];
+    assert!(
+        zero.contains(&format!(", {origin}) rotate")),
+        "{zero} {origin}"
+    );
+}
+
+#[test]
+fn horizontal_bars_put_each_label_on_the_correct_side_of_zero() {
+    let text = "xychart horizontal\n x-axis [a,b,c,d]\n y-axis -100 --> 100\n bar [-80,-1,1,80]\n";
+    for outside in [false, true] {
+        let mut settings = labels_on();
+        settings.push(("showDataLabelOutsideBar", Value::Bool(outside)));
+        let svg = draw_with(text, &settings, false).unwrap();
+        let labels = elements(&svg, "text", "font-size=\"16px\"");
+        for (value, anchor) in [
+            ("-80", if outside { "end" } else { "start" }),
+            ("-1", "end"),
+            ("1", "start"),
+            ("80", if outside { "start" } else { "end" }),
+        ] {
+            let label = labels
+                .iter()
+                .find(|l| l.contains(&format!(">{value}</text>")))
+                .unwrap();
+            assert!(
+                label.contains(&format!("text-anchor=\"{anchor}\"")),
+                "{label}"
+            );
+        }
+    }
+}

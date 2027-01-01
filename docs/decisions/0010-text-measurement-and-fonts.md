@@ -44,6 +44,8 @@ Weighed and not chosen: converting text to paths (exact, but not selectable or a
 
 ## Consequences
 
+XY value labels and numeric columns in the pie legend use tabular digits. Measurement and font subsetting both apply the OpenType `tnum` feature, and the subset cache distinguishes tabular runs from ordinary text. Lexica Ultralegible keeps a slashed zero in both sets of figures. Its `zero` alternate reverses the slash.
+
 - `@font-face` rules are global to an HTML page, so two diagrams with different subsets under one family name would break each other's labels; hence the unique names per subset.
 - WebKit lays SVG text out from unkerned per-character widths and paints it kerned, so it can place a kerned run away from where it was measured. The labels of the unified renderer are therefore placed run by run with an explicit `x` and `text-anchor="start"` (`ferrigura-render/src/unified/label.rs`); the custom renderers keep the reference's `middle` and `end` anchors for their titles and labels, which WebKit may draw slightly off.
 - The default Twemoji subset omits the zero-width joiner (U+200D), emoji variation selector

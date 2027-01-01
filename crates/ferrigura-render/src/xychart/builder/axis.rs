@@ -66,6 +66,8 @@ pub struct Axis {
     fonts: crate::fonts::FontContext,
     markdown: bool,
     domain: Domain,
+    value_axis: bool,
+    bar_origin: bool,
     screen_scale: f64,
     title: String,
     config: AxisConfig,
@@ -136,6 +138,8 @@ impl Axis {
             fonts: crate::fonts::FontContext::bundled(),
             markdown: false,
             domain,
+            value_axis: false,
+            bar_origin: false,
             screen_scale,
             title: title.clone(),
             config: config.clone(),
@@ -153,12 +157,29 @@ impl Axis {
         }
     }
 
-    /// `getRange()`: the range inset by the outer padding at both ends.
+    /// A sparse numeric scale keeps the grid behind the data. A bar chart
+    /// beginning at zero shares that endpoint with the category axis.
+    pub(super) fn value_axis(mut self, bars: bool) -> Self {
+        self.value_axis = true;
+        self.bar_origin = bars && matches!(self.domain, Domain::Linear([0.0, _]));
+        self
+    }
+
+    fn tick_count(&self) -> f64 {
+        if self.value_axis { 5.0 } else { TICK_COUNT }
+    }
+
     fn get_range(&self) -> [f64; 2] {
-        [
-            self.range[0] + self.outer_padding,
-            self.range[1] - self.outer_padding,
-        ]
+        let inset = if self.bar_origin {
+            0.0
+        } else {
+            self.outer_padding
+        };
+        if self.position == AxisPosition::Left {
+            [self.range[0] + self.outer_padding, self.range[1] - inset]
+        } else {
+            [self.range[0] + inset, self.range[1] - self.outer_padding]
+        }
     }
 
     /// Updates the cached band scale to the current inset range.
@@ -215,7 +236,7 @@ impl Axis {
             Domain::Band { categories, .. } => categories.iter().cloned().map(Tick::Text).collect(),
             Domain::Linear(domain) => self
                 .linear_scale(*domain)
-                .ticks(TICK_COUNT)
+                .ticks(self.tick_count())
                 .into_iter()
                 .map(Tick::Value)
                 .collect(),
@@ -228,7 +249,7 @@ impl Axis {
         let range = self.get_range();
         let count = match &self.domain {
             Domain::Band { categories, .. } => categories.len(),
-            Domain::Linear(domain) => self.linear_scale(*domain).ticks(TICK_COUNT).len(),
+            Domain::Linear(domain) => self.linear_scale(*domain).ticks(self.tick_count()).len(),
         };
         (range[0] - range[1]).abs() / count as f64
     }
@@ -315,17 +336,25 @@ impl Axis {
             Domain::Linear(domain) => {
                 let texts: Vec<String> = self
                     .linear_scale(*domain)
-                    .ticks(TICK_COUNT)
+                    .ticks(self.tick_count())
                     .into_iter()
                     .map(js_number)
                     .collect();
-                max_dimension(
-                    &self.fonts,
-                    &texts,
-                    self.config.label_font_size,
-                    self.screen_scale,
-                    self.markdown,
-                )
+                let size = self.config.label_font_size;
+                let mut bounds =
+                    max_dimension(&self.fonts, &texts, size, self.screen_scale, self.markdown)?;
+                if self.value_axis {
+                    let face = self.fonts.face(
+                        ferrigura_text::FontWeight::Normal,
+                        ferrigura_text::FontStyle::Normal,
+                    )?;
+                    for text in texts {
+                        bounds.width = bounds
+                            .width
+                            .max(ferrigura_text::measure::tabular_width(&face, &text, size)?);
+                    }
+                }
+                Ok(bounds)
             }
         }
     }

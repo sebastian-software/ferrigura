@@ -416,3 +416,21 @@ fn chart_titles_keep_explicit_theme_settings() {
     let pie = render("pie title Revenue\n  \"Sales\" : 2\n", &settings).unwrap();
     assert!(pie.contains(".pieTitleText{text-anchor: start;font-size: 22px;"));
 }
+
+#[test]
+fn quadrant_points_follow_the_default_and_the_explicit_size() {
+    let source = "quadrantChart\n  Setup: [0.8, 0.75]\n";
+    for (settings, size) in [
+        (serde_json::json!({}), 14.0),
+        (
+            serde_json::json!({"quadrantChart":{"pointLabelFontSize":12}}),
+            12.0,
+        ),
+    ] {
+        let drawing = render(source, &Value::from(settings)).unwrap();
+        assert_eq!(
+            attribute(&find(&texts(&drawing), "Setup").tag, "font-size"),
+            Some(size)
+        );
+    }
+}

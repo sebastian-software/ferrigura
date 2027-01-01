@@ -438,3 +438,29 @@ quadrantChart
         assert_valid_svg(&svg, mode);
     }
 }
+
+#[test]
+fn empty_donut_keeps_zero_percentages_in_the_numeric_column() {
+    let pie = pie_syntax::parse("pie\n  \"Draft\" : 0\n  \"Review\" : 0\n").unwrap();
+    let (config, globals, light, _) = setup("classic", Theme::ReduxColor, |_| {});
+    let svg = pie::render_with_ring(
+        &Context {
+            fonts: None,
+            diagram: &pie,
+            section: &config.pie,
+            globals: &globals,
+            theme: ThemeView {
+                light: &light,
+                dark: None,
+            },
+            id: "empty",
+        },
+        None,
+        true,
+    )
+    .unwrap();
+    assert_eq!(svg.matches(">0%</text>").count(), 2);
+    assert!(svg.contains(".legend text[text-anchor=end]{font-variant-numeric:tabular-nums;"));
+    assert!(!svg.contains("<path class=\"pieCircle"));
+    assert!(!svg.contains(">NaN%"));
+}

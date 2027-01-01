@@ -563,12 +563,23 @@ fn render_quadrant_chart(
     prepared: &Prepared<'_>,
     _options: &RenderOptions,
 ) -> Result<String, RenderError> {
-    let typed_config = &prepared.view.config;
+    let mut section = prepared.view.config.quadrant_chart.clone();
+    if ![prepared.site.settings(), &prepared.directive]
+        .iter()
+        .any(|layer| {
+            layer
+                .get("quadrantChart")
+                .and_then(|chart| chart.get("pointLabelFontSize"))
+                .is_some()
+        })
+    {
+        section.point_label_font_size = 14.0;
+    }
     let id = prepared.id.as_str();
     quadrant_chart_render::render(&Context {
         fonts: prepared.fonts,
         diagram: &parse_quadrant_chart(prepared)?,
-        section: &typed_config.quadrant_chart,
+        section: &section,
         globals: &prepared.view.globals,
         theme: prepared.theme(),
         id,

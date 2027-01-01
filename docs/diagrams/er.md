@@ -6,33 +6,33 @@ An entity relationship diagram draws entities with their attributes and the rela
 
 The renderer uses the [shared layout pipeline](./flowchart.md#default-look) and [ferrigura's rendering rules](../decisions/0023-the-default-rendering.md).
 
-| Element            | Default                                                                                                                                                                    |
-| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Entity box         | Flat outline with a 13 px corner radius, 10 px horizontal padding and a minimum width of 150 px                                                                            |
-| Name               | Left-aligned at 18 px on a blue header, with 12 px above and below; without attributes it wraps between words at `er.wrappingWidth` (120), and a wider word stays whole    |
-| Attribute rows     | At least 32 px tall. Only the header has a dividing line.                                                                                                                  |
-| Columns            | Name, type, keys and comment. Only populated columns take space.                                                                                                           |
-| Attribute name     | 16 px                                                                                                                                                                      |
-| Type               | Muted monospace at 14 px, with literal angle brackets around generic parameters                                                                                            |
-| Keys               | Separate right-aligned badges at 14 px for PK (green), FK (blue) and UK (amber), including combined keys                                                                   |
-| Comment            | Muted at 14 px                                                                                                                                                             |
-| Text               | Markdown, as `er.markdownAlwaysOn` is on by default; a lone `*id` keeps its asterisk                                                                                       |
-| Entities           | Neutral: no role and no palette slot, whatever the theme                                                                                                                   |
-| Relation           | `lineColor` at the edge's 1.5 px; identifying solid, non-identifying dashed (5 on, 4 off)                                                                                  |
-| Exactly one        | Two bars 5 px apart                                                                                                                                                        |
-| Zero or one        | A bar and a ring                                                                                                                                                           |
-| One or more        | A crow's foot and a bar                                                                                                                                                    |
-| Zero or more       | A crow's foot and a ring                                                                                                                                                   |
-| Straight end       | ELK reserves 40 px before the first turn                                                                                                                                   |
-| Relationship label | Above a straight horizontal line outside groups, otherwise in a gap in the line                                                                                            |
-| Relation to itself | A loop 40 px out from the entity                                                                                                                                           |
-| Subgraph           | Neutral `clusterBkg`, corner radius 12, no shadow, a top border legend inset by 24 as in a flowchart; `groupTitlePosition` (`er.` or top level) moves it as in a flowchart |
+| Element            | Default                                                                                                                                                                                |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Entity box         | Flat outline with a 13 px corner radius, 16 px horizontal padding and a minimum width of 150 px                                                                                        |
+| Name               | Left-aligned at 18 px and weight 600 on a blue header, with 12 px above and below; without attributes it wraps between words at `er.wrappingWidth` (120), and a wider word stays whole |
+| Attribute rows     | At least 32 px tall. Only the header has a dividing line.                                                                                                                              |
+| Columns            | Name, type, keys and comment. Only populated columns take space.                                                                                                                       |
+| Attribute name     | 16 px                                                                                                                                                                                  |
+| Type               | Muted monospace at 14 px, at least 18 px from the name, with literal angle brackets around generic parameters                                                                          |
+| Keys               | Separate right-aligned badges at 12 px for PK (green), FK (blue) and UK (amber), including combined keys                                                                               |
+| Comment            | Muted at 14 px                                                                                                                                                                         |
+| Text               | Markdown, as `er.markdownAlwaysOn` is on by default; a lone `*id` keeps its asterisk                                                                                                   |
+| Entities           | Neutral: no role and no palette slot, whatever the theme                                                                                                                               |
+| Relation           | `lineColor` at the edge's 1.5 px; identifying solid, non-identifying dashed (5 on, 4 off)                                                                                              |
+| Exactly one        | Two bars 5 px apart                                                                                                                                                                    |
+| Zero or one        | A bar and a ring                                                                                                                                                                       |
+| One or more        | A crow's foot and a bar                                                                                                                                                                |
+| Zero or more       | A crow's foot and a ring                                                                                                                                                               |
+| Straight end       | ELK reserves 40 px before the first turn                                                                                                                                               |
+| Relationship label | Above a straight horizontal line outside groups, otherwise in a gap in the line                                                                                                        |
+| Relation to itself | A loop 40 px out from the entity                                                                                                                                                       |
+| Subgraph           | Neutral `clusterBkg`, corner radius 12, no shadow, a top border legend inset by 24 as in a flowchart; `groupTitlePosition` (`er.` or top level) moves it as in a flowchart             |
 
 The line stops 4 px short of the outline. The three prongs of a crow's foot meet 13 px back from that endpoint. The ring has a radius of 4.25 px and a fill matching the page background.
 
 Relationships of one entity with the same cardinalities at both ends, the same line and no label run together and share the marker at that entity, as the [merged edges](./flowchart.md#merged-edges) of a flowchart do.
 
-Entities share one header color. Key labels keep their meaning when printed in grayscale.
+Entities share one header color. Adjacent tables in a horizontal chain or sibling group can grow by up to one row (32 px) to align their top and bottom edges before routing. Bare names keep their own height. Key labels keep their meaning when printed in grayscale.
 
 The neo look, the ER diagram's default, writes a dash array on every relation's path; the default's rule for a dashed relation is `!important`, so its 5 and 4 win. An ER relation has no style of its own in the syntax, so no user style is overruled.
 

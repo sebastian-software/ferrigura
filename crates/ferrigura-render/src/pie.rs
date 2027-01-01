@@ -18,7 +18,7 @@ use ferrigura_model::pie::{PieDiagram, PieSection};
 use ferrigura_model::theme::{ThemeTokens, Token};
 use ferrigura_syntax::label::quoted_markdown;
 use ferrigura_text::{
-    EmbeddedFamily, FontStyle, FontWeight, Run, embed_runs, layout_width, measure, measure_box,
+    EmbeddedFamily, FontStyle, FontWeight, Run, layout_width, measure, measure_box,
 };
 
 use crate::RenderError;
@@ -200,8 +200,16 @@ pub fn render_with_ring(
             } else {
                 "0%".to_owned()
             };
-            value_width = value_width.max(measure_box(&sans, &value, legend_size)?.width());
-            percent_width = percent_width.max(measure_box(&sans, &percent, legend_size)?.width());
+            value_width = value_width.max(ferrigura_text::measure::tabular_width(
+                &sans,
+                &value,
+                legend_size,
+            )?);
+            percent_width = percent_width.max(ferrigura_text::measure::tabular_width(
+                &sans,
+                &percent,
+                legend_size,
+            )?);
             values.push((value, percent));
         }
     }
@@ -359,7 +367,7 @@ pub fn render_with_ring(
             });
         }
     }
-    let families = embed_runs(&runs)?;
+    let families = ferrigura_text::embed::embed_with_figures(&runs, ring)?;
     let family_name = sans.css_reference().unwrap_or_else(|| {
         families.first().map_or_else(
             || "\"sans-serif\"".to_owned(),
@@ -841,6 +849,7 @@ fn style_element(
 #{id} .pieOuterCircle{{stroke: var(--pieOuterStrokeColor);stroke-width: {outer_stroke_width};fill: none;}}\
 #{id} .pieTitleText{{text-anchor: start;font-size: {title_size};fill: var(--pieTitleTextColor);font-family: {family};}}\
 #{id} .slice{{font-family: {family};fill: var(--pieSectionTextColor);font-size: {section_size};}}\
+#{id} .legend text[text-anchor=end]{{font-variant-numeric:tabular-nums;}}\
 #{id} .legend text{{fill: var(--pieLegendTextColor);font-family: {family};font-size: {legend_size};}}\
 #{id} text{{white-space: pre;}}"
     );

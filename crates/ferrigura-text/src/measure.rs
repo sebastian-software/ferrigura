@@ -802,6 +802,26 @@ pub(crate) fn shape_run(
     plans: Option<&ShapePlans>,
     text: &str,
 ) -> Result<ShapedRun, TextError> {
+    shape_with_features(font, plans, text, &[])
+}
+
+/// Measures numeric chart labels in one face with equal-width digits.
+///
+/// # Errors
+/// Returns an error when the font cannot be loaded or shaped.
+pub fn tabular_width(face: &Face, text: &str, size: f64) -> Result<f64, TextError> {
+    let font = face.font()?;
+    let features = [harfrust::Feature::new(harfrust::Tag::new(b"tnum"), 1, ..)];
+    let run = shape_with_features(font, None, text, &features)?;
+    Ok(run.advance as f64 * size / f64::from(font.units_per_em()))
+}
+
+fn shape_with_features(
+    font: &Font,
+    plans: Option<&ShapePlans>,
+    text: &str,
+    features: &[harfrust::Feature],
+) -> Result<ShapedRun, TextError> {
     let shaper = ShaperFont::new(font);
     let mut buffer = SHAPE_BUFFER
         .with(|slot| slot.borrow_mut().take())
@@ -813,7 +833,7 @@ pub(crate) fn shape_run(
     shape(
         &shaper,
         &mut buffer,
-        ShapeOptions::new().plan(plan.as_deref()),
+        ShapeOptions::new().plan(plan.as_deref()).features(features),
     )
     .map_err(|error| TextError::Shape(format!("{error:?}")))?;
     let mut pen: i64 = 0;

@@ -856,7 +856,16 @@ fn measure_label(
                 runs.push(LabelRun {
                     face: face.clone(),
                     text,
-                    weight: face.weight(),
+                    // Preserve the requested CSS weight for bundled card headings.
+                    // Registered families refer to the specific measured design.
+                    weight: if spec.is_node
+                        && inherited == Some(FontWeight::Number(600))
+                        && face.css_variable().is_none()
+                    {
+                        FontWeight::Number(600)
+                    } else {
+                        face.weight()
+                    },
                     style: face.style(),
                     x,
                     width: run_width,

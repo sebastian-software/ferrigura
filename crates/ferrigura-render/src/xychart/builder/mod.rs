@@ -127,8 +127,24 @@ impl<'a> Orchestrator<'a> {
                 config.screen_scale,
             )
             .with_fonts(config.fonts.clone())
-            .with_markdown(config.markdown),
+            .with_markdown(config.markdown)
+            .value_axis(
+                data.plots
+                    .iter()
+                    .any(|plot| matches!(plot, PlotData::Bar { .. })),
+            ),
         }
+    }
+
+    // Spend only spare space on the trailing gutter. Respect the
+    // reserved plot size and keep axis-free sparklines full width.
+    fn extra_plot_width(&self, available: f64) -> f64 {
+        let gutter = if self.config.y_axis.show_label {
+            16.0
+        } else {
+            0.0
+        };
+        (available - gutter).max(0.0)
     }
 
     fn has_bar(&self) -> bool {
@@ -181,9 +197,7 @@ impl<'a> Orchestrator<'a> {
             height: chart_height,
         })?;
         available_width -= legend_space.width;
-        if available_width > 0.0 {
-            chart_width += available_width;
-        }
+        chart_width += self.extra_plot_width(available_width);
         if available_height > 0.0 {
             chart_height += available_height;
         }
@@ -258,9 +272,7 @@ impl<'a> Orchestrator<'a> {
             height: chart_height,
         })?;
         available_width -= legend_space.width;
-        if available_width > 0.0 {
-            chart_width += available_width;
-        }
+        chart_width += self.extra_plot_width(available_width);
         if available_height > 0.0 {
             chart_height += available_height;
         }

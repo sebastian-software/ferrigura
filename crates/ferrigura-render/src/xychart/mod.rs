@@ -9,7 +9,7 @@ mod config;
 use ferrigura_model::config::XYChartConfig;
 use ferrigura_model::value::NumberText;
 use ferrigura_model::xychart::XyChartDiagram;
-use ferrigura_text::{EmbeddedFamily, FontStyle, FontWeight, Run, embed_runs};
+use ferrigura_text::{EmbeddedFamily, FontStyle, FontWeight, Run};
 
 use crate::RenderError;
 use crate::a11y;
@@ -225,7 +225,7 @@ pub fn render_with_tone(
         let mut grid = Element::new("g")
             .with("class", "chart-grid")
             .with("stroke", theme.title_color.clone())
-            .with("opacity", "0.14");
+            .with("opacity", "0.11");
         for shape in &shapes {
             if let Drawable::Text { groups, data } = shape
                 && groups.len() == 2
@@ -422,9 +422,22 @@ pub fn render_with_tone(
                     if let Some(rich) = rich {
                         labels.push(rich);
                     }
+                    if shape.groups().get(1).is_some_and(|group| group == "label")
+                        && shape.groups()[0]
+                            == if config.horizontal {
+                                "top-axis"
+                            } else {
+                                "left-axis"
+                            }
+                    {
+                        element.set("style", "font-variant-numeric:tabular-nums");
+                    }
                     if title {
                         element.set("text-anchor", "start");
-                        element.set("transform", format!("translate(6, {})", NumberText(text.y)));
+                        element.set(
+                            "transform",
+                            format!("translate(10, {})", NumberText(text.y)),
+                        );
                         element.set("font-weight", emphasized);
                     }
                     if plot
@@ -451,7 +464,7 @@ pub fn render_with_tone(
                         element.set_num("stroke-width", path.stroke_width.max(2.6));
                         element.set("stroke-linejoin", "round");
                     } else if shape.groups().first().is_some_and(|g| g.ends_with("-axis")) {
-                        element.set("opacity", "0.23");
+                        element.set("opacity", "0.18");
                     }
                     if plot && let Some(drawing) = &mut drawing {
                         let (svg, timing) = drawing.path(
@@ -559,7 +572,7 @@ pub fn render_with_tone(
             face,
         });
     }
-    let families: Vec<EmbeddedFamily> = embed_runs(&runs)?;
+    let families: Vec<EmbeddedFamily> = ferrigura_text::embed::embed_with_figures(&runs, true)?;
     let font_family = primary.css_reference().unwrap_or_else(|| {
         families.first().map_or_else(
             || {

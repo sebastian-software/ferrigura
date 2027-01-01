@@ -4,7 +4,7 @@ The xychart draws lines and bars over a band or a linear x-axis and a linear y-a
 
 ## Default look
 
-Ferrigura draws an XY chart in its own look ([0023](../decisions/0023-the-default-rendering.md), [flowchart](./flowchart.md#default-look)). It draws grid lines at the value labels and markers along the line. In mixed plots the bars recede behind the line unless they carry data labels. A single line gets automatic values where space permits if all plots have identical data and no explicit labels are present. A custom `xyChart` group overrides individual theme keys.
+Ferrigura draws an XY chart in its own look ([0023](../decisions/0023-the-default-rendering.md), [flowchart](./flowchart.md#default-look)). The value axis targets five intervals, with tabular digits and a grid line at each tick. A bar chart whose range starts at zero uses the axis itself as the baseline. Markers follow the line. In mixed plots the bars recede behind the line unless they carry data labels. A single line gets automatic values where space permits if all plots have identical data and no explicit labels are present. A custom `xyChart` group overrides individual theme keys.
 
 An automatic value axis includes zero whenever the chart contains bars, even alongside lines. A chart with only lines keeps the data range. An explicit range always wins.
 
@@ -104,7 +104,7 @@ The texts of the chart are written as SVG `<text>` with the resolved face, embed
 - **Bar labels use the value of their own bar.** The reference reads `plots[0]` even when the first plot is a line. Ferrigura skips missing values. A chart without plots still fails to render.
 - **The data label color is `#131300` in every theme of the reference.** The shipped themes do not set `dataLabelColor`, so the DB merges it from the classic default theme. The default look sets its own.
 - **A bar with no value** has no `y` and `height="NaN"`; a horizontal bar below an axis minimum of zero has a negative width; both are written as the reference's `rect`, which no viewer draws. Duplicate categories and plots before a band axis sit at the first position.
-- **The axes are inset by an outer padding at both ends**, so zero stands off the edge of the plot by that padding, and so does the smallest value of an axis without zero. On a linear x-axis the bar width follows the tick distance, not the point distance. A band axis with one category puts it in the middle, and a zero-width domain maps everything to the middle.
+- **Outer padding** applies at both ends of an axis except at the start of a bar chart's value range when that start is zero. On a linear x-axis the bar width follows the tick distance, not the point distance. A band axis with one category puts it in the middle, and a zero-width domain maps everything to the middle.
 - **The outer padding is set before the fit check** of the labels: a row of labels that does not fit is hidden, but its padding still moves the plot.
 - **Line paths are rounded to three decimals** (d3-path `digits` 3), axes and bars are not; a single-point line is closed with `Z`; a `NaN` coordinate is written as `NaN`.
 - **The left axis line has the class `axisl-line`**, a typo of the reference that ferrigura keeps.

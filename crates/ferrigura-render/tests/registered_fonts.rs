@@ -132,8 +132,8 @@ fn the_title_and_the_labels_of_a_unified_diagram_name_the_registered_family() {
     let source = format!("{title}erDiagram\nShop ||--o{{ Bank : pays");
     let diagram = ferrigura_syntax::er::parse(&source).expect("the diagram parses");
     let svg = er::render(&setup.context(&diagram, &section)).expect("renders");
-    let texts = ["Storefront", "Shop", "Bank", "pays"];
-    assert_family(&setup, &svg, FontWeight::Normal, &texts);
+    assert_family(&setup, &svg, FontWeight::Normal, &["Storefront", "pays"]);
+    assert_family(&setup, &svg, FontWeight::Number(600), &["Shop", "Bank"]);
 
     let source = format!("{title}stateDiagram-v2\nShop --> Bank");
     let diagram = ferrigura_syntax::state::parse(&source).expect("the diagram parses");

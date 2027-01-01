@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 
 use ferrigura_model::er::ErAttribute;
 use ferrigura_syntax::class::parse_generic_types;
-use ferrigura_text::FontStyle;
+use ferrigura_text::{FontStyle, FontWeight};
 
 use super::util::{self, attribute};
 use super::{Intersect, ShapeInput, ShapeOutput};
@@ -16,14 +16,14 @@ use crate::unified::geom::BBox;
 use crate::unified::label::{Anchor, LabelLayout, LabelSpec, layout_keeping_words, layout_type};
 
 const RADIUS: f64 = 13.0;
-const PADDING_X: f64 = 10.0;
+const PADDING_X: f64 = 16.0;
 const NAME_PADDING_Y: f64 = 12.0;
 const ROW_PADDING_Y: f64 = 5.0;
 const ROWS_PADDING_Y: f64 = 5.0;
 const ROW_MIN_HEIGHT: f64 = 32.0;
-const COLUMN_GAPS: [f64; 4] = [0.0, 8.0, 16.0, 12.0];
-const BADGE_PAD_X: f64 = 3.0;
-const BADGE_PAD_Y: f64 = 2.0;
+const COLUMN_GAPS: [f64; 4] = [0.0, 18.0, 16.0, 12.0];
+const BADGE_PAD_X: f64 = 4.0;
+const BADGE_PAD_Y: f64 = 1.5;
 const BADGE_GAP: f64 = 4.0;
 const MIN_WIDTH: f64 = 150.0;
 
@@ -33,6 +33,12 @@ const TEXT_COLUMNS: [(usize, &str); 3] = [
     (3, "attribute-comment"),
 ];
 
+enum Column {
+    Name,
+    Type,
+    Field,
+}
+
 /// Measures the same plain text the card draws, including literal angle brackets in ER types,
 /// wrapped between words at `width`.
 fn line(
@@ -40,7 +46,7 @@ fn line(
     styles: &[String],
     text: &str,
     size: f64,
-    is_type: bool,
+    column: Column,
     width: f64,
 ) -> Result<LabelLayout, RenderError> {
     let decoded = decode_entities(text)
@@ -60,11 +66,15 @@ fn line(
         font_size: size,
         title: false,
     };
-    if is_type {
-        layout_type(&spec, FontStyle::Normal)
-    } else {
-        // A word stays whole, as the default rendering keeps it (0023).
-        layout_keeping_words(&spec)
+    match column {
+        Column::Name => crate::unified::label::layout_with(
+            &spec,
+            Some(FontWeight::Number(600)),
+            FontStyle::Normal,
+            true,
+        ),
+        Column::Type => layout_type(&spec, FontStyle::Normal),
+        Column::Field => layout_keeping_words(&spec),
     }
 }
 
@@ -144,7 +154,15 @@ impl Row {
             if text.is_empty() {
                 Ok(None)
             } else {
-                line(input, styles, text, size, is_type, f64::INFINITY).map(Some)
+                line(
+                    input,
+                    styles,
+                    text,
+                    size,
+                    if is_type { Column::Type } else { Column::Field },
+                    f64::INFINITY,
+                )
+                .map(Some)
             }
         };
         let detail = size * super::CARD_DETAIL_SCALE;
@@ -163,7 +181,14 @@ impl Row {
                     "UK" => "uk",
                     _ => "other",
                 };
-                let label = line(input, styles, key, detail, false, f64::INFINITY)?;
+                let label = line(
+                    input,
+                    styles,
+                    key,
+                    size * 0.75,
+                    Column::Field,
+                    f64::INFINITY,
+                )?;
                 Ok(Badge { label, kind })
             })
             .collect::<Result<Vec<_>, RenderError>>()?;
@@ -223,7 +248,7 @@ pub(super) fn er_box(input: &ShapeInput<'_>) -> Result<ShapeOutput, RenderError>
         &declarations,
         label,
         font_size * super::CARD_NAME_SCALE,
-        false,
+        Column::Name,
         name_width,
     )?;
     let rows = fields
@@ -268,7 +293,9 @@ pub(super) fn er_box(input: &ShapeInput<'_>) -> Result<ShapeOutput, RenderError>
     } else {
         rows.iter().map(Row::height).sum::<f64>() + 2.0 * ROWS_PADDING_Y
     };
-    let height = (head_height + rows_height).max(node.height.unwrap_or(0.0));
+    let height = (head_height + rows_height)
+        .max(node.height.unwrap_or(0.0))
+        .max(node.size_floor.unwrap_or_default().1);
     let left = -width / 2.0;
     let top = -height / 2.0;
     let text_left = left + PADDING_X;

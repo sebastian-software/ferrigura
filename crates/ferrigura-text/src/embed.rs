@@ -77,7 +77,7 @@ impl CacheState {
 }
 
 trait CacheKeyRef {
-    fn parts(&self) -> (usize, usize, [u64; 2], &[char]);
+    fn parts(&self) -> (usize, usize, bool, [u64; 2], &[char]);
 }
 
 impl PartialEq for dyn CacheKeyRef + '_ {
@@ -90,11 +90,7 @@ impl Eq for dyn CacheKeyRef + '_ {}
 
 impl Hash for dyn CacheKeyRef + '_ {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        let (addr, len, ascii_mask, non_ascii) = self.parts();
-        addr.hash(state);
-        len.hash(state);
-        ascii_mask.hash(state);
-        non_ascii.hash(state);
+        self.parts().hash(state);
     }
 }
 
@@ -102,15 +98,17 @@ impl Hash for dyn CacheKeyRef + '_ {
 struct CacheKey {
     data_address: usize,
     data_len: usize,
+    tabular: bool,
     ascii_mask: [u64; 2],
     non_ascii: Arc<[char]>,
 }
 
 impl CacheKeyRef for CacheKey {
-    fn parts(&self) -> (usize, usize, [u64; 2], &[char]) {
+    fn parts(&self) -> (usize, usize, bool, [u64; 2], &[char]) {
         (
             self.data_address,
             self.data_len,
+            self.tabular,
             self.ascii_mask,
             &self.non_ascii,
         )
@@ -127,11 +125,7 @@ impl Eq for CacheKey {}
 
 impl Hash for CacheKey {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        let (addr, len, ascii_mask, non_ascii) = self.parts();
-        addr.hash(state);
-        len.hash(state);
-        ascii_mask.hash(state);
-        non_ascii.hash(state);
+        self.parts().hash(state);
     }
 }
 
@@ -144,15 +138,17 @@ impl<'a> Borrow<dyn CacheKeyRef + 'a> for CacheKey {
 struct LookupKey<'a> {
     data_address: usize,
     data_len: usize,
+    tabular: bool,
     ascii_mask: [u64; 2],
     non_ascii: &'a [char],
 }
 
 impl CacheKeyRef for LookupKey<'_> {
-    fn parts(&self) -> (usize, usize, [u64; 2], &[char]) {
+    fn parts(&self) -> (usize, usize, bool, [u64; 2], &[char]) {
         (
             self.data_address,
             self.data_len,
+            self.tabular,
             self.ascii_mask,
             self.non_ascii,
         )
@@ -307,6 +303,17 @@ pub struct EmbeddedFamily {
 ///
 /// Returns an error if a face cannot be parsed or subsetting fails.
 pub fn embed_runs(runs: &[Run<'_, '_>]) -> Result<Vec<EmbeddedFamily>, TextError> {
+    embed_with_figures(runs, false)
+}
+
+/// Retain the OpenType tabular figures used in chart columns.
+///
+/// # Errors
+/// Returns the same errors as [embed_runs].
+pub fn embed_with_figures(
+    runs: &[Run<'_, '_>],
+    tabular: bool,
+) -> Result<Vec<EmbeddedFamily>, TextError> {
     let names_only = FONT_SOURCES.with_borrow(Option::is_some);
     let (mut buckets, mut stand_ins) = collect_face_buckets(runs, !names_only)?;
     let mut embedded = Vec::with_capacity(buckets.len());
@@ -367,7 +374,7 @@ pub fn embed_runs(runs: &[Run<'_, '_>]) -> Result<Vec<EmbeddedFamily>, TextError
         for job in &jobs {
             subsets.push((
                 job.face,
-                cached_subset_parts(job.face, job.ascii_mask, &job.non_ascii)?,
+                cached_subset_parts(job.face, job.ascii_mask, &job.non_ascii, tabular)?,
             ));
         }
         let mut style_family = None;
@@ -790,22 +797,25 @@ fn cached_subset(face: &Face, characters: &[char]) -> Result<SubsetData, TextErr
             non_ascii.push(ch);
         }
     }
-    cached_subset_parts(face, ascii_mask, &non_ascii)
+    cached_subset_parts(face, ascii_mask, &non_ascii, false)
 }
 
 fn cached_subset_parts(
     face: &Face,
     ascii_mask: [u64; 2],
     non_ascii: &[char],
+    tabular: bool,
 ) -> Result<SubsetData, TextError> {
     let cache = ACTIVE_CACHE.with(|active| active.borrow().clone());
     let Some(cache) = cache else {
-        return subset_character_parts(face, ascii_mask, non_ascii).map(SubsetData::Uncached);
+        return subset_character_parts(face, ascii_mask, non_ascii, tabular)
+            .map(SubsetData::Uncached);
     };
     let (data_address, data_len) = face.data.identity();
     let lookup = LookupKey {
         data_address,
         data_len,
+        tabular,
         ascii_mask,
         non_ascii,
     };
@@ -822,7 +832,7 @@ fn cached_subset_parts(
         }
         CACHE_BUDGET.saturating_sub(state.bytes)
     };
-    let mut subset_bytes = subset_character_parts(face, ascii_mask, non_ascii)?;
+    let mut subset_bytes = subset_character_parts(face, ascii_mask, non_ascii, tabular)?;
     // Discard the subset writer's spare capacity before charging the cache.
     subset_bytes.shrink_to_fit();
     let base_charge = ENTRY_OVERHEAD
@@ -847,6 +857,7 @@ fn cached_subset_parts(
         let key = CacheKey {
             data_address,
             data_len,
+            tabular,
             ascii_mask,
             non_ascii: Arc::from(non_ascii),
         };
@@ -897,6 +908,7 @@ fn subset_character_parts(
     face: &Face,
     ascii_mask: [u64; 2],
     non_ascii: &[char],
+    tabular: bool,
 ) -> Result<Vec<u8>, TextError> {
     let mut unicodes = IntSet::empty();
     for (word_idx, &word) in ascii_mask.iter().enumerate() {
@@ -914,7 +926,7 @@ fn subset_character_parts(
     if (ascii_mask[0] & ((1u64 << b'\n') | (1u64 << b'\r') | (1u64 << b'\t'))) != 0 {
         unicodes.insert(u32::from(' '));
     }
-    subset_data(face.data(), &unicodes, &PLAN_SETS.embed_name_ids)
+    subset_data(face.data(), &unicodes, &PLAN_SETS.embed_name_ids, tabular)
 }
 
 fn subset_characters(face: &Face, characters: &BTreeSet<char>) -> Result<Vec<u8>, TextError> {
@@ -928,7 +940,7 @@ fn subset_characters(face: &Face, characters: &BTreeSet<char>) -> Result<Vec<u8>
     {
         unicodes.insert(u32::from(' '));
     }
-    subset_data(face.data(), &unicodes, &PLAN_SETS.embed_name_ids)
+    subset_data(face.data(), &unicodes, &PLAN_SETS.embed_name_ids, false)
 }
 
 /// Cuts a font file to the characters given, for the default faces (the cut `cut_font` names).
@@ -959,7 +971,7 @@ fn cut_font_iter(
     name_ids.insert_range(NameId::from(0)..=NameId::from(6));
     name_ids.insert(NameId::from(13));
     name_ids.insert(NameId::from(14));
-    subset_data(data, &unicodes, &name_ids)
+    subset_data(data, &unicodes, &name_ids, false)
 }
 
 /// The subset of font `data` to `unicodes`, with the plan the embedded subsets and the default cuts
@@ -968,6 +980,7 @@ fn subset_data(
     data: &[u8],
     unicodes: &IntSet<u32>,
     name_ids: &IntSet<NameId>,
+    tabular: bool,
 ) -> Result<Vec<u8>, TextError> {
     let font = FontRef::new(data).map_err(|_| TextError::InvalidFont)?;
     if font.table_data(Tag::new(b"SVG ")).is_some() {
@@ -976,6 +989,11 @@ fn subset_data(
         ));
     }
     let sets = &*PLAN_SETS;
+    static TABULAR: LazyLock<IntSet<Tag>> = LazyLock::new(|| {
+        let mut features = PLAN_SETS.features.clone();
+        features.insert(Tag::new(b"tnum"));
+        features
+    });
     let plan = Plan::new(
         &sets.empty_gids,
         unicodes,
@@ -983,7 +1001,7 @@ fn subset_data(
         SubsetFlags::SUBSET_FLAGS_NO_HINTING,
         &sets.no_tables,
         &sets.scripts,
-        &sets.features,
+        if tabular { &TABULAR } else { &sets.features },
         name_ids,
         &sets.languages,
     );
@@ -1291,6 +1309,45 @@ mod cache_tests {
     }
 
     #[test]
+    fn a_subset_cannot_supply_a_css_rule_for_an_unresolved_face() {
+        let unresolved = crate::face(
+            FontFamily::Registered,
+            FontWeight::Normal,
+            FontStyle::Normal,
+        );
+        let data = cached_subset(regular(), &['0', '1']).unwrap();
+        let rule = FaceRule {
+            family: "numbers",
+            weight: 600,
+            style: FontStyle::Normal,
+            descriptors: "",
+            source: unresolved,
+            data: &data,
+        };
+        assert_eq!(font_face_rules(&[rule]), Err(TextError::InvalidFont));
+    }
+
+    #[test]
+    fn tabular_figures_have_their_own_subset_and_equal_advances() {
+        let cache = Arc::new(SubsetCache::default());
+        let runs = [Run {
+            text: "018",
+            face: regular(),
+        }];
+        let width = |s| crate::measure::tabular_width(regular(), s, 14.0).unwrap();
+        assert_eq!(width("111"), width("808"));
+        let uncached = embed_with_figures(&runs, true).unwrap();
+        with_subset_cache(&cache, || {
+            let plain = embed_runs(&runs).unwrap();
+            let columns = embed_with_figures(&runs, true).unwrap();
+            assert_eq!(uncached, columns);
+            assert_ne!(plain, columns);
+            assert_eq!(plain, embed_runs(&runs).unwrap());
+            assert_eq!(columns, embed_with_figures(&runs, true).unwrap());
+        });
+    }
+
+    #[test]
     fn cache_preserves_output_and_normalizes_effective_characters() {
         let cache = Arc::new(SubsetCache::default());
         for text in ["", "a\nb", "a\n b", "→", "Hello"] {
@@ -1417,6 +1474,7 @@ mod cache_tests {
         let key = CacheKey {
             data_address: 1,
             data_len: 1,
+            tabular: false,
             ascii_mask: [1, 0],
             non_ascii: Arc::from([]),
         };

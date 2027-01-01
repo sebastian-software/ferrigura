@@ -600,7 +600,7 @@ pub(crate) fn group_colors(out: &mut String, tone: Tone, tokens: &ThemeTokens, s
         series(tone)[1]
     );
     for (name, token, var, default, amount) in [
-        ("Ground", bg, bg_name, ground, 5),
+        ("Ground", bg, bg_name, ground, if state { 2 } else { 5 }),
         ("Line", line, line_name, border, 42),
         ("Ink", &tokens.title_color, "titleColor", ink, 50),
     ] {

@@ -419,6 +419,18 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_lazy_decode_leaves_the_face_available_for_retry() {
+        let mut faces = decode(package().to_vec()).unwrap();
+        let first = faces.encoded[0].clone();
+        faces.encoded[0] = 0..faces.package.len() + 1;
+        assert!(faces.file(0).is_none());
+        faces.encoded[0] = 0..1;
+        assert!(faces.file(0).is_none());
+        faces.encoded[0] = first;
+        assert_eq!(digest(faces.file(0).unwrap()), HASHES[0]);
+    }
+
+    #[test]
     fn invalid_downloads_are_not_published_and_can_be_retried() {
         let root = Scratch::new();
         let error = cached(&root.0, || Err("offline".into())).unwrap_err();

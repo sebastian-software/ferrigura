@@ -6,12 +6,12 @@ A pie diagram draws labeled values as slices of a circle, with a legend and an o
 
 Ferrigura draws a pie in its own look ([0023](../decisions/0023-the-default-rendering.md), [flowchart](./flowchart.md#default-look)). A pie with the standard right legend is a donut. Its center shows the numeric total, and each legend row shows the label, value and percentage. With `showData`, the value stays in brackets beside the label. Shares below 1% remain in the legend. The ring has a 136 px outer radius and the legend grows to fit all rows. Explicit `donutHole` or `textPosition` settings and other legend positions use the reference layout described below. Set `pie.donutHole` to 0 for a solid pie.
 
-| Element       | Default                                                                                                                                                 |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Slices        | `pie1` to `pie12` from the default's series palette, in its order, wrapping after its eight colors; full opacity, where the reference draws them at 0.7 |
-| Slice borders | 2 px in the background color (`pieStrokeColor`), so the slices stand apart by a gap; no outer ring (`pieOuterStrokeWidth` 0)                            |
-| Percentages   | Right-aligned in the legend for donuts with a total. The reference layout uses `pieSectionTextColor` on the slices.                                     |
-| Title, legend | The left-aligned title uses 20 px at weight 600. Legend labels use 14 px. Both use the text color.                                                      |
+| Element       | Default                                                                                                                                                        |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Slices        | `pie1` to `pie12` from the default's series palette, in its order, wrapping after its eight colors; full opacity, where the reference draws them at 0.7        |
+| Slice borders | 2 px in the background color (`pieStrokeColor`), so the slices stand apart by a gap; no outer ring (`pieOuterStrokeWidth` 0)                                   |
+| Percentages   | Right-aligned in the legend for donuts with a total. Values and percentages use tabular digits. The reference layout uses `pieSectionTextColor` on the slices. |
+| Title, legend | The left-aligned title uses 20 px at weight 600. Legend labels use 14 px. Both use the text color.                                                             |
 
 `colorScheme: auto` writes the colors of both sets as `light-dark()` values.
 
