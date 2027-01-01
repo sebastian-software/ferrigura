@@ -108,7 +108,7 @@ pub fn measure_line_metrics(runs: &[Run<'_, '_>], size: f64) -> Result<(f64, Ext
                 let ink = read_ink(meta, font, stretch.face, &shaped.glyphs)?;
                 extent.add(&ink, origin, scale);
             }
-            offset += shaped.advance as f64 * size / units_per_em;
+            offset += shaped.advance * size / units_per_em;
             Ok(())
         })?;
         let advance = layout_width(offset);
@@ -162,7 +162,7 @@ fn read_ink(
     for placed in glyphs {
         if let Some((x_min, x_max)) = outlines.bounds(placed.glyph)? {
             ink.push(GlyphInk {
-                x: placed.x as f64,
+                x: placed.x,
                 x_min,
                 x_max,
             });
@@ -171,13 +171,13 @@ fn read_ink(
     Ok(ink)
 }
 
-/// TrueType retains the reference's stated bounds; CFF/CFF2 use their interpreted charstrings.
+/// Only the default TrueType instance can use the bounds stored in glyf.
 enum Outlines<'a> {
     TrueType {
         loca: read_fonts::tables::loca::Loca<'a>,
         glyf: read_fonts::tables::glyf::Glyf<'a>,
     },
-    PostScript(read_fonts::model::metrics::GlyphMetrics<'a>),
+    Metrics(read_fonts::model::metrics::GlyphMetrics<'a>),
 }
 
 impl<'a> Outlines<'a> {
@@ -198,7 +198,7 @@ impl<'a> Outlines<'a> {
                         .map_err(|_| TextError::InvalidFont)?;
                 Ok(Self::TrueType { loca, glyf })
             }
-            OutlineTable::PostScript => Ok(Self::PostScript(font.glyph_metrics())),
+            OutlineTable::Metrics => Ok(Self::Metrics(font.glyph_metrics())),
             OutlineTable::Invalid => Err(TextError::InvalidFont),
         }
     }
@@ -212,7 +212,7 @@ impl<'a> Outlines<'a> {
                     .map_err(|_| TextError::InvalidFont)?;
                 Ok(outline.map(|outline| (f64::from(outline.x_min()), f64::from(outline.x_max()))))
             }
-            Self::PostScript(metrics) => {
+            Self::Metrics(metrics) => {
                 let bounds = metrics
                     .extents_exact(GlyphId::new(glyph))
                     .ok_or(TextError::InvalidFont)?;
@@ -226,6 +226,28 @@ impl<'a> Outlines<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn variable_ink_bounds_use_the_selected_outline_at_every_scale() {
+        use crate::{
+            FontFamily, FontStyle, FontWeight, defaults::fixture_face, measure::render_scope,
+        };
+        let run = |weight| Run {
+            face: fixture_face(
+                FontFamily::Sans,
+                FontWeight::Number(weight),
+                FontStyle::Italic,
+            ),
+            text: "jf",
+        };
+        let left = |weight, size| measure_line_metrics(&[run(weight)], size).unwrap().1.left / size;
+        render_scope(|| {
+            let at_575 = left(575, 32.);
+            assert_ne!(at_575, left(400, 32.));
+            assert_eq!(at_575, left(575, 16.));
+            assert!((at_575 - left(575, 1e-8)).abs() < 1e-9);
+        });
+    }
 
     #[test]
     fn the_edge_outlines_of_a_run_give_the_box_of_all_its_outlines() {

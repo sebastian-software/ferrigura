@@ -1001,7 +1001,7 @@ struct FaceRule<'a> {
 fn font_face_rules(rules: &[FaceRule<'_>]) -> Result<String, TextError> {
     let variations: Vec<&str> = rules
         .iter()
-        .map(|rule| variation_defaults(rule.source))
+        .map(|rule| variation_settings(rule.source))
         .collect::<Result<_, _>>()?;
     let mut capacity = 0usize;
     for (rule, &variations) in rules.iter().zip(&variations) {
@@ -1050,17 +1050,16 @@ fn font_face_rules(rules: &[FaceRule<'_>]) -> Result<String, TextError> {
     Ok(css)
 }
 
-/// A variable font is measured at its default location. Per-face descriptors freeze that same
-/// location in the browser, including wght/opsz axes that CSS otherwise changes automatically.
-fn variation_defaults(face: &Face) -> Result<&str, TextError> {
+/// Match shaping in the browser, including axes like optical size that CSS may adjust.
+fn variation_settings(face: &Face) -> Result<&str, TextError> {
     face.meta()?
-        .variation_defaults
+        .variation_settings
         .as_deref()
         .ok_or(TextError::InvalidFont)
 }
 
-/// Parses the `fvar` default axis settings once per face; `None` signals an invalid `fvar` table.
-pub(crate) fn parse_variation_defaults(font: &FontRef<'_>) -> Option<String> {
+/// Parses the `fvar` axis settings once per face; `None` signals an invalid `fvar` table.
+pub(crate) fn parse_variation_settings(font: &FontRef<'_>, weight: u16) -> Option<String> {
     if font.table_data(Tag::new(b"fvar")).is_none() {
         return Some(String::new());
     }
@@ -1079,7 +1078,14 @@ pub(crate) fn parse_variation_defaults(font: &FontRef<'_>) -> Option<String> {
                 tag.push(char::from(byte));
             }
         }
-        settings.push(format!("\"{tag}\" {}", axis.default_value().to_f64()));
+        let value = if tag == "wght" {
+            f64::from(weight)
+                .max(axis.min_value().to_f64())
+                .min(axis.max_value().to_f64())
+        } else {
+            axis.default_value().to_f64()
+        };
+        settings.push(format!("\"{tag}\" {value}"));
     }
     if settings.is_empty() {
         Some(String::new())
@@ -1090,6 +1096,21 @@ pub(crate) fn parse_variation_defaults(font: &FontRef<'_>) -> Option<String> {
 
 #[cfg(test)]
 mod selection_tests {
+    #[test]
+    fn axis_settings_preserve_optical_size_and_escape_custom_tags() {
+        let mut bytes = include_bytes!("../tests/fixtures/Inter-DefaultAxes.ttf").to_vec();
+        let settings =
+            |data: &[u8]| super::parse_variation_settings(&super::FontRef::new(data).unwrap(), 575);
+        let tag = bytes.windows(4).rposition(|w| w == b"opsz").unwrap();
+        let original = settings(&bytes).unwrap();
+        assert!(original.contains("\"opsz\" 14"));
+        assert!(original.contains("\"wght\" 575"));
+        bytes[tag] = b'"';
+        assert!(settings(&bytes).unwrap().contains("\\22 psz"));
+        bytes[tag] = 0;
+        assert_eq!(settings(&bytes), None);
+    }
+
     use super::collect_face_buckets;
     use crate::{FontRegistry, FontStyle, FontWeight, Run};
 
@@ -1101,7 +1122,7 @@ mod selection_tests {
             "/tests/fixtures/defaults/fonts/"
         );
         for (name, file) in [
-            ("primary", "FerriguraSans-Regular.ttf"),
+            ("primary", "FerriguraSans-Variable.ttf"),
             ("arrows", "NotoSansMath-Regular-Arrows.ttf"),
         ] {
             registry

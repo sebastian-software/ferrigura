@@ -7,7 +7,7 @@
 **Only text is measured; every other size is calculated.** Measuring needs the exact font the viewer sees, so ferrigura verifies the default package and embeds the glyphs a diagram uses as a subset in the SVG by default.
 
 - **Registered faces:** the text and renderer APIs accept explicit local TTF or OTF bytes or paths through `FontRegistry`. Each resolved `Arc<Face>` owns its bytes and explicit fallback chain. Family lists resolve against registered names. Weights select the nearest design in the requested style, with upright fallback for missing italic. Missing characters are measured with the primary face’s missing glyph. Embedded SVG draws it using a display-only font with a single private-use mapping. The renderer retains the source text in an accessible label. In name-only output the viewer may substitute a system font.
-- **Compatible defaults when no fonts are supplied:** Ferrigura Sans (derived from Lexica Ultralegible, with upright and italic designs at weights 300, 400, 500, 600 and 700) for text and Atkinson Hyperlegible Mono for code, under the SIL Open Font License. For what they lack: Noto Sans Math for the arrows (U+2190–21FF, its arrows block only), Noto Sans Symbols 2 for the symbols of U+2600–27BF, and a cut of Twemoji Mozilla for the color emoji with emoji presentation.
+- **Compatible defaults when no fonts are supplied:** Ferrigura Sans (derived from Lexica Ultralegible, with variable upright and italic designs covering weights 300–700) for text and Atkinson Hyperlegible Mono for code, under the SIL Open Font License. For what they lack: Noto Sans Math for the arrows (U+2190–21FF, its arrows block only), Noto Sans Symbols 2 for the symbols of U+2600–27BF, and a cut of Twemoji Mozilla for the color emoji with emoji presentation.
 - **Fallback:** as a browser does with a `font-family` list, a run is split where a face lacks a character and the next face has it; each part is shaped and measured in its own face, and the text names every family it uses, so the viewer draws what was measured. The other designs of the run's own family come first, nearest weight, then the same style, then the lighter weight, so a styled label borrows from its family before any other face. The text registry accepts further fonts with an explicit fallback chain and returns diagnostics for missing glyphs.
 - **Measurement:** `harfrust` (HarfBuzz's Rust port) for shaping and `read-fonts` for metrics, with kerning and ligatures, rounding ascent and descent to whole pixels as browsers do.
 - **Wrapping:** a port of Mermaid's own algorithm for SVG labels (break at spaces, pack greedily, split an overlong word into graphemes with `unicode-segmentation`), so lines break where Mermaid breaks them.
@@ -22,8 +22,8 @@ guidance. Renders using verified defaults retain the default face for each text 
 [The font API](../fonts.md) defines the host-facing contract.
 
 Each supplied design has a distinct embedded family, and `font-synthesis: none` prevents the
-viewer inventing a weight or slant that was not measured. Variable faces are fixed to all their
-default axes with an `@font-face` descriptor. TrueType, CFF, and CFF2 faces embed the
+viewer inventing a weight or slant that was not measured. Variable faces use the requested weight within the font’s range.
+Other axes keep their defaults. We pin these values in an `@font-face` descriptor. TrueType, CFF, and CFF2 faces embed the
 outlines needed for the label text. Measurement and ink bounds use the registered face.
 
 The CLI and Node.js load a pinned package from the CDN on first use and share its verified

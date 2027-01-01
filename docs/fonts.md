@@ -3,8 +3,8 @@
 ## Default fonts and offline use
 
 On the first render without supplied fonts, the CLI and Node.js synchronously fetch the
-[default package](https://assets.sebastian-software.com/ferrigura/fonts/defaults/1.1.0/517c9d1233675dfc2d7bfb83d20aba7c96ecc84bb82a7ee52801b3052d917dbe.json)
-from the Ferrigura CDN. It contains 17 designs and their license notices (2,596,933 bytes).
+[default package](https://assets.sebastian-software.com/ferrigura/fonts/defaults/1.2.0/92971842041a6eb33cb0ef8ad241f9ae0b81830c49dda8c4339aaeba3461d6ae.json)
+from the Ferrigura CDN. It contains nine font files and their license notices (1,886,197 bytes).
 Only the package URL is requested. Diagram text and configuration stay local. The host checks
 the size and SHA-256 before caching the file as `<sha256>.json`. A process reuses the loaded
 faces. If a cache entry fails verification, remove that file and render again online.
@@ -15,7 +15,7 @@ faces. If a cache entry fails verification, remove that file and render again on
 - For offline deployments, render once with the CLI during setup, copy the cache to the
   target and set `FERRIGURA_OFFLINE=1` to prevent automatic downloads. A cold cache then
   returns an error. The same setup avoids blocking the Node.js event loop on a download.
-- Alternatively, set `FERRIGURA_FONT_DIR` to the directory containing all 17 original TTF
+- Alternatively, set `FERRIGURA_FONT_DIR` to the directory containing all nine original TTF
   files. This takes precedence over the cache. File names and hashes must match the defaults.
 - Rust performs no network requests. Supply a populated cache, call
   `ferrigura::default_fonts::load_directory`, or use `default_fonts::ensure_with` to provide
@@ -24,9 +24,9 @@ faces. If a cache entry fails verification, remove that file and render again on
 ## Default typography
 
 [Ferrigura Sans](https://github.com/swernerx/ferrigura-sans/tree/6adcc5c2cafec7f01106388839014fb221cf2bc3) provides the default labels.
-The renderer measures and embeds static instances at weights 300, 400, 500, 600 and 700
-in both upright and italic. This keeps SVG measurement and display in sync. The same source
-provides variable TTF and WOFF2 files for applications that support the full 300–700 range.
+Two variable TTF files cover upright and italic text. The renderer measures and embeds
+each integer weight from 300 to 700, including intermediate values such as 575.
+Weights outside that range use the closest endpoint.
 
 The family includes 22 weight-matched arrows (← ↑ → ↓ ↔ ↕ ↖ ↗ ↘ ↙ ⇐ ⇑ ⇒ ⇓ ⇔ ⇕ ⟵ ⟶ ⟷ ⟸ ⟹ ⟺),
 status markers (● ○ ■ □), continuation marks (⋮ ⋯) and complete sets of superscript
@@ -139,9 +139,9 @@ A keycap such as 1️⃣ can take more space on screen than the measured digit.
 
 TrueType, CFF, and CFF2 outlines are subset while preserving default layout features, legacy
 OpenType `kern` format 0, and color tables. Measurement uses the registered face's
-advances and ink bounds. Variable fonts use the default variation instance: every declared
-axis is pinned to its default in the embedded face, including optical size. Registered
-weight/style choose designs, not variation coordinates.
+advances and ink bounds. Register each variable font once per style. Ferrigura selects the requested
+weight on the font’s weight axis, clamped to the supported range. The embedded face pins
+that coordinate and keeps other axes such as optical size at their defaults.
 
 Uncovered characters use the primary face's missing glyph (`.notdef`) for measurement. Embedded
 SVG draws its outline and keeps its advance, including when the outline is blank. The original

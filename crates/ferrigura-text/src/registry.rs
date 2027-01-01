@@ -133,6 +133,43 @@ struct RegisteredFace {
     bytes: Arc<Vec<u8>>,
 }
 
+fn available_weight(face: &Face, requested: FontWeight) -> u16 {
+    let Some(axis) = face
+        .font()
+        .ok()
+        .and_then(|font| font.axes().get_by_tag(Tag::new(b"wght")))
+    else {
+        return face.weight().css_value();
+    };
+    f32::from(requested.css_value())
+        .max(axis.min_value())
+        .min(axis.max_value())
+        .clamp(1., 1000.)
+        .round() as u16
+}
+
+fn select_weight(face: &Arc<Face>, requested: FontWeight) -> Arc<Face> {
+    let value = available_weight(face, requested);
+    if value == face.weight().css_value() {
+        return Arc::clone(face);
+    }
+    let mut instance = (**face).clone();
+    instance.weight = if value == requested.css_value() {
+        requested
+    } else {
+        FontWeight::Number(value)
+    };
+    instance.font = OnceLock::from(
+        face.font()
+            .ok()
+            .map(|font| crate::fonts::at_weight(font, instance.weight)),
+    );
+    instance.meta = SharedFaceMeta::new();
+    instance.plans = ShapePlans::new();
+    instance.variable = OnceLock::new();
+    Arc::new(instance)
+}
+
 /// An explicit set of local fonts and fallback family names. An empty registry has no defaults.
 #[derive(Debug, Clone, Default)]
 pub struct FontRegistry {
@@ -255,7 +292,7 @@ impl FontRegistry {
         // Validate the shaper too, before replacing a usable face, and cache parsed table metadata.
         let meta = {
             let shaped_font = face.font()?;
-            FaceMeta::from_font_ref(&font, data_len, shaped_font)
+            FaceMeta::from_font_ref(&font, data_len, shaped_font, weight.css_value())
         };
         face.meta = SharedFaceMeta::with_meta(meta);
         self.faces.retain(|previous| {
@@ -302,8 +339,9 @@ impl FontRegistry {
     }
 
     /// Resolves the first registered family in a CSS family list, then the nearest weight in the
-    /// requested style. If italic is absent, the upright face is used. Equal weight distances favor
-    /// the lighter weight. The per-character fallback chain starts with the family's other
+    /// requested style. A variable design covers its entire weight axis. If italic is absent,
+    /// the upright face is used. Equal weight distances favor the lighter weight.
+    /// The per-character fallback chain starts with the family's other
     /// designs, nearest weight first, then the same style, then the lighter weight; the remaining
     /// registered families follow, then the registry's explicit fallback families.
     ///
@@ -429,10 +467,19 @@ impl FontRegistry {
                     .face
                     .family_name()
                     .eq_ignore_ascii_case(primary.family_name())
-                    && (entry.face.weight().css_value() != primary.weight().css_value()
-                        || entry.face.style() != primary.style())
+                    && entry.face.data.identity() != primary.data.identity()
             })
-            .map(|entry| Arc::clone(&entry.face))
+            .map(|entry| {
+                // A fixed design can override a variable one at the requested weight.
+                // Keep its sibling at a distinct coordinate for missing characters.
+                if entry.face.style() == primary.style()
+                    && available_weight(&entry.face, weight) == primary.weight().css_value()
+                {
+                    Arc::clone(&entry.face)
+                } else {
+                    select_weight(&entry.face, weight)
+                }
+            })
             .collect();
         siblings.sort_by_key(|sibling| {
             style_fallback_key(requested, (sibling.weight().css_value(), sibling.style()))
@@ -478,12 +525,14 @@ impl FontRegistry {
                     && entry.face.style() == selected_style
             })
             .min_by_key(|entry| {
+                let available = available_weight(&entry.face, weight);
                 (
+                    available.abs_diff(weight.css_value()),
+                    available,
                     entry.face.weight().css_value().abs_diff(weight.css_value()),
-                    entry.face.weight().css_value(),
                 )
             })
-            .map(|entry| Arc::clone(&entry.face))
+            .map(|entry| select_weight(&entry.face, weight))
     }
 
     /// A deterministic fingerprint of registered names, designs, bytes, and fallback order.
@@ -717,12 +766,41 @@ mod tests {
     use crate::fonts::FontFamily;
 
     #[test]
+    fn one_variable_registration_covers_the_axis_and_allows_static_overrides() {
+        let mut registry = FontRegistry::new();
+        let style = FontStyle::Normal;
+        let sans = fixture_face(FontFamily::Sans, FontWeight::Normal, style);
+        registry
+            .register("App", sans.data().to_vec(), FontWeight::Normal, style)
+            .unwrap();
+        for (requested, actual) in [(1, 300), (575, 575), (1000, 700)] {
+            let face = registry
+                .resolve("App", FontWeight::Number(requested), style)
+                .unwrap();
+            assert_eq!(face.weight().css_value(), actual);
+            assert!(face.registered_fallbacks().is_empty());
+            assert!(crate::measure_box(&face, "jAVATAR", 20.).unwrap().width() > 0.);
+        }
+        let mono = fixture_face(FontFamily::Mono, FontWeight::Bold, style);
+        registry
+            .register("App", mono.data().to_vec(), FontWeight::Bold, style)
+            .unwrap();
+        let bold = registry.resolve("App", FontWeight::Bold, style).unwrap();
+        assert_eq!(bold.data(), mono.data());
+        assert_eq!(bold.registered_fallbacks()[0].weight().css_value(), 400);
+        let medium = registry
+            .resolve("App", FontWeight::Number(575), style)
+            .unwrap();
+        assert_eq!(medium.data(), sans.data());
+    }
+
+    #[test]
     fn resolve_caches_hits_and_invalidates_on_registry_mutations() {
         let mut registry = FontRegistry::new();
         let sans = fixture_face(FontFamily::Sans, FontWeight::Normal, FontStyle::Normal)
             .data()
             .to_vec();
-        let bold = fixture_face(FontFamily::Sans, FontWeight::Bold, FontStyle::Normal)
+        let replacement = fixture_face(FontFamily::Mono, FontWeight::Normal, FontStyle::Normal)
             .data()
             .to_vec();
         let arrows = fixture_face(FontFamily::Arrows, FontWeight::Normal, FontStyle::Normal)
@@ -757,7 +835,12 @@ mod tests {
         assert_eq!(with_fallback.registered_fallbacks().len(), 1);
 
         registry
-            .register("AppSans", bold, FontWeight::Normal, FontStyle::Normal)
+            .register(
+                "AppSans",
+                replacement,
+                FontWeight::Normal,
+                FontStyle::Normal,
+            )
             .unwrap();
         let replaced = registry
             .resolve("AppSans", FontWeight::Normal, FontStyle::Normal)

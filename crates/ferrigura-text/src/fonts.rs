@@ -12,7 +12,7 @@ use harfrust::font::Font;
 use read_fonts::types::Tag;
 use read_fonts::{FontRef, TableProvider};
 
-use crate::embed::{Fnv1a, parse_variation_defaults};
+use crate::embed::{Fnv1a, parse_variation_settings};
 use crate::error::TextError;
 use crate::format::ScriptMetrics;
 use crate::measure::ShapePlans;
@@ -132,7 +132,7 @@ pub(crate) enum OutlineTable {
         glyf_range: Range<usize>,
         is_long: bool,
     },
-    PostScript,
+    Metrics,
     Invalid,
 }
 
@@ -140,7 +140,7 @@ pub(crate) enum OutlineTable {
 pub(crate) struct FaceMeta {
     pub(crate) is_cff: bool,
     pub(crate) h_line: Option<(f64, f64, f64, f64)>,
-    pub(crate) variation_defaults: Option<String>,
+    pub(crate) variation_settings: Option<String>,
     pub(crate) outlines: OutlineTable,
     /// Bitmask of covered ASCII code points (`0..128`) from the font's Unicode `cmap`.
     pub(crate) ascii_coverage: [u64; 2],
@@ -149,7 +149,12 @@ pub(crate) struct FaceMeta {
 }
 
 impl FaceMeta {
-    pub(crate) fn from_font_ref(font: &FontRef<'_>, data_len: usize, shaped_font: &Font) -> Self {
+    pub(crate) fn from_font_ref(
+        font: &FontRef<'_>,
+        data_len: usize,
+        shaped_font: &Font,
+        weight: u16,
+    ) -> Self {
         let is_cff = font.cff().is_ok() || font.cff2().is_ok();
         let mut ascii_coverage = [0u64; 2];
         let charmap = shaped_font.charmap();
@@ -167,21 +172,25 @@ impl FaceMeta {
                 f64::from(metrics.units_per_em),
             )
         });
-        let variation_defaults = parse_variation_defaults(font);
+        let variation_settings = parse_variation_settings(font, weight);
         let outlines = if let (Ok(loca), Ok(_glyf), Some(loca_range), Some(glyf_range)) = (
             font.loca(None),
             font.glyf(),
             table_range(font, Tag::new(b"loca"), data_len),
             table_range(font, Tag::new(b"glyf"), data_len),
         ) {
-            let is_long = matches!(loca, read_fonts::tables::loca::Loca::Long(_));
-            OutlineTable::TrueType {
-                loca_range,
-                glyf_range,
-                is_long,
+            // The bounds stored in glyf describe only the default instance.
+            if shaped_font.normalized_coords().is_empty() {
+                OutlineTable::TrueType {
+                    loca_range,
+                    glyf_range,
+                    is_long: matches!(loca, read_fonts::tables::loca::Loca::Long(_)),
+                }
+            } else {
+                OutlineTable::Metrics
             }
         } else if is_cff {
-            OutlineTable::PostScript
+            OutlineTable::Metrics
         } else {
             OutlineTable::Invalid
         };
@@ -195,7 +204,7 @@ impl FaceMeta {
         Self {
             is_cff,
             h_line,
-            variation_defaults,
+            variation_settings,
             outlines,
             ascii_coverage,
             scripts,
@@ -207,9 +216,9 @@ impl FaceMeta {
         (self.ascii_coverage[(byte >> 6) as usize] >> (byte & 63)) & 1 != 0
     }
 
-    fn parse(data: &[u8], shaped_font: &Font) -> Result<Self, TextError> {
+    fn parse(data: &[u8], shaped_font: &Font, weight: u16) -> Result<Self, TextError> {
         let font = FontRef::new(data).map_err(|_| TextError::InvalidFont)?;
-        Ok(Self::from_font_ref(&font, data.len(), shaped_font))
+        Ok(Self::from_font_ref(&font, data.len(), shaped_font, weight))
     }
 }
 
@@ -350,7 +359,7 @@ impl Face {
         if let Some(meta) = shared.get() {
             return Ok((font, meta));
         }
-        let parsed = FaceMeta::parse(self.data(), font)?;
+        let parsed = FaceMeta::parse(self.data(), font, self.weight.css_value())?;
         Ok((font, shared.get_or_init(|| parsed)))
     }
 
@@ -361,13 +370,20 @@ impl Face {
         }
         // A missing cache may be populated later. Never memoize a failed load.
         match &self.data {
+            FontData::Default(index)
+                if self.family == FontFamily::Sans && self.weight != FontWeight::Normal =>
+            {
+                let base = SANS[*index].font()?;
+                self.font.get_or_init(|| Some(at_weight(base, self.weight)))
+            }
             FontData::Default(index) => {
                 let bytes = crate::defaults::bytes(*index)?;
                 self.font.get_or_init(|| Font::new(bytes, 0))
             }
-            FontData::Registered(data) => self
-                .font
-                .get_or_init(|| Font::new(data.clone() as Arc<dyn AsRef<[u8]> + Send + Sync>, 0)),
+            FontData::Registered(data) => self.font.get_or_init(|| {
+                Font::new(data.clone() as Arc<dyn AsRef<[u8]> + Send + Sync>, 0)
+                    .map(|font| at_weight(&font, self.weight))
+            }),
         }
         .as_ref()
         .ok_or(TextError::InvalidFont)
@@ -399,7 +415,7 @@ impl Face {
         self.style
     }
 
-    /// The file name of the font, such as `FerriguraSans-Bold.ttf`.
+    /// The file name of the font, such as `FerriguraSans-Variable.ttf`.
     #[must_use]
     pub fn file_name(&self) -> &str {
         &self.file_name
@@ -434,7 +450,17 @@ static UNRESOLVED_REGISTERED: Face = Face {
     data: FontData::Default(usize::MAX),
 };
 
-const fn sans(index: usize, weight: FontWeight, style: FontStyle, file_name: &'static str) -> Face {
+pub(crate) fn at_weight(font: &Font, weight: FontWeight) -> Font {
+    font.instance_builder()
+        .variations([("wght", f32::from(weight.css_value()))])
+        .build()
+}
+
+const fn sans(weight: FontWeight, style: FontStyle) -> Face {
+    let (index, file_name) = match style {
+        FontStyle::Normal => (0, "FerriguraSans-Variable.ttf"),
+        FontStyle::Italic => (1, "FerriguraSans-VariableItalic.ttf"),
+    };
     Face {
         family: FontFamily::Sans,
         weight,
@@ -452,69 +478,23 @@ const fn sans(index: usize, weight: FontWeight, style: FontStyle, file_name: &'s
     }
 }
 
-// Each weight is a pair of upright and italic instances from the same axis position.
-static SANS: [Face; 10] = [
-    sans(
-        0,
-        FontWeight::Number(300),
-        FontStyle::Normal,
-        "FerriguraSans-Light.ttf",
-    ),
-    sans(
-        1,
-        FontWeight::Number(300),
-        FontStyle::Italic,
-        "FerriguraSans-LightItalic.ttf",
-    ),
-    sans(
-        2,
-        FontWeight::Normal,
-        FontStyle::Normal,
-        "FerriguraSans-Regular.ttf",
-    ),
-    sans(
-        3,
-        FontWeight::Normal,
-        FontStyle::Italic,
-        "FerriguraSans-Italic.ttf",
-    ),
-    sans(
-        4,
-        FontWeight::Number(500),
-        FontStyle::Normal,
-        "FerriguraSans-Medium.ttf",
-    ),
-    sans(
-        5,
-        FontWeight::Number(500),
-        FontStyle::Italic,
-        "FerriguraSans-MediumItalic.ttf",
-    ),
-    sans(
-        6,
-        FontWeight::Number(600),
-        FontStyle::Normal,
-        "FerriguraSans-SemiBold.ttf",
-    ),
-    sans(
-        7,
-        FontWeight::Number(600),
-        FontStyle::Italic,
-        "FerriguraSans-SemiBoldItalic.ttf",
-    ),
-    sans(
-        8,
-        FontWeight::Bold,
-        FontStyle::Normal,
-        "FerriguraSans-Bold.ttf",
-    ),
-    sans(
-        9,
-        FontWeight::Bold,
-        FontStyle::Italic,
-        "FerriguraSans-BoldItalic.ttf",
-    ),
+static SANS: [Face; 2] = [
+    sans(FontWeight::Normal, FontStyle::Normal),
+    sans(FontWeight::Normal, FontStyle::Italic),
 ];
+
+// The public selector returns a static reference. Allocate only the instances actually used.
+fn sans_instance(weight: FontWeight, style: FontStyle) -> &'static Face {
+    static INSTANCES: [OnceLock<Box<Face>>; 401 * 2] = [const { OnceLock::new() }; 401 * 2];
+    let slot = usize::from(style == FontStyle::Italic);
+    let value = weight.css_value().clamp(300, 700);
+    let weight = match value {
+        400 => return &SANS[slot],
+        700 => FontWeight::Bold,
+        _ => FontWeight::Number(value),
+    };
+    INSTANCES[usize::from(value - 300) * 2 + slot].get_or_init(|| Box::new(sans(weight, style)))
+}
 
 static ATKINSON_MONO_REGULAR: Face = Face {
     family: FontFamily::Mono,
@@ -529,7 +509,7 @@ static ATKINSON_MONO_REGULAR: Face = Face {
     font: OnceLock::new(),
     plans: ShapePlans::new(),
     meta: SharedFaceMeta::new(),
-    data: FontData::Default(10),
+    data: FontData::Default(2),
 };
 
 static ATKINSON_MONO_ITALIC: Face = Face {
@@ -545,7 +525,7 @@ static ATKINSON_MONO_ITALIC: Face = Face {
     font: OnceLock::new(),
     plans: ShapePlans::new(),
     meta: SharedFaceMeta::new(),
-    data: FontData::Default(11),
+    data: FontData::Default(3),
 };
 
 static ATKINSON_MONO_BOLD: Face = Face {
@@ -561,7 +541,7 @@ static ATKINSON_MONO_BOLD: Face = Face {
     font: OnceLock::new(),
     plans: ShapePlans::new(),
     meta: SharedFaceMeta::new(),
-    data: FontData::Default(12),
+    data: FontData::Default(4),
 };
 
 static ATKINSON_MONO_BOLD_ITALIC: Face = Face {
@@ -577,7 +557,7 @@ static ATKINSON_MONO_BOLD_ITALIC: Face = Face {
     font: OnceLock::new(),
     plans: ShapePlans::new(),
     meta: SharedFaceMeta::new(),
-    data: FontData::Default(13),
+    data: FontData::Default(5),
 };
 
 // The default mono designs as the faces of code spans: the same files, marked so that a run in
@@ -595,7 +575,7 @@ static CODE_REGULAR: Face = Face {
     font: OnceLock::new(),
     plans: ShapePlans::new(),
     meta: SharedFaceMeta::new(),
-    data: FontData::Default(10),
+    data: FontData::Default(2),
 };
 
 static CODE_ITALIC: Face = Face {
@@ -611,7 +591,7 @@ static CODE_ITALIC: Face = Face {
     font: OnceLock::new(),
     plans: ShapePlans::new(),
     meta: SharedFaceMeta::new(),
-    data: FontData::Default(11),
+    data: FontData::Default(3),
 };
 
 static CODE_BOLD: Face = Face {
@@ -627,7 +607,7 @@ static CODE_BOLD: Face = Face {
     font: OnceLock::new(),
     plans: ShapePlans::new(),
     meta: SharedFaceMeta::new(),
-    data: FontData::Default(12),
+    data: FontData::Default(4),
 };
 
 static CODE_BOLD_ITALIC: Face = Face {
@@ -643,7 +623,7 @@ static CODE_BOLD_ITALIC: Face = Face {
     font: OnceLock::new(),
     plans: ShapePlans::new(),
     meta: SharedFaceMeta::new(),
-    data: FontData::Default(13),
+    data: FontData::Default(5),
 };
 
 /// The arrows block of Noto Sans Math 3.000 (U+2190-21FF). It has one style, so every weight and
@@ -662,7 +642,7 @@ static NOTO_MATH_ARROWS: Face = Face {
     font: OnceLock::new(),
     plans: ShapePlans::new(),
     meta: SharedFaceMeta::new(),
-    data: FontData::Default(14),
+    data: FontData::Default(6),
 };
 
 /// Noto Sans Symbols 2 cut to the text-default code points of U+2600-27BF. Like the arrows, one
@@ -680,7 +660,7 @@ static NOTO_SANS_SYMBOLS2_TEXT: Face = Face {
     font: OnceLock::new(),
     plans: ShapePlans::new(),
     meta: SharedFaceMeta::new(),
-    data: FontData::Default(15),
+    data: FontData::Default(7),
 };
 
 /// Twemoji Mozilla 0.7.0 (COLRv0) cut to the emoji-presentation code points it covers. Its color
@@ -698,21 +678,13 @@ static TWEMOJI_EMOJI: Face = Face {
     font: OnceLock::new(),
     plans: ShapePlans::new(),
     meta: SharedFaceMeta::new(),
-    data: FontData::Default(16),
+    data: FontData::Default(8),
 };
 
 /// Ferrigura Sans, Atkinson Hyperlegible Mono, arrows, symbols and emoji in package order.
-pub static FACES: [&Face; 17] = [
+pub static FACES: [&Face; 9] = [
     &SANS[0],
     &SANS[1],
-    &SANS[2],
-    &SANS[3],
-    &SANS[4],
-    &SANS[5],
-    &SANS[6],
-    &SANS[7],
-    &SANS[8],
-    &SANS[9],
     &ATKINSON_MONO_REGULAR,
     &ATKINSON_MONO_ITALIC,
     &ATKINSON_MONO_BOLD,
@@ -767,18 +739,7 @@ pub fn code_face(weight: FontWeight, style: FontStyle) -> &'static Face {
 pub fn face(family: FontFamily, weight: FontWeight, style: FontStyle) -> &'static Face {
     let bold = weight.css_value() > 500;
     match (family, bold, style) {
-        (FontFamily::Sans, _, _) => {
-            // CSS searches lighter first below 400, up to 500 between 400 and 500,
-            // and heavier first above 500. Match what the SVG viewer selects.
-            let pair = match weight.css_value() {
-                ..=399 => 0,
-                400 => 2,
-                401..=500 => 4,
-                501..=600 => 6,
-                _ => 8,
-            };
-            &SANS[pair + usize::from(style == FontStyle::Italic)]
-        }
+        (FontFamily::Sans, _, _) => sans_instance(weight, style),
         (FontFamily::Mono, false, FontStyle::Normal) => &ATKINSON_MONO_REGULAR,
         (FontFamily::Mono, false, FontStyle::Italic) => &ATKINSON_MONO_ITALIC,
         (FontFamily::Mono, true, FontStyle::Normal) => &ATKINSON_MONO_BOLD,
@@ -799,7 +760,7 @@ mod tests {
     #[test]
     fn sans_descriptors_match_the_packaged_font_tables() {
         crate::defaults::load_fixtures();
-        for (index, bundled) in SANS.iter().enumerate() {
+        for bundled in &SANS {
             let font = FontRef::new(bundled.data()).unwrap();
             let os2 = font.os2().unwrap();
             let weight = FontWeight::Number(os2.us_weight_class());
@@ -808,7 +769,17 @@ mod tests {
             } else {
                 FontStyle::Normal
             };
-            let expected = sans(index, weight, style, bundled.file_name());
+            let expected = sans(weight, style);
+            let axis = bundled
+                .font()
+                .unwrap()
+                .axes()
+                .get_by_tag(Tag::new(b"wght"))
+                .unwrap();
+            assert_eq!(
+                (axis.min_value(), axis.default_value(), axis.max_value()),
+                (300., 400., 700.)
+            );
             let selected = face(expected.family(), expected.weight(), expected.style());
             assert_eq!(selected.file_name(), expected.file_name());
             assert_eq!(selected.data(), expected.data());

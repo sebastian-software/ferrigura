@@ -11,7 +11,7 @@ family list. The returned `Arc<Face>` owns its font bytes and fallback faces; it
 the registry is dropped. The diagram renderer accepts the same inputs through `Renderer::builder`
 and uses the verified defaults when the host supplies no fonts.
 
-The crate makes no network requests. To use the defaults, pass a directory with the 17
+The crate makes no network requests. To use the defaults, pass a directory with the nine
 verified TTF files to `defaults::load_directory` or set `FERRIGURA_FONT_DIR`. Alternatively,
 populate the shared cache by rendering once with the CLI. Set `FERRIGURA_FONT_CACHE` to choose the cache directory. A host can also call
 `defaults::ensure_with` with a callback that supplies the pinned JSON bytes on a cache miss.
@@ -51,9 +51,8 @@ TrueType, CFF, and CFF2 outlines are subset to the glyphs required by the text. 
 the same family, weight, and style in one SVG, including handles retained across a registry
 replacement. The old and new handles remain valid in separate renders.
 
-Variable fonts use their default variation instance. Embedded `@font-face` rules explicitly pin
-all declared axes to their default values, including optical size. Registration weight and style
-select supplied designs; they do not set variable coordinates. A supplied primary remains in the
+A variable font covers its whole weight range with one registration per style. Embedded `@font-face` rules pin
+the measured weight and keep other axes, including optical size, at their defaults. A supplied primary remains in the
 embedded cascade for line metrics even when every visible character uses a fallback.
 
 `Run` has independent text and face lifetimes (`Run<'text, 'face>`), and `Word<'face>` borrows its

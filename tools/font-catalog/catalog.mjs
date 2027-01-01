@@ -216,8 +216,8 @@ async function bounded(response, limit) {
   return Buffer.concat(chunks);
 }
 
-const DEFAULTS_SHA256 = '517c9d1233675dfc2d7bfb83d20aba7c96ecc84bb82a7ee52801b3052d917dbe';
-const DEFAULTS_PATH = `fonts/defaults/1.1.0/${DEFAULTS_SHA256}.json`;
+const DEFAULTS_SHA256 = '92971842041a6eb33cb0ef8ad241f9ae0b81830c49dda8c4339aaeba3461d6ae';
+const DEFAULTS_PATH = `fonts/defaults/1.2.0/${DEFAULTS_SHA256}.json`;
 
 // These are the renderer's exact cuts, including the symbol and emoji fallbacks.
 // The catalog's full upstream faces are not interchangeable with them.
@@ -241,7 +241,7 @@ export async function defaultFonts() {
     }
   }
   const bytes = Buffer.from(JSON.stringify({ schemaVersion: 1, fonts, notices }) + '\n');
-  if (bytes.length !== 2_596_933 || hash(bytes) !== DEFAULTS_SHA256)
+  if (bytes.length !== 1_886_197 || hash(bytes) !== DEFAULTS_SHA256)
     throw new Error('Default font bundle integrity mismatch');
   return { path: DEFAULTS_PATH, bytes };
 }

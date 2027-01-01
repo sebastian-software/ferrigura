@@ -28,7 +28,7 @@ printf 'pie\n  "Dogs" : 386\n' | ferrigura > pets.svg
 ```
 
 Set `FERRIGURA_FONT_CACHE` to share a specific cache directory across processes.
-For offline builds, you can point `FERRIGURA_FONT_DIR` at the 17 verified default
+For offline builds, you can point `FERRIGURA_FONT_DIR` at the nine verified default
 TTF files or pass the directory to `ferrigura::default_fonts::load_directory`.
 You can also [register local fonts](#supplying-local-fonts) without installing the CLI.
 A host that manages its own downloads can call `ferrigura::default_fonts::ensure_with`
@@ -266,7 +266,7 @@ assert!(error.to_string().starts_with("ferrigura does not draw sankey diagrams; 
 ## How the output differs from Mermaid
 
 - Labels are SVG `text` and `tspan` elements, not HTML in `foreignObject`. Markdown in labels (bold, italic, code and line breaks) is written as styled text runs. `htmlLabels` is accepted, and labels are drawn as SVG text either way.
-- Text is measured with the host-registered designs and explicit fallback chain. The default families are Ferrigura Sans (five weights from Light to Bold, each in upright and italic) and Atkinson Hyperlegible Mono for code. By default, the SVG embeds the selected faces in `@font-face` data URIs: the embedder subsets TrueType, CFF, and CFF2 outlines.
+- Text is measured with the host-registered designs and explicit fallback chain. The default families are Ferrigura Sans (variable weights from 300 to 700 in upright and italic) and Atkinson Hyperlegible Mono for code. By default, the SVG embeds the selected faces in `@font-face` data URIs: the embedder subsets TrueType, CFF, and CFF2 outlines.
 - Supplied-font renders use registered fallback faces. The default font package supplies three fallbacks for symbols and emoji, covering the arrows (U+2190 to U+21FF), the text-default symbols of U+2600 to U+27BF that the symbol face covers, and the emoji with emoji presentation.
 - Colors are CSS custom properties, declared on the diagram's own id. Each element also carries its concrete color as a presentation attribute, for viewers that do not read custom properties.
 - Each diagram's styles are scoped to its id, so several SVG diagrams can share one page. Give each repeated instance of the same text, configuration, and options its own explicit id when inlining them together.

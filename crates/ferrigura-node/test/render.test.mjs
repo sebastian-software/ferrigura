@@ -240,7 +240,7 @@ void test('an offline cache miss is deferred until a render needs defaults', (t)
       '-e',
       `(${exercise})()`,
       addonPath,
-      join(root, 'crates/ferrigura-text/tests/fixtures/defaults/fonts/FerriguraSans-Regular.ttf'),
+      join(root, 'crates/ferrigura-text/tests/fixtures/defaults/fonts/FerriguraSans-Variable.ttf'),
     ],
     { env }
   );

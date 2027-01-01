@@ -852,7 +852,7 @@ fn resolving_a_warmed_fallback_as_primary_resets_its_chain_identity() {
 }
 
 #[test]
-fn variable_faces_embed_the_default_axes_and_keep_exact_tie_metrics() {
+fn variable_faces_embed_weight_and_default_optical_size_and_keep_exact_tie_metrics() {
     let mut fonts = FontRegistry::new();
     fonts
         .register(
@@ -871,7 +871,7 @@ fn variable_faces_embed_the_default_axes_and_keep_exact_tie_metrics() {
     }])
     .unwrap();
     assert!(families[0].css.contains("font-variation-settings:"));
-    assert!(families[0].css.contains("\"wght\" 400"));
+    assert!(families[0].css.contains("\"wght\" 700"));
     assert!(families[0].css.contains("\"opsz\" 14"));
     assert_eq!(text_box(&face, 16.0).unwrap().ascent, 16.0);
 }

@@ -2,8 +2,11 @@
 
 use ferrigura::{FontSource, FontStyle, FontWeight, RenderOptions, Renderer, Value};
 
+// These source-selection tests need a single fixed weight even when labels request bold.
+const STATIC_SANS: &[u8] =
+    include_bytes!("../../ferrigura-text/tests/fixtures/lexica/LexicaUltralegible-Regular.ttf");
 const SANS: &[u8] =
-    include_bytes!("../../ferrigura-text/tests/fixtures/defaults/fonts/FerriguraSans-Regular.ttf");
+    include_bytes!("../../ferrigura-text/tests/fixtures/defaults/fonts/FerriguraSans-Variable.ttf");
 const MONO: &[u8] = include_bytes!(
     "../../ferrigura-text/tests/fixtures/defaults/fonts/AtkinsonHyperlegibleMono-Regular.ttf"
 );
@@ -245,7 +248,7 @@ fn supplied_weight_and_style_fallbacks_keep_distinct_measured_designs() {
         .with_all()
         .font_face(
             "Primary",
-            SANS.to_vec(),
+            STATIC_SANS.to_vec(),
             FontWeight::Number(600),
             FontStyle::Normal,
         )
@@ -339,6 +342,19 @@ fn an_edge_declared_family_binds_the_design_that_measured_its_label() {
 }
 
 #[test]
+fn sequence_messages_use_the_requested_variable_weight() {
+    for weight in [575, 600] {
+        let config = Value::from(serde_json::json!({"sequence":{"messageFontWeight":weight}}));
+        let svg = Renderer::new(&config)
+            .render("sequenceDiagram\n A->>B: AVATAR")
+            .unwrap();
+        assert!(svg.contains(&format!(
+            "font-weight:{weight};font-style:normal;font-variation-settings:\"wght\" {weight};"
+        )));
+    }
+}
+
+#[test]
 fn sequence_number_role_stays_regular_and_keeps_expected_sizes() {
     let config = Value::from(serde_json::json!({"sequence":{"messageFontWeight":700}}));
     let supplied = Renderer::builder(&config)
@@ -381,7 +397,7 @@ fn without_stylesheet(svg: &str) -> (&str, &str) {
 fn name_only_changes_only_the_stylesheet_across_diagram_types() {
     let renderer = Renderer::builder(&Value::empty_object())
         .with_all()
-        .font("Host Sans", SANS.to_vec())
+        .font("Host Sans", STATIC_SANS.to_vec())
         .unwrap()
         .font("monospace", MONO.to_vec())
         .unwrap()
@@ -549,7 +565,7 @@ fn font_sources_match_used_designs_and_keep_geometry() {
         .with_all()
         .font_face(
             "My Sans",
-            SANS.to_vec(),
+            STATIC_SANS.to_vec(),
             FontWeight::Number(500),
             FontStyle::Italic,
         )
@@ -698,7 +714,7 @@ fn invalid_font_sources_fail_before_rendering_without_echoing_urls() {
 #[test]
 fn font_file_and_font_file_face_load_from_disk_and_report_missing_files() {
     let font_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("crates/ferrigura-text/tests/fixtures/defaults/fonts/FerriguraSans-Regular.ttf");
+        .join("crates/ferrigura-text/tests/fixtures/defaults/fonts/FerriguraSans-Variable.ttf");
     let name_only = RenderOptions {
         no_embed_fonts: true,
         ..RenderOptions::default()

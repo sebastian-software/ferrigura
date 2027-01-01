@@ -17,7 +17,7 @@ import { placeholderCoverageWarnings } from './measurement-coverage.ts';
 
 describe('the coverage of the bundled faces', () => {
   it('keeps the same character coverage across all designs of each default text family', () => {
-    assert.equal(SANS_FILES.length, 10);
+    assert.equal(SANS_FILES.length, 2);
     assert.equal(faceCoverage(SANS_FILES[0]).size, 684);
     for (const [first, ...others] of [SANS_FILES, MONO_FILES]) {
       for (const file of others) assert.deepEqual(faceCoverage(file), faceCoverage(first), file);

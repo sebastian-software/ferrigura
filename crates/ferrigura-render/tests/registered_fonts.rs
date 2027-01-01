@@ -25,12 +25,10 @@ struct Setup {
 impl Setup {
     fn new() -> Self {
         let mut fonts = FontRegistry::new();
-        for weight in [FontWeight::Normal, FontWeight::Bold] {
-            let data = face(FontFamily::Sans, weight, FontStyle::Normal).data();
-            fonts
-                .register(FAMILY, data.to_vec(), weight, FontStyle::Normal)
-                .expect("the face registers");
-        }
+        let data = face(FontFamily::Sans, FontWeight::Normal, FontStyle::Normal).data();
+        fonts
+            .register(FAMILY, data.to_vec(), FontWeight::Normal, FontStyle::Normal)
+            .expect("one registration covers the weight range");
         let mut value = defaults();
         value
             .as_object_mut()
@@ -127,7 +125,7 @@ fn the_title_and_the_labels_of_a_unified_diagram_name_the_registered_family() {
     let diagram = ferrigura_syntax::class::parse(&source).expect("the diagram parses");
     let svg = class::render(&setup.context(&diagram, &section)).expect("renders");
     assert_family(&setup, &svg, FontWeight::Normal, &["Storefront"]);
-    assert_family(&setup, &svg, FontWeight::Bold, &["Shop", "Bank"]);
+    assert_family(&setup, &svg, FontWeight::Number(600), &["Shop", "Bank"]);
 
     let source = format!("{title}erDiagram\nShop ||--o{{ Bank : pays");
     let diagram = ferrigura_syntax::er::parse(&source).expect("the diagram parses");

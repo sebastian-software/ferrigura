@@ -208,7 +208,7 @@ pub fn measure(face: &Face, text: &str, size: f64) -> Result<f64, TextError> {
     for_each_fallback_run(Run { text, face }, |stretch| {
         let font = stretch.face.font()?;
         let shaped = shape_face_with_font(stretch.face, font, stretch.text)?;
-        total += shaped.advance as f64 * size / f64::from(font.units_per_em());
+        total += shaped.advance * size / f64::from(font.units_per_em());
         Ok(())
     })?;
     Ok(total)
@@ -248,11 +248,11 @@ pub fn measure_line(runs: &[Run<'_, '_>], size: f64) -> Result<f64, TextError> {
 
 fn advance(font: &Font, text: &str, size: f64) -> Result<f64, TextError> {
     let shaped = shape_run(font, None, text)?;
-    Ok(shaped.advance as f64 * size / f64::from(font.units_per_em()))
+    Ok(shaped.advance * size / f64::from(font.units_per_em()))
 }
 
 /// One glyph of a shaped run, with the pen position its outline is drawn from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct PlacedGlyph {
     /// The glyph id in the font the run was shaped in.
     pub(crate) glyph: u32,
@@ -260,7 +260,7 @@ pub(crate) struct PlacedGlyph {
     pub(crate) cluster: u32,
     /// The x of the glyph's origin from the start of the run, in font units: the pen position plus
     /// the glyph's own offset.
-    pub(crate) x: i64,
+    pub(crate) x: f64,
 }
 
 /// The outline of a glyph of a shaped run, in font units.
@@ -279,7 +279,7 @@ pub(crate) struct GlyphInk {
 pub(crate) struct ShapedRun {
     pub(crate) glyphs: Vec<PlacedGlyph>,
     /// The sum of the glyph advances, in font units.
-    pub(crate) advance: i64,
+    pub(crate) advance: f64,
     /// The outlines that can bound the box of the run, set when the box is first measured
     /// (`bbox.rs`). They do not depend on the size.
     pub(crate) edges: OnceLock<Box<[GlyphInk]>>,
@@ -463,7 +463,7 @@ impl SharedShapeState {
 }
 
 trait SharedKeyRef {
-    fn parts(&self) -> (usize, usize, &str);
+    fn parts(&self) -> (usize, usize, u16, &str);
 }
 
 impl PartialEq for dyn SharedKeyRef + '_ {
@@ -476,10 +476,7 @@ impl Eq for dyn SharedKeyRef + '_ {}
 
 impl Hash for dyn SharedKeyRef + '_ {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        let (addr, len, text) = self.parts();
-        addr.hash(state);
-        len.hash(state);
-        text.hash(state);
+        self.parts().hash(state);
     }
 }
 
@@ -487,12 +484,13 @@ impl Hash for dyn SharedKeyRef + '_ {
 struct SharedKey {
     data_address: usize,
     data_len: usize,
+    weight: u16,
     text: Arc<str>,
 }
 
 impl SharedKeyRef for SharedKey {
-    fn parts(&self) -> (usize, usize, &str) {
-        (self.data_address, self.data_len, &self.text)
+    fn parts(&self) -> (usize, usize, u16, &str) {
+        (self.data_address, self.data_len, self.weight, &self.text)
     }
 }
 
@@ -506,10 +504,7 @@ impl Eq for SharedKey {}
 
 impl Hash for SharedKey {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        let (addr, len, text) = self.parts();
-        addr.hash(state);
-        len.hash(state);
-        text.hash(state);
+        self.parts().hash(state);
     }
 }
 
@@ -522,19 +517,20 @@ impl<'a> Borrow<dyn SharedKeyRef + 'a> for SharedKey {
 struct SharedLookupKey<'a> {
     data_address: usize,
     data_len: usize,
+    weight: u16,
     text: &'a str,
 }
 
 impl SharedKeyRef for SharedLookupKey<'_> {
-    fn parts(&self) -> (usize, usize, &str) {
-        (self.data_address, self.data_len, self.text)
+    fn parts(&self) -> (usize, usize, u16, &str) {
+        (self.data_address, self.data_len, self.weight, self.text)
     }
 }
 
 #[derive(Default)]
 struct ShapeCache {
     // Diagrams typically touch 1-4 faces; a small linear table avoids hashing and RandomState init.
-    faces: Vec<((usize, usize), FaceCache)>,
+    faces: Vec<((usize, usize, u16), FaceCache)>,
     entries: usize,
     bytes: usize,
 }
@@ -596,7 +592,7 @@ impl std::ops::Deref for Shaped {
 
 fn insert_local_cache(
     face: &Face,
-    key: (usize, usize),
+    key: (usize, usize, u16),
     text: Arc<str>,
     shaped: &Arc<ShapedRun>,
     bytes: usize,
@@ -645,7 +641,8 @@ pub(crate) fn shape_face_with_font(
     font: &Font,
     text: &str,
 ) -> Result<Shaped, TextError> {
-    let key = face.data.identity();
+    let (address, len) = face.data.identity();
+    let key = (address, len, face.weight().css_value());
     if let Some(hit) = CACHE.with(|cache| {
         let borrow = cache.borrow();
         let cache = borrow.as_ref()?;
@@ -657,10 +654,11 @@ pub(crate) fn shape_face_with_font(
 
     let shared_cache = ACTIVE_SHARED_CACHE.with(|active| active.borrow().clone());
     if let Some(ref shared) = shared_cache {
-        let (data_address, data_len) = key;
+        let (data_address, data_len, weight) = key;
         let lookup = SharedLookupKey {
             data_address,
             data_len,
+            weight,
             text,
         };
         let hit = {
@@ -696,11 +694,12 @@ pub(crate) fn shape_face_with_font(
     if let Some(ref shared) = shared_cache
         && shared_charge <= SHARED_MAX_BYTES
     {
-        let (data_address, data_len) = key;
+        let (data_address, data_len, weight) = key;
         let data_owner = face.data.owner();
         let shared_key = SharedKey {
             data_address,
             data_len,
+            weight,
             text: Arc::clone(&text_arc),
         };
         let mut state = shared.0.lock().unwrap_or_else(PoisonError::into_inner);
@@ -806,7 +805,7 @@ pub fn tabular_width(face: &Face, text: &str, size: f64) -> Result<f64, TextErro
     let font = face.font()?;
     let features = [harfrust::Feature::new(harfrust::Tag::new(b"tnum"), 1, ..)];
     let run = shape_with_features(font, None, text, &features)?;
-    Ok(run.advance as f64 * size / f64::from(font.units_per_em()))
+    Ok(run.advance * size / f64::from(font.units_per_em()))
 }
 
 fn shape_with_features(
@@ -815,7 +814,14 @@ fn shape_with_features(
     text: &str,
     features: &[harfrust::Feature],
 ) -> Result<ShapedRun, TextError> {
-    let shaper = ShaperFont::new(font);
+    // Interpolated advances can be fractional. Preserve those fractions until the entire
+    // run is converted to browser layout units, even when reusing the shape at another size.
+    let precision = if font.normalized_coords().is_empty() {
+        1
+    } else {
+        64
+    };
+    let shaper = ShaperFont::new(font).with_scale(i32::from(font.units_per_em()) * precision);
     let mut buffer = SHAPE_BUFFER
         .with(|slot| slot.borrow_mut().take())
         .unwrap_or_default();
@@ -835,7 +841,7 @@ fn shape_with_features(
         glyphs.push(PlacedGlyph {
             glyph: info.glyph_id,
             cluster: info.cluster,
-            x: pen + i64::from(position.x_offset),
+            x: (pen + i64::from(position.x_offset)) as f64 / f64::from(precision),
         });
         pen += i64::from(position.x_advance);
     }
@@ -845,7 +851,7 @@ fn shape_with_features(
     }
     Ok(ShapedRun {
         glyphs,
-        advance: pen,
+        advance: pen as f64 / f64::from(precision),
         edges: OnceLock::new(),
     })
 }
@@ -881,6 +887,30 @@ mod tests {
             );
         });
         CACHE.with(|cache| assert!(cache.borrow().is_none()));
+    }
+
+    #[test]
+    fn both_caches_distinguish_weights_in_the_same_file() {
+        use super::{SharedShapeCache, measure, render_scope, with_shape_cache};
+        use std::sync::Arc;
+        let width = |weight| {
+            let face = fixture_face(
+                FontFamily::Sans,
+                FontWeight::Number(weight),
+                FontStyle::Normal,
+            );
+            measure(face, "Hamburgefontsiv AVATAR", 32.).unwrap()
+        };
+        let expected = [width(575), width(600)];
+        assert_ne!(expected[0], expected[1]);
+        let cache = Arc::new(SharedShapeCache::default());
+        with_shape_cache(&cache, || {
+            assert_eq!(render_scope(|| [width(575), width(600)]), expected);
+            assert_eq!(
+                render_scope(|| [width(600), width(575)]),
+                [expected[1], expected[0]]
+            );
+        });
     }
 
     #[test]
@@ -999,11 +1029,12 @@ mod tests {
         let key = super::SharedKey {
             data_address: Arc::as_ptr(&owner) as usize,
             data_len: owner.len(),
+            weight: 400,
             text: Arc::from("stale"),
         };
         let shaped = Arc::new(super::ShapedRun {
             glyphs: Vec::new(),
-            advance: 10,
+            advance: 10.0,
             edges: Default::default(),
         });
         state.insert(
@@ -1024,6 +1055,7 @@ mod tests {
         let lookup = super::SharedLookupKey {
             data_address: key.data_address,
             data_len: key.data_len,
+            weight: 400,
             text: "stale",
         };
         drop(owner);
@@ -1035,11 +1067,13 @@ mod tests {
         let key_a = super::SharedKey {
             data_address: 1,
             data_len: 1,
+            weight: 400,
             text: Arc::from("a"),
         };
         let key_b = super::SharedKey {
             data_address: 1,
             data_len: 1,
+            weight: 400,
             text: Arc::from("b"),
         };
         state.insert(
@@ -1058,6 +1092,7 @@ mod tests {
         let lookup_a = super::SharedLookupKey {
             data_address: 1,
             data_len: 1,
+            weight: 400,
             text: "a",
         };
         assert!(state.get(&lookup_a).is_some());
@@ -1372,7 +1407,7 @@ mod tests {
                         let placed = super::PlacedGlyph {
                             glyph,
                             cluster,
-                            x: pen + i64::from(x_off),
+                            x: (pen + i64::from(x_off)) as f64,
                         };
                         pen += i64::from(x_adv);
                         placed
@@ -1381,7 +1416,7 @@ mod tests {
             };
             let expected_advance: i64 = raw.iter().map(|r| i64::from(r.2)).sum();
             assert_eq!(actual.glyphs, expected_glyphs, "text={text:?}");
-            assert_eq!(actual.advance, expected_advance, "text={text:?}");
+            assert_eq!(actual.advance, expected_advance as f64, "text={text:?}");
         }
     }
 }

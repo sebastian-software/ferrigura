@@ -8,7 +8,7 @@ use std::path::Path;
 use base64::Engine;
 use ferrigura_text::{
     Face, FontFamily, FontRegistry, FontStyle, FontWeight, Run, embed_runs, fallback_runs, measure,
-    measure_data, missing_glyph_positions,
+    missing_glyph_positions,
 };
 use support::{default_face, face_for};
 
@@ -36,7 +36,7 @@ fn designs(text: &str, face: &Face) -> Vec<(String, String)> {
 
 #[test]
 fn every_default_weight_and_slant_keeps_greek_in_the_requested_design() {
-    for weight in [300, 400, 500, 600, 700] {
+    for weight in [300, 400, 500, 525, 575, 600, 700] {
         for style in [FontStyle::Normal, FontStyle::Italic] {
             let face = sans(FontWeight::Number(weight), style);
             let text = "aζθΆΦb";
@@ -54,8 +54,17 @@ fn every_default_weight_and_slant_keeps_greek_in_the_requested_design() {
                 "font-weight:{weight};font-style:{};",
                 style.css_keyword()
             )));
+            assert!(rules[0].0.contains(&format!("\"wght\" {weight}")));
+            let mut registry = FontRegistry::new();
+            registry
+                .register("Subset", rules[0].1.clone(), FontWeight::Normal, style)
+                .unwrap();
+            let subset = registry
+                .resolve("Subset", FontWeight::Number(weight), style)
+                .unwrap();
+            assert_eq!(subset.weight().css_value(), weight);
             assert_eq!(
-                measure_data(&rules[0].1, text, 16.0).unwrap(),
+                measure(&subset, text, 16.0).unwrap(),
                 measure(face, text, 16.0).unwrap()
             );
         }

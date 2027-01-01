@@ -587,7 +587,7 @@ fn default_fonts_are_only_required_for_renders_without_explicit_faces() {
         stderr(&missing)
     );
     assert!(stdout(&missing).is_empty());
-    let file = font_file("FerriguraSans-Regular.ttf");
+    let file = font_file("FerriguraSans-Variable.ttf");
     let explicit = run_command(&mut offline(), &["--font", &format!("Fixture={file}")], PIE);
     assert!(explicit.status.success(), "{}", stderr(&explicit));
     let local = run_command(
@@ -689,7 +689,7 @@ fn named_font_files_change_layout_and_embed_the_registered_face() {
 
 #[test]
 fn registered_fallback_can_draw_an_entire_label() {
-    let primary = format!("Primary={}", font_file("FerriguraSans-Regular.ttf"));
+    let primary = format!("Primary={}", font_file("FerriguraSans-Variable.ttf"));
     let fallback = format!("Arrows={}", font_file("NotoSansMath-Regular-Arrows.ttf"));
     let output = run(
         &[
@@ -745,7 +745,7 @@ fn fallback_flags_without_faces_keep_the_default_fonts() {
 
 #[test]
 fn inferred_font_families_may_contain_css_list_punctuation() {
-    let path = font_file("FerriguraSans-Regular.ttf");
+    let path = font_file("FerriguraSans-Variable.ttf");
     for family in ["A, B", "A\"B", "A'B", "A\\B", " A "] {
         let output = run(&["--font", &format!("{family}={path}")], PIE);
         assert!(output.status.success(), "{family:?}: {}", stderr(&output));
@@ -755,7 +755,7 @@ fn inferred_font_families_may_contain_css_list_punctuation() {
 
 #[test]
 fn missing_maxp_fails_at_registration() {
-    let path = font_file("FerriguraSans-Regular.ttf");
+    let path = font_file("FerriguraSans-Variable.ttf");
     let mut bytes = fs::read(path).unwrap();
     let count = u16::from_be_bytes(bytes[4..6].try_into().unwrap()) as usize;
     let record = bytes[12..12 + count * 16]
@@ -806,7 +806,7 @@ fn registration_failure_does_not_touch_output() {
 
 #[test]
 fn diagram_metadata_cannot_register_font_files_or_urls() {
-    let primary = format!("Primary={}", font_file("FerriguraSans-Regular.ttf"));
+    let primary = format!("Primary={}", font_file("FerriguraSans-Variable.ttf"));
     for path in [
         "diagram-controlled-font.ttf",
         "https://example.invalid/font.ttf",
@@ -884,7 +884,7 @@ fn fixed_clock_matches_library_and_validates_milliseconds() {
 #[test]
 fn a_verified_font_lock_renders_and_rejects_changed_bytes() {
     use sha2::{Digest, Sha256};
-    let source = font_file("FerriguraSans-Regular.ttf");
+    let source = font_file("FerriguraSans-Variable.ttf");
     let bytes = fs::read(&source).unwrap();
     let hash: String = Sha256::digest(&bytes)
         .iter()

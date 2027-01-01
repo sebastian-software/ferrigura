@@ -12,7 +12,7 @@ const target = process.env.CARGO_TARGET_DIR
   ? resolve(root, process.env.CARGO_TARGET_DIR)
   : join(root, 'target');
 const files = {
-  sans: 'FerriguraSans-Regular.ttf',
+  sans: 'FerriguraSans-Variable.ttf',
   mono: 'AtkinsonHyperlegibleMono-Regular.ttf',
 } as const;
 const texts = { encoded: 'using ﬂ°lt¶ßbrﬂ°gt¶ß', decoded: 'using <br>' } as const;

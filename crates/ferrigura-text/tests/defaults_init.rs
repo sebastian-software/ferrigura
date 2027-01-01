@@ -93,11 +93,18 @@ fn child_missing_cache_fails_via_bytes_and_ensure_local() {
         return;
     }
     let sans = face(FontFamily::Sans, FontWeight::Normal, FontStyle::Normal);
+    let intermediate = face(FontFamily::Sans, FontWeight::Number(575), FontStyle::Normal);
     let err = measure(sans, "hi", 16.0).unwrap_err();
     assert!(
         matches!(err, TextError::Registration(ref msg) if msg.contains("default fonts unavailable")),
         "{err:?}"
     );
+    assert!(matches!(
+        measure(intermediate, "hi", 16.),
+        Err(TextError::Registration(_))
+    ));
+    defaults::load_directory(fixture_dir()).unwrap();
+    assert!(measure(intermediate, "hi", 16.).unwrap() > 0.);
 }
 
 #[test]
