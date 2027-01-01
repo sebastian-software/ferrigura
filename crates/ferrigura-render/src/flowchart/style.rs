@@ -39,11 +39,11 @@ fn color_tokens(tokens: &ThemeTokens) -> [(&'static str, &Token); 9] {
 }
 
 /// The edges and arrowheads of the flow palette in the light tone.
-const FLOW_LINE: &str = "#566982";
+const FLOW_LINE: &str = "#687282";
 
 /// The fill of a shape without a role in the flow palette's light tone. The outline stays the
 /// theme's `nodeBorder`, which keeps 3 to 1 on this fill, on the background and inside a subgraph.
-const FLOW_NODE_FILL: &str = "#F4F7FC";
+const FLOW_NODE_FILL: &str = "#F6F7F9";
 
 /// The flood of the drop shadows in a light scheme (`insertLookDefs.ts:30`).
 const LIGHT_FLOOD: &str = "#000000";
@@ -520,7 +520,7 @@ mod tests {
             "{sheet}"
         );
         assert!(sheet.contains("--clusterBorder:#BDBCCC;"), "{sheet}");
-        assert!(sheet.contains("--mainBkg:#F4F7FC;"), "{sheet}");
+        assert!(sheet.contains("--mainBkg:#F6F7F9;"), "{sheet}");
         assert!(!sheet.contains("filter:url("), "{sheet}");
         assert!(sheet.contains("--floodColor:"), "{sheet}");
         assert!(

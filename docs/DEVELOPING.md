@@ -270,8 +270,7 @@ Register a new top-level documentation page in the `featured` map of
 From `homepage/`, run `pnpm install`, then `pnpm dev` for a local server.
 Every Ferrigura drawing is generated from the current Rust source through
 `homepage/scripts/source-renderer.mjs`. Run `pnpm sample:write` to refresh the
-homepage specimens. They use the `auto` color scheme, except for the XY and
-quadrant charts, which take one palette per render and are drawn `dark`.
+homepage specimens. All twelve gallery diagrams use the `auto` color scheme.
 `pnpm typecheck` sets aside the `exactOptionalPropertyTypes` diagnostics in the
 sources of `ferramenta-family`, which ships TypeScript, and reports every other one.
 A diagram in the README or under `docs/` is an image, never a `mermaid` block:

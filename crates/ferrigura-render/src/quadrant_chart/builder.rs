@@ -301,12 +301,7 @@ fn points(
     data.points
         .iter()
         .map(|point| {
-            let class = data
-                .classes
-                .iter()
-                .find(|(name, _)| *name == point.class_name)
-                .map(|(_, style)| style);
-            let style = merged_style(&point.style, class);
+            let style = point_style(data, point);
             let x = x_scale.apply(point.x);
             let y = y_scale.apply(point.y);
             Point {
@@ -343,6 +338,18 @@ fn points(
 
 /// The style of a point after its class: each field of the point, when it is set, else the
 /// class's (`{ ...classStyles, ...point }`).
+pub(super) fn point_style(
+    data: &QuadrantChartDiagram,
+    point: &ferrigura_model::quadrant_chart::QuadrantPoint,
+) -> QuadrantStyle {
+    let class = data
+        .classes
+        .iter()
+        .find(|(name, _)| *name == point.class_name)
+        .map(|(_, style)| style);
+    merged_style(&point.style, class)
+}
+
 fn merged_style(point: &QuadrantStyle, class: Option<&QuadrantStyle>) -> QuadrantStyle {
     let class = class.cloned().unwrap_or_default();
     QuadrantStyle {

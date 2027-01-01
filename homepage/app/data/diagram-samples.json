@@ -104,7 +104,7 @@
       "label": "Quadrant",
       "description": "Four pages of a guide placed by how often they are read and how out of date they are; the setup page is read most and needs an update.",
       "source": "quadrantChart\n  title Which pages to update first\n  x-axis Rarely read --> Often read\n  y-axis Up to date --> Out of date\n  quadrant-1 Update now\n  quadrant-2 Plan an update\n  quadrant-3 Leave as is\n  quadrant-4 Keep an eye on\n  Setup: [0.8, 0.75]\n  Themes: [0.35, 0.6]\n  API reference: [0.7, 0.25]\n  Changelog: [0.2, 0.15]\n",
-      "scheme": "dark",
+      "scheme": "auto",
       "wide": false,
       "file": "quadrant.svg"
     },
@@ -113,7 +113,7 @@
       "label": "XY chart",
       "description": "Diagrams rendered per month in a documentation build, from January to June, as bars with a line over them; the number grows every month.",
       "source": "xychart-beta\n  title \"Diagrams rendered per month\"\n  x-axis [Jan, Feb, Mar, Apr, May, Jun]\n  y-axis \"Diagrams\" 0 --> 500\n  bar [120, 180, 210, 290, 360, 430]\n  line [120, 180, 210, 290, 360, 430]\n",
-      "scheme": "dark",
+      "scheme": "auto",
       "wide": false,
       "file": "xychart.svg"
     }
@@ -160,7 +160,7 @@
   },
   "file": {
     "sample": "release",
-    "bytes": 113145,
+    "bytes": 112884,
     "fontFaces": 1,
     "fontBytes": 4224,
     "textElements": 9,

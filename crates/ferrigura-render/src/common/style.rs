@@ -172,6 +172,39 @@ fn write_declarations(css: &mut String, tokens: &ThemeTokens) {
     );
 }
 
+/// Scoped paint rules for charts that also carry concrete presentation
+/// attributes. A fixed color needs no rule, including user overrides.
+pub(crate) struct ChartColors<'a> {
+    id: &'a str,
+    rules: String,
+}
+
+impl<'a> ChartColors<'a> {
+    pub(crate) fn new(id: &'a str) -> Self {
+        Self {
+            id,
+            rules: String::new(),
+        }
+    }
+
+    pub(crate) fn paint(&mut self, selector: &str, property: &str, light: &str, dark: &str) {
+        if light == dark || !crate::scheme::is_color(light) || !crate::scheme::is_color(dark) {
+            return;
+        }
+        let light = css_declaration_value(light, "currentColor");
+        let dark = css_declaration_value(dark, "currentColor");
+        let _ = write!(
+            self.rules,
+            "#{} .main {selector}{{--chart-{property}:light-dark({light},{dark});{property}:var(--chart-{property});}}",
+            self.id
+        );
+    }
+
+    pub(crate) fn finish(self) -> String {
+        self.rules
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use ferrigura_model::theme::{Theme, ThemeTokens};

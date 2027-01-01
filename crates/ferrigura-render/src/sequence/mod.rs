@@ -124,7 +124,7 @@ impl<'a> Renderer<'a> {
         let layout = Layout::new(input.diagram);
         measures::measures(&mut conf, explicit("fontSize"));
         if !explicit("boxMargin") && conf.box_margin == 10.0 {
-            conf.box_margin = 36.0;
+            conf.box_margin = 24.0;
         }
         conf.mirror_actors = measures::mirror_actors(
             &layout,

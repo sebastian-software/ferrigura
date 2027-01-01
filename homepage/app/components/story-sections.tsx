@@ -426,8 +426,8 @@ export function Schemes() {
     >
       <SchemeSheets />
       <p>
-        The XY and quadrant charts take one palette per render, light or dark; the other eight types
-        carry both. Viewers without CSS variables still find the colors on the elements.{' '}
+        All twelve diagram types follow the page’s color scheme. Viewers without CSS variables can
+        read the colors directly from the SVG elements.{' '}
         <Link to="/architecture/decisions/0011-themes-as-css-variables/">How themes work</Link>
       </p>
     </MonoChapter>

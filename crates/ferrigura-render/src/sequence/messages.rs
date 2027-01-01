@@ -158,11 +158,16 @@ impl Renderer<'_> {
         let dims =
             super::text::dimensions(&mut self.memo, &model.message, &self.conf.message_font)?;
         let line_height = dims.height / lines as f64;
-        let leading = (super::measures::MESSAGE_PITCH - box_margin - 2.0 * line_height).max(0.0);
+        // A straight message needs room for its text and the arrow below.
+        // Self calls keep a full extra line for the turn.
+        let leading = if model.startx == model.stopx {
+            line_height
+        } else {
+            line_height * 0.6
+        };
+        let leading = leading.max(super::measures::MESSAGE_PITCH - box_margin - line_height);
         self.bounds.bump(leading);
         model.height += leading;
-        model.height += line_height;
-        self.bounds.bump(line_height);
 
         let mut total_offset = dims.height - 10.0;
         let text_width = dims.width;

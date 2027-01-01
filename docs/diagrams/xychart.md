@@ -21,7 +21,7 @@ A data label is as large as the narrowest bar holds across, at most the 16 px of
 | Axis lines, ticks   | The node outline's gray                                                                                               |
 | Data labels         | The series' text color inside a bar, the text color beside it, unless the theme sets `dataLabelColor`                 |
 
-The chart's colors are presentation attributes, so `colorScheme: auto` draws the light set.
+With `colorScheme: auto` the chart follows the page's color scheme. Viewers without CSS variables use the light colors on the SVG elements. Legend markers use the palette slot of the corresponding plot. A configured plot palette stays fixed.
 
 ## Draw animation
 

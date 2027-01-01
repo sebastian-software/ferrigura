@@ -150,6 +150,161 @@ fn bar_element(rect: &RectElem, end: ValueEnd) -> Element {
         .with_num("stroke-width", rect.stroke_width)
 }
 
+fn chart_theme(
+    tokens: &ferrigura_model::theme::ThemeTokens,
+    tone: crate::style::Tone,
+    outside: bool,
+) -> (builder::interfaces::ThemeConfig, String) {
+    let mut theme = config::theme_config(tokens.xy_chart.as_ref());
+    // A label beside its bar stands on the background, in the title's color, unless the theme
+    // sets one color for every label.
+    let mut outside_label_fill = theme.data_label_color.clone();
+    if tokens
+        .xy_chart
+        .as_ref()
+        .is_none_or(|xy| xy.data_label_color.text().is_none())
+    {
+        outside_label_fill = theme.title_color.clone();
+        theme.data_label_color = if outside {
+            theme.title_color.clone()
+        } else {
+            crate::style::series_text(tone).to_owned()
+        };
+    }
+    (theme, outside_label_fill)
+}
+
+/// Use the same series slot for the plot and its legend, even when only
+/// some of the plots have a title. Explicit palettes apply in both tones.
+fn adaptive_rules(
+    input: &Context<'_, XyChartDiagram, XYChartConfig>,
+    horizontal: bool,
+    plots: &[PlotData],
+) -> String {
+    use crate::style::Tone;
+    let Some(dark) = input.theme.dark else {
+        return String::new();
+    };
+    let light = input.theme.light;
+    let outside = input.section.show_data_label_outside_bar;
+    let (a, a_outside) = chart_theme(light, Tone::Light, outside);
+    let (b, b_outside) = chart_theme(dark, Tone::Dark, outside);
+    let mut css = crate::common::style::ChartColors::new(input.id);
+    css.paint(
+        ".background",
+        "fill",
+        &a.background_color,
+        &b.background_color,
+    );
+    css.paint(
+        ".line-points circle",
+        "stroke",
+        &a.background_color,
+        &b.background_color,
+    );
+    css.paint(".chart-grid", "stroke", &a.title_color, &b.title_color);
+    for selector in [".chart-title text", ".point-value"] {
+        css.paint(selector, "fill", &a.title_color, &b.title_color);
+    }
+    css.paint(
+        ".legend text",
+        "fill",
+        &a.legend_text_color,
+        &b.legend_text_color,
+    );
+    css.paint(
+        ".value-inside",
+        "fill",
+        &a.data_label_color,
+        &b.data_label_color,
+    );
+    css.paint(".value-outside", "fill", &a_outside, &b_outside);
+    let (x, y) = if horizontal {
+        ("left", "top")
+    } else {
+        ("bottom", "left")
+    };
+    for (side, first, second) in [(x, &a.x_axis, &b.x_axis), (y, &a.y_axis, &b.y_axis)] {
+        let axis = format!(".{side}-axis");
+        css.paint(
+            &format!("{axis} .label text"),
+            "fill",
+            &first.label_color,
+            &second.label_color,
+        );
+        css.paint(
+            &format!("{axis} .title text"),
+            "fill",
+            &first.title_color,
+            &second.title_color,
+        );
+        css.paint(
+            &format!("{axis} .ticks path"),
+            "stroke",
+            &first.tick_color,
+            &second.tick_color,
+        );
+        let class = if side == "left" {
+            "axisl-line"
+        } else {
+            "axis-line"
+        };
+        css.paint(
+            &format!("{axis} .{class} path"),
+            "stroke",
+            &first.axis_line_color,
+            &second.axis_line_color,
+        );
+        if side == "left" {
+            css.paint(
+                ".chart-baseline",
+                "stroke",
+                &first.axis_line_color,
+                &second.axis_line_color,
+            );
+        }
+    }
+    let palette = |tokens: &ferrigura_model::theme::ThemeTokens| {
+        tokens
+            .xy_chart
+            .as_ref()
+            .and_then(|xy| xy.plot_color_palette.text())
+            .unwrap_or_default()
+    };
+    let light = palette(light);
+    let dark = palette(dark);
+    if light != dark {
+        let colors = light.split(',').cycle().zip(dark.split(',').cycle());
+        for (i, (plot, (a, b))) in plots.iter().zip(colors).enumerate() {
+            let (a, b) = (a.trim(), b.trim());
+            match plot {
+                PlotData::Bar { fill, .. } if fill == a => {
+                    css.paint(&format!(".bar-plot-{i} .bar"), "fill", a, b);
+                    css.paint(
+                        &format!(".legend .markers [data-series='{i}']"),
+                        "fill",
+                        a,
+                        b,
+                    );
+                }
+                PlotData::Line { stroke_fill, .. } if stroke_fill == a => {
+                    css.paint(&format!(".line-plot-{i} .series-line"), "stroke", a, b);
+                    css.paint(&format!(".line-plot-{i} .line-points circle"), "fill", a, b);
+                    css.paint(&format!(".line-plot-{i} .labels text"), "fill", a, b);
+                    css.paint(
+                        &format!(".legend .markers [data-series='{i}']"),
+                        "stroke",
+                        a,
+                        b,
+                    );
+                }
+                _ => {}
+            }
+        }
+    }
+    css.finish()
+}
+
 /// Renders the diagram to an SVG document.
 ///
 /// # Errors
@@ -191,22 +346,9 @@ pub fn render_with_tone(
     config.fonts = input.text_fonts();
     config.markdown = input.globals.markdown_always_on(None, false);
     let primary = config.fonts.face(FontWeight::Normal, FontStyle::Normal)?;
-    let mut theme = config::theme_config(tokens.xy_chart.as_ref());
-    // A label beside its bar stands on the background, in the title's color, unless the theme
-    // sets one color for every label.
-    let mut outside_label_fill = theme.data_label_color.clone();
-    if tokens
-        .xy_chart
-        .as_ref()
-        .is_none_or(|xy| xy.data_label_color.text().is_none())
-    {
-        outside_label_fill = theme.title_color.clone();
-        theme.data_label_color = if input.section.show_data_label_outside_bar {
-            theme.title_color.clone()
-        } else {
-            crate::style::series_text(tone).to_owned()
-        };
-    }
+    let (theme, outside_label_fill) =
+        chart_theme(tokens, tone, input.section.show_data_label_outside_bar);
+    let adaptive = input.theme.dark.is_some();
     let data = config::chart_data(diagram);
 
     let mut guides = builder::Guides::default();
@@ -302,7 +444,7 @@ pub fn render_with_tone(
             .unwrap_or_default();
         // Legend markers are grouped by type, but their labels follow plot order.
         // Match through the original plot index, including plots without a title.
-        let legend_times: Vec<_> = if drawing.is_some()
+        let legend_items: Vec<_> = if (drawing.is_some() || adaptive)
             && shape
                 .groups()
                 .first()
@@ -324,10 +466,13 @@ pub fn render_with_tone(
                         PlotData::Bar { .. } => "bar",
                         PlotData::Line { .. } => "line",
                     };
-                    plot_starts
-                        .get(&format!("{kind}-plot-{index}"))
-                        .copied()
-                        .unwrap_or_default()
+                    (
+                        index,
+                        plot_starts
+                            .get(&format!("{kind}-plot-{index}"))
+                            .copied()
+                            .unwrap_or_default(),
+                    )
                 })
                 .collect()
         } else {
@@ -344,6 +489,9 @@ pub fn render_with_tone(
                         None => rect_element(rect),
                     };
                     if plot {
+                        if adaptive {
+                            element.set("class", "bar");
+                        }
                         if end.is_none() {
                             let radius = js_number(
                                 BAR_RADIUS
@@ -371,7 +519,14 @@ pub fn render_with_tone(
                         plot_starts.entry(plot_id.to_owned()).or_insert(timing);
                         plot_times.insert(plot_id.to_owned(), timing);
                     }
-                    element = reveal_legend(element, legend_times.get(index), drawing.as_mut());
+                    if adaptive && let Some((series, _)) = legend_items.get(index) {
+                        element.set("data-series", series.to_string());
+                    }
+                    element = reveal_legend(
+                        element,
+                        legend_items.get(index).map(|(_, time)| time),
+                        drawing.as_mut(),
+                    );
                     parent.push(Node::Element(element));
                 }
                 // A legend marker is a rectangle too, and carries no value.
@@ -381,6 +536,16 @@ pub fn render_with_tone(
                     {
                         texts.push(label.text.clone());
                         let mut element = label.element(&primary);
+                        if adaptive {
+                            element.set(
+                                "class",
+                                if label.outside {
+                                    "value-outside"
+                                } else {
+                                    "value-inside"
+                                },
+                            );
+                        }
                         if let (Some(drawing), Some(timing)) =
                             (&mut drawing, plot_times.get(plot_id))
                         {
@@ -453,7 +618,11 @@ pub fn render_with_tone(
                             "label",
                         ));
                     }
-                    element = reveal_legend(element, legend_times.get(index), drawing.as_mut());
+                    element = reveal_legend(
+                        element,
+                        legend_items.get(index).map(|(_, time)| time),
+                        drawing.as_mut(),
+                    );
                     parent.push(Node::Element(element));
                 }
             }
@@ -461,6 +630,9 @@ pub fn render_with_tone(
                 for (index, path) in paths.iter().enumerate() {
                     let mut element = path_element(path);
                     if plot {
+                        if adaptive {
+                            element.set("class", "series-line");
+                        }
                         element.set_num("stroke-width", path.stroke_width.max(2.6));
                         element.set("stroke-linejoin", "round");
                     } else if shape.groups().first().is_some_and(|g| g.ends_with("-axis")) {
@@ -476,7 +648,14 @@ pub fn render_with_tone(
                         plot_starts.entry(plot_id.to_owned()).or_insert(timing);
                         plot_times.insert(plot_id.to_owned(), timing);
                     }
-                    element = reveal_legend(element, legend_times.get(index), drawing.as_mut());
+                    if adaptive && let Some((series, _)) = legend_items.get(index) {
+                        element.set("data-series", series.to_string());
+                    }
+                    element = reveal_legend(
+                        element,
+                        legend_items.get(index).map(|(_, time)| time),
+                        drawing.as_mut(),
+                    );
                     parent.push(Node::Element(element));
                     if let Some(points) = guides.points.get(plot_id) {
                         let mut marks = Element::new("g").with("class", "line-points");
@@ -591,7 +770,7 @@ pub fn render_with_tone(
         &font_family,
         &font_size,
         &families,
-        "",
+        &adaptive_rules(input, config.horizontal, &data.plots),
     );
 
     let title = decode_entities(&diagram.acc_title);
@@ -817,6 +996,7 @@ fn rich_text_element(text: &TextElem, rich: &ChartLabel, title: bool) -> Element
 /// A data label of a bar: its text, its anchor, its baseline and its font size, all as the
 /// reference writes them on the `text` element.
 struct DataLabel {
+    outside: bool,
     text: String,
     x: f64,
     y: f64,
@@ -884,6 +1064,7 @@ fn data_labels(
                 let left = ValueEnd::of(rect, zero, true) == Some(ValueEnd::Left);
                 let outside = all_outside || !fits_horizontally(rect, label, font);
                 DataLabel {
+                    outside,
                     text: label.clone(),
                     x: match (left, outside) {
                         (false, true) => rect.x + rect.width + RIGHT_MARGIN,
@@ -917,6 +1098,7 @@ fn data_labels(
                 let top = rect.y.unwrap_or(f64::NAN);
                 let outside = all_outside || Y_OFFSET + font > rect.height;
                 DataLabel {
+                    outside,
                     text: label.clone(),
                     x: rect.x + rect.width / 2.0,
                     y: match (below, outside) {

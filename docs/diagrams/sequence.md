@@ -30,9 +30,9 @@ Sequences with up to four messages show a single header. Longer sequences repeat
 
 - **A participant's box fits its name** with 24 units at each side and 12 above and below. Rectangular headers measure at least 156 by 56. The default name is 20 px and messages use 18 px, both regular (400), as are a frame's keyword and condition. Explicit `fontSize`, `actorFontWeight`, and `messageFontWeight` take precedence.
 - **The row of participants is as high as its tallest participant needs**: a box, or a glyph's band (the glyph's 44, 6, the name and 6) where an actor, a boundary, a control, an entity, a database, a queue or a collections stands in it. The boxes stand on the row's bottom, where the lifelines start; at the bottom of the diagram they hang from the lifelines' end.
-- **The columns share a pitch** of at least 314 units. Wide participants or long labels can increase the distance between neighbors.
-- **A message gets at least 72 units** for a single line of text. Multiline labels and larger fonts get additional space.
-- **A frame keeps its label on the border.** The keyword starts 24 units from the left edge. Its condition follows 12 units later, without brackets. The same alignment applies to `else`, `and` and `option` on dashed dividers. The widest legend sets the minimum frame width. The default `sequence.boxMargin` is 36 units.
+- **Neighboring lifelines stand at least 212 units apart.** A wide participant or message increases the gap only for the affected pair.
+- **A message gets at least 60 units** for a single line of text. Multiline labels and larger fonts get additional space.
+- **A frame keeps its label on the border.** The keyword starts 24 units from the left edge. Its condition follows 12 units later, without brackets. The same alignment applies to `else`, `and` and `option` on dashed dividers. The widest legend sets the minimum frame width. The default `sequence.boxMargin` is 24 units.
 - **A label interrupts the lifelines behind it.** The lifelines are masked in the box of every message's text and frame title, 4 around the text with a corner radius of 4, so the label needs no background and reads on a box's tint or a `rect`'s color.
 - **Activations keep the reference's measures**: 10 wide, a nested one 5 to the right of the one it is in, from the message that opens it to the one that closes it.
 

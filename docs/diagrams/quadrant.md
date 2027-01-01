@@ -14,7 +14,7 @@ Ferrigura draws a quadrant chart in its own look ([0023](../decisions/0023-the-d
 | Quadrant labels, axis labels | The muted `titleColor`                                                                                                               |
 | Points                       | The first series color; their labels use the text color at 14 px unless `quadrantChart.pointLabelFontSize` is set                    |
 
-The chart's colors are presentation attributes, so `colorScheme: auto` draws the light set.
+With `colorScheme: auto` the chart follows the page's color scheme. Viewers without CSS variables use the light colors on the SVG elements. A point's own colors and class colors stay fixed.
 
 ## Model
 

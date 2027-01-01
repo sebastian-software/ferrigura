@@ -815,7 +815,7 @@ fn the_flowchart_distinguishes_start_stadiums_from_other_terminals() {
     for declaration in [
         "--flowStartBkg:light-dark(#DFEFFF,#213449);",
         "--flowStartText:light-dark(#095EA8,#8BCBFF);",
-        "--mainBkg:light-dark(#F4F7FC,#1D212A);",
+        "--mainBkg:light-dark(#F6F7F9,#242831);",
         "--flowDecisionBkg:light-dark(#FFF1D2,var(--decisionBkg));",
     ] {
         assert!(sheet.contains(declaration), "{declaration}");
@@ -842,7 +842,7 @@ fn a_group_uses_its_own_tint_without_taking_a_palette_slot() {
     let svg = renderer.render_with(FLOW, &default(None)).unwrap();
     assert!(!svg.contains("data-color-id"));
     assert!(!style_sheet(&svg).contains("--borderColor0"));
-    assert!(svg.contains("fill=\"#F2F4F8\" stroke=\"#8891A2\""));
+    assert!(svg.contains("fill=\"#F3F4F6\" stroke=\"#8891A2\""));
     assert!(
         style_sheet(&svg).contains(
             "#d [data-look=\"neo\"].cluster rect{stroke:var(--clusterBorder);filter:none;}"
@@ -862,11 +862,11 @@ fn the_color_scheme_chooses_the_tone() {
     let auto = renderer
         .render_with(FLOW, &default(Some(ColorScheme::Auto)))
         .unwrap();
-    assert!(style_sheet(&light).contains("--mainBkg:#F4F7FC;"));
+    assert!(style_sheet(&light).contains("--mainBkg:#F6F7F9;"));
     assert!(style_sheet(&light).contains("--terminalBkg:#0969C3;"));
-    assert!(style_sheet(&dark).contains("--mainBkg:#1D212A;"));
+    assert!(style_sheet(&dark).contains("--mainBkg:#242831;"));
     assert!(style_sheet(&dark).contains("--terminalBkg:#1072CD;"));
-    assert!(style_sheet(&auto).contains("--mainBkg:light-dark(#F4F7FC,#1D212A);"));
+    assert!(style_sheet(&auto).contains("--mainBkg:light-dark(#F6F7F9,#242831);"));
     assert!(style_sheet(&auto).contains("--terminalBkg:light-dark(#0969C3,#1072CD);"));
     // Without a color scheme the render is light.
     assert_eq!(
@@ -943,7 +943,7 @@ fn a_configured_dark_theme_chooses_the_dark_tone() {
     let config = Value::from(serde_json::json!({ "theme": "redux-dark-color" }));
     let renderer = Renderer::new(&config);
     let svg = renderer.render_with(FLOW, &default(None)).unwrap();
-    assert!(style_sheet(&svg).contains("--mainBkg:#1D212A;"));
+    assert!(style_sheet(&svg).contains("--mainBkg:#242831;"));
     assert!(style_sheet(&svg).contains("--terminalBkg:#1072CD;"));
     assert!(!svg.contains("data-flow-style"));
     // A directive that sets the theme does the same.
@@ -951,7 +951,7 @@ fn a_configured_dark_theme_chooses_the_dark_tone() {
     let directed = Renderer::new(&Value::empty_object())
         .render_with(&text, &default(None))
         .unwrap();
-    assert!(style_sheet(&directed).contains("--mainBkg:#1D212A;"));
+    assert!(style_sheet(&directed).contains("--mainBkg:#242831;"));
 }
 
 #[test]
@@ -965,7 +965,7 @@ fn the_users_theme_variables_and_classes_keep_the_last_word() {
     assert!(sheet.contains("--mainBkg:#fafafa;"));
     assert!(sheet.contains("--lineColor:#ff0000;"));
     assert!(sheet.contains("--nodeBorder:#7C8698;"));
-    assert!(!sheet.contains("#F4F7FC"));
+    assert!(!sheet.contains("#F6F7F9"));
 
     let classed = format!("{FLOW}  classDef hot fill:#f96,stroke:#333\n  class A hot\n");
     let svg = Renderer::new(&Value::empty_object())
@@ -1100,7 +1100,7 @@ fn the_state_diagrams_dark_set_and_user_styles_apply() {
         .unwrap();
     let sheet = style_sheet(&svg);
     assert!(sheet.contains("--terminalBkg:#1072CD;"));
-    assert!(sheet.contains("--compositeBackground:#171A22;"));
+    assert!(sheet.contains("--compositeBackground:#191C23;"));
     let both = renderer
         .render_with(STATES, &default(Some(ColorScheme::Auto)))
         .unwrap();
@@ -2267,7 +2267,7 @@ fn the_er_diagrams_dark_set_and_user_styles_apply() {
         .render_with(ENTITIES, &default(Some(ColorScheme::Dark)))
         .unwrap();
     let sheet = style_sheet(&dark);
-    assert!(sheet.contains("--mainBkg:#1D212A;"));
+    assert!(sheet.contains("--mainBkg:#242831;"));
     assert!(sheet.contains("--background:#12141A;"));
     let auto = renderer
         .render_with(ENTITIES, &default(Some(ColorScheme::Auto)))
@@ -2822,7 +2822,7 @@ fn the_sequence_diagrams_dark_set_and_user_variables_apply() {
         .render_with(SEQUENCE, &default(Some(ColorScheme::Dark)))
         .unwrap();
     let sheet = style_sheet(&svg);
-    assert!(sheet.contains("--actorBkg:#1D212A;"));
+    assert!(sheet.contains("--actorBkg:#242831;"));
     assert!(sheet.contains("--terminalBorder:#1072CD;"));
     let both = renderer
         .render_with(SEQUENCE, &default(Some(ColorScheme::Auto)))
@@ -2879,9 +2879,9 @@ fn a_sequences_columns_share_one_pitch_unless_a_label_needs_more() {
     let svg = renderer.render_with(text, &default(None)).unwrap();
     let xs = lifelines(&svg);
     let pitches: Vec<f64> = xs.windows(2).map(|pair| pair[1] - pair[0]).collect();
-    assert_eq!(pitches[0], 314.0, "{pitches:?}");
-    assert_eq!(pitches[2], 314.0, "{pitches:?}");
-    assert!(pitches[1] > 314.0, "{pitches:?}");
+    assert_eq!(pitches[0], 212.0, "{pitches:?}");
+    assert_eq!(pitches[2], 212.0, "{pitches:?}");
+    assert!(pitches[1] > 212.0, "{pitches:?}");
 }
 
 #[test]
@@ -3533,4 +3533,48 @@ fn checking_bars_with_an_overflowing_number_does_not_require_a_finite_scale() {
         let source = format!("xychart\n bar [{values}]\n");
         assert!(renderer.diagram_warnings(&source).unwrap().is_empty());
     }
+}
+
+#[test]
+fn a_retry_can_return_past_intermediate_steps_with_one_bend() {
+    for direction in ["TD", "BT", "LR", "RL"] {
+        let text = format!(
+            "flowchart {direction}\n A[Build] --> B[Draw] --> C{{OK?}}\n C -->|yes| D[Publish]\n C -->|no| F[Fix] --> A\n"
+        );
+        let svg = render_default(&text, &Value::empty_object(), None);
+        let across = |(x, y)| {
+            if matches!(direction, "TD" | "BT") {
+                x
+            } else {
+                y
+            }
+        };
+        let along = |(x, y)| {
+            if matches!(direction, "TD" | "BT") {
+                y
+            } else {
+                x
+            }
+        };
+        for step in ["B", "C", "D"] {
+            assert_eq!(
+                across(node_middle(&svg, "A")),
+                across(node_middle(&svg, step))
+            );
+        }
+        let points = route(&svg, "L_F_A_0");
+        assert_eq!(points.len(), 3);
+        assert_eq!(across(points[0]), across(points[1]));
+        assert_eq!(along(points[1]), along(points[2]));
+        assert_eq!(along(points[1]), along(node_middle(&svg, "A")));
+    }
+}
+
+#[test]
+fn a_wide_participant_only_spreads_its_own_neighbors() {
+    let source = "sequenceDiagram\n participant ServiceWithAnUnusuallyLongName\n participant B\n participant C\n ServiceWithAnUnusuallyLongName->>B: hi\n B->>C: ok\n";
+    let svg = render_default(source, &Value::empty_object(), None);
+    let xs = lifelines(&svg);
+    assert!(xs[1] - xs[0] > 212.);
+    assert_eq!(xs[2] - xs[1], 212.);
 }

@@ -35,8 +35,6 @@ const opening = {
 
 /**
  * The gallery: one everyday diagram of each of the twelve types, each with a plain description.
- * The quadrant and XY charts write their colors as attributes, so `auto` draws only their light
- * set (docs/diagrams/quadrant.md, docs/diagrams/xychart.md); they name the page's dark scheme.
  */
 const gallery = [
   {
@@ -243,7 +241,6 @@ database:
   {
     id: 'quadrant',
     label: 'Quadrant',
-    scheme: 'dark',
     description:
       'Four pages of a guide placed by how often they are read and how out of date they are; the setup page is read most and needs an update.',
     source: `quadrantChart
@@ -263,7 +260,6 @@ database:
   {
     id: 'xychart',
     label: 'XY chart',
-    scheme: 'dark',
     description:
       'Diagrams rendered per month in a documentation build, from January to June, as bars with a line over them; the number grows every month.',
     source: `xychart-beta
