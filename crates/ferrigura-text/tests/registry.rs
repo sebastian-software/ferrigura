@@ -13,13 +13,13 @@ fn registry() -> FontRegistry {
     for (family, file, weight, style) in [
         (
             "Fixture Sans",
-            "LexicaUltralegible-Regular.ttf",
+            "../../lexica/LexicaUltralegible-Regular.ttf",
             FontWeight::Normal,
             FontStyle::Normal,
         ),
         (
             "Fixture Sans",
-            "LexicaUltralegible-Bold.ttf",
+            "../../lexica/LexicaUltralegible-Bold.ttf",
             FontWeight::Bold,
             FontStyle::Normal,
         ),
@@ -482,7 +482,7 @@ fn rejects_nul_in_family_names() {
     use ferrigura_text::TextError;
 
     let mut fonts = FontRegistry::new();
-    let data = include_bytes!("fixtures/defaults/fonts/LexicaUltralegible-Regular.ttf");
+    let data = include_bytes!("fixtures/lexica/LexicaUltralegible-Regular.ttf");
     assert!(matches!(
         fonts.register("With\0Nul", data.to_vec(), FontWeight::Normal, FontStyle::Normal),
         Err(TextError::Registration(message)) if message.contains("NUL")
@@ -498,7 +498,7 @@ fn rejects_a_missing_or_truncated_maximum_profile_table() {
     use write_fonts::FontBuilder;
 
     let original = FontRef::new(include_bytes!(
-        "fixtures/defaults/fonts/LexicaUltralegible-Regular.ttf"
+        "fixtures/lexica/LexicaUltralegible-Regular.ttf"
     ))
     .unwrap();
     let maxp = Tag::new(b"maxp");
@@ -532,8 +532,7 @@ fn rejects_a_missing_or_truncated_maximum_profile_table() {
 /// Replaces GPOS with a small synthetic table while keeping the fixture's outlines and cmap.
 /// FontRef and the shaper read table offsets; sorting the directory keeps its tag lookup valid.
 fn replace_gpos(tag: &[u8; 4], replacement: &[u8]) -> Vec<u8> {
-    let mut data =
-        include_bytes!("fixtures/defaults/fonts/LexicaUltralegible-Regular.ttf").to_vec();
+    let mut data = include_bytes!("fixtures/lexica/LexicaUltralegible-Regular.ttf").to_vec();
     let count = u16::from_be_bytes(data[4..6].try_into().unwrap()) as usize;
     let mut records: Vec<[u8; 16]> = data[12..12 + count * 16].as_chunks::<16>().0.to_vec();
     let record = records
@@ -557,7 +556,7 @@ fn replace_gpos(tag: &[u8; 4], replacement: &[u8]) -> Vec<u8> {
 fn a_legacy_kern_only_font_keeps_kerning_after_registration_and_subsetting() {
     use read_fonts::{FontRef, TableProvider};
     let original = FontRef::new(include_bytes!(
-        "fixtures/defaults/fonts/LexicaUltralegible-Regular.ttf"
+        "fixtures/lexica/LexicaUltralegible-Regular.ttf"
     ))
     .unwrap();
     let cmap = original.cmap().unwrap();
@@ -603,7 +602,7 @@ fn metrics_select_typo_hhea_and_win_extents_from_supplied_font_tables() {
     use read_fonts::types::Tag;
     use write_fonts::FontBuilder;
     let original = FontRef::new(include_bytes!(
-        "fixtures/defaults/fonts/LexicaUltralegible-Regular.ttf"
+        "fixtures/lexica/LexicaUltralegible-Regular.ttf"
     ))
     .unwrap();
     for (name, use_typo, hhea, typo, expected) in [

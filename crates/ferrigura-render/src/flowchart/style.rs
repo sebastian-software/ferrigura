@@ -38,6 +38,13 @@ fn color_tokens(tokens: &ThemeTokens) -> [(&'static str, &Token); 9] {
     ]
 }
 
+/// The edges and arrowheads of the flow palette in the light tone.
+const FLOW_LINE: &str = "#687282";
+
+/// The fill of a shape without a role in the flow palette's light tone. The outline stays the
+/// theme's `nodeBorder`, which keeps 3 to 1 on this fill, on the background and inside a subgraph.
+const FLOW_NODE_FILL: &str = "#F6F7F9";
+
 /// The flood of the drop shadows in a light scheme (`insertLookDefs.ts:30`).
 const LIGHT_FLOOD: &str = "#000000";
 
@@ -116,8 +123,9 @@ pub(super) fn style_sheet_with_overrides(
     } else {
         Cow::Borrowed("var(--nodeBorder)")
     };
+    // The flow palette draws every shape flat.
     let shadow: Cow<'_, str> = match tokens.drop_shadow.text() {
-        Some(shadow) if !shadow.is_empty() => Cow::Owned(shadow.replacen(
+        Some(shadow) if !flow_palette && !shadow.is_empty() => Cow::Owned(shadow.replacen(
             "url(#drop-shadow)",
             &format!("url(#{svg_id}-drop-shadow)"),
             1,
@@ -255,15 +263,12 @@ fn write_role_rules(css: &mut String, id: &str) {
     }
 }
 
-/// Treat start stadiums, process rectangles, and decisions according to their place in the flow.
+/// Color start stadiums and decisions according to their place in the flow.
 fn write_flow_palette_rules(css: &mut String, id: &str) {
-    let process = format!("{id} [data-flow-style=\"process\"].node > rect.label-container");
     let decision = format!("{id} [data-role=\"decision\"].node");
     let _ = write!(
         css,
-        "{id} [data-flow-style].node rect.label-container,{id} [data-role=\"terminal\"].node .outer-path,{decision} polygon{{filter:none;}}\
-{process}{{fill:var(--flowProcessBkg);stroke:var(--flowProcessBorder);}}\
-{decision} polygon{{fill:var(--flowDecisionBkg);stroke:var(--flowDecisionBorder);stroke-linejoin:round;}}\
+        "{decision} polygon{{fill:var(--flowDecisionBkg);stroke:var(--flowDecisionBorder);stroke-linejoin:round;}}\
 {decision} .label text{{fill:var(--flowDecisionText);color:var(--flowDecisionText);}}"
     );
     let start = format!("{id} [data-flow-style=\"start\"].node");
@@ -334,9 +339,15 @@ fn write_style_block(
 ) {
     css.push_str(id);
     css.push('{');
-    let line_color =
-        (flow_palette && tone == Tone::Light && !overridden("lineColor")).then_some("#566982");
-    write_color_declarations(css, tokens, line_color);
+    let palette = flow_palette && tone == Tone::Light;
+    write_color_declarations(css, tokens, &|name| {
+        let color = match name {
+            "lineColor" => FLOW_LINE,
+            "mainBkg" => FLOW_NODE_FILL,
+            _ => return None,
+        };
+        (palette && !overridden(name)).then_some(color)
+    });
     style::write_declarations(css, tone, Some(tokens));
     style::group_colors(css, tone, tokens, false);
     if flow_palette {
@@ -350,16 +361,6 @@ fn write_flow_role_colors(css: &mut String, tone: Tone, overridden: &dyn Fn(&str
     let custom_accent = overridden("accentColor");
     let blue = tone.blue();
     for (name, value, fallback) in [
-        (
-            "ProcessBkg",
-            (tone == Tone::Light && !overridden("mainBkg")).then_some("#F4F7FC"),
-            "mainBkg",
-        ),
-        (
-            "ProcessBorder",
-            (tone == Tone::Light && !overridden("nodeBorder")).then_some("#B3C2D7"),
-            "nodeBorder",
-        ),
         (
             "DecisionBkg",
             (tone == Tone::Light).then_some("#FFF1D2"),
@@ -400,10 +401,13 @@ fn write_flow_role_colors(css: &mut String, tone: Tone, overridden: &dyn Fn(&str
 }
 
 /// The declarations of the color tokens of one set.
-fn write_color_declarations(css: &mut String, tokens: &ThemeTokens, line_color: Option<&str>) {
+fn write_color_declarations(
+    css: &mut String,
+    tokens: &ThemeTokens,
+    palette: &dyn Fn(&str) -> Option<&'static str>,
+) {
     for (name, token) in color_tokens(tokens) {
-        let color = (name == "lineColor").then_some(line_color).flatten();
-        if let Some(color) = color {
+        if let Some(color) = palette(name) {
             write_property(css, format_args!("--{name}"), color);
         } else if let Some(color) = token.text() {
             write_property(css, format_args!("--{name}"), &color);
@@ -516,7 +520,8 @@ mod tests {
             "{sheet}"
         );
         assert!(sheet.contains("--clusterBorder:#BDBCCC;"), "{sheet}");
-        assert!(sheet.contains("--flowProcessBkg:#F4F7FC;"), "{sheet}");
+        assert!(sheet.contains("--mainBkg:#F6F7F9;"), "{sheet}");
+        assert!(!sheet.contains("filter:url("), "{sheet}");
         assert!(sheet.contains("--floodColor:"), "{sheet}");
         assert!(
             sheet.contains(
@@ -524,6 +529,29 @@ mod tests {
             ),
             "{sheet}"
         );
+    }
+
+    #[test]
+    fn the_flow_palette_keeps_its_contrast() {
+        let variables = style::theme_variables(Tone::Light);
+        let of = |name: &str| {
+            variables
+                .get(name)
+                .and_then(Value::as_str)
+                .expect("a color of the default")
+                .to_owned()
+        };
+        // A shape stands on the page or inside a subgraph, and its outline borders its own fill.
+        for ground in [&of("background"), &of("clusterBkg"), FLOW_NODE_FILL] {
+            let ratio = style::contrast_ratio(&of("nodeBorder"), ground);
+            assert!(ratio >= 3.0, "nodeBorder on {ground} is {ratio:.2}");
+        }
+        for ground in [&of("background"), &of("clusterBkg")] {
+            let ratio = style::contrast_ratio(FLOW_LINE, ground);
+            assert!(ratio >= 3.0, "the edge on {ground} is {ratio:.2}");
+        }
+        let ratio = style::contrast_ratio(&of("nodeTextColor"), FLOW_NODE_FILL);
+        assert!(ratio >= 4.5, "the label on the fill is {ratio:.2}");
     }
 
     #[test]
@@ -697,7 +725,7 @@ mod tests {
             weight: None,
             data_fingerprint: None,
             style: None,
-            source_name: "Lexica Ultralegible".to_owned(),
+            source_name: "Ferrigura Sans".to_owned(),
             family: ferrigura_text::FontFamily::Sans,
             name: "fg-0123456789abcdef-sans".to_owned(),
             css_family: "\"fg-0123456789abcdef-sans\"".to_owned(),

@@ -493,7 +493,7 @@ fn candidate(
 }
 
 /// The edge back from a single retry that [`retry_layout`] lays out beside its decision. It enters
-/// the step before the decision from the side across the flow, not from the side the flow enters,
+/// an earlier step from the side across the flow, not from the side the flow enters,
 /// so it takes no room on that side (`busiest_sides` in `unified/pipeline.rs`).
 pub(crate) fn retry_return(data: &LayoutData) -> Option<usize> {
     Flow::of(&data.direction)?;
@@ -519,7 +519,6 @@ fn retry_branch(data: &LayoutData) -> Option<(usize, usize, usize)> {
     if diamonds.next().is_some() {
         return None;
     }
-    let prior = &data.edges.iter().find(|e| e.end == decision.id)?.start;
     let mut exits = data
         .edges
         .iter()
@@ -530,15 +529,19 @@ fn retry_branch(data: &LayoutData) -> Option<(usize, usize, usize)> {
     if exits.next().is_some() {
         return None;
     }
-    let mut retries = [first, second].into_iter().filter_map(|(i, e)| {
-        let back = data
-            .edges
-            .iter()
-            .position(|a| a.start == e.end && a.end == *prior)?;
-        Some((i, back))
+    // A retry can return to any ancestor. A forward branch also has a
+    // successor, so check the direction on the remaining chain first.
+    let mut retries = [first, second].into_iter().filter_map(|(branch, edge)| {
+        let back = data.edges.iter().position(|a| a.start == edge.end)?;
+        retry_chain(data, branch, back).map(|index| (index, branch, back))
     });
-    let (branch, back) = retries.next()?;
-    if retries.next().is_some() || !data.edges[back].label.is_empty() {
+    let retry = retries.next()?;
+    retries.next().is_none().then_some(retry)
+}
+
+fn retry_chain(data: &LayoutData, branch: usize, back: usize) -> Option<usize> {
+    let prior = &data.edges[back].end;
+    if !data.edges[back].label.is_empty() {
         return None;
     }
     let retry = &data.edges[branch].end;
@@ -571,18 +574,23 @@ fn retry_branch(data: &LayoutData) -> Option<(usize, usize, usize)> {
         }
     }
     let mut step = *next.keys().find(|n| !targets.contains(**n))?;
+    let mut returned = false;
     while let Some(to) = next.remove(step) {
+        if step == &data.edges[branch].start && !returned {
+            return None;
+        }
+        returned |= step == prior;
         step = to;
     }
-    if !next.is_empty() {
+    if !returned || !next.is_empty() {
         return None;
     }
 
-    Some((index, branch, back))
+    Some(index)
 }
 
 /// Lay out the through path of a decision with one retry step. The retry
-/// goes beside the decision and leads back to its immediate predecessor.
+/// goes beside the decision and leads back to an earlier step on the same axis.
 pub(crate) fn retry_layout(
     measured: &crate::unified::pipeline::Measured,
     config: &crate::unified::Config<'_>,

@@ -12,7 +12,7 @@ const target = process.env.CARGO_TARGET_DIR
   ? resolve(root, process.env.CARGO_TARGET_DIR)
   : join(root, 'target');
 const files = {
-  lexica: 'LexicaUltralegible-Regular.ttf',
+  sans: 'FerriguraSans-Regular.ttf',
   mono: 'AtkinsonHyperlegibleMono-Regular.ttf',
 } as const;
 const texts = { encoded: 'using ﬂ°lt¶ßbrﬂ°gt¶ß', decoded: 'using <br>' } as const;
@@ -23,7 +23,7 @@ execFileSync(
 );
 const rust = (file: string, text: string, fallback = false): number => {
   const fonts = [{ family: 'Primary', path: join(fontDir, file) }];
-  if (fallback) fonts.push({ family: 'Fallback', path: join(fontDir, files.lexica) });
+  if (fallback) fonts.push({ family: 'Fallback', path: join(fontDir, files.sans) });
   const input = {
     size: 16,
     fonts,
@@ -92,7 +92,7 @@ try {
   const registeredWidth = rust(files.mono, texts.encoded, true);
   const browserWidth = await page.evaluate(async (text) => {
     const element = document.querySelector('text')!;
-    element.setAttribute('font-family', 'mono, lexica');
+    element.setAttribute('font-family', 'mono, sans');
     element.textContent = text;
     await document.fonts.ready;
     return element.getComputedTextLength();
@@ -102,7 +102,7 @@ try {
   assert.ok(registeredFonts.every((font) => font.isCustomFont));
   assert.ok(Math.abs(browserWidth - registeredWidth) <= 0.02);
   console.log(
-    `mono with registered Lexica fallback: Rust ${registeredWidth}, Chromium ${browserWidth}, fonts ${JSON.stringify(registeredFonts)}`
+    `mono with registered Ferrigura Sans fallback: Rust ${registeredWidth}, Chromium ${browserWidth}, fonts ${JSON.stringify(registeredFonts)}`
   );
   console.log(`Chromium ${browser.version()}`);
 } finally {

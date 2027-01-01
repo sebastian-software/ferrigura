@@ -530,6 +530,19 @@ pub fn measure(mut data: LayoutData, config: &Config<'_>) -> Result<Measured, Re
         // Set the type size before measuring so wrapping, routing and painting use the same face.
         let node = &mut data.nodes[index];
         use super::data::FlowchartStyle;
+        if config.section.roles == crate::style::Roles::State
+            && node.shape == "rect"
+            && !node.is_group
+            && !config.globals.theme_font_size_set
+        {
+            let size = if config.globals.font_size_set {
+                config.globals.font_size
+            } else {
+                18.0
+            };
+            node.css_compiled_styles
+                .insert(0, format!("font-size:{size}px"));
+        }
         if node.flowchart_style != FlowchartStyle::Standard
             && config.theme.font_size.px() == Some(14.0)
         {
@@ -540,8 +553,18 @@ pub fn measure(mut data: LayoutData, config: &Config<'_>) -> Result<Measured, Re
             };
             node.css_compiled_styles
                 .insert(0, format!("font-size:{size}px"));
-            if config.section.flowchart.wrapping_width == 120.0 && node.wrapping_width.is_none() {
-                node.wrapping_width = Some(160.0);
+            if !config.section.explicit_wrap
+                && config.section.flowchart.wrapping_width == 120.0
+                && node.wrapping_width.is_none()
+            {
+                // Process boxes and terminals have the same room for text. Let both
+                // use one more width class before breaking a short phrase.
+                node.wrapping_width = Some(match node.flowchart_style {
+                    FlowchartStyle::Process | FlowchartStyle::Start | FlowchartStyle::Terminal => {
+                        160.0 + super::size_classes::STEP
+                    }
+                    _ => 160.0,
+                });
             }
         }
         let node = &data.nodes[index];
@@ -737,7 +760,7 @@ pub fn lay_out(measured: &mut Measured, config: &Config<'_>) -> Result<ElkStages
             crate::flowchart::placement::Axes {
                 share_label_gap: matches!(
                     measured.data.diagram_type.as_str(),
-                    super::markers::FLOWCHART | super::markers::ER
+                    super::markers::FLOWCHART | super::markers::ER | crate::state::DIAGRAM_TYPE
                 ),
                 prefer_forward: crate::flowchart::policy::reading_axis(&measured.data),
             },
@@ -942,7 +965,7 @@ fn lay_out_once(
             crate::flowchart::placement::Axes {
                 share_label_gap: matches!(
                     measured.data.diagram_type.as_str(),
-                    super::markers::FLOWCHART | super::markers::ER
+                    super::markers::FLOWCHART | super::markers::ER | crate::state::DIAGRAM_TYPE
                 ),
                 prefer_forward: crate::flowchart::policy::reading_axis(&measured.data),
             },

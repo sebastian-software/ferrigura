@@ -72,15 +72,15 @@ fn straighten_front(points: &[Point]) -> Option<(Vec<Point>, StraightenedRun)> {
     if axis_of(p2, p3) != Some(axis) || axis_of(p1, p2) != Some(perpendicular) {
         return None;
     }
-    // The step has to sit next to the node to be the port-to-channel connector.
-    if js_hypot(p1.x - p0.x, p1.y - p0.y) > TERMINAL_RUN_MAX {
-        return None;
-    }
     let jog = match axis {
         Axis::Horizontal => (p2.y - p1.y).abs(),
         Axis::Vertical => (p2.x - p1.x).abs(),
     };
-    if !(JOG_EPS..=TERMINAL_JOG_MAX).contains(&jog) {
+    // A subpixel step can occur farther down a long channel when the
+    // adjacent boxes round differently. Keep both ports fixed.
+    if !(JOG_EPS..=TERMINAL_JOG_MAX).contains(&jog)
+        || (jog >= 1.0 && js_hypot(p1.x - p0.x, p1.y - p0.y) > TERMINAL_RUN_MAX)
+    {
         return None;
     }
     // The route keeps traveling the same way after the step, or the step is a real turn.
@@ -464,6 +464,21 @@ mod tests {
             p(400.0, 300.0),
         ];
         assert_eq!(straighten_terminal_jogs(&pts), pts);
+    }
+
+    #[test]
+    fn a_subpixel_step_on_a_long_run_keeps_both_ports_and_one_turn() {
+        let points = [
+            p(0., 0.),
+            p(0., 72.),
+            p(0.75, 72.),
+            p(0.75, 144.),
+            p(90., 144.),
+        ];
+        assert_eq!(
+            straighten_terminal_jogs(&points),
+            [points[0], p(0., 144.), points[4]]
+        );
     }
 
     #[test]

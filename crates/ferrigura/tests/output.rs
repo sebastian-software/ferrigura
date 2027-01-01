@@ -286,7 +286,7 @@ fn derived_ids_distinguish_look_animation_and_font_output() {
     let mut flow_animation = animation;
     flow_animation.order = AnimationOrder::Flow;
     let source = FontSource {
-        family: "Lexica Ultralegible".into(),
+        family: "Ferrigura Sans".into(),
         weight: 400,
         style: FontStyle::Normal,
         url: "https://example.invalid/first.woff2".into(),

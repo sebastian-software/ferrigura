@@ -24,6 +24,10 @@ use crate::RenderError;
 #[derive(Default)]
 pub(super) struct Guides {
     pub bounds: interfaces::Rect,
+    /// Where zero stands on the value axis, when the axis holds it: the base of the bars.
+    pub zero: Option<f64>,
+    /// Whether the value axis has values on both sides of zero.
+    pub crosses_zero: bool,
     pub points: std::collections::HashMap<String, Vec<(f64, f64, Option<String>)>>,
 }
 
@@ -48,6 +52,8 @@ pub(super) fn build(
     orchestrator.calculate_space()?;
     let shapes = orchestrator.drawables()?;
     guides.bounds = orchestrator.plot.bounding;
+    guides.zero = orchestrator.y_axis.zero();
+    guides.crosses_zero = orchestrator.y_axis.crosses_zero();
     let lines = data
         .plots
         .iter()
@@ -121,8 +127,24 @@ impl<'a> Orchestrator<'a> {
                 config.screen_scale,
             )
             .with_fonts(config.fonts.clone())
-            .with_markdown(config.markdown),
+            .with_markdown(config.markdown)
+            .value_axis(
+                data.plots
+                    .iter()
+                    .any(|plot| matches!(plot, PlotData::Bar { .. })),
+            ),
         }
+    }
+
+    // Spend only spare space on the trailing gutter. Respect the
+    // reserved plot size and keep axis-free sparklines full width.
+    fn extra_plot_width(&self, available: f64) -> f64 {
+        let gutter = if self.config.y_axis.show_label {
+            16.0
+        } else {
+            0.0
+        };
+        (available - gutter).max(0.0)
     }
 
     fn has_bar(&self) -> bool {
@@ -175,9 +197,7 @@ impl<'a> Orchestrator<'a> {
             height: chart_height,
         })?;
         available_width -= legend_space.width;
-        if available_width > 0.0 {
-            chart_width += available_width;
-        }
+        chart_width += self.extra_plot_width(available_width);
         if available_height > 0.0 {
             chart_height += available_height;
         }
@@ -252,9 +272,7 @@ impl<'a> Orchestrator<'a> {
             height: chart_height,
         })?;
         available_width -= legend_space.width;
-        if available_width > 0.0 {
-            chart_width += available_width;
-        }
+        chart_width += self.extra_plot_width(available_width);
         if available_height > 0.0 {
             chart_height += available_height;
         }

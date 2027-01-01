@@ -60,7 +60,7 @@ fn the_empty_group_comes_first_and_the_title_last() {
     );
     assert!(body(&svg).starts_with("<g></g><g"), "{svg}");
     assert!(
-        body(&svg).contains("<text x=\"460\" y=\"25\" class=\"titleText\""),
+        body(&svg).contains("<text x=\"10\" y=\"25\" class=\"titleText\""),
         "{svg}"
     );
     assert!(svg.ends_with(">Plan</text></svg>"), "{svg}");
@@ -158,4 +158,70 @@ fn a_milestone_label_carries_the_milestone_class() {
         body(&svg).contains("class=\"taskTextOutsideRight taskTextOutside0  milestoneText"),
         "{svg}"
     );
+}
+
+#[test]
+fn an_explicit_title_color_reaches_the_title_and_its_style() {
+    let diagram = parse_with(
+        "gantt\n title Schedule\n dateFormat YYYY-MM-DD\n Review :2014-01-01, 2d\n",
+        Options { now: JAN_1_2014 },
+    )
+    .unwrap();
+    let config = typed(&defaults()).unwrap();
+    let mut globals = Globals::of(&config);
+    globals.title_color_set = true;
+    let custom = Value::from(serde_json::json!({"titleColor":"#346789"}));
+    let tokens = ThemeTokens::from_value(&Theme::ReduxColor.variables(Some(&custom)));
+    let svg = render(&Context {
+        fonts: None,
+        diagram: &diagram,
+        section: &GanttSection {
+            config: &config.gantt,
+            now: JAN_1_2014,
+            tone: Tone::Light,
+        },
+        globals: &globals,
+        theme: ThemeView {
+            light: &tokens,
+            dark: None,
+        },
+        id: "custom",
+    })
+    .unwrap();
+    assert!(svg.contains(".titleText{fill:var(--titleColor)"));
+    assert!(body(&svg).contains("class=\"titleText\" fill=\"#346789\""));
+}
+
+#[test]
+fn section_colors_follow_the_default_palette_in_both_tones() {
+    use ferrigura_render::style::{series, series_tint, theme_variables};
+
+    let diagram = parse_with(
+        "gantt\n dateFormat YYYY-MM-DD\n section Plan\n Draft :2014-01-01, 2d\n section Ship\n Release :active, 2014-01-03, 1d\n",
+        Options { now: JAN_1_2014 },
+    )
+    .unwrap();
+    let config = typed(&defaults()).unwrap();
+    for tone in [Tone::Light, Tone::Dark] {
+        let tokens = ThemeTokens::from_value(&theme_variables(tone));
+        let svg = render(&Context {
+            fonts: None,
+            diagram: &diagram,
+            section: &GanttSection {
+                config: &config.gantt,
+                now: JAN_1_2014,
+                tone,
+            },
+            globals: &Globals::of(&config),
+            theme: ThemeView {
+                light: &tokens,
+                dark: None,
+            },
+            id: "schedule",
+        })
+        .unwrap();
+        assert!(svg.contains(".active1{fill: var(--seriesTint1); stroke: var(--series1)}"));
+        assert!(svg.contains(&format!("--seriesTint1: {};", series_tint(tone)[1])));
+        assert!(body(&svg).contains(series(tone)[1]));
+    }
 }

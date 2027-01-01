@@ -18,7 +18,7 @@ use ferrigura_model::pie::{PieDiagram, PieSection};
 use ferrigura_model::theme::{ThemeTokens, Token};
 use ferrigura_syntax::label::quoted_markdown;
 use ferrigura_text::{
-    EmbeddedFamily, FontStyle, FontWeight, Run, embed_runs, layout_width, measure, measure_box,
+    EmbeddedFamily, FontStyle, FontWeight, Run, layout_width, measure, measure_box,
 };
 
 use crate::RenderError;
@@ -93,6 +93,7 @@ pub fn render_with_ring(
         .face(FontWeight::Normal, FontStyle::Normal)?;
 
     let weight = crate::svg::chart_emphasis(&sans);
+    let emphasis = emphasis_face(&sans);
     let outer_stroke_width = tokens.pie_outer_stroke_width.px().unwrap_or(2.0);
     let stroke_padding = tokens.pie_stroke_width.px().unwrap_or(2.0).abs() + 1.0;
     let inner_hole = if ring {
@@ -200,8 +201,16 @@ pub fn render_with_ring(
             } else {
                 "0%".to_owned()
             };
-            value_width = value_width.max(measure_box(&sans, &value, legend_size)?.width());
-            percent_width = percent_width.max(measure_box(&sans, &percent, legend_size)?.width());
+            value_width = value_width.max(ferrigura_text::measure::tabular_width(
+                &sans,
+                &value,
+                legend_size,
+            )?);
+            percent_width = percent_width.max(ferrigura_text::measure::tabular_width(
+                &sans,
+                &percent,
+                legend_size,
+            )?);
             values.push((value, percent));
         }
     }
@@ -263,18 +272,12 @@ pub fn render_with_ring(
 
     let title = pie_text(&input.diagram.title);
     let title = title.as_str();
-    // The title is centered by `text-anchor: middle` on its advance, and the view box takes its box.
-    let title_advance = if title.is_empty() {
-        0.0
-    } else {
-        layout_width(measure(&sans, title, title_size)?)
-    };
     let title_rich = ChartLabel::read(
         &fonts,
         &input.diagram.title,
         title_size,
         always_on,
-        None,
+        (weight == "600").then_some(FontWeight::Number(600)),
         FontStyle::Normal,
     )?
     .filter(|_| !title.is_empty());
@@ -284,13 +287,9 @@ pub fn render_with_ring(
     } else if title.is_empty() {
         0.0
     } else {
-        measure_box(&sans, title, title_size)?.width()
+        measure_box(emphasis, title, title_size)?.width()
     };
-    let title_left = PIE_WIDTH / 2.0 - title_width / 2.0;
-    let title_right = PIE_WIDTH / 2.0 + title_width / 2.0;
-    let view_box_x = 0.0_f64.min(title_left);
-    let view_box_right = chart_width.max(title_right);
-    let (view_box_x, total_width, center_y) = if ring {
+    let (total_width, center_y) = if ring {
         let heading = if title.is_empty() {
             0.0
         } else {
@@ -298,7 +297,6 @@ pub fn render_with_ring(
         };
         chart_height = (radius * 2.0 + 40.0).max(total_legend_height + 36.0) + heading;
         (
-            0.0,
             (center_x + legend_x + percent_x + 24.0).max(title_width + 48.0),
             (chart_height + heading) / 2.0,
         )
@@ -306,8 +304,7 @@ pub fn render_with_ring(
         // The lines of a title grow up from its baseline, and the view box with them.
         chart_height += title_extra;
         (
-            view_box_x,
-            layout_unit(view_box_right - view_box_x),
+            layout_unit(chart_width.max(title_width + 48.0)),
             HEIGHT / 2.0,
         )
     };
@@ -346,9 +343,12 @@ pub fn render_with_ring(
             face: &sans,
         });
     }
-    // The total and the values are drawn at weight 600: in the bold face once a label embeds it.
-    let emphasis =
-        emphasis_face(&mut legend_rich.iter().flatten().chain(&title_rich)).unwrap_or(&sans);
+    if title_rich.is_none() && !title.is_empty() {
+        runs.push(Run {
+            text: title,
+            face: emphasis,
+        });
+    }
     if ring {
         runs.push(Run {
             text: &sum,
@@ -365,7 +365,7 @@ pub fn render_with_ring(
             });
         }
     }
-    let families = embed_runs(&runs)?;
+    let families = ferrigura_text::embed::embed_with_figures(&runs, ring)?;
     let family_name = sans.css_reference().unwrap_or_else(|| {
         families.first().map_or_else(
             || "\"sans-serif\"".to_owned(),
@@ -451,7 +451,7 @@ pub fn render_with_ring(
         }
     }
     if ring && !sum.is_empty() {
-        let width = measure_box(&sans, &sum, 44.0)?.width().max(1.0);
+        let width = measure_box(emphasis, &sum, 44.0)?.width().max(1.0);
         let size = 44.0 * (inner_radius * 1.65 / width).min(1.0);
         body.push_str(
             r#"<text class="pie-total" text-anchor="middle" dominant-baseline="central" font-size=""#,
@@ -469,7 +469,7 @@ pub fn render_with_ring(
         let middle = (arc.start + arc.end) / 2.0 - PI / 2.0;
         let (sin, cos) = sin_cos(middle);
         let (cx, cy) = (label_radius * cos, label_radius * sin);
-        let width = layout_width(measure(&sans, text, section_size)?);
+        let width = layout_width(measure(emphasis, text, section_size)?);
         let write_label = |out: &mut String| {
             out.push_str("<text class=\"slice\"");
             push_attribute(out, "fill", &tokens.pie_section_text_color);
@@ -499,11 +499,7 @@ pub fn render_with_ring(
     }
     body.push_str("</g>");
 
-    let title_x = if ring {
-        24.0 - center_x
-    } else {
-        -title_advance / 2.0
-    };
+    let title_x = 24.0 - center_x;
     let title_y = if ring {
         title_size + 10.0 - center_y
     } else {
@@ -512,15 +508,13 @@ pub fn render_with_ring(
     if let Some(rich) = &title_rich {
         let mut attributes = String::from(" class=\"pieTitleText\"");
         push_attribute(&mut attributes, "fill", &tokens.pie_title_text_color);
-        let (anchor, x, y) = if ring {
-            (TextAnchor::Start, title_x, title_y)
-        } else {
-            (TextAnchor::Middle, 0.0, title_y - title_extra)
-        };
-        rich.write(&mut body, anchor, x, y, &attributes);
+        let _ = write!(attributes, r#" font-weight="{weight}""#);
+        let y = if ring { title_y } else { title_y - title_extra };
+        rich.write(&mut body, TextAnchor::Start, title_x, y, &attributes);
     } else {
         body.push_str("<text class=\"pieTitleText\"");
         push_attribute(&mut body, "fill", &tokens.pie_title_text_color);
+        let _ = write!(body, r#" font-weight="{weight}""#);
         body.push_str(" x=\"");
         push_number(&mut body, title_x);
         body.push_str("\" y=\"");
@@ -662,7 +656,7 @@ pub fn render_with_ring(
         svg.push('"');
     }
     svg.push_str(" viewBox=\"");
-    push_number(&mut svg, view_box_x);
+    svg.push('0');
     svg.push(' ');
     push_number(&mut svg, view_box_y);
     svg.push(' ');
@@ -853,6 +847,7 @@ fn style_element(
 #{id} .pieOuterCircle{{stroke: var(--pieOuterStrokeColor);stroke-width: {outer_stroke_width};fill: none;}}\
 #{id} .pieTitleText{{text-anchor: start;font-size: {title_size};fill: var(--pieTitleTextColor);font-family: {family};}}\
 #{id} .slice{{font-family: {family};fill: var(--pieSectionTextColor);font-size: {section_size};}}\
+#{id} .legend text[text-anchor=end]{{font-variant-numeric:tabular-nums;}}\
 #{id} .legend text{{fill: var(--pieLegendTextColor);font-family: {family};font-size: {legend_size};}}\
 #{id} text{{white-space: pre;}}"
     );

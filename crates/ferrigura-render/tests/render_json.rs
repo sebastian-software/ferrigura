@@ -561,7 +561,7 @@ fn a_fold_leaves_a_mark() {
     assert!(!svg.contains("json-edge\""));
 
     // What a folded box holds can take more lines than its header, and the other way around.
-    let settings = serde_json::json!({ "json": { "maxValueWidth": 30 } });
+    let settings = serde_json::json!({ "json": { "maxValueWidth": 34 } });
     let text = "json\na[0]@{ view: collapsed }\nlong name[0]@{ view: collapsed }\n{\"a\": [{\"b\": 1}], \"long name\": [{\"b\": 1}]}";
     let text = text.replace("long name[0]", "[\"long name\"][0]");
     let svg = with(settings, &text);
@@ -909,7 +909,7 @@ fn a_registered_face_sets_the_texts_of_its_weight_and_slant() {
 
 #[test]
 fn a_literal_block_keeps_its_lines() {
-    let settings = serde_json::json!({ "json": { "maxValueWidth": 60 } });
+    let settings = serde_json::json!({ "json": { "maxValueWidth": 69 } });
     let svg = with(
         settings,
         "yaml\nliteral: |\n  one\n\n  one two three\n  tab\there\nkeep: |+\n  end\n\nfolded: >\n  one\n  two\n  three\nquoted: \"a\\nb\"\nempty: |\nnumber: 0x1F\nnothing: ~",

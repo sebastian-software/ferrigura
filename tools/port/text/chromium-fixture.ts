@@ -44,10 +44,10 @@ const fontDir = join(root, 'crates/ferrigura-text/tests/fixtures/defaults/fonts'
 
 /** The font file of each style, as the fixture names them. */
 const FACES: Record<string, string> = {
-  'sans-regular': 'LexicaUltralegible-Regular.ttf',
-  'sans-italic': 'LexicaUltralegible-Italic.ttf',
-  'sans-bold': 'LexicaUltralegible-Bold.ttf',
-  'sans-bolditalic': 'LexicaUltralegible-BoldItalic.ttf',
+  'sans-regular': '../../lexica/LexicaUltralegible-Regular.ttf',
+  'sans-italic': '../../lexica/LexicaUltralegible-Italic.ttf',
+  'sans-bold': '../../lexica/LexicaUltralegible-Bold.ttf',
+  'sans-bolditalic': '../../lexica/LexicaUltralegible-BoldItalic.ttf',
   'mono-regular': 'AtkinsonHyperlegibleMono-Regular.ttf',
   'mono-italic': 'AtkinsonHyperlegibleMono-Italic.ttf',
   'mono-bold': 'AtkinsonHyperlegibleMono-Bold.ttf',

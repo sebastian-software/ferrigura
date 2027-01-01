@@ -34,13 +34,16 @@ pub(super) fn rounded_rect(input: &ShapeInput<'_>) -> Part {
         _ => {}
     }
     // Give the text of a state the room of a flowchart's node at its sides.
-    let pad_x = if input.config.section.roles == crate::style::Roles::State {
+    let (pad_x, pad_y) = if input.config.section.roles == crate::style::Roles::State {
         let text = input.label.map_or(0.0, |label| label.bbox.width);
-        crate::style::state_side_padding(text, label.bbox.width, node.padding)
+        (
+            crate::style::state_side_padding(text, label.bbox.width, node.padding),
+            super::PROCESS_INSET_Y,
+        )
     } else {
-        node.padding
+        (node.padding, node.padding)
     };
-    draw_rect(input, label, pad_x, node.padding, Some(radius))
+    draw_rect(input, label, pad_x, pad_y, Some(radius))
 }
 
 /// `drawRect.ts`: the `rect.basic.label-container` around the label, padded on each side, at
@@ -56,7 +59,7 @@ fn draw_rect(
     let node = input.node;
     let styles = styles2string(node);
     let (pad_x, pad_y) = if node.flowchart_style == FlowchartStyle::Process {
-        (20., 12.)
+        (20., super::PROCESS_INSET_Y)
     } else {
         (pad_x, pad_y)
     };

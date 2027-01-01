@@ -7,11 +7,11 @@ use super::style::{Classes, Look};
 use super::text::{Setter, Setting, Text};
 
 /// The room beside the texts of a box.
-pub(super) const PADDING_X: f64 = 12.0;
+pub(super) const PADDING_X: f64 = 16.0;
 /// The room above and below a header's text.
-const TITLE_PADDING_Y: f64 = 9.0;
+const TITLE_PADDING_Y: f64 = 12.0;
 /// The least height of a row.
-const ROW_HEIGHT: f64 = 28.0;
+const ROW_HEIGHT: f64 = 32.0;
 /// The room above and below the texts of a row.
 const ROW_PADDING_Y: f64 = 5.0;
 /// The room above the first row and below the last one.
@@ -121,7 +121,15 @@ pub(super) fn set<'a>(
     let title = of
         .header
         .as_deref()
-        .map(|header| setter.set(header, look.setting(plain)))
+        .map(|header| {
+            setter.set(
+                header,
+                look.setting(Setting {
+                    weight: 600,
+                    ..plain
+                }),
+            )
+        })
         .transpose()?;
     let (mut title_width, mut title_texts) = title
         .as_ref()

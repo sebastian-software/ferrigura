@@ -18,8 +18,8 @@ use crate::RenderError;
 use crate::chart_label::{ChartLabel, TextAnchor};
 use crate::svg::{escape, escape_into, label_text_into, number, push_number};
 
-/// The size of the title, which the stylesheet's `.titleText` sets.
-const TITLE_SIZE: f64 = 18.0;
+/// Chart titles share the same scale as XY and quadrant charts.
+const TITLE_SIZE: f64 = 20.0;
 
 /// The units of the custom tick interval, as the reference's regular expression names them.
 const TICK_UNITS: [&str; 7] = [
@@ -521,7 +521,7 @@ impl Chart<'_> {
                     rect = drawing.fade(&rect, timing, "milestone");
                     timing
                 } else {
-                    let (animated, timing) = drawing.bar(&rect, bounds, true)?;
+                    let (animated, timing) = drawing.bar(&rect, bounds, true, false)?;
                     rect = animated;
                     timing
                 };
@@ -1246,38 +1246,54 @@ impl Chart<'_> {
         ));
     }
 
-    /// The title of the diagram, centered at the top (`ganttRenderer.js:190-195`). It is written
+    /// The title starts at the left inset of the task column. It is written
     /// even when the diagram has none.
     ///
     /// A title of several lines grows up from the baseline, as Mermaid 13's does (D803): the
     /// height it adds is returned, for the view box to grow by.
-    pub(super) fn title(&self, out: &mut String, texts: &mut Texts) -> Result<f64, RenderError> {
-        let fill = self.colour("fill", style::title_token(self.tokens()));
+    pub(super) fn title(
+        &self,
+        out: &mut String,
+        texts: &mut Texts,
+        custom_color: bool,
+    ) -> Result<f64, RenderError> {
+        let weight = crate::svg::chart_emphasis(&self.regular);
+        let fill = self.colour(
+            "fill",
+            if custom_color {
+                style::title_token(self.tokens())
+            } else {
+                &self.tokens().text_color
+            },
+        );
+        let attributes =
+            format!(r#" class="titleText"{fill} font-size="{TITLE_SIZE}" font-weight="{weight}""#);
+        let x = 10.0;
         let rich = ChartLabel::read(
             &self.fonts,
             &self.model.title,
             TITLE_SIZE,
             self.markdown,
-            None,
+            super::text::section_weight(&self.regular),
             FontStyle::Normal,
         )?;
         if let Some(rich) = rich {
             let extra = rich.extra_height();
             rich.write(
                 out,
-                TextAnchor::Middle,
-                self.w / 2.0,
+                TextAnchor::Start,
+                x,
                 self.conf.title_top_margin as f64 - extra,
-                &format!(" class=\"titleText\"{fill}"),
+                &attributes,
             );
             texts.push_label(rich);
             return Ok(extra);
         }
         let title = label(&self.model.title);
-        texts.push(&title.plain, FontStyle::Normal);
+        texts.push_emphasis(&title.plain);
         out.push_str(&format!(
-            "<text x=\"{}\" y=\"{}\" class=\"titleText\"{fill}>{}</text>",
-            NumberText(self.w / 2.0),
+            "<text x=\"{}\" y=\"{}\"{attributes}>{}</text>",
+            NumberText(x),
             NumberText(self.conf.title_top_margin as f64),
             crate::missing_glyphs::label_markup(&title.plain, &self.regular, || title.xml),
         ));

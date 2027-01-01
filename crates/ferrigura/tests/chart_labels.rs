@@ -282,22 +282,19 @@ fn an_xy_chart_breaks_a_category_and_its_titles_and_gives_them_room() {
     for first in ["T", "X", "Y"] {
         assert_eq!(find(&all, first).lines.len(), 2, "{first}");
     }
-    // The plot is smaller: the bar's rectangle starts lower and is narrower or shorter.
-    let bar = |svg: &str| -> (f64, f64) {
+    // The plot is smaller: the bar's base, where its path starts, stands higher.
+    let base = |svg: &str| -> f64 {
         let rest = svg.split("bar-plot-0").nth(1).expect("a bar plot");
-        let rect = &rest[rest.find("<rect").expect("a bar")..];
-        let tag = &rect[..rect.find('>').expect("a closed rect")];
-        (
-            attribute(tag, "y").expect("a y"),
-            attribute(tag, "height").expect("a height"),
-        )
+        let path = &rest[rest.find("d=\"M").expect("a bar") + 4..];
+        let point = &path[..path.find('V').expect("the side of the bar")];
+        point
+            .split(',')
+            .nth(1)
+            .and_then(|y| y.parse().ok())
+            .expect("the y of the base")
     };
-    let (one_y, one_height) = bar(&one);
-    let (two_y, two_height) = bar(&two);
-    assert!(
-        two_y + two_height <= one_y + one_height - 1.0,
-        "{one_y} {two_y}"
-    );
+    let (one_base, two_base) = (base(&one), base(&two));
+    assert!(two_base <= one_base - 1.0, "{one_base} {two_base}");
 }
 
 #[test]
@@ -375,4 +372,65 @@ fn a_quadrant_chart_reads_markdown_strings_and_line_breaks_in_its_labels() {
         .and_then(|y| y.parse().ok())
         .expect("a view box y");
     assert!(view_y < 0.0, "{view_y}");
+}
+
+#[test]
+fn chart_titles_share_the_default_size_weight_and_alignment() {
+    for source in [
+        "gantt\n  title Revenue\n  dateFormat YYYY-MM-DD\n  Sales :a, 2026-03-02, 1d\n",
+        "pie title Revenue\n  \"Sales\" : 2\n",
+        "quadrantChart\n  title Revenue\n  Sales: [0.2, 0.3]\n",
+        "xychart\n  title Revenue\n  bar [1, 2]\n",
+    ] {
+        let svg = svg(source);
+        let all = texts(&svg);
+        let title = &find(&all, "Revenue").tag;
+        assert!(title.contains("font-weight=\"600\""), "{title}");
+        if source.starts_with("pie") {
+            assert!(svg.contains(".pieTitleText{text-anchor: start;font-size: 20px;"));
+        } else {
+            assert_eq!(attribute(title, "font-size"), Some(20.0), "{title}");
+            if source.starts_with("gantt") {
+                assert!(svg.contains(".titleText{text-anchor: start;"));
+                assert_eq!(attribute(title, "x"), Some(10.0));
+            } else {
+                assert!(title.contains("text-anchor=\"start\""), "{title}");
+            }
+        }
+    }
+}
+
+#[test]
+fn chart_titles_keep_explicit_theme_settings() {
+    let settings = Value::from(serde_json::json!({
+        "themeVariables": {"titleColor": "#123456", "pieTitleTextSize": "22px"}
+    }));
+    let gantt = render(
+        "gantt\n  title Revenue\n  dateFormat YYYY-MM-DD\n  Sales :a, 2026-03-02, 1d\n",
+        &settings,
+    )
+    .unwrap();
+    let all = texts(&gantt);
+    let title = &find(&all, "Revenue").tag;
+    assert!(title.contains("fill=\"#123456\""), "{title}");
+    let pie = render("pie title Revenue\n  \"Sales\" : 2\n", &settings).unwrap();
+    assert!(pie.contains(".pieTitleText{text-anchor: start;font-size: 22px;"));
+}
+
+#[test]
+fn quadrant_points_follow_the_default_and_the_explicit_size() {
+    let source = "quadrantChart\n  Setup: [0.8, 0.75]\n";
+    for (settings, size) in [
+        (serde_json::json!({}), 14.0),
+        (
+            serde_json::json!({"quadrantChart":{"pointLabelFontSize":12}}),
+            12.0,
+        ),
+    ] {
+        let drawing = render(source, &Value::from(settings)).unwrap();
+        assert_eq!(
+            attribute(&find(&texts(&drawing), "Setup").tag, "font-size"),
+            Some(size)
+        );
+    }
 }

@@ -148,7 +148,7 @@ pub fn render_with_animation(
     chart.draw_rects(&mut body, &mut texts, drawing.as_mut(), &exclude_ids)?;
     chart.section_labels(&mut body, &mut texts)?;
     chart.today(&mut body);
-    let title_extra = chart.title(&mut body, &mut texts)?;
+    let title_extra = chart.title(&mut body, &mut texts, input.globals.title_color_set)?;
     if let Some(drawing) = drawing {
         body.push_str(&drawing.finish());
     }
@@ -167,7 +167,12 @@ pub fn render_with_animation(
             .map(|family: &EmbeddedFamily| family.css_family.clone())
             .unwrap_or_default()
     });
-    let mut extra = String::new();
+    let color = if input.globals.title_color_set {
+        "titleColor"
+    } else {
+        "textColor"
+    };
+    let mut extra = format!("#{} .titleText{{fill:var(--{color})}}", input.id);
     if let Some(css) = chart.regular.css_reference() {
         extra.push_str(&format!("#{} .grid{{font-family:{css};}}", input.id));
     }
@@ -227,7 +232,7 @@ pub(super) struct Texts {
     custom_runs: Vec<(String, crate::fonts::FontFace)>,
     /// The labels of several lines or styled runs, which carry their own faces.
     labels: Vec<ChartLabel>,
-    /// The text drawn at weight 600, which takes the bold face once a label embeds it.
+    /// The text drawn at weight 600, in the semibold face.
     emphasis: Vec<String>,
 }
 
@@ -266,11 +271,10 @@ impl Texts {
                 },
             })
             .chain(self.labels.iter().flat_map(ChartLabel::text_runs))
-            .chain(
-                emphasis_face(&mut self.labels.iter())
-                    .into_iter()
-                    .flat_map(|face| self.emphasis.iter().map(move |text| Run { text, face })),
-            )
+            .chain(self.emphasis.iter().map(|text| Run {
+                text,
+                face: emphasis_face(regular),
+            }))
             .collect()
     }
 }

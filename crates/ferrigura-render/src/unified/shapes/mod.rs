@@ -55,6 +55,22 @@ use crate::style::{Role, Roles};
 use crate::svg::{escape, escape_into, escape_url_attr_into, push_number};
 use registry::Kind;
 
+/// Relative to a 16 px row, a card has an 18 px name and 14 px supporting text.
+const CARD_NAME_SCALE: f64 = 18.0 / 16.0;
+const CARD_DETAIL_SCALE: f64 = 14.0 / 16.0;
+
+/// Space above and below a process label, per side.
+const PROCESS_INSET_Y: f64 = 12.0;
+
+/// Keep box-shaped flowchart nodes as tall as a process with the same label.
+fn box_padding_y(node: &Node, fallback: f64) -> f64 {
+    if node.flowchart_style == super::data::FlowchartStyle::Other {
+        2.0 * PROCESS_INSET_Y
+    } else {
+        fallback
+    }
+}
+
 /// Whether the shape uses its resolved layout direction.
 pub(super) fn uses_direction(node: &Node) -> bool {
     is_fork_or_join(node)
@@ -823,6 +839,28 @@ mod tests {
 
     fn group_of(node: &Node, shape: &ShapeOutput) -> String {
         node_svg(node, shape, "svg-id", LinkForm::Flowchart)
+    }
+
+    #[test]
+    fn flowchart_boxes_leave_the_same_room_above_and_below_the_label() {
+        use crate::unified::data::FlowchartStyle;
+
+        for height in [22.0, 44.0] {
+            let label = LabelLayout::of_box(BBox::new(-60.0, 0.0, 120.0, height));
+            for name in ["squareRect", "subroutine", "h-cyl", "bow-rect"] {
+                let mut node = node(name, "neo");
+                node.flowchart_style = if name == "squareRect" {
+                    FlowchartStyle::Process
+                } else {
+                    FlowchartStyle::Other
+                };
+                let bounds = draw_box(&node, &label).bbox;
+                assert!(
+                    (bounds.height - height - 24.0).abs() < 1e-6,
+                    "{name}: {bounds:?}"
+                );
+            }
+        }
     }
 
     #[test]

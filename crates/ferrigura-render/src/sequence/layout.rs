@@ -282,18 +282,10 @@ impl<'a> Renderer<'a> {
         Ok(get_max(&[Some(max_height), Some(height_conf)]))
     }
 
-    /// The default rendering's pitch: neighboring lifelines stand at least
-    /// [`super::measures::MIN_PITCH`] apart, or as far as the widest participant's box and the actor
-    /// margin, so that the columns share one pitch unless a label between two of them needs more.
+    /// Keep a common rhythm for short exchanges. A wide participant
+    /// increases only the gaps on either side of its own lifeline.
     fn even_pitch(&mut self) {
         let actor_margin = self.conf.actor_margin;
-        let widest = self
-            .layout
-            .actors
-            .iter()
-            .map(|actor| actor.width)
-            .fold(0.0_f64, f64::max);
-        let pitch = (widest + actor_margin).max(super::measures::MIN_PITCH);
         for index in 0..self.layout.actors.len() {
             let Some(next) = self.layout.actors[index]
                 .next_actor
@@ -303,7 +295,7 @@ impl<'a> Renderer<'a> {
             };
             let next_width = self.layout.actors[next].width;
             let actor = &mut self.layout.actors[index];
-            let least = pitch - actor.width / 2.0 - next_width / 2.0;
+            let least = super::measures::MIN_PITCH - actor.width / 2.0 - next_width / 2.0;
             let margin = actor.margin.unwrap_or(actor_margin);
             actor.margin = Some(margin.max(least));
         }

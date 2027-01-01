@@ -43,7 +43,7 @@ pub(crate) struct XyChartDb {
     /// `hasSetXAxis`: a declared x-axis stops the first plot from setting the range.
     has_set_x: bool,
     /// `hasSetYAxis`: a declared y-range stops the plots from widening it.
-    has_set_y: bool,
+    pub(super) has_set_y: bool,
     plot_index: usize,
     palette: Vec<String>,
     plots: Vec<Plot>,

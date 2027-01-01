@@ -264,7 +264,7 @@ struct Edges {
 fn drawn_edges(svg: &Node, config: &MermaidConfig) -> Edges {
     let [min_x, min_y, width, height] = view_box(svg);
     // Ferrigura's measures replace the default 50/10 diagram margins with 30/12 and default
-    // box_margin 10 with 36 (`sequence/measures.rs` and `sequence/mod.rs`).
+    // box_margin 10 with 24 (`sequence/measures.rs` and `sequence/mod.rs`).
     let margin_x = if config.sequence.diagram_margin_x == 50 {
         30.0
     } else {
@@ -276,7 +276,7 @@ fn drawn_edges(svg: &Node, config: &MermaidConfig) -> Edges {
         config.sequence.diagram_margin_y as f64
     };
     let box_margin = if config.sequence.box_margin == 10 {
-        36.0
+        24.0
     } else {
         config.sequence.box_margin as f64
     };

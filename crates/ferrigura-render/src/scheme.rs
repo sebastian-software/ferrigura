@@ -186,7 +186,7 @@ fn split_important(value: &str) -> (&str, bool) {
 
 /// A value `light-dark()` accepts: a color the theme functions parse, a variable (the sheets refer
 /// only to color variables), or a color keyword.
-fn is_color(value: &str) -> bool {
+pub(crate) fn is_color(value: &str) -> bool {
     let bytes = value.as_bytes();
     bytes
         .get(..4)

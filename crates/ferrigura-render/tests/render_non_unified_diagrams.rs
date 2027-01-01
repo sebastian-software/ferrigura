@@ -438,3 +438,97 @@ quadrantChart
         assert_valid_svg(&svg, mode);
     }
 }
+
+#[test]
+fn empty_donut_keeps_zero_percentages_in_the_numeric_column() {
+    let pie = pie_syntax::parse("pie\n  \"Draft\" : 0\n  \"Review\" : 0\n").unwrap();
+    let (config, globals, light, _) = setup("classic", Theme::ReduxColor, |_| {});
+    let svg = pie::render_with_ring(
+        &Context {
+            fonts: None,
+            diagram: &pie,
+            section: &config.pie,
+            globals: &globals,
+            theme: ThemeView {
+                light: &light,
+                dark: None,
+            },
+            id: "empty",
+        },
+        None,
+        true,
+    )
+    .unwrap();
+    assert_eq!(svg.matches(">0%</text>").count(), 2);
+    assert!(svg.contains(".legend text[text-anchor=end]{font-variant-numeric:tabular-nums;"));
+    assert!(!svg.contains("<path class=\"pieCircle"));
+    assert!(!svg.contains(">NaN%"));
+}
+
+#[test]
+fn adaptive_xy_uses_matching_palette_slots_for_marks_and_legend_keys() {
+    use ferrigura_render::style::{series, theme_variables};
+    let (mut config, globals, _, _) = setup("classic", Theme::ReduxColor, |_| {});
+    config.xy_chart.show_legend = true;
+    config.xy_chart.show_data_label = true;
+    let light = ThemeTokens::from_value(&theme_variables(Tone::Light));
+    let dark = ThemeTokens::from_value(&theme_variables(Tone::Dark));
+    for orientation in ["vertical", "horizontal"] {
+        let source = format!(
+            "xychart {orientation}\n x-axis [a,b]\n y-axis -50 --> 100\n line \"Target\" [40,60]\n bar \"Actual\" [1,90]\n"
+        );
+        let chart = xy_syntax::parse_prepared_with_config(
+            &ferrigura_syntax::preprocess::prepare(&source).unwrap(),
+            None,
+            Some(&series(Tone::Light).join(",")),
+        )
+        .unwrap();
+        let ctx = Context {
+            fonts: None,
+            diagram: &chart,
+            section: &config.xy_chart,
+            globals: &globals,
+            theme: ThemeView {
+                light: &light,
+                dark: Some(&dark),
+            },
+            id: "series",
+        };
+        let svg = xychart::render_with_animation(&ctx, Some(Animation::default())).unwrap();
+        for index in 0..2 {
+            assert!(svg.contains(&format!(
+                "light-dark({},{})",
+                series(Tone::Light)[index],
+                series(Tone::Dark)[index]
+            )));
+            assert_eq!(svg.matches(&format!("data-series=\"{index}\"")).count(), 1);
+        }
+        assert!(svg.contains(".legend .markers [data-series='1']"));
+        assert!(svg.contains("class=\"series-line\""));
+        assert!(svg.contains("class=\"value-inside\""));
+        assert!(svg.contains("class=\"value-outside\""));
+    }
+}
+
+#[test]
+fn quadrant_points_with_authored_colors_keep_them_in_both_schemes() {
+    use ferrigura_render::style::theme_variables;
+    let (config, globals, _, _) = setup("classic", Theme::ReduxColor, |_| {});
+    let chart = quad_syntax::parse("quadrantChart\n x-axis Low --> High\n y-axis Low --> High\n A: [0.2, 0.3] color: #0969C3, stroke-color: #222222\n B: [0.8, 0.7]\n").unwrap();
+    let svg = quadrant_chart::render(&Context {
+        fonts: None,
+        diagram: &chart,
+        section: &config.quadrant_chart,
+        globals: &globals,
+        theme: ThemeView {
+            light: &ThemeTokens::from_value(&theme_variables(Tone::Light)),
+            dark: Some(&ThemeTokens::from_value(&theme_variables(Tone::Dark))),
+        },
+        id: "quad",
+    })
+    .unwrap();
+    assert_eq!(svg.matches("data-custom-fill=\"\"").count(), 2);
+    assert_eq!(svg.matches("data-custom-stroke=\"\"").count(), 1);
+    assert!(svg.contains("light-dark(#0969C3,#66B4FF)"));
+    assert!(svg.contains("stroke=\"#222222\""));
+}

@@ -194,10 +194,7 @@ test('the built-in immutable catalog pin resolves Lexica faces', async (t) => {
   const routes = new Map();
   for (let i = 0; i < files.length; i++) {
     const bytes = await readFile(
-      new URL(
-        `../../../crates/ferrigura-text/tests/fixtures/defaults/fonts/${files[i]}`,
-        import.meta.url
-      )
+      new URL(`../../../crates/ferrigura-text/tests/fixtures/lexica/${files[i]}`, import.meta.url)
     );
     routes.set(`/ferrigura/${parsed.families[0].faces[i].renderer.path}`, bytes);
   }

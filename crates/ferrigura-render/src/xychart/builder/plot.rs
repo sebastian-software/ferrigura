@@ -176,7 +176,9 @@ fn line_drawables(
     out
 }
 
-/// `BarPlot.getDrawableElement()`.
+/// `BarPlot.getDrawableElement()`, with the default's base: a bar starts at zero where the value
+/// axis holds it, so its length is its value and a negative value hangs below the line. On an
+/// axis that leaves zero out, a bar starts at the edge of the plot, as in the reference.
 fn bar_drawables(
     plot: &PlotData,
     plot_box: Rect,
@@ -192,25 +194,49 @@ fn bar_drawables(
     let bar_width =
         (x_axis.outer_padding() * 2.0).min(x_axis.tick_distance()) * (1.0 - BAR_PADDING_PERCENT);
     let half = bar_width / 2.0;
+    let zero = y_axis.zero();
+    let inward = y_axis.inward();
+    // The start and the length of a bar along the value axis. From zero, a bar reaches to its
+    // value either way; a value on the far side of an axis that ends at zero is outside the axis
+    // and keeps the reference's box of a negative length, which is not drawn.
+    let along = |value: f64, edge: f64| -> (f64, f64) {
+        match zero {
+            None => (edge, value - edge),
+            Some(zero) if inward.is_some_and(|way| (value - zero) * way < 0.0) => {
+                (zero, -(value - zero).abs())
+            }
+            Some(zero) => (value.min(zero), (value - zero).abs()),
+        }
+    };
     let bars = points
         .into_iter()
-        .map(|(px, py)| {
+        .zip(data)
+        .map(|((px, py), point)| {
+            let value = py.unwrap_or(f64::NAN);
             if horizontal {
+                let (start, length) = along(value, plot_box.x);
                 RectElem {
-                    x: plot_box.x,
+                    value: point.y,
+                    x: start,
                     y: Some(px - half),
-                    width: py.unwrap_or(f64::NAN) - plot_box.x,
+                    width: length,
                     height: bar_width,
                     fill: fill.clone(),
                     stroke_fill: fill.clone(),
                     stroke_width: 0.0,
                 }
             } else {
+                // The reference measures a bar up from the lower edge of the plot.
+                let (start, length) = match zero {
+                    None => (value, plot_box.y + plot_box.height - value),
+                    Some(_) => along(value, f64::NAN),
+                };
                 RectElem {
+                    value: point.y,
                     x: px - half,
-                    y: py,
+                    y: py.map(|_| start),
                     width: bar_width,
-                    height: plot_box.y + plot_box.height - py.unwrap_or(f64::NAN),
+                    height: length,
                     fill: fill.clone(),
                     stroke_fill: fill.clone(),
                     stroke_width: 0.0,

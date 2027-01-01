@@ -815,7 +815,7 @@ fn the_flowchart_distinguishes_start_stadiums_from_other_terminals() {
     for declaration in [
         "--flowStartBkg:light-dark(#DFEFFF,#213449);",
         "--flowStartText:light-dark(#095EA8,#8BCBFF);",
-        "--flowProcessBkg:light-dark(#F4F7FC,var(--mainBkg));",
+        "--mainBkg:light-dark(#F6F7F9,#242831);",
         "--flowDecisionBkg:light-dark(#FFF1D2,var(--decisionBkg));",
     ] {
         assert!(sheet.contains(declaration), "{declaration}");
@@ -842,7 +842,7 @@ fn a_group_uses_its_own_tint_without_taking_a_palette_slot() {
     let svg = renderer.render_with(FLOW, &default(None)).unwrap();
     assert!(!svg.contains("data-color-id"));
     assert!(!style_sheet(&svg).contains("--borderColor0"));
-    assert!(svg.contains("fill=\"#F2F4F8\" stroke=\"#8891A2\""));
+    assert!(svg.contains("fill=\"#F3F4F6\" stroke=\"#8891A2\""));
     assert!(
         style_sheet(&svg).contains(
             "#d [data-look=\"neo\"].cluster rect{stroke:var(--clusterBorder);filter:none;}"
@@ -862,11 +862,11 @@ fn the_color_scheme_chooses_the_tone() {
     let auto = renderer
         .render_with(FLOW, &default(Some(ColorScheme::Auto)))
         .unwrap();
-    assert!(style_sheet(&light).contains("--mainBkg:#FFFFFF;"));
+    assert!(style_sheet(&light).contains("--mainBkg:#F6F7F9;"));
     assert!(style_sheet(&light).contains("--terminalBkg:#0969C3;"));
-    assert!(style_sheet(&dark).contains("--mainBkg:#1D212A;"));
+    assert!(style_sheet(&dark).contains("--mainBkg:#242831;"));
     assert!(style_sheet(&dark).contains("--terminalBkg:#1072CD;"));
-    assert!(style_sheet(&auto).contains("--mainBkg:light-dark(#FFFFFF,#1D212A);"));
+    assert!(style_sheet(&auto).contains("--mainBkg:light-dark(#F6F7F9,#242831);"));
     assert!(style_sheet(&auto).contains("--terminalBkg:light-dark(#0969C3,#1072CD);"));
     // Without a color scheme the render is light.
     assert_eq!(
@@ -943,7 +943,7 @@ fn a_configured_dark_theme_chooses_the_dark_tone() {
     let config = Value::from(serde_json::json!({ "theme": "redux-dark-color" }));
     let renderer = Renderer::new(&config);
     let svg = renderer.render_with(FLOW, &default(None)).unwrap();
-    assert!(style_sheet(&svg).contains("--mainBkg:#1D212A;"));
+    assert!(style_sheet(&svg).contains("--mainBkg:#242831;"));
     assert!(style_sheet(&svg).contains("--terminalBkg:#1072CD;"));
     assert!(!svg.contains("data-flow-style"));
     // A directive that sets the theme does the same.
@@ -951,7 +951,7 @@ fn a_configured_dark_theme_chooses_the_dark_tone() {
     let directed = Renderer::new(&Value::empty_object())
         .render_with(&text, &default(None))
         .unwrap();
-    assert!(style_sheet(&directed).contains("--mainBkg:#1D212A;"));
+    assert!(style_sheet(&directed).contains("--mainBkg:#242831;"));
 }
 
 #[test]
@@ -965,7 +965,7 @@ fn the_users_theme_variables_and_classes_keep_the_last_word() {
     assert!(sheet.contains("--mainBkg:#fafafa;"));
     assert!(sheet.contains("--lineColor:#ff0000;"));
     assert!(sheet.contains("--nodeBorder:#7C8698;"));
-    assert!(sheet.contains("--flowProcessBkg:var(--mainBkg);"));
+    assert!(!sheet.contains("#F6F7F9"));
 
     let classed = format!("{FLOW}  classDef hot fill:#f96,stroke:#333\n  class A hot\n");
     let svg = Renderer::new(&Value::empty_object())
@@ -1100,7 +1100,7 @@ fn the_state_diagrams_dark_set_and_user_styles_apply() {
         .unwrap();
     let sheet = style_sheet(&svg);
     assert!(sheet.contains("--terminalBkg:#1072CD;"));
-    assert!(sheet.contains("--compositeBackground:#171A22;"));
+    assert!(sheet.contains("--compositeBackground:#191C23;"));
     let both = renderer
         .render_with(STATES, &default(Some(ColorScheme::Auto)))
         .unwrap();
@@ -1970,10 +1970,9 @@ fn a_state_loops_beside_itself_and_beside_its_note() {
     let svg = renderer.render_with(text, &default(None)).unwrap();
     let pending = state_box(&svg, "Pending");
     let middle = (pending.0 + pending.2 / 2.0, pending.1 + pending.3 / 2.0);
-    // The state keeps its height, as high as its neighbor, and the ends of the loop are half its
-    // side apart.
+    // The loop uses the standard port pitch on a full-height state.
     assert_eq!(pending.3, state_box(&svg, "Paid").3);
-    let (loop_box, _) = assert_loop_beside(&svg, "edge1", middle, LoopSide::Right, pending.3 / 2.0);
+    let (loop_box, _) = assert_loop_beside(&svg, "edge1", middle, LoopSide::Right, 20.0);
     assert!((loop_box.0 - (pending.0 + pending.2)).abs() < 1e-6);
     // A note on the right puts the loop on the left; the note keeps its place beside the state.
     let noted = text.replace(
@@ -1983,7 +1982,7 @@ fn a_state_loops_beside_itself_and_beside_its_note() {
     let svg = renderer.render_with(&noted, &default(None)).unwrap();
     let pending = state_box(&svg, "Pending");
     let middle = (pending.0 + pending.2 / 2.0, pending.1 + pending.3 / 2.0);
-    let (loop_box, _) = assert_loop_beside(&svg, "edge1", middle, LoopSide::Left, pending.3 / 2.0);
+    let (loop_box, _) = assert_loop_beside(&svg, "edge1", middle, LoopSide::Left, 20.0);
     let note = note_box(&svg, "Pending");
     assert!(note.0 > pending.0 + pending.2, "{note:?}");
     assert!(!boxes_meet(loop_box, note));
@@ -2221,10 +2220,10 @@ fn an_entity_box_measures_its_styled_font_size() {
     let diagram = "erDiagram\n  CUSTOMER {\n    string name\n  }\n";
     for (style, width) in [
         ("", "150"),
-        ("  style CUSTOMER font-size:24px\n", "177.609375"),
+        ("  style CUSTOMER font-size:24px\n", "199.609375"),
         (
             "  classDef large font-size:24px\n  class CUSTOMER large\n",
-            "177.609375",
+            "199.609375",
         ),
     ] {
         let svg = renderer
@@ -2268,7 +2267,7 @@ fn the_er_diagrams_dark_set_and_user_styles_apply() {
         .render_with(ENTITIES, &default(Some(ColorScheme::Dark)))
         .unwrap();
     let sheet = style_sheet(&dark);
-    assert!(sheet.contains("--mainBkg:#1D212A;"));
+    assert!(sheet.contains("--mainBkg:#242831;"));
     assert!(sheet.contains("--background:#12141A;"));
     let auto = renderer
         .render_with(ENTITIES, &default(Some(ColorScheme::Auto)))
@@ -2823,7 +2822,7 @@ fn the_sequence_diagrams_dark_set_and_user_variables_apply() {
         .render_with(SEQUENCE, &default(Some(ColorScheme::Dark)))
         .unwrap();
     let sheet = style_sheet(&svg);
-    assert!(sheet.contains("--actorBkg:#1D212A;"));
+    assert!(sheet.contains("--actorBkg:#242831;"));
     assert!(sheet.contains("--terminalBorder:#1072CD;"));
     let both = renderer
         .render_with(SEQUENCE, &default(Some(ColorScheme::Auto)))
@@ -2880,9 +2879,9 @@ fn a_sequences_columns_share_one_pitch_unless_a_label_needs_more() {
     let svg = renderer.render_with(text, &default(None)).unwrap();
     let xs = lifelines(&svg);
     let pitches: Vec<f64> = xs.windows(2).map(|pair| pair[1] - pair[0]).collect();
-    assert_eq!(pitches[0], 314.0, "{pitches:?}");
-    assert_eq!(pitches[2], 314.0, "{pitches:?}");
-    assert!(pitches[1] > 314.0, "{pitches:?}");
+    assert_eq!(pitches[0], 212.0, "{pitches:?}");
+    assert_eq!(pitches[2], 212.0, "{pitches:?}");
+    assert!(pitches[1] > 212.0, "{pitches:?}");
 }
 
 #[test]
@@ -3198,11 +3197,10 @@ fn body_text_is_regular_and_only_titles_are_bold() {
             .all(|style| style.contains("font-weight: 700;"))
     );
 
-    // Only a class's name and a mindmap's root are bold; a mindmap's main branches and an
-    // entity's key badges are regular.
+    // Card names and a mindmap's root use the heavier face. Fields and key badges stay regular.
     let class = "classDiagram\n  class Exporter {\n    +run()\n  }\n";
     let class = renderer.render_with(class, &default(None)).unwrap();
-    assert!(attribute_values(&class, "font-weight").contains(&"bold"));
+    assert!(attribute_values(&class, "font-weight").contains(&"600"));
     let mindmap = "mindmap\n  Release\n    Code\n      Tests\n    Docs\n";
     let mindmap = renderer.render_with(mindmap, &default(None)).unwrap();
     assert_eq!(
@@ -3215,7 +3213,13 @@ fn body_text_is_regular_and_only_titles_are_bold() {
     );
     let er = "erDiagram\n  USER {\n    int id PK\n    int team FK\n  }\n";
     let er = renderer.render_with(er, &default(None)).unwrap();
-    assert!(!attribute_values(&er, "font-weight").contains(&"bold"));
+    assert_eq!(
+        attribute_values(&er, "font-weight")
+            .into_iter()
+            .filter(|w| *w == "600")
+            .count(),
+        1
+    );
 }
 
 #[test]
@@ -3239,7 +3243,7 @@ fn boxes_take_width_classes_and_share_the_size_of_their_line() {
 
     // Siblings from top to bottom stand in one rank and share their height: their tops and
     // bottoms line up, a one-line box beside a two-line box.
-    let fan = "flowchart TD\n  open([Open]) --> cached{Cached?}\n  cached -->|yes| stored[Take the stored page]\n  cached -->|no| render[Render]\n";
+    let fan = "flowchart TD\n  open([Open]) --> cached{Cached?}\n  cached -->|yes| stored[Take the previously stored page]\n  cached -->|no| render[Render]\n";
     let svg = renderer.render_with(fan, &default(None)).unwrap();
     let (stored, render) = (node_size(&svg, "stored"), node_size(&svg, "render"));
     assert!(stored.1 > 46.0, "two lines: {stored:?}");
@@ -3247,7 +3251,7 @@ fn boxes_take_width_classes_and_share_the_size_of_their_line() {
     assert_eq!(node_middle(&svg, "stored").1, node_middle(&svg, "render").1);
     // A wrapped label in a box that grows to the width of its line wraps again where it fits on
     // fewer lines, and the box's height follows.
-    let rewrap = "flowchart LR\n  A[Start] --> B[Lay out another type]\n  A --> C[Measure_every_single_label]\n";
+    let rewrap = "flowchart LR\n  A[Start] --> B[Lay out another diagram]\n  A --> C[Measure_every_single_label]\n";
     let svg = renderer.render_with(rewrap, &default(None)).unwrap();
     assert_eq!(node_size(&svg, "B"), node_size(&svg, "C"));
     assert_eq!(node_size(&svg, "B").1, 46.0, "one line");
@@ -3388,4 +3392,189 @@ fn a_json_diagram_reads_its_settings_from_the_site_and_the_text() {
     assert_eq!(boxes(site.clone(), document), 2);
     let text = format!("%%{{init: {{\"json\": {{\"collapseDepth\": 0}}}}}}%%\n{document}");
     assert_eq!(boxes(site, &text), 1);
+}
+
+#[test]
+fn short_phrases_fit_in_both_processes_and_terminals() {
+    for shape in [
+        "[Reader opens a page]",
+        "([Reader opens a page])",
+        "[Take the stored page]",
+    ] {
+        let source = format!("flowchart TD\n  A{shape}\n");
+        let lines = |config: Value| {
+            let svg = render_default(&source, &config, None);
+            nodes(&svg).matches("text-outer-tspan row").count()
+        };
+        assert_eq!(lines(Value::empty_object()), 1, "{shape}");
+        // An explicitly chosen width still wins, even at the schema default.
+        assert_eq!(
+            lines(Value::from(
+                serde_json::json!({"flowchart":{"wrappingWidth":120}})
+            )),
+            2,
+            "{shape}"
+        );
+    }
+}
+
+#[test]
+fn cards_share_a_type_scale_and_honor_authored_sizes() {
+    let class = "classDiagram\n  class Book {\n    +String name\n  }\n";
+    let er = "erDiagram\n  BOOK {\n    string name PK\n  }\n";
+    for source in [class, er] {
+        let svg = render_default(source, &Value::empty_object(), None);
+        for size in [18, 16, 14] {
+            assert!(
+                nodes(&svg).contains(&format!("font-size:{size}px;")),
+                "{source}: {size}"
+            );
+        }
+    }
+    for source in [class, er, "json\n{\"name\":3}\n", "yaml\nname: 3\n"] {
+        for (settings, size) in [
+            (serde_json::json!({}), 16),
+            (serde_json::json!({"fontSize": 21}), 21),
+            (
+                serde_json::json!({"themeVariables": {"fontSize": "24px"}}),
+                24,
+            ),
+            (
+                serde_json::json!({"fontSize": 21, "themeVariables": {"fontSize": "14px"}}),
+                14,
+            ),
+        ] {
+            let svg = render_default(source, &Value::from(settings), None);
+            let body = if source == class || source == er {
+                nodes(&svg)
+            } else {
+                style_sheet(&svg)
+            };
+            assert!(
+                body.contains(&format!("font-size:{size}px;")),
+                "{source}: {size}"
+            );
+        }
+    }
+}
+
+#[test]
+fn only_automatic_value_axes_with_bars_expand_to_zero() {
+    let renderer = Renderer::new(&Value::empty_object());
+    for direction in ["", " horizontal"] {
+        let draw = |range: &str, plots: &str| {
+            let source = format!(
+                "xychart{direction}\n  x-axis [a, b]\n  y-axis \"Units\" {range}\n  {plots}\n"
+            );
+            renderer.render_with(&source, &default(None)).unwrap()
+        };
+        for (plots, range) in [
+            ("bar [45, 60]", "0 --> 60"),
+            ("bar [-60, -45]", "-60 --> 0"),
+            ("line [50, 60]\n  bar [45, 55]", "0 --> 60"),
+            ("bar [7, 7]", "0 --> 7"),
+            ("line [45, 60]", "45 --> 60"),
+        ] {
+            assert!(draw("", plots) == draw(range, plots), "{direction} {plots}");
+        }
+        // The same endpoints as the data can also be an explicit, cropped range.
+        assert!(draw("45 --> 60", "bar [45, 60]") != draw("", "bar [45, 60]"));
+    }
+}
+
+#[test]
+fn state_names_get_room_and_transitions_share_one_gap() {
+    let source = "stateDiagram-v2\n Draft --> Review : submit\n";
+    let svg = render_default(source, &Value::empty_object(), None);
+    let draft = state_box(&svg, "Draft");
+    let review = state_box(&svg, "Review");
+    assert_eq!(draft.3, 46.0);
+    assert_eq!(draft.3, review.3);
+    let gap = review.1 - draft.1 - draft.3;
+    assert!((44.0..80.0).contains(&gap), "{gap}");
+    assert!(!style_sheet(&svg).contains("filter:url(#d-drop-shadow)"));
+    for settings in [
+        serde_json::json!({"fontSize": 21}),
+        serde_json::json!({"themeVariables":{"fontSize": "21px"}}),
+    ] {
+        let custom = render_default(source, &Value::from(settings), None);
+        assert!(state_box(&custom, "Draft").3 > draft.3);
+    }
+}
+
+#[test]
+fn an_er_row_aligns_neighboring_tables_without_stretching_small_cards() {
+    let text = "erDiagram\n direction LR\n A ||--|| B : joins\n B ||--|| C : owns\n A {\n int id PK\n }\n B {\n int id PK\n string name\n }\n C {\n int id PK\n int a\n int b\n }\n";
+    let svg = render_default(text, &Value::empty_object(), None);
+    let height = |name| {
+        attribute_of_class(&entity(&svg, name), "outline", "height")[0]
+            .parse::<f64>()
+            .unwrap()
+    };
+    assert_eq!(height("B"), height("C"));
+    assert!(height("A") < height("B"));
+}
+
+#[test]
+fn an_invalid_xy_plot_reports_a_parse_error_before_scaling() {
+    let renderer = Renderer::new(&Value::empty_object());
+    assert!(
+        renderer
+            .render_with("xychart\n bar [1, broken]\n", &default(None))
+            .is_err()
+    );
+}
+
+#[test]
+fn checking_bars_with_an_overflowing_number_does_not_require_a_finite_scale() {
+    let renderer = Renderer::new(&Value::empty_object());
+    let huge = "9".repeat(400);
+    for values in [huge.clone(), format!("1, {huge}")] {
+        let source = format!("xychart\n bar [{values}]\n");
+        assert!(renderer.diagram_warnings(&source).unwrap().is_empty());
+    }
+}
+
+#[test]
+fn a_retry_can_return_past_intermediate_steps_with_one_bend() {
+    for direction in ["TD", "BT", "LR", "RL"] {
+        let text = format!(
+            "flowchart {direction}\n A[Build] --> B[Draw] --> C{{OK?}}\n C -->|yes| D[Publish]\n C -->|no| F[Fix] --> A\n"
+        );
+        let svg = render_default(&text, &Value::empty_object(), None);
+        let across = |(x, y)| {
+            if matches!(direction, "TD" | "BT") {
+                x
+            } else {
+                y
+            }
+        };
+        let along = |(x, y)| {
+            if matches!(direction, "TD" | "BT") {
+                y
+            } else {
+                x
+            }
+        };
+        for step in ["B", "C", "D"] {
+            assert_eq!(
+                across(node_middle(&svg, "A")),
+                across(node_middle(&svg, step))
+            );
+        }
+        let points = route(&svg, "L_F_A_0");
+        assert_eq!(points.len(), 3);
+        assert_eq!(across(points[0]), across(points[1]));
+        assert_eq!(along(points[1]), along(points[2]));
+        assert_eq!(along(points[1]), along(node_middle(&svg, "A")));
+    }
+}
+
+#[test]
+fn a_wide_participant_only_spreads_its_own_neighbors() {
+    let source = "sequenceDiagram\n participant ServiceWithAnUnusuallyLongName\n participant B\n participant C\n ServiceWithAnUnusuallyLongName->>B: hi\n B->>C: ok\n";
+    let svg = render_default(source, &Value::empty_object(), None);
+    let xs = lifelines(&svg);
+    assert!(xs[1] - xs[0] > 212.);
+    assert_eq!(xs[2] - xs[1], 212.);
 }

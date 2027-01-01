@@ -624,11 +624,15 @@ fn measure_label(
         if !used[slot] {
             return Ok(None);
         }
+        let strong = match inherited {
+            None | Some(FontWeight::Number(600)) => FontWeight::Bold,
+            Some(weight) => weight,
+        };
         let (weight, slant) = match slot & 3 {
             0 => (inherited.unwrap_or(FontWeight::Normal), style),
-            1 => (inherited.unwrap_or(FontWeight::Bold), style),
+            1 => (strong, style),
             2 => (inherited.unwrap_or(FontWeight::Normal), FontStyle::Italic),
-            _ => (inherited.unwrap_or(FontWeight::Bold), FontStyle::Italic),
+            _ => (strong, FontStyle::Italic),
         };
         let mono = if type_column {
             fonts.mono(weight, slant)

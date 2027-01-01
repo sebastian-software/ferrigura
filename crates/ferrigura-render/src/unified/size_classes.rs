@@ -69,7 +69,7 @@ impl Kind {
         match node.flowchart_style {
             FlowchartStyle::Process => return Some(Self::Process),
             FlowchartStyle::Start | FlowchartStyle::Terminal => return Some(Self::Terminal),
-            FlowchartStyle::Decision | FlowchartStyle::Standard => {}
+            FlowchartStyle::Decision | FlowchartStyle::Other | FlowchartStyle::Standard => {}
         }
         (roles == Roles::State
             && node.shape == "rect"
@@ -130,8 +130,37 @@ pub fn floors(
         .map(|node| Kind::of(node, roles))
         .collect();
     if kinds.iter().all(Option::is_none) {
+        let mut floors = vec![None; data.nodes.len()];
+        if data.diagram_type == super::markers::ER
+            && data.nodes.len() + data.edges.len() <= LINE_LIMIT
+        {
+            // Give neighboring tables a common top and bottom before routing. Leave
+            // bare names and cards more than one row shorter at their own height.
+            for (members, width) in Lines::of(data).groups() {
+                if width {
+                    continue;
+                }
+                let height = members
+                    .iter()
+                    .filter_map(|&i| data.nodes[i].height)
+                    .fold(0.0_f64, f64::max);
+                for i in members {
+                    let node = &data.nodes[i];
+                    let gap = height - node.height.unwrap_or_default();
+                    if gap > 0.0
+                        && gap <= 32.0
+                        && node
+                            .entity
+                            .as_ref()
+                            .is_some_and(|e| !e.attributes.is_empty())
+                    {
+                        floors[i] = Some((node.width.unwrap_or_default(), height));
+                    }
+                }
+            }
+        }
         return Sizes {
-            floors: vec![None; data.nodes.len()],
+            floors,
             ..Sizes::default()
         };
     }

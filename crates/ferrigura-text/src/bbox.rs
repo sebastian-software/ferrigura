@@ -2,7 +2,7 @@
 //!
 //! Chromium takes the box of a `<text>` (and of each `<tspan>`) as the union of two things for every
 //! run: its advance, snapped to the layout unit ([`layout_width`]), and the outline of every glyph in
-//! it. A glyph whose ink reaches past its advance widens the box: the `j` of Lexica Ultralegible
+//! it. A glyph whose ink reaches past its advance widens the box: the `j` of Ferrigura Sans
 //! starts 0.812 px left of its origin at 14 px, and its italic `f` ends past its advance. The box of
 //! a whole line is therefore not its advance. Its vertical extent is the text box of
 //! [`crate::text_box`]; the ink never changes it (probed at 10 to 18.5 px in all four styles).

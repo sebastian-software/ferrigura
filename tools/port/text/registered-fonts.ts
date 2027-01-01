@@ -16,7 +16,7 @@ type Style = 'normal' | 'italic';
 type Font = { family: string; path: string; weight?: number; style?: Style };
 type Run = { family: string; text: string; weight?: number; style?: Style };
 type Case = { name: string; size: number; fonts: Font[]; runs: Run[]; fallbacks?: string[] };
-const primary: Font = { family: 'Primary', path: join(fontDir, 'LexicaUltralegible-Regular.ttf') };
+const primary: Font = { family: 'Primary', path: join(fontDir, 'FerriguraSans-Regular.ttf') };
 const arrows: Font = { family: 'Fallback', path: join(fontDir, 'NotoSansMath-Regular-Arrows.ttf') };
 const cases: Case[] = [];
 for (const size of [16, 32]) {
@@ -49,17 +49,17 @@ for (const size of [16, 32]) {
     ],
     fallbacks: ['Fallback'],
     runs: [
-      { family: 'Primary', text: '→', weight: 700 },
-      { family: 'Primary', text: ' →', style: 'italic' },
-      { family: 'Primary', text: ' →' },
+      { family: 'Primary', text: '↨', weight: 700 },
+      { family: 'Primary', text: ' ↨', style: 'italic' },
+      { family: 'Primary', text: ' ↨' },
     ],
   });
 }
 for (const [name, size, path] of [
   ['cff-tie', 62.5, join(fixtureDir, 'SourceCodePro-Regular.otf')],
   ['mono-tie', 62.5, join(fontDir, 'AtkinsonHyperlegibleMono-Regular.ttf')],
-  ['sans-size-stage', 165.79, join(fontDir, 'LexicaUltralegible-Regular.ttf')],
-  ['sans-tie', 30, join(fontDir, 'LexicaUltralegible-Regular.ttf')],
+  ['sans-size-stage', 165.79, join(fontDir, 'FerriguraSans-Regular.ttf')],
+  ['sans-tie', 30, join(fontDir, 'FerriguraSans-Regular.ttf')],
 ] as const)
   cases.push({
     name,
@@ -72,7 +72,7 @@ cases.push({
   size: 16,
   fonts: [primary, arrows],
   fallbacks: ['Fallback'],
-  runs: [{ family: 'Primary', text: '→' }],
+  runs: [{ family: 'Primary', text: '↨' }],
 });
 cases.push({
   name: 'mono-italic',

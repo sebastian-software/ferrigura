@@ -183,12 +183,12 @@ pub fn theme_variables_with_accent(tone: Tone, accent: Option<&Value>) -> Value 
             ("background", "#FFFFFF"),
             ("mainBkg", "#FFFFFF"),
             ("nodeBorder", "#7C8698"),
-            ("lineColor", "#5B6577"),
-            ("arrowheadColor", "#5B6577"),
+            ("lineColor", "#687282"),
+            ("arrowheadColor", "#687282"),
             ("textColor", "#1A1F2B"),
             ("nodeTextColor", "#1A1F2B"),
             ("titleColor", "#4A5364"),
-            ("clusterBkg", "#F2F4F8"),
+            ("clusterBkg", "#F3F4F6"),
             ("clusterBorder", "#8891A2"),
             ("edgeLabelBackground", "#FFFFFF"),
             // The state diagram's own tokens, which its rules read.
@@ -196,20 +196,20 @@ pub fn theme_variables_with_accent(tone: Tone, accent: Option<&Value>) -> Value 
             ("stateLabelColor", "#1A1F2B"),
             ("transitionLabelColor", "#4A5364"),
             ("labelBackgroundColor", "#FFFFFF"),
-            ("compositeBackground", "#F2F4F8"),
-            ("compositeTitleBackground", "#F2F4F8"),
-            ("altBackground", "#F2F4F8"),
+            ("compositeBackground", "#F3F4F6"),
+            ("compositeTitleBackground", "#F3F4F6"),
+            ("altBackground", "#F3F4F6"),
             ("noteBkgColor", "#FFF6E5"),
             ("noteBorderColor", "#AB6715"),
             ("noteTextColor", "#3D4555"),
             // The sequence diagram's own tokens, which its rules read.
-            ("actorBkg", "#EDF2F7"),
+            ("actorBkg", "#F1F3F5"),
             ("actorBorder", "#7C8698"),
             ("actorTextColor", "#1B2944"),
             ("actorLineColor", "#7C8698"),
             ("signalColor", tone.blue().mark),
             ("signalTextColor", "#1B2944"),
-            ("labelBoxBkgColor", "#F2F4F8"),
+            ("labelBoxBkgColor", "#F3F4F6"),
             ("labelBoxBorderColor", "#7C8698"),
             ("labelTextColor", "#4A5364"),
             ("loopTextColor", "#4A5364"),
@@ -219,35 +219,35 @@ pub fn theme_variables_with_accent(tone: Tone, accent: Option<&Value>) -> Value 
         ],
         Tone::Dark => &[
             ("background", "#12141A"),
-            ("mainBkg", "#1D212A"),
-            ("nodeBorder", "#667085"),
-            ("lineColor", "#8E98AA"),
-            ("arrowheadColor", "#8E98AA"),
+            ("mainBkg", "#242831"),
+            ("nodeBorder", "#747E90"),
+            ("lineColor", "#858F9F"),
+            ("arrowheadColor", "#858F9F"),
             ("textColor", "#E7E9EE"),
             ("nodeTextColor", "#E7E9EE"),
             ("titleColor", "#A3ACBC"),
-            ("clusterBkg", "#171A22"),
+            ("clusterBkg", "#191C23"),
             ("clusterBorder", "#5E677A"),
             ("edgeLabelBackground", "#12141A"),
             // The state diagram's own tokens, which its rules read.
-            ("stateBorder", "#667085"),
+            ("stateBorder", "#747E90"),
             ("stateLabelColor", "#E7E9EE"),
             ("transitionLabelColor", "#A3ACBC"),
             ("labelBackgroundColor", "#12141A"),
-            ("compositeBackground", "#171A22"),
-            ("compositeTitleBackground", "#171A22"),
-            ("altBackground", "#171A22"),
+            ("compositeBackground", "#191C23"),
+            ("compositeTitleBackground", "#191C23"),
+            ("altBackground", "#191C23"),
             ("noteBkgColor", "#30271A"),
             ("noteBorderColor", "#E1A44B"),
             ("noteTextColor", "#B4BCCB"),
             // The sequence diagram's own tokens, which its rules read.
-            ("actorBkg", "#1D212A"),
-            ("actorBorder", "#667085"),
+            ("actorBkg", "#242831"),
+            ("actorBorder", "#747E90"),
             ("actorTextColor", "#E7E9EE"),
             ("actorLineColor", "#5E677A"),
             ("signalColor", tone.blue().mark),
             ("signalTextColor", "#E7E9EE"),
-            ("labelBoxBkgColor", "#1D212A"),
+            ("labelBoxBkgColor", "#242831"),
             ("labelBoxBorderColor", "#5E677A"),
             ("labelTextColor", "#A3ACBC"),
             ("loopTextColor", "#A3ACBC"),
@@ -385,7 +385,7 @@ fn chart_variables(
             "#FFFFFF", "#1A1F2B", "#4A5364", "#7C8698", "#F6F7F9", "#E3E6EC", "#EEF0F3",
         ),
         Tone::Dark => (
-            "#12141A", "#E7E9EE", "#A3ACBC", "#667085", "#171A22", "#2A2F3A", "#1D212A",
+            "#12141A", "#E7E9EE", "#A3ACBC", "#747E90", "#191C23", "#2A2F3A", "#242831",
         ),
     };
     let mut set = |name: String, colour: &str| {
@@ -403,7 +403,7 @@ fn chart_variables(
     set("pieTitleTextColor".into(), text);
     set("pieSectionTextColor".into(), series_text(tone));
     set("pieLegendTextColor".into(), text);
-    set("pieTitleTextSize".into(), "18px");
+    set("pieTitleTextSize".into(), "20px");
     set("pieSectionTextSize".into(), "14px");
     set("pieLegendTextSize".into(), "14px");
     // The quadrant chart: four tints of the palette parted by the background, muted labels.
@@ -568,13 +568,13 @@ pub const CLASS_ROLES: [Role; 2] = [Role::Interface, Role::Enumeration];
 pub(crate) fn group_colors(out: &mut String, tone: Tone, tokens: &ThemeTokens, state: bool) {
     let (ground, border, ink) = match tone {
         Tone::Light => (
-            "#F2F4F8",
+            "#F3F4F6",
             if state { "#7C8698" } else { "#8891A2" },
             "#4A5364",
         ),
         Tone::Dark => (
-            "#171A22",
-            if state { "#667085" } else { "#5E677A" },
+            "#191C23",
+            if state { "#747E90" } else { "#5E677A" },
             "#A3ACBC",
         ),
     };
@@ -600,7 +600,7 @@ pub(crate) fn group_colors(out: &mut String, tone: Tone, tokens: &ThemeTokens, s
         series(tone)[1]
     );
     for (name, token, var, default, amount) in [
-        ("Ground", bg, bg_name, ground, 5),
+        ("Ground", bg, bg_name, ground, if state { 2 } else { 5 }),
         ("Line", line, line_name, border, 42),
         ("Ink", &tokens.title_color, "titleColor", ink, 50),
     ] {
@@ -741,8 +741,8 @@ fn custom_accent(tone: Tone, accent: Option<&Value>) -> Option<Accent<'_>> {
     let rgb = Rgb::from_hex(color)?;
     let luminance = rgb.luminance();
     let (page, group, node, text, muted) = match tone {
-        Tone::Light => ("#FFFFFF", "#F2F4F8", "#FFFFFF", "#1A1F2B", "#4A5364"),
-        Tone::Dark => ("#12141A", "#171A22", "#1D212A", "#E7E9EE", "#A3ACBC"),
+        Tone::Light => ("#FFFFFF", "#F3F4F6", "#FFFFFF", "#1A1F2B", "#4A5364"),
+        Tone::Dark => ("#12141A", "#191C23", "#242831", "#E7E9EE", "#A3ACBC"),
     };
     let tint = rgb.tint(Rgb::from_hex(page)?);
     let tint_luminance = tint.luminance();
@@ -817,16 +817,22 @@ pub const fn flood_attributes(tone: Tone) -> (&'static str, &'static str) {
     }
 }
 
+/// The contrast ratio of two opaque hex colors (WCAG 2), for the tests that hold a palette to it.
+#[cfg(test)]
+pub(crate) fn contrast_ratio(a: &str, b: &str) -> f64 {
+    contrast(
+        Rgb::from_hex(a).expect("a hex color").luminance(),
+        Rgb::from_hex(b).expect("a hex color").luminance(),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     /// The contrast ratio of two colors (WCAG 2).
     fn contrast(a: &str, b: &str) -> f64 {
-        super::contrast(
-            Rgb::from_hex(a).unwrap().luminance(),
-            Rgb::from_hex(b).unwrap().luminance(),
-        )
+        contrast_ratio(a, b)
     }
 
     /// The colors of a tone by name: its theme variables and its role properties.

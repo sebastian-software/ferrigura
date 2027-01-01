@@ -23,10 +23,10 @@ execFileSync(
   { cwd: repositoryRoot, stdio: 'inherit' }
 );
 const faces = [
-  ['400', 'normal', 'HostRegular', 'LexicaUltralegible-Regular.ttf'],
-  ['700', 'normal', 'HostBold', 'LexicaUltralegible-Bold.ttf'],
-  ['400', 'italic', 'HostItalic', 'LexicaUltralegible-Italic.ttf'],
-  ['700', 'italic', 'HostBoldItalic', 'LexicaUltralegible-BoldItalic.ttf'],
+  ['400', 'normal', 'HostRegular', 'FerriguraSans-Regular.ttf'],
+  ['700', 'normal', 'HostBold', 'FerriguraSans-Bold.ttf'],
+  ['400', 'italic', 'HostItalic', 'FerriguraSans-Italic.ttf'],
+  ['700', 'italic', 'HostBoldItalic', 'FerriguraSans-BoldItalic.ttf'],
   ['500', 'normal', 'HostArrows', 'NotoSansMath-Regular-Arrows.ttf'],
   ['300', 'normal', 'HostEmoji', 'TwemojiMozilla-COLRv0-Emoji.ttf'],
 ];
@@ -197,6 +197,12 @@ try {
       `PASS missing ${name}: loaded display font, primary advance and original accessible name`
     );
   }
+  await page.setContent(
+    await readFile(join(repositoryRoot, 'target/font-alias-browser/default-quadrant.svg'), 'utf8')
+  );
+  const defaultAxis = page.locator('g.labels text').filter({ hasText: 'Reach' });
+  assert.match((await defaultAxis.textContent()) ?? '', /Reach ⟶/u);
+  assert.equal(await defaultAxis.locator('tspan[class^="fg-notdef-"]').count(), 0);
   await page.setContent(
     await readFile(join(repositoryRoot, 'target/font-alias-browser/missing-quadrant.svg'), 'utf8')
   );

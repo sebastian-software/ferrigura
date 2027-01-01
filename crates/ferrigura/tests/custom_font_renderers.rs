@@ -2,9 +2,8 @@
 
 use ferrigura::{FontStyle, FontWeight, RenderOptions, Renderer, Value};
 
-const SANS: &[u8] = include_bytes!(
-    "../../ferrigura-text/tests/fixtures/defaults/fonts/LexicaUltralegible-Regular.ttf"
-);
+const SANS: &[u8] =
+    include_bytes!("../../ferrigura-text/tests/fixtures/defaults/fonts/FerriguraSans-Regular.ttf");
 const MONO: &[u8] = include_bytes!(
     "../../ferrigura-text/tests/fixtures/defaults/fonts/AtkinsonHyperlegibleMono-Regular.ttf"
 );
@@ -121,8 +120,8 @@ fn a_custom_renderer_binds_fallback_only_and_mixed_runs() {
         .font_fallbacks(["Arrows"])
         .build();
     for text in [
-        "sequenceDiagram\n A->>B: →",
-        "sequenceDiagram\n A->>B: AV → AV",
+        "sequenceDiagram\n A->>B: ↨",
+        "sequenceDiagram\n A->>B: AV ↨ AV",
     ] {
         let svg = renderer.render(text).unwrap();
         assert!(svg.matches("@font-face{").count() >= 2);

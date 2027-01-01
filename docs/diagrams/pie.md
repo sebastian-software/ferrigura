@@ -6,12 +6,12 @@ A pie diagram draws labeled values as slices of a circle, with a legend and an o
 
 Ferrigura draws a pie in its own look ([0023](../decisions/0023-the-default-rendering.md), [flowchart](./flowchart.md#default-look)). A pie with the standard right legend is a donut. Its center shows the numeric total, and each legend row shows the label, value and percentage. With `showData`, the value stays in brackets beside the label. Shares below 1% remain in the legend. The ring has a 136 px outer radius and the legend grows to fit all rows. Explicit `donutHole` or `textPosition` settings and other legend positions use the reference layout described below. Set `pie.donutHole` to 0 for a solid pie.
 
-| Element       | Default                                                                                                                                                 |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Slices        | `pie1` to `pie12` from the default's series palette, in its order, wrapping after its eight colors; full opacity, where the reference draws them at 0.7 |
-| Slice borders | 2 px in the background color (`pieStrokeColor`), so the slices stand apart by a gap; no outer ring (`pieOuterStrokeWidth` 0)                            |
-| Percentages   | Right-aligned in the legend for donuts with a total. The reference layout uses `pieSectionTextColor` on the slices.                                     |
-| Title, legend | The text color, 18 px and 14 px                                                                                                                         |
+| Element       | Default                                                                                                                                                        |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Slices        | `pie1` to `pie12` from the default's series palette, in its order, wrapping after its eight colors; full opacity, where the reference draws them at 0.7        |
+| Slice borders | 2 px in the background color (`pieStrokeColor`), so the slices stand apart by a gap; no outer ring (`pieOuterStrokeWidth` 0)                                   |
+| Percentages   | Right-aligned in the legend for donuts with a total. Values and percentages use tabular digits. The reference layout uses `pieSectionTextColor` on the slices. |
+| Title, legend | The left-aligned title uses 20 px at weight 600. Legend labels use 14 px. Both use the text color.                                                             |
 
 `colorScheme: auto` writes the colors of both sets as `light-dark()` values.
 
@@ -55,9 +55,9 @@ The parser reads the tokens of the shared lexer (`lexer.rs`) with a cursor: `pie
 - **Legend.** `pie.legendPosition` is `right` (the default), `left`, `top`, `bottom` or `center`. The legend is laid out by the box of its widest entry, and the root grows to hold it. With `showData` an entry reads `label [value]`.
 - **Highlight.** `pie.highlightSlice` names a slice to enlarge, or is `hover` to enlarge the slice under the pointer.
 - **Colors.** A slice takes the theme color `pie1` to `pie12` for its position among all sections, wrapping after twelve. Every color is a CSS custom property declared on the diagram's id, and the element carries the same color as a presentation attribute ([0011](../decisions/0011-themes-as-css-variables.md)). `colorScheme: auto` writes the colors that differ as `light-dark()` values.
-- **Text.** The slice labels, the legend and the title are SVG text in the resolved face, embedded by default ([0009](../decisions/0009-svg-text-labels.md), [0010](../decisions/0010-text-measurement-and-fonts.md)). Every run has an explicit `x`; the title is anchored at its start, at `-advance / 2`.
+- **Text.** The slice labels, the legend and the title are SVG text in the resolved face, embedded by default ([0009](../decisions/0009-svg-text-labels.md), [0010](../decisions/0010-text-measurement-and-fonts.md)). Every run has an explicit `x`. The title starts 24 units from the left edge.
 - **Rich labels.** The title and the legend labels read `<br>`, a written `\n` and tags as Mermaid 13 does, and a label written in backticks (``"`**A**`"``) as Markdown ([0028](../decisions/0028-label-text-as-mermaid-13-reads-it.md)). A legend row of several lines moves the rows below it down; a taller classic title grows the view box upward. A label that reads as one plain line is drawn as before.
-- **Root.** The viewBox starts at the smaller of 0 and the left edge of the title, and is as wide as the larger of the drawing and the title. With `useMaxWidth` the root has `width="100%"` and a `max-width`. `accTitle` and `accDescr` become `<title>` and `<desc>`, and the root refers to them with `aria-labelledby` and `aria-describedby` (`a11y.rs`).
+- **Root.** The viewBox starts at x = 0 and fits both the drawing and the title with 24 units on each side. With `useMaxWidth` the root has `width="100%"` and a `max-width`. `accTitle` and `accDescr` become `<title>` and `<desc>`, and the root refers to them with `aria-labelledby` and `aria-describedby` (`a11y.rs`).
 
 ## Differences from Mermaid
 
@@ -81,5 +81,5 @@ The parser reads the tokens of the shared lexer (`lexer.rs`) with a cursor: `pie
 
 - **A width off the 1/64 px grid changes the text.** Chromium lays text out in units of 1/64 px. A root width that is not on that grid makes it scale the drawing by a fraction and lay the text out at the scaled size, which moves widths by a few hundredths of a pixel. `layout_unit` snaps the width.
 - **The reference writes path numbers with three decimals** (d3-path). An angle read back from the path can therefore be off by up to 2.7e-6 rad on the outer radius.
-- **The legend and the title are measured as boxes, placed by advances.** The reference reads the legend through `getBoundingClientRect`, so its width is the box of the glyphs, and the title's width in the viewBox is a box too, while the title is placed by its advance. Both come from `ferrigura-text` (`measure_box`, `layout_width`).
+- **Text bounds.** The legend and title use glyph bounds for their widths. The viewBox includes the title padding even when the title is wider than the chart.
 - **The color slot is the position among all sections.** A slice that is too small to be drawn still advances the colors of the slices after it.

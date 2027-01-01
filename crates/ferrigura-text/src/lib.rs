@@ -10,8 +10,8 @@
 //! borrow them without requiring static storage. Missing glyphs can be reported through
 //! [`FontRegistry::missing_glyphs`]. Registration never discovers system fonts or downloads files.
 //!
-//! The compatibility selector [`face`] still supplies the diagram renderer's default Lexica
-//! Ultralegible and Atkinson Hyperlegible Mono faces, with Noto symbols and Twemoji fallback.
+//! The compatibility selector [`face`] still supplies the diagram renderer's default Ferrigura
+//! Sans and Atkinson Hyperlegible Mono faces, with Noto symbols and Twemoji fallback.
 //! Their licenses and sources are in the default font package.
 
 #![warn(missing_docs)]

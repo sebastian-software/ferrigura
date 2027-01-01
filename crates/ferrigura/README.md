@@ -28,7 +28,7 @@ printf 'pie\n  "Dogs" : 386\n' | ferrigura > pets.svg
 ```
 
 Set `FERRIGURA_FONT_CACHE` to share a specific cache directory across processes.
-For offline builds, you can point `FERRIGURA_FONT_DIR` at the eleven verified default
+For offline builds, you can point `FERRIGURA_FONT_DIR` at the 17 verified default
 TTF files or pass the directory to `ferrigura::default_fonts::load_directory`.
 You can also [register local fonts](#supplying-local-fonts) without installing the CLI.
 A host that manages its own downloads can call `ferrigura::default_fonts::ensure_with`
@@ -266,7 +266,7 @@ assert!(error.to_string().starts_with("ferrigura does not draw sankey diagrams; 
 ## How the output differs from Mermaid
 
 - Labels are SVG `text` and `tspan` elements, not HTML in `foreignObject`. Markdown in labels (bold, italic, code and line breaks) is written as styled text runs. `htmlLabels` is accepted, and labels are drawn as SVG text either way.
-- Text is measured with the host-registered designs and explicit fallback chain. The default families are Lexica Ultralegible (regular, italic, bold and bold italic) and Atkinson Hyperlegible Mono for code. By default, the SVG embeds the selected faces in `@font-face` data URIs: the embedder subsets TrueType, CFF, and CFF2 outlines.
+- Text is measured with the host-registered designs and explicit fallback chain. The default families are Ferrigura Sans (five weights from Light to Bold, each in upright and italic) and Atkinson Hyperlegible Mono for code. By default, the SVG embeds the selected faces in `@font-face` data URIs: the embedder subsets TrueType, CFF, and CFF2 outlines.
 - Supplied-font renders use registered fallback faces. The default font package supplies three fallbacks for symbols and emoji, covering the arrows (U+2190 to U+21FF), the text-default symbols of U+2600 to U+27BF that the symbol face covers, and the emoji with emoji presentation.
 - Colors are CSS custom properties, declared on the diagram's own id. Each element also carries its concrete color as a presentation attribute, for viewers that do not read custom properties.
 - Each diagram's styles are scoped to its id, so several SVG diagrams can share one page. Give each repeated instance of the same text, configuration, and options its own explicit id when inlining them together.
@@ -304,7 +304,7 @@ Other projects render Mermaid's syntax too. Which one fits depends on where the 
 
 Ferrigura’s core is MIT-licensed, as Mermaid is. Ferrigura ports Mermaid 12.4.1 and retains its license in the repository’s `LICENSE` file. The ELK Layered port is licensed under EPL-2.0, and the TALA port is licensed under MPL-2.0. See the [layout engine guide](https://github.com/sebastian-software/ferrigura/blob/main/docs/layout-engines.md) for the covered source and selection examples. The `NOTICE.md` files in `ferrigura-cose`, `ferrigura-jsmath`, `ferrigura-path` and `ferrigura-render` credit other ported code.
 
-Lexica Ultralegible, Atkinson Hyperlegible Mono, Noto Sans Math (the arrows) and Noto Sans Symbols 2 use the SIL Open Font License 1.1. The emoji font is a cut of Twemoji Mozilla 0.7.0, whose code is under Apache-2.0. Its art is under the Creative Commons Attribution 4.0 license. The emoji art comes from Twemoji (<https://twitter.github.io/twemoji>), used and redistributed under that license. The font holds only the 1,185 emoji with emoji presentation that the source covers, and its hinting is dropped. The separate default font package includes the licenses and attribution.
+Ferrigura Sans, Atkinson Hyperlegible Mono, Noto Sans Math (the arrows) and Noto Sans Symbols 2 use the SIL Open Font License 1.1. The emoji font is a cut of Twemoji Mozilla 0.7.0, whose code is under Apache-2.0. Its art is under the Creative Commons Attribution 4.0 license. The emoji art comes from Twemoji (<https://twitter.github.io/twemoji>), used and redistributed under that license. The font holds only the 1,185 emoji with emoji presentation that the source covers, and its hinting is dropped. The separate default font package includes the licenses and attribution.
 
 ## Embedding untrusted diagrams
 

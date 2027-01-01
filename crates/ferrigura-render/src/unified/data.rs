@@ -286,6 +286,8 @@ pub enum FlowchartStyle {
     Terminal,
     /// A decision diamond.
     Decision,
+    /// Any other shape of a flowchart, which shares the label size and the wrapping width.
+    Other,
 }
 
 impl Node {

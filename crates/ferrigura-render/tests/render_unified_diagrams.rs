@@ -581,3 +581,52 @@ fn style_commas_and_markdown_strings_are_read_as_mermaid_13_reads_them() {
     assert!(svg.contains(r#"font-weight="bold" x="#), "{svg}");
     assert!(!svg.contains("`"), "{svg}");
 }
+
+#[test]
+fn flat_states_keep_the_authors_frame_colors_and_custom_shadow() {
+    let source = "stateDiagram-v2\n classDef pinned fill:#111827,stroke:#F59E0B,color:#F9FAFB\n state Work {\n Draft --> Review : submit\n }\n class Work pinned\n";
+    let diagram = state_syntax::parse(source).unwrap();
+    let mut setup = RenderSetup::new("neo", "elk", Theme::ReduxColor, Theme::ReduxDarkColor);
+    setup.globals.font_size = 21.0;
+    setup.globals.font_size_set = true;
+    let variables = Value::from(serde_json::json!({"dropShadow":"url(#drop-shadow) blur(1px)"}));
+    setup.light = ThemeTokens::from_value(&Theme::ReduxColor.variables(Some(&variables)));
+    let svg = state::render(&Context {
+        fonts: None,
+        diagram: &diagram,
+        section: &setup.section(Tone::Light, Roles::State),
+        globals: &setup.globals,
+        theme: setup.theme_view(false),
+        id: "states",
+    })
+    .unwrap();
+    assert!(svg.contains("filter:url(#states-drop-shadow) blur(1px)"));
+    assert!(svg.contains("font-size:21px"));
+    assert!(svg.contains("rect.outer{fill:#111827 !important"));
+    assert!(svg.contains(".cluster-label text{fill:#F9FAFB !important"));
+}
+
+#[test]
+fn entity_rows_read_both_font_size_settings() {
+    let diagram = er_syntax::parse("erDiagram\n direction LR\n USER ||--|| ACCOUNT : owns\n USER {\n string name\n }\n ACCOUNT {\n int id PK\n int uid FK\n }\n").unwrap();
+    let mut setup = RenderSetup::new("neo", "elk", Theme::ReduxColor, Theme::ReduxDarkColor);
+    setup.globals.font_size = 21.0;
+    setup.globals.font_size_set = true;
+    let variables = Value::from(serde_json::json!({"fontSize":"24px"}));
+    setup.light = ThemeTokens::from_value(&Theme::ReduxColor.variables(Some(&variables)));
+    for (theme_size, size) in [(false, 21), (true, 24)] {
+        setup.globals.theme_font_size_set = theme_size;
+        let svg = er::render(&Context {
+            fonts: None,
+            diagram: &diagram,
+            section: &setup.section(Tone::Light, Roles::Flowchart),
+            globals: &setup.globals,
+            theme: setup.theme_view(false),
+            id: "tables",
+        })
+        .unwrap();
+        let body = svg.split_once("</style>").unwrap().1;
+        assert!(body.contains(&format!("font-size:{size}px;")));
+        assert!(body.contains("font-weight=\"600\""));
+    }
+}

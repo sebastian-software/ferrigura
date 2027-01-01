@@ -55,6 +55,12 @@ pub struct Globals {
     pub font_family: String,
     /// `fontSize`, in pixels.
     pub font_size: f64,
+    /// Whether the author set the theme font size, even if it equals the theme default.
+    pub theme_font_size_set: bool,
+    /// Whether the author set the top-level font size.
+    pub font_size_set: bool,
+    /// Whether the author supplied a title color for the theme.
+    pub title_color_set: bool,
     /// `securityLevel`.
     pub security_level: String,
     /// `layout`, as the view resolves it: a mindmap without a user's layout uses `cose-bilkent`.
@@ -75,6 +81,9 @@ macro_rules! globals_of {
             theme: $config.theme.clone(),
             font_family: $config.font_family.clone(),
             font_size: $config.font_size,
+            theme_font_size_set: false,
+            font_size_set: false,
+            title_color_set: false,
             security_level: $config.security_level.clone(),
             layout: $config.layout.clone(),
             html_labels: $config.html_labels,
@@ -85,6 +94,21 @@ macro_rules! globals_of {
 }
 
 impl Globals {
+    /// The body size for tables of fields or values. Authored sizes win even at 14 px.
+    pub(crate) fn row_size(&self, theme: &ThemeTokens) -> f64 {
+        if self.theme_font_size_set {
+            theme
+                .font_size
+                .px()
+                .filter(|size| *size > 0.0)
+                .unwrap_or(16.0)
+        } else if self.font_size_set && self.font_size > 0.0 {
+            self.font_size
+        } else {
+            16.0
+        }
+    }
+
     /// The globals of a configuration.
     #[must_use]
     pub fn of(config: &MermaidConfig) -> Self {

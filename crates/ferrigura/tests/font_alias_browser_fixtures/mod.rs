@@ -16,25 +16,20 @@ fn export_font_alias_browser_fixtures() {
     for (family, file, weight, style) in [
         (
             "Fixture",
-            "LexicaUltralegible-Regular.ttf",
+            "FerriguraSans-Regular.ttf",
             400,
             FontStyle::Normal,
         ),
+        ("Fixture", "FerriguraSans-Bold.ttf", 700, FontStyle::Normal),
         (
             "Fixture",
-            "LexicaUltralegible-Bold.ttf",
-            700,
-            FontStyle::Normal,
-        ),
-        (
-            "Fixture",
-            "LexicaUltralegible-Italic.ttf",
+            "FerriguraSans-Italic.ttf",
             400,
             FontStyle::Italic,
         ),
         (
             "Fixture",
-            "LexicaUltralegible-BoldItalic.ttf",
+            "FerriguraSans-BoldItalic.ttf",
             700,
             FontStyle::Italic,
         ),
@@ -62,11 +57,11 @@ fn export_font_alias_browser_fixtures() {
     }
     let renderer = builder.font_fallbacks(["Emoji", "Arrows"]).build();
     let cases = [
-        ("sequence", "sequenceDiagram\n A->>B: Plain e\u{301} → 😀"),
-        ("plain", "flowchart LR\n A[Plain e\u{301} → 😀] --> B[Next]"),
+        ("sequence", "sequenceDiagram\n A->>B: Plain e\u{301} ↨ 😀"),
+        ("plain", "flowchart LR\n A[Plain e\u{301} ↨ 😀] --> B[Next]"),
         (
             "markdown",
-            "flowchart LR\n A[\"`Plain **bold** and *italic* e\u{301} → 😀`\"] --> B[Next]",
+            "flowchart LR\n A[\"`Plain **bold** and *italic* e\u{301} ↨ 😀`\"] --> B[Next]",
         ),
     ];
     let directory =
@@ -115,8 +110,9 @@ fn export_font_alias_browser_fixtures() {
         )
         .unwrap();
     }
-    let svg = super::renderer(super::SANS)
-        .render("quadrantChart\n x-axis Reach -->")
-        .unwrap();
+    let source = "quadrantChart\n x-axis Reach -->";
+    let default_svg = ferrigura::render(source, &ferrigura::Value::empty_object()).unwrap();
+    std::fs::write(directory.join("default-quadrant.svg"), default_svg).unwrap();
+    let svg = super::renderer(super::CFF).render(source).unwrap();
     std::fs::write(directory.join("missing-quadrant.svg"), svg).unwrap();
 }

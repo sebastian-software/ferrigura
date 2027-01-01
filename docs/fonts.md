@@ -3,8 +3,8 @@
 ## Default fonts and offline use
 
 On the first render without supplied fonts, the CLI and Node.js synchronously fetch the
-[default package](https://assets.sebastian-software.com/ferrigura/fonts/defaults/1.0.0/3073d66c335c01cfb2cb140ee0a74a5f5d39e04651e089623a46e1c04e874ad2.json)
-from the Ferrigura CDN. It contains eleven designs and their license notices (1,879,137 bytes).
+[default package](https://assets.sebastian-software.com/ferrigura/fonts/defaults/1.1.0/517c9d1233675dfc2d7bfb83d20aba7c96ecc84bb82a7ee52801b3052d917dbe.json)
+from the Ferrigura CDN. It contains 17 designs and their license notices (2,596,933 bytes).
 Only the package URL is requested. Diagram text and configuration stay local. The host checks
 the size and SHA-256 before caching the file as `<sha256>.json`. A process reuses the loaded
 faces. If a cache entry fails verification, remove that file and render again online.
@@ -15,11 +15,28 @@ faces. If a cache entry fails verification, remove that file and render again on
 - For offline deployments, render once with the CLI during setup, copy the cache to the
   target and set `FERRIGURA_OFFLINE=1` to prevent automatic downloads. A cold cache then
   returns an error. The same setup avoids blocking the Node.js event loop on a download.
-- Alternatively, set `FERRIGURA_FONT_DIR` to the directory containing all eleven original TTF
+- Alternatively, set `FERRIGURA_FONT_DIR` to the directory containing all 17 original TTF
   files. This takes precedence over the cache. File names and hashes must match the defaults.
 - Rust performs no network requests. Supply a populated cache, call
   `ferrigura::default_fonts::load_directory`, or use `default_fonts::ensure_with` to provide
   package bytes on a cache miss. Set paths before initializing the first default renderer.
+
+## Default typography
+
+[Ferrigura Sans](https://github.com/swernerx/ferrigura-sans/tree/6adcc5c2cafec7f01106388839014fb221cf2bc3) provides the default labels.
+The renderer measures and embeds static instances at weights 300, 400, 500, 600 and 700
+in both upright and italic. This keeps SVG measurement and display in sync. The same source
+provides variable TTF and WOFF2 files for applications that support the full 300–700 range.
+
+The family includes 22 weight-matched arrows (← ↑ → ↓ ↔ ↕ ↖ ↗ ↘ ↙ ⇐ ⇑ ⇒ ⇓ ⇔ ⇕ ⟵ ⟶ ⟷ ⟸ ⟹ ⟺),
+status markers (● ○ ■ □), continuation marks (⋮ ⋯) and complete sets of superscript
+and subscript digits with plus, minus and equals signs. Labels such as `2H₂ + O₂ → 2H₂O`
+stay in one face. Other arrows and color emoji use the separate fallback faces.
+
+Digits are proportional by default. For example, `111` takes less space than `888`.
+XY value labels and the numeric columns of pie legends use tabular figures to align digits.
+With the full web fonts, use CSS `font-variant-numeric: proportional-nums` (`pnum`) or
+`font-variant-numeric: tabular-nums` (`tnum`). An SVG subset includes only the glyphs it uses.
 
 ## SVG output
 
@@ -69,13 +86,10 @@ the nearest registered weight in the requested style, choosing the lighter weigh
 distance. Missing italic uses an upright design. The SVG disables synthetic weight and slant and
 binds each supplied design to its own subset family, so the browser selects the measured design.
 
-A character the selected design lacks comes first from another design of the same family: the
-nearest weight, then the same style, then the lighter weight. A bold italic label therefore takes
-a character from the bold, then the italic, then the regular, before the next family in the list,
-the explicit fallbacks or the default symbol and emoji faces. Supplied designs stand at the front of
-the resolved fallback chain. The default text families embed the borrowed characters in a family
-named after their own with the suffix `-styles`, declared with the requested weight and style and
-limited to those characters by `unicode-range`, so the browser draws them from the measured design.
+If a registered design lacks a character, the renderer checks the other designs of its family
+before moving to other families or explicit fallbacks. It prefers the nearest weight, then the
+same style, then the lighter weight. Every design in each default text family covers the same
+characters as its siblings.
 
 Each renderer owns immutable font bytes and resolved handles. It is safe to reuse or render
 concurrently; renderers with different bytes under the same alias have different identities and
@@ -88,7 +102,7 @@ embedding old and new bytes with identical family/weight/style in one SVG is rej
 A run of a label carries its format beside its face (`ferrigura_text::TextFormat`). A sub- or
 superscript run (`<sub>`, `<sup>`) is measured and drawn in its face at the size and offset of the
 face's `OS/2` table (`ySubscriptYSize`, `ySubscriptYOffset`, `ySuperscriptYSize`,
-`ySuperscriptYOffset`), rounded to 1/1000 px; Lexica Ultralegible sets it at 0.699 of the size,
+`ySuperscriptYOffset`), rounded to 1/1000 px; Ferrigura Sans sets it at 0.699 of the size,
 0.14 em below or 0.479 em above the baseline. A face whose values are missing or outside 0.4 to 1 em
 for the size and 0 to 1 em for the offset takes Mermaid 13's: the size divided by 1.2, 0.3 em down
 and 0.4 em up. The line keeps its pitch. Underline and strike-through (`<u>`, `<s>` and their
@@ -177,7 +191,7 @@ typed text errors. Local registration does not support WOFF/WOFF2 or system font
 
 ## Open font catalog
 
-For sans-serif labels, Lexica Ultralegible is ferrigura's default and its stand-in for Mermaid's
+For sans-serif labels, Ferrigura Sans stands in for Mermaid's
 Trebuchet MS, Verdana, Arial stack. For code, register a fixed-width family such as Atkinson
 Hyperlegible Mono under the alias `monospace`.
 

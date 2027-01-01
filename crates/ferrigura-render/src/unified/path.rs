@@ -953,7 +953,7 @@ pub fn rounded_corner(prev: Point, curr: Point, next: Point, radius: f64) -> Opt
 
 /// The corner at `points[index]` as [`rounded_corner`] computes it, where the first and the last
 /// part of `points` are `pulled` (start, end) shorter than the layout left them: the corner next
-/// to an end takes at most half of the part before the pull-back, and at most the part drawn.
+/// to a marker may use the whole visible segment except for a short straight stem.
 #[must_use]
 pub fn rounded_corner_from_ends(
     points: &[Point],
@@ -1019,14 +1019,15 @@ fn rounded_corner_with_room(
     } else {
         sin(angle / 2.0)
     };
-    // Half of a part, or of a part and its end's pull-back, but no more than the part drawn.
+    // Consecutive bends share a segment equally. A marker occupies its
+    // own end, so the adjacent bend can use all the space up to its stem.
     let room = |len: f64, extra: f64| {
         if extra > 0.0 {
             // SVG orient="auto" takes its direction from the terminal line. A
             // zero-length line before a quadratic can rotate a class triangle
             // sideways. Reserve a short stem even on very tight bends.
             let stem = 4.0_f64.min(len / 2.0);
-            ((len + extra) / 2.0).min(len - stem)
+            len - stem
         } else {
             len / 2.0
         }
@@ -1732,6 +1733,14 @@ mod tests {
             path,
             "M0,0L0,32.928932188134524Q0,40 7.0710678118654755,40L60,40"
         );
+    }
+
+    #[test]
+    fn a_short_approach_to_a_marker_keeps_the_full_turn_when_it_fits() {
+        let points = [p(0., 0.), p(60., 0.), p(60., 19.)];
+        let corner = rounded_corner_from_ends(&points, 1, 10., (0., 6.)).unwrap();
+        assert!((corner.cut_len - 10. * std::f64::consts::SQRT_2).abs() < 1e-8);
+        assert!(corner.end.y < 15.);
     }
 
     #[test]

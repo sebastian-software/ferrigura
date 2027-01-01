@@ -24,30 +24,70 @@ fn every_choice_names_its_own_face() {
 }
 
 #[test]
-fn the_registry_holds_eleven_distinct_faces() {
+fn sans_digits_are_proportional_by_default_and_align_in_columns() {
+    use ferrigura_text::{measure, measure::tabular_width};
+    load_default_fixtures();
+    for face in FACES
+        .iter()
+        .filter(|face| face.family() == FontFamily::Sans)
+    {
+        let width = |s| measure(face, s, 16.0).unwrap();
+        assert!(width("111") < width("888"), "{}", face.file_name());
+        let column = |s| tabular_width(face, s, 16.0).unwrap();
+        for digit in ["1", "2", "3", "4", "5", "6", "7", "8", "9"] {
+            assert_eq!(column(digit), column("0"), "{}", face.file_name());
+        }
+    }
+}
+
+#[test]
+fn sans_weight_selection_follows_css_in_both_styles() {
+    for style in STYLES {
+        for (requested, selected) in [
+            (1, 300),
+            (399, 300),
+            (400, 400),
+            (401, 500),
+            (500, 500),
+            (501, 600),
+            (575, 600),
+            (576, 600),
+            (600, 600),
+            (601, 700),
+            (1000, 700),
+        ] {
+            let face = default_face(FontFamily::Sans, FontWeight::Number(requested), style);
+            assert_eq!(face.weight().css_value(), selected);
+            assert_eq!(face.style(), style);
+        }
+    }
+}
+
+#[test]
+fn the_registry_holds_seventeen_distinct_faces() {
     let mut names: Vec<&str> = FACES.iter().map(|f| f.file_name()).collect();
     names.sort_unstable();
     names.dedup();
-    assert_eq!(names.len(), 11);
+    assert_eq!(names.len(), 17);
 }
 
 #[test]
 fn file_names_match_the_default_fonts() {
     assert_eq!(
         default_face(FontFamily::Sans, FontWeight::Normal, FontStyle::Normal).file_name(),
-        "LexicaUltralegible-Regular.ttf"
+        "FerriguraSans-Regular.ttf"
     );
     assert_eq!(
         default_face(FontFamily::Sans, FontWeight::Normal, FontStyle::Italic).file_name(),
-        "LexicaUltralegible-Italic.ttf"
+        "FerriguraSans-Italic.ttf"
     );
     assert_eq!(
         default_face(FontFamily::Sans, FontWeight::Bold, FontStyle::Normal).file_name(),
-        "LexicaUltralegible-Bold.ttf"
+        "FerriguraSans-Bold.ttf"
     );
     assert_eq!(
         default_face(FontFamily::Sans, FontWeight::Bold, FontStyle::Italic).file_name(),
-        "LexicaUltralegible-BoldItalic.ttf"
+        "FerriguraSans-BoldItalic.ttf"
     );
     assert_eq!(
         default_face(FontFamily::Mono, FontWeight::Normal, FontStyle::Normal).file_name(),

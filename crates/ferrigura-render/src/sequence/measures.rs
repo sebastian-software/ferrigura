@@ -23,7 +23,7 @@ pub const PARTICIPANT_MIN_HEIGHT: f64 = 56.0;
 pub const LIFELINE_TAIL: f64 = 27.0;
 
 /// The minimum vertical pitch of successive message arrows.
-pub const MESSAGE_PITCH: f64 = 72.0;
+pub const MESSAGE_PITCH: f64 = 60.0;
 
 /// The distance from the arrow to the center of the last line of its label.
 pub const MESSAGE_LABEL_GAP: f64 = 22.0;
@@ -38,9 +38,9 @@ pub const QUEUE_CAP: f64 = 24.0;
 /// This is also the least gap between two participant boxes.
 pub const ACTOR_MARGIN: f64 = 40.0;
 
-/// The least distance between two neighboring lifelines. The columns share one pitch, this or the
-/// widest participant's box and [`ACTOR_MARGIN`], unless a label between them needs more.
-pub const MIN_PITCH: f64 = 314.0;
+/// The least distance between two neighboring lifelines. Wide boxes and labels can increase
+/// the distance for the pair they belong to.
+pub const MIN_PITCH: f64 = 212.0;
 
 /// Distance between the outer frame and the legend.
 pub const LEGEND_INSET: f64 = 24.0;

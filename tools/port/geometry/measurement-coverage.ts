@@ -1,7 +1,7 @@
 /** Coverage diagnostics for Mermaid's internal entity placeholders. */
-import { FALLBACK_FILES, LEXICA_FILES, MONO_FILES, faceCoverage } from '../fonts/bundled.ts';
+import { FALLBACK_FILES, SANS_FILES, MONO_FILES, faceCoverage } from '../fonts/bundled.ts';
 
-export type FixtureFont = 'lexica' | 'mono';
+export type FixtureFont = 'sans' | 'mono';
 
 let fallbackCoverage: Set<number> | undefined;
 
@@ -17,7 +17,7 @@ export function placeholderCoverageWarnings(source: string, font: FixtureFont): 
   const placeholders = text.match(/ﬂ°°?\w+¶ß/g) ?? [];
   if (placeholders.length === 0) return [];
   fallbackCoverage ??= new Set(FALLBACK_FILES.flatMap((file) => [...faceCoverage(file)]));
-  const faces = font === 'mono' ? MONO_FILES : LEXICA_FILES;
+  const faces = font === 'mono' ? MONO_FILES : SANS_FILES;
   const warnings: string[] = [];
   for (const file of faces) {
     const covered = faceCoverage(file);

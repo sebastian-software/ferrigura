@@ -7,7 +7,7 @@ How to set up the repository, run the checks, and make the common kinds of chang
 Cargo in this checkout sets `FERRIGURA_FONT_DIR` to `crates/ferrigura-text/tests/fixtures/defaults/fonts` for offline
 tests and examples. These files are fixtures and inputs to the CDN package. To test a cold
 download, run the built CLI directly outside Cargo with that variable unset and point
-`FERRIGURA_FONT_CACHE` at an empty directory. See [Fonts](./fonts.md).
+`FERRIGURA_FONT_CACHE` at an empty directory. See [Fonts](./fonts.md) and the [bundle inputs](../tools/font-catalog/README.md#default-font-bundle).
 
 - **Rust:** the toolchain is pinned by `rust-toolchain.toml` (stable, with clippy and rustfmt); rustup installs it on first use.
 - **Node.js and pnpm:** the tooling in `tools/port` needs Node.js 22.12 or newer and the pnpm version its `package.json` pins. With corepack (`corepack enable`), run pnpm from inside `tools/port`, where corepack finds that version; a pnpm installed on its own switches to it either way. The repository's root holds no JavaScript project, so every tooling command runs with `-C tools/port` or from inside it.
@@ -270,8 +270,7 @@ Register a new top-level documentation page in the `featured` map of
 From `homepage/`, run `pnpm install`, then `pnpm dev` for a local server.
 Every Ferrigura drawing is generated from the current Rust source through
 `homepage/scripts/source-renderer.mjs`. Run `pnpm sample:write` to refresh the
-homepage specimens. They use the `auto` color scheme, except for the XY and
-quadrant charts, which take one palette per render and are drawn `dark`.
+homepage specimens. All twelve gallery diagrams use the `auto` color scheme.
 `pnpm typecheck` sets aside the `exactOptionalPropertyTypes` diagnostics in the
 sources of `ferramenta-family`, which ships TypeScript, and reports every other one.
 A diagram in the README or under `docs/` is an image, never a `mermaid` block:

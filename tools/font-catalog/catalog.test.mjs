@@ -94,14 +94,14 @@ test('catalog rejects duplicate families, duplicate designs and unsafe archive p
 
 test('default bundle preserves every font and notice in deterministic order', async () => {
   const { path, bytes } = await defaultFonts();
-  assert.equal(bytes.length, 1_879_137);
-  assert.equal(hash(bytes), '3073d66c335c01cfb2cb140ee0a74a5f5d39e04651e089623a46e1c04e874ad2');
-  assert.equal(path, `fonts/defaults/1.0.0/${hash(bytes)}.json`);
+  assert.equal(bytes.length, 2_596_933);
+  assert.equal(hash(bytes), '517c9d1233675dfc2d7bfb83d20aba7c96ecc84bb82a7ee52801b3052d917dbe');
+  assert.equal(path, `fonts/defaults/1.1.0/${hash(bytes)}.json`);
   const { schemaVersion, fonts, notices } = JSON.parse(bytes);
   assert.equal(schemaVersion, 1);
   const root = new URL('../../crates/ferrigura-text/tests/fixtures/defaults/', import.meta.url);
   const names = (await readdir(new URL('fonts/', root))).sort();
-  assert.equal(fonts.length, 11);
+  assert.equal(fonts.length, 17);
   assert.deepEqual(
     fonts.map(({ fileName }) => fileName),
     names.filter((name) => name.endsWith('.ttf'))
@@ -140,7 +140,7 @@ test('only the pinned default bundle can be published and read back as JSON', as
   await uploadImmutable({ ...config, objects, fetchImpl });
   await uploadImmutable({ ...config, objects, fetchImpl });
   await verifyPublic('https://assets.example.org/ferrigura', objects, fetchImpl);
-  for (const invalid of [path, `fonts/defaults/1.0.0/${hash(payload)}.json`]) {
+  for (const invalid of [path, `fonts/defaults/1.1.0/${hash(payload)}.json`]) {
     await assert.rejects(
       uploadImmutable({
         ...config,

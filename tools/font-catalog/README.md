@@ -1,16 +1,18 @@
 # Open font catalog
 
-The [font guide](../../docs/fonts.md#open-font-catalog) lists the families and available styles from `catalog.json`. The catalog includes six sans-serif families for diagram labels, three monospaced families for code, and two specialist families for math and symbols. Source Code Pro uses version 2.042 for upright faces and 1.062 for italics, as recorded in the individual paths. Each static renderer TTF and paired browser WOFF2 is pinned with its full SHA-256, byte length, upstream source and OFL 1.1 license. The Lexica and Atkinson Mono TTFs match the bundled faces; the Noto entries are complete upstream fonts, not the bundled cuts. Styles do not all cover the same characters. None of these families is a CJK coverage guarantee; hosts should check their own text and provide explicit fallbacks.
+The [font guide](../../docs/fonts.md#open-font-catalog) lists the families and available styles from `catalog.json`. The catalog includes six sans-serif families for diagram labels, three monospaced families for code, and two specialist families for math and symbols. Source Code Pro uses version 2.042 for upright faces and 1.062 for italics, as recorded in the individual paths. Each static renderer TTF and paired browser WOFF2 is pinned with its full SHA-256, byte length, upstream source and OFL 1.1 license. The Atkinson Mono TTFs match the bundled faces. Lexica is available separately. The Noto entries are complete upstream fonts, not the bundled cuts. Styles do not all cover the same characters. None of these families is a CJK coverage guarantee; hosts should check their own text and provide explicit fallbacks.
 
 Paths in the catalog are relative to `https://assets.sebastian-software.com/ferrigura/`. The content hash is part of every file path, including the license. The catalog itself is written to `catalogs/fonts/1.0.0/<sha256>.json`. Earlier manifests remain available at their immutable paths. A consumer needs a reviewed catalog path and SHA-256; there is no mutable `latest` alias. Resolve a path against that origin, download the file in the host or build pipeline, and check its full SHA-256 and length before registering the local TTF with Ferrigura. A browser can load the paired WOFF2 through `@font-face`; Ferrigura itself does not fetch fonts.
 
 ## Default font bundle
 
-The default bundle preserves the renderer's eleven TTF files, including its cuts for arrows, symbols, and emoji. Full upstream fonts can have different coverage and metrics. The bundle is a separate object from the catalog manifest and its TTF/WOFF2 pairs.
+The default bundle contains the renderer's 17 TTF files, including its cuts for arrows, symbols, and emoji. Full upstream fonts can have different coverage and metrics. The bundle is a separate object from the catalog manifest and its TTF/WOFF2 pairs.
 
-- The path under the public base is `fonts/defaults/1.0.0/3073d66c335c01cfb2cb140ee0a74a5f5d39e04651e089623a46e1c04e874ad2.json`.
-- Verify the length of 1,879,137 bytes and the SHA-256 in the filename before decoding the JSON.
+- The path under the public base is `fonts/defaults/1.1.0/517c9d1233675dfc2d7bfb83d20aba7c96ecc84bb82a7ee52801b3052d917dbe.json`.
+- Verify the length of 2,596,933 bytes and the SHA-256 in the filename before decoding the JSON.
 - Schema version 1 stores `fonts` as an array of `{fileName, data}` entries in ASCII filename order. Each `data` value is the original TTF encoded as base64. The `notices` object maps `NOTICE.md` and the license paths under `fonts/` to their full text.
+
+The ten `FerriguraSans-*.ttf` files are static instances from the [pinned typeface source](https://github.com/swernerx/ferrigura-sans/tree/6adcc5c2cafec7f01106388839014fb221cf2bc3/fonts). To update them, copy the static files from a verified build, update the hashes in `ferrigura-text/src/defaults.rs` and pin a new bundle version, digest and length in the Rust, Node.js and catalog consumers. The variable files are for clients that can select variation coordinates.
 
 Preparation reads the files from `crates/ferrigura-text/tests/fixtures/defaults`, normalizes notice line endings to LF, and writes compact UTF-8 JSON with a final LF. It checks the pinned length and digest before any upload. The same publication and verification commands cover both the catalog and this bundle. Keep the existing object available when publishing a new version.
 

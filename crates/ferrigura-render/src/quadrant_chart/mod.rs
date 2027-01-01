@@ -54,14 +54,20 @@ pub fn render(
 
     // The groups of `g.main` (`quadrantRenderer.ts` 64-68), filled in the reference's order.
     let quadrants = quadrants_group(&chart.quadrants, &font_face, &rich.quadrants);
-    let border = border_group(&chart.borders);
-    let data_points = data_points_group(&chart.points, &font_face, &rich.points);
-    let labels = labels_group(&chart.axis_labels, &font_face, &rich.axis);
+    let adaptive = input.theme.dark.is_some();
+    let border = border_group(&chart.borders, adaptive);
+    let data_points = data_points_group(
+        &chart.points,
+        &font_face,
+        &rich.points,
+        adaptive.then_some(input.diagram),
+    );
+    let labels = labels_group(&chart.axis_labels, &font_face, &rich.axis, adaptive);
     let title = title_group(chart.title.as_ref(), &font_face, rich.title.as_ref());
 
     // The fonts: every character the chart shows, in the sans face (regular); the labels of
     // several lines or styled runs in their own faces, and the quadrants' names, drawn at weight
-    // 600, in the bold face once a label embeds it.
+    // 600, in the semibold face.
     let drawn = drawn_text(&chart, &rich);
     let emphasized: String = chart
         .quadrants
@@ -69,13 +75,21 @@ pub fn render(
         .zip(&rich.quadrants)
         .filter(|(_, rich)| rich.is_none())
         .map(|(quadrant, _)| shown_text(&quadrant.text.text))
+        .chain(
+            chart
+                .title
+                .iter()
+                .filter(|_| rich.title.is_none())
+                .map(|title| shown_text(&title.text)),
+        )
         .collect();
     let mut runs = vec![Run {
         text: &drawn,
         face: &font_face,
     }];
     runs.extend(rich.all().flat_map(ChartLabel::text_runs));
-    if let Some(face) = emphasis_face(&mut rich.all()) {
+    if !emphasized.is_empty() {
+        let face = emphasis_face(&font_face);
         runs.push(Run {
             text: &emphasized,
             face,
@@ -94,15 +108,16 @@ pub fn render(
         )
     });
     let font_size = tokens.font_size.text().unwrap_or_else(|| "16px".to_owned());
-    // The diagram's own rules are none (`styles.ts` of the type is `() => ''`), so the sheet is
-    // the base one.
+    let rules = input.theme.dark.map_or_else(String::new, |dark| {
+        adaptive_rules(input.id, &theme, &Theme::new(dark))
+    });
     let style = base_style_sheet(
         input.id,
         input.theme,
         &font_family,
         &font_size,
         &families,
-        "",
+        &rules,
     );
     // The accessible texts keep the placeholders: the whole-SVG pass decodes them in `markup`.
     let title_text = &input.diagram.acc_title;
@@ -235,7 +250,7 @@ impl Rich {
             };
         Ok(Self {
             title: match &chart.title {
-                Some(title) => read(title, None)?,
+                Some(title) => read(title, emphasis)?,
                 None => None,
             },
             quadrants: chart
@@ -535,6 +550,74 @@ fn place_labels(
     Ok(())
 }
 
+fn adaptive_rules(id: &str, light: &Theme, dark: &Theme) -> String {
+    let mut css = crate::common::style::ChartColors::new(id);
+    let mut paint = |selector: &str, prop, a: &Option<String>, b: &Option<String>| {
+        if let (Some(a), Some(b)) = (a, b) {
+            css.paint(selector, prop, a, b);
+        }
+    };
+    for i in 0..4 {
+        let panel = format!(".quadrant:nth-child({})", i + 1);
+        paint(
+            &format!("{panel} rect"),
+            "fill",
+            &light.quadrant_fills[i],
+            &dark.quadrant_fills[i],
+        );
+        paint(
+            &format!("{panel} text"),
+            "fill",
+            &light.quadrant_text_fills[i],
+            &dark.quadrant_text_fills[i],
+        );
+    }
+    paint(".title text", "fill", &light.title_fill, &dark.title_fill);
+    paint(
+        ".labels .x-label text",
+        "fill",
+        &light.x_axis_text_fill,
+        &dark.x_axis_text_fill,
+    );
+    paint(
+        ".labels .y-label text",
+        "fill",
+        &light.y_axis_text_fill,
+        &dark.y_axis_text_fill,
+    );
+    paint(
+        ".data-point text",
+        "fill",
+        &light.point_text_fill,
+        &dark.point_text_fill,
+    );
+    paint(
+        ".data-points circle:not([data-custom-fill])",
+        "fill",
+        &light.point_fill,
+        &dark.point_fill,
+    );
+    paint(
+        ".data-point circle:not([data-custom-stroke])",
+        "stroke",
+        &light.point_fill,
+        &dark.point_fill,
+    );
+    paint(
+        ".border line:nth-child(-n+4)",
+        "stroke",
+        &light.external_border_fill,
+        &dark.external_border_fill,
+    );
+    paint(
+        ".border line:nth-child(n+5)",
+        "stroke",
+        &light.internal_border_fill,
+        &dark.internal_border_fill,
+    );
+    css.finish()
+}
+
 /// `g.quadrants`: one `g.quadrant` per quadrant, with its rectangle and its label.
 fn quadrants_group(
     quadrants: &[Quadrant],
@@ -566,23 +649,28 @@ fn quadrants_group(
 }
 
 /// `g.border`: one `line` per border, with its stroke as a style.
-fn border_group(borders: &[Line]) -> Element {
+fn border_group(borders: &[Line], adaptive: bool) -> Element {
     let mut group = Element::new("g").with("class", "border");
     for line in borders {
-        group.push_child(line_element(line));
+        group.push_child(line_element(line, adaptive));
     }
     group
 }
 
 /// A border line: its end points as attributes, and the stroke and its width as a `style`, which
 /// the browser serializes (`quadrantRenderer.ts` 83-95; `d3` `style` sets a CSS declaration).
-fn line_element(line: &Line) -> Element {
+fn line_element(line: &Line, adaptive: bool) -> Element {
+    let mut element = Element::new("line");
     let mut declarations = Vec::new();
     if let Some(stroke) = line.stroke.as_deref().and_then(css_color) {
-        declarations.push(format!("stroke: {stroke};"));
+        if adaptive {
+            element.set("stroke", stroke);
+        } else {
+            declarations.push(format!("stroke: {stroke};"));
+        }
     }
     declarations.push(format!("stroke-width: {};", NumberText(line.stroke_width)));
-    Element::new("line")
+    element
         .with_num("x1", line.x1)
         .with_num("y1", line.y1)
         .with_num("x2", line.x2)
@@ -692,10 +780,15 @@ fn data_points_group(
     points: &[Point],
     face: &ferrigura_text::Face,
     rich: &[Option<ChartLabel>],
+    adaptive: Option<&QuadrantChartDiagram>,
 ) -> Element {
     let mut group = Element::new("g").with("class", "data-points");
-    for (point, rich) in points.iter().zip(rich) {
+    for (index, (point, rich)) in points.iter().zip(rich).enumerate() {
+        let custom = adaptive.map(|data| builder::point_style(data, &data.points[index]));
         let mut circle = Element::new("circle");
+        if custom.as_ref().is_some_and(|s| s.color.is_some()) {
+            circle.set("data-custom-fill", "");
+        }
         // A coordinate the scale cannot read is `undefined`, and d3 removes the attribute.
         if let Some(x) = point.x {
             circle.set_num("cx", x);
@@ -710,6 +803,9 @@ fn data_points_group(
                 .with_optional("fill", point.fill.as_deref())
                 .with("fill-opacity", "0.14"),
         );
+        if custom.as_ref().is_some_and(|s| s.stroke_color.is_some()) {
+            circle.set("data-custom-stroke", "");
+        }
         circle.set_num("r", point.radius);
         circle.set_optional("fill", point.fill.as_deref());
         circle.set_optional("stroke", point.stroke_color.as_deref());
@@ -729,10 +825,18 @@ fn labels_group(
     labels: &[Text],
     face: &ferrigura_text::Face,
     rich: &[Option<ChartLabel>],
+    adaptive: bool,
 ) -> Element {
     let mut group = Element::new("g").with("class", "labels");
     for (label, rich) in labels.iter().zip(rich) {
-        group.push_child(Element::new("g").with("class", "label").child(text_element(
+        let class = if !adaptive {
+            "label"
+        } else if label.rotation == 0.0 {
+            "label x-label"
+        } else {
+            "label y-label"
+        };
+        group.push_child(Element::new("g").with("class", class).child(text_element(
             label,
             face,
             rich.as_ref(),
@@ -749,7 +853,9 @@ fn title_group(
 ) -> Element {
     let mut group = Element::new("g").with("class", "title");
     if let Some(title) = title {
-        group.push_child(text_element(title, face, rich));
+        group.push_child(
+            text_element(title, face, rich).with("font-weight", crate::svg::chart_emphasis(face)),
+        );
     }
     group
 }

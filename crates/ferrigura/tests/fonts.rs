@@ -2,9 +2,8 @@
 
 use ferrigura::{FontSource, FontStyle, FontWeight, RenderOptions, Renderer, Value};
 
-const SANS: &[u8] = include_bytes!(
-    "../../ferrigura-text/tests/fixtures/defaults/fonts/LexicaUltralegible-Regular.ttf"
-);
+const SANS: &[u8] =
+    include_bytes!("../../ferrigura-text/tests/fixtures/defaults/fonts/FerriguraSans-Regular.ttf");
 const MONO: &[u8] = include_bytes!(
     "../../ferrigura-text/tests/fixtures/defaults/fonts/AtkinsonHyperlegibleMono-Regular.ttf"
 );
@@ -97,11 +96,11 @@ fn fallback_only_and_mixed_labels_bind_the_original_requested_face() {
         .unwrap()
         .font_fallbacks(["Arrows"])
         .build();
-    let only = renderer.render("flowchart LR\n A[\"→\"]").unwrap();
+    let only = renderer.render("flowchart LR\n A[\"↨\"]").unwrap();
     assert_eq!(only.matches("@font-face{").count(), 2);
     assert!(only.contains("font-family:var(--fg-font-"));
     assert!(only.contains("font-synthesis:none"));
-    let mixed = renderer.render("flowchart LR\n A[\"AV → AV\"]").unwrap();
+    let mixed = renderer.render("flowchart LR\n A[\"AV ↨ AV\"]").unwrap();
     assert_eq!(mixed.matches("@font-face{").count(), 2);
 }
 
@@ -117,7 +116,7 @@ fn fallback_chains_belong_to_each_renderer() {
     };
     let with_fallback = builder().font_fallbacks(["Arrows"]).build();
     let without_fallback = builder().build();
-    let text = "flowchart LR\n A[\"AV → AV\"]";
+    let text = "flowchart LR\n A[\"AV ↨ AV\"]";
     let covered = with_fallback.render(text).unwrap();
     let uncovered = without_fallback.render(text).unwrap();
     assert_eq!(covered.matches("@font-face{").count(), 2);
@@ -197,7 +196,7 @@ fn facade_registry_preflights_known_label_text() {
     let face = fonts
         .resolve("Primary", FontWeight::Normal, FontStyle::Normal)
         .unwrap();
-    let missing = ferrigura::FontRegistry::missing_glyphs(&face, "A → 漢");
+    let missing = ferrigura::FontRegistry::missing_glyphs(&face, "A ↨ 漢");
     assert_eq!(missing.len(), 1);
     assert_eq!(missing[0].character, '漢');
     assert_eq!(missing[0].family, "Primary");
@@ -240,7 +239,7 @@ fn supplied_weight_and_style_fallbacks_keep_distinct_measured_designs() {
         fonts
             .resolve("Code", FontWeight::Normal, FontStyle::Normal)
             .unwrap()
-            .covers('→')
+            .covers('↨')
     );
     let renderer = Renderer::builder(&Value::empty_object())
         .with_all()
@@ -268,7 +267,7 @@ fn supplied_weight_and_style_fallbacks_keep_distinct_measured_designs() {
         .font_fallbacks(["Fallback"])
         .build();
     let svg = renderer
-        .render("flowchart LR\n A[\"`**→** *→* →`\"]")
+        .render("flowchart LR\n A[\"`**↨** *↨* ↨`\"]")
         .unwrap();
     // Inter-word blanks use the primary face; the arrows use two distinct fallback designs.
     assert_eq!(svg.matches("@font-face{").count(), 3);
@@ -487,7 +486,7 @@ fn name_only_quotes_registered_fallbacks_and_preserves_metrics_only_primary() {
         ..RenderOptions::default()
     };
     let svg = renderer
-        .render_with("flowchart LR\n A[\"→\"]", &options)
+        .render_with("flowchart LR\n A[\"↨\"]", &options)
         .unwrap();
     roxmltree::Document::parse(&svg).unwrap();
     assert!(svg.contains(r#""Host Sans", "Arrows\22 \3b \7d \40 import"#));
@@ -529,9 +528,9 @@ fn name_only_default_text_uses_the_measured_families() {
     };
     let renderer = Renderer::new(&Value::empty_object());
     let svg = renderer
-        .render_with("flowchart LR\n A[\"A → B\"]", &options)
+        .render_with("flowchart LR\n A[\"A ↨ B\"]", &options)
         .unwrap();
-    assert!(svg.contains("\"Lexica Ultralegible\", \"Noto Sans Math\""));
+    assert!(svg.contains("\"Ferrigura Sans\", \"Noto Sans Math\""));
     assert!(!svg.contains("@font-face"));
 }
 
@@ -559,7 +558,7 @@ fn font_sources_match_used_designs_and_keep_geometry() {
         .unwrap()
         .font_fallbacks(["Symbols"])
         .build();
-    let text = "flowchart LR\n A[\"A → B\"]";
+    let text = "flowchart LR\n A[\"A ↨ B\"]";
     let embedded_options = RenderOptions {
         id: Some("example".to_owned()),
         ..RenderOptions::default()
@@ -604,18 +603,12 @@ fn font_sources_also_bind_default_faces_and_respect_style() {
         font_sources: vec![
             FontSource {
                 weight: 700,
-                ..font_source("Lexica Ultralegible", "https://example.invalid/bold.woff2")
+                ..font_source("Ferrigura Sans", "https://example.invalid/bold.woff2")
             },
-            font_source(
-                "Lexica Ultralegible",
-                "https://example.invalid/normal.woff2",
-            ),
+            font_source("Ferrigura Sans", "https://example.invalid/normal.woff2"),
             FontSource {
                 style: FontStyle::Italic,
-                ..font_source(
-                    "Lexica Ultralegible",
-                    "https://example.invalid/italic.woff2",
-                )
+                ..font_source("Ferrigura Sans", "https://example.invalid/italic.woff2")
             },
         ],
         ..RenderOptions::default()
@@ -705,7 +698,7 @@ fn invalid_font_sources_fail_before_rendering_without_echoing_urls() {
 #[test]
 fn font_file_and_font_file_face_load_from_disk_and_report_missing_files() {
     let font_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("crates/ferrigura-text/tests/fixtures/defaults/fonts/LexicaUltralegible-Regular.ttf");
+        .join("crates/ferrigura-text/tests/fixtures/defaults/fonts/FerriguraSans-Regular.ttf");
     let name_only = RenderOptions {
         no_embed_fonts: true,
         ..RenderOptions::default()

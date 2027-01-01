@@ -8,6 +8,7 @@ Ferrigura draws a gantt chart in its own look ([0023](../decisions/0023-the-defa
 
 | Element       | Default                                                                                                     |
 | ------------- | ----------------------------------------------------------------------------------------------------------- |
+| Title         | Left-aligned at 20 px and weight 600 in the text color. An explicit `titleColor` wins.                      |
 | Task          | Section tint with a solid start mark. Milestones use filled diamonds. Explicit task colors take precedence. |
 | Active task   | Its section's colors with a 2.5 px outline                                                                  |
 | Done task     | Neutral: a gray fill and the node outline's gray                                                            |
@@ -83,7 +84,7 @@ The renderer ports `ganttRenderer.js` and `styles.js`. `mod.rs` sizes the diagra
 - **Axes.** `axisFormat` formats the ticks with d3-time-format; `tickInterval` (`1day`, `2week`, …) selects the interval, with `weekday` as the first day of a week; `topAxis` adds a second axis. A custom interval whose estimate exceeds 10,000 ticks is ignored and the default ticks are used. The axis offset is 0.5, the value at a device pixel ratio of 1.
 - **Today marker.** A line at `now`, unless `todayMarker` is `off` or the chart has no time range. The text after the keyword is the line's CSS, with commas written as semicolons.
 - **Links.** A task with a `click … href` is wrapped in `<a xlink:href target="_top">` at the end of its group.
-- **Title.** The title text is written at the top center, also when the diagram has none.
+- **Title.** The title starts 10 units from the left edge. An empty title still has a text element.
 - **Root.** The viewBox is `0 0 width height`. With `useMaxWidth` the root has `width="100%"` and a `max-width`.
 
 ## Differences from Mermaid

@@ -11,13 +11,6 @@
 //! subset of its own. The text families name those subsets after their own in their `css_family`,
 //! which is the font-family list a browser walks for each character.
 //!
-//! A character that a default text design lacks and another design of its family has is set in
-//! that design. All designs of a default family share one family name, where a browser selects the
-//! design by weight and style alone, so these characters go to a second family, the first one's
-//! name with the suffix `-styles`. Its `@font-face` rules declare the weight and style the text
-//! asked for, hold the subset of the design that has the characters, and limit it to them with
-//! `unicode-range`. The `css_family` names it right after the family itself.
-//!
 //! `@font-face` rules are global to the HTML page, so a family name has to be unique to its subset:
 //! two diagrams with different subsets under one name would break each other's labels. The name
 //! is `fg-` and a 64-bit FNV-1a hash of the subsets, then the family suffix, such as
@@ -77,7 +70,7 @@ impl CacheState {
 }
 
 trait CacheKeyRef {
-    fn parts(&self) -> (usize, usize, [u64; 2], &[char]);
+    fn parts(&self) -> (usize, usize, bool, [u64; 2], &[char]);
 }
 
 impl PartialEq for dyn CacheKeyRef + '_ {
@@ -90,11 +83,7 @@ impl Eq for dyn CacheKeyRef + '_ {}
 
 impl Hash for dyn CacheKeyRef + '_ {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        let (addr, len, ascii_mask, non_ascii) = self.parts();
-        addr.hash(state);
-        len.hash(state);
-        ascii_mask.hash(state);
-        non_ascii.hash(state);
+        self.parts().hash(state);
     }
 }
 
@@ -102,15 +91,17 @@ impl Hash for dyn CacheKeyRef + '_ {
 struct CacheKey {
     data_address: usize,
     data_len: usize,
+    tabular: bool,
     ascii_mask: [u64; 2],
     non_ascii: Arc<[char]>,
 }
 
 impl CacheKeyRef for CacheKey {
-    fn parts(&self) -> (usize, usize, [u64; 2], &[char]) {
+    fn parts(&self) -> (usize, usize, bool, [u64; 2], &[char]) {
         (
             self.data_address,
             self.data_len,
+            self.tabular,
             self.ascii_mask,
             &self.non_ascii,
         )
@@ -127,11 +118,7 @@ impl Eq for CacheKey {}
 
 impl Hash for CacheKey {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        let (addr, len, ascii_mask, non_ascii) = self.parts();
-        addr.hash(state);
-        len.hash(state);
-        ascii_mask.hash(state);
-        non_ascii.hash(state);
+        self.parts().hash(state);
     }
 }
 
@@ -144,15 +131,17 @@ impl<'a> Borrow<dyn CacheKeyRef + 'a> for CacheKey {
 struct LookupKey<'a> {
     data_address: usize,
     data_len: usize,
+    tabular: bool,
     ascii_mask: [u64; 2],
     non_ascii: &'a [char],
 }
 
 impl CacheKeyRef for LookupKey<'_> {
-    fn parts(&self) -> (usize, usize, [u64; 2], &[char]) {
+    fn parts(&self) -> (usize, usize, bool, [u64; 2], &[char]) {
         (
             self.data_address,
             self.data_len,
+            self.tabular,
             self.ascii_mask,
             self.non_ascii,
         )
@@ -286,8 +275,7 @@ pub struct EmbeddedFamily {
     /// The family name the labels refer to, such as `fg-0123456789abcdef-sans`.
     pub name: String,
     /// The `font-family` value, or the scoped variable that holds it. The list starts with
-    /// the quoted primary family, then its `-styles` family if another design of the family draws
-    /// some of its characters, followed by the used fallback families in the order of
+    /// the quoted primary family, followed by the used fallback families in the order of
     /// [`crate::fallback_faces`], such as `"fg-0123456789abcdef-sans", "fg-fedcba9876543210-symbols"`.
     /// A browser then sets each character the first family lacks in the first fallback that has it,
     /// as [`crate::fallback_runs`] measured it.
@@ -307,11 +295,21 @@ pub struct EmbeddedFamily {
 ///
 /// Returns an error if a face cannot be parsed or subsetting fails.
 pub fn embed_runs(runs: &[Run<'_, '_>]) -> Result<Vec<EmbeddedFamily>, TextError> {
+    embed_with_figures(runs, false)
+}
+
+/// Retain the OpenType tabular figures used in chart columns.
+///
+/// # Errors
+/// Returns the same errors as [embed_runs].
+pub fn embed_with_figures(
+    runs: &[Run<'_, '_>],
+    tabular: bool,
+) -> Result<Vec<EmbeddedFamily>, TextError> {
     let names_only = FONT_SOURCES.with_borrow(Option::is_some);
-    let (mut buckets, mut stand_ins) = collect_face_buckets(runs, !names_only)?;
+    let mut buckets = collect_face_buckets(runs, !names_only)?;
     let mut embedded = Vec::with_capacity(buckets.len());
     let mut primaries = Vec::with_capacity(buckets.len());
-    let mut style_families: Vec<Option<String>> = Vec::with_capacity(buckets.len());
     let mut index = 0;
     while index < buckets.len() {
         let first = index;
@@ -353,50 +351,43 @@ pub fn embed_runs(runs: &[Run<'_, '_>]) -> Result<Vec<EmbeddedFamily>, TextError
             }
             jobs.push(SubsetJob {
                 face,
-                declared: face,
-                descriptors: String::new(),
                 ascii_mask,
                 non_ascii: std::mem::take(&mut bucket.non_ascii),
             });
-        }
-        let own = jobs.len();
-        if !names_only {
-            jobs.extend(style_fallback_jobs(primary, &mut stand_ins));
         }
         let mut subsets = Vec::with_capacity(jobs.len());
         for job in &jobs {
             subsets.push((
                 job.face,
-                cached_subset_parts(job.face, job.ascii_mask, &job.non_ascii)?,
+                cached_subset_parts(job.face, job.ascii_mask, &job.non_ascii, tabular)?,
             ));
         }
-        let mut style_family = None;
+
         let (name, css) = if names_only {
             (
                 primary.family_name().to_owned(),
                 external_rules(&buckets[first..index]),
             )
         } else {
-            let name = family_name(primary.family(), &subsets, own, &jobs);
-            let styles_name = format!("{name}-styles");
-            let rules: Vec<FaceRule<'_>> = jobs
+            let name = format!(
+                "fg-{:016x}-{}",
+                family_hash(&subsets),
+                primary.family().css_suffix()
+            );
+            let rules: Vec<FaceRule<'_>> = subsets
                 .iter()
-                .zip(&subsets)
-                .enumerate()
-                .map(|(position, (job, (face, data)))| FaceRule {
-                    family: if position < own { &name } else { &styles_name },
-                    weight: job.declared.weight().css_value(),
-                    style: job.declared.style(),
-                    descriptors: &job.descriptors,
+                .map(|(face, data)| FaceRule {
+                    family: &name,
+                    weight: face.weight().css_value(),
+                    style: face.style(),
                     source: face,
                     data,
                 })
                 .collect();
             let css = font_face_rules(&rules)?;
-            style_family = (jobs.len() > own).then_some(styles_name);
             (name, css)
         };
-        style_families.push(style_family);
+
         primaries.push(primary);
         embedded.push(EmbeddedFamily {
             family: primary.family(),
@@ -422,10 +413,6 @@ pub fn embed_runs(runs: &[Run<'_, '_>]) -> Result<Vec<EmbeddedFamily>, TextError
         }
         let mut css_family = String::with_capacity(embedded[index].name.len() + 2);
         push_quoted_css(&mut css_family, &embedded[index].name, false);
-        if let Some(styles) = &style_families[index] {
-            css_family.push_str(", ");
-            push_quoted_css(&mut css_family, styles, false);
-        }
         if embedded[index].family == FontFamily::Registered {
             for fallback in primary.registered_fallbacks() {
                 if let Some(family) = embedded
@@ -549,8 +536,6 @@ fn push_quoted_css(quoted: &mut String, name: &str, url: bool) {
 /// Per-face character coverage accumulated in a single pass over fallback runs.
 struct FaceBucket<'f> {
     face: &'f Face,
-    /// The default design whose characters this one draws, for a style fallback.
-    stands_in_for: Option<&'f Face>,
     ascii_mask: [u64; 2],
     non_ascii: Vec<char>,
     is_metric_only: bool,
@@ -562,32 +547,22 @@ fn cmp_ascii_case_insensitive(a: &str, b: &str) -> std::cmp::Ordering {
         .cmp(b.bytes().map(|byte| byte.to_ascii_lowercase()))
 }
 
-/// The buckets of the designs a diagram draws, and those of designs standing in for others.
-type FaceBuckets<'f> = (Vec<FaceBucket<'f>>, Vec<FaceBucket<'f>>);
-
 fn collect_face_buckets<'f>(
     runs: &[Run<'_, 'f>],
     collect_chars: bool,
-) -> Result<FaceBuckets<'f>, TextError> {
+) -> Result<Vec<FaceBucket<'f>>, TextError> {
     let mut buckets: Vec<FaceBucket<'f>> = Vec::with_capacity(4);
     for run in runs {
         let _ = for_each_fallback_run::<std::convert::Infallible>(*run, |stretch| {
-            // A default design's characters drawn by another design of its family go to the
-            // family's style fallback, bound to the requested weight and style.
-            let stands_in_for = (collect_chars
-                && matches!(run.face.family(), FontFamily::Sans | FontFamily::Mono)
-                && stretch.face.family() == run.face.family()
-                && !same_face(stretch.face, run.face))
-            .then_some(run.face);
-            let bucket = if let Some(existing) = buckets.iter_mut().find(|bucket| {
-                same_face(bucket.face, stretch.face)
-                    && bucket.stands_in_for.map(design) == stands_in_for.map(design)
-            }) {
+            let bucket = if let Some(existing) = buckets
+                .iter_mut()
+                .find(|bucket| same_face(bucket.face, stretch.face))
+            {
                 existing
             } else {
                 buckets.push(FaceBucket {
                     face: stretch.face,
-                    stands_in_for,
+
                     ascii_mask: [0; 2],
                     non_ascii: Vec::new(),
                     is_metric_only: false,
@@ -614,22 +589,15 @@ fn collect_face_buckets<'f>(
             Ok(())
         });
     }
-    let (stand_ins, mut buckets): (Vec<_>, Vec<_>) = buckets
-        .into_iter()
-        .partition(|bucket| bucket.stands_in_for.is_some());
     // SVG line boxes use the first family's metrics even when every character falls back.
     // Keep supplied primary faces in the cascade; a space gives the metrics-only subset a cmap.
-    // A default label set entirely in other designs of its family keeps its own design first too.
     for run in runs {
-        if (run.face.family() == FontFamily::Registered
-            || stand_ins
-                .iter()
-                .any(|bucket| bucket.stands_in_for.map(design) == Some(design(run.face))))
+        if run.face.family() == FontFamily::Registered
             && !buckets.iter().any(|drawn| same_face(run.face, drawn.face))
         {
             buckets.push(FaceBucket {
                 face: run.face,
-                stands_in_for: None,
+
                 ascii_mask: [0; 2],
                 non_ascii: Vec::new(),
                 is_metric_only: true,
@@ -670,63 +638,13 @@ fn collect_face_buckets<'f>(
             )));
         }
     }
-    Ok((buckets, stand_ins))
+    Ok(buckets)
 }
 
-/// The characters of one subset: those drawn in `face`, declared with the weight and style of
-/// `declared` and limited by the `descriptors`. A design of the family declares its own weight and
-/// style; a design standing in for another declares the other's and its `unicode-range`.
 struct SubsetJob<'f> {
     face: &'f Face,
-    declared: &'f Face,
-    descriptors: String,
     ascii_mask: [u64; 2],
     non_ascii: Vec<char>,
-}
-
-/// The subsets that stand in for designs of `primary`'s default family, in a stable order: the
-/// declared weight and style, then the drawing design's weight and style.
-fn style_fallback_jobs<'f>(primary: &Face, stand_ins: &mut [FaceBucket<'f>]) -> Vec<SubsetJob<'f>> {
-    let mut jobs: Vec<SubsetJob<'f>> = stand_ins
-        .iter_mut()
-        .filter_map(|bucket| {
-            let declared = bucket.stands_in_for?;
-            same_family(primary, declared).then(|| SubsetJob {
-                face: bucket.face,
-                declared,
-                descriptors: String::new(),
-                ascii_mask: bucket.ascii_mask,
-                non_ascii: std::mem::take(&mut bucket.non_ascii),
-            })
-        })
-        .collect();
-    jobs.sort_by_key(|job| (design(job.declared), design(job.face)));
-    for job in &mut jobs {
-        job.non_ascii.sort_unstable();
-        job.non_ascii.dedup();
-        let mask = job.ascii_mask;
-        let ascii = (0u8..128)
-            .filter(|&b| mask[usize::from(b >> 6)] & (1u64 << (b & 63)) != 0)
-            .map(char::from);
-        job.descriptors.push_str("unicode-range:");
-        for (index, character) in ascii.chain(job.non_ascii.iter().copied()).enumerate() {
-            if index > 0 {
-                job.descriptors.push(',');
-            }
-            let _ = write!(job.descriptors, "U+{:X}", u32::from(character));
-        }
-        job.descriptors.push(';');
-    }
-    jobs
-}
-
-/// The identity of a design: its family, weight and style.
-fn design(face: &Face) -> (u8, u16, bool) {
-    (
-        family_order(face.family()),
-        face.weight().css_value(),
-        face.style() == FontStyle::Italic,
-    )
 }
 
 /// The subset of `face` to the characters of `text`, with the default layout features, the legacy
@@ -790,22 +708,25 @@ fn cached_subset(face: &Face, characters: &[char]) -> Result<SubsetData, TextErr
             non_ascii.push(ch);
         }
     }
-    cached_subset_parts(face, ascii_mask, &non_ascii)
+    cached_subset_parts(face, ascii_mask, &non_ascii, false)
 }
 
 fn cached_subset_parts(
     face: &Face,
     ascii_mask: [u64; 2],
     non_ascii: &[char],
+    tabular: bool,
 ) -> Result<SubsetData, TextError> {
     let cache = ACTIVE_CACHE.with(|active| active.borrow().clone());
     let Some(cache) = cache else {
-        return subset_character_parts(face, ascii_mask, non_ascii).map(SubsetData::Uncached);
+        return subset_character_parts(face, ascii_mask, non_ascii, tabular)
+            .map(SubsetData::Uncached);
     };
     let (data_address, data_len) = face.data.identity();
     let lookup = LookupKey {
         data_address,
         data_len,
+        tabular,
         ascii_mask,
         non_ascii,
     };
@@ -822,7 +743,7 @@ fn cached_subset_parts(
         }
         CACHE_BUDGET.saturating_sub(state.bytes)
     };
-    let mut subset_bytes = subset_character_parts(face, ascii_mask, non_ascii)?;
+    let mut subset_bytes = subset_character_parts(face, ascii_mask, non_ascii, tabular)?;
     // Discard the subset writer's spare capacity before charging the cache.
     subset_bytes.shrink_to_fit();
     let base_charge = ENTRY_OVERHEAD
@@ -847,6 +768,7 @@ fn cached_subset_parts(
         let key = CacheKey {
             data_address,
             data_len,
+            tabular,
             ascii_mask,
             non_ascii: Arc::from(non_ascii),
         };
@@ -897,6 +819,7 @@ fn subset_character_parts(
     face: &Face,
     ascii_mask: [u64; 2],
     non_ascii: &[char],
+    tabular: bool,
 ) -> Result<Vec<u8>, TextError> {
     let mut unicodes = IntSet::empty();
     for (word_idx, &word) in ascii_mask.iter().enumerate() {
@@ -914,7 +837,7 @@ fn subset_character_parts(
     if (ascii_mask[0] & ((1u64 << b'\n') | (1u64 << b'\r') | (1u64 << b'\t'))) != 0 {
         unicodes.insert(u32::from(' '));
     }
-    subset_data(face.data(), &unicodes, &PLAN_SETS.embed_name_ids)
+    subset_data(face.data(), &unicodes, &PLAN_SETS.embed_name_ids, tabular)
 }
 
 fn subset_characters(face: &Face, characters: &BTreeSet<char>) -> Result<Vec<u8>, TextError> {
@@ -928,7 +851,7 @@ fn subset_characters(face: &Face, characters: &BTreeSet<char>) -> Result<Vec<u8>
     {
         unicodes.insert(u32::from(' '));
     }
-    subset_data(face.data(), &unicodes, &PLAN_SETS.embed_name_ids)
+    subset_data(face.data(), &unicodes, &PLAN_SETS.embed_name_ids, false)
 }
 
 /// Cuts a font file to the characters given, for the default faces (the cut `cut_font` names).
@@ -959,7 +882,7 @@ fn cut_font_iter(
     name_ids.insert_range(NameId::from(0)..=NameId::from(6));
     name_ids.insert(NameId::from(13));
     name_ids.insert(NameId::from(14));
-    subset_data(data, &unicodes, &name_ids)
+    subset_data(data, &unicodes, &name_ids, false)
 }
 
 /// The subset of font `data` to `unicodes`, with the plan the embedded subsets and the default cuts
@@ -968,6 +891,7 @@ fn subset_data(
     data: &[u8],
     unicodes: &IntSet<u32>,
     name_ids: &IntSet<NameId>,
+    tabular: bool,
 ) -> Result<Vec<u8>, TextError> {
     let font = FontRef::new(data).map_err(|_| TextError::InvalidFont)?;
     if font.table_data(Tag::new(b"SVG ")).is_some() {
@@ -976,6 +900,11 @@ fn subset_data(
         ));
     }
     let sets = &*PLAN_SETS;
+    static TABULAR: LazyLock<IntSet<Tag>> = LazyLock::new(|| {
+        let mut features = PLAN_SETS.features.clone();
+        features.insert(Tag::new(b"tnum"));
+        features
+    });
     let plan = Plan::new(
         &sets.empty_gids,
         unicodes,
@@ -983,7 +912,7 @@ fn subset_data(
         SubsetFlags::SUBSET_FLAGS_NO_HINTING,
         &sets.no_tables,
         &sets.scripts,
-        &sets.features,
+        if tabular { &TABULAR } else { &sets.features },
         name_ids,
         &sets.languages,
     );
@@ -991,35 +920,7 @@ fn subset_data(
     crate::kern::restore(&font, subset, &plan)
 }
 
-/// The family name of a set of subsets: the streaming 64-bit FNV-1a hash of each face's weight,
-/// style, subset length and subset bytes, then of each style fallback's requested weight and
-/// style and its subset. Fixed-width integers are little-endian, so the hash does not depend on the
-/// platform. A family without style fallbacks hashes its subsets alone.
-fn family_name(
-    family: FontFamily,
-    subsets: &[(&Face, SubsetData)],
-    own: usize,
-    jobs: &[SubsetJob<'_>],
-) -> String {
-    let mut hash = family_hash(&subsets[..own]);
-    if subsets.len() > own {
-        let mut hasher = Fnv1a::from_state(hash);
-        for (job, (face, data)) in jobs[own..].iter().zip(&subsets[own..]) {
-            hasher.update(b"style-fallback");
-            hasher.update(&job.declared.weight().css_value().to_le_bytes());
-            hasher.update_byte(u8::from(job.declared.style() == FontStyle::Italic));
-            hash_face_subset(
-                &mut hasher,
-                face.weight().css_value(),
-                face.style(),
-                data.as_bytes(),
-            );
-        }
-        hash = hasher.finish();
-    }
-    format!("fg-{hash:016x}-{}", family.css_suffix())
-}
-
+/// Hash each face's weight, style, subset length and subset bytes in stable order.
 fn family_hash(subsets: &[(&Face, SubsetData)]) -> u64 {
     let mut hasher = Fnv1a::new();
     for (index, (face, data)) in subsets.iter().enumerate() {
@@ -1087,13 +988,12 @@ pub(crate) fn fnv1a(bytes: &[u8]) -> u64 {
     hasher.finish()
 }
 
-/// One `@font-face` rule: its family, the weight and style it declares, any further descriptors,
+/// One `@font-face` rule: its family, the weight and style it declares,
 /// and the subset of `source` it serves.
 struct FaceRule<'a> {
     family: &'a str,
     weight: u16,
     style: FontStyle,
-    descriptors: &'a str,
     source: &'a Face,
     data: &'a SubsetData,
 }
@@ -1115,7 +1015,6 @@ fn font_face_rules(rules: &[FaceRule<'_>]) -> Result<String, TextError> {
         capacity = capacity
             .saturating_add(96)
             .saturating_add(rule.family.len())
-            .saturating_add(rule.descriptors.len())
             .saturating_add(variations.len())
             .saturating_add(encoded_len);
     }
@@ -1128,11 +1027,10 @@ fn font_face_rules(rules: &[FaceRule<'_>]) -> Result<String, TextError> {
         };
         let _ = write!(
             css,
-            "@font-face{{font-family:\"{}\";font-weight:{};font-style:{};{}{variations}src:url(data:font/{format};base64,",
+            "@font-face{{font-family:\"{}\";font-weight:{};font-style:{};{variations}src:url(data:font/{format};base64,",
             rule.family,
             rule.weight,
             rule.style.css_keyword(),
-            rule.descriptors,
         );
         match rule.data {
             SubsetData::Cached(entry) => {
@@ -1203,7 +1101,7 @@ mod selection_tests {
             "/tests/fixtures/defaults/fonts/"
         );
         for (name, file) in [
-            ("primary", "LexicaUltralegible-Regular.ttf"),
+            ("primary", "FerriguraSans-Regular.ttf"),
             ("arrows", "NotoSansMath-Regular-Arrows.ttf"),
         ] {
             registry
@@ -1220,17 +1118,17 @@ mod selection_tests {
             .resolve("primary", FontWeight::Normal, FontStyle::Normal)
             .unwrap();
         let runs = [Run {
-            text: "→",
+            text: "↨",
             face: &primary,
         }];
-        let (buckets, _) = collect_face_buckets(&runs, true).unwrap();
+        let buckets = collect_face_buckets(&runs, true).unwrap();
         assert_eq!(buckets.len(), 2);
         let arrows = buckets
             .iter()
             .find(|bucket| bucket.face.family_name() == "arrows")
             .unwrap();
         assert!(!arrows.is_metric_only);
-        assert_eq!(arrows.non_ascii, vec!['→']);
+        assert_eq!(arrows.non_ascii, vec!['↨']);
         let primary_bucket = buckets
             .iter()
             .find(|bucket| bucket.face.family_name() == "primary")
@@ -1277,7 +1175,7 @@ mod cache_tests {
             with_font_output(Some(&[]), || {
                 let named = embed_runs(&runs).unwrap();
                 assert!(named[0].css.is_empty());
-                assert_eq!(named[0].name, "Lexica Ultralegible");
+                assert_eq!(named[0].name, "Ferrigura Sans");
                 assert!(cache.0.lock().unwrap().entries.is_empty());
                 with_font_output(None, || {
                     assert!(!embed_runs(&runs).unwrap()[0].css.is_empty());
@@ -1291,9 +1189,47 @@ mod cache_tests {
     }
 
     #[test]
+    fn a_subset_cannot_supply_a_css_rule_for_an_unresolved_face() {
+        let unresolved = crate::face(
+            FontFamily::Registered,
+            FontWeight::Normal,
+            FontStyle::Normal,
+        );
+        let data = cached_subset(regular(), &['0', '1']).unwrap();
+        let rule = FaceRule {
+            family: "numbers",
+            weight: 600,
+            style: FontStyle::Normal,
+            source: unresolved,
+            data: &data,
+        };
+        assert_eq!(font_face_rules(&[rule]), Err(TextError::InvalidFont));
+    }
+
+    #[test]
+    fn tabular_figures_have_their_own_subset_and_equal_advances() {
+        let cache = Arc::new(SubsetCache::default());
+        let runs = [Run {
+            text: "018",
+            face: regular(),
+        }];
+        let width = |s| crate::measure::tabular_width(regular(), s, 14.0).unwrap();
+        assert_eq!(width("111"), width("808"));
+        let uncached = embed_with_figures(&runs, true).unwrap();
+        with_subset_cache(&cache, || {
+            let plain = embed_runs(&runs).unwrap();
+            let columns = embed_with_figures(&runs, true).unwrap();
+            assert_eq!(uncached, columns);
+            assert_ne!(plain, columns);
+            assert_eq!(plain, embed_runs(&runs).unwrap());
+            assert_eq!(columns, embed_with_figures(&runs, true).unwrap());
+        });
+    }
+
+    #[test]
     fn cache_preserves_output_and_normalizes_effective_characters() {
         let cache = Arc::new(SubsetCache::default());
-        for text in ["", "a\nb", "a\n b", "→", "Hello"] {
+        for text in ["", "a\nb", "a\n b", "↨", "Hello"] {
             let runs = [Run {
                 text,
                 face: regular(),
@@ -1417,6 +1353,7 @@ mod cache_tests {
         let key = CacheKey {
             data_address: 1,
             data_len: 1,
+            tabular: false,
             ascii_mask: [1, 0],
             non_ascii: Arc::from([]),
         };
@@ -1482,7 +1419,6 @@ mod cache_tests {
                 family: "fg-test-sans",
                 weight: 400,
                 style: FontStyle::Normal,
-                descriptors: "",
                 source: regular(),
                 data,
             }])
@@ -1523,7 +1459,7 @@ mod cache_tests {
             let primary = registry
                 .resolve("primary", FontWeight::Normal, FontStyle::Normal)
                 .unwrap();
-            for text in ["", "→", "Hello →"] {
+            for text in ["", "↨", "Hello ↨"] {
                 let runs = [Run {
                     text,
                     face: &primary,

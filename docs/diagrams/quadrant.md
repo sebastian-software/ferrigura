@@ -8,12 +8,13 @@ Ferrigura draws a quadrant chart in its own look ([0023](../decisions/0023-the-d
 
 | Element                      | Default                                                                                                                              |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Title                        | Left-aligned at 20 px and weight 600 in the text color                                                                               |
 | Quadrants                    | The tints of the first four colors of the series palette (`quadrant1Fill` to `quadrant4Fill`): blue, teal, amber, violet             |
 | Borders                      | The background color, so the quadrants stand apart by a gap (`quadrantInternalBorderStrokeFill`, `quadrantExternalBorderStrokeFill`) |
 | Quadrant labels, axis labels | The muted `titleColor`                                                                                                               |
-| Points                       | The first series color; their labels and the title in the text color                                                                 |
+| Points                       | The first series color; their labels use the text color at 14 px unless `quadrantChart.pointLabelFontSize` is set                    |
 
-The chart's colors are presentation attributes, so `colorScheme: auto` draws the light set.
+With `colorScheme: auto` the chart follows the page's color scheme. Viewers without CSS variables use the light colors on the SVG elements. A point's own colors and class colors stay fixed.
 
 ## Model
 
@@ -76,7 +77,7 @@ The quadrants keep their size. Where a text reaches past the chart, a long title
 ## Checking it
 
 - The probes in `tools/port/geometry/probes/quadrantChart/` cover points on the edges, coordinates outside the chart or unreadable, long texts, classes and point styles, many points, delimiters, entities, theme colors in CSS forms, the dark theme, sizes, accessible texts, empty texts, a chart smaller than its axes, and borders in `hsl()`.
-- The fixture fonts lack U+27F6 (`⟶`), which the parser adds for an empty axis end. The host font alias browser check covers the embedded missing glyph and the original accessible axis label.
+- Ferrigura Sans includes U+27F6 (`⟶`), which the parser adds for an empty axis end. The browser check covers both the default arrow and the accessible label when a supplied font lacks it.
 - The Rust specs: `ferrigura-syntax/tests/quadrant_chart_parser_spec.rs` and `quadrant_chart_db_spec.rs` cover parsing and DB behavior, and `ferrigura-render/tests/quadrant_chart_render.rs` pins the renderer output (below).
 
 ## Learnings
@@ -93,4 +94,4 @@ The quadrants keep their size. Where a text reaches past the chart, a long title
 
 ## Font inputs
 
-Chart labels, axes, points, and the title use the regular design of the resolved global `fontFamily`. With host-supplied fonts, each selected family list must contain a registered family; fallback uses only registered files. Diagram text only selects names and never loads files. Without explicit registration, the renderer uses the verified defaults ([font contract](../decisions/0010-text-measurement-and-fonts.md)).
+Chart labels, axes and points use the regular design of the resolved global `fontFamily`. With host-supplied fonts, each selected family list must contain a registered family; fallback uses only registered files. Diagram text only selects names and never loads files. Without explicit registration, the renderer uses the verified defaults ([font contract](../decisions/0010-text-measurement-and-fonts.md)).

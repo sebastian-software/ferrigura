@@ -36,10 +36,9 @@ pub(super) fn rect_with_title(
         .filter(|declaration| !declaration.is_empty())
         .map(str::to_owned)
         .collect();
-    let font_size =
-        util::theme_number(&input.config.theme.font_size).unwrap_or(input.config.globals.font_size);
+    let row_size = input.config.globals.row_size(input.config.theme);
     // `createLabel`: plain text, never wrapped, with the title class.
-    let text = |text: &str| -> Result<LabelLayout, RenderError> {
+    let text = |text: &str, font_size| -> Result<LabelLayout, RenderError> {
         label::layout(&LabelSpec {
             fonts: input.config.fonts.clone(),
             text,
@@ -56,12 +55,12 @@ pub(super) fn rect_with_title(
         })
     };
 
-    let title = text(&node.label)?;
+    let title = text(&node.label, row_size * super::CARD_NAME_SCALE)?;
     let rows = node
         .description
         .as_deref()
         .map_or_else(String::new, |rows| rows.join("<br/>"));
-    let rows_layout = text(&rows)?;
+    let rows_layout = text(&rows, row_size)?;
 
     let padding = node.padding;
     // The rows are measured by their first child: the `<text>`'s first line, whose box is the line's
