@@ -42,7 +42,7 @@ jobs:
       - name: Render the base and proposed merge with the same cases
         run: |
           cargo build --locked --manifest-path .baseline/Cargo.toml -p ferrigura-cli --target-dir "$RUNNER_TEMP/base"
-          node tools/port/visual/render.mjs --base "$RUNNER_TEMP/base/debug/ferrigura" "$RUNNER_TEMP/before"
+          node tools/port/visual/render.mjs --base .baseline "$RUNNER_TEMP/base/debug/ferrigura" "$RUNNER_TEMP/before"
           cargo build --locked -p ferrigura-cli --target-dir "$RUNNER_TEMP/merge"
           node tools/port/visual/render.mjs "$RUNNER_TEMP/merge/debug/ferrigura" "$RUNNER_TEMP/after"
       - name: Compare exact pixels

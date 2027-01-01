@@ -700,10 +700,10 @@ fn registered_fallback_can_draw_an_entire_label() {
             "--font-fallback",
             "Arrows",
         ],
-        "flowchart LR\n A[\"→\"]\n",
+        "flowchart LR\n A[\"↨\"]\n",
     );
     assert!(output.status.success(), "{}", stderr(&output));
-    assert!(stdout(&output).contains("→"));
+    assert!(stdout(&output).contains("↨"));
     assert!(stdout(&output).contains("data:font/"));
 }
 

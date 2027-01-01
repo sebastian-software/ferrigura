@@ -268,9 +268,9 @@ test('an explicitly registered fallback renders an entire label', () => {
     fallbacks: ['Arrows'],
   };
   const renderer = new Renderer({ fontFamily: 'Primary' }, fonts);
-  const text = 'flowchart LR\n A["→"]\n';
+  const text = 'flowchart LR\n A["↨"]\n';
   const svg = renderer.render(text);
-  assert.match(svg, /→/);
+  assert.match(svg, /↨/);
   assert.match(svg, /data:font\//);
   assert.equal(svg, render(text, { fontFamily: 'Primary' }, undefined, fonts));
 });

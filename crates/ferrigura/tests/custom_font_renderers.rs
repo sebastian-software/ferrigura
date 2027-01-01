@@ -120,8 +120,8 @@ fn a_custom_renderer_binds_fallback_only_and_mixed_runs() {
         .font_fallbacks(["Arrows"])
         .build();
     for text in [
-        "sequenceDiagram\n A->>B: →",
-        "sequenceDiagram\n A->>B: AV → AV",
+        "sequenceDiagram\n A->>B: ↨",
+        "sequenceDiagram\n A->>B: AV ↨ AV",
     ] {
         let svg = renderer.render(text).unwrap();
         assert!(svg.matches("@font-face{").count() >= 2);

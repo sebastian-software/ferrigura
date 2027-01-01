@@ -77,7 +77,7 @@ The quadrants keep their size. Where a text reaches past the chart, a long title
 ## Checking it
 
 - The probes in `tools/port/geometry/probes/quadrantChart/` cover points on the edges, coordinates outside the chart or unreadable, long texts, classes and point styles, many points, delimiters, entities, theme colors in CSS forms, the dark theme, sizes, accessible texts, empty texts, a chart smaller than its axes, and borders in `hsl()`.
-- The fixture fonts lack U+27F6 (`⟶`), which the parser adds for an empty axis end. The host font alias browser check covers the embedded missing glyph and the original accessible axis label.
+- Ferrigura Sans includes U+27F6 (`⟶`), which the parser adds for an empty axis end. The browser check covers both the default arrow and the accessible label when a supplied font lacks it.
 - The Rust specs: `ferrigura-syntax/tests/quadrant_chart_parser_spec.rs` and `quadrant_chart_db_spec.rs` cover parsing and DB behavior, and `ferrigura-render/tests/quadrant_chart_render.rs` pins the renderer output (below).
 
 ## Learnings

@@ -31,7 +31,7 @@ cargo add ferrigura
 cargo install ferrigura-cli
 ```
 
-The CLI and Node.js download and verify the default fonts on first use, then reuse the local cache. Set `FERRIGURA_OFFLINE=1` to prevent automatic downloads. The Rust library reads local fonts only. Before rendering in Rust, [register your own fonts](./crates/ferrigura/README.md#supplying-local-fonts), populate the cache with a CLI render, or point `FERRIGURA_FONT_DIR` at the 19 verified default files. See [font inputs](./docs/fonts.md) for offline setup and SVG embedding options.
+The CLI and Node.js download and verify the default fonts on first use, then reuse the local cache. Set `FERRIGURA_OFFLINE=1` to prevent automatic downloads. The Rust library reads local fonts only. Before rendering in Rust, [register your own fonts](./crates/ferrigura/README.md#supplying-local-fonts), populate the cache with a CLI render, or point `FERRIGURA_FONT_DIR` at the 17 verified default files. See [font inputs](./docs/fonts.md) for offline setup and SVG embedding options.
 
 ## Alternatives
 

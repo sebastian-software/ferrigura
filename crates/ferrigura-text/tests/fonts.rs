@@ -49,8 +49,8 @@ fn sans_weight_selection_follows_css_in_both_styles() {
             (400, 400),
             (401, 500),
             (500, 500),
-            (501, 575),
-            (575, 575),
+            (501, 600),
+            (575, 600),
             (576, 600),
             (600, 600),
             (601, 700),
@@ -64,11 +64,11 @@ fn sans_weight_selection_follows_css_in_both_styles() {
 }
 
 #[test]
-fn the_registry_holds_nineteen_distinct_faces() {
+fn the_registry_holds_seventeen_distinct_faces() {
     let mut names: Vec<&str> = FACES.iter().map(|f| f.file_name()).collect();
     names.sort_unstable();
     names.dedup();
-    assert_eq!(names.len(), 19);
+    assert_eq!(names.len(), 17);
 }
 
 #[test]

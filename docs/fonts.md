@@ -3,8 +3,8 @@
 ## Default fonts and offline use
 
 On the first render without supplied fonts, the CLI and Node.js synchronously fetch the
-[default package](https://assets.sebastian-software.com/ferrigura/fonts/defaults/1.1.0/13eb421fe44b242d180fec6c719c03b5639e6ed3717b354bbef48317ee86c080.json)
-from the Ferrigura CDN. It contains 19 designs and their license notices (2,736,338 bytes).
+[default package](https://assets.sebastian-software.com/ferrigura/fonts/defaults/1.1.0/517c9d1233675dfc2d7bfb83d20aba7c96ecc84bb82a7ee52801b3052d917dbe.json)
+from the Ferrigura CDN. It contains 17 designs and their license notices (2,596,933 bytes).
 Only the package URL is requested. Diagram text and configuration stay local. The host checks
 the size and SHA-256 before caching the file as `<sha256>.json`. A process reuses the loaded
 faces. If a cache entry fails verification, remove that file and render again online.
@@ -15,7 +15,7 @@ faces. If a cache entry fails verification, remove that file and render again on
 - For offline deployments, render once with the CLI during setup, copy the cache to the
   target and set `FERRIGURA_OFFLINE=1` to prevent automatic downloads. A cold cache then
   returns an error. The same setup avoids blocking the Node.js event loop on a download.
-- Alternatively, set `FERRIGURA_FONT_DIR` to the directory containing all 19 original TTF
+- Alternatively, set `FERRIGURA_FONT_DIR` to the directory containing all 17 original TTF
   files. This takes precedence over the cache. File names and hashes must match the defaults.
 - Rust performs no network requests. Supply a populated cache, call
   `ferrigura::default_fonts::load_directory`, or use `default_fonts::ensure_with` to provide
@@ -23,10 +23,15 @@ faces. If a cache entry fails verification, remove that file and render again on
 
 ## Default typography
 
-[Ferrigura Sans](https://github.com/swernerx/ferrigura-sans/tree/1e0b259a201bab1beac6cc9c43fada6495adc648) provides the default labels.
-The renderer measures and embeds static instances at weights 300, 400, 500, 575, 600 and 700
+[Ferrigura Sans](https://github.com/swernerx/ferrigura-sans/tree/6adcc5c2cafec7f01106388839014fb221cf2bc3) provides the default labels.
+The renderer measures and embeds static instances at weights 300, 400, 500, 600 and 700
 in both upright and italic. This keeps SVG measurement and display in sync. The same source
 provides variable TTF and WOFF2 files for applications that support the full 300–700 range.
+
+The family includes 22 weight-matched arrows (← ↑ → ↓ ↔ ↕ ↖ ↗ ↘ ↙ ⇐ ⇑ ⇒ ⇓ ⇔ ⇕ ⟵ ⟶ ⟷ ⟸ ⟹ ⟺),
+status markers (● ○ ■ □), continuation marks (⋮ ⋯) and complete sets of superscript
+and subscript digits with plus, minus and equals signs. Labels such as `2H₂ + O₂ → 2H₂O`
+stay in one face. Other arrows and color emoji use the separate fallback faces.
 
 Digits are proportional by default. For example, `111` takes less space than `888`.
 XY value labels and the numeric columns of pie legends use tabular figures to align digits.

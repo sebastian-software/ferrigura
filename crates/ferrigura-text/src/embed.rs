@@ -1118,7 +1118,7 @@ mod selection_tests {
             .resolve("primary", FontWeight::Normal, FontStyle::Normal)
             .unwrap();
         let runs = [Run {
-            text: "→",
+            text: "↨",
             face: &primary,
         }];
         let buckets = collect_face_buckets(&runs, true).unwrap();
@@ -1128,7 +1128,7 @@ mod selection_tests {
             .find(|bucket| bucket.face.family_name() == "arrows")
             .unwrap();
         assert!(!arrows.is_metric_only);
-        assert_eq!(arrows.non_ascii, vec!['→']);
+        assert_eq!(arrows.non_ascii, vec!['↨']);
         let primary_bucket = buckets
             .iter()
             .find(|bucket| bucket.face.family_name() == "primary")
@@ -1229,7 +1229,7 @@ mod cache_tests {
     #[test]
     fn cache_preserves_output_and_normalizes_effective_characters() {
         let cache = Arc::new(SubsetCache::default());
-        for text in ["", "a\nb", "a\n b", "→", "Hello"] {
+        for text in ["", "a\nb", "a\n b", "↨", "Hello"] {
             let runs = [Run {
                 text,
                 face: regular(),
@@ -1459,7 +1459,7 @@ mod cache_tests {
             let primary = registry
                 .resolve("primary", FontWeight::Normal, FontStyle::Normal)
                 .unwrap();
-            for text in ["", "→", "Hello →"] {
+            for text in ["", "↨", "Hello ↨"] {
                 let runs = [Run {
                     text,
                     face: &primary,

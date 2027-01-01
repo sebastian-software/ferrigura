@@ -453,7 +453,7 @@ const fn sans(index: usize, weight: FontWeight, style: FontStyle, file_name: &'s
 }
 
 // Each weight is a pair of upright and italic instances from the same axis position.
-static SANS: [Face; 12] = [
+static SANS: [Face; 10] = [
     sans(
         0,
         FontWeight::Number(300),
@@ -492,36 +492,24 @@ static SANS: [Face; 12] = [
     ),
     sans(
         6,
-        FontWeight::Number(575),
-        FontStyle::Normal,
-        "FerriguraSans-575.ttf",
-    ),
-    sans(
-        7,
-        FontWeight::Number(575),
-        FontStyle::Italic,
-        "FerriguraSans-575Italic.ttf",
-    ),
-    sans(
-        8,
         FontWeight::Number(600),
         FontStyle::Normal,
         "FerriguraSans-SemiBold.ttf",
     ),
     sans(
-        9,
+        7,
         FontWeight::Number(600),
         FontStyle::Italic,
         "FerriguraSans-SemiBoldItalic.ttf",
     ),
     sans(
-        10,
+        8,
         FontWeight::Bold,
         FontStyle::Normal,
         "FerriguraSans-Bold.ttf",
     ),
     sans(
-        11,
+        9,
         FontWeight::Bold,
         FontStyle::Italic,
         "FerriguraSans-BoldItalic.ttf",
@@ -541,7 +529,7 @@ static ATKINSON_MONO_REGULAR: Face = Face {
     font: OnceLock::new(),
     plans: ShapePlans::new(),
     meta: SharedFaceMeta::new(),
-    data: FontData::Default(12),
+    data: FontData::Default(10),
 };
 
 static ATKINSON_MONO_ITALIC: Face = Face {
@@ -557,7 +545,7 @@ static ATKINSON_MONO_ITALIC: Face = Face {
     font: OnceLock::new(),
     plans: ShapePlans::new(),
     meta: SharedFaceMeta::new(),
-    data: FontData::Default(13),
+    data: FontData::Default(11),
 };
 
 static ATKINSON_MONO_BOLD: Face = Face {
@@ -573,7 +561,7 @@ static ATKINSON_MONO_BOLD: Face = Face {
     font: OnceLock::new(),
     plans: ShapePlans::new(),
     meta: SharedFaceMeta::new(),
-    data: FontData::Default(14),
+    data: FontData::Default(12),
 };
 
 static ATKINSON_MONO_BOLD_ITALIC: Face = Face {
@@ -589,7 +577,7 @@ static ATKINSON_MONO_BOLD_ITALIC: Face = Face {
     font: OnceLock::new(),
     plans: ShapePlans::new(),
     meta: SharedFaceMeta::new(),
-    data: FontData::Default(15),
+    data: FontData::Default(13),
 };
 
 // The default mono designs as the faces of code spans: the same files, marked so that a run in
@@ -607,7 +595,7 @@ static CODE_REGULAR: Face = Face {
     font: OnceLock::new(),
     plans: ShapePlans::new(),
     meta: SharedFaceMeta::new(),
-    data: FontData::Default(12),
+    data: FontData::Default(10),
 };
 
 static CODE_ITALIC: Face = Face {
@@ -623,7 +611,7 @@ static CODE_ITALIC: Face = Face {
     font: OnceLock::new(),
     plans: ShapePlans::new(),
     meta: SharedFaceMeta::new(),
-    data: FontData::Default(13),
+    data: FontData::Default(11),
 };
 
 static CODE_BOLD: Face = Face {
@@ -639,7 +627,7 @@ static CODE_BOLD: Face = Face {
     font: OnceLock::new(),
     plans: ShapePlans::new(),
     meta: SharedFaceMeta::new(),
-    data: FontData::Default(14),
+    data: FontData::Default(12),
 };
 
 static CODE_BOLD_ITALIC: Face = Face {
@@ -655,7 +643,7 @@ static CODE_BOLD_ITALIC: Face = Face {
     font: OnceLock::new(),
     plans: ShapePlans::new(),
     meta: SharedFaceMeta::new(),
-    data: FontData::Default(15),
+    data: FontData::Default(13),
 };
 
 /// The arrows block of Noto Sans Math 3.000 (U+2190-21FF). It has one style, so every weight and
@@ -674,7 +662,7 @@ static NOTO_MATH_ARROWS: Face = Face {
     font: OnceLock::new(),
     plans: ShapePlans::new(),
     meta: SharedFaceMeta::new(),
-    data: FontData::Default(16),
+    data: FontData::Default(14),
 };
 
 /// Noto Sans Symbols 2 cut to the text-default code points of U+2600-27BF. Like the arrows, one
@@ -692,7 +680,7 @@ static NOTO_SANS_SYMBOLS2_TEXT: Face = Face {
     font: OnceLock::new(),
     plans: ShapePlans::new(),
     meta: SharedFaceMeta::new(),
-    data: FontData::Default(17),
+    data: FontData::Default(15),
 };
 
 /// Twemoji Mozilla 0.7.0 (COLRv0) cut to the emoji-presentation code points it covers. Its color
@@ -710,11 +698,11 @@ static TWEMOJI_EMOJI: Face = Face {
     font: OnceLock::new(),
     plans: ShapePlans::new(),
     meta: SharedFaceMeta::new(),
-    data: FontData::Default(18),
+    data: FontData::Default(16),
 };
 
 /// Ferrigura Sans, Atkinson Hyperlegible Mono, arrows, symbols and emoji in package order.
-pub static FACES: [&Face; 19] = [
+pub static FACES: [&Face; 17] = [
     &SANS[0],
     &SANS[1],
     &SANS[2],
@@ -725,8 +713,6 @@ pub static FACES: [&Face; 19] = [
     &SANS[7],
     &SANS[8],
     &SANS[9],
-    &SANS[10],
-    &SANS[11],
     &ATKINSON_MONO_REGULAR,
     &ATKINSON_MONO_ITALIC,
     &ATKINSON_MONO_BOLD,
@@ -788,9 +774,8 @@ pub fn face(family: FontFamily, weight: FontWeight, style: FontStyle) -> &'stati
                 ..=399 => 0,
                 400 => 2,
                 401..=500 => 4,
-                501..=575 => 6,
-                576..=600 => 8,
-                _ => 10,
+                501..=600 => 6,
+                _ => 8,
             };
             &SANS[pair + usize::from(style == FontStyle::Italic)]
         }
@@ -804,5 +789,29 @@ pub fn face(family: FontFamily, weight: FontWeight, style: FontStyle) -> &'stati
         // Registered faces are resolved by FontRegistry; this compatibility helper only
         // selects default faces.
         (FontFamily::Registered, _, _) => &UNRESOLVED_REGISTERED,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sans_descriptors_match_the_packaged_font_tables() {
+        crate::defaults::load_fixtures();
+        for (index, bundled) in SANS.iter().enumerate() {
+            let font = FontRef::new(bundled.data()).unwrap();
+            let os2 = font.os2().unwrap();
+            let weight = FontWeight::Number(os2.us_weight_class());
+            let style = if os2.fs_selection().bits() & 1 == 1 {
+                FontStyle::Italic
+            } else {
+                FontStyle::Normal
+            };
+            let expected = sans(index, weight, style, bundled.file_name());
+            let selected = face(expected.family(), expected.weight(), expected.style());
+            assert_eq!(selected.file_name(), expected.file_name());
+            assert_eq!(selected.data(), expected.data());
+        }
     }
 }

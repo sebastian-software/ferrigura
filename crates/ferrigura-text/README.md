@@ -11,7 +11,7 @@ family list. The returned `Arc<Face>` owns its font bytes and fallback faces; it
 the registry is dropped. The diagram renderer accepts the same inputs through `Renderer::builder`
 and uses the verified defaults when the host supplies no fonts.
 
-The crate makes no network requests. To use the defaults, pass a directory with the 19
+The crate makes no network requests. To use the defaults, pass a directory with the 17
 verified TTF files to `defaults::load_directory` or set `FERRIGURA_FONT_DIR`. Alternatively,
 populate the shared cache by rendering once with the CLI. Set `FERRIGURA_FONT_CACHE` to choose the cache directory. A host can also call
 `defaults::ensure_with` with a callback that supplies the pinned JSON bytes on a cache miss.

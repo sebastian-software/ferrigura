@@ -94,14 +94,14 @@ test('catalog rejects duplicate families, duplicate designs and unsafe archive p
 
 test('default bundle preserves every font and notice in deterministic order', async () => {
   const { path, bytes } = await defaultFonts();
-  assert.equal(bytes.length, 2_736_338);
-  assert.equal(hash(bytes), '13eb421fe44b242d180fec6c719c03b5639e6ed3717b354bbef48317ee86c080');
+  assert.equal(bytes.length, 2_596_933);
+  assert.equal(hash(bytes), '517c9d1233675dfc2d7bfb83d20aba7c96ecc84bb82a7ee52801b3052d917dbe');
   assert.equal(path, `fonts/defaults/1.1.0/${hash(bytes)}.json`);
   const { schemaVersion, fonts, notices } = JSON.parse(bytes);
   assert.equal(schemaVersion, 1);
   const root = new URL('../../crates/ferrigura-text/tests/fixtures/defaults/', import.meta.url);
   const names = (await readdir(new URL('fonts/', root))).sort();
-  assert.equal(fonts.length, 19);
+  assert.equal(fonts.length, 17);
   assert.deepEqual(
     fonts.map(({ fileName }) => fileName),
     names.filter((name) => name.endsWith('.ttf'))

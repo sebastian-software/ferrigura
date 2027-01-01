@@ -74,12 +74,12 @@ fn the_fallback_faces_are_the_arrows_then_the_text_symbols_then_the_emoji() {
 
 #[test]
 fn a_text_is_split_by_the_face_that_draws_each_character() {
-    let stretches = stretches_in_sans("a→♥😀b");
+    let stretches = stretches_in_sans("a↨♥😀b");
     assert_eq!(
         stretches,
         [
             ("a".to_owned(), FontFamily::Sans),
-            ("→".to_owned(), FontFamily::Arrows),
+            ("↨".to_owned(), FontFamily::Arrows),
             ("♥".to_owned(), FontFamily::TextSymbols),
             ("😀".to_owned(), FontFamily::Emoji),
             ("b".to_owned(), FontFamily::Sans),
@@ -154,7 +154,7 @@ fn the_text_faces_keep_the_characters_they_cover() {
 fn the_fallback_faces_are_not_split_again() {
     for symbol in [arrows(), text_symbols(), emoji()] {
         let stretches = fallback_runs(Run {
-            text: "→♥😀",
+            text: "↨♥😀",
             face: symbol,
         });
         assert_eq!(stretches.len(), 1, "{}", symbol.file_name());
@@ -202,7 +202,7 @@ fn the_emoji_and_symbol_faces_draw_with_the_advances_of_their_faces() {
 
 #[test]
 fn a_line_with_symbols_and_emoji_is_the_sum_of_its_stretches() {
-    let text = "a♥ 😀 b→";
+    let text = "a♥ 😀 b↨";
     let whole = measure(regular(), text, 14.0).expect("measures");
     let parts: f64 = fallback_runs(Run {
         text,
@@ -257,7 +257,7 @@ fn an_embedded_emoji_subset_keeps_its_color_tables_and_only_its_glyphs() {
 #[test]
 fn an_embedded_fallback_names_follow_the_order_of_the_faces() {
     let runs = [Run {
-        text: "a→♥😀",
+        text: "a↨♥😀",
         face: regular(),
     }];
     let families = embed_runs(&runs).expect("embeds");

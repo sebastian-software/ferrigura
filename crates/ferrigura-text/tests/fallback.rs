@@ -16,7 +16,7 @@ use support::{chromium, default_face, entries, face_for, number, size_of, style_
 /// `extents` section.
 const TOLERANCE: f64 = 0.001;
 
-/// The arrows block, which the symbol face covers and the text faces do not.
+/// The entire arrows block is available through the fallback face.
 fn arrows() -> impl Iterator<Item = char> {
     (0x2190..=0x21FF).filter_map(char::from_u32)
 }
@@ -50,24 +50,37 @@ fn anchor_shift(anchor: &str, width: f64) -> f64 {
 }
 
 #[test]
-fn the_symbol_face_covers_the_arrows_block_and_the_text_faces_do_not() {
+fn sans_draws_common_arrows_and_the_symbol_face_covers_the_whole_block() {
     for character in arrows() {
         assert!(symbols().covers(character), "{character:?} is not covered");
-        for text_face in [
-            regular(),
-            default_face(FontFamily::Sans, FontWeight::Bold, FontStyle::Italic),
-            default_face(FontFamily::Mono, FontWeight::Normal, FontStyle::Normal),
-        ] {
-            assert!(!text_face.covers(character), "{character:?} is covered");
+        let native = "←↑→↓↔↕↖↗↘↙⇐⇑⇒⇓⇔⇕".contains(character);
+        for text_face in ferrigura_text::fonts::FACES {
+            match text_face.family() {
+                FontFamily::Sans => assert_eq!(text_face.covers(character), native),
+                FontFamily::Mono => assert!(!text_face.covers(character)),
+                _ => {}
+            }
         }
     }
+    let text = "2H₂ + O₂ → 2H₂O ⋯ ● ○ ■ □ ⇔ 10⁻⁵ ⟵⟶⟷⟸⟹⟺";
+    let runs = [Run {
+        text,
+        face: regular(),
+    }];
+    assert_eq!(fallback_runs(runs[0]).len(), 1);
+    let embedded = embed_runs(&runs).unwrap();
+    assert_eq!(embedded.len(), 1);
+    assert_eq!(
+        measure_data(&base64_of(&embedded[0].css), text, 16.0).unwrap(),
+        measure(regular(), text, 16.0).unwrap()
+    );
     assert!(regular().covers('a'));
     assert!(!symbols().covers('a'));
 }
 
 #[test]
 fn a_run_is_split_where_the_text_face_lacks_an_arrow() {
-    let text = "a→b↔c";
+    let text = "a↨b↩c";
     let stretches = fallback_runs(Run {
         text,
         face: regular(),
@@ -80,9 +93,9 @@ fn a_run_is_split_where_the_text_face_lacks_an_arrow() {
         shape,
         [
             ("a", false),
-            ("→", true),
+            ("↨", true),
             ("b", false),
-            ("↔", true),
+            ("↩", true),
             ("c", false)
         ]
     );
@@ -102,7 +115,7 @@ fn text_without_arrows_and_empty_text_keep_one_run() {
         assert_eq!(stretches[0].face.family(), FontFamily::Sans);
     }
     let arrows_only = fallback_runs(Run {
-        text: "→→",
+        text: "↨↨",
         face: regular(),
     });
     assert_eq!(arrows_only.len(), 1, "a run of arrows is one stretch");
@@ -112,8 +125,8 @@ fn text_without_arrows_and_empty_text_keep_one_run() {
 #[test]
 fn an_arrow_has_the_advance_of_the_symbol_face() {
     for size in [12.0, 14.0, 18.5] {
-        let through_fallback = measure(regular(), "→", size).expect("measures");
-        let through_symbols = measure_data(symbols().data(), "→", size).expect("measures");
+        let through_fallback = measure(regular(), "↨", size).expect("measures");
+        let through_symbols = measure_data(symbols().data(), "↨", size).expect("measures");
         assert_eq!(through_fallback, through_symbols, "{size} px");
     }
 }
@@ -242,7 +255,7 @@ fn wrapped_lines_with_arrows_match_mermaid_in_chromium() {
 #[test]
 fn an_embedded_symbol_subset_names_both_families_and_draws_the_arrows() {
     let runs = [Run {
-        text: "a→b",
+        text: "a↨b",
         face: regular(),
     }];
     let families = embed_runs(&runs).expect("embeds");
@@ -261,8 +274,8 @@ fn an_embedded_symbol_subset_names_both_families_and_draws_the_arrows() {
     // The symbol subset holds the arrow and measures it as the default face does.
     let data = base64_of(&symbol.css);
     assert_eq!(
-        measure_data(&data, "→", 14.0).expect("measures"),
-        measure(symbols(), "→", 14.0).expect("measures")
+        measure_data(&data, "↨", 14.0).expect("measures"),
+        measure(symbols(), "↨", 14.0).expect("measures")
     );
     assert!(data.len() < symbols().data().len(), "the subset is smaller");
     assert!(
@@ -303,10 +316,10 @@ fn a_run_with_arrows_snaps_once_as_a_whole() {
     // what Chromium gives (29.46875 px). Snapping each stretch would give 29.484375 px, as three
     // separate `tspan`s do.
     let text = "a→b";
-    let whole = layout_width(measure(regular(), text, 14.0).expect("measures"));
+    let whole = layout_width(measure(face_for("sans-regular"), text, 14.0).expect("measures"));
     let stretches: f64 = fallback_runs(Run {
         text,
-        face: regular(),
+        face: face_for("sans-regular"),
     })
     .iter()
     .map(|stretch| layout_width(measure(stretch.face, stretch.text, 14.0).expect("measures")))

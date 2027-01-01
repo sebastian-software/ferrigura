@@ -36,7 +36,7 @@ fn designs(text: &str, face: &Face) -> Vec<(String, String)> {
 
 #[test]
 fn every_default_weight_and_slant_keeps_greek_in_the_requested_design() {
-    for weight in [300, 400, 500, 575, 600, 700] {
+    for weight in [300, 400, 500, 600, 700] {
         for style in [FontStyle::Normal, FontStyle::Italic] {
             let face = sans(FontWeight::Number(weight), style);
             let text = "aζθΆΦb";

@@ -16,9 +16,9 @@ use std::{
 };
 
 /// SHA-256 of the immutable defaults JSON, including its attribution and licenses.
-pub const SHA256: &str = "13eb421fe44b242d180fec6c719c03b5639e6ed3717b354bbef48317ee86c080";
+pub const SHA256: &str = "517c9d1233675dfc2d7bfb83d20aba7c96ecc84bb82a7ee52801b3052d917dbe";
 /// Length bound for the download and on-disk object.
-pub const SIZE: usize = 2_736_338;
+pub const SIZE: usize = 2_596_933;
 
 static FONTS: OnceLock<Faces> = OnceLock::new();
 
@@ -50,18 +50,16 @@ impl Faces {
 
 // File identities in FACES order. Verify directory inputs as strictly as the CDN object.
 const HASHES: [&str; FACES.len()] = [
-    "833dd629a1c45ffdb36a6ae290a12e4e027849ad2eee1feab3ad35ce09c2b400", // FerriguraSans-Light.ttf
-    "5ddfede9653480418b0465243844f5acaf23a0c494eb3b39b30f6a53fe8c501d", // FerriguraSans-LightItalic.ttf
-    "57158e5ef7cc0786ab2ae8bb96e8e7611f56dbd96c09a4d71b07ea7fc77861eb", // FerriguraSans-Regular.ttf
-    "8944fbdcc99d3e3405fbbec1d2e381bd2bbc5a22d6b24db3a351155a1ecfa683", // FerriguraSans-Italic.ttf
-    "56b4df95ba286287841ab3da6e105ef78638bda51942c9f5301c00f95cc988a8", // FerriguraSans-Medium.ttf
-    "a88ee35e955abe2a44b02f6561bc5a69c6f232e2353473544e44207746b5ac96", // FerriguraSans-MediumItalic.ttf
-    "9aff4bd3167478aa44fae4bf444c28339a420b64f000d1db9c56a6b6b90d933f", // FerriguraSans-575.ttf
-    "139e88bddf166ff87ef87f04b7d4b6d1db2db806aef6de1f690175cdf30df6ef", // FerriguraSans-575Italic.ttf
-    "3d53c15f3c6381596a94878ebd311a1e40fb9862e8148ebecca0c179b4de1e74", // FerriguraSans-SemiBold.ttf
-    "12fbd512cb96cb247c782a665dd53d2f25c2e967bf6a244f6721d032f0a964da", // FerriguraSans-SemiBoldItalic.ttf
-    "968b6eb097ec813845c36b247ed703f13946595e8d3dd7c0984ea28c4ab76872", // FerriguraSans-Bold.ttf
-    "7ff381e41ee1949e17e5dc1e1cd0ff3304526571bb29ac5c5dbcb52f4cbfd99b", // FerriguraSans-BoldItalic.ttf
+    "726ff330e7d4e8223b90f9f0c0e95514dfb69b34cf98b8dea2225c31d57d09a2", // FerriguraSans-Light.ttf
+    "0d3c8e2cf42210eb443f708e7e08b5a7d9555f621ce0b1c8a6b3a1971db81594", // FerriguraSans-LightItalic.ttf
+    "188db4d7e399e27eda7f6c1e27d0547722c1943e5fe65748e2438e0c85d2d9d7", // FerriguraSans-Regular.ttf
+    "dc0e646cd1d7d2c3b303c168756c0f7bd375c13503698690b49378dc5d298ebd", // FerriguraSans-Italic.ttf
+    "0d4d9a5387e45da8f9ad8e928786ce24d81d5c2a83732d4c27fb723edbdae3e2", // FerriguraSans-Medium.ttf
+    "992f62a7054ff2e6bcd14430892bcb436fb9c4cb49a476edb4464c8336706194", // FerriguraSans-MediumItalic.ttf
+    "20d0e19ba18a190aacae4f356d5eba7760fca3a51d0d2b0e4910a555977839ac", // FerriguraSans-SemiBold.ttf
+    "47ec8e6a595b65a771e6921d68c7c311c1b234510824b4c6b4540f542958805b", // FerriguraSans-SemiBoldItalic.ttf
+    "b87c2133b7d61176349ac5a1df36b01ebc085cb6fb5f2910fe6a3c21532b058f", // FerriguraSans-Bold.ttf
+    "e60ab7ca50f1703281667d2aaaf9221be5c29f87dfad16c2bf34070de58277f7", // FerriguraSans-BoldItalic.ttf
     "2c9a7b9fabebd5c746a808d8a1ef2f52e618850caad6ec4fd9f5c48f56e1c1af", // AtkinsonHyperlegibleMono-Regular.ttf
     "356060ab70ae62e4460dd824ec1b734af24e5c3355a8302700151d35d1382dd4", // AtkinsonHyperlegibleMono-Italic.ttf
     "51ad68fafd7ec68051f64983c9c23182a7084268b5cdb0a154dbd53ade079da6", // AtkinsonHyperlegibleMono-Bold.ttf

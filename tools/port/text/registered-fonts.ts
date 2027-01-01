@@ -49,9 +49,9 @@ for (const size of [16, 32]) {
     ],
     fallbacks: ['Fallback'],
     runs: [
-      { family: 'Primary', text: '→', weight: 700 },
-      { family: 'Primary', text: ' →', style: 'italic' },
-      { family: 'Primary', text: ' →' },
+      { family: 'Primary', text: '↨', weight: 700 },
+      { family: 'Primary', text: ' ↨', style: 'italic' },
+      { family: 'Primary', text: ' ↨' },
     ],
   });
 }
@@ -72,7 +72,7 @@ cases.push({
   size: 16,
   fonts: [primary, arrows],
   fallbacks: ['Fallback'],
-  runs: [{ family: 'Primary', text: '→' }],
+  runs: [{ family: 'Primary', text: '↨' }],
 });
 cases.push({
   name: 'mono-italic',

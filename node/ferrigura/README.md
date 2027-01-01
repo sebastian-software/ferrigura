@@ -45,7 +45,7 @@ separate ELK and TALA notices. See the
 
 ## Font embedding
 
-When you omit fonts or pass `fonts: []`, Ferrigura reads the 19 verified
+When you omit fonts or pass `fonts: []`, Ferrigura reads the 17 verified
 default faces from `FERRIGURA_FONT_DIR` if set. Otherwise it checks the shared
 cache. Set `FERRIGURA_FONT_CACHE` to choose the cache directory.
 

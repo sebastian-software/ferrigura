@@ -5,9 +5,11 @@ import { fileURLToPath } from 'node:url';
 
 const input = process.argv.slice(2);
 const isBase = input[0] === '--base';
-const [binary, directory, ...extra] = isBase ? input.slice(1) : input;
+const [binary, directory, ...extra] = isBase ? input.slice(2) : input;
 if (!binary || !directory || extra.length) {
-  throw new Error('Usage: node visual/render.mjs [--base] <ferrigura binary> <new directory>');
+  throw new Error(
+    'Usage: node visual/render.mjs [--base <checkout>] <ferrigura binary> <new directory>'
+  );
 }
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
@@ -55,7 +57,10 @@ await mkdir(directory);
 const env = {
   ...process.env,
   FERRIGURA_OFFLINE: '1',
-  FERRIGURA_FONT_DIR: join(root, 'crates/ferrigura-text/tests/fixtures/defaults/fonts'),
+  FERRIGURA_FONT_DIR: join(
+    isBase ? resolve(input[1]) : root,
+    'crates/ferrigura-text/tests/fixtures/defaults/fonts'
+  ),
 };
 // The base does not draw a diagram type that the change adds: its case starts from nothing.
 const NOTHING = '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>';

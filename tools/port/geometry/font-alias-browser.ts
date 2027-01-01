@@ -198,6 +198,12 @@ try {
     );
   }
   await page.setContent(
+    await readFile(join(repositoryRoot, 'target/font-alias-browser/default-quadrant.svg'), 'utf8')
+  );
+  const defaultAxis = page.locator('g.labels text').filter({ hasText: 'Reach' });
+  assert.match((await defaultAxis.textContent()) ?? '', /Reach ⟶/u);
+  assert.equal(await defaultAxis.locator('tspan[class^="fg-notdef-"]').count(), 0);
+  await page.setContent(
     await readFile(join(repositoryRoot, 'target/font-alias-browser/missing-quadrant.svg'), 'utf8')
   );
   const axis = page.locator('g.labels text').filter({ hasText: 'Reach' });

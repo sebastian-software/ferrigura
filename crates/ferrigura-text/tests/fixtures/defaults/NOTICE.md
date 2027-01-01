@@ -13,8 +13,8 @@ hinting dropped, some name records kept); the cut is made by `pnpm -C tools/port
 | `NotoSansMath-Regular-Arrows.ttf`          | The arrows, U+2190-21FF (112 glyphs)                                        | Noto Sans Math 3.000, `googlefonts/ttf/NotoSansMath-Regular.ttf`, see `fonts/OFL-NotoSansMath.txt`                                                                                                         | SIL Open Font License 1.1: `fonts/OFL-NotoSansMath.txt`           | `fe380412e05c2cca4b712644c58ed38ed7b1e3153bc483a8b38725fa487b8830` | `e58bb5269af4dde2fb5fec207f9794b227ddae597dd56a50fd86224d72d2ed36` |
 
 Ferrigura Sans is derived from Jacob Perez's Lexica Ultralegible, based on Atkinson Hyperlegible.
-The default package uses six static weights in upright and italic, with additional Greek drawings.
-The original copyright and SIL Open Font License are in `fonts/OFL-Lexica.txt`. The code font,
+The default package uses five static weights in upright and italic, with additional Greek drawings.
+The original and additional copyright notices and the SIL Open Font License are in `fonts/OFL-Lexica.txt`. The code font,
 Atkinson Hyperlegible Mono, is covered by `fonts/OFL-AtkinsonMono.txt`.
 
 ## Attribution

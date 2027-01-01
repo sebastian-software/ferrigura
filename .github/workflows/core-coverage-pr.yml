@@ -55,7 +55,8 @@ jobs:
           if [ -n "${{ matrix.features }}" ]; then
             args+=(--features "${{ matrix.features }}")
           fi
-          python3 scripts/core-coverage.py --root .baseline "${args[@]}" --output-dir "target/${{ matrix.crate }}-base"
+          FERRIGURA_FONT_DIR="$PWD/.baseline/crates/ferrigura-text/tests/fixtures/defaults/fonts" \
+            python3 scripts/core-coverage.py --root .baseline "${args[@]}" --output-dir "target/${{ matrix.crate }}-base"
           python3 scripts/core-coverage.py "${args[@]}" --output-dir "target/${{ matrix.crate }}-merge"
           {
             echo "### ${{ matrix.crate }} (base)"

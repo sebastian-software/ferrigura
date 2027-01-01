@@ -32,7 +32,7 @@ function ensureDefaults() {
       throw new Error('offline default font cache miss: warm the cache or supply fonts explicitly');
     }
     const status = new Int32Array(new SharedArrayBuffer(4));
-    const bytes = new Uint8Array(new SharedArrayBuffer(2_736_338));
+    const bytes = new Uint8Array(new SharedArrayBuffer(2_596_933));
     const worker = new Worker(new URL('./default-fonts.mjs', import.meta.url), {
       workerData: { digest, bytes, status },
       execArgv: [],

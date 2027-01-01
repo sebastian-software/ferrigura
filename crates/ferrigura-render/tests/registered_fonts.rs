@@ -152,3 +152,40 @@ fn a_family_that_is_not_registered_is_reported() {
         .expect_err("the family has no face");
     assert!(error.to_string().contains("Unknown Sans"), "{error}");
 }
+
+#[test]
+fn pie_title_uses_the_registered_primary_instead_of_the_default_semibold() {
+    let setup = Setup::new();
+    let diagram =
+        ferrigura_syntax::pie::parse("pie title Orders\n\"Open\" : 2\n\"Closed\" : 3").unwrap();
+    let svg = ferrigura_render::pie::render(&setup.context(&diagram, &setup.config.pie)).unwrap();
+    assert!(text_tag(&svg, "Orders").contains(r#"font-weight="400""#));
+    assert!(svg.contains(&format!("var({})", setup.variable(FontWeight::Normal))));
+    assert!(!svg.contains("font-weight:600"));
+}
+
+#[test]
+fn strong_words_inherit_explicit_weights_except_for_semibold_headers() {
+    use ferrigura_model::flowchart::LabelType;
+    use ferrigura_render::unified::label::{Anchor, LabelSpec, layout_inheriting};
+
+    let spec = LabelSpec {
+        fonts: ferrigura_render::fonts::FontContext::bundled(),
+        text: "Total **cost**",
+        label_type: LabelType::Markdown,
+        width: 200.0,
+        is_node: true,
+        anchor: Anchor::Middle,
+        wrap_in_style: true,
+        add_background: false,
+        styles: &[],
+        font_size: 16.0,
+        title: false,
+    };
+    for (weight, strong) in [(300, 300), (500, 500), (600, 700)] {
+        let layout = layout_inheriting(&spec, Some(FontWeight::Number(weight))).unwrap();
+        let runs = &layout.lines[0].runs;
+        assert_eq!(runs.first().unwrap().weight.css_value(), weight);
+        assert_eq!(runs.last().unwrap().weight.css_value(), strong);
+    }
+}
