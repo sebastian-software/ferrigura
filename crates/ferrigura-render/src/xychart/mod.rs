@@ -209,14 +209,6 @@ pub fn render_with_tone(
     }
     let data = config::chart_data(diagram);
 
-    // A chart without a plot is an error. Mermaid 12 failed here reading `labelData`
-    // (`xychartRenderer.ts` 17); Mermaid 13 rejects it with the message of the builder's own check
-    // (`XYCHART_NO_PLOT`).
-    let first = data.plots.first().ok_or_else(|| {
-        RenderError::Layout("No Plot to render, please provide a plot with some data".to_owned())
-    })?;
-    let label_data: Vec<Option<f64>> = first.data().iter().map(|point| point.y).collect();
-
     let mut guides = builder::Guides::default();
     let shapes = builder::build(&config, &data, &theme, &mut guides)?;
     let mixed = !guides.points.is_empty() && !config.show_data_label;
@@ -384,14 +376,9 @@ pub fn render_with_tone(
                 }
                 // A legend marker is a rectangle too, and carries no value.
                 if config.show_data_label && plot {
-                    for label in data_labels(
-                        bars,
-                        &label_data,
-                        &config,
-                        &theme,
-                        guides.zero,
-                        &outside_label_fill,
-                    )? {
+                    for label in
+                        data_labels(bars, &config, &theme, guides.zero, &outside_label_fill)
+                    {
                         texts.push(label.text.clone());
                         let mut element = label.element(&primary);
                         if let (Some(drawing), Some(timing)) =
@@ -846,26 +833,16 @@ impl DataLabel {
 /// of a label outside. Only bars carry data labels.
 fn data_labels(
     bars: &[RectElem],
-    label_data: &[Option<f64>],
     config: &builder::interfaces::ChartConfig,
     theme: &builder::interfaces::ThemeConfig,
     zero: Option<f64>,
     outside_fill: &str,
-) -> Result<Vec<DataLabel>, RenderError> {
-    // `labelData[i].toString()` for every bar, before the filter.
-    let mut items: Vec<(&RectElem, String)> = Vec::with_capacity(bars.len());
-    for (index, rect) in bars.iter().enumerate() {
-        let value = label_data.get(index).copied().flatten().ok_or_else(|| {
-            RenderError::Layout(
-                "Cannot read properties of undefined (reading 'toString')".to_owned(),
-            )
-        })?;
-        items.push((rect, js_number(value)));
-    }
+) -> Vec<DataLabel> {
     // A bar of the value zero has no length on an axis that holds zero, and still has a label.
     let along = |length: f64| length > 0.0 || (zero.is_some() && length == 0.0);
-    let valid: Vec<(&RectElem, String)> = items
-        .into_iter()
+    let valid: Vec<(&RectElem, String)> = bars
+        .iter()
+        .filter_map(|rect| rect.value.map(|value| (rect, js_number(value))))
         .filter(|(rect, _)| {
             if config.horizontal {
                 along(rect.width) && rect.height > 0.0
@@ -875,7 +852,7 @@ fn data_labels(
         })
         .collect();
     if valid.is_empty() {
-        return Ok(Vec::new());
+        return Vec::new();
     }
 
     let all_outside = config.show_data_label_outside_bar;
@@ -887,7 +864,7 @@ fn data_labels(
             .map(|(rect, _)| rect.height * 0.7)
             .fold(f64::INFINITY, f64::min);
         let font = js_floor(thickness.min(DATA_LABEL_SIZE));
-        Ok(valid
+        valid
             .iter()
             .map(|(rect, label)| {
                 // A label stands at the value end of its bar: the left one of a negative value.
@@ -908,7 +885,7 @@ fn data_labels(
                     font_size: font,
                 }
             })
-            .collect())
+            .collect()
     } else {
         // The size at which the label is as wide as its bar, by the reference's estimate.
         let across = valid
@@ -919,7 +896,7 @@ fn data_labels(
             })
             .fold(f64::INFINITY, f64::min);
         let font = js_floor(across.min(DATA_LABEL_SIZE));
-        Ok(valid
+        valid
             .iter()
             .map(|(rect, label)| {
                 // A label stands at the value end of its bar: the lower one of a negative value.
@@ -941,7 +918,7 @@ fn data_labels(
                     font_size: font,
                 }
             })
-            .collect())
+            .collect()
     }
 }
 
@@ -991,6 +968,7 @@ mod tests {
 
     fn bar(x: f64, y: f64, width: f64, height: f64) -> RectElem {
         RectElem {
+            value: None,
             x,
             y: Some(y),
             width,

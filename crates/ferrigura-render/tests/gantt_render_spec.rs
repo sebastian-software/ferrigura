@@ -60,7 +60,7 @@ fn the_empty_group_comes_first_and_the_title_last() {
     );
     assert!(body(&svg).starts_with("<g></g><g"), "{svg}");
     assert!(
-        body(&svg).contains("<text x=\"460\" y=\"25\" class=\"titleText\""),
+        body(&svg).contains("<text x=\"10\" y=\"25\" class=\"titleText\""),
         "{svg}"
     );
     assert!(svg.ends_with(">Plan</text></svg>"), "{svg}");

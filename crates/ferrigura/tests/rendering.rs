@@ -3239,7 +3239,7 @@ fn boxes_take_width_classes_and_share_the_size_of_their_line() {
 
     // Siblings from top to bottom stand in one rank and share their height: their tops and
     // bottoms line up, a one-line box beside a two-line box.
-    let fan = "flowchart TD\n  open([Open]) --> cached{Cached?}\n  cached -->|yes| stored[Take the stored page]\n  cached -->|no| render[Render]\n";
+    let fan = "flowchart TD\n  open([Open]) --> cached{Cached?}\n  cached -->|yes| stored[Take the previously stored page]\n  cached -->|no| render[Render]\n";
     let svg = renderer.render_with(fan, &default(None)).unwrap();
     let (stored, render) = (node_size(&svg, "stored"), node_size(&svg, "render"));
     assert!(stored.1 > 46.0, "two lines: {stored:?}");
@@ -3247,7 +3247,7 @@ fn boxes_take_width_classes_and_share_the_size_of_their_line() {
     assert_eq!(node_middle(&svg, "stored").1, node_middle(&svg, "render").1);
     // A wrapped label in a box that grows to the width of its line wraps again where it fits on
     // fewer lines, and the box's height follows.
-    let rewrap = "flowchart LR\n  A[Start] --> B[Lay out another type]\n  A --> C[Measure_every_single_label]\n";
+    let rewrap = "flowchart LR\n  A[Start] --> B[Lay out another diagram]\n  A --> C[Measure_every_single_label]\n";
     let svg = renderer.render_with(rewrap, &default(None)).unwrap();
     assert_eq!(node_size(&svg, "B"), node_size(&svg, "C"));
     assert_eq!(node_size(&svg, "B").1, 46.0, "one line");
@@ -3388,4 +3388,92 @@ fn a_json_diagram_reads_its_settings_from_the_site_and_the_text() {
     assert_eq!(boxes(site.clone(), document), 2);
     let text = format!("%%{{init: {{\"json\": {{\"collapseDepth\": 0}}}}}}%%\n{document}");
     assert_eq!(boxes(site, &text), 1);
+}
+
+#[test]
+fn short_phrases_fit_in_both_processes_and_terminals() {
+    for shape in [
+        "[Reader opens a page]",
+        "([Reader opens a page])",
+        "[Take the stored page]",
+    ] {
+        let source = format!("flowchart TD\n  A{shape}\n");
+        let lines = |config: Value| {
+            let svg = render_default(&source, &config, None);
+            nodes(&svg).matches("text-outer-tspan row").count()
+        };
+        assert_eq!(lines(Value::empty_object()), 1, "{shape}");
+        // An explicitly chosen width still wins, even at the schema default.
+        assert_eq!(
+            lines(Value::from(
+                serde_json::json!({"flowchart":{"wrappingWidth":120}})
+            )),
+            2,
+            "{shape}"
+        );
+    }
+}
+
+#[test]
+fn cards_share_a_type_scale_and_honor_authored_sizes() {
+    let class = "classDiagram\n  class Book {\n    +String name\n  }\n";
+    let er = "erDiagram\n  BOOK {\n    string name PK\n  }\n";
+    for source in [class, er] {
+        let svg = render_default(source, &Value::empty_object(), None);
+        for size in [18, 16, 14] {
+            assert!(
+                nodes(&svg).contains(&format!("font-size:{size}px;")),
+                "{source}: {size}"
+            );
+        }
+    }
+    for source in [class, er, "json\n{\"name\":3}\n", "yaml\nname: 3\n"] {
+        for (settings, size) in [
+            (serde_json::json!({}), 16),
+            (serde_json::json!({"fontSize": 21}), 21),
+            (
+                serde_json::json!({"themeVariables": {"fontSize": "24px"}}),
+                24,
+            ),
+            (
+                serde_json::json!({"fontSize": 21, "themeVariables": {"fontSize": "14px"}}),
+                14,
+            ),
+        ] {
+            let svg = render_default(source, &Value::from(settings), None);
+            let body = if source == class || source == er {
+                nodes(&svg)
+            } else {
+                style_sheet(&svg)
+            };
+            assert!(
+                body.contains(&format!("font-size:{size}px;")),
+                "{source}: {size}"
+            );
+        }
+    }
+}
+
+#[test]
+fn only_automatic_value_axes_with_bars_expand_to_zero() {
+    let renderer = Renderer::new(&Value::empty_object());
+    for direction in ["", " horizontal"] {
+        let draw = |range: &str, plots: &str| {
+            let source = format!(
+                "xychart{direction}\n  x-axis [a, b]\n  y-axis \"Units\" {range}\n  {plots}\n"
+            );
+            renderer.render_with(&source, &default(None)).unwrap()
+        };
+        for (plots, range) in [
+            ("bar [45, 60]", "0 --> 60"),
+            ("bar [-60, -45]", "-60 --> 0"),
+            ("line [50, 60]\n  bar [45, 55]", "0 --> 60"),
+            ("bar [7, 7]", "0 --> 7"),
+            ("line [45, 60]", "45 --> 60"),
+        ] {
+            assert!(draw("", plots) == draw(range, plots), "{direction} {plots}");
+        }
+        // The same endpoints as the data can also be an explicit, cropped range.
+        assert!(draw("45 --> 60", "bar [45, 60]") != draw("", "bar [45, 60]"));
+    }
 }

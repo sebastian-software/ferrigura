@@ -403,7 +403,7 @@ fn chart_variables(
     set("pieTitleTextColor".into(), text);
     set("pieSectionTextColor".into(), series_text(tone));
     set("pieLegendTextColor".into(), text);
-    set("pieTitleTextSize".into(), "18px");
+    set("pieTitleTextSize".into(), "20px");
     set("pieSectionTextSize".into(), "14px");
     set("pieLegendTextSize".into(), "14px");
     // The quadrant chart: four tints of the palette parted by the background, muted labels.

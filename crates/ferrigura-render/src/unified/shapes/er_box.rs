@@ -22,8 +22,6 @@ const ROW_PADDING_Y: f64 = 5.0;
 const ROWS_PADDING_Y: f64 = 5.0;
 const ROW_MIN_HEIGHT: f64 = 32.0;
 const COLUMN_GAPS: [f64; 4] = [0.0, 8.0, 16.0, 12.0];
-const COMMENT_SCALE: f64 = 0.875;
-const ATTRIBUTE_SCALE: f64 = 0.875;
 const BADGE_PAD_X: f64 = 3.0;
 const BADGE_PAD_Y: f64 = 2.0;
 const BADGE_GAP: f64 = 4.0;
@@ -149,10 +147,11 @@ impl Row {
                 line(input, styles, text, size, is_type, f64::INFINITY).map(Some)
             }
         };
+        let detail = size * super::CARD_DETAIL_SCALE;
         let labels = [
             cell(&attribute.name, size, false)?,
-            cell(&parse_generic_types(&attribute.attr_type), size, true)?,
-            cell(&attribute.comment, size * COMMENT_SCALE, false)?,
+            cell(&parse_generic_types(&attribute.attr_type), detail, true)?,
+            cell(&attribute.comment, detail, false)?,
         ];
         let badges = attribute
             .keys
@@ -164,7 +163,7 @@ impl Row {
                     "UK" => "uk",
                     _ => "other",
                 };
-                let label = line(input, styles, key, size, false, f64::INFINITY)?;
+                let label = line(input, styles, key, detail, false, f64::INFINITY)?;
                 Ok(Badge { label, kind })
             })
             .collect::<Result<Vec<_>, RenderError>>()?;
@@ -210,8 +209,7 @@ pub(super) fn er_box(input: &ShapeInput<'_>) -> Result<ShapeOutput, RenderError>
         .filter(|declaration| !declaration.is_empty())
         .map(str::to_owned)
         .collect();
-    let font_size =
-        util::theme_number(&input.config.theme.font_size).unwrap_or(input.config.globals.font_size);
+    let font_size = input.config.globals.row_size(input.config.theme);
     // The name of an entity with no attributes wraps at `er.wrappingWidth` (Mermaid 13, D751);
     // the name of a table stays on one line.
     let bare = fields.is_none_or(|fields| fields.attributes.is_empty());
@@ -220,11 +218,18 @@ pub(super) fn er_box(input: &ShapeInput<'_>) -> Result<ShapeOutput, RenderError>
     } else {
         f64::INFINITY
     };
-    let name = line(input, &declarations, label, font_size, false, name_width)?;
+    let name = line(
+        input,
+        &declarations,
+        label,
+        font_size * super::CARD_NAME_SCALE,
+        false,
+        name_width,
+    )?;
     let rows = fields
         .into_iter()
         .flat_map(|fields| &fields.attributes)
-        .map(|entry| Row::measure(input, &declarations, entry, font_size * ATTRIBUTE_SCALE))
+        .map(|entry| Row::measure(input, &declarations, entry, font_size))
         .collect::<Result<Vec<_>, _>>()?;
 
     let mut widths = [0.0_f64; 4];

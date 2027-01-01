@@ -263,18 +263,12 @@ pub fn render_with_ring(
 
     let title = pie_text(&input.diagram.title);
     let title = title.as_str();
-    // The title is centered by `text-anchor: middle` on its advance, and the view box takes its box.
-    let title_advance = if title.is_empty() {
-        0.0
-    } else {
-        layout_width(measure(&sans, title, title_size)?)
-    };
     let title_rich = ChartLabel::read(
         &fonts,
         &input.diagram.title,
         title_size,
         always_on,
-        None,
+        (weight == "600").then_some(FontWeight::Number(600)),
         FontStyle::Normal,
     )?
     .filter(|_| !title.is_empty());
@@ -286,11 +280,7 @@ pub fn render_with_ring(
     } else {
         measure_box(&sans, title, title_size)?.width()
     };
-    let title_left = PIE_WIDTH / 2.0 - title_width / 2.0;
-    let title_right = PIE_WIDTH / 2.0 + title_width / 2.0;
-    let view_box_x = 0.0_f64.min(title_left);
-    let view_box_right = chart_width.max(title_right);
-    let (view_box_x, total_width, center_y) = if ring {
+    let (total_width, center_y) = if ring {
         let heading = if title.is_empty() {
             0.0
         } else {
@@ -298,7 +288,6 @@ pub fn render_with_ring(
         };
         chart_height = (radius * 2.0 + 40.0).max(total_legend_height + 36.0) + heading;
         (
-            0.0,
             (center_x + legend_x + percent_x + 24.0).max(title_width + 48.0),
             (chart_height + heading) / 2.0,
         )
@@ -306,8 +295,7 @@ pub fn render_with_ring(
         // The lines of a title grow up from its baseline, and the view box with them.
         chart_height += title_extra;
         (
-            view_box_x,
-            layout_unit(view_box_right - view_box_x),
+            layout_unit(chart_width.max(title_width + 48.0)),
             HEIGHT / 2.0,
         )
     };
@@ -349,6 +337,12 @@ pub fn render_with_ring(
     // The total and the values are drawn at weight 600: in the bold face once a label embeds it.
     let emphasis =
         emphasis_face(&mut legend_rich.iter().flatten().chain(&title_rich)).unwrap_or(&sans);
+    if title_rich.is_none() && !title.is_empty() {
+        runs.push(Run {
+            text: title,
+            face: emphasis,
+        });
+    }
     if ring {
         runs.push(Run {
             text: &sum,
@@ -499,11 +493,7 @@ pub fn render_with_ring(
     }
     body.push_str("</g>");
 
-    let title_x = if ring {
-        24.0 - center_x
-    } else {
-        -title_advance / 2.0
-    };
+    let title_x = 24.0 - center_x;
     let title_y = if ring {
         title_size + 10.0 - center_y
     } else {
@@ -512,15 +502,13 @@ pub fn render_with_ring(
     if let Some(rich) = &title_rich {
         let mut attributes = String::from(" class=\"pieTitleText\"");
         push_attribute(&mut attributes, "fill", &tokens.pie_title_text_color);
-        let (anchor, x, y) = if ring {
-            (TextAnchor::Start, title_x, title_y)
-        } else {
-            (TextAnchor::Middle, 0.0, title_y - title_extra)
-        };
-        rich.write(&mut body, anchor, x, y, &attributes);
+        let _ = write!(attributes, r#" font-weight="{weight}""#);
+        let y = if ring { title_y } else { title_y - title_extra };
+        rich.write(&mut body, TextAnchor::Start, title_x, y, &attributes);
     } else {
         body.push_str("<text class=\"pieTitleText\"");
         push_attribute(&mut body, "fill", &tokens.pie_title_text_color);
+        let _ = write!(body, r#" font-weight="{weight}""#);
         body.push_str(" x=\"");
         push_number(&mut body, title_x);
         body.push_str("\" y=\"");
@@ -662,7 +650,7 @@ pub fn render_with_ring(
         svg.push('"');
     }
     svg.push_str(" viewBox=\"");
-    push_number(&mut svg, view_box_x);
+    svg.push('0');
     svg.push(' ');
     push_number(&mut svg, view_box_y);
     svg.push(' ');

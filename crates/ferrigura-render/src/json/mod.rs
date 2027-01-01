@@ -37,9 +37,6 @@ pub struct JsonSection<'a> {
     pub name: &'a str,
 }
 
-/// The font size when the theme names none, in pixels.
-const FONT_SIZE: f64 = 14.0;
-
 /// Renders the diagram to an SVG document.
 ///
 /// # Errors
@@ -50,13 +47,7 @@ pub fn render(input: &Context<'_, JsonDiagram, JsonSection<'_>>) -> Result<Strin
     let diagram = input.diagram;
     let fonts = input.text_fonts();
     let regular = fonts.face(FontWeight::Normal, FontStyle::Normal)?;
-    let size = input
-        .theme
-        .light
-        .font_size
-        .px()
-        .filter(|size| *size > 0.0)
-        .unwrap_or(FONT_SIZE);
+    let size = input.globals.row_size(input.theme.light);
 
     let boxes = boxes::of(diagram, config.collapse_depth);
     let classes = style::Classes::of(diagram);

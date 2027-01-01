@@ -6,6 +6,8 @@ The xychart draws lines and bars over a band or a linear x-axis and a linear y-a
 
 Ferrigura draws an XY chart in its own look ([0023](../decisions/0023-the-default-rendering.md), [flowchart](./flowchart.md#default-look)). It draws grid lines at the value labels and markers along the line. In mixed plots the bars recede behind the line unless they carry data labels. A single line gets automatic values where space permits if all plots have identical data and no explicit labels are present. A custom `xyChart` group overrides individual theme keys.
 
+An automatic value axis includes zero whenever the chart contains bars, even alongside lines. A chart with only lines keeps the data range. An explicit range always wins.
+
 A bar starts at zero where the value axis holds it, so its length is its value: a positive value stands on the line through zero and a negative one hangs below it, or reaches to the left of it in a horizontal chart. Where the axis has values on both sides of zero, that line is drawn in the weight of an axis line. On an axis that leaves zero out, a bar starts at the edge of the plot, as in the reference. A bar is square at its base and has a corner radius of 7 at its value end, at most its own length.
 
 A data label is as large as the narrowest bar holds across, at most the 16 px of a line's point value; in a horizontal chart it takes 0.7 of the bar's thickness, with the same limit. It stands inside the value end of its bar where the bar is long enough for it, and beyond that end otherwise, in the title's color. A value of zero has no bar and keeps its label. `showDataLabelOutsideBar` puts every label beyond its bar.
@@ -14,7 +16,7 @@ A data label is as large as the narrowest bar holds across, at most the 16 px of
 | ------------------- | --------------------------------------------------------------------------------------------------------------------- |
 | Bars, lines         | The default's series palette in plot order. A `plotColorPalette` from the site or diagram configuration overrides it. |
 | Background          | The default's `background`                                                                                            |
-| Title, legend       | The text color                                                                                                        |
+| Title, legend       | The text color. The chart title aligns left at 20 px and weight 600.                                                  |
 | Axis titles, labels | The muted `titleColor`                                                                                                |
 | Axis lines, ticks   | The node outline's gray                                                                                               |
 | Data labels         | The series' text color inside a bar, the text color beside it, unless the theme sets `dataLabelColor`                 |
@@ -60,7 +62,7 @@ Quirks of the lexer and grammar that ferrigura keeps:
 The DB keeps these behaviors of `xychartDb.ts`:
 
 - The first plot fixes a linear x-range (`min(prev, 1)` to `max(prev, n)`) and later plots never widen it. A plot declared before a band axis keeps its linear x strings; a band declared first maps the values to the categories in order, cuts longer data (the cut values do not widen the y-range) and gives `null` for missing values.
-- Without a declared y-range the range is the minimum and maximum of the data, with no zero included. A declared range stays, data outside it is kept, and `y-axis 10 --> 0` keeps min 10 and max 0.
+- Without a declared y-range the parser stores the data minimum and maximum. The renderer uses the separate range declaration flag to include zero for bars. A declared range stays, data outside it is kept, and `y-axis 10 --> 0` keeps min 10 and max 0.
 - Linear x positions are `String(min + i * step)` with `step = (max - min) / (n - 1)`; a one-point plot is `"1"` (or `String(min)`), and `x-axis 0 --> 0` gives `"0"` everywhere. Duplicate categories are kept.
 - Bar labels are dropped, line labels are kept.
 - The grammar's `title` replaces the front matter's even when it is blank.
@@ -99,7 +101,7 @@ The texts of the chart are written as SVG `<text>` with the resolved face, embed
 
 - **The box of a text is the union of its glyph outlines, not its advance.** `getBoundingClientRect` of the tspan gives a width that exceeds the advance for glyphs that overhang it (`j`, `q`, `jan`, `jun`), and the layout reads it: outer padding, title center and legend width move by up to a pixel. The height is a whole number of pixels, except at 16 px where Chromium gives a float32 (`20.000001907348633`), 2e-6 off ferrigura's 20. `ferrigura_text::measure_box` implements the glyph box.
 - **Chromium lays SVG text out at a size floored to 1/100 px**, so the measurement does the same (`laid_out_size`).
-- **The data labels read `plots[0]`** for every bar. A bar after a line shows the line's numbers, and a first plot shorter than a bar makes the render fail (`Cannot read properties of undefined`), as does a chart with no plot.
+- **Bar labels use the value of their own bar.** The reference reads `plots[0]` even when the first plot is a line. Ferrigura skips missing values. A chart without plots still fails to render.
 - **The data label color is `#131300` in every theme of the reference.** The shipped themes do not set `dataLabelColor`, so the DB merges it from the classic default theme. The default look sets its own.
 - **A bar with no value** has no `y` and `height="NaN"`; a horizontal bar below an axis minimum of zero has a negative width; both are written as the reference's `rect`, which no viewer draws. Duplicate categories and plots before a band axis sit at the first position.
 - **The axes are inset by an outer padding at both ends**, so zero stands off the edge of the plot by that padding, and so does the smallest value of an axis without zero. On a linear x-axis the bar width follows the tick distance, not the point distance. A band axis with one category puts it in the middle, and a zero-width domain maps everything to the middle.
@@ -113,4 +115,4 @@ The texts of the chart are written as SVG `<text>` with the resolved face, embed
 
 ## Font inputs
 
-Chart title, axis labels and titles, and legend measurements use the regular design of the resolved global `fontFamily`. With host-supplied fonts, each selected family list must contain a registered family; fallback uses only registered files. Diagram text only selects names and never loads files. Without explicit registration, the renderer uses the verified defaults ([font contract](../decisions/0010-text-measurement-and-fonts.md)).
+Axis labels and titles and legend measurements use the regular design of the resolved global `fontFamily`. With host-supplied fonts, each selected family list must contain a registered family; fallback uses only registered files. Diagram text only selects names and never loads files. Without explicit registration, the renderer uses the verified defaults ([font contract](../decisions/0010-text-measurement-and-fonts.md)).

@@ -210,11 +210,13 @@ fn bar_drawables(
     };
     let bars = points
         .into_iter()
-        .map(|(px, py)| {
+        .zip(data)
+        .map(|((px, py), point)| {
             let value = py.unwrap_or(f64::NAN);
             if horizontal {
                 let (start, length) = along(value, plot_box.x);
                 RectElem {
+                    value: point.y,
                     x: start,
                     y: Some(px - half),
                     width: length,
@@ -230,6 +232,7 @@ fn bar_drawables(
                     Some(_) => along(value, f64::NAN),
                 };
                 RectElem {
+                    value: point.y,
                     x: px - half,
                     y: py.map(|_| start),
                     width: bar_width,

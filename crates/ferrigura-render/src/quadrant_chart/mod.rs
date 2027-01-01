@@ -69,6 +69,13 @@ pub fn render(
         .zip(&rich.quadrants)
         .filter(|(_, rich)| rich.is_none())
         .map(|(quadrant, _)| shown_text(&quadrant.text.text))
+        .chain(
+            chart
+                .title
+                .iter()
+                .filter(|_| rich.title.is_none())
+                .map(|title| shown_text(&title.text)),
+        )
         .collect();
     let mut runs = vec![Run {
         text: &drawn,
@@ -235,7 +242,7 @@ impl Rich {
             };
         Ok(Self {
             title: match &chart.title {
-                Some(title) => read(title, None)?,
+                Some(title) => read(title, emphasis)?,
                 None => None,
             },
             quadrants: chart
@@ -749,7 +756,9 @@ fn title_group(
 ) -> Element {
     let mut group = Element::new("g").with("class", "title");
     if let Some(title) = title {
-        group.push_child(text_element(title, face, rich));
+        group.push_child(
+            text_element(title, face, rich).with("font-weight", crate::svg::chart_emphasis(face)),
+        );
     }
     group
 }

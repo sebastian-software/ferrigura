@@ -1,5 +1,5 @@
 //! The xychart renderer's output for the reference's quirks (`docs/diagrams/xychart.md`): the
-//! bar labels from the first plot, the color of the data labels, the misspelled class of the left axis
+//! bar labels from their own plot, the color of the data labels, the misspelled class of the left axis
 //! line, the bars without a value or below the axis, a plot before a band axis, and the measurement
 //! on the screen. The snapshots pin the full output of the xychart fixtures; these tests pin its
 //! structure.
@@ -90,8 +90,7 @@ fn path_xs(d: &str) -> Vec<f64> {
 }
 
 #[test]
-fn the_bar_labels_take_their_numbers_from_the_first_plot() {
-    // `labelData` is `plots[0]`'s values: the line's 1 and 2 label the bars of 100 and 200.
+fn the_bar_labels_take_their_numbers_from_their_own_plot() {
     let svg = draw_with(
         "xychart\n  line [1, 2]\n  bar [100, 200]\n",
         &labels_on(),
@@ -100,14 +99,16 @@ fn the_bar_labels_take_their_numbers_from_the_first_plot() {
     .expect("the diagram renders");
     let labels = elements(&svg, "text", "dominant-baseline=\"hanging\"");
     assert_eq!(labels.len(), 2, "{svg}");
-    assert!(labels[0].contains(">1</text>"), "{svg}");
-    assert!(labels[1].contains(">2</text>"), "{svg}");
+    assert!(labels[0].contains(">100</text>"), "{svg}");
+    assert!(labels[1].contains(">200</text>"), "{svg}");
 }
 
 #[test]
-fn a_first_plot_shorter_than_a_bar_fails_the_render() {
-    let result = draw_with("xychart\n  line [1]\n  bar [5, 6]\n", &labels_on(), false);
-    assert!(matches!(result, Err(RenderError::Layout(_))), "{result:?}");
+fn a_shorter_line_does_not_truncate_bar_labels() {
+    let svg = draw_with("xychart\n  line [1]\n  bar [5, 6]\n", &labels_on(), false).unwrap();
+    let labels = elements(&svg, "text", "dominant-baseline=\"hanging\"");
+    assert_eq!(labels.len(), 2);
+    assert!(labels[1].contains(">6</text>"));
 }
 
 #[test]

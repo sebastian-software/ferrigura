@@ -21,7 +21,7 @@ use ferrigura_model::quadrant_chart::QuadrantChartDiagram;
 use ferrigura_model::sequence::SequenceDiagram;
 use ferrigura_model::state::StateDiagram;
 use ferrigura_model::value::Value;
-use ferrigura_model::xychart::XyChartDiagram;
+use ferrigura_model::xychart::{Plot, XyChartDiagram, YAxis};
 
 use ferrigura_render::RenderError;
 use ferrigura_render::context::Context;
@@ -502,11 +502,23 @@ fn parse_xy_chart(prepared: &Prepared<'_>) -> Result<XyChartDiagram, RenderError
         .chart_orientation
         .as_ref()
         .and_then(Value::as_str);
-    Ok(xychart::parse_prepared_with_config(
-        &prepared.source,
-        orientation,
-        palette,
-    )?)
+    let (mut diagram, declared) =
+        xychart::parse_prepared_with_range(&prepared.source, orientation, palette)?;
+    // Bars encode magnitude by length. Include zero in their shared scale, even
+    // when a line is the first series. An explicit range always wins.
+    if !declared
+        && diagram
+            .plots
+            .iter()
+            .any(|plot| matches!(plot, Plot::Bar { .. }))
+    {
+        let YAxis::Linear { min, max, .. } = &mut diagram.y_axis;
+        if min.is_finite() && max.is_finite() {
+            *min = min.min(0.0);
+            *max = max.max(0.0);
+        }
+    }
+    Ok(diagram)
 }
 
 fn render_xy_chart(

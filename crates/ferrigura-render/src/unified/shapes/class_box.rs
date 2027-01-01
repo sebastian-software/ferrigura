@@ -35,9 +35,6 @@ const ROW_GAP: f64 = 8.0;
 /// The gap between the annotation and the name.
 const ANNOTATION_GAP: f64 = 3.0;
 
-/// The size of the type column, relative to the member name.
-const TYPE_SCALE: f64 = 0.8;
-
 /// The space between the widest name and the widest type.
 const TYPE_GAP: f64 = 18.0;
 
@@ -49,9 +46,6 @@ const CARD_RADIUS: f64 = 13.0;
 
 /// The half-width of the outline. The header starts just inside the stroke.
 const HEADER_INSET: f64 = 0.625;
-
-/// The size of the annotation, relative to the diagram's font size.
-const ANNOTATION_SCALE: f64 = 0.875;
 
 /// The width of the column of the visibility marks, relative to the member size: the names of the
 /// members start on one line whatever their mark.
@@ -164,7 +158,12 @@ fn rows<'a>(
                     .map(|value| {
                         let value = value.replace('<', "&lt;").replace('>', "&gt;");
                         layout_type(
-                            &line_spec(input, &value, size * TYPE_SCALE, Anchor::Start),
+                            &line_spec(
+                                input,
+                                &value,
+                                size * super::CARD_DETAIL_SCALE,
+                                Anchor::Start,
+                            ),
                             style,
                         )
                     })
@@ -306,9 +305,8 @@ pub(super) struct ClassBoxOutput {
 pub(super) fn class_box(input: &ShapeInput<'_>) -> Result<ClassBoxOutput, RenderError> {
     let empty = ClassNodeData::default();
     let data = input.node.class.as_ref().unwrap_or(&empty);
-    let font_size =
-        util::theme_number(&input.config.theme.font_size).unwrap_or(input.config.globals.font_size);
-    let annotation_size = font_size * ANNOTATION_SCALE;
+    let font_size = input.config.globals.row_size(input.config.theme);
+    let annotation_size = font_size * super::CARD_DETAIL_SCALE;
     let raw_styles = data.styles.join(";");
     let styles = crate::common::resolve_entity_placeholders(&raw_styles);
     let style = if styles.is_empty() {
@@ -334,7 +332,7 @@ pub(super) fn class_box(input: &ShapeInput<'_>) -> Result<ClassBoxOutput, Render
     let name = line(
         input,
         &data.text,
-        font_size,
+        font_size * super::CARD_NAME_SCALE,
         Anchor::Middle,
         Some(FontWeight::Bold),
         FontStyle::Normal,

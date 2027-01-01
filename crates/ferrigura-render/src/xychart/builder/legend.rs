@@ -144,6 +144,7 @@ impl<'a> ChartLegend<'a> {
             let row = rows[index];
             match plot {
                 PlotData::Bar { fill, .. } => bars.push(RectElem {
+                    value: None,
                     x: start_x,
                     y: Some(row),
                     width: layout.marker_size,

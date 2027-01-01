@@ -55,6 +55,10 @@ use crate::style::{Role, Roles};
 use crate::svg::{escape, escape_into, escape_url_attr_into, push_number};
 use registry::Kind;
 
+/// Relative to a 16 px row, a card has an 18 px name and 14 px supporting text.
+const CARD_NAME_SCALE: f64 = 18.0 / 16.0;
+const CARD_DETAIL_SCALE: f64 = 14.0 / 16.0;
+
 /// Space above and below a process label, per side.
 const PROCESS_INSET_Y: f64 = 12.0;
 

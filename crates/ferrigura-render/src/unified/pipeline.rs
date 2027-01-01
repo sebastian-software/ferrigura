@@ -540,8 +540,18 @@ pub fn measure(mut data: LayoutData, config: &Config<'_>) -> Result<Measured, Re
             };
             node.css_compiled_styles
                 .insert(0, format!("font-size:{size}px"));
-            if config.section.flowchart.wrapping_width == 120.0 && node.wrapping_width.is_none() {
-                node.wrapping_width = Some(160.0);
+            if !config.section.explicit_wrap
+                && config.section.flowchart.wrapping_width == 120.0
+                && node.wrapping_width.is_none()
+            {
+                // Process boxes and terminals have the same room for text. Let both
+                // use one more width class before breaking a short phrase.
+                node.wrapping_width = Some(match node.flowchart_style {
+                    FlowchartStyle::Process | FlowchartStyle::Start | FlowchartStyle::Terminal => {
+                        160.0 + super::size_classes::STEP
+                    }
+                    _ => 160.0,
+                });
             }
         }
         let node = &data.nodes[index];

@@ -8,10 +8,11 @@ Ferrigura draws a quadrant chart in its own look ([0023](../decisions/0023-the-d
 
 | Element                      | Default                                                                                                                              |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Title                        | Left-aligned at 20 px and weight 600 in the text color                                                                               |
 | Quadrants                    | The tints of the first four colors of the series palette (`quadrant1Fill` to `quadrant4Fill`): blue, teal, amber, violet             |
 | Borders                      | The background color, so the quadrants stand apart by a gap (`quadrantInternalBorderStrokeFill`, `quadrantExternalBorderStrokeFill`) |
 | Quadrant labels, axis labels | The muted `titleColor`                                                                                                               |
-| Points                       | The first series color; their labels and the title in the text color                                                                 |
+| Points                       | The first series color; their labels in the text color                                                                               |
 
 The chart's colors are presentation attributes, so `colorScheme: auto` draws the light set.
 
@@ -93,4 +94,4 @@ The quadrants keep their size. Where a text reaches past the chart, a long title
 
 ## Font inputs
 
-Chart labels, axes, points, and the title use the regular design of the resolved global `fontFamily`. With host-supplied fonts, each selected family list must contain a registered family; fallback uses only registered files. Diagram text only selects names and never loads files. Without explicit registration, the renderer uses the verified defaults ([font contract](../decisions/0010-text-measurement-and-fonts.md)).
+Chart labels, axes and points use the regular design of the resolved global `fontFamily`. With host-supplied fonts, each selected family list must contain a registered family; fallback uses only registered files. Diagram text only selects names and never loads files. Without explicit registration, the renderer uses the verified defaults ([font contract](../decisions/0010-text-measurement-and-fonts.md)).

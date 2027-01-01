@@ -462,7 +462,7 @@ const RULES: &[(Selectors, &str)] = {
         ),
         (
             List(&[".titleText"]),
-            "text-anchor: middle; font-size: 18px; fill: var(--titleColor); font-family: {font}",
+            "text-anchor: start; font-family: {font}",
         ),
     ]
 };

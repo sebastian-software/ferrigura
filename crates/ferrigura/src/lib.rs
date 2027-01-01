@@ -1180,6 +1180,18 @@ struct View {
     globals: Globals,
 }
 
+/// Retain the origin of settings whose theme defaults differ from the drawing defaults.
+fn authored_globals(mut globals: Globals, site: &SiteConfig, directive: &Value) -> Globals {
+    for layer in [site.settings(), directive] {
+        globals.font_size_set |= layer.get("fontSize").is_some();
+        if let Some(theme) = layer.get("themeVariables") {
+            globals.theme_font_size_set |= theme.get("fontSize").is_some();
+            globals.title_color_set |= theme.get("titleColor").is_some();
+        }
+    }
+    globals
+}
+
 impl View {
     /// The view of a diagram type, with the directive merged on top of the site configuration.
     fn resolve(site: &SiteConfig, plugin: Plugin, directive: &Value, supplied_fonts: bool) -> Self {
@@ -1221,7 +1233,7 @@ impl View {
         let mut config = MermaidConfig::default();
         plugin.read(&effective, &mut config);
         Self {
-            globals: Globals::of_top(&top),
+            globals: authored_globals(Globals::of_top(&top), site, directive),
             effective,
             config: Arc::new(config),
         }
@@ -1484,6 +1496,14 @@ fn with_flowchart<T>(
     let mut section = Section::of(&prepared.view.config);
     section.tone = prepared.tone;
     section.blocks = prepared.blocks(&diagram.blocks)?;
+    section.explicit_wrap = [prepared.site.settings(), &prepared.directive]
+        .iter()
+        .any(|layer| {
+            layer
+                .get("flowchart")
+                .and_then(|flow| flow.get("wrappingWidth"))
+                .is_some()
+        });
     step(&Context {
         fonts: prepared.fonts,
         diagram: &diagram,
@@ -2172,7 +2192,7 @@ mod view_tests {
         let mut config = MermaidConfig::default();
         plugin.read(&effective, &mut config);
         View {
-            globals: Globals::of_top(&top),
+            globals: authored_globals(Globals::of_top(&top), site, directive),
             effective,
             config: Arc::new(config),
         }

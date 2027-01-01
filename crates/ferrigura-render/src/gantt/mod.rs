@@ -148,7 +148,7 @@ pub fn render_with_animation(
     chart.draw_rects(&mut body, &mut texts, drawing.as_mut(), &exclude_ids)?;
     chart.section_labels(&mut body, &mut texts)?;
     chart.today(&mut body);
-    let title_extra = chart.title(&mut body, &mut texts)?;
+    let title_extra = chart.title(&mut body, &mut texts, input.globals.title_color_set)?;
     if let Some(drawing) = drawing {
         body.push_str(&drawing.finish());
     }
@@ -167,7 +167,12 @@ pub fn render_with_animation(
             .map(|family: &EmbeddedFamily| family.css_family.clone())
             .unwrap_or_default()
     });
-    let mut extra = String::new();
+    let color = if input.globals.title_color_set {
+        "titleColor"
+    } else {
+        "textColor"
+    };
+    let mut extra = format!("#{} .titleText{{fill:var(--{color})}}", input.id);
     if let Some(css) = chart.regular.css_reference() {
         extra.push_str(&format!("#{} .grid{{font-family:{css};}}", input.id));
     }

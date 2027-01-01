@@ -53,6 +53,8 @@ pub struct Section<'a> {
     pub roles: Roles,
     /// The `flowchart` section.
     pub flowchart: &'a FlowchartDiagramConfig,
+    /// The user chose the flowchart wrapping width.
+    pub explicit_wrap: bool,
     /// The `elk` section.
     pub elk: &'a MermaidConfigElk,
     /// The `class` section.
@@ -77,6 +79,7 @@ impl<'a> Section<'a> {
             tone: Tone::Light,
             roles: Roles::Flowchart,
             flowchart: &config.flowchart,
+            explicit_wrap: false,
             elk: &config.elk,
             class: &config.class,
             er: &config.er,

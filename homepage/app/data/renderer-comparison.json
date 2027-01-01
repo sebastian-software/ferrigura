@@ -89,7 +89,7 @@
       "fileBase": "gallery-class",
       "source": "classDiagram\n  class Exporter {\n    <<interface>>\n    +export() File\n  }\n  class PDFExport {\n    -String format\n    -int dpi\n    +export() File\n  }\n  class SVGExport {\n    -bool optimize\n    -String title\n    +export() File\n  }\n  Exporter <|.. PDFExport\n  Exporter <|.. SVGExport\n",
       "results": {
-        "ferrigura": { "width": 492, "height": 322 },
+        "ferrigura": { "width": 492, "height": 345 },
         "mermaid12": { "width": 358, "height": 353 },
         "mermaid13": { "width": 296, "height": 326 },
         "pele": { "width": 286, "height": 300 },
@@ -119,7 +119,7 @@
       "fileBase": "gallery-er",
       "source": "erDiagram\n  direction LR\n  CUSTOMER ||..o{ ORDER : places\n  ORDER ||--|{ LINE : contains\n  CUSTOMER {\n    uuid id PK\n    text name\n    text email UK\n  }\n  ORDER {\n    uuid id PK\n    uuid customer_id FK\n    date datePlaced\n    text status\n  }\n  LINE {\n    uuid order_id PK, FK\n    int number PK\n    text item\n    int quantity\n  }\n",
       "results": {
-        "ferrigura": { "width": 724, "height": 195 },
+        "ferrigura": { "width": 772, "height": 200 },
         "mermaid12": { "width": 815, "height": 215 },
         "mermaid13": { "width": 916, "height": 271 },
         "pele": { "width": 743, "height": 178 },
@@ -164,7 +164,7 @@
       "fileBase": "gallery-pie",
       "source": "pie title Diagrams in the guide\n  \"Flowchart\" : 42\n  \"Sequence\" : 18\n  \"Class\" : 9\n  \"State\" : 6\n",
       "results": {
-        "ferrigura": { "width": 539, "height": 352 },
+        "ferrigura": { "width": 539, "height": 354 },
         "mermaid12": { "width": 588, "height": 450 },
         "mermaid13": { "width": 589, "height": 450 },
         "pele": { "width": 372, "height": 296 },
@@ -226,7 +226,7 @@
       "fileBase": "hierarchy-decision",
       "source": "flowchart TD\n  open([Reader opens a page]) --> cached{In the cache?}\n  cached -->|yes| stored[Take the stored page]\n  cached -->|no| render[Render the page]\n  stored --> send[Send the page]\n  render --> send\n  send --> shown([Page shown])\n",
       "results": {
-        "ferrigura": { "width": 460, "height": 552 },
+        "ferrigura": { "width": 460, "height": 532 },
         "mermaid12": { "width": 360, "height": 630 },
         "mermaid13": { "width": 370, "height": 614 },
         "pele": { "width": 399, "height": 528 },
@@ -241,7 +241,7 @@
       "fileBase": "hierarchy-review",
       "source": "flowchart TD\n  write[Write the guide] --> review[Review it]\n  review --> approve[Approve it]\n  approve --> publish[Publish it]\n  write -->|typo fix| publish\n  review -->|changes requested| write\n  publish --> announce([Announce the release])\n",
       "results": {
-        "ferrigura": { "width": 348, "height": 552 },
+        "ferrigura": { "width": 360, "height": 532 },
         "mermaid12": { "width": 252, "height": 483 },
         "mermaid13": { "width": 264, "height": 465 },
         "pele": { "width": 228, "height": 473 },
@@ -271,7 +271,7 @@
       "fileBase": "hierarchy-classes",
       "source": "classDiagram\n  class Shape {\n    <<interface>>\n    +area() double\n  }\n  class Polygon {\n    <<abstract>>\n    #List~Point~ vertices\n    +perimeter() double\n  }\n  class Circle {\n    -double radius\n    +area() double\n  }\n  class Triangle {\n    +area() double\n  }\n  class Rectangle {\n    -double width\n    -double height\n    +area() double\n  }\n  Shape <|.. Circle\n  Shape <|.. Polygon\n  Polygon <|-- Triangle\n  Polygon <|-- Rectangle\n",
       "results": {
-        "ferrigura": { "width": 742, "height": 522 },
+        "ferrigura": { "width": 757, "height": 557 },
         "mermaid12": { "width": 467, "height": 549 },
         "mermaid13": { "width": 415, "height": 513 },
         "pele": { "width": 400, "height": 480 },

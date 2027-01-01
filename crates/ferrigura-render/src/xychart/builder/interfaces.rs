@@ -153,6 +153,8 @@ pub struct Dimension {
 /// A bar or a legend marker: its position, its size, and its fill and stroke (`RectElem`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct RectElem {
+    /// The unscaled value of this bar, absent for a missing point or a legend marker.
+    pub value: Option<f64>,
     pub x: f64,
     /// `None` for a bar whose value is absent: the reference writes no `y` attribute.
     pub y: Option<f64>,

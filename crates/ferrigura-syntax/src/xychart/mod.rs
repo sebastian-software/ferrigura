@@ -65,6 +65,16 @@ pub fn parse_prepared_with_config(
     orientation: Option<&str>,
     palette: Option<&str>,
 ) -> Result<XyChartDiagram, ParseError> {
+    parse_prepared_with_range(prepared, orientation, palette).map(|(model, _)| model)
+}
+
+/// As [`parse_prepared_with_config`], also reporting whether the author supplied a numeric
+/// y-axis range. The canonical model keeps only the resolved endpoints.
+pub fn parse_prepared_with_range(
+    prepared: &crate::preprocess::Prepared,
+    orientation: Option<&str>,
+    palette: Option<&str>,
+) -> Result<(XyChartDiagram, bool), ParseError> {
     let visible = Visible::new(prepared);
     let text = visible.encoded() + "\n";
     let source = Source::new(&text, prepared.line_offset);
@@ -85,7 +95,8 @@ pub fn parse_prepared_with_config(
         db: &mut db,
     };
     grammar.start().map_err(|error| visible.error(error))?;
-    Ok(db.into_model())
+    let declared = db.has_set_y;
+    Ok((db.into_model(), declared))
 }
 
 /// The statements of `xychart.jison`, read from the tokens. Each reduction that calls the DB does

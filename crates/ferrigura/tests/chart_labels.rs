@@ -373,3 +373,46 @@ fn a_quadrant_chart_reads_markdown_strings_and_line_breaks_in_its_labels() {
         .expect("a view box y");
     assert!(view_y < 0.0, "{view_y}");
 }
+
+#[test]
+fn chart_titles_share_the_default_size_weight_and_alignment() {
+    for source in [
+        "gantt\n  title Revenue\n  dateFormat YYYY-MM-DD\n  Sales :a, 2026-03-02, 1d\n",
+        "pie title Revenue\n  \"Sales\" : 2\n",
+        "quadrantChart\n  title Revenue\n  Sales: [0.2, 0.3]\n",
+        "xychart\n  title Revenue\n  bar [1, 2]\n",
+    ] {
+        let svg = svg(source);
+        let all = texts(&svg);
+        let title = &find(&all, "Revenue").tag;
+        assert!(title.contains("font-weight=\"600\""), "{title}");
+        if source.starts_with("pie") {
+            assert!(svg.contains(".pieTitleText{text-anchor: start;font-size: 20px;"));
+        } else {
+            assert_eq!(attribute(title, "font-size"), Some(20.0), "{title}");
+            if source.starts_with("gantt") {
+                assert!(svg.contains(".titleText{text-anchor: start;"));
+                assert_eq!(attribute(title, "x"), Some(10.0));
+            } else {
+                assert!(title.contains("text-anchor=\"start\""), "{title}");
+            }
+        }
+    }
+}
+
+#[test]
+fn chart_titles_keep_explicit_theme_settings() {
+    let settings = Value::from(serde_json::json!({
+        "themeVariables": {"titleColor": "#123456", "pieTitleTextSize": "22px"}
+    }));
+    let gantt = render(
+        "gantt\n  title Revenue\n  dateFormat YYYY-MM-DD\n  Sales :a, 2026-03-02, 1d\n",
+        &settings,
+    )
+    .unwrap();
+    let all = texts(&gantt);
+    let title = &find(&all, "Revenue").tag;
+    assert!(title.contains("fill=\"#123456\""), "{title}");
+    let pie = render("pie title Revenue\n  \"Sales\" : 2\n", &settings).unwrap();
+    assert!(pie.contains(".pieTitleText{text-anchor: start;font-size: 22px;"));
+}
