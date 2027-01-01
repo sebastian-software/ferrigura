@@ -815,7 +815,7 @@ fn the_flowchart_distinguishes_start_stadiums_from_other_terminals() {
     for declaration in [
         "--flowStartBkg:light-dark(#DFEFFF,#213449);",
         "--flowStartText:light-dark(#095EA8,#8BCBFF);",
-        "--flowProcessBkg:light-dark(#F4F7FC,var(--mainBkg));",
+        "--mainBkg:light-dark(#F4F7FC,#1D212A);",
         "--flowDecisionBkg:light-dark(#FFF1D2,var(--decisionBkg));",
     ] {
         assert!(sheet.contains(declaration), "{declaration}");
@@ -862,11 +862,11 @@ fn the_color_scheme_chooses_the_tone() {
     let auto = renderer
         .render_with(FLOW, &default(Some(ColorScheme::Auto)))
         .unwrap();
-    assert!(style_sheet(&light).contains("--mainBkg:#FFFFFF;"));
+    assert!(style_sheet(&light).contains("--mainBkg:#F4F7FC;"));
     assert!(style_sheet(&light).contains("--terminalBkg:#0969C3;"));
     assert!(style_sheet(&dark).contains("--mainBkg:#1D212A;"));
     assert!(style_sheet(&dark).contains("--terminalBkg:#1072CD;"));
-    assert!(style_sheet(&auto).contains("--mainBkg:light-dark(#FFFFFF,#1D212A);"));
+    assert!(style_sheet(&auto).contains("--mainBkg:light-dark(#F4F7FC,#1D212A);"));
     assert!(style_sheet(&auto).contains("--terminalBkg:light-dark(#0969C3,#1072CD);"));
     // Without a color scheme the render is light.
     assert_eq!(
@@ -965,7 +965,7 @@ fn the_users_theme_variables_and_classes_keep_the_last_word() {
     assert!(sheet.contains("--mainBkg:#fafafa;"));
     assert!(sheet.contains("--lineColor:#ff0000;"));
     assert!(sheet.contains("--nodeBorder:#7C8698;"));
-    assert!(sheet.contains("--flowProcessBkg:var(--mainBkg);"));
+    assert!(!sheet.contains("#F4F7FC"));
 
     let classed = format!("{FLOW}  classDef hot fill:#f96,stroke:#333\n  class A hot\n");
     let svg = Renderer::new(&Value::empty_object())

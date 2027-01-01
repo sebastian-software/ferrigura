@@ -817,16 +817,22 @@ pub const fn flood_attributes(tone: Tone) -> (&'static str, &'static str) {
     }
 }
 
+/// The contrast ratio of two opaque hex colors (WCAG 2), for the tests that hold a palette to it.
+#[cfg(test)]
+pub(crate) fn contrast_ratio(a: &str, b: &str) -> f64 {
+    contrast(
+        Rgb::from_hex(a).expect("a hex color").luminance(),
+        Rgb::from_hex(b).expect("a hex color").luminance(),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     /// The contrast ratio of two colors (WCAG 2).
     fn contrast(a: &str, b: &str) -> f64 {
-        super::contrast(
-            Rgb::from_hex(a).unwrap().luminance(),
-            Rgb::from_hex(b).unwrap().luminance(),
-        )
+        contrast_ratio(a, b)
     }
 
     /// The colors of a tone by name: its theme variables and its role properties.

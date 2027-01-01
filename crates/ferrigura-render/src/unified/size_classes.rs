@@ -69,7 +69,7 @@ impl Kind {
         match node.flowchart_style {
             FlowchartStyle::Process => return Some(Self::Process),
             FlowchartStyle::Start | FlowchartStyle::Terminal => return Some(Self::Terminal),
-            FlowchartStyle::Decision | FlowchartStyle::Standard => {}
+            FlowchartStyle::Decision | FlowchartStyle::Other | FlowchartStyle::Standard => {}
         }
         (roles == Roles::State
             && node.shape == "rect"

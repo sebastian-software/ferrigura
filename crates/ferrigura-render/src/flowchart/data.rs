@@ -114,7 +114,7 @@ fn assign_shape_styles(nodes: &mut [Node], edges: &[Edge]) {
         } else if shapes::is_decision(node) {
             FlowchartStyle::Decision
         } else {
-            continue;
+            FlowchartStyle::Other
         };
         // The reference minimum is for the label alone, before the shape adds side padding.
         if node.min_width == Some(120.) {
