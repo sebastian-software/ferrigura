@@ -22,6 +22,7 @@ const cases: Case[] = [];
 for (const size of [16, 32]) {
   for (const [name, path] of [
     ['mono', join(fontDir, 'AtkinsonHyperlegibleMono-Regular.ttf')],
+    ['lexica', join(fixtureDir, 'lexica/LexicaUltralegible-Regular.ttf')],
     ['cff', join(fixtureDir, 'SourceCodePro-Regular.otf')],
     ['cff2', join(fixtureDir, 'FerriguraCff2Fixture-Regular.otf')],
   ]) {
@@ -29,7 +30,7 @@ for (const size of [16, 32]) {
       name: `${name}-${size}`,
       size,
       fonts: [{ family: 'Primary', path }],
-      runs: [{ family: 'Primary', text: sample }],
+      runs: [{ family: 'Primary', text: name === 'lexica' ? 'AVATAR office ﬂ' : sample }],
     });
   }
   for (const weight of [400, 575, 700])
@@ -55,7 +56,7 @@ for (const size of [16, 32]) {
       ],
       runs: [300, 400, 575, 600, 700].map((weight) => ({
         family: 'Primary',
-        text: sample,
+        text: sample + ' office',
         weight,
         style,
       })),

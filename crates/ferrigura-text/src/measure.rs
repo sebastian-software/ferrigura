@@ -808,12 +808,13 @@ pub fn tabular_width(face: &Face, text: &str, size: f64) -> Result<f64, TextErro
     Ok(run.advance * size / f64::from(font.units_per_em()))
 }
 
-fn shape_with_features(
+pub(crate) fn shape_into(
     font: &Font,
     plans: Option<&ShapePlans>,
     text: &str,
     features: &[harfrust::Feature],
-) -> Result<ShapedRun, TextError> {
+    buffer: &mut Buffer,
+) -> Result<i32, TextError> {
     // Interpolated advances can be fractional. Preserve those fractions until the entire
     // run is converted to browser layout units, even when reusing the shape at another size.
     let precision = if font.normalized_coords().is_empty() {
@@ -822,19 +823,29 @@ fn shape_with_features(
         64
     };
     let shaper = ShaperFont::new(font).with_scale(i32::from(font.units_per_em()) * precision);
-    let mut buffer = SHAPE_BUFFER
-        .with(|slot| slot.borrow_mut().take())
-        .unwrap_or_default();
     buffer.clear();
     buffer.push_str(text);
     buffer.guess_segment_properties();
-    let plan = plans.map(|plans| plans.plan(font, &buffer));
+    let plan = plans.map(|plans| plans.plan(font, buffer));
     shape(
         &shaper,
-        &mut buffer,
+        buffer,
         ShapeOptions::new().plan(plan.as_deref()).features(features),
     )
-    .map_err(|error| TextError::Shape(format!("{error:?}")))?;
+    .map(|()| precision)
+    .map_err(|error| TextError::Shape(format!("{error:?}")))
+}
+
+fn shape_with_features(
+    font: &Font,
+    plans: Option<&ShapePlans>,
+    text: &str,
+    features: &[harfrust::Feature],
+) -> Result<ShapedRun, TextError> {
+    let mut buffer = SHAPE_BUFFER
+        .with(|slot| slot.borrow_mut().take())
+        .unwrap_or_default();
+    let precision = shape_into(font, plans, text, features, &mut buffer)?;
     let mut pen: i64 = 0;
     let mut glyphs = Vec::with_capacity(buffer.len());
     for (info, position) in buffer.glyph_infos().iter().zip(buffer.glyph_positions()) {

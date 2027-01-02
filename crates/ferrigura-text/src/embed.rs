@@ -17,6 +17,8 @@
 //! `fg-0123456789abcdef-sans`. Equal subsets get equal names, and the hash is computed over the
 //! subset bytes and their weight and style, so a different subset gets a different name.
 
+mod ligatures;
+
 use std::borrow::Borrow;
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -72,6 +74,7 @@ impl CacheState {
 
 #[derive(Clone, Copy, Hash, PartialEq, Eq)]
 struct SubsetOptions {
+    registered_runs: Option<[u8; 32]>,
     tabular: bool,
     freeze_regular: bool,
     ligatures: Ligatures,
@@ -357,7 +360,10 @@ pub fn embed_with_figures(
                     ascii_mask[0] |= 1u64 << b' ';
                 }
             }
+            bucket.texts.sort_unstable();
+            bucket.texts.dedup();
             jobs.push(SubsetJob {
+                texts: std::mem::take(&mut bucket.texts),
                 ligatures: bucket.ligatures,
                 face,
                 ascii_mask,
@@ -374,6 +380,7 @@ pub fn embed_with_figures(
                     &job.non_ascii,
                     tabular,
                     job.ligatures,
+                    &job.texts,
                 )?,
             ));
         }
@@ -492,7 +499,7 @@ pub fn embed_with_figures(
 }
 
 /// The selected designs are in stable order, independent of the host source list.
-fn external_rules(buckets: &[FaceBucket<'_>]) -> String {
+fn external_rules(buckets: &[FaceBucket<'_, '_>]) -> String {
     FONT_SOURCES.with_borrow(|sources| {
         let mut css = String::new();
         for bucket in buckets {
@@ -549,7 +556,8 @@ fn push_quoted_css(quoted: &mut String, name: &str, url: bool) {
 }
 
 /// Per-face character coverage accumulated in a single pass over fallback runs.
-struct FaceBucket<'f> {
+struct FaceBucket<'t, 'f> {
+    texts: Vec<&'t str>,
     face: &'f Face,
     ascii_mask: [u64; 2],
     non_ascii: Vec<char>,
@@ -563,11 +571,11 @@ fn cmp_ascii_case_insensitive(a: &str, b: &str) -> std::cmp::Ordering {
         .cmp(b.bytes().map(|byte| byte.to_ascii_lowercase()))
 }
 
-fn collect_face_buckets<'f>(
-    runs: &[Run<'_, 'f>],
+fn collect_face_buckets<'t, 'f>(
+    runs: &[Run<'t, 'f>],
     collect_chars: bool,
-) -> Result<Vec<FaceBucket<'f>>, TextError> {
-    let mut buckets: Vec<FaceBucket<'f>> = Vec::with_capacity(4);
+) -> Result<Vec<FaceBucket<'t, 'f>>, TextError> {
+    let mut buckets: Vec<FaceBucket<'t, 'f>> = Vec::with_capacity(4);
     for run in runs {
         for_each_fallback_run::<TextError>(*run, |stretch| {
             let bucket = if let Some(existing) = buckets.iter_mut().find(|bucket| {
@@ -590,6 +598,7 @@ fn collect_face_buckets<'f>(
                 existing
             } else {
                 buckets.push(FaceBucket {
+                    texts: Vec::new(),
                     face: stretch.face,
                     ligatures: Ligatures::default(),
                     ascii_mask: [0; 2],
@@ -602,6 +611,10 @@ fn collect_face_buckets<'f>(
             if collect_chars {
                 if stretch.face.family() == FontFamily::Sans && stretch.text.contains('f') {
                     bucket.ligatures.include(stretch)?;
+                } else if stretch.face.family() == FontFamily::Registered
+                    && !stretch.text.is_empty()
+                {
+                    bucket.texts.push(stretch.text);
                 }
                 let mut ascii = true;
                 for b in stretch.text.bytes() {
@@ -628,6 +641,7 @@ fn collect_face_buckets<'f>(
             && !buckets.iter().any(|drawn| same_face(run.face, drawn.face))
         {
             buckets.push(FaceBucket {
+                texts: Vec::new(),
                 face: run.face,
                 ligatures: Ligatures::default(),
                 ascii_mask: [0; 2],
@@ -673,7 +687,8 @@ fn collect_face_buckets<'f>(
     Ok(buckets)
 }
 
-struct SubsetJob<'f> {
+struct SubsetJob<'t, 'f> {
+    texts: Vec<&'t str>,
     ligatures: Ligatures,
     face: &'f Face,
     ascii_mask: [u64; 2],
@@ -741,7 +756,14 @@ fn cached_subset(face: &Face, characters: &[char]) -> Result<SubsetData, TextErr
             non_ascii.push(ch);
         }
     }
-    cached_subset_parts(face, ascii_mask, &non_ascii, false, Ligatures::default())
+    cached_subset_parts(
+        face,
+        ascii_mask,
+        &non_ascii,
+        false,
+        Ligatures::default(),
+        &[],
+    )
 }
 
 fn cached_subset_parts(
@@ -750,15 +772,19 @@ fn cached_subset_parts(
     non_ascii: &[char],
     tabular: bool,
     ligatures: Ligatures,
+    texts: &[&str],
 ) -> Result<SubsetData, TextError> {
+    let cache = ACTIVE_CACHE.with(|active| active.borrow().clone());
     let options = SubsetOptions {
+        registered_runs: cache
+            .as_ref()
+            .and_then(|_| ligatures::cache_key(face, texts)),
         ligatures,
         tabular,
         freeze_regular: face.family() == FontFamily::Sans && face.weight().css_value() == 400,
     };
-    let cache = ACTIVE_CACHE.with(|active| active.borrow().clone());
     let Some(cache) = cache else {
-        return subset_character_parts(face, ascii_mask, non_ascii, options)
+        return subset_character_parts(face, ascii_mask, non_ascii, options, texts)
             .map(SubsetData::Uncached);
     };
     let (data_address, data_len) = face.data.identity();
@@ -782,7 +808,7 @@ fn cached_subset_parts(
         }
         CACHE_BUDGET.saturating_sub(state.bytes)
     };
-    let mut subset_bytes = subset_character_parts(face, ascii_mask, non_ascii, options)?;
+    let mut subset_bytes = subset_character_parts(face, ascii_mask, non_ascii, options, texts)?;
     // Discard the subset writer's spare capacity before charging the cache.
     subset_bytes.shrink_to_fit();
     let base_charge = ENTRY_OVERHEAD
@@ -859,6 +885,7 @@ fn subset_character_parts(
     ascii_mask: [u64; 2],
     non_ascii: &[char],
     options: SubsetOptions,
+    texts: &[&str],
 ) -> Result<Vec<u8>, TextError> {
     let mut unicodes = IntSet::empty();
     for (word_idx, &word) in ascii_mask.iter().enumerate() {
@@ -888,7 +915,7 @@ fn subset_character_parts(
     } else {
         source
     };
-    let bytes = subset_data(
+    let (bytes, plan) = subset_data(
         source,
         &unicodes,
         &PLAN_SETS.embed_name_ids,
@@ -897,6 +924,11 @@ fn subset_character_parts(
     )?;
     if face.family() == FontFamily::Sans {
         crate::webfont::encode(&bytes)
+    } else if !texts.is_empty() {
+        Ok(
+            ligatures::optimize(face, texts, &bytes, &plan, &unicodes, options.tabular)
+                .unwrap_or(bytes),
+        )
     } else {
         Ok(bytes)
     }
@@ -920,6 +952,7 @@ fn subset_characters(face: &Face, characters: &BTreeSet<char>) -> Result<Vec<u8>
         false,
         true,
     )
+    .map(|(bytes, _)| bytes)
 }
 
 /// Cuts a font file to the characters given, for the default faces (the cut `cut_font` names).
@@ -950,7 +983,20 @@ fn cut_font_iter(
     name_ids.insert_range(NameId::from(0)..=NameId::from(6));
     name_ids.insert(NameId::from(13));
     name_ids.insert(NameId::from(14));
-    subset_data(data, &unicodes, &name_ids, false, true)
+    subset_data(data, &unicodes, &name_ids, false, true).map(|(bytes, _)| bytes)
+}
+
+fn layout_features(tabular: bool) -> &'static IntSet<Tag> {
+    static TABULAR: LazyLock<IntSet<Tag>> = LazyLock::new(|| {
+        let mut features = PLAN_SETS.features.clone();
+        features.insert(Tag::new(b"tnum"));
+        features
+    });
+    if tabular {
+        &TABULAR
+    } else {
+        &PLAN_SETS.features
+    }
 }
 
 /// The subset of font `data` to `unicodes`, with the plan the embedded subsets and the default cuts
@@ -961,7 +1007,7 @@ fn subset_data(
     name_ids: &IntSet<NameId>,
     tabular: bool,
     keep_liga: bool,
-) -> Result<Vec<u8>, TextError> {
+) -> Result<(Vec<u8>, Plan), TextError> {
     let font = FontRef::new(data).map_err(|_| TextError::InvalidFont)?;
     if font.table_data(Tag::new(b"SVG ")).is_some() {
         return Err(TextError::Registration(
@@ -969,12 +1015,7 @@ fn subset_data(
         ));
     }
     let sets = &*PLAN_SETS;
-    static TABULAR: LazyLock<IntSet<Tag>> = LazyLock::new(|| {
-        let mut features = PLAN_SETS.features.clone();
-        features.insert(Tag::new(b"tnum"));
-        features
-    });
-    let mut features = if tabular { &*TABULAR } else { &sets.features };
+    let mut features = layout_features(tabular);
     let mut without_liga;
     if !keep_liga && unicodes.contains(u32::from('f')) {
         without_liga = features.clone();
@@ -992,8 +1033,13 @@ fn subset_data(
         name_ids,
         &sets.languages,
     );
-    let subset = subset_font(&font, &plan).map_err(|error| TextError::Subset(error.to_string()))?;
-    crate::kern::restore(&font, subset, &plan)
+    apply_plan(&font, &plan).map(|bytes| (bytes, plan))
+}
+
+fn apply_plan(font: &FontRef<'_>, plan: &Plan) -> Result<Vec<u8>, TextError> {
+    subset_font(font, plan)
+        .map_err(|error| TextError::Subset(error.to_string()))
+        .and_then(|subset| crate::kern::restore(font, subset, plan))
 }
 
 /// Hash each face's weight, style, subset length and subset bytes in stable order.
@@ -1547,6 +1593,7 @@ mod cache_tests {
             data_address: 1,
             data_len: 1,
             options: SubsetOptions {
+                registered_runs: None,
                 tabular: false,
                 freeze_regular: false,
                 ligatures: Ligatures::default(),
@@ -1656,7 +1703,7 @@ mod cache_tests {
             let primary = registry
                 .resolve("primary", FontWeight::Normal, FontStyle::Normal)
                 .unwrap();
-            for text in ["", "↨", "Hello ↨"] {
+            for text in ["", "↨", "Hello ↨", "office ↨", "ff ffi fi"] {
                 let runs = [Run {
                     text,
                     face: &primary,

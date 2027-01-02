@@ -48,7 +48,13 @@ keeps the variable range from 300 to 700, with each label selecting its own weig
 Ferrigura Sans subsets keep the standard ligatures used by the shaped labels.
 For example, `office` needs the `ffi` ligature. Separate labels containing `f` and
 `i` do not need `fi`. Editing the SVG to add new letter combinations may require
-rendering the diagram again. Registered fonts keep their default layout features.
+rendering the diagram again.
+
+For registered fonts, Ferrigura follows the standard ligature rules (`liga`) in the
+font, including intermediate glyphs needed to build a longer ligature. It embeds
+the smaller subset only if every label still shapes to the same glyphs, clusters,
+advances and offsets at its selected weight. Otherwise it keeps the ordinary
+character subset. Both paths preserve the original font format.
 
 To omit font data, use
 `--no-embed-fonts` in the CLI, `{ noEmbedFonts: true }` in Node.js or
