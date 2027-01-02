@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.19.0](https://github.com/sebastian-software/ferrigura/compare/v0.18.0...v0.19.0) (2027-01-02)
+
+
+### Features
+
+* draw embedded diagrams in flowcharts and state diagrams ([#662](https://github.com/sebastian-software/ferrigura/issues/662)) ([05fc672](https://github.com/sebastian-software/ferrigura/commit/05fc6720fdb58df8c7141f38a28a014befbf1fe3))
+* draw JSON diagrams ([#663](https://github.com/sebastian-software/ferrigura/issues/663)) ([0a020d9](https://github.com/sebastian-software/ferrigura/commit/0a020d9dadaa1dc2bfea3a909daec9974f299d01))
+* draw YAML diagrams ([#664](https://github.com/sebastian-software/ferrigura/issues/664)) ([6a71e94](https://github.com/sebastian-software/ferrigura/commit/6a71e9461faaecb887a35ff97b733da468900f2d))
+* **render:** draw the nine bpmn shapes of a flowchart ([#649](https://github.com/sebastian-software/ferrigura/issues/649)) ([6efce90](https://github.com/sebastian-software/ferrigura/commit/6efce90f724c771d4ecfff14e6ac55a01a68a0df))
+* **render:** merge alike edges in state, class and ER diagrams ([#660](https://github.com/sebastian-software/ferrigura/issues/660)) ([493eb10](https://github.com/sebastian-software/ferrigura/commit/493eb1059197f7eba0be31cc7dcf1e2ec1ab45a3))
+* **render:** use Ferrigura Sans and refine diagram layout and colors ([#675](https://github.com/sebastian-software/ferrigura/issues/675)) ([c9c509a](https://github.com/sebastian-software/ferrigura/commit/c9c509a45a4555ecb33e4d6774068cb03aa26f1f))
+* report what a diagram sets without an effect ([#652](https://github.com/sebastian-software/ferrigura/issues/652)) ([e553d1b](https://github.com/sebastian-software/ferrigura/commit/e553d1b8b113339ca197d180164f24f2fb2f7216))
+* **text:** render variable font weights in Ferrigura ([#679](https://github.com/sebastian-software/ferrigura/issues/679)) ([2805df0](https://github.com/sebastian-software/ferrigura/commit/2805df0474646e2d03d9892fe55bb9429358f569))
+
+
+### Bug Fixes
+
+* close the keys a site secures to everything that reads a diagram's settings ([#655](https://github.com/sebastian-software/ferrigura/issues/655)) ([0b7a977](https://github.com/sebastian-software/ferrigura/commit/0b7a9775013ca89f82b0cb61f27f44a8979f657a))
+* **deps:** update rust crates ([#629](https://github.com/sebastian-software/ferrigura/issues/629)) ([0d47f48](https://github.com/sebastian-software/ferrigura/commit/0d47f48e039d7a02468af33b9410b39574e85a7d))
+* **render:** close the gap where merged edges turn apart after a short step ([#657](https://github.com/sebastian-software/ferrigura/issues/657)) ([611db9a](https://github.com/sebastian-software/ferrigura/commit/611db9ae1007683c69f89a6d4aeb2fc4e5e84033))
+* **render:** draw a line that edges share under TALA once ([#668](https://github.com/sebastian-software/ferrigura/issues/668)) ([ab9eaab](https://github.com/sebastian-software/ferrigura/commit/ab9eaab5fed093a3334b0f36483a3c8ae4649655))
+* **render:** draw a line that merged edges share once ([#659](https://github.com/sebastian-software/ferrigura/issues/659)) ([ab78c3f](https://github.com/sebastian-software/ferrigura/commit/ab78c3f4036346a3d247dcc5624406efe5627064))
+* **render:** draw a state that a note names before any other statement ([#653](https://github.com/sebastian-software/ferrigura/issues/653)) ([959220a](https://github.com/sebastian-software/ferrigura/commit/959220ab76037d45ec07d14b88d67cee81015a0a))
+* **render:** give the side tip of a decision to the merged branch that crosses no other ([#656](https://github.com/sebastian-software/ferrigura/issues/656)) ([ef23341](https://github.com/sebastian-software/ferrigura/commit/ef23341e3bfc4a420642601f439e54e43b41a1b6))
+* **render:** keep the markers of class and ER relations clear of each other ([#658](https://github.com/sebastian-software/ferrigura/issues/658)) ([001243d](https://github.com/sebastian-software/ferrigura/commit/001243d48c520142254fc3c665c88396e60ffe41))
+* **render:** let slanted shapes fill the box TALA gives them ([#661](https://github.com/sebastian-software/ferrigura/issues/661)) ([2662933](https://github.com/sebastian-software/ferrigura/commit/26629337f9541cefb9c4b2131aad015d6028379a))
+* **render:** wrap long texts of a quadrant chart and keep them in view ([#650](https://github.com/sebastian-software/ferrigura/issues/650)) ([475e7a0](https://github.com/sebastian-software/ferrigura/commit/475e7a037d187207993f8e369198f74291d85ca2))
+* **syntax:** read long runs in link texts in linear time ([#665](https://github.com/sebastian-software/ferrigura/issues/665)) ([821fa61](https://github.com/sebastian-software/ferrigura/commit/821fa6192b7fd104c73f744b2227cd07d519e5ca))
+
 ## [0.18.0](https://github.com/sebastian-software/ferrigura/compare/v0.17.1...v0.18.0) (2026-12-25)
 
 
