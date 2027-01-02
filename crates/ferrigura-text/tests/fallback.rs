@@ -71,7 +71,12 @@ fn sans_draws_common_arrows_and_the_symbol_face_covers_the_whole_block() {
     let embedded = embed_runs(&runs).unwrap();
     assert_eq!(embedded.len(), 1);
     assert_eq!(
-        measure_data(&base64_of(&embedded[0].css), text, 16.0).unwrap(),
+        measure_data(
+            &support::unpack_font(base64_of(&embedded[0].css)),
+            text,
+            16.0
+        )
+        .unwrap(),
         measure(regular(), text, 16.0).unwrap()
     );
     assert!(regular().covers('a'));

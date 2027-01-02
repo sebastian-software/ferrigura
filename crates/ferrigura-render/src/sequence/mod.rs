@@ -591,14 +591,17 @@ impl<'a> Renderer<'a> {
             title_extra: 0.0,
             neo_extra: 0.0,
         });
-        let mut text = String::new();
+        let mut labels = Vec::new();
         for element in self.front.iter().rev().chain(&self.back) {
-            element.collect_text(&mut text);
+            element.for_each_text(&mut |text| {
+                // Decode per label as in the final SVG. Joining labels could turn an
+                // isolated "f" and a following "fi" into one "ffi" ligature.
+                labels.push(ferrigura_syntax::sanitize::decode_references(
+                    &decode_entities(text),
+                ));
+            });
         }
-        // The final SVG decodes the parser's entity placeholders. Subset the glyphs the
-        // viewer will draw, rather than the placeholder characters they replace.
-        let text = ferrigura_syntax::sanitize::decode_references(&decode_entities(&text));
-        let (families, font_family) = self.embedded_fonts(&text)?;
+        let (families, font_family) = self.embedded_fonts(&labels)?;
         // The root's font size is the theme's `fontSize` (the base styles read it), not the text's.
         let font_size = input
             .theme
@@ -683,7 +686,10 @@ impl<'a> Renderer<'a> {
 
     /// The embedded font faces of the text the diagram draws, and the family name the style
     /// refers to. The regular face is embedded; the bold one as well when a font is heavier.
-    fn embedded_fonts(&self, text: &str) -> Result<(Vec<EmbeddedFamily>, String), RenderError> {
+    fn embedded_fonts(
+        &self,
+        labels: &[String],
+    ) -> Result<(Vec<EmbeddedFamily>, String), RenderError> {
         let regular = self
             .conf
             .message_font
@@ -697,7 +703,13 @@ impl<'a> Renderer<'a> {
             text::face_of(&self.conf.note_font)?,
             text::face_of(&self.conf.message_font)?,
         ];
-        let runs: Vec<_> = faces.iter().map(|face| Run { text, face }).collect();
+        let mut runs = Vec::new();
+        for face in &faces {
+            if labels.is_empty() {
+                runs.push(Run { text: "", face });
+            }
+            runs.extend(labels.iter().map(|text| Run { text, face }));
+        }
         let families = embed_runs(&runs)?;
         let name = faces[0].css_reference().unwrap_or_else(|| {
             families.first().map_or_else(

@@ -41,19 +41,19 @@ fn sans_digits_are_proportional_by_default_and_align_in_columns() {
 }
 
 #[test]
-fn sans_weight_selection_follows_css_in_both_styles() {
+fn sans_weight_selection_uses_the_continuous_range_in_both_styles() {
     for style in STYLES {
         for (requested, selected) in [
             (1, 300),
-            (399, 300),
+            (399, 399),
             (400, 400),
-            (401, 500),
+            (401, 401),
             (500, 500),
-            (501, 600),
-            (575, 600),
-            (576, 600),
+            (501, 501),
+            (575, 575),
+            (576, 576),
             (600, 600),
-            (601, 700),
+            (601, 601),
             (1000, 700),
         ] {
             let face = default_face(FontFamily::Sans, FontWeight::Number(requested), style);
@@ -64,30 +64,30 @@ fn sans_weight_selection_follows_css_in_both_styles() {
 }
 
 #[test]
-fn the_registry_holds_seventeen_distinct_faces() {
+fn the_registry_holds_nine_distinct_faces() {
     let mut names: Vec<&str> = FACES.iter().map(|f| f.file_name()).collect();
     names.sort_unstable();
     names.dedup();
-    assert_eq!(names.len(), 17);
+    assert_eq!(names.len(), 9);
 }
 
 #[test]
 fn file_names_match_the_default_fonts() {
     assert_eq!(
         default_face(FontFamily::Sans, FontWeight::Normal, FontStyle::Normal).file_name(),
-        "FerriguraSans-Regular.ttf"
+        "FerriguraSans-Variable.ttf"
     );
     assert_eq!(
         default_face(FontFamily::Sans, FontWeight::Normal, FontStyle::Italic).file_name(),
-        "FerriguraSans-Italic.ttf"
+        "FerriguraSans-VariableItalic.ttf"
     );
     assert_eq!(
         default_face(FontFamily::Sans, FontWeight::Bold, FontStyle::Normal).file_name(),
-        "FerriguraSans-Bold.ttf"
+        "FerriguraSans-Variable.ttf"
     );
     assert_eq!(
         default_face(FontFamily::Sans, FontWeight::Bold, FontStyle::Italic).file_name(),
-        "FerriguraSans-BoldItalic.ttf"
+        "FerriguraSans-VariableItalic.ttf"
     );
     assert_eq!(
         default_face(FontFamily::Mono, FontWeight::Normal, FontStyle::Normal).file_name(),

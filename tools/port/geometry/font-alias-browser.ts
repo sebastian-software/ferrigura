@@ -23,10 +23,11 @@ execFileSync(
   { cwd: repositoryRoot, stdio: 'inherit' }
 );
 const faces = [
-  ['400', 'normal', 'HostRegular', 'FerriguraSans-Regular.ttf'],
-  ['700', 'normal', 'HostBold', 'FerriguraSans-Bold.ttf'],
-  ['400', 'italic', 'HostItalic', 'FerriguraSans-Italic.ttf'],
-  ['700', 'italic', 'HostBoldItalic', 'FerriguraSans-BoldItalic.ttf'],
+  ['400', 'normal', 'HostRegular', 'FerriguraSans-Variable.ttf'],
+  ['550', 'normal', 'HostMedium', 'FerriguraSans-Variable.ttf'],
+  ['700', 'normal', 'HostBold', 'FerriguraSans-Variable.ttf'],
+  ['400', 'italic', 'HostItalic', 'FerriguraSans-VariableItalic.ttf'],
+  ['700', 'italic', 'HostBoldItalic', 'FerriguraSans-VariableItalic.ttf'],
   ['500', 'normal', 'HostArrows', 'NotoSansMath-Regular-Arrows.ttf'],
   ['300', 'normal', 'HostEmoji', 'TwemojiMozilla-COLRv0-Emoji.ttf'],
 ];

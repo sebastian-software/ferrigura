@@ -1,4 +1,4 @@
-/** Checks owned local-font metrics, exact designs and default variable axes in Chromium. */
+/** Checks owned local-font metrics, exact designs and variable weights in Chromium. */
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -16,12 +16,13 @@ type Style = 'normal' | 'italic';
 type Font = { family: string; path: string; weight?: number; style?: Style };
 type Run = { family: string; text: string; weight?: number; style?: Style };
 type Case = { name: string; size: number; fonts: Font[]; runs: Run[]; fallbacks?: string[] };
-const primary: Font = { family: 'Primary', path: join(fontDir, 'FerriguraSans-Regular.ttf') };
+const primary: Font = { family: 'Primary', path: join(fontDir, 'FerriguraSans-Variable.ttf') };
 const arrows: Font = { family: 'Fallback', path: join(fontDir, 'NotoSansMath-Regular-Arrows.ttf') };
 const cases: Case[] = [];
 for (const size of [16, 32]) {
   for (const [name, path] of [
     ['mono', join(fontDir, 'AtkinsonHyperlegibleMono-Regular.ttf')],
+    ['lexica', join(fixtureDir, 'lexica/LexicaUltralegible-Regular.ttf')],
     ['cff', join(fixtureDir, 'SourceCodePro-Regular.otf')],
     ['cff2', join(fixtureDir, 'FerriguraCff2Fixture-Regular.otf')],
   ]) {
@@ -29,16 +30,38 @@ for (const size of [16, 32]) {
       name: `${name}-${size}`,
       size,
       fonts: [{ family: 'Primary', path }],
-      runs: [{ family: 'Primary', text: sample }],
+      runs: [{ family: 'Primary', text: name === 'lexica' ? 'AVATAR office ﬂ' : sample }],
     });
   }
-  for (const weight of [400, 700])
+  for (const weight of [400, 575, 700])
     cases.push({
       name: `variable-${weight}-${size}`,
       size,
-      fonts: [{ family: 'Primary', path: join(fixtureDir, 'Inter-DefaultAxes.ttf'), weight }],
+      fonts: [{ family: 'Primary', path: join(fixtureDir, 'Inter-DefaultAxes.ttf') }],
       runs: [{ family: 'Primary', text: sample, weight }],
     });
+  for (const style of ['normal', 'italic'] as const) {
+    cases.push({
+      name: 'sans-' + style + '-' + size,
+      size,
+      fonts: [
+        {
+          family: 'Primary',
+          path: join(
+            fontDir,
+            style === 'italic' ? 'FerriguraSans-VariableItalic.ttf' : 'FerriguraSans-Variable.ttf'
+          ),
+          style,
+        },
+      ],
+      runs: [300, 400, 575, 600, 700].map((weight) => ({
+        family: 'Primary',
+        text: sample + ' office',
+        weight,
+        style,
+      })),
+    });
+  }
   cases.push({
     name: `mixed-designs-${size}`,
     size,
@@ -58,8 +81,8 @@ for (const size of [16, 32]) {
 for (const [name, size, path] of [
   ['cff-tie', 62.5, join(fixtureDir, 'SourceCodePro-Regular.otf')],
   ['mono-tie', 62.5, join(fontDir, 'AtkinsonHyperlegibleMono-Regular.ttf')],
-  ['sans-size-stage', 165.79, join(fontDir, 'FerriguraSans-Regular.ttf')],
-  ['sans-tie', 30, join(fontDir, 'FerriguraSans-Regular.ttf')],
+  ['sans-size-stage', 165.79, join(fontDir, 'FerriguraSans-Variable.ttf')],
+  ['sans-tie', 30, join(fontDir, 'FerriguraSans-Variable.ttf')],
 ] as const)
   cases.push({
     name,

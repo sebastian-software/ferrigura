@@ -16,20 +16,25 @@ fn export_font_alias_browser_fixtures() {
     for (family, file, weight, style) in [
         (
             "Fixture",
-            "FerriguraSans-Regular.ttf",
+            "FerriguraSans-Variable.ttf",
             400,
             FontStyle::Normal,
         ),
-        ("Fixture", "FerriguraSans-Bold.ttf", 700, FontStyle::Normal),
         (
             "Fixture",
-            "FerriguraSans-Italic.ttf",
+            "FerriguraSans-Variable.ttf",
+            700,
+            FontStyle::Normal,
+        ),
+        (
+            "Fixture",
+            "FerriguraSans-VariableItalic.ttf",
             400,
             FontStyle::Italic,
         ),
         (
             "Fixture",
-            "FerriguraSans-BoldItalic.ttf",
+            "FerriguraSans-VariableItalic.ttf",
             700,
             FontStyle::Italic,
         ),

@@ -3150,13 +3150,13 @@ fn body_text_is_regular_and_only_titles_are_bold() {
         weights.iter().all(|weight| *weight == "normal"),
         "{weights:?}"
     );
-    assert!(!style_sheet(&svg).contains("font-weight:700"));
+    assert!(!style_sheet(&svg).contains("font-weight:300 700"));
     // Markdown bold still takes the bold face.
     let svg = renderer
         .render_with("flowchart TD\n  A[\"`**Bold** step`\"]\n", &default(None))
         .unwrap();
     assert!(attribute_values(nodes(&svg), "font-weight").contains(&"bold"));
-    assert!(style_sheet(&svg).contains("font-weight:700"));
+    assert!(style_sheet(&svg).contains("font-weight:300 700"));
 
     // A sequence's names and messages are regular; a frame's keyword titles the frame.
     let sequence = "sequenceDiagram\n  App->>API: Load profile\n  alt Cache hit\n    API-->>App: Profile\n  else Cache miss\n    API->>App: Fetch\n  end\n";

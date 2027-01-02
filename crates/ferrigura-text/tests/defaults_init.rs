@@ -93,11 +93,27 @@ fn child_missing_cache_fails_via_bytes_and_ensure_local() {
         return;
     }
     let sans = face(FontFamily::Sans, FontWeight::Normal, FontStyle::Normal);
+    let intermediate = face(FontFamily::Sans, FontWeight::Number(575), FontStyle::Normal);
     let err = measure(sans, "hi", 16.0).unwrap_err();
     assert!(
         matches!(err, TextError::Registration(ref msg) if msg.contains("default fonts unavailable")),
         "{err:?}"
     );
+    assert!(matches!(
+        measure(intermediate, "hi", 16.),
+        Err(TextError::Registration(_))
+    ));
+    let runs = [ferrigura_text::Run {
+        text: "office",
+        face: intermediate,
+    }];
+    let cache = std::sync::Arc::new(ferrigura_text::embed::SubsetCache::default());
+    let embed =
+        || ferrigura_text::embed::with_subset_cache(&cache, || ferrigura_text::embed_runs(&runs));
+    assert_eq!(embed().unwrap_err(), err);
+    defaults::load_directory(fixture_dir()).unwrap();
+    assert!(embed().unwrap()[0].css.contains("data:font/woff2"));
+    assert!(measure(intermediate, "hi", 16.).unwrap() > 0.);
 }
 
 #[test]

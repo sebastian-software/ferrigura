@@ -14,18 +14,10 @@ export const BUNDLED_FONT_DIR = fileURLToPath(
   new URL('../../../crates/ferrigura-text/tests/fixtures/defaults/fonts/', import.meta.url)
 );
 
-/** The ten Ferrigura Sans designs, the text face of labels. */
+/** The two variable Ferrigura Sans fonts, the text face of labels. */
 export const SANS_FILES = [
-  'FerriguraSans-Light.ttf',
-  'FerriguraSans-LightItalic.ttf',
-  'FerriguraSans-Regular.ttf',
-  'FerriguraSans-Italic.ttf',
-  'FerriguraSans-Medium.ttf',
-  'FerriguraSans-MediumItalic.ttf',
-  'FerriguraSans-SemiBold.ttf',
-  'FerriguraSans-SemiBoldItalic.ttf',
-  'FerriguraSans-Bold.ttf',
-  'FerriguraSans-BoldItalic.ttf',
+  'FerriguraSans-Variable.ttf',
+  'FerriguraSans-VariableItalic.ttf',
 ] as const;
 
 /** The four Atkinson Hyperlegible Mono styles, the face of code. */
@@ -56,7 +48,7 @@ export function faceCoverage(file: string): Set<number> {
 }
 
 /**
- * The code points a label can draw: the ten Ferrigura Sans designs and the three fallback faces, as
+ * The code points a label can draw: the two variable Ferrigura Sans fonts and the three fallback faces, as
  * `ferrigura-text` sets a label's text. Atkinson Mono is the face of code and is not a fallback of a
  * label, so a character only the mono face covers is not counted here.
  */

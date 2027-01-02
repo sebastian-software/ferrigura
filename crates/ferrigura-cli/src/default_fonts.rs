@@ -11,7 +11,7 @@ pub(crate) fn ensure() -> Result<(), String> {
             );
         }
         let url = format!(
-            "https://assets.sebastian-software.com/ferrigura/fonts/defaults/1.1.0/{SHA256}.json"
+            "https://assets.sebastian-software.com/ferrigura/fonts/defaults/1.2.0/{SHA256}.json"
         );
         let agent = ureq::Agent::config_builder()
             .max_redirects(0)

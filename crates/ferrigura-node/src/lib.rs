@@ -711,7 +711,7 @@ mod tests {
     use super::*;
 
     const SANS: &[u8] = include_bytes!(
-        "../../ferrigura-text/tests/fixtures/defaults/fonts/FerriguraSans-Regular.ttf"
+        "../../ferrigura-text/tests/fixtures/defaults/fonts/FerriguraSans-Variable.ttf"
     );
     const MONO: &[u8] = include_bytes!(
         "../../ferrigura-text/tests/fixtures/defaults/fonts/AtkinsonHyperlegibleMono-Regular.ttf"

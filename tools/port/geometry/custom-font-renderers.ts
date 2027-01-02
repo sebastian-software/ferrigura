@@ -74,8 +74,10 @@ try {
           const css = getComputedStyle(node);
           const box = node.getBBox();
           const family = css.fontFamily.replaceAll('"', '').split(',')[0].trim();
-          // The fixture registry has normal/bold designs at 400/700 and both italic designs.
-          const expectedWeight = Number(css.fontWeight) > 500 ? 700 : 400;
+          // Both registries have a variable upright face and two fixed italic designs.
+          const requested = Number(css.fontWeight);
+          const expectedWeight =
+            css.fontStyle === 'normal' ? requested : requested > 500 ? 700 : 400;
           return {
             text: node.textContent,
             family,

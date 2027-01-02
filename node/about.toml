@@ -70,3 +70,17 @@ license = "MIT OR Apache-2.0"
 files = [
   { path = "license-mit", license = "MIT", checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383" },
 ]
+
+# alloc-stdlib is published from a subdirectory. Its license lives at the repository root.
+[alloc-stdlib.clarify]
+license = "BSD-3-Clause"
+git = [
+  { path = "LICENSE", checksum = "c0c56f26d9c051cac4d200c34c84e7ae9aaa853e01a982a1df08b09931e518ae" },
+]
+
+# Use the license text bundled with the dual-licensed decompressor.
+[brotli-decompressor.clarify]
+license = "BSD-3-Clause"
+files = [
+  { path = "LICENSE", checksum = "c0c56f26d9c051cac4d200c34c84e7ae9aaa853e01a982a1df08b09931e518ae" },
+]

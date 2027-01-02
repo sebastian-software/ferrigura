@@ -3,8 +3,8 @@
 //!
 //! Each face is cut down with `skera` (Google's port of `hb-subset`) to the characters the diagram
 //! draws with it. The subsets keep the default layout features, so kerning and ligatures survive,
-//! keep the legacy `kern` table, and drop hinting. Each face becomes an `@font-face` rule with the
-//! subset as a base64 font data URL.
+//! keep the legacy `kern` table, and drop hinting. Default Sans shares one WOFF2 subset per style
+//! across weights. Each subset becomes an `@font-face` rule with a base64 font data URL.
 //!
 //! A run whose characters the sans or mono face lacks and a fallback face has (the arrows, the text
 //! symbols, the emoji) is cut the way [`crate::fallback_runs`] cuts it, so each fallback face gets a
@@ -16,6 +16,8 @@
 //! is `fg-` and a 64-bit FNV-1a hash of the subsets, then the family suffix, such as
 //! `fg-0123456789abcdef-sans`. Equal subsets get equal names, and the hash is computed over the
 //! subset bytes and their weight and style, so a different subset gets a different name.
+
+mod ligatures;
 
 use std::borrow::Borrow;
 use std::collections::BTreeSet;
@@ -33,6 +35,7 @@ use crate::error::TextError;
 use crate::fast_hash::FastHashMap;
 use crate::fonts::{Face, FontFamily, FontStyle};
 use crate::measure::{Run, for_each_fallback_run};
+use crate::webfont::Ligatures;
 
 /// Subsets retained by one reusable renderer. The budget includes keys and values; font data is
 /// shared with the renderer's immutable registry, not copied into the cache.
@@ -69,8 +72,16 @@ impl CacheState {
     }
 }
 
+#[derive(Clone, Copy, Hash, PartialEq, Eq)]
+struct SubsetOptions {
+    registered_runs: Option<[u8; 32]>,
+    tabular: bool,
+    freeze_regular: bool,
+    ligatures: Ligatures,
+}
+
 trait CacheKeyRef {
-    fn parts(&self) -> (usize, usize, bool, [u64; 2], &[char]);
+    fn parts(&self) -> (usize, usize, SubsetOptions, [u64; 2], &[char]);
 }
 
 impl PartialEq for dyn CacheKeyRef + '_ {
@@ -91,17 +102,17 @@ impl Hash for dyn CacheKeyRef + '_ {
 struct CacheKey {
     data_address: usize,
     data_len: usize,
-    tabular: bool,
+    options: SubsetOptions,
     ascii_mask: [u64; 2],
     non_ascii: Arc<[char]>,
 }
 
 impl CacheKeyRef for CacheKey {
-    fn parts(&self) -> (usize, usize, bool, [u64; 2], &[char]) {
+    fn parts(&self) -> (usize, usize, SubsetOptions, [u64; 2], &[char]) {
         (
             self.data_address,
             self.data_len,
-            self.tabular,
+            self.options,
             self.ascii_mask,
             &self.non_ascii,
         )
@@ -131,17 +142,17 @@ impl<'a> Borrow<dyn CacheKeyRef + 'a> for CacheKey {
 struct LookupKey<'a> {
     data_address: usize,
     data_len: usize,
-    tabular: bool,
+    options: SubsetOptions,
     ascii_mask: [u64; 2],
     non_ascii: &'a [char],
 }
 
 impl CacheKeyRef for LookupKey<'_> {
-    fn parts(&self) -> (usize, usize, bool, [u64; 2], &[char]) {
+    fn parts(&self) -> (usize, usize, SubsetOptions, [u64; 2], &[char]) {
         (
             self.data_address,
             self.data_len,
-            self.tabular,
+            self.options,
             self.ascii_mask,
             self.non_ascii,
         )
@@ -349,7 +360,11 @@ pub fn embed_with_figures(
                     ascii_mask[0] |= 1u64 << b' ';
                 }
             }
+            bucket.texts.sort_unstable();
+            bucket.texts.dedup();
             jobs.push(SubsetJob {
+                texts: std::mem::take(&mut bucket.texts),
+                ligatures: bucket.ligatures,
                 face,
                 ascii_mask,
                 non_ascii: std::mem::take(&mut bucket.non_ascii),
@@ -359,7 +374,14 @@ pub fn embed_with_figures(
         for job in &jobs {
             subsets.push((
                 job.face,
-                cached_subset_parts(job.face, job.ascii_mask, &job.non_ascii, tabular)?,
+                cached_subset_parts(
+                    job.face,
+                    job.ascii_mask,
+                    &job.non_ascii,
+                    tabular,
+                    job.ligatures,
+                    &job.texts,
+                )?,
             ));
         }
 
@@ -477,7 +499,7 @@ pub fn embed_with_figures(
 }
 
 /// The selected designs are in stable order, independent of the host source list.
-fn external_rules(buckets: &[FaceBucket<'_>]) -> String {
+fn external_rules(buckets: &[FaceBucket<'_, '_>]) -> String {
     FONT_SOURCES.with_borrow(|sources| {
         let mut css = String::new();
         for bucket in buckets {
@@ -534,11 +556,13 @@ fn push_quoted_css(quoted: &mut String, name: &str, url: bool) {
 }
 
 /// Per-face character coverage accumulated in a single pass over fallback runs.
-struct FaceBucket<'f> {
+struct FaceBucket<'t, 'f> {
+    texts: Vec<&'t str>,
     face: &'f Face,
     ascii_mask: [u64; 2],
     non_ascii: Vec<char>,
     is_metric_only: bool,
+    ligatures: Ligatures,
 }
 
 fn cmp_ascii_case_insensitive(a: &str, b: &str) -> std::cmp::Ordering {
@@ -547,22 +571,36 @@ fn cmp_ascii_case_insensitive(a: &str, b: &str) -> std::cmp::Ordering {
         .cmp(b.bytes().map(|byte| byte.to_ascii_lowercase()))
 }
 
-fn collect_face_buckets<'f>(
-    runs: &[Run<'_, 'f>],
+fn collect_face_buckets<'t, 'f>(
+    runs: &[Run<'t, 'f>],
     collect_chars: bool,
-) -> Result<Vec<FaceBucket<'f>>, TextError> {
-    let mut buckets: Vec<FaceBucket<'f>> = Vec::with_capacity(4);
+) -> Result<Vec<FaceBucket<'t, 'f>>, TextError> {
+    let mut buckets: Vec<FaceBucket<'t, 'f>> = Vec::with_capacity(4);
     for run in runs {
-        let _ = for_each_fallback_run::<std::convert::Infallible>(*run, |stretch| {
-            let bucket = if let Some(existing) = buckets
-                .iter_mut()
-                .find(|bucket| same_face(bucket.face, stretch.face))
-            {
+        for_each_fallback_run::<TextError>(*run, |stretch| {
+            let bucket = if let Some(existing) = buckets.iter_mut().find(|bucket| {
+                if collect_chars && stretch.face.family() == FontFamily::Sans {
+                    bucket.face.family() == FontFamily::Sans
+                        && bucket.face.style() == stretch.face.style()
+                } else {
+                    same_face(bucket.face, stretch.face)
+                }
+            }) {
+                // One default Sans subset per slant. Any non-default weight requires
+                // the variable file. Pick the same representative in either run order.
+                if stretch.face.family() == FontFamily::Sans
+                    && stretch.face.weight().css_value() != 400
+                    && (existing.face.weight().css_value() == 400
+                        || stretch.face.weight().css_value() < existing.face.weight().css_value())
+                {
+                    existing.face = stretch.face;
+                }
                 existing
             } else {
                 buckets.push(FaceBucket {
+                    texts: Vec::new(),
                     face: stretch.face,
-
+                    ligatures: Ligatures::default(),
                     ascii_mask: [0; 2],
                     non_ascii: Vec::new(),
                     is_metric_only: false,
@@ -571,6 +609,13 @@ fn collect_face_buckets<'f>(
                 &mut buckets[last]
             };
             if collect_chars {
+                if stretch.face.family() == FontFamily::Sans && stretch.text.contains('f') {
+                    bucket.ligatures.include(stretch)?;
+                } else if stretch.face.family() == FontFamily::Registered
+                    && !stretch.text.is_empty()
+                {
+                    bucket.texts.push(stretch.text);
+                }
                 let mut ascii = true;
                 for b in stretch.text.bytes() {
                     if b.is_ascii() {
@@ -587,7 +632,7 @@ fn collect_face_buckets<'f>(
                 }
             }
             Ok(())
-        });
+        })?;
     }
     // SVG line boxes use the first family's metrics even when every character falls back.
     // Keep supplied primary faces in the cascade; a space gives the metrics-only subset a cmap.
@@ -596,8 +641,9 @@ fn collect_face_buckets<'f>(
             && !buckets.iter().any(|drawn| same_face(run.face, drawn.face))
         {
             buckets.push(FaceBucket {
+                texts: Vec::new(),
                 face: run.face,
-
+                ligatures: Ligatures::default(),
                 ascii_mask: [0; 2],
                 non_ascii: Vec::new(),
                 is_metric_only: true,
@@ -641,7 +687,9 @@ fn collect_face_buckets<'f>(
     Ok(buckets)
 }
 
-struct SubsetJob<'f> {
+struct SubsetJob<'t, 'f> {
+    texts: Vec<&'t str>,
+    ligatures: Ligatures,
     face: &'f Face,
     ascii_mask: [u64; 2],
     non_ascii: Vec<char>,
@@ -708,7 +756,14 @@ fn cached_subset(face: &Face, characters: &[char]) -> Result<SubsetData, TextErr
             non_ascii.push(ch);
         }
     }
-    cached_subset_parts(face, ascii_mask, &non_ascii, false)
+    cached_subset_parts(
+        face,
+        ascii_mask,
+        &non_ascii,
+        false,
+        Ligatures::default(),
+        &[],
+    )
 }
 
 fn cached_subset_parts(
@@ -716,17 +771,27 @@ fn cached_subset_parts(
     ascii_mask: [u64; 2],
     non_ascii: &[char],
     tabular: bool,
+    ligatures: Ligatures,
+    texts: &[&str],
 ) -> Result<SubsetData, TextError> {
     let cache = ACTIVE_CACHE.with(|active| active.borrow().clone());
+    let options = SubsetOptions {
+        registered_runs: cache
+            .as_ref()
+            .and_then(|_| ligatures::cache_key(face, texts)),
+        ligatures,
+        tabular,
+        freeze_regular: face.family() == FontFamily::Sans && face.weight().css_value() == 400,
+    };
     let Some(cache) = cache else {
-        return subset_character_parts(face, ascii_mask, non_ascii, tabular)
+        return subset_character_parts(face, ascii_mask, non_ascii, options, texts)
             .map(SubsetData::Uncached);
     };
     let (data_address, data_len) = face.data.identity();
     let lookup = LookupKey {
         data_address,
         data_len,
-        tabular,
+        options,
         ascii_mask,
         non_ascii,
     };
@@ -743,7 +808,7 @@ fn cached_subset_parts(
         }
         CACHE_BUDGET.saturating_sub(state.bytes)
     };
-    let mut subset_bytes = subset_character_parts(face, ascii_mask, non_ascii, tabular)?;
+    let mut subset_bytes = subset_character_parts(face, ascii_mask, non_ascii, options, texts)?;
     // Discard the subset writer's spare capacity before charging the cache.
     subset_bytes.shrink_to_fit();
     let base_charge = ENTRY_OVERHEAD
@@ -768,7 +833,7 @@ fn cached_subset_parts(
         let key = CacheKey {
             data_address,
             data_len,
-            tabular,
+            options,
             ascii_mask,
             non_ascii: Arc::from(non_ascii),
         };
@@ -819,7 +884,8 @@ fn subset_character_parts(
     face: &Face,
     ascii_mask: [u64; 2],
     non_ascii: &[char],
-    tabular: bool,
+    options: SubsetOptions,
+    texts: &[&str],
 ) -> Result<Vec<u8>, TextError> {
     let mut unicodes = IntSet::empty();
     for (word_idx, &word) in ascii_mask.iter().enumerate() {
@@ -837,7 +903,35 @@ fn subset_character_parts(
     if (ascii_mask[0] & ((1u64 << b'\n') | (1u64 << b'\r') | (1u64 << b'\t'))) != 0 {
         unicodes.insert(u32::from(' '));
     }
-    subset_data(face.data(), &unicodes, &PLAN_SETS.embed_name_ids, tabular)
+    let source = if options.freeze_regular {
+        crate::webfont::regular(face)?
+    } else {
+        face.data()
+    };
+    let filtered;
+    let source = if !options.ligatures.is_empty() {
+        filtered = options.ligatures.filter(source)?;
+        &filtered
+    } else {
+        source
+    };
+    let (bytes, plan) = subset_data(
+        source,
+        &unicodes,
+        &PLAN_SETS.embed_name_ids,
+        options.tabular,
+        face.family() != FontFamily::Sans || !options.ligatures.is_empty(),
+    )?;
+    if face.family() == FontFamily::Sans {
+        crate::webfont::encode(&bytes)
+    } else if !texts.is_empty() {
+        Ok(
+            ligatures::optimize(face, texts, &bytes, &plan, &unicodes, options.tabular)
+                .unwrap_or(bytes),
+        )
+    } else {
+        Ok(bytes)
+    }
 }
 
 fn subset_characters(face: &Face, characters: &BTreeSet<char>) -> Result<Vec<u8>, TextError> {
@@ -851,7 +945,14 @@ fn subset_characters(face: &Face, characters: &BTreeSet<char>) -> Result<Vec<u8>
     {
         unicodes.insert(u32::from(' '));
     }
-    subset_data(face.data(), &unicodes, &PLAN_SETS.embed_name_ids, false)
+    subset_data(
+        face.data(),
+        &unicodes,
+        &PLAN_SETS.embed_name_ids,
+        false,
+        true,
+    )
+    .map(|(bytes, _)| bytes)
 }
 
 /// Cuts a font file to the characters given, for the default faces (the cut `cut_font` names).
@@ -882,7 +983,20 @@ fn cut_font_iter(
     name_ids.insert_range(NameId::from(0)..=NameId::from(6));
     name_ids.insert(NameId::from(13));
     name_ids.insert(NameId::from(14));
-    subset_data(data, &unicodes, &name_ids, false)
+    subset_data(data, &unicodes, &name_ids, false, true).map(|(bytes, _)| bytes)
+}
+
+fn layout_features(tabular: bool) -> &'static IntSet<Tag> {
+    static TABULAR: LazyLock<IntSet<Tag>> = LazyLock::new(|| {
+        let mut features = PLAN_SETS.features.clone();
+        features.insert(Tag::new(b"tnum"));
+        features
+    });
+    if tabular {
+        &TABULAR
+    } else {
+        &PLAN_SETS.features
+    }
 }
 
 /// The subset of font `data` to `unicodes`, with the plan the embedded subsets and the default cuts
@@ -892,7 +1006,8 @@ fn subset_data(
     unicodes: &IntSet<u32>,
     name_ids: &IntSet<NameId>,
     tabular: bool,
-) -> Result<Vec<u8>, TextError> {
+    keep_liga: bool,
+) -> Result<(Vec<u8>, Plan), TextError> {
     let font = FontRef::new(data).map_err(|_| TextError::InvalidFont)?;
     if font.table_data(Tag::new(b"SVG ")).is_some() {
         return Err(TextError::Registration(
@@ -900,11 +1015,13 @@ fn subset_data(
         ));
     }
     let sets = &*PLAN_SETS;
-    static TABULAR: LazyLock<IntSet<Tag>> = LazyLock::new(|| {
-        let mut features = PLAN_SETS.features.clone();
-        features.insert(Tag::new(b"tnum"));
-        features
-    });
+    let mut features = layout_features(tabular);
+    let mut without_liga;
+    if !keep_liga && unicodes.contains(u32::from('f')) {
+        without_liga = features.clone();
+        without_liga.remove(Tag::new(b"liga"));
+        features = &without_liga;
+    }
     let plan = Plan::new(
         &sets.empty_gids,
         unicodes,
@@ -912,12 +1029,17 @@ fn subset_data(
         SubsetFlags::SUBSET_FLAGS_NO_HINTING,
         &sets.no_tables,
         &sets.scripts,
-        if tabular { &TABULAR } else { &sets.features },
+        features,
         name_ids,
         &sets.languages,
     );
-    let subset = subset_font(&font, &plan).map_err(|error| TextError::Subset(error.to_string()))?;
-    crate::kern::restore(&font, subset, &plan)
+    apply_plan(&font, &plan).map(|bytes| (bytes, plan))
+}
+
+fn apply_plan(font: &FontRef<'_>, plan: &Plan) -> Result<Vec<u8>, TextError> {
+    subset_font(font, plan)
+        .map_err(|error| TextError::Subset(error.to_string()))
+        .and_then(|subset| crate::kern::restore(font, subset, plan))
 }
 
 /// Hash each face's weight, style, subset length and subset bytes in stable order.
@@ -1001,7 +1123,7 @@ struct FaceRule<'a> {
 fn font_face_rules(rules: &[FaceRule<'_>]) -> Result<String, TextError> {
     let variations: Vec<&str> = rules
         .iter()
-        .map(|rule| variation_defaults(rule.source))
+        .map(|rule| variation_settings(rule.source))
         .collect::<Result<_, _>>()?;
     let mut capacity = 0usize;
     for (rule, &variations) in rules.iter().zip(&variations) {
@@ -1020,7 +1142,9 @@ fn font_face_rules(rules: &[FaceRule<'_>]) -> Result<String, TextError> {
     }
     let mut css = String::with_capacity(capacity);
     for (rule, &variations) in rules.iter().zip(&variations) {
-        let format = if rule.data.as_bytes().starts_with(b"OTTO") {
+        let format = if rule.data.as_bytes().starts_with(b"wOF2") {
+            "woff2"
+        } else if rule.data.as_bytes().starts_with(b"OTTO") {
             "otf"
         } else {
             "ttf"
@@ -1029,7 +1153,11 @@ fn font_face_rules(rules: &[FaceRule<'_>]) -> Result<String, TextError> {
             css,
             "@font-face{{font-family:\"{}\";font-weight:{};font-style:{};{variations}src:url(data:font/{format};base64,",
             rule.family,
-            rule.weight,
+            if rule.source.family() == FontFamily::Sans && rule.weight != 400 {
+                "300 700".to_owned()
+            } else {
+                rule.weight.to_string()
+            },
             rule.style.css_keyword(),
         );
         match rule.data {
@@ -1050,17 +1178,20 @@ fn font_face_rules(rules: &[FaceRule<'_>]) -> Result<String, TextError> {
     Ok(css)
 }
 
-/// A variable font is measured at its default location. Per-face descriptors freeze that same
-/// location in the browser, including wght/opsz axes that CSS otherwise changes automatically.
-fn variation_defaults(face: &Face) -> Result<&str, TextError> {
+/// Match shaping in the browser, including axes like optical size that CSS may adjust.
+fn variation_settings(face: &Face) -> Result<&str, TextError> {
+    // Default Sans has just one axis. Let each label's CSS weight select it.
+    if face.family() == FontFamily::Sans {
+        return Ok("");
+    }
     face.meta()?
-        .variation_defaults
+        .variation_settings
         .as_deref()
         .ok_or(TextError::InvalidFont)
 }
 
-/// Parses the `fvar` default axis settings once per face; `None` signals an invalid `fvar` table.
-pub(crate) fn parse_variation_defaults(font: &FontRef<'_>) -> Option<String> {
+/// Parses the `fvar` axis settings once per face; `None` signals an invalid `fvar` table.
+pub(crate) fn parse_variation_settings(font: &FontRef<'_>, weight: u16) -> Option<String> {
     if font.table_data(Tag::new(b"fvar")).is_none() {
         return Some(String::new());
     }
@@ -1079,7 +1210,14 @@ pub(crate) fn parse_variation_defaults(font: &FontRef<'_>) -> Option<String> {
                 tag.push(char::from(byte));
             }
         }
-        settings.push(format!("\"{tag}\" {}", axis.default_value().to_f64()));
+        let value = if tag == "wght" {
+            f64::from(weight)
+                .max(axis.min_value().to_f64())
+                .min(axis.max_value().to_f64())
+        } else {
+            axis.default_value().to_f64()
+        };
+        settings.push(format!("\"{tag}\" {value}"));
     }
     if settings.is_empty() {
         Some(String::new())
@@ -1090,6 +1228,21 @@ pub(crate) fn parse_variation_defaults(font: &FontRef<'_>) -> Option<String> {
 
 #[cfg(test)]
 mod selection_tests {
+    #[test]
+    fn axis_settings_preserve_optical_size_and_escape_custom_tags() {
+        let mut bytes = include_bytes!("../tests/fixtures/Inter-DefaultAxes.ttf").to_vec();
+        let settings =
+            |data: &[u8]| super::parse_variation_settings(&super::FontRef::new(data).unwrap(), 575);
+        let tag = bytes.windows(4).rposition(|w| w == b"opsz").unwrap();
+        let original = settings(&bytes).unwrap();
+        assert!(original.contains("\"opsz\" 14"));
+        assert!(original.contains("\"wght\" 575"));
+        bytes[tag] = b'"';
+        assert!(settings(&bytes).unwrap().contains("\\22 psz"));
+        bytes[tag] = 0;
+        assert_eq!(settings(&bytes), None);
+    }
+
     use super::collect_face_buckets;
     use crate::{FontRegistry, FontStyle, FontWeight, Run};
 
@@ -1101,7 +1254,7 @@ mod selection_tests {
             "/tests/fixtures/defaults/fonts/"
         );
         for (name, file) in [
-            ("primary", "FerriguraSans-Regular.ttf"),
+            ("primary", "FerriguraSans-Variable.ttf"),
             ("arrows", "NotoSansMath-Regular-Arrows.ttf"),
         ] {
             registry
@@ -1153,6 +1306,91 @@ mod cache_tests {
     }
     fn italic() -> &'static Face {
         fixture_face(FontFamily::Sans, FontWeight::Normal, FontStyle::Italic)
+    }
+
+    #[test]
+    fn subset_cache_keys_include_ligatures_and_tabular_figures() {
+        let cache = Arc::new(SubsetCache::default());
+        let render = |text, tabular| {
+            let runs = [Run {
+                text,
+                face: regular(),
+            }];
+            with_subset_cache(&cache, || embed_with_figures(&runs, tabular).unwrap())
+        };
+        let plain = render("if18", false);
+        let joined = render("fi18", false);
+        let column = render("fi18", true);
+        assert_ne!(plain, joined);
+        assert_ne!(joined, column);
+        assert_eq!(render("18fifi", true), column);
+        assert_eq!(render("18if", false), plain);
+        assert_eq!(cache.0.lock().unwrap().entries.len(), 3);
+    }
+
+    #[test]
+    fn unavailable_ligature_data_fails_before_caching() {
+        let mut invalid = regular().clone();
+        invalid.font = std::sync::OnceLock::new();
+        invalid.data = crate::fonts::FontData::Default(usize::MAX);
+        assert_eq!(
+            embed_runs(&[Run {
+                text: "fi",
+                face: &invalid
+            }]),
+            Err(TextError::InvalidFont)
+        );
+        // A variable instance can still be shaped after its source data goes missing.
+        let mut variable = bold().clone();
+        variable.font().unwrap();
+        variable.data = crate::fonts::FontData::Default(usize::MAX);
+        let cache = Arc::new(SubsetCache::default());
+        with_subset_cache(&cache, || {
+            assert_eq!(
+                embed_runs(&[Run {
+                    text: "fi",
+                    face: &variable
+                }]),
+                Err(TextError::InvalidFont)
+            );
+            assert!(cache.0.lock().unwrap().entries.is_empty());
+        });
+    }
+
+    #[test]
+    fn unavailable_regular_data_does_not_poison_the_static_subset() {
+        let mut invalid = regular().clone();
+        // A parsed shaper alone cannot supply the source tables for a subset.
+        invalid.font().unwrap();
+        invalid.meta = crate::fonts::SharedFaceMeta::new();
+        invalid.data = crate::fonts::FontData::Default(usize::MAX);
+        assert_eq!(
+            crate::missing::notdef_font_css(&invalid),
+            Err(TextError::InvalidFont)
+        );
+        assert!(matches!(
+            invalid.font_and_meta(),
+            Err(TextError::InvalidFont)
+        ));
+        assert!(matches!(
+            cached_subset(&invalid, &['a']),
+            Err(TextError::InvalidFont)
+        ));
+        assert!(cached_subset(regular(), &['a']).is_ok());
+    }
+
+    #[test]
+    fn only_variable_weights_share_cached_sans_bytes() {
+        let cache = Arc::new(SubsetCache::default());
+        let medium = fixture_face(FontFamily::Sans, FontWeight::Number(575), FontStyle::Normal);
+        with_subset_cache(&cache, || {
+            let subset = |face| cached_entry(cached_subset(face, &['A', 'V']).unwrap()).unwrap();
+            let fixed = subset(regular());
+            let variable = subset(medium);
+            assert_ne!(fixed.bytes, variable.bytes);
+            assert!(Arc::ptr_eq(&variable, &subset(bold())));
+            assert!(Arc::ptr_eq(&fixed, &subset(regular())));
+        });
     }
 
     fn cached_entry(data: SubsetData) -> Option<Arc<EmbeddedSubset>> {
@@ -1336,7 +1574,8 @@ mod cache_tests {
     fn cache_keeps_subsets_when_only_the_encoded_copy_would_evict_them() {
         let cache = Arc::new(SubsetCache::default());
         let chars = ['a', 'b', 'é'];
-        let raw = subset_face(regular(), "abé").unwrap();
+        let raw = cached_subset(regular(), &chars).unwrap();
+        let raw = raw.as_bytes();
         let charge = ENTRY_OVERHEAD + std::mem::size_of_val(&['é'][..]) + raw.len();
         // Simulate a cache with exactly enough space for the raw payload.
         cache.0.lock().unwrap().bytes = CACHE_BUDGET - charge;
@@ -1353,7 +1592,12 @@ mod cache_tests {
         let key = CacheKey {
             data_address: 1,
             data_len: 1,
-            tabular: false,
+            options: SubsetOptions {
+                registered_runs: None,
+                tabular: false,
+                freeze_regular: false,
+                ligatures: Ligatures::default(),
+            },
             ascii_mask: [1, 0],
             non_ascii: Arc::from([]),
         };
@@ -1459,7 +1703,7 @@ mod cache_tests {
             let primary = registry
                 .resolve("primary", FontWeight::Normal, FontStyle::Normal)
                 .unwrap();
-            for text in ["", "↨", "Hello ↨"] {
+            for text in ["", "↨", "Hello ↨", "office ↨", "ff ffi fi"] {
                 let runs = [Run {
                     text,
                     face: &primary,

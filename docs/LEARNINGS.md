@@ -75,7 +75,9 @@ So the labels of the unified renderer carry `text-anchor` start and an `x` compu
 
 The default package includes three fallback faces. Ferrigura Sans covers 22 common arrows. A missing character uses the first default fallback that covers it: the arrows (U+2190 to 21FF, Noto Sans Math), the text-default symbols of U+2600 to 27BF (Noto Sans Symbols 2, 252 code points) and the emoji with emoji presentation (Twemoji Mozilla, 1,185 of them). The three cover disjoint code points, so the order decides nothing among them, and a text symbol such as U+2665 is never set in the emoji face.
 
-All ten Ferrigura Sans faces cover the same 684 code points. Each Atkinson Mono style also matches its siblings. This lets a default label switch weight or slant without borrowing glyphs from another style. The coverage test in `tools/port/geometry/coverage.test.ts` checks this invariant. Registered families can have uneven coverage, so they still need [fallback across designs](./fonts.md#resolution-and-ownership).
+Variable weights can give a glyph a fractional advance in font units. Shaping at 64 times the units per em keeps the fraction until the run is snapped to browser layout units. Rounding each glyph to a whole unit first can accumulate a visible error on long labels. Cache keys include the weight because two instances share the same bytes.
+
+Both variable Ferrigura Sans fonts cover the same 684 code points. Each Atkinson Mono style also matches its siblings. This lets a default label switch weight or slant without borrowing glyphs from another style. The coverage test in `tools/port/geometry/coverage.test.ts` checks this invariant. Registered families can have uneven coverage, so they still need [fallback across designs](./fonts.md#resolution-and-ownership).
 
 The emoji face is Twemoji in the COLRv0 format because that is the color format both Chromium and WebKit draw, inline and through `<img>`. COLRv1 draws only in Chromium (WebKit draws flat blocks or black silhouettes), a CBDT face is not loaded or draws blank in WebKit, and Apple's own sbix face, which is what the reference draws on macOS, cannot be bundled. Safari 27 draws the default text-symbol and emoji fallback faces, inline and as an image (checked in a `WKWebView` with `tools/port/fonts/webkit-snapshot.swift`); Firefox is not checked.
 
@@ -103,9 +105,15 @@ Chromium lays SVG text out at its font size floored to 1/100 px, and places base
 
 A label draws every word after the first in its own `tspan` with the space before it, so `a <u>b</u>` set as `a` and ` b` would underline the space too, which Mermaid 13, whose runs hold the source's spaces, does not. The space before a decorated word sits outside a nested `tspan` that carries the `text-decoration`, unless the word before has the same lines. A nested `tspan` without `x` continues at the pen position, so the drawing keeps the measured advance. A sub- or superscript run sets its own `y`, and so does every other run of its line, since a `y` carries over to the `tspan`s after it. **Where:** `unified/label.rs` (`write_text_element_into`).
 
+### Share Ferrigura Sans glyphs across weights within each style
+
+The verified upright and italic files each have a single weight axis. One WOFF2 subset per style covers the union of the labels' glyphs. The `@font-face` weight range lets each label select its own weight. Pinning `wght` in the shared rule would override that choice.
+
+At 400, the default outlines and advances already match the measured instance. A static subset also needs the default kerning and mark positions without their variation references. The conversion in `webfont.rs` handles the positioning lookups in the pinned files. The cache distinguishes static and variable subsets even when they cover the same characters. Registered faces keep their own axis settings and embedding format.
+
 ### Measure chart emphasis with the face the browser will select
 
-If a chart requests 600 but embeds only 400 and 700, a browser can select 700 even if its subset contains only a few bold letters from a rich label. Ferrigura measures and subsets emphasized default text with the dedicated 600 face. This keeps the width and glyph coverage independent of the markup in neighboring labels. **Where:** `chart_label.rs` (`emphasis_face`).
+If a chart requests 600 but embeds only 400 and 700, a browser can select 700 even if its subset contains only a few bold letters from a rich label. Ferrigura measures emphasized default text at 600 and includes its glyphs in the shared variable subset. This keeps the width and glyph coverage independent of the markup in neighboring labels. **Where:** `chart_label.rs` (`emphasis_face`).
 
 ## JavaScript and browser arithmetic
 
@@ -387,7 +395,6 @@ Where an engine's numbers must match, the port keeps the source's expression tre
 - **Text measurement of the custom renderers on Linux and Windows.** The reference keeps the configured font over `sans-serif` on macOS for every probed text; the system `sans-serif` on other systems may be larger, and ferrigura measures the configured font only.
 - **Other targets than macOS and aarch64.** The samples of the functions that depend on fused multiply-adds were taken on aarch64, `pow` is the platform's and was checked on macOS only, and x86-64 and Linux are checked where CI runs them.
 - **Grapheme and code-unit counts.** Whether `Intl.Segmenter` and `unicode-segmentation` agree on the newest emoji sequences is not checked.
-- **WOFF2.** The subsets are embedded as TTF; WOFF2 would roughly halve them, but needs an encoder that has not been evaluated.
 
 ### HTML and SVG edge-label backgrounds differ
 

@@ -253,14 +253,18 @@ impl Element {
     }
 
     /// Appends the text of this element and of the elements below it, in document order, to `out`.
-    /// Used to collect the characters a diagram draws, to embed the fonts it needs.
     pub fn collect_text(&self, out: &mut String) {
+        self.for_each_text(&mut |text| out.push_str(text));
+    }
+
+    /// Keep adjacent labels separate when shaping the text for font embedding.
+    pub(crate) fn for_each_text(&self, visit: &mut impl FnMut(&str)) {
         match &self.content {
             Content::Empty | Content::Raw(_) => {}
-            Content::Text(text) | Content::SequenceLabel(text, _) => out.push_str(text),
+            Content::Text(text) | Content::SequenceLabel(text, _) => visit(text),
         }
         for child in &self.children {
-            child.collect_text(out);
+            child.for_each_text(visit);
         }
     }
 

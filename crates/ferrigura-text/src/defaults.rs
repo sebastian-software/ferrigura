@@ -16,9 +16,9 @@ use std::{
 };
 
 /// SHA-256 of the immutable defaults JSON, including its attribution and licenses.
-pub const SHA256: &str = "517c9d1233675dfc2d7bfb83d20aba7c96ecc84bb82a7ee52801b3052d917dbe";
+pub const SHA256: &str = "92971842041a6eb33cb0ef8ad241f9ae0b81830c49dda8c4339aaeba3461d6ae";
 /// Length bound for the download and on-disk object.
-pub const SIZE: usize = 2_596_933;
+pub const SIZE: usize = 1_886_197;
 
 static FONTS: OnceLock<Faces> = OnceLock::new();
 
@@ -50,16 +50,8 @@ impl Faces {
 
 // File identities in FACES order. Verify directory inputs as strictly as the CDN object.
 const HASHES: [&str; FACES.len()] = [
-    "726ff330e7d4e8223b90f9f0c0e95514dfb69b34cf98b8dea2225c31d57d09a2", // FerriguraSans-Light.ttf
-    "0d3c8e2cf42210eb443f708e7e08b5a7d9555f621ce0b1c8a6b3a1971db81594", // FerriguraSans-LightItalic.ttf
-    "188db4d7e399e27eda7f6c1e27d0547722c1943e5fe65748e2438e0c85d2d9d7", // FerriguraSans-Regular.ttf
-    "dc0e646cd1d7d2c3b303c168756c0f7bd375c13503698690b49378dc5d298ebd", // FerriguraSans-Italic.ttf
-    "0d4d9a5387e45da8f9ad8e928786ce24d81d5c2a83732d4c27fb723edbdae3e2", // FerriguraSans-Medium.ttf
-    "992f62a7054ff2e6bcd14430892bcb436fb9c4cb49a476edb4464c8336706194", // FerriguraSans-MediumItalic.ttf
-    "20d0e19ba18a190aacae4f356d5eba7760fca3a51d0d2b0e4910a555977839ac", // FerriguraSans-SemiBold.ttf
-    "47ec8e6a595b65a771e6921d68c7c311c1b234510824b4c6b4540f542958805b", // FerriguraSans-SemiBoldItalic.ttf
-    "b87c2133b7d61176349ac5a1df36b01ebc085cb6fb5f2910fe6a3c21532b058f", // FerriguraSans-Bold.ttf
-    "e60ab7ca50f1703281667d2aaaf9221be5c29f87dfad16c2bf34070de58277f7", // FerriguraSans-BoldItalic.ttf
+    "5a69c94854d453a5549c936b4199b0af540a2a00d3d9ee728b9b201b5fb5f973", // FerriguraSans-Variable.ttf
+    "640b31cf86613ed65b98279e8c63260dfac7134da4574cf0b46d4cfb3b0e85b4", // FerriguraSans-VariableItalic.ttf
     "2c9a7b9fabebd5c746a808d8a1ef2f52e618850caad6ec4fd9f5c48f56e1c1af", // AtkinsonHyperlegibleMono-Regular.ttf
     "356060ab70ae62e4460dd824ec1b734af24e5c3355a8302700151d35d1382dd4", // AtkinsonHyperlegibleMono-Italic.ttf
     "51ad68fafd7ec68051f64983c9c23182a7084268b5cdb0a154dbd53ade079da6", // AtkinsonHyperlegibleMono-Bold.ttf

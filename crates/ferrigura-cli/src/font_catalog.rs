@@ -633,7 +633,7 @@ mod tests {
         fs::create_dir_all(cache.join("sha256")).unwrap();
         let mut families = Vec::new();
         for (name, filename) in [
-            ("Fixture", "FerriguraSans-Regular.ttf"),
+            ("Fixture", "FerriguraSans-Variable.ttf"),
             ("Arrows", "NotoSansMath-Regular-Arrows.ttf"),
         ] {
             let bytes = fs::read(format!(

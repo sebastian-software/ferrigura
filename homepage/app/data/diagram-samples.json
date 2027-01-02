@@ -160,9 +160,9 @@
   },
   "file": {
     "sample": "release",
-    "bytes": 113796,
+    "bytes": 111022,
     "fontFaces": 1,
-    "fontBytes": 4908,
+    "fontBytes": 2824,
     "textElements": 9,
     "htmlElements": 0,
     "scripts": 0,
