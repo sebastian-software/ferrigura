@@ -13,8 +13,80 @@ use write_fonts::{
             AnchorTable, Gpos, MarkArray, MarkBasePos, MarkMarkPos, PairPos, PositionLookup,
             ValueRecord,
         },
+        gsub::{Gsub, LigatureSubst, SubstitutionLookup},
     },
 };
+
+/// The verified Sans files map their five standard ligature glyphs to U+FB00..U+FB04.
+/// The corresponding glyph IDs differ between upright and italic. Each slot is
+/// zero unless a shaped run actually uses the ligature.
+#[derive(Clone, Copy, Default, Hash, PartialEq, Eq)]
+pub(super) struct Ligatures([u32; 5]);
+
+impl Ligatures {
+    pub fn include(&mut self, run: crate::Run<'_, '_>) -> Result<(), TextError> {
+        let font = run.face.font()?;
+        crate::measure::shape_face_with_font(run.face, font, run.text).map(|shaped| {
+            let cmap = font.charmap();
+            for (slot, cp) in self.0.iter_mut().zip(0xfb00_u32..=0xfb04) {
+                if let Some(id) = cmap.map_unicode(cp)
+                    && shaped.glyphs.iter().any(|g| g.glyph == id.to_u32())
+                {
+                    *slot = id.to_u32();
+                }
+            }
+        })
+    }
+
+    pub fn is_empty(self) -> bool {
+        self == Self::default()
+    }
+
+    /// Filter just the independent standard ligature lookup before skera computes
+    /// the layout closure. In particular, keep composition and tabular digits.
+    pub fn filter(self, source: &[u8]) -> Result<Vec<u8>, TextError> {
+        let font = FontRef::new(source).map_err(|_| TextError::InvalidFont)?;
+        let gsub: Gsub = font
+            .gsub()
+            .map_err(|_| TextError::InvalidFont)?
+            .to_owned_table();
+        self.filter_table(font, gsub)
+    }
+
+    fn filter_table(self, font: FontRef<'_>, mut gsub: Gsub) -> Result<Vec<u8>, TextError> {
+        let features = gsub.feature_list.as_ref().ok_or(TextError::InvalidFont)?;
+        let liga = features
+            .feature_records
+            .iter()
+            .find(|f| f.feature_tag == Tag::new(b"liga"))
+            .ok_or(TextError::InvalidFont)?;
+        let [index] = liga.feature.lookup_list_indices.as_slice() else {
+            return Err(TextError::InvalidFont);
+        };
+        let list = gsub.lookup_list.as_mut().ok_or(TextError::InvalidFont)?;
+        let Some(SubstitutionLookup::Ligature(lookup)) = list
+            .lookups
+            .get_mut(usize::from(*index))
+            .map(|l| l.as_mut())
+        else {
+            return Err(TextError::InvalidFont);
+        };
+        for sub in &mut lookup.subtables {
+            let LigatureSubst::Format1(table) = sub.as_mut() else {
+                return Err(TextError::InvalidFont);
+            };
+            for set in &mut table.ligature_sets {
+                set.ligatures
+                    .retain(|l| self.0.contains(&u32::from(l.ligature_glyph.to_u16())));
+            }
+        }
+        let mut builder = FontBuilder::new();
+        builder
+            .add_table(&gsub)
+            .map_err(|e| TextError::Subset(e.to_string()))?;
+        Ok(builder.copy_missing_tables(font).build())
+    }
+}
 
 /// At the default weight, glyf and hmtx already contain exactly the required data.
 /// Remove variation references from positioning as well, before subsetting. Do this
@@ -250,6 +322,62 @@ mod tests {
             .iter_mut()
             .find(|r| r[..4] == tag[..])
             .unwrap()
+    }
+
+    #[test]
+    fn rejects_incompatible_standard_ligature_tables() {
+        let font = FontRef::new(sans()).unwrap();
+        let selection = Ligatures::default();
+        let gsub: Gsub = font.gsub().unwrap().to_owned_table();
+        let mut missing = sans().to_vec();
+        record(&mut missing, b"GSUB")[..4].copy_from_slice(b"none");
+        assert_eq!(selection.filter(&missing), Err(TextError::InvalidFont));
+        let check = |table| {
+            assert_eq!(
+                selection.filter_table(font.clone(), table),
+                Err(TextError::InvalidFont)
+            )
+        };
+        let mut no_features = gsub.clone();
+        no_features.feature_list = None.into();
+        check(no_features);
+        let mut no_lookups = gsub.clone();
+        no_lookups.lookup_list = None.into();
+        check(no_lookups);
+        for indices in [None, Some(vec![0, 1]), Some(vec![1])] {
+            let mut table = gsub.clone();
+            let records = &mut table.feature_list.as_mut().unwrap().feature_records;
+            // The pinned fonts have one direct standard ligature lookup.
+            let feature = records
+                .iter_mut()
+                .find(|f| f.feature_tag == Tag::new(b"liga"))
+                .unwrap();
+            assert_eq!(feature.feature.lookup_list_indices, [0]);
+            if let Some(indices) = indices {
+                feature.feature.lookup_list_indices = indices;
+            } else {
+                feature.feature_tag = Tag::new(b"dlig");
+            }
+            check(table);
+        }
+        let mut unsupported = gsub.clone();
+        unsupported.lookup_list.as_mut().unwrap().lookups[0] =
+            SubstitutionLookup::Ligature(Lookup {
+                subtables: vec![LigatureSubst::Format2(Default::default()).into()],
+                ..Default::default()
+            })
+            .into();
+        check(unsupported);
+        let mut invalid = gsub;
+        invalid.lookup_list.as_mut().unwrap().lookups[0] = SubstitutionLookup::Ligature(Lookup {
+            mark_filtering_set: Some(0),
+            ..Default::default()
+        })
+        .into();
+        assert!(matches!(
+            selection.filter_table(font, invalid),
+            Err(TextError::Subset(_))
+        ));
     }
 
     #[test]

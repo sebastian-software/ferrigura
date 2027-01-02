@@ -103,7 +103,16 @@ fn child_missing_cache_fails_via_bytes_and_ensure_local() {
         measure(intermediate, "hi", 16.),
         Err(TextError::Registration(_))
     ));
+    let runs = [ferrigura_text::Run {
+        text: "office",
+        face: intermediate,
+    }];
+    let cache = std::sync::Arc::new(ferrigura_text::embed::SubsetCache::default());
+    let embed =
+        || ferrigura_text::embed::with_subset_cache(&cache, || ferrigura_text::embed_runs(&runs));
+    assert_eq!(embed().unwrap_err(), err);
     defaults::load_directory(fixture_dir()).unwrap();
+    assert!(embed().unwrap()[0].css.contains("data:font/woff2"));
     assert!(measure(intermediate, "hi", 16.).unwrap() > 0.);
 }
 

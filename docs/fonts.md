@@ -45,6 +45,11 @@ embeds one WOFF2 subset per style. Upright and italic text can each use a differ
 set of weights. A style used only at 400 gets a static subset. Any other weight
 keeps the variable range from 300 to 700, with each label selecting its own weight.
 
+Ferrigura Sans subsets keep the standard ligatures used by the shaped labels.
+For example, `office` needs the `ffi` ligature. Separate labels containing `f` and
+`i` do not need `fi`. Editing the SVG to add new letter combinations may require
+rendering the diagram again. Registered fonts keep their default layout features.
+
 To omit font data, use
 `--no-embed-fonts` in the CLI, `{ noEmbedFonts: true }` in Node.js or
 `RenderOptions { no_embed_fonts: true, ..Default::default() }` in Rust. Ferrigura still

@@ -218,6 +218,43 @@ gantt
 }
 
 #[test]
+fn sequence_embeds_labels_separately_and_keeps_empty_diagram_metrics() {
+    let (config, globals, light, _) = setup("classic", Theme::ReduxColor, |_| {});
+    let render = |source: &str| {
+        let diagram = seq_syntax::parse(source).unwrap();
+        let ctx = Context {
+            fonts: None,
+            diagram: &diagram,
+            section: &config.sequence,
+            globals: &globals,
+            theme: ThemeView {
+                light: &light,
+                dark: None,
+            },
+            id: "seq",
+        };
+        sequence::render_with_tone(&ctx, Tone::Light).unwrap()
+    };
+    let font_data = |svg: String| {
+        svg.split_once("data:font/woff2;base64,")
+            .unwrap()
+            .1
+            .split_once(')')
+            .unwrap()
+            .0
+            .to_owned()
+    };
+    assert!(!font_data(render("sequenceDiagram\n")).is_empty());
+    let labels = |a: &str, b: &str| {
+        font_data(render(&format!(
+            "sequenceDiagram\n participant {a}\n participant {b}\n"
+        )))
+    };
+    assert_eq!(labels("f", "fi"), labels("fi", "f"));
+    assert_ne!(labels("f", "fi"), labels("f", "if"));
+}
+
+#[test]
 fn sequence_renders_actors_blocks_messages_notes_boxes_and_themes() {
     let src = "\
 sequenceDiagram

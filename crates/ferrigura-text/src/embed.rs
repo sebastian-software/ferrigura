@@ -33,6 +33,7 @@ use crate::error::TextError;
 use crate::fast_hash::FastHashMap;
 use crate::fonts::{Face, FontFamily, FontStyle};
 use crate::measure::{Run, for_each_fallback_run};
+use crate::webfont::Ligatures;
 
 /// Subsets retained by one reusable renderer. The budget includes keys and values; font data is
 /// shared with the renderer's immutable registry, not copied into the cache.
@@ -73,6 +74,7 @@ impl CacheState {
 struct SubsetOptions {
     tabular: bool,
     freeze_regular: bool,
+    ligatures: Ligatures,
 }
 
 trait CacheKeyRef {
@@ -356,6 +358,7 @@ pub fn embed_with_figures(
                 }
             }
             jobs.push(SubsetJob {
+                ligatures: bucket.ligatures,
                 face,
                 ascii_mask,
                 non_ascii: std::mem::take(&mut bucket.non_ascii),
@@ -365,7 +368,13 @@ pub fn embed_with_figures(
         for job in &jobs {
             subsets.push((
                 job.face,
-                cached_subset_parts(job.face, job.ascii_mask, &job.non_ascii, tabular)?,
+                cached_subset_parts(
+                    job.face,
+                    job.ascii_mask,
+                    &job.non_ascii,
+                    tabular,
+                    job.ligatures,
+                )?,
             ));
         }
 
@@ -545,6 +554,7 @@ struct FaceBucket<'f> {
     ascii_mask: [u64; 2],
     non_ascii: Vec<char>,
     is_metric_only: bool,
+    ligatures: Ligatures,
 }
 
 fn cmp_ascii_case_insensitive(a: &str, b: &str) -> std::cmp::Ordering {
@@ -559,7 +569,7 @@ fn collect_face_buckets<'f>(
 ) -> Result<Vec<FaceBucket<'f>>, TextError> {
     let mut buckets: Vec<FaceBucket<'f>> = Vec::with_capacity(4);
     for run in runs {
-        let _ = for_each_fallback_run::<std::convert::Infallible>(*run, |stretch| {
+        for_each_fallback_run::<TextError>(*run, |stretch| {
             let bucket = if let Some(existing) = buckets.iter_mut().find(|bucket| {
                 if collect_chars && stretch.face.family() == FontFamily::Sans {
                     bucket.face.family() == FontFamily::Sans
@@ -581,7 +591,7 @@ fn collect_face_buckets<'f>(
             } else {
                 buckets.push(FaceBucket {
                     face: stretch.face,
-
+                    ligatures: Ligatures::default(),
                     ascii_mask: [0; 2],
                     non_ascii: Vec::new(),
                     is_metric_only: false,
@@ -590,6 +600,9 @@ fn collect_face_buckets<'f>(
                 &mut buckets[last]
             };
             if collect_chars {
+                if stretch.face.family() == FontFamily::Sans && stretch.text.contains('f') {
+                    bucket.ligatures.include(stretch)?;
+                }
                 let mut ascii = true;
                 for b in stretch.text.bytes() {
                     if b.is_ascii() {
@@ -606,7 +619,7 @@ fn collect_face_buckets<'f>(
                 }
             }
             Ok(())
-        });
+        })?;
     }
     // SVG line boxes use the first family's metrics even when every character falls back.
     // Keep supplied primary faces in the cascade; a space gives the metrics-only subset a cmap.
@@ -616,7 +629,7 @@ fn collect_face_buckets<'f>(
         {
             buckets.push(FaceBucket {
                 face: run.face,
-
+                ligatures: Ligatures::default(),
                 ascii_mask: [0; 2],
                 non_ascii: Vec::new(),
                 is_metric_only: true,
@@ -661,6 +674,7 @@ fn collect_face_buckets<'f>(
 }
 
 struct SubsetJob<'f> {
+    ligatures: Ligatures,
     face: &'f Face,
     ascii_mask: [u64; 2],
     non_ascii: Vec<char>,
@@ -727,7 +741,7 @@ fn cached_subset(face: &Face, characters: &[char]) -> Result<SubsetData, TextErr
             non_ascii.push(ch);
         }
     }
-    cached_subset_parts(face, ascii_mask, &non_ascii, false)
+    cached_subset_parts(face, ascii_mask, &non_ascii, false, Ligatures::default())
 }
 
 fn cached_subset_parts(
@@ -735,8 +749,10 @@ fn cached_subset_parts(
     ascii_mask: [u64; 2],
     non_ascii: &[char],
     tabular: bool,
+    ligatures: Ligatures,
 ) -> Result<SubsetData, TextError> {
     let options = SubsetOptions {
+        ligatures,
         tabular,
         freeze_regular: face.family() == FontFamily::Sans && face.weight().css_value() == 400,
     };
@@ -865,11 +881,19 @@ fn subset_character_parts(
     } else {
         face.data()
     };
+    let filtered;
+    let source = if !options.ligatures.is_empty() {
+        filtered = options.ligatures.filter(source)?;
+        &filtered
+    } else {
+        source
+    };
     let bytes = subset_data(
         source,
         &unicodes,
         &PLAN_SETS.embed_name_ids,
         options.tabular,
+        face.family() != FontFamily::Sans || !options.ligatures.is_empty(),
     )?;
     if face.family() == FontFamily::Sans {
         crate::webfont::encode(&bytes)
@@ -889,7 +913,13 @@ fn subset_characters(face: &Face, characters: &BTreeSet<char>) -> Result<Vec<u8>
     {
         unicodes.insert(u32::from(' '));
     }
-    subset_data(face.data(), &unicodes, &PLAN_SETS.embed_name_ids, false)
+    subset_data(
+        face.data(),
+        &unicodes,
+        &PLAN_SETS.embed_name_ids,
+        false,
+        true,
+    )
 }
 
 /// Cuts a font file to the characters given, for the default faces (the cut `cut_font` names).
@@ -920,7 +950,7 @@ fn cut_font_iter(
     name_ids.insert_range(NameId::from(0)..=NameId::from(6));
     name_ids.insert(NameId::from(13));
     name_ids.insert(NameId::from(14));
-    subset_data(data, &unicodes, &name_ids, false)
+    subset_data(data, &unicodes, &name_ids, false, true)
 }
 
 /// The subset of font `data` to `unicodes`, with the plan the embedded subsets and the default cuts
@@ -930,6 +960,7 @@ fn subset_data(
     unicodes: &IntSet<u32>,
     name_ids: &IntSet<NameId>,
     tabular: bool,
+    keep_liga: bool,
 ) -> Result<Vec<u8>, TextError> {
     let font = FontRef::new(data).map_err(|_| TextError::InvalidFont)?;
     if font.table_data(Tag::new(b"SVG ")).is_some() {
@@ -943,6 +974,13 @@ fn subset_data(
         features.insert(Tag::new(b"tnum"));
         features
     });
+    let mut features = if tabular { &*TABULAR } else { &sets.features };
+    let mut without_liga;
+    if !keep_liga && unicodes.contains(u32::from('f')) {
+        without_liga = features.clone();
+        without_liga.remove(Tag::new(b"liga"));
+        features = &without_liga;
+    }
     let plan = Plan::new(
         &sets.empty_gids,
         unicodes,
@@ -950,7 +988,7 @@ fn subset_data(
         SubsetFlags::SUBSET_FLAGS_NO_HINTING,
         &sets.no_tables,
         &sets.scripts,
-        if tabular { &TABULAR } else { &sets.features },
+        features,
         name_ids,
         &sets.languages,
     );
@@ -1225,6 +1263,55 @@ mod cache_tests {
     }
 
     #[test]
+    fn subset_cache_keys_include_ligatures_and_tabular_figures() {
+        let cache = Arc::new(SubsetCache::default());
+        let render = |text, tabular| {
+            let runs = [Run {
+                text,
+                face: regular(),
+            }];
+            with_subset_cache(&cache, || embed_with_figures(&runs, tabular).unwrap())
+        };
+        let plain = render("if18", false);
+        let joined = render("fi18", false);
+        let column = render("fi18", true);
+        assert_ne!(plain, joined);
+        assert_ne!(joined, column);
+        assert_eq!(render("18fifi", true), column);
+        assert_eq!(render("18if", false), plain);
+        assert_eq!(cache.0.lock().unwrap().entries.len(), 3);
+    }
+
+    #[test]
+    fn unavailable_ligature_data_fails_before_caching() {
+        let mut invalid = regular().clone();
+        invalid.font = std::sync::OnceLock::new();
+        invalid.data = crate::fonts::FontData::Default(usize::MAX);
+        assert_eq!(
+            embed_runs(&[Run {
+                text: "fi",
+                face: &invalid
+            }]),
+            Err(TextError::InvalidFont)
+        );
+        // A variable instance can still be shaped after its source data goes missing.
+        let mut variable = bold().clone();
+        variable.font().unwrap();
+        variable.data = crate::fonts::FontData::Default(usize::MAX);
+        let cache = Arc::new(SubsetCache::default());
+        with_subset_cache(&cache, || {
+            assert_eq!(
+                embed_runs(&[Run {
+                    text: "fi",
+                    face: &variable
+                }]),
+                Err(TextError::InvalidFont)
+            );
+            assert!(cache.0.lock().unwrap().entries.is_empty());
+        });
+    }
+
+    #[test]
     fn unavailable_regular_data_does_not_poison_the_static_subset() {
         let mut invalid = regular().clone();
         // A parsed shaper alone cannot supply the source tables for a subset.
@@ -1462,6 +1549,7 @@ mod cache_tests {
             options: SubsetOptions {
                 tabular: false,
                 freeze_regular: false,
+                ligatures: Ligatures::default(),
             },
             ascii_mask: [1, 0],
             non_ascii: Arc::from([]),

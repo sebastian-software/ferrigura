@@ -195,6 +195,84 @@ fn sans_weights_share_one_subset_and_preserve_both_character_sets() {
     );
 }
 
+fn glyph_count(font: &[u8], text: &str) -> usize {
+    use harfrust::{Buffer, ShapeOptions, ShaperFont, font::Font, shape};
+    let font = Font::new(font.to_vec(), 0).unwrap();
+    let mut buffer = Buffer::default();
+    buffer.push_str(text);
+    buffer.guess_segment_properties();
+    shape(&ShaperFont::new(&font), &mut buffer, ShapeOptions::new()).unwrap();
+    buffer.glyph_infos().len()
+}
+
+#[test]
+fn embedded_sans_keeps_exactly_the_shaped_ligatures() {
+    use ferrigura_text::embed::{SubsetCache, with_subset_cache};
+    use std::sync::Arc;
+    let cache = Arc::new(SubsetCache::default());
+    for style in [FontStyle::Normal, FontStyle::Italic] {
+        let face = default_face(FontFamily::Sans, FontWeight::Normal, style);
+        let subset = |labels: &[&str]| {
+            let runs: Vec<_> = labels.iter().map(|text| Run { face, text }).collect();
+            let families = with_subset_cache(&cache, || embed_runs(&runs).unwrap());
+            unpack_sans(&families[0].css)
+        };
+        // Same characters, different glyphs. A cache hit must respect both run order
+        // within a label and breaks between labels.
+        let separate = subset(&["if"]);
+        let joined = subset(&["fi"]);
+        assert_eq!(separate, subset(&["f", "i"]));
+        assert_eq!(joined, subset(&["fi", "fi"]));
+        assert_eq!(glyph_count(&separate, "fi"), 2);
+        assert_eq!(glyph_count(&joined, "fi"), 1);
+        assert_eq!(glyph_count(&joined, "ff"), 2);
+        let office = subset(&["office"]);
+        assert_eq!(glyph_count(&office, "office"), 4);
+        assert_eq!(glyph_count(&office, "ff"), 2);
+        assert_eq!(glyph_count(&office, "fi"), 2);
+        assert_eq!(
+            measure_data(&office, "office", 18.).unwrap(),
+            measure(face, "office", 18.).unwrap()
+        );
+        for ligature in ["ff", "fi", "fl", "ffi", "ffl"] {
+            assert_eq!(glyph_count(&subset(&[ligature]), ligature), 1);
+        }
+        let literal = subset(&["ﬃ", "f"]);
+        assert_eq!(
+            measure_data(&literal, "ﬃ", 18.).unwrap(),
+            measure(face, "ﬃ", 18.).unwrap()
+        );
+    }
+}
+
+#[test]
+fn variable_subset_unions_ligatures_across_weights_without_joining_labels() {
+    let runs = [
+        Run {
+            face: regular(),
+            text: "f",
+        },
+        Run {
+            face: bold(),
+            text: "fi",
+        },
+        Run {
+            face: regular(),
+            text: "fl",
+        },
+    ];
+    let family = &embed_runs(&runs).unwrap()[0];
+    let bytes = unpack_sans(&family.css);
+    assert_eq!(glyph_count(&bytes, "fi"), 1);
+    assert_eq!(glyph_count(&bytes, "fl"), 1);
+    assert_eq!(glyph_count(&bytes, "ff"), 2);
+    assert_eq!(glyph_count(&bytes, "ffi"), 2);
+    assert_eq!(
+        embed_runs(&[runs[2], runs[1], runs[0]]).unwrap()[0],
+        *family
+    );
+}
+
 #[test]
 fn each_slant_uses_its_own_weight_range_in_any_run_order() {
     let mut runs = [
